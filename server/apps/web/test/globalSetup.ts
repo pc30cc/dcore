@@ -8,8 +8,6 @@ import {
   FIXTURE_BRAND_ID,
   FIXTURE_GOOGLE_CLIENT_ID,
   FIXTURE_GRACE_DAYS,
-  FIXTURE_PNG,
-  FIXTURE_SCREENSHOT,
   fixtureBrand,
 } from './support/fixture';
 
@@ -50,9 +48,8 @@ export default function setup(project: TestProject): () => void {
   const brandsDir = path.join(tmp, 'brands');
 
   const template = JSON.parse(readFileSync(path.join(repoBrands, '_template', 'brand.json'), 'utf8')) as Record<string, unknown>;
-  mkdirSync(path.join(brandsDir, FIXTURE_BRAND_ID, path.dirname(FIXTURE_SCREENSHOT)), { recursive: true });
+  mkdirSync(path.join(brandsDir, FIXTURE_BRAND_ID), { recursive: true });
   writeFileSync(path.join(brandsDir, FIXTURE_BRAND_ID, 'brand.json'), JSON.stringify(fixtureBrand(template), null, 2));
-  writeFileSync(path.join(brandsDir, FIXTURE_BRAND_ID, FIXTURE_SCREENSHOT), FIXTURE_PNG);
 
   // Empty values override any local .env, so this build sees no setting at all.
   build(templateDist, { PUBLIC_API_ORIGIN: '', PUBLIC_GOOGLE_WEB_CLIENT_ID: '', PUBLIC_DELETION_GRACE_DAYS: '' });

@@ -1,15 +1,15 @@
 import type { Locale } from '@app/shared';
 import { brand } from './brand';
-import { appPageIds, pageIds, pagePath, unlistedPageIds, type PageId } from './i18n';
+import { appPageIds, homePath, localeHomePath, pageIds, pagePath, unlistedPageIds, type PageId } from './i18n';
 
-/** Every page the site builds in every brand locale. */
+/** Every page the site builds: the home, its copy at each `/<locale>/`, and every page in every brand locale. */
 export function allPaths(): string[] {
-  return brand.locales.flatMap((locale: Locale) => pageIds.map((id) => pagePath(locale, id)));
+  return [homePath, ...brand.locales.map(localeHomePath), ...brand.locales.flatMap((locale: Locale) => pageIds.map((id) => pagePath(locale, id)))];
 }
 
-/** The pages search engines are given (the sitemap). */
+/** The pages search engines are given (the sitemap): the home once, at `/`, never its copies. */
 export function listedPaths(): string[] {
-  return brand.locales.flatMap((locale: Locale) => pageIds.filter((id) => !unlistedPageIds.includes(id)).map((id) => pagePath(locale, id)));
+  return [homePath, ...brand.locales.flatMap((locale: Locale) => pageIds.filter((id) => !unlistedPageIds.includes(id)).map((id) => pagePath(locale, id)))];
 }
 
 /**

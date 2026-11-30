@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { findBrandsDir, loadBrand } from '@app/config';
-import { toPublicBrand, type Brand, type Locale, type PublicBrand } from '@app/shared';
+import { toPublicBrand, type Brand, type PublicBrand } from '@app/shared';
 import { withPublicHosts } from './publicHosts';
 
 /**
@@ -25,10 +25,25 @@ export const brandDir = path.join(brandsDir, brandConfig.id);
 /** The site's origin, from the brand's legal domain. */
 export const siteOrigin = `https://${brand.legalDomain}`;
 
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
 /**
- * A per-locale brand text (`tagline`, `description`, site copy) in `locale`,
- * else in the brand's default locale, else empty.
+ * The light variant of a brand.json colour role (`gradientStart` and the
+ * like), else `fallback`: only `brand` and `onBrand` are required, the other
+ * roles may be left out or malformed.
  */
-export function brandCopy(texts: Partial<Record<Locale, string>> | undefined, locale: Locale): string {
-  return texts?.[locale] ?? texts?.[brand.defaultLocale] ?? '';
+export function lightColor(colors: Readonly<Record<string, unknown>>, role: string, fallback: string): string {
+  const themed = colors[role];
+  const light = typeof themed === 'object' && themed !== null ? (themed as Record<string, unknown>)['light'] : undefined;
+  return typeof light === 'string' && HEX_COLOR.test(light) ? light : fallback;
+}
+
+/** The three stops of the brand's gradient on a light page; each one the brand colour when brand.json names none. */
+export function lightGradient(colors: Readonly<Record<string, unknown>> = brandConfig.colors): { start: string; mid: string; end: string } {
+  const accent = lightColor(colors, 'brand', brand.colors.brand.light);
+  return {
+    start: lightColor(colors, 'gradientStart', accent),
+    mid: lightColor(colors, 'gradientMid', accent),
+    end: lightColor(colors, 'gradientEnd', accent),
+  };
 }

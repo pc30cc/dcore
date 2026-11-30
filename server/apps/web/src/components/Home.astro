@@ -1,0 +1,211 @@
+---
+import { home } from '../content/home';
+import { brand, lightGradient, siteOrigin } from '../lib/brand';
+import { contentSecurityPolicy } from '../lib/csp';
+import { fill, homePath } from '../lib/i18n';
+
+/**
+ * The home: one calm page in English, light only, whatever the brand's
+ * languages. It links nowhere, shows no store and runs no script; `/` and
+ * every `/<locale>/` render it, each canonical to `/`. The mark is drawn
+ * from the brand's colours, the type is the brand's Latin face when the
+ * visitor has it, else the system's.
+ */
+const locale = 'en';
+const title = `${fill(locale, home.title)} · ${brand.appName}`;
+const description = fill(locale, home.description);
+const canonical = `${siteOrigin}${homePath}`;
+const csp = contentSecurityPolicy();
+const gradient = lightGradient();
+const style = [
+  `--g-start:${gradient.start}`,
+  `--g-mid:${gradient.mid}`,
+  `--g-end:${gradient.end}`,
+  `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
+].join(';');
+const year = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="en" dir="ltr" style={style}>
+  <head>
+    <meta charset="utf-8" />
+    {import.meta.env.MODE !== 'development' && <meta http-equiv="Content-Security-Policy" content={csp} />}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={brand.appName} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="en" />
+  </head>
+  <body>
+    <header class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="name">{brand.appName}</span>
+    </header>
+    <main>
+      <h1>{fill(locale, home.heading)}</h1>
+      <span class="rule" aria-hidden="true"></span>
+      <p>{home.body.map((sentence, index) => <>{index > 0 && ' '}<span>{fill(locale, sentence)}</span></>)}</p>
+    </main>
+    <footer>
+      <p>© {year} {brand.appName}</p>
+    </footer>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light;
+    --page: #ffffff;
+    --ink: #121216;
+    --muted: #5d5d69;
+    --quiet: #6e6e7a;
+    --font: var(--font-latin), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--page);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-wrap: break-word;
+  }
+
+  @supports (min-height: 100svh) {
+    body {
+      min-height: 100svh;
+    }
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 44px 24px 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+
+  .mark {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, var(--g-start), var(--g-mid) 55%, var(--g-end));
+    box-shadow: 0 1px 2px rgb(18 18 22 / 0.08);
+    box-shadow:
+      0 1px 2px rgb(18 18 22 / 0.08),
+      0 6px 14px -6px color-mix(in srgb, var(--g-mid) 55%, transparent);
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 72px 24px 88px;
+    text-align: center;
+  }
+
+  /* At least 1ch per character of the heading, so it stays on one line in any face when the line has room. */
+  h1 {
+    margin: 0;
+    max-width: 20ch;
+    font-size: clamp(2.5rem, 1.6rem + 2.8vw, 4rem);
+    font-weight: 500;
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .rule {
+    display: block;
+    width: 44px;
+    height: 2px;
+    margin: 32px 0 28px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--g-start), var(--g-mid), var(--g-end));
+  }
+
+  main p {
+    margin: 0;
+    max-width: 40rem;
+    font-size: clamp(1.0625rem, 0.98rem + 0.4vw, 1.25rem);
+    line-height: 1.6;
+    color: var(--muted);
+  }
+
+  main p span {
+    display: inline-block;
+  }
+
+  footer {
+    padding: 0 24px 40px;
+    text-align: center;
+  }
+
+  footer p {
+    margin: 0;
+    font-size: 13px;
+    letter-spacing: 0.01em;
+    color: var(--quiet);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    main > * {
+      animation: home-rise 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    }
+
+    main > .rule {
+      animation-name: home-draw;
+      animation-delay: 160ms;
+    }
+
+    main > p {
+      animation-delay: 240ms;
+    }
+  }
+
+  @keyframes home-rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+
+  @keyframes home-draw {
+    from {
+      opacity: 0;
+      transform: scaleX(0);
+    }
+  }
+</style>

@@ -11,7 +11,7 @@ interface Props {
   soon: string;
 }
 
-/** The stores the app is published in (brand.json `stores.*.live`). Only the landing and download pages use it. */
+/** The stores the app is published in (brand.json `stores.*.live`). Only the download page uses it. */
 const { locale, soon } = Astro.props;
 const stores = liveStores(brand, locale);
 const strings = ui[locale];

@@ -200,29 +200,6 @@ h2 {
   margin: 4px 0 0;
 }
 
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.card {
-  display: block;
-  height: 100%;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.card:hover {
-  border-color: var(--brand);
-}
-
 .document ul,
 .document ol {
   padding-inline-start: 1.4em;
@@ -346,50 +323,6 @@ h3 {
   list-style: none;
 }
 
-.highlights,
-.screenshots {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.highlights {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-}
-
-.highlights li {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.highlights p {
-  margin: 0;
-  color: var(--muted);
-}
-
-.screenshots {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
-}
-
-.screenshots img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-}
-
-.checks {
-  padding-inline-start: 1.4em;
-}
-
-.checks li + li {
-  margin-block-start: 6px;
-}
-
 .faq details {
   border-block-end: 1px solid var(--border);
   padding-block: 10px;
@@ -468,8 +401,7 @@ html[dir="rtl"] .form input[dir="ltr"] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  a,
-  .card {
-    transition: color 120ms ease, border-color 120ms ease;
+  a {
+    transition: color 120ms ease;
   }
 }

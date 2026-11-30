@@ -14,12 +14,23 @@ export type DocumentSlug = (typeof documentSlugs)[number];
 export const appPageIds = [...documentSlugs, 'delete-account', 'delete-account/verify', 'delete-account/done'] as const;
 export type AppPageId = (typeof appPageIds)[number];
 
-/** The landing and download pages: the only ones that show stores. The apps never link them. */
-export const publicPageIds = ['', 'download'] as const;
+/** The download page: the only one that shows stores. The apps never link it. */
+export const publicPageIds = ['download'] as const;
 export type PublicPageId = (typeof publicPageIds)[number];
 
+/** The pages built in every brand locale. The home is not one of them (`homePath`). */
 export type PageId = AppPageId | PublicPageId;
 export const pageIds: readonly PageId[] = [...publicPageIds, ...appPageIds];
+
+/**
+ * The site's home: one English page at `/`, which every `/<locale>/` shows
+ * too (canonical to `/`). It links nowhere and shows no store.
+ */
+export const homePath = '/';
+
+export function localeHomePath(locale: Locale): string {
+  return `/${locale}/`;
+}
 
 /** The app-facing pages every footer lists. */
 export const footerPageIds = [...documentSlugs, 'delete-account'] as const satisfies readonly AppPageId[];
@@ -32,8 +43,8 @@ export function isAppFacing(id: PageId): id is AppPageId {
   return (appPageIds as readonly string[]).includes(id);
 }
 
-export function pagePath(locale: Locale, id: PageId = ''): string {
-  return id === '' ? `/${locale}/` : `/${locale}/${id}/`;
+export function pagePath(locale: Locale, id: PageId): string {
+  return `/${locale}/${id}/`;
 }
 
 /** The values every text may use: `{appName}`, `{supportEmail}` and so on. */

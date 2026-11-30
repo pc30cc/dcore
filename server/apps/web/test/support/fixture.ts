@@ -1,4 +1,8 @@
-/** The second brand the tests build the site for: stores live, signing certificates, Google sign-in, Persian first. */
+/**
+ * The second brand the tests build the site for: stores live, signing
+ * certificates, Google sign-in, Persian first, its own gradient, and home
+ * page copy (highlights, a screenshot) that the site no longer shows.
+ */
 export const FIXTURE_BRAND_ID = 'webtest';
 export const FIXTURE_APP_NAME = 'Fixture Name';
 export const FIXTURE_SITE = 'https://fixture.example';
@@ -12,12 +16,10 @@ export const FIXTURE_BAZAAR_LISTING = 'https://cafebazaar.ir/app/com.example.fix
 export const FIXTURE_PLAY_CERTS = [`${'AB:'.repeat(31)}01`, `${'cd:'.repeat(31)}02`];
 export const FIXTURE_BAZAAR_CERT = `${'EF:'.repeat(31)}03`;
 export const FIXTURE_SCREENSHOT = 'site/shot.png';
-
-/** A 3×2 PNG. */
-export const FIXTURE_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGM4YRTwH4YZkDkAsA8Nt+q6YIwAAAAASUVORK5CYII=',
-  'base64',
-);
+export const FIXTURE_HIGHLIGHT = 'Highlight one';
+export const FIXTURE_BRAND_COLOR = '#3346C8';
+/** The fixture's light gradient: start and end its own, the middle stop left out (the brand colour stands in). */
+export const FIXTURE_GRADIENT = { start: '#0A7A5C', end: '#1F4FD1' };
 
 export function fixtureBrand(template: Record<string, unknown>): Record<string, unknown> {
   const android = template['android'] as Record<string, unknown>;
@@ -36,6 +38,12 @@ export function fixtureBrand(template: Record<string, unknown>): Record<string, 
       googleWebClientId: '',
     },
     domains: { api: 'api.fixture.example', links: 'link.fixture.example', legal: 'fixture.example' },
+    colors: {
+      brand: { light: FIXTURE_BRAND_COLOR, dark: '#9DAAFF' },
+      onBrand: { light: '#FFFFFF', dark: '#0B1240' },
+      gradientStart: { light: FIXTURE_GRADIENT.start, dark: '#3DDCB0' },
+      gradientEnd: { light: FIXTURE_GRADIENT.end, dark: '#7FA0FF' },
+    },
     stores: {
       play: { listingUrl: FIXTURE_PLAY_LISTING, live: true },
       bazaar: { listingUrl: FIXTURE_BAZAAR_LISTING, live: true },
@@ -51,7 +59,7 @@ export function fixtureBrand(template: Record<string, unknown>): Record<string, 
       securityEmail: 'security@fixture.example',
     },
     site: {
-      highlights: [{ title: localized('Highlight one', 'نکته‌ی یک', 'Birinci'), body: localized('Body one', 'متن یک', 'Metin bir') }],
+      highlights: [{ title: localized(FIXTURE_HIGHLIGHT, 'نکته‌ی یک', 'Birinci'), body: localized('Body one', 'متن یک', 'Metin bir') }],
       screenshots: [{ file: FIXTURE_SCREENSHOT, alt: localized('The deck', 'کارت‌ها', 'Kartlar') }],
     },
   };

@@ -2,12 +2,10 @@ import { createHash } from 'node:crypto';
 import { brandSchema, type Brand, type PublicBrand } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { assetLinks } from '../src/lib/assetLinks';
-import { brandConfig } from '../src/lib/brand';
+import { brand, brandConfig, lightColor, lightGradient } from '../src/lib/brand';
 import { contentSecurityPolicy, scriptHash } from '../src/lib/csp';
-import { imageSize } from '../src/lib/imageSize';
 import { readSettings, SettingsError } from '../src/lib/settings';
 import { PLAY_SUBSCRIPTIONS_URL, liveStores, storeOrder, subscriptionCentres } from '../src/lib/stores';
-import { FIXTURE_PNG } from './support/fixture';
 
 const fingerprint = (byte: string) => `${`${byte}:`.repeat(31)}${byte}`;
 
@@ -121,16 +119,24 @@ describe('content security policy', () => {
   });
 });
 
-describe('imageSize', () => {
-  it('reads PNG, JPEG and WebP headers', () => {
-    expect(imageSize(new Uint8Array(FIXTURE_PNG))).toEqual({ width: 3, height: 2 });
-    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x00, 0xc8, 0x03]);
-    expect(imageSize(jpeg)).toEqual({ width: 200, height: 300 });
-    const webp = new Uint8Array(30);
-    webp.set([...'RIFF'].map((c) => c.charCodeAt(0)), 0);
-    webp.set([...'WEBPVP8X'].map((c) => c.charCodeAt(0)), 8);
-    webp.set([0x3f, 0x01, 0x00, 0xef, 0x00, 0x00], 24);
-    expect(imageSize(webp)).toEqual({ width: 320, height: 240 });
-    expect(imageSize(new Uint8Array([1, 2, 3]))).toBeUndefined();
+describe('brand colours on a light page', () => {
+  it('takes a role’s light variant, else the fallback', () => {
+    const colors = { gradientStart: { light: '#0A7A5C', dark: '#3DDCB0' }, gradientMid: { dark: '#FFFFFF' }, gradientEnd: '#1F4FD1', odd: { light: 'teal' } };
+    expect(lightColor(colors, 'gradientStart', '#000000')).toBe('#0A7A5C');
+    expect(lightColor(colors, 'gradientMid', '#123456')).toBe('#123456');
+    expect(lightColor(colors, 'gradientEnd', '#123456')).toBe('#123456');
+    expect(lightColor(colors, 'odd', '#123456')).toBe('#123456');
+    expect(lightColor(colors, 'missing', '#123456')).toBe('#123456');
+  });
+
+  it('draws the gradient from the brand’s stops, the brand colour standing in for a missing one', () => {
+    expect(lightGradient({ brand: { light: '#3346C8', dark: '#9DAAFF' }, gradientStart: { light: '#0A7A5C', dark: '#000000' } })).toEqual({
+      start: '#0A7A5C',
+      mid: '#3346C8',
+      end: '#3346C8',
+    });
+    // The template brand names all three.
+    expect(lightGradient()).toEqual({ start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' });
+    expect(lightGradient({})).toEqual({ start: brand.colors.brand.light, mid: brand.colors.brand.light, end: brand.colors.brand.light });
   });
 });

@@ -1,6 +1,7 @@
 import { locales, placeholders } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { deletion } from '../src/content/deletion';
+import { home } from '../src/content/home';
 import { sitePages } from '../src/content/pages';
 import type { ContentSection } from '../src/content/types';
 import { ui } from '../src/content/ui';
@@ -59,7 +60,7 @@ describe('site content', () => {
   });
 
   it('uses only placeholders the build can fill', () => {
-    for (const text of [...strings(sitePages), ...strings(ui), ...strings(deletion)]) {
+    for (const text of [...strings(sitePages), ...strings(ui), ...strings(deletion), ...strings(home)]) {
       for (const name of placeholders(text)) expect(known.has(name), `{${name}} in "${text}"`).toBe(true);
     }
   });
@@ -79,7 +80,12 @@ describe('site content', () => {
     expect(allPaths()).toContain('/fa/delete-account/verify/');
     expect(allPaths()).toContain('/tr/download/');
     expect(allPaths()).toContain('/fa/child-safety/');
+    expect(allPaths()).toEqual(expect.arrayContaining(['/', '/en/', '/fa/', '/tr/']));
     expect(listedPaths()).not.toContain('/en/delete-account/done/');
+    // The home is listed once, at `/`; its copies at `/<locale>/` are not.
+    expect(listedPaths().filter((path) => path === '/')).toHaveLength(1);
+    for (const locale of locales) expect(listedPaths()).not.toContain(`/${locale}/`);
+    expect(new Set(listedPaths()).size).toBe(listedPaths().length);
     const redirects = unlocalizedRedirects();
     expect(redirects).toContainEqual({ path: 'privacy', id: 'privacy' });
     expect(redirects).toContainEqual({ path: 'delete-account', id: 'delete-account' });

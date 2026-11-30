@@ -1,9 +1,9 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { accountDeletionRoutes, locales, textDirection, type Locale } from '@app/shared';
 import { describe, expect, inject, it } from 'vitest';
 import { scriptHash } from '../src/lib/csp';
-import { appPageIds, pageIds, pagePath, unlistedPageIds, type PageId } from '../src/lib/i18n';
+import { appPageIds, documentSlugs, homePath, localeHomePath, pageIds, pagePath, unlistedPageIds, type PageId } from '../src/lib/i18n';
 import { PLAY_SUBSCRIPTIONS_URL } from '../src/lib/stores';
 import {
   FIXTURE_API_ORIGIN,
@@ -11,11 +11,13 @@ import {
   FIXTURE_BAZAAR_CERT,
   FIXTURE_BAZAAR_LISTING,
   FIXTURE_BAZAAR_PACKAGE,
+  FIXTURE_BRAND_COLOR,
   FIXTURE_GRACE_DAYS,
+  FIXTURE_GRADIENT,
+  FIXTURE_HIGHLIGHT,
   FIXTURE_PLAY_CERTS,
   FIXTURE_PLAY_LISTING,
   FIXTURE_PLAY_PACKAGE,
-  FIXTURE_PNG,
   FIXTURE_SCREENSHOT,
   FIXTURE_SITE,
 } from './support/fixture';
@@ -36,6 +38,9 @@ const builds = [
     listings: ['https://play.google.com/store/apps/details?id=com.example.app', 'https://cafebazaar.ir/app/com.example.app'],
     live: false,
     defaultLocale: 'en' as Locale,
+    gradient: { start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' },
+    // brand.legal's URLs, as the stores and the apps were given them.
+    legalPaths: ['/privacy/', '/terms/', '/guidelines/', '/delete-account/', '/child-safety/', '/support/'],
   },
   {
     name: 'fixture',
@@ -45,6 +50,8 @@ const builds = [
     listings: [FIXTURE_PLAY_LISTING, FIXTURE_BAZAAR_LISTING],
     live: true,
     defaultLocale: 'fa' as Locale,
+    gradient: { start: FIXTURE_GRADIENT.start, mid: FIXTURE_BRAND_COLOR, end: FIXTURE_GRADIENT.end },
+    legalPaths: ['/privacy/', '/terms/', '/rules/', '/account/delete/', '/child-safety/', '/help/'],
   },
 ];
 
@@ -66,7 +73,31 @@ function links(page: Element): { tag: string; url: string }[] {
   return out;
 }
 
-describe.each(builds)('the $name build', ({ site, appName, api, listings, live, defaultLocale }) => {
+const HOME_HEADING = 'Under construction';
+const HOME_LINE = 'We are building something new. Please check back soon.';
+
+function meta(page: Element, name: string): string | undefined {
+  const element = first(page, (e) => e.tag === 'meta' && (attr(e, 'name') === name || attr(e, 'property') === name));
+  return element === undefined ? undefined : attr(element, 'content');
+}
+
+/** The text of every inline <style> of a page (textOf leaves styles out). */
+function inlineStyles(page: Element): string {
+  return byTag(page, 'style')
+    .map((style) => textOf({ ...style, tag: 'div' }))
+    .join('\n');
+}
+
+/** The home's CSS: its inline styles and every stylesheet it links. */
+function homeCss(site: BuiltSite): string {
+  const page = site.page(homePath);
+  return [
+    inlineStyles(page),
+    ...all(page, (e) => e.tag === 'link' && attr(e, 'rel') === 'stylesheet').map((e) => site.text(site.localPath(attr(e, 'href') ?? '') ?? '')),
+  ].join('\n');
+}
+
+describe.each(builds)('the $name build', ({ site, appName, api, listings, live, defaultLocale, gradient, legalPaths }) => {
   const htmlPages = site.htmlPages();
 
   it('has every page in fa, en and tr, with the right language and direction', () => {
@@ -81,7 +112,7 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
       }
     }
     expect(site.has('/404.html')).toBe(true);
-    expect(attr(first(site.page('/fa/'), (e) => e.tag === 'html')!, 'dir')).toBe('rtl');
+    expect(attr(first(site.page(pagePath('fa', 'privacy')), (e) => e.tag === 'html')!, 'dir')).toBe('rtl');
   });
 
   it('fills every placeholder', () => {
@@ -126,8 +157,9 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
           expect(listings, `${urlPath} links ${url}`).not.toContain(url);
           expect(url, urlPath).not.toMatch(storeAppLink);
           const local = site.localPath(url)?.split(/[?#]/)[0];
+          expect(local, `${urlPath} links the home`).not.toBe(homePath);
           for (const code of locales) {
-            expect(local, `${urlPath} links the landing`).not.toBe(pagePath(code));
+            expect(local, `${urlPath} links the home`).not.toBe(localeHomePath(code));
             expect(local, `${urlPath} links the download page`).not.toBe(pagePath(code, 'download'));
           }
           // The subscription centres are named only where the deletion flow explains that deleting does not cancel.
@@ -138,17 +170,18 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
     }
   });
 
-  it('shows the store buttons on the landing and download pages only when live', () => {
+  it('shows the store buttons on the download page only when live, and never on the home', () => {
     for (const locale of locales) {
-      for (const id of ['', 'download'] as const) {
-        const hrefs = all(site.page(pagePath(locale, id)), (e) => e.attrs.has('data-store')).map((e) => attr(e, 'href'));
-        if (!live) {
-          expect(hrefs).toEqual([]);
-        } else {
-          // Cafe Bazaar first in Persian.
-          expect(hrefs).toEqual(locale === 'fa' ? [FIXTURE_BAZAAR_LISTING, FIXTURE_PLAY_LISTING] : [FIXTURE_PLAY_LISTING, FIXTURE_BAZAAR_LISTING]);
-        }
+      const hrefs = all(site.page(pagePath(locale, 'download')), (e) => e.attrs.has('data-store')).map((e) => attr(e, 'href'));
+      if (!live) {
+        expect(hrefs).toEqual([]);
+      } else {
+        // Cafe Bazaar first in Persian.
+        expect(hrefs).toEqual(locale === 'fa' ? [FIXTURE_BAZAAR_LISTING, FIXTURE_PLAY_LISTING] : [FIXTURE_PLAY_LISTING, FIXTURE_BAZAAR_LISTING]);
       }
+    }
+    for (const urlPath of [homePath, ...locales.map(localeHomePath)]) {
+      expect(all(site.page(urlPath), (e) => e.attrs.has('data-store')), urlPath).toEqual([]);
     }
     // No direct download anywhere: the stores are the only channels.
     for (const urlPath of htmlPages) {
@@ -213,8 +246,13 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
 
     expect(site.text('/robots.txt')).toContain(`Sitemap: ${site.origin}/sitemap.xml`);
     const listed = [...site.text('/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? '');
-    const expected = locales.flatMap((locale) => pageIds.filter((id) => !unlistedPageIds.includes(id)).map((id) => `${site.origin}${pagePath(locale, id)}`));
+    const expected = [
+      `${site.origin}/`,
+      ...locales.flatMap((locale) => pageIds.filter((id) => !unlistedPageIds.includes(id)).map((id) => `${site.origin}${pagePath(locale, id)}`)),
+    ];
     expect(listed.sort()).toEqual(expected.sort());
+    // The home once, at `/`: no landing per language any more.
+    for (const locale of locales) expect(listed, locale).not.toContain(`${site.origin}${localeHomePath(locale)}`);
     for (const url of listed) expect(site.has(site.localPath(url)!), url).toBe(true);
     for (const id of unlistedPageIds) {
       expect(first(site.page(pagePath('en', id)), (e) => e.tag === 'meta' && attr(e, 'name') === 'robots')).toBeDefined();
@@ -222,10 +260,86 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
   });
 
   it('forwards the unlocalized paths to the default language', () => {
-    for (const [urlPath, id] of [['/', ''], ['/privacy/', 'privacy'], ['/delete-account/', 'delete-account']] as const) {
+    for (const [urlPath, id] of [['/privacy/', 'privacy'], ['/delete-account/', 'delete-account']] as const) {
       const refresh = first(site.page(urlPath), (e) => e.tag === 'meta' && attr(e, 'http-equiv') === 'refresh');
       expect(attr(refresh!, 'content')).toBe(`0; url=${pagePath(defaultLocale, id)}`);
     }
+  });
+
+  it('shows the under-construction page at / itself, in English, with no redirect', () => {
+    const page = site.page(homePath);
+    const html = first(page, (e) => e.tag === 'html')!;
+    expect([attr(html, 'lang'), attr(html, 'dir')]).toEqual(['en', 'ltr']);
+    expect(byTag(page, 'h1').map(textOf)).toEqual([HOME_HEADING]);
+    expect(textOf(first(page, (e) => e.tag === 'main')!)).toContain(HOME_LINE);
+    expect(first(page, (e) => e.tag === 'meta' && attr(e, 'http-equiv') === 'refresh')).toBeUndefined();
+    expect(byTag(page, 'script')).toEqual([]);
+    // It links nowhere: no legal page, store or download (no test or store rule asks the home for one).
+    expect(byTag(page, 'a')).toEqual([]);
+    expect(byTag(page, 'form')).toEqual([]);
+
+    expect(textOf(first(page, (e) => e.tag === 'title')!)).toBe(`${HOME_HEADING} · ${appName}`);
+    expect(meta(page, 'description')).toBe(`${appName} is under construction. ${HOME_LINE}`);
+    expect(meta(page, 'og:url')).toBe(`${site.origin}/`);
+    expect(meta(page, 'robots')).toBeUndefined();
+    const canonical = all(page, (e) => e.tag === 'link' && attr(e, 'rel') === 'canonical').map((e) => attr(e, 'href'));
+    expect(canonical).toEqual([`${site.origin}/`]);
+    expect(all(page, (e) => e.tag === 'link' && attr(e, 'rel') === 'alternate')).toEqual([]);
+    expect(meta(page, 'color-scheme')).toBe('light');
+
+    // The brand's name above, its gradient on the mark and the line, the year and the name below.
+    expect(textOf(first(page, (e) => e.tag === 'header')!).trim()).toBe(appName);
+    expect(textOf(first(page, (e) => e.tag === 'footer')!).trim()).toBe(`© ${new Date().getFullYear()} ${appName}`);
+    const style = attr(html, 'style') ?? '';
+    expect(style).toContain(`--g-start:${gradient.start}`);
+    expect(style).toContain(`--g-mid:${gradient.mid}`);
+    expect(style).toContain(`--g-end:${gradient.end}`);
+  });
+
+  it('shows the same page at every /<locale>/, canonical to /', () => {
+    const homeHtml = site.text(homePath);
+    for (const locale of locales) {
+      expect(site.text(localeHomePath(locale)), locale).toBe(homeHtml);
+    }
+  });
+
+  it('keeps the home light, still and on its own files', () => {
+    const css = homeCss(site);
+    expect(css).toMatch(/color-scheme:\s*light/);
+    expect(css).not.toMatch(/prefers-color-scheme/);
+    // No font or file from another host, no font file of its own: the brand's face if the visitor has it, else the system's.
+    expect(css).not.toMatch(/@import|@font-face|url\(/);
+    expect(site.text(homePath)).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+    expect(css).toContain('var(--font-latin)');
+    // What moves, moves only for visitors who have not asked for less motion.
+    const outsideMotionQuery = css.replace(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+    expect(outsideMotionQuery).not.toMatch(/animation\s*:|animation-name|transition\s*:/);
+  });
+
+  it('caps the heading at 1ch or more per character, so it fits one line in any face when the line has room', () => {
+    // `ch` is the width of "0", wider than a sans face's average letter: the heading takes about 13.3ch in Inter,
+    // 14ch in Arial's metrics and 14.3ch in Calibri's, so a 14ch cap left no room outside Inter.
+    const rules = [...homeCss(site).matchAll(/(?:^|[}\s;,])h1\s*\{([^}]*)\}/g)].map((match) => match[1] ?? '');
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      const cap = /(?:^|;)\s*max-width\s*:\s*([^;]+)/.exec(rule)?.[1]?.trim();
+      if (cap === undefined || cap === 'none') continue;
+      const inCh = /^(\d+(?:\.\d+)?)ch$/.exec(cap);
+      expect(inCh, `h1 max-width ${cap}`).not.toBeNull();
+      expect(Number(inCh![1]), `h1 max-width ${cap}`).toBeGreaterThanOrEqual(HOME_HEADING.length);
+    }
+  });
+
+  it('keeps the legal pages and the account deletion flow at their addresses', () => {
+    for (const locale of locales) {
+      for (const id of [...documentSlugs, 'delete-account', 'delete-account/verify', 'delete-account/done'] as const) {
+        const page = site.page(pagePath(locale, id));
+        expect(byTag(page, 'h1'), `${locale}/${id}`).toHaveLength(1);
+        expect(first(page, (e) => e.tag === 'meta' && attr(e, 'http-equiv') === 'refresh'), `${locale}/${id}`).toBeUndefined();
+      }
+    }
+    // The URLs the stores and the apps were given still answer (each forwards to its page).
+    for (const legalPath of legalPaths) expect(site.has(legalPath), legalPath).toBe(true);
   });
 });
 
@@ -239,13 +353,12 @@ describe('the fixture build', () => {
     }
   });
 
-  it('shows the brand copy and screenshots on the landing page', () => {
-    const page = site.page('/en/');
-    expect(textOf(page)).toContain('Highlight one');
-    const img = first(page, (e) => e.tag === 'img')!;
-    expect(attr(img, 'src')).toBe(`/media/${FIXTURE_SCREENSHOT}`);
-    expect([attr(img, 'width'), attr(img, 'height'), attr(img, 'alt')]).toEqual(['3', '2', 'The deck']);
-    expect(readFileSync(site.file(`/media/${FIXTURE_SCREENSHOT}`)!)).toEqual(FIXTURE_PNG);
+  it('shows the brand’s old home copy nowhere and publishes no screenshot', () => {
+    for (const urlPath of site.htmlPages()) {
+      expect(textOf(site.page(urlPath)), urlPath).not.toContain(FIXTURE_HIGHLIGHT);
+      expect(all(site.page(urlPath), (e) => e.tag === 'img'), urlPath).toEqual([]);
+    }
+    expect(site.has(`/media/${FIXTURE_SCREENSHOT}`)).toBe(false);
   });
 
   it('states the grace period of the build setting in each language’s digits', () => {
@@ -256,7 +369,7 @@ describe('the fixture build', () => {
   it('builds nothing outside the expected files', () => {
     const top = readdirSync(site.dist).sort();
     expect(top).toEqual(
-      ['.well-known', '404.html', '_astro', 'account', 'child-safety', 'community-guidelines', 'delete-account', 'download', 'en', 'fa', 'help', 'index.html', 'media', 'privacy', 'robots.txt', 'rules', 'sitemap.xml', 'support', 'terms', 'tr'].sort(),
+      ['.well-known', '404.html', '_astro', 'account', 'child-safety', 'community-guidelines', 'delete-account', 'download', 'en', 'fa', 'help', 'index.html', 'privacy', 'robots.txt', 'rules', 'sitemap.xml', 'support', 'terms', 'tr'].sort(),
     );
     expect(readdirSync(path.join(site.dist, '.well-known')).sort()).toEqual(['assetlinks.json', 'security.txt']);
   });
