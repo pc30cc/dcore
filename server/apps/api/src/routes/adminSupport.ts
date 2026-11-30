@@ -57,7 +57,12 @@ import { adminIdOf } from './adminAuth.js';
  * minute (the route's own counter, per admin).
  * Each write is one statement and its audit row (`ticket.reply`,
  * `ticket.note`, `ticket.update`), which names message ids and lengths,
- * never a text. After the commit a reply reaches the person: the realtime
+ * never a text. A retried send and close (same client id, same text) whose
+ * first attempt left the request open closes it on the current rev with the
+ * change statement and its own `ticket.update` row; on an older rev it is
+ * `409 ticket_changed` and writes nothing. A retry whose text differs from
+ * the one written is answered with that message and changes nothing.
+ * After the commit a reply reaches the person: the realtime
  * `support` event and the generic `support` push (never the reply's words);
  * a status change sends the realtime event only. Nothing reaches a person
  * whose account is being deleted or erased. Notes reach nobody.
@@ -208,8 +213,8 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/tickets/:id/messages',
     {
       preHandler: write,
-      // The reply statement, the audit row.
-      config: { pgBudget: 2 },
+      // The reply statement, the audit row; a retried send and close that closes the request now adds the change statement.
+      config: { pgBudget: 3 },
       schema: {
         tags,
         summary: 'Reply to a support request (or send and close), or add an internal note',
@@ -245,11 +250,32 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
             throw adminConflict('ticket_changed', 'The request changed meanwhile; load it again.');
           case 'raced':
             throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '1' } });
-          case 'replay':
-            // A retry that now asks to close what its first attempt left open: the request moved since that rev.
-            if (body.close && result.ticket.status !== 3) throw adminConflict('ticket_changed', 'The request changed meanwhile; load it again.');
-            trail.unchanged();
-            return result;
+          case 'replay': {
+            // A plain retry, a request closed already, or a text that is not the one written (the draft was edited after
+            // the first attempt): the first attempt's answer, the request untouched; the edit is a new message, with its close.
+            if (!body.close || result.ticket.status === 3 || result.message.body !== body.body) {
+              trail.unchanged();
+              return { ...result, closedNow: false };
+            }
+            // A retried send and close of the same text whose first attempt left the request open (a plain send, or an
+            // answer that was lost): the request is closed now when the rev is the current one, as PATCH closes it.
+            if (result.message.kind !== 1 || !result.message.staff || result.ticket.rev !== body.rev) {
+              throw adminConflict('ticket_changed', 'The request changed meanwhile; load it again.');
+            }
+            const closing = await adminTicketUpdate(tx, {
+              ticketId,
+              rev: result.ticket.rev,
+              status: supportTicketStatus.code('closed'),
+              category: null,
+              assigneeGiven: false,
+              assignee: null,
+              tags: null,
+              hoursByCode: supportHoursByCode(app.cfg.get().app['support.settings']),
+            });
+            if (closing.outcome !== 'updated') throw adminConflict('ticket_changed', 'The request changed meanwhile; load it again.');
+            trail.record({ action: 'ticket.update', target: 'ticket', targetId: ticketId, detail: changesOf(closing.before, closing.ticket) });
+            return { ...result, ticket: closing.ticket, closedNow: true };
+          }
           case 'written':
             trail.record(
               kind === 2
@@ -267,7 +293,7 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
                     },
                   },
             );
-            return result;
+            return { ...result, closedNow: false };
         }
       });
       // A replay tells the person again (the push job's id is the message's, so a push already queued is not sent twice):
@@ -275,6 +301,11 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
       let sideEffects: SideEffects = 'done';
       if (outcome.message.kind === 1 && outcome.message.staff && reachable(outcome.userStatus)) {
         sideEffects = await reachPerson(app, request, { userId: outcome.userId, ticketId, messageId: outcome.message.id, atMs: outcome.message.atMs });
+      }
+      // Closed by the retry: the status event, as a change of status sends it.
+      if (outcome.closedNow && reachable(outcome.userStatus)) {
+        const closed = await reachPerson(app, request, { userId: outcome.userId, ticketId, messageId: null, atMs: Date.now() });
+        if (closed === 'failed') sideEffects = 'failed';
       }
       const code = outcome.outcome === 'replay' ? 200 : 201;
       return reply.code(code).send({ ticket: ticketSummaryOf(app, outcome.ticket), message: ticketMessageOf(outcome.message), sideEffects });

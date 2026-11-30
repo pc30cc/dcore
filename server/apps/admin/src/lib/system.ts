@@ -22,7 +22,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
-import { unbreakable } from './format';
+import { formatNumber, unbreakable } from './format';
 import { queryClient } from './queries';
 import { formatSpan } from './stats';
 
@@ -345,6 +345,22 @@ export function runState(run: Pick<AdminRun, 'ok' | 'willRetry' | 'summary'>): R
 /** A run's own figures (what it made, dropped, held...), without `leased`, which its state already shows. */
 export function runFigures(run: Pick<AdminRun, 'summary'>): [string, number | boolean][] {
   return Object.entries(run.summary).filter(([key]) => key !== 'leased');
+}
+
+/** The figures a task reports as milliseconds (`<queue>/<name>` → its keys): shown as a length of time. */
+const RUN_SPAN_FIGURES: Readonly<Record<string, readonly string[]>> = { 'maint/fields-resync': ['again'] };
+
+/** A run figure's words (`jobs.summary.<queue>.<name>.<key>`); one without keeps the key as the job names it. */
+export function runFigureLabel(queue: string, name: string, key: string, t: Translate): ShownName {
+  const message = `jobs.summary.${queue}.${name}.${key}`;
+  return hasMessage(message) ? { name: t(message), mono: false } : { name: key, mono: true };
+}
+
+/** A run figure's value in the panel's digits: a length of time later for a span ("2 min later"), yes or no, else a number. */
+export function runFigureValue(queue: string, name: string, key: string, value: number | boolean, t: Translate, locale: Locale): string {
+  if (typeof value === 'boolean') return t(value ? 'common.yes' : 'common.no');
+  if (RUN_SPAN_FIGURES[`${queue}/${name}`]?.includes(key)) return t('jobs.summary.later', { duration: unbreakable(formatShortSpan(value, locale)) });
+  return formatNumber(value, locale);
 }
 
 export const runTone: Readonly<Record<RunState, 'green' | 'gray' | 'amber' | 'red'>> = { ok: 'green', skipped: 'gray', retrying: 'amber', failed: 'red' };

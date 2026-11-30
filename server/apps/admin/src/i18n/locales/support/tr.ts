@@ -114,6 +114,7 @@ export const tr = {
   'ticket.sent': 'Gönderildi.',
   'ticket.sentClosed': 'Gönderildi ve kapatıldı.',
   'ticket.sentEarlier': 'Bu mesajın önceki hali gönderilmişti; düzenlediğiniz metin hâlâ burada.',
+  'ticket.sentOpen': 'Bu mesaj zaten gönderilmişti; talep hâlâ açık.',
   'ticket.noteAdded': 'Not eklendi.',
   'ticket.savedReplies': 'Hazır yanıtlar',
   'ticket.savedReplies.search': 'Hazır yanıtlarda ara',

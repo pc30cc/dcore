@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { focusFirstInput } from '@/lib/dialogFocus';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -18,7 +19,7 @@ import { inDigitsOf, typedNumber } from '@/lib/appConfigForm';
 import { formatPlain, languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { createSupportReply, deleteSupportReply, dropReply, focusWithoutSelect, isSupportCategory, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
+import { createSupportReply, deleteSupportReply, dropReply, isSupportCategory, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -119,7 +120,7 @@ export function ReplyDialog({ reply, manager, onClose }: { reply: AdminSupportRe
   const title = reply === null ? t('supportReplies.add') : readOnly ? t('supportReplies.view') : t('supportReplies.edit');
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent wide className="max-h-[90dvh]" onOpenAutoFocus={focusWithoutSelect}>
+      <DialogContent wide className="max-h-[90dvh]" onOpenAutoFocus={focusFirstInput}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

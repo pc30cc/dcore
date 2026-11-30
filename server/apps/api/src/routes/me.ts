@@ -341,7 +341,7 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           if (value === null) remove.push(def.id);
           else set.push(value);
         });
-        write.fields = { remove, set };
+        write.fields = { remove, set, sensitiveConsent: SENSITIVE_CONSENT };
       }
 
       if (body.prompts) {

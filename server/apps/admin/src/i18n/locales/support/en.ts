@@ -112,6 +112,7 @@ export const en = {
   'ticket.sent': 'Sent.',
   'ticket.sentClosed': 'Sent and closed.',
   'ticket.sentEarlier': 'An earlier version of this message was sent; your edit is still here.',
+  'ticket.sentOpen': 'This message was already sent; the request is still open.',
   'ticket.noteAdded': 'Note added.',
   'ticket.savedReplies': 'Saved replies',
   'ticket.savedReplies.search': 'Search saved replies',

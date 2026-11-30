@@ -121,9 +121,15 @@ export class DeckSettingsSource {
     return this.options.now?.() ?? Date.now();
   }
 
-  /** The settings, reloaded first when `cfg:v` moved since they were loaded. */
-  async get(): Promise<DeckSettings> {
-    if (this.current && this.now() - this.checkedAt < SETTINGS_CHECK_MS) return this.current;
+  /**
+   * The settings, reloaded first when `cfg:v` moved since they were loaded.
+   * `fresh`: `cfg:v` is read now, not within the last 5 seconds (one GET; the
+   * snapshot only when it moved), for a job that must see a save made just
+   * before it.
+   */
+  async get(options: { fresh?: boolean } = {}): Promise<DeckSettings> {
+    if (!options.fresh && this.current && this.now() - this.checkedAt < SETTINGS_CHECK_MS) return this.current;
+    if (options.fresh) return this.refresh();
     this.loading ??= this.refresh().finally(() => {
       this.loading = null;
     });
@@ -147,7 +153,9 @@ export class DeckSettingsSource {
       return this.current;
     }
     try {
-      this.current = settingsFrom(await configSnapshot(pg), version);
+      const loaded = settingsFrom(await configSnapshot(pg), version);
+      // Two loads at once (a fresh one beside the shared one): the newer version stays.
+      if (!this.current || loaded.version >= this.current.version) this.current = loaded;
       this.checkedAt = this.now();
       return this.current;
     } catch (error) {

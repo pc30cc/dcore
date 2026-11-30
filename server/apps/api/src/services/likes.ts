@@ -166,14 +166,14 @@ export class LikesService {
 
   /**
    * A profile opened from chat, likes or requests: one statement for the
-   * visibility rule and the card. `likesYou`/`superliked` from the buckets
-   * (the plan is read only when the person is a pending liker).
+   * visibility rule and the card (the route's declared budget).
+   * `likesYou`/`superliked` from the buckets (the plan is read only when the
+   * person is a pending liker).
    */
   async profile(targetId: string): Promise<ProfileCard> {
     const { app } = this;
     const me = this.account.session.userId;
     if (targetId === me) throw new HttpProblem('not_found');
-    budget(this.request, 1);
     const view = await profileFor(app.pg, me, targetId, this.cfg.app['likes.window_days']);
     const card = view.visible ? parseCardSource(view.card) : null;
     if (!card) throw new HttpProblem('not_found');

@@ -3,6 +3,7 @@ import { contentFieldImpact, createPool, instrumentPool, statementCounter, type 
 import {
   CATALOGUE_BUMP_GAP_MS,
   FakeRealtimePublisher,
+  runRecordSchema,
   FIELDS_RESYNC_DELAY_MS,
   FIELDS_RESYNC_JOB_ID,
   IdGenerator,
@@ -15,8 +16,9 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fieldsResyncJob } from '../src/content/fieldsResync.js';
-import { loadConfig, type JobContext } from '../src/index.js';
+import { FIELDS_RESYNC_LEASE_MS, FIELDS_RESYNC_PURGE_AGAIN_MS, fieldsResyncJob } from '../src/content/fieldsResync.js';
+import { loadConfig, maintQueue, type JobContext } from '../src/index.js';
+import { attachRunRecorder } from '../src/ops/runs.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import type { WorkerServices } from '../src/services.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
@@ -28,7 +30,9 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * chunks that writes no row when nothing changed, a filter place turned off
  * and on again, the marker kept for a retry and moved by a save during the
  * walk, the coalesced card version bump, the deletion of sensitive answers
- * given without the consent, and the lease.
+ * given without the consent, the lease, the fixed job moved earlier (never
+ * later) when a walk needs it sooner, and the jobs page's record of a run
+ * that armed itself again for the gate.
  */
 
 const PEOPLE = Number(process.env['FIELDS_TEST_PEOPLE'] ?? 50_000);
@@ -372,4 +376,225 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     expect(await redis.exists(keys.catalogueDirty())).toBe(1);
     await redis.del(keys.jobLease('fields-resync'), keys.catalogueDirty());
   });
+
+  /** When the fixed job runs (ms), from BullMQ's delayed set; null when it is not delayed. */
+  const dueAt = async (queue: Queue) => {
+    const score = await redis.zscore(queue.toKey('delayed'), FIELDS_RESYNC_JOB_ID);
+    return score === null ? null : Math.floor(Number(score) / 0x1000);
+  };
+
+  it('moves the fixed job earlier when a walk needs it sooner than the gate it waits for, never later', async () => {
+    const queue = new Queue('maint', { connection: redis, prefix: base.config.queuePrefix });
+    try {
+      // The fixed job waits for the card version gate (ten minutes).
+      await queue.add('fields-resync', {}, { jobId: FIELDS_RESYNC_JOB_ID, delay: CATALOGUE_BUMP_GAP_MS, attempts: 3, removeOnComplete: true });
+      const gate = (await dueAt(queue))!;
+      // A save during the walk asks for the walk again in two minutes: the job is moved to then.
+      await markFieldsDirty(redis, keys, 1);
+      let saved = false;
+      const saving = hooked(pool, async (text) => {
+        if (text.includes('discovery_resync') && !saved) {
+          saved = true;
+          await markFieldsDirty(redis, keys, 2);
+        }
+      });
+      const started = Date.now();
+      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 10_000 });
+      expect(result.again).toBe(FIELDS_RESYNC_DELAY_MS);
+      const due = (await dueAt(queue))!;
+      expect(due).toBeGreaterThanOrEqual(started + FIELDS_RESYNC_DELAY_MS);
+      expect(due).toBeLessThanOrEqual(Date.now() + FIELDS_RESYNC_DELAY_MS);
+      expect(due).toBeLessThan(gate);
+      // Asked for later than it runs now: kept.
+      await redis.del(keys.catalogueDirty());
+      await requestCatalogueBump(redis, keys);
+      await requestCatalogueBump(redis, keys);
+      const held = await fieldsResyncJob(fresh(), undefined, { pauseMs: 0 });
+      expect(held.again).toBeGreaterThan(FIELDS_RESYNC_DELAY_MS);
+      expect(await dueAt(queue)).toBe(due);
+      await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
+    } finally {
+      await queue.close();
+      await redis.del(keys.catalogueDirty(), keys.catalogueBumpGate(), keys.catalogueBumpPending());
+    }
+  }, 300_000);
+
+  it('records an armed run that armed itself again for the gate on the jobs page, as a finished run with its summary, and one that finished', async () => {
+    const queue = new Queue('maint', { connection: redis, prefix: base.config.queuePrefix });
+    const connection = redis.duplicate({ maxRetriesPerRequest: null });
+    const worker = new Worker<{ day?: string }>('maint', async (job, token) => maintQueue.process(job, { ...fresh(), token }), { connection, prefix: base.config.queuePrefix });
+    worker.on('error', () => undefined);
+    attachRunRecorder(worker, { redis, keys, log: pino({ level: 'silent' }) });
+    const record = async () => {
+      const raw = await redis.hget(keys.opsRuns(), 'maint/fields-resync');
+      return raw === null ? null : runRecordSchema.parse(JSON.parse(raw));
+    };
+    try {
+      await redis.del(keys.opsRuns(), keys.opsRunsOk());
+      // A bump in the last ten minutes holds the gate, and a second one waits for it.
+      await requestCatalogueBump(redis, keys);
+      expect(await requestCatalogueBump(redis, keys)).toMatchObject({ pending: true });
+      // Armed as the panel arms it (fixed id, removed once it completes).
+      await queue.add('fields-resync', {}, { jobId: FIELDS_RESYNC_JOB_ID, attempts: 3, backoff: { type: 'exponential', delay: 60_000 }, removeOnComplete: true });
+      await expect.poll(record, { timeout: 15_000 }).not.toBeNull();
+      const moved = (await record())!;
+      expect(moved).toMatchObject({ ok: true, attempt: 1, attempts: 3, willRetry: false, error: null, manual: false });
+      expect(moved.summary).toMatchObject({ leased: true, chunks: 0, purgedFields: 0, purgedUsers: 0, bumped: false });
+      expect(moved.summary['again']).toBeGreaterThan(CATALOGUE_BUMP_GAP_MS - 60_000);
+      expect(Number(await redis.hget(keys.opsRunsOk(), 'maint/fields-resync'))).toBe(moved.atMs);
+      // It waits for the gate, delayed under its id.
+      expect(await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.getState()).toBe('delayed');
+
+      // The gate opens and the job runs: it applies the bump and finishes, recorded again.
+      await redis.del(keys.catalogueBumpGate());
+      await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.promote();
+      await expect.poll(async () => (await record())?.summary['bumped'], { timeout: 15_000 }).toBe(true);
+      const finished = (await record())!;
+      expect(finished).toMatchObject({ ok: true, manual: false });
+      expect(finished.summary).not.toHaveProperty('again');
+      expect(finished.atMs).toBeGreaterThanOrEqual(moved.atMs);
+      await expect.poll(async () => queue.getJob(FIELDS_RESYNC_JOB_ID), { timeout: 15_000 }).toBeUndefined();
+    } finally {
+      await worker.close();
+      await connection.quit();
+      await queue.close();
+      await redis.del(keys.opsRuns(), keys.opsRunsOk(), keys.catalogueBumpGate(), keys.catalogueBumpPending());
+    }
+  }, 120_000);
+
+  /** A Worker running the maint processor with the jobs page's recorder; `pg` replaces the pool. */
+  function runner(pg?: Pool) {
+    const connection = redis.duplicate({ maxRetriesPerRequest: null });
+    const running = new Worker<{ day?: string }>('maint', async (job, token) => maintQueue.process(job, { ...fresh(pg ? { pg } : {}), token }), {
+      connection,
+      prefix: base.config.queuePrefix,
+    });
+    running.on('error', () => undefined);
+    attachRunRecorder(running, { redis, keys, log: pino({ level: 'silent' }) });
+    return {
+      async stop() {
+        await running.close();
+        await connection.quit();
+      },
+    };
+  }
+  const lastRecord = async () => {
+    const raw = await redis.hget(keys.opsRuns(), 'maint/fields-resync');
+    return raw === null ? null : runRecordSchema.parse(JSON.parse(raw));
+  };
+
+  it('purges a field made sensitive while the armed run walks (its arm found the job running) a second later, not at the gate', async () => {
+    const people = await sql<{ id: string }>(`SELECT id::text FROM users ORDER BY id DESC LIMIT 2`);
+    const [consenting, plain] = people.map((p) => p.id) as [string, string];
+    const [field] = await sql<{ id: number }>(`INSERT INTO profile_field_defs (type, key, options) VALUES (1, 'creed', '[{"id": 1}, {"id": 2}]') RETURNING id`);
+    const creed = field!.id;
+    await sql(`INSERT INTO profile_field_values (user_id, field_id, opt) SELECT unnest($1::bigint[]), $2, 1`, [[consenting, plain], creed]);
+    await sql(`INSERT INTO user_consents (user_id, kind, version) VALUES ($1, $2, 1) ON CONFLICT DO NOTHING`, [consenting, SENSITIVE_CONSENT]);
+    const queue = new Queue('maint', { connection: redis, prefix: base.config.queuePrefix });
+    // The admin's save lands during the walk: the field made sensitive and announced (its 120 s arm finds this job running and changes nothing).
+    let saved = false;
+    const saving = hooked(pool, async (text) => {
+      if (text.includes('discovery_resync') && !saved) {
+        saved = true;
+        await db.admin.query(`UPDATE profile_field_defs SET is_sensitive = true, purge_unconsented = true WHERE id = $1`, [creed]);
+        await redis.incr(keys.configVersion());
+      }
+    });
+    const worker = runner(saving);
+    try {
+      await redis.del(keys.opsRuns(), keys.opsRunsOk());
+      // A bump waits for the gate (without the fix, the run would wait for it: up to ten minutes), and a walk is due.
+      await requestCatalogueBump(redis, keys);
+      expect(await requestCatalogueBump(redis, keys)).toMatchObject({ pending: true });
+      await markFieldsDirty(redis, keys, 1);
+      await queue.add('fields-resync', {}, { jobId: FIELDS_RESYNC_JOB_ID, attempts: 3, removeOnComplete: true });
+
+      // The walking run arms itself for a second later, not for the gate.
+      await expect.poll(lastRecord, { timeout: 60_000 }).not.toBeNull();
+      const walked = (await lastRecord())!;
+      expect(walked.summary).toMatchObject({ leased: true, purgedFields: 0, bumped: false });
+      expect(walked.summary['chunks']).toBeGreaterThan(0);
+      expect(walked.summary['again']).toBe(FIELDS_RESYNC_PURGE_AGAIN_MS);
+      // It runs then: the answer given without the consent is deleted, and only then does it wait for the gate.
+      await expect.poll(async () => (await lastRecord())?.summary['purgedFields'], { timeout: 15_000 }).toBe(1);
+      const purged = (await lastRecord())!;
+      expect(purged.summary).toMatchObject({ leased: true, purgedUsers: 1, chunks: 0 });
+      expect(purged.summary['again']).toBeGreaterThan(CATALOGUE_BUMP_GAP_MS - 60_000);
+      expect(purged.atMs - walked.atMs).toBeLessThan(10_000);
+      const left = await sql<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1`, [creed]);
+      expect(left.map((r) => r.user_id)).toEqual([consenting]);
+      expect((await sql<{ purge_unconsented: boolean }>(`SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [creed]))[0]!.purge_unconsented).toBe(false);
+      expect(await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.getState()).toBe('delayed');
+    } finally {
+      await worker.stop();
+      await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
+      await queue.close();
+      await redis.del(keys.opsRuns(), keys.opsRunsOk(), keys.catalogueBumpGate(), keys.catalogueBumpPending(), keys.catalogueDirty());
+    }
+  }, 300_000);
+
+  it('arms the run again for when the lease runs out when another run holds it, instead of dropping it', async () => {
+    const queue = new Queue('maint', { connection: redis, prefix: base.config.queuePrefix });
+    const worker = runner();
+    try {
+      await redis.del(keys.opsRuns(), keys.opsRunsOk());
+      // A scheduled run walks (holds the lease) when the armed one starts.
+      await redis.set(keys.jobLease('fields-resync'), 'elsewhere', 'PX', 2_500);
+      await queue.add('fields-resync', {}, { jobId: FIELDS_RESYNC_JOB_ID, attempts: 3, removeOnComplete: true });
+      await expect.poll(lastRecord, { timeout: 15_000 }).not.toBeNull();
+      const skipped = (await lastRecord())!;
+      expect(skipped.summary).toMatchObject({ leased: false });
+      expect(skipped.summary['again']).toBeGreaterThan(1_000);
+      expect(skipped.summary['again']).toBeLessThanOrEqual(3_500);
+      expect(await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.getState()).toBe('delayed');
+      // The lease runs out; the armed run takes it, finds nothing left, and ends.
+      await expect.poll(async () => (await lastRecord())?.summary['leased'], { timeout: 15_000 }).toBe(true);
+      await expect.poll(async () => queue.getJob(FIELDS_RESYNC_JOB_ID), { timeout: 15_000 }).toBeUndefined();
+      expect(skipped.summary['again']).toBeLessThanOrEqual(FIELDS_RESYNC_LEASE_MS);
+    } finally {
+      await worker.stop();
+      await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
+      await queue.close();
+      await redis.del(keys.opsRuns(), keys.opsRunsOk(), keys.jobLease('fields-resync'));
+    }
+  }, 60_000);
+
+  it('keeps the mark (and so the card defence) until the card change of every purged person is written, and writes it on the next run', async () => {
+    const people = await sql<{ id: string }>(`SELECT id::text FROM users ORDER BY id DESC LIMIT 3 OFFSET 2`);
+    const [plain] = people.map((p) => p.id) as [string];
+    const [field] = await sql<{ id: number }>(
+      `INSERT INTO profile_field_defs (type, key, is_sensitive, purge_unconsented, options) VALUES (1, 'belief', true, true, '[{"id": 1}]') RETURNING id`,
+    );
+    const belief = field!.id;
+    await sql(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $2, 1)`, [plain, belief]);
+    await redis.incr(keys.configVersion());
+    await redis.del(keys.profilesChanged());
+    // Valkey refuses the card change note once (the deletion itself is committed).
+    let refuse = true;
+    const changed = keys.profilesChanged();
+    const flaky = new Proxy(redis, {
+      get(object, property, receiver): unknown {
+        const value = Reflect.get(object, property, receiver) as unknown;
+        if ((property !== 'evalsha' && property !== 'eval') || typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          if (refuse && args[2] === changed) {
+            refuse = false;
+            return Promise.reject(new Error('READONLY You can\'t write against a read only replica.'));
+          }
+          return (value as (...a: unknown[]) => unknown).apply(object, args);
+        };
+      },
+    });
+    const context: JobContext = { ...fresh(), redis: flaky };
+    await expect(fieldsResyncJob(context, undefined, { pauseMs: 0, chunk: 100_000 })).rejects.toThrow('READONLY');
+    // The answer is gone, but the mark stays: cards keep the field off until every old card is known to be stale.
+    expect(await sql(`SELECT 1 FROM profile_field_values WHERE field_id = $1`, [belief])).toEqual([]);
+    expect((await sql<{ purge_unconsented: boolean }>(`SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [belief]))[0]!.purge_unconsented).toBe(true);
+    expect(await redis.zscore(keys.profilesChanged(), plain)).toBeNull();
+    // The retry writes the note it owed before anything else, finds nothing more to delete, and clears the mark.
+    const retried = await fieldsResyncJob(context, undefined, { pauseMs: 0, chunk: 100_000 });
+    expect(retried).toMatchObject({ purgedFields: 1, purgedUsers: 0 });
+    expect(await redis.zscore(keys.profilesChanged(), plain)).not.toBeNull();
+    expect((await sql<{ purge_unconsented: boolean }>(`SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [belief]))[0]!.purge_unconsented).toBe(false);
+  }, 300_000);
 });

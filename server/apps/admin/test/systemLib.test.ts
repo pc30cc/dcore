@@ -17,7 +17,9 @@ import {
   nextCronAt,
   partitionTone,
   queueLabel,
+  runFigureLabel,
   runFigures,
+  runFigureValue,
   runState,
   scheduleOf,
   scheduleText,
@@ -128,6 +130,20 @@ describe('runs and tones', () => {
       ['held', 0],
     ]);
     expect(runFigures({ summary: { leased: false } })).toEqual([]);
+  });
+
+  it('word a task’s figures where it has words, the span ones as a length of time later, and keep any other key', () => {
+    expect(runFigureLabel('maint', 'fields-resync', 'purgedUsers', t('en'))).toEqual({ name: 'Answers deleted (people)', mono: false });
+    expect(runFigureLabel('maint', 'fields-resync', 'again', t('fa'))).toEqual({ name: 'اجرای دوباره', mono: false });
+    // The words are the task's own: the same key of another task keeps its code.
+    expect(runFigureLabel('maint', 'sessions-cleanup', 'chunks', t('en'))).toEqual({ name: 'chunks', mono: true });
+    expect(runFigureValue('maint', 'fields-resync', 'again', 120_000, t('en'), 'en')).toBe(`${unbreakable('2 min')} later`);
+    expect(runFigureValue('maint', 'fields-resync', 'again', 45_000, t('fa'), 'fa')).toBe(`${unbreakable('۴۵ ثانیه')} بعد`);
+    expect(runFigureValue('maint', 'fields-resync', 'again', 1_500, t('tr'), 'tr')).toBe(`${unbreakable(formatShortSpan(1_500, 'tr'))} sonra`);
+    expect(runFigureValue('maint', 'fields-resync', 'chunks', 1_204, t('en'), 'en')).toBe('1,204');
+    expect(runFigureValue('maint', 'fields-resync', 'bumped', false, t('fa'), 'fa')).toBe('خیر');
+    // A number of another task is a number, never a length.
+    expect(runFigureValue('maint', 'sessions-cleanup', 'again', 120_000, t('en'), 'en')).toBe('120,000');
   });
 
   it('bound a failed group’s action to the count shown only when the page counted every failed job', () => {

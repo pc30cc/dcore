@@ -120,6 +120,44 @@ describe('the prompts page', () => {
     await waitFor(() => expect(api.of('PATCH /v1/admin/prompts/1')[0]?.body).toEqual({ baseRev: 1, active: false }));
   });
 
+  it('opens an edit with the cursor after the Persian text, nothing selected, and Save off until something differs', async () => {
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', promptsApi());
+    const [first] = await rows();
+    await user.click(within(first!).getByRole('button', { name: 'Actions for My ideal day off is…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit prompt' });
+    const persian = within(dialog).getByLabelText<HTMLTextAreaElement>('فارسی');
+    const length = 'یک روز تعطیل خوب برای من یعنی…'.length;
+    await waitFor(() => expect(document.activeElement).toBe(persian));
+    expect([persian.selectionStart, persian.selectionEnd]).toEqual([length, length]);
+    const save = within(dialog).getByRole('button', { name: 'Save changes' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    await user.keyboard(' ');
+    expect(persian.value).toBe('یک روز تعطیل خوب برای من یعنی… ');
+    // A trailing space is not sent (the texts are trimmed): still nothing to save.
+    expect(save.hasAttribute('disabled')).toBe(true);
+    await user.keyboard('!');
+    expect(save.hasAttribute('disabled')).toBe(false);
+    await user.keyboard('{Backspace}{Backspace}');
+    expect(save.hasAttribute('disabled')).toBe(true);
+    const on = within(dialog).getByRole('switch', { name: 'On' });
+    await user.click(on);
+    expect(save.hasAttribute('disabled')).toBe(false);
+    await user.click(on);
+    expect(save.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('opens a new prompt on its Persian text with Add prompt on, as before', async () => {
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', promptsApi());
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'New prompt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New prompt' });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText('فارسی')));
+    expect(within(dialog).getByRole('button', { name: 'Add prompt' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('turns a prompt off from its dialog through the same confirm, and sends the exact body', async () => {
     const api = promptsApi({
       'GET /v1/admin/prompts/1/impact': () => ({ listed: { count: 1200, estimate: false, capped: false } }),

@@ -16,7 +16,7 @@ import { useFromList } from '@/lib/listState';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
-import { fillName, newClientId, replyMatches, repliesFor, replyText, sendTicketMessage, storeTicket, supportKeys, useSupportReplies } from '@/lib/support';
+import { fillName, newClientId, replyMatches, repliesFor, replyText, sendTicketMessage, sentAlready, storeTicket, supportKeys, useSupportReplies } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
@@ -36,6 +36,7 @@ const COUNTER_FROM = SUPPORT_BODY_MAX - 400;
  */
 export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminTicketDetail; onReopen: () => void; reopening: boolean }) {
   const { t, locale } = useI18n();
+  const { me } = useSession();
   const id = useId();
   const navigate = useNavigate();
   const from = useFromList();
@@ -43,6 +44,8 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
   const [kind, setKind] = useState<Kind>(ticket.canReply ? 'message' : 'note');
   const [drafts, setDrafts] = useState<Record<Kind, string>>({ message: '', note: '' });
   const [clientIds, setClientIds] = useState<Record<Kind, string>>(() => ({ message: newClientId(), note: newClientId() }));
+  // The messages the thread held when a draft was first sent, by its client id: a reply found later that is not among them is that draft's.
+  const heldAtFirstSend = useRef(new Map<string, ReadonlySet<string>>());
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   // A saved reply inserted in another language than the request's: which one, while the text stands.
@@ -62,14 +65,17 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
     const body = text.trim();
     if (busy || blocked || !body) return;
     setBusy(true);
+    const clientId = clientIds[kind];
+    if (!heldAtFirstSend.current.has(clientId)) heldAtFirstSend.current.set(clientId, new Set(ticket.messages.map((message) => message.id)));
     try {
       const result = await sendTicketMessage(ticket.id, {
         body,
         kind,
-        clientId: clientIds[kind],
+        clientId,
         ...(close ? { close: true, rev: ticket.rev } : {}),
       });
       storeTicket(result.ticket, result.message);
+      heldAtFirstSend.current.delete(clientId);
       setClientIds((current) => ({ ...current, [kind]: newClientId() }));
       // A retry answered with what its first attempt wrote, an earlier text: the edit stays here, to send as a new message.
       if (result.message.body !== body) {
@@ -85,9 +91,23 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
       if (close && closedNow) void navigate(`/support${from}`);
     } catch (error) {
       const failure = asApiError(error);
-      showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
-      // It moved, closed or the account went meanwhile: the page shows it as it is now; the draft stays.
-      if (failure.code === 'conflict') void queryClient.invalidateQueries({ queryKey: supportKeys.ticket(ticket.id) });
+      if (failure.code !== 'conflict') {
+        showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
+        return;
+      }
+      // It moved, closed or the account went meanwhile: the page shows it as it is now, read before the next send (which then carries its rev).
+      await queryClient.invalidateQueries({ queryKey: supportKeys.ticket(ticket.id) });
+      const now = queryClient.getQueryData<AdminTicketDetail>(supportKeys.ticket(ticket.id));
+      if (close && me && sentAlready(now, kind, body, me.id, heldAtFirstSend.current.get(clientId) ?? new Set())) {
+        // An earlier send of this draft wrote it (its answer was lost): the draft goes, and the next send is a new message.
+        heldAtFirstSend.current.delete(clientId);
+        setDrafts((current) => ({ ...current, [kind]: '' }));
+        setClientIds((current) => ({ ...current, [kind]: newClientId() }));
+        setFallback(null);
+        // Still open: the agent closes it with Close. Closed meanwhile by someone else: that is what the problem says.
+        if (now?.status !== 'closed') showToast((t) => t('ticket.sentOpen'), 'info', 8_000);
+        else showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
+      } else showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
     } finally {
       setBusy(false);
     }

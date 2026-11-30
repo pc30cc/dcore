@@ -7,11 +7,11 @@ import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatNumber, joinFacts, unbreakable } from '@/lib/format';
+import { formatDateTime, joinFacts, unbreakable } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
-import { formatShortSpan, runFigures, runState, runTask, runTone, runWords, scheduleOf, scheduleText, scheduleUtc, systemKeys, taskLabel } from '@/lib/system';
+import { formatShortSpan, runFigureLabel, runFigures, runFigureValue, runState, runTask, runTone, runWords, scheduleOf, scheduleText, scheduleUtc, systemKeys, taskLabel } from '@/lib/system';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { CardQuery, Shown, SystemCard } from './parts';
@@ -134,26 +134,33 @@ function LastRun({ task, compact = false }: { task: AdminTask; compact?: boolean
           {run.error}
         </span>
       )}
-      <RunFigures run={run} />
+      <RunFigures task={task} run={run} />
     </span>
   );
 }
 
-/** What the run reports it did (its numeric summary: made, dropped, held...), each key as the job names it. */
-function RunFigures({ run }: { run: NonNullable<AdminTask['last']> }) {
+/** What the run reports it did (its summary: made, dropped, held...), each figure in the task's words where it has them, else as the job names it. */
+function RunFigures({ task, run }: { task: AdminTask; run: NonNullable<AdminTask['last']> }) {
   const { t, locale } = useI18n();
   const figures = runFigures(run);
   if (figures.length === 0) return null;
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-      {figures.map(([key, value]) => (
-        <span key={key} className="inline-flex items-baseline gap-1">
-          <span dir="ltr" className="font-mono">
-            {key}
+      {figures.map(([key, value]) => {
+        const label = runFigureLabel(task.queue, task.name, key, t);
+        return (
+          <span key={key} className="inline-flex items-baseline gap-1">
+            {label.mono ? (
+              <span dir="ltr" className="font-mono">
+                {label.name}
+              </span>
+            ) : (
+              <span>{label.name}</span>
+            )}
+            <span className="tabular-nums text-foreground">{runFigureValue(task.queue, task.name, key, value, t, locale)}</span>
           </span>
-          <span className="tabular-nums text-foreground">{typeof value === 'number' ? formatNumber(value, locale) : t(value ? 'common.yes' : 'common.no')}</span>
-        </span>
-      ))}
+        );
+      })}
     </span>
   );
 }

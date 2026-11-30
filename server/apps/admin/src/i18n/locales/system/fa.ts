@@ -234,6 +234,14 @@ export const fa = {
   'jobs.task.iap.sub-end': 'پایان اشتراک',
   'jobs.task.iap.rtdn': 'اعلان گوگل‌پلی',
 
+  // A run's figures: the task's words for its summary's keys.
+  'jobs.summary.later': '{duration} بعد',
+  'jobs.summary.maint.fields-resync.chunks': 'نوبت‌های پردازش',
+  'jobs.summary.maint.fields-resync.purgedFields': 'فیلدهایی که پاسخ‌هایشان حذف شد',
+  'jobs.summary.maint.fields-resync.purgedUsers': 'پاسخ‌های حذف‌شده (نفر)',
+  'jobs.summary.maint.fields-resync.bumped': 'بررسی دوباره‌ی کارت‌ها',
+  'jobs.summary.maint.fields-resync.again': 'اجرای دوباره',
+
   // Partitions
   'jobs.partitions.title': 'پارتیشن‌ها',
   'jobs.partitions.empty': 'جدول پارتیشن‌بندی‌شده‌ای نیست.',

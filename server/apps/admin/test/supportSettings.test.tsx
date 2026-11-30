@@ -200,6 +200,8 @@ describe('without support.manage', () => {
     // A saved reply opens to be read.
     await userEvent.setup().click(screen.getByRole('button', { name: 'Refund steps' }));
     const dialog = await screen.findByRole('dialog', { name: 'Saved reply' });
+    // Its inputs are disabled: the focus still goes inside the dialog (Radix's own), never stays behind it.
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(within(dialog).queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Delete' })).toBeNull();
   });

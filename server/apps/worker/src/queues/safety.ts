@@ -15,7 +15,7 @@ import {
 } from '@app/shared/server';
 import { Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
-import { takeLease } from '../lease.js';
+import { releaseLease, takeLease } from '../lease.js';
 import {
   reportEvidenceJob,
   reportFileJob,
@@ -147,14 +147,21 @@ export interface EvidenceSweepResult {
 
 export async function evidenceSweepJob(context: JobContext): Promise<EvidenceSweepResult> {
   const { services, config, log } = context;
-  if (!(await takeLease(context.redis, services.keys.jobLease(safetyJobNames.evidenceSweep), EVIDENCE_SWEEP_LEASE_MS, config.workerId))) {
+  const lease = services.keys.jobLease(safetyJobNames.evidenceSweep);
+  if (!(await takeLease(context.redis, lease, EVIDENCE_SWEEP_LEASE_MS, config.workerId))) {
     return { leased: false, purged: 0 };
   }
   let purged = 0;
-  for (let batch = 0; batch < EVIDENCE_SWEEP_BATCHES; batch += 1) {
-    const ids = await sweepReportEvidence(services.pg, EVIDENCE_SWEEP_BATCH);
-    purged += ids.length;
-    if (ids.length < EVIDENCE_SWEEP_BATCH) break;
+  try {
+    for (let batch = 0; batch < EVIDENCE_SWEEP_BATCHES; batch += 1) {
+      const ids = await sweepReportEvidence(services.pg, EVIDENCE_SWEEP_BATCH);
+      purged += ids.length;
+      if (ids.length < EVIDENCE_SWEEP_BATCH) break;
+    }
+  } catch (error) {
+    // Given back, so the queue's retry (minutes later, well inside the lease's time) runs instead of finding it held.
+    await releaseLease(context.redis, lease, config.workerId).catch((released: unknown) => log.warn({ err: released }, 'evidence sweep: the lease was not given back'));
+    throw error;
   }
   log.info({ purged }, 'evidence sweep: done');
   return { leased: true, purged };

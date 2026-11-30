@@ -25,9 +25,13 @@ export interface CardExtras {
   activeRecently?: boolean | undefined;
 }
 
-/** The catalogue a card is shown against: what is on, and which fields are public. */
+/**
+ * The catalogue a card is shown against: what is on, which fields are
+ * public, and which sensitive fields still hold answers of people without
+ * the consent (`purge`, until the worker deleted them).
+ */
 export interface CardCatalogue {
-  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean }>;
+  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined }>;
   promptsById: ReadonlyMap<number, { active: boolean }>;
 }
 
@@ -39,7 +43,11 @@ export interface CardRenderer {
    * When given, a cached card's fields and prompt answers are kept only
    * while the catalogue still shows them (a field turned off or made
    * private, a prompt turned off leave the card at once, before the cached
-   * card is built again under the next catalogue version).
+   * card is built again under the next catalogue version). A field made
+   * sensitive is left off every card until its answers without the consent
+   * are deleted: the card does not say who consented, and asking would cost
+   * a statement; the deletion moves those people's profile version, so
+   * their cards are built again without it before the mark is cleared.
    */
   catalogue?: CardCatalogue | undefined;
 }
@@ -86,7 +94,7 @@ export function renderCard(
       .filter((f) => {
         if (!deps.catalogue) return true;
         const def = deps.catalogue.fieldsById.get(f.f);
-        return def !== undefined && def.active && def.public;
+        return def !== undefined && def.active && def.public && def.purge !== true;
       })
       .map((f) => ({
       fieldId: f.f,
@@ -96,4 +104,40 @@ export function renderCard(
       ...(f.t !== undefined ? { text: f.t } : {}),
     })),
   };
+}
+
+/** A deck filter on a sensitive choice field: the options the viewer asked for (any of them). */
+export interface SensitiveFilter {
+  fieldId: number;
+  options: ReadonlySet<number>;
+}
+
+/**
+ * The viewer's choice filters (`preferences.filters`: a field key to option
+ * ids) on sensitive fields of the catalogue. Deck membership under such a
+ * filter tells the answer; once an answer given without the consent is
+ * deleted, a card built again must still pass them to stay in the deck.
+ */
+export function sensitiveFiltersOf(
+  filters: Readonly<Record<string, unknown>>,
+  fieldsByKey: ReadonlyMap<string, { id: number; kind: string; sensitive: boolean }>,
+): SensitiveFilter[] {
+  const out: SensitiveFilter[] = [];
+  for (const [key, values] of Object.entries(filters)) {
+    const def = fieldsByKey.get(key);
+    if (!def?.sensitive || (def.kind !== 'single' && def.kind !== 'multi') || !Array.isArray(values)) continue;
+    const options = new Set(values.filter((v): v is number => typeof v === 'number'));
+    if (options.size > 0) out.push({ fieldId: def.id, options });
+  }
+  return out;
+}
+
+/** Whether a card's answers pass these filters (a field not answered does not pass, as in the deck's own filters). */
+export function passesSensitiveFilters(card: CardSource, filters: readonly SensitiveFilter[]): boolean {
+  for (const filter of filters) {
+    const answer = card.fields.find((f) => f.f === filter.fieldId);
+    const chosen = answer?.o !== undefined ? [answer.o] : (answer?.os ?? []);
+    if (!chosen.some((option) => filter.options.has(option))) return false;
+  }
+  return true;
 }

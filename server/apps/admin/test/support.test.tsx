@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dueState, fillName, formatDue, replyText, searchTarget } from '../src/lib/support';
+import { dueState, fillName, formatDue, replyText, searchTarget, sentAlready } from '../src/lib/support';
+import { resetToastsForTests } from '../src/lib/toast';
 import { page } from './moderationFixtures';
 import { fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
-import { agent, detailOf, ME, MINA, NIKA, reader, replyOf, summaryOf, TAGS } from './supportFixtures';
+import { agent, detailOf, ME, messageOf, MINA, NIKA, reader, replyOf, summaryOf, TAGS } from './supportFixtures';
 
 /**
  * `/support` and `/support/:id`: the inbox's views and filters in the
@@ -283,6 +284,70 @@ describe('a request', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
+  it('sends an edited draft as its own message and closes with it when a send and close finds its earlier text sent and the request left open', async () => {
+    // The route's rule: a client id used before answers its message; it closes only a retry of that same text on the current rev.
+    const server = { rev: 3, status: 'open' as 'open' | 'answered' | 'closed', written: [] as { id: string; clientId: string; body: string }[] };
+    const answer = (message: { id: string; body: string }) => ({
+      ticket: summaryOf('12', { status: server.status, rev: server.rev, dueAt: undefined }),
+      message: { id: message.id, kind: 'message', author: { kind: 'staff', admin: ME }, body: message.body, at: '2026-11-29T10:00:00.000Z' },
+      sideEffects: 'done',
+    });
+    const api = ticketApi({
+      'GET /v1/admin/tickets/12': () =>
+        detailOf('12', {
+          rev: server.rev,
+          status: server.status,
+          messages: [...server.written.map((m) => messageOf(m.id, { author: { kind: 'staff', admin: ME }, body: m.body, at: '2026-11-29T10:00:00.000Z' })).reverse(), ...detailOf('12').messages],
+        }),
+      'POST /v1/admin/tickets/12/messages': (call) => {
+        const body = call.body as { body: string; clientId: string; close?: boolean; rev?: number };
+        const earlier = server.written.find((m) => m.clientId === body.clientId);
+        if (earlier) {
+          if (body.close && server.status !== 'closed' && earlier.body === body.body) {
+            if (body.rev !== server.rev) return problem(409, 'conflict', { reason: 'ticket_changed' });
+            server.status = 'closed';
+            server.rev += 1;
+          }
+          return answer(earlier);
+        }
+        if (body.close && body.rev !== server.rev) return problem(409, 'conflict', { reason: 'ticket_changed' });
+        const message = { id: String(904 + server.written.length), clientId: body.clientId, body: body.body };
+        server.written.push(message);
+        server.rev += 1;
+        server.status = body.close ? 'closed' : 'answered';
+        // The first plain Send is written, but its answer is lost.
+        return server.written.length === 1 ? problem(503, 'service_unavailable') : answer(message);
+      },
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/support/12', api);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(box, 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(server.written).toHaveLength(1));
+    // The agent edits the draft and sends and closes: the earlier text is there, the request is not closed by it.
+    await user.type(box, ', here is the fix.');
+    // Earlier tests' toasts (the same words among them) are cleared first.
+    resetToastsForTests();
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    expect(await screen.findByText('An earlier version of this message was sent; your edit is still here.')).toBeTruthy();
+    expect(server.status).toBe('answered');
+    expect(box.value).toBe('Hello, here is the fix.');
+    expect(router.state.location.pathname).toBe('/support/12');
+    // Send and close again: the edit is written as a new message and closes the request.
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/support'));
+    expect(server.written.map((m) => m.body)).toEqual(['Hello', 'Hello, here is the fix.']);
+    expect(server.status).toBe('closed');
+    const [first, second, third] = api.of('POST /v1/admin/tickets/12/messages').map((call) => call.body as Record<string, unknown>);
+    expect(second).toMatchObject({ body: 'Hello, here is the fix.', close: true, rev: 3, clientId: first!['clientId'] });
+    expect(third).toMatchObject({ body: 'Hello, here is the fix.', close: true, rev: 4 });
+    expect(third!['clientId']).not.toBe(first!['clientId']);
+    expect(await screen.findByText('Sent and closed.')).toBeTruthy();
+    // Its toasts go with it: the next test looks for the absence of these words.
+    resetToastsForTests();
+  });
+
   it('stays on a request that a send and close answered still open, and says sent, not closed', async () => {
     const api = ticketApi({ 'POST /v1/admin/tickets/12/messages': (call) => sent({ ...(call.body as Record<string, unknown>), close: false }) });
     const user = userEvent.setup();
@@ -292,6 +357,82 @@ describe('a request', () => {
     expect(await screen.findByText('Sent.')).toBeTruthy();
     expect(screen.queryByText('Sent and closed.')).toBeNull();
     expect(router.state.location.pathname).toBe('/support/12');
+  });
+
+  it('reads a request again after a send and close found it changed, and sends the next one on its new rev with the same draft', async () => {
+    let changed = false;
+    // Meanwhile another admin wrote the same words: not this admin's message, so the draft was not sent.
+    const fresh = detailOf('12', { rev: 5, messages: [messageOf('905', { author: { kind: 'staff', admin: MINA }, body: 'Done.' }), ...detailOf('12').messages] });
+    const api = ticketApi({
+      'GET /v1/admin/tickets/12': () => (changed ? fresh : detailOf('12')),
+      'POST /v1/admin/tickets/12/messages': (call) => {
+        if (!changed) {
+          changed = true;
+          return problem(409, 'conflict', { reason: 'ticket_changed' });
+        }
+        return sent(call.body as Record<string, unknown>, { rev: 6 });
+      },
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/support/12', api);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(box, 'Done.');
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    expect(await screen.findByText('It changed meanwhile and was reloaded. Check it and try again.')).toBeTruthy();
+    await waitFor(() => expect(api.of('GET /v1/admin/tickets/12').length).toBeGreaterThan(1));
+    expect(box.value).toBe('Done.');
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/support'));
+    const [first, second] = api.of('POST /v1/admin/tickets/12/messages').map((call) => call.body as Record<string, unknown>);
+    expect(first).toMatchObject({ body: 'Done.', close: true, rev: 3 });
+    expect(second).toMatchObject({ body: 'Done.', close: true, rev: 5 });
+    expect(second!['clientId']).toBe(first!['clientId']);
+  });
+
+  it('clears the draft and starts a new one when the request read again holds it as sent (its first answer was lost)', async () => {
+    let changed = false;
+    const api = ticketApi({
+      'GET /v1/admin/tickets/12': () =>
+        changed
+          ? detailOf('12', { rev: 4, status: 'answered', messages: [messageOf('904', { author: { kind: 'staff', admin: ME }, body: 'Refunded.', at: '2026-11-29T10:00:00.000Z' }), ...detailOf('12').messages] })
+          : detailOf('12'),
+      'POST /v1/admin/tickets/12/messages': (call) => {
+        if (!changed) {
+          // The plain Send was written but its answer never came; the send and close after it carries the rev read before.
+          changed = true;
+          return problem(409, 'conflict', { reason: 'ticket_changed' });
+        }
+        return sent(call.body as Record<string, unknown>, { status: 'answered' });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/support/12', api);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(box, 'Refunded.');
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    expect(await screen.findByText('This message was already sent; the request is still open.')).toBeTruthy();
+    expect(box.value).toBe('');
+    expect(await screen.findByText('Refunded.')).toBeTruthy();
+    // The next message is a new one: a new client id, never the same send again.
+    await user.type(box, 'Anything else?');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/tickets/12/messages')).toHaveLength(2));
+    const [first, second] = api.of('POST /v1/admin/tickets/12/messages').map((call) => call.body as Record<string, unknown>);
+    expect(second).toMatchObject({ body: 'Anything else?' });
+    expect(second!['clientId']).not.toBe(first!['clientId']);
+  });
+
+  it('tells a draft already sent by this admin from the same words by another, or an older own message', () => {
+    const none = new Set<string>();
+    const mine = messageOf('2', { author: { kind: 'staff', admin: ME }, body: 'Done.' });
+    expect(sentAlready({ messages: [mine] }, 'message', 'Done.', ME.id, none)).toBe(true);
+    expect(sentAlready({ messages: [messageOf('3', { author: { kind: 'staff', admin: MINA }, body: 'Done.' })] }, 'message', 'Done.', ME.id, none)).toBe(false);
+    // Only the newest of this admin's messages counts; a note is not a reply.
+    expect(sentAlready({ messages: [messageOf('4', { author: { kind: 'staff', admin: ME }, body: 'Later.' }), mine] }, 'message', 'Done.', ME.id, none)).toBe(false);
+    expect(sentAlready({ messages: [{ ...mine, kind: 'note' }] }, 'message', 'Done.', ME.id, none)).toBe(false);
+    expect(sentAlready(undefined, 'message', 'Done.', ME.id, none)).toBe(false);
+    // The thread held it before this draft was first sent: the same words sent earlier, not this draft.
+    expect(sentAlready({ messages: [mine] }, 'message', 'Done.', ME.id, new Set(['2']))).toBe(false);
   });
 
   it('reloads a request that changed meanwhile and says so', async () => {
@@ -311,6 +452,66 @@ describe('a request', () => {
     expect(await screen.findByText('It changed meanwhile and was reloaded. Check it and try again.')).toBeTruthy();
     expect(api.of('PATCH /v1/admin/tickets/12')[0]!.body).toEqual({ rev: 3, status: 'closed' });
     await waitFor(() => expect(reads).toBeGreaterThan(1));
+  });
+
+  it('keeps the draft and its client id when the same words of this admin were in the thread before the draft was first sent', async () => {
+    let changed = false;
+    const earlier = messageOf('880', { author: { kind: 'staff', admin: ME }, body: 'Refunded.', at: '2026-11-29T08:30:00.000Z' });
+    const before = detailOf('12', { messages: [messageOf('881', { body: 'Not yet.', at: '2026-11-29T08:40:00.000Z' }), earlier, ...detailOf('12').messages] });
+    // The person wrote again meanwhile (the page's rev is stale); this admin's newest reply is still the earlier one.
+    const after = detailOf('12', { rev: 5, messages: [messageOf('882', { body: 'Still nothing.', at: '2026-11-29T10:00:00.000Z' }), ...before.messages] });
+    const api = ticketApi(
+      {
+        'GET /v1/admin/tickets/12': () => (changed ? after : before),
+        'POST /v1/admin/tickets/12/messages': (call) => {
+          if (!changed) {
+            changed = true;
+            return problem(409, 'conflict', { reason: 'ticket_changed' });
+          }
+          return sent(call.body as Record<string, unknown>, { rev: 6 });
+        },
+      },
+      before,
+    );
+    const user = userEvent.setup();
+    renderPanel('/support/12', api);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(box, 'Refunded.');
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    expect((await screen.findAllByText('It changed meanwhile and was reloaded. Check it and try again.')).length).toBeGreaterThan(0);
+    expect(box.value).toBe('Refunded.');
+    await waitFor(() => expect(screen.getByText('Still nothing.')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/tickets/12/messages')).toHaveLength(2));
+    const [first, second] = api.of('POST /v1/admin/tickets/12/messages').map((call) => call.body as Record<string, unknown>);
+    expect(second).toMatchObject({ body: 'Refunded.', close: true, rev: 5 });
+    expect(second!['clientId']).toBe(first!['clientId']);
+  });
+
+  it('clears a draft already sent when the request read again was closed meanwhile, and does not call it open', async () => {
+    let changed = false;
+    const api = ticketApi({
+      'GET /v1/admin/tickets/12': () =>
+        changed
+          ? detailOf('12', { rev: 5, status: 'closed', messages: [messageOf('904', { author: { kind: 'staff', admin: ME }, body: 'Refunded.', at: '2026-11-29T10:00:00.000Z' }), ...detailOf('12').messages] })
+          : detailOf('12'),
+      'POST /v1/admin/tickets/12/messages': () => {
+        changed = true;
+        return problem(409, 'conflict', { reason: 'ticket_closed' });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/support/12', api);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await user.type(box, 'Refunded.');
+    // Toasts of earlier tests may still be up: count this one's.
+    const sentOpen = 'This message was already sent; the request is still open.';
+    const openBefore = screen.queryAllByText(sentOpen).length;
+    await user.click(screen.getByRole('button', { name: 'Send and close' }));
+    await waitFor(() => expect(box.value).toBe(''));
+    // The problem says it was closed; nothing calls it open.
+    expect((await screen.findAllByText('This request is closed. Reopen it to reply.')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(sentOpen)).toHaveLength(openBefore);
   });
 
   it('assigns to the admin and back, changes the category and adds a tag, each with the rev', async () => {

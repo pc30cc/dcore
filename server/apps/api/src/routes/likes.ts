@@ -40,7 +40,8 @@ export const likeRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: fullOnly,
       config: {
-        pgBudget: 0,
+        // The visibility rule and the card, in one statement (none for an id that does not decode, or the viewer's own).
+        pgBudget: 1,
         rateLimit: {
           max: 120,
           timeWindow: 3_600_000,

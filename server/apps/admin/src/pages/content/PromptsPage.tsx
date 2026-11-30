@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { focusFirstInput } from '@/lib/dialogFocus';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -268,9 +269,11 @@ function PromptDialog({ prompt, writer, onClose, onSaved }: { prompt: AdminPromp
   }
 
   const title = base === null ? t('content.prompts.new') : readOnly ? t('content.prompts.viewTitle') : t('content.prompts.edit');
+  // An edit saves once something differs from the prompt as loaded; a new one is checked when saved.
+  const unchanged = base !== null && promptUpdateBody(form, base) === null;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent wide className="max-h-[90dvh]">
+      <DialogContent wide className="max-h-[90dvh]" onOpenAutoFocus={focusFirstInput}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -309,7 +312,7 @@ function PromptDialog({ prompt, writer, onClose, onSaved }: { prompt: AdminPromp
               {readOnly ? t('common.close') : t('common.cancel')}
             </Button>
             {!readOnly && (
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" disabled={busy || unchanged}>
                 {busy ? t('common.saving') : base === null ? t('content.prompts.create') : t('form.save')}
               </Button>
             )}

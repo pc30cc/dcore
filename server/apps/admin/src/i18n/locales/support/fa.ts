@@ -114,6 +114,7 @@ export const fa = {
   'ticket.sent': 'ارسال شد.',
   'ticket.sentClosed': 'ارسال شد و درخواست بسته شد.',
   'ticket.sentEarlier': 'نسخه‌ی پیشین این پیام ارسال شده بود؛ متن ویرایش‌شده هنوز اینجاست.',
+  'ticket.sentOpen': 'این پیام پیش‌تر ارسال شده بود؛ درخواست هنوز باز است.',
   'ticket.noteAdded': 'یادداشت افزوده شد.',
   'ticket.savedReplies': 'پاسخ‌های آماده',
   'ticket.savedReplies.search': 'جستجو در پاسخ‌های آماده',

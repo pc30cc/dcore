@@ -16,8 +16,9 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * runs it: closed reports whose evidence retention is over lose their
  * evidence and the reporter's words, a report a legal hold names keeps them
  * until the hold is released, the report's own record (reason, context,
- * status, resolution) stays, batches go on until the backlog is done, and a
- * second runner holding no lease does nothing.
+ * status, resolution) stays, batches go on until the backlog is done, a
+ * second runner holding no lease does nothing, and a failing run gives its
+ * lease back for the queue's retry.
  */
 
 describe.skipIf(!hasDatabase || !hasRedis)('evidence sweep (PostgreSQL as app_rw, Valkey)', () => {
@@ -129,6 +130,36 @@ describe.skipIf(!hasDatabase || !hasRedis)('evidence sweep (PostgreSQL as app_rw
     const { result, tally } = await statementCounter.measure(() => evidenceSweepJob(context));
     expect(result).toEqual({ leased: true, purged: EVIDENCE_SWEEP_BATCH + 3 });
     expect(tally.statements).toBe(2);
+  });
+
+  it('gives its lease back when a step fails, so the queue’s retry runs instead of finding it held', async () => {
+    await freeLease();
+    const leaseKey = keys.jobLease(safetyJobNames.evidenceSweep);
+    const ended = createPool({ connectionString: db.urlFor(role.name, role.password), applicationName: 'evidence-sweep-ended', max: 1 });
+    await ended.end();
+    const failing: JobContext = { ...context, services: { ...context.services, pg: ended } };
+    await expect(evidenceSweepJob(failing)).rejects.toThrow();
+    expect(await redis.exists(leaseKey)).toBe(0);
+    // The retry (ten minutes later on the queue, inside the lease's half hour) does the day's work.
+    const due = await closedReport(await person(), -1);
+    expect(await evidenceSweepJob(context)).toEqual({ leased: true, purged: 1 });
+    expect(await report(due)).toMatchObject({ cleared: true });
+    // A failing run never gives back a lease another runner holds now.
+    await freeLease();
+    let calls = 0;
+    const takenOver = new Proxy(pg, {
+      get(target, property, receiver): unknown {
+        if (property !== 'query') return Reflect.get(target, property, receiver) as unknown;
+        return async () => {
+          calls += 1;
+          await redis.set(leaseKey, 'sweep-b', 'PX', 60_000);
+          throw new Error('connection lost');
+        };
+      },
+    });
+    await expect(evidenceSweepJob({ ...context, services: { ...context.services, pg: takenOver } })).rejects.toThrow(/connection lost/);
+    expect(calls).toBe(1);
+    expect(await redis.get(leaseKey)).toBe('sweep-b');
   });
 
   it('is scheduled daily in the safety queue and runs by name', async () => {

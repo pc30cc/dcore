@@ -3,13 +3,14 @@ import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { focusFirstInput } from '@/lib/dialogFocus';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { createSupportTag, focusWithoutSelect, storeTag, updateSupportTag } from '@/lib/support';
+import { createSupportTag, storeTag, updateSupportTag } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 
 /** A new tag, or a tag's new name; a name in use (any case) or a full list is said at the field. */
@@ -51,7 +52,7 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent onOpenAutoFocus={focusWithoutSelect}>
+      <DialogContent onOpenAutoFocus={focusFirstInput}>
         <DialogHeader>
           <DialogTitle>{tag ? t('supportTags.rename') : t('supportTags.add')}</DialogTitle>
         </DialogHeader>

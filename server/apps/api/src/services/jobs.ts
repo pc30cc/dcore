@@ -1,4 +1,4 @@
-import { jobId, queuePrefix, queueRetention, type ActiveQueueName, type JobName } from '@app/shared/server';
+import { ADVANCE_MIN_MS, advanceDelayed, jobId, queuePrefix, queueRetention, type ActiveQueueName, type JobName } from '@app/shared/server';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
@@ -24,8 +24,12 @@ export interface JobOptions {
   transient?: boolean | undefined;
 }
 
-/** What arming a fixed-id job did: added anew, a delayed one made to run now, or one already waiting left as it is. */
-export type ArmOutcome = 'added' | 'promoted' | 'waiting';
+/**
+ * What arming a fixed-id job did: added anew, a delayed one made to run now,
+ * a delayed one moved earlier (to the delay asked), or one already waiting
+ * (or due sooner) left as it is.
+ */
+export type ArmOutcome = 'added' | 'promoted' | 'advanced' | 'waiting';
 
 export interface JobProducer {
   /** Adds a job the worker runs (`queueJobs`); throws when Valkey cannot take it. */
@@ -33,8 +37,10 @@ export interface JobProducer {
   /**
    * Arms a job kept under a fixed id: one the queue still keeps as failed
    * or finished is removed and added again (an add would be swallowed by
-   * the id); a delayed one runs now when `delayMs` is 0, else keeps its
-   * time; one waiting or running is left. Throws when Valkey cannot take it.
+   * the id); a delayed one runs now when `delayMs` is 0, runs `delayMs`
+   * from now when that is sooner than its time, else keeps its time (a job
+   * is never moved later); one waiting or running is left. Throws when
+   * Valkey cannot take it.
    */
   arm<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options?: JobOptions): Promise<ArmOutcome>;
   close(): Promise<void>;
@@ -95,7 +101,8 @@ export class BullJobProducer implements JobProducer {
       if (kept) {
         const state = await kept.getState();
         if (state === 'delayed') {
-          if (options.delayMs) return 'waiting';
+          // Sooner when asked sooner (a job delayed for the card version gate, then a save that needs a run soon).
+          if (options.delayMs) return (await advanceDelayed(this.redis, target, id, options.delayMs)) ? 'advanced' : 'waiting';
           // Moved to waiting unless it left the delayed set meanwhile (then it runs anyway).
           await kept.promote().catch(() => undefined);
           return 'promoted';
@@ -133,25 +140,49 @@ export interface RecordedJob {
 export class MemoryJobProducer implements JobProducer {
   readonly jobs: RecordedJob[] = [];
   failWith: Error | null = null;
+  /** When each delayed job is due (ms), by queue and id. */
+  private readonly due = new Map<string, number>();
+
+  constructor(private readonly now: () => number = Date.now) {}
 
   async add<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options: JobOptions = {}): Promise<void> {
     if (this.failWith) throw new JobsUnavailableError(this.failWith);
     if (this.jobs.some((job) => job.queue === queue && job.id === id)) return;
     this.jobs.push({ queue, name, id, data, options });
+    if (options.delayMs) this.due.set(`${queue}/${id}`, this.now() + options.delayMs);
   }
 
   async arm<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options: JobOptions = {}): Promise<ArmOutcome> {
     if (this.failWith) throw new JobsUnavailableError(this.failWith);
     const index = this.jobs.findIndex((job) => job.queue === queue && job.id === id);
     const kept = this.jobs[index];
+    const key = `${queue}/${id}`;
     if (kept && !kept.failed) {
-      if (options.delayMs || !kept.options.delayMs) return 'waiting';
-      kept.options = { ...kept.options, delayMs: 0 };
-      return 'promoted';
+      const dueAt = this.due.get(key);
+      // Waiting or running already: left.
+      if (!kept.options.delayMs || dueAt === undefined) return 'waiting';
+      if (!options.delayMs) {
+        kept.options = { ...kept.options, delayMs: 0 };
+        this.due.delete(key);
+        return 'promoted';
+      }
+      const now = this.now();
+      if (now + options.delayMs + ADVANCE_MIN_MS > dueAt) return 'waiting';
+      kept.options = { ...kept.options, delayMs: options.delayMs };
+      this.due.set(key, now + options.delayMs);
+      return 'advanced';
     }
-    if (kept) this.jobs.splice(index, 1);
+    if (kept) {
+      this.jobs.splice(index, 1);
+      this.due.delete(key);
+    }
     await this.add(queue, name, id, data, options);
     return 'added';
+  }
+
+  /** When the kept delayed job under this id is due (tests); undefined when none is delayed. */
+  dueAt(queue: ActiveQueueName, id: string): number | undefined {
+    return this.due.get(`${queue}/${id}`);
   }
 
   /** The kept job under this id used up its attempts (tests). */

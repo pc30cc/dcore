@@ -350,6 +350,72 @@ describe('the jobs page', () => {
     expect(taskCell.getByText('Next').closest('.lg\\:hidden')).not.toBeNull();
   });
 
+  it('words the figures of a Discover filters run in each language, with when it runs again as a length of time', async () => {
+    const resync = task('maint', 'fields-resync', {
+      every: 600_000,
+      last: run({ summary: { leased: true, chunks: 3, purgedFields: 1, purgedUsers: 23, bumped: true, again: 120_000 } }),
+      runnable: true,
+    });
+    const figures = queues({ tasks: [resync, task('maint', 'sessions-cleanup', { last: run({ summary: { leased: true, deleted: 4, chunks: 2 } }) })] });
+    const cases = [
+      {
+        locale: 'en',
+        title: 'Scheduled tasks',
+        task: 'Discover filters',
+        words: [
+          ['Batches walked', '3'],
+          ['Fields with answers deleted', '1'],
+          ['Answers deleted (people)', '23'],
+          ['Cards checked again', 'Yes'],
+          ['Runs again', `${unbreakable('2 min')} later`],
+        ],
+      },
+      {
+        locale: 'fa',
+        title: 'کارهای زمان‌بندی‌شده',
+        task: 'بازسازی فیلترهای کشف',
+        words: [
+          ['نوبت‌های پردازش', '۳'],
+          ['فیلدهایی که پاسخ‌هایشان حذف شد', '۱'],
+          ['پاسخ‌های حذف‌شده (نفر)', '۲۳'],
+          ['بررسی دوباره‌ی کارت‌ها', 'بله'],
+          ['اجرای دوباره', `${unbreakable('۲ دقیقه')} بعد`],
+        ],
+      },
+      {
+        locale: 'tr',
+        title: 'Zamanlanmış görevler',
+        task: 'Keşfet filtreleri',
+        words: [
+          ['İşlenen parça', '3'],
+          ['Yanıtları silinen hassas alan', '1'],
+          ['Silinen yanıtlar (kişi)', '23'],
+          ['Kartların yeniden denetimi', 'Evet'],
+          ['Yeniden çalışma', `${unbreakable('2 dk.')} sonra`],
+        ],
+      },
+    ] as const;
+    for (const { locale, title, task: name, words } of cases) {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/queues': () => figures }), { locale });
+      const tasks = await card(title);
+      const row = within(tasks.getByRole('row', { name: new RegExp(name) }));
+      for (const [label, value] of words) {
+        const shown = row.getAllByText(label)[0]!;
+        // Words, in the panel's direction: no code font, no forced left-to-right.
+        expect(shown.className).not.toContain('font-mono');
+        expect(shown.hasAttribute('dir')).toBe(false);
+        expect(shown.nextElementSibling?.textContent).toBe(value);
+      }
+      // No raw key and no bare milliseconds.
+      for (const key of ['chunks', 'purgedFields', 'purgedUsers', 'bumped', 'again']) expect(row.queryByText(key)).toBeNull();
+      expect(row.queryByText(/120[,.]?000|۱۲۰٬۰۰۰/)).toBeNull();
+      // Another task's figures without words keep their key (the words are the task's own).
+      const other = within(tasks.getByRole('row', { name: /Old sessions|نشست‌های قدیمی|Eski oturumların/ }));
+      expect(other.getAllByText('chunks')[0]!.className).toContain('font-mono');
+      view.unmount();
+    }
+  });
+
   it('writes a run under a second in milliseconds, 0 ms included', async () => {
     const figures = queues({
       tasks: [

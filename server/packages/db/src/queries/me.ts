@@ -94,7 +94,14 @@ export interface ProfileWrite {
   /** When about or the job title changed: the moderation state of the texts. */
   textState?: number | undefined;
   onboardingStep?: number | undefined;
-  fields?: { remove: number[]; set: { fieldId: number; num: number | null; opt: number | null; opts: number[] | null; txt: string | null }[] } | undefined;
+  /**
+   * `sensitiveConsent`: the sensitive-fields consent kind. An answer to a
+   * field the table marks sensitive is stored only while the person holds
+   * that consent (not withdrawn), whatever the catalogue in memory said.
+   */
+  fields?:
+    | { remove: number[]; set: { fieldId: number; num: number | null; opt: number | null; opts: number[] | null; txt: string | null }[]; sensitiveConsent: number }
+    | undefined;
   prompts?: { remove: number[]; set: { position: number; promptId: number; answer: string; status: number }[] } | undefined;
 }
 
@@ -162,6 +169,9 @@ export const writeProfile = defineQuery({ name: 'me.writeProfile', statements: 1
   SELECT ${userId}::bigint, x.f, x.n, x.o, CASE WHEN x.os IS NULL THEN NULL ELSE x.os::smallint[] END, x.t
     FROM unnest(${rows.map((r) => r.fieldId)}::smallint[], ${rows.map((r) => r.num)}::integer[], ${rows.map((r) => r.opt)}::smallint[],
                 ${rows.map((r) => (r.opts === null ? null : `{${r.opts.join(',')}}`))}::text[], ${rows.map((r) => r.txt)}::text[]) AS x(f, n, o, os, t)
+   WHERE NOT EXISTS (SELECT 1 FROM profile_field_defs d WHERE d.id = x.f AND d.is_sensitive)
+      OR EXISTS (SELECT 1 FROM user_consents k
+                  WHERE k.user_id = ${userId}::bigint AND k.kind = ${w.fields.sensitiveConsent}::smallint AND k.withdrawn_at IS NULL)
   ON CONFLICT (user_id, field_id) DO UPDATE SET num = EXCLUDED.num, opt = EXCLUDED.opt, opts = EXCLUDED.opts, txt = EXCLUDED.txt
    WHERE (v.num, v.opt, v.opts, v.txt) IS DISTINCT FROM (EXCLUDED.num, EXCLUDED.opt, EXCLUDED.opts, EXCLUDED.txt)
 )`);

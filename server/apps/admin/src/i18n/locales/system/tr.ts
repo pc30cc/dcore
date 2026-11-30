@@ -234,6 +234,14 @@ export const tr = {
   'jobs.task.iap.sub-end': 'Abonelik bitişi',
   'jobs.task.iap.rtdn': 'Google Play bildirimi',
 
+  // A run's figures: the task's words for its summary's keys.
+  'jobs.summary.later': '{duration} sonra',
+  'jobs.summary.maint.fields-resync.chunks': 'İşlenen parça',
+  'jobs.summary.maint.fields-resync.purgedFields': 'Yanıtları silinen hassas alan',
+  'jobs.summary.maint.fields-resync.purgedUsers': 'Silinen yanıtlar (kişi)',
+  'jobs.summary.maint.fields-resync.bumped': 'Kartların yeniden denetimi',
+  'jobs.summary.maint.fields-resync.again': 'Yeniden çalışma',
+
   // Partitions
   'jobs.partitions.title': 'Bölümler',
   'jobs.partitions.empty': 'Bölümlenmiş tablo yok.',

@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { focusFirstInput } from '@/lib/dialogFocus';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { NativeSelect } from '@/components/ui/select';
@@ -166,10 +167,12 @@ export function FieldDialog({ field, writer, onClose, onSaved }: { field: AdminF
   const kindFixed = !creating;
   const privateFixed = base?.public === false;
   const sensitiveFixed = base?.sensitive === true;
+  // An edit saves once something differs from the field as loaded; a new one is checked when saved.
+  const unchanged = base !== null && fieldUpdateBody(form, base) === null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent wide className="max-h-[90dvh]">
+      <DialogContent wide className="max-h-[90dvh]" onOpenAutoFocus={focusFirstInput}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -436,7 +439,7 @@ export function FieldDialog({ field, writer, onClose, onSaved }: { field: AdminF
               {readOnly ? t('common.close') : t('common.cancel')}
             </Button>
             {!readOnly && (
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" disabled={busy || unchanged}>
                 {busy ? t('common.saving') : creating ? t('content.fields.create') : t('form.save')}
               </Button>
             )}

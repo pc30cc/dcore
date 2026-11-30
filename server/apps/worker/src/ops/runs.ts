@@ -4,21 +4,24 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
 /**
- * The run recorder: when a scheduled job (a scheduler's occurrence) or a run
- * started from the jobs page ends, its outcome goes to `ops:runs` (field
- * `<queue>/<job>`) and, when it worked, its time to `ops:runs:ok`; BullMQ
- * keeps finished jobs for an hour only, so this is how the page tells when
- * a nightly task last ran. Other jobs (the per-person ones) are not
- * recorded. The record holds no job id, data or message (shared
- * `ops/runs.ts`); a failure to write it is logged, never thrown, so a
- * listener can never stop the worker.
+ * The run recorder: when a scheduled job (a scheduler's occurrence), a run
+ * started from the jobs page or a task armed under its own fixed id (the id
+ * is its name: `maint/fields-resync`) ends, its outcome goes to `ops:runs`
+ * (field `<queue>/<job>`) and, when it worked, its time to `ops:runs:ok`;
+ * BullMQ keeps finished jobs for an hour only, so this is how the page tells
+ * when a task last ran. Other jobs (the per-person ones) are not recorded.
+ * A run that moved its job back to delayed (it runs again later) ended too:
+ * BullMQ reports neither completion nor failure for it, so the job records
+ * it itself (`recordMovedRun`). The record holds no job id, data or message
+ * (shared `ops/runs.ts`); a failure to write it is logged, never thrown, so
+ * a listener can never stop the worker.
  */
 
 type Finished = Pick<Job, 'id' | 'name' | 'queueName' | 'repeatJobKey' | 'attemptsMade' | 'opts' | 'processedOn' | 'finishedOn'>;
 
 /** Whether a finished job is one the recorder keeps. */
-export function isRecorded(job: Pick<Job, 'id' | 'repeatJobKey'>): boolean {
-  return Boolean(job.repeatJobKey) || isManualRunId(job.id);
+export function isRecorded(job: Pick<Job, 'id' | 'repeatJobKey'> & { name?: string | undefined }): boolean {
+  return Boolean(job.repeatJobKey) || isManualRunId(job.id) || (job.id !== undefined && job.id === job.name);
 }
 
 /** The record of a finished job. */
@@ -47,7 +50,30 @@ export async function recordRun(redis: Redis, keys: KeyBuilder, job: Finished, r
   await multi.exec();
 }
 
-/** Records the scheduled and hand-started jobs this worker finishes. */
+/**
+ * The record of a recorded job's run that ended by moving the job back to
+ * delayed (the processor then throws `DelayedError`): a finished run with
+ * this result, its attempt the one running.
+ */
+export async function recordMovedRun(redis: Redis, keys: KeyBuilder, log: Logger, job: Finished, result: unknown, now: number = Date.now()): Promise<void> {
+  if (!isRecorded(job)) return;
+  // Read one by one: a BullMQ job's queue name is a getter, which a spread would lose.
+  const ended: Finished = {
+    name: job.name,
+    queueName: job.queueName,
+    opts: job.opts,
+    attemptsMade: (job.attemptsMade ?? 0) + 1,
+    finishedOn: now,
+    ...(job.id !== undefined ? { id: job.id } : {}),
+    ...(job.repeatJobKey !== undefined ? { repeatJobKey: job.repeatJobKey } : {}),
+    ...(job.processedOn !== undefined ? { processedOn: job.processedOn } : {}),
+  };
+  await recordRun(redis, keys, ended, runRecordOf(ended, { ok: true, result }, now)).catch((error: unknown) =>
+    log.warn({ err: error, queue: job.queueName, job: job.name }, 'run recorder: the outcome was not written'),
+  );
+}
+
+/** Records the scheduled, hand-started and fixed-id jobs this worker finishes. */
 export function attachRunRecorder(worker: Worker, options: { redis: Redis; keys: KeyBuilder; log: Logger }): void {
   const { redis, keys, log } = options;
   const write = (job: Finished, outcome: { ok: true; result: unknown } | { ok: false; error: unknown }): void => {

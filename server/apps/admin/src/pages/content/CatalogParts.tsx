@@ -35,9 +35,15 @@ export function ActiveCell({ active, writer, busy, label, onChange }: { active: 
   return <Switch checked={active} disabled={busy} onCheckedChange={onChange} aria-label={label} dir={dir} />;
 }
 
-/** A row's menu: Edit for a writer, View for a reader. */
+/**
+ * A row's menu: Edit for a writer, View for a reader. The dialog it opens
+ * keeps the focus it gives its first input: the menu, closing after it,
+ * does not take the focus back to its button (the dialog's focus trap would
+ * pull it back with the input's text selected).
+ */
 export function RowMenu({ writer, label, onOpen }: { writer: boolean; label: string; onOpen: () => void }) {
   const { t, dir } = useI18n();
+  const opened = useRef(false);
   return (
     <DropdownMenu dir={dir}>
       <DropdownMenuTrigger asChild>
@@ -45,8 +51,20 @@ export function RowMenu({ writer, label, onOpen }: { writer: boolean; label: str
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onOpen}>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (!opened.current) return;
+          opened.current = false;
+          event.preventDefault();
+        }}
+      >
+        <DropdownMenuItem
+          onSelect={() => {
+            opened.current = true;
+            onOpen();
+          }}
+        >
           {writer ? <Pencil aria-hidden="true" /> : <Eye aria-hidden="true" />}
           {writer ? t('common.edit') : t('content.view')}
         </DropdownMenuItem>

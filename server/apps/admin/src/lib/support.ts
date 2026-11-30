@@ -342,13 +342,25 @@ export function replyMatches(reply: Pick<AdminSupportReply, 'title' | 'body'>, q
   return [reply.title, ...Object.values(reply.body)].some((text) => text?.toLocaleLowerCase().includes(q));
 }
 
-/** A dialog opens with its first field focused, its text not selected (a key would replace it). */
-export function focusWithoutSelect(event: Event): void {
-  event.preventDefault();
-  (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('input, textarea')?.focus();
-}
-
 /** A new draft's id: a resend with it answers the first send's result, never a second message. */
 export function newClientId(): string {
   return crypto.randomUUID();
+}
+
+/**
+ * Whether a request's thread holds `body` as the admin's newest message of
+ * that kind, written after the draft was first sent (not among `before`, the
+ * messages the thread held then): a send whose answer was lost wrote it, so
+ * that draft is sent. The same words sent earlier are not this draft.
+ */
+export function sentAlready(
+  detail: Pick<AdminTicketDetail, 'messages'> | undefined,
+  kind: 'message' | 'note',
+  body: string,
+  adminId: string,
+  before: ReadonlySet<string>,
+): boolean {
+  // Newest first, as the API answers.
+  const mine = detail?.messages.find((message) => message.kind === kind && message.author.kind === 'staff' && message.author.admin?.id === adminId);
+  return mine !== undefined && !before.has(mine.id) && mine.body === body;
 }

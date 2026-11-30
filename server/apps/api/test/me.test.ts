@@ -362,6 +362,30 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       expect(meSchema.parse((await call(h, '/v1/me', { token: user.token })).json()).profile?.fields).toEqual([]);
     });
 
+    it('stores no answer to a field the table marks sensitive without the consent, even when this process has not loaded the change yet', async () => {
+      const { id: creed } = await row<{ id: number }>(
+        db,
+        `INSERT INTO profile_field_defs (type, key, i18n, options) VALUES (1, 'creed', '{"en": "Creed"}', '[{"id": 1}, {"id": 2}]') RETURNING id`,
+      );
+      await setAppConfig(h, 'deck.pass_return_days', 30);
+      // Made sensitive in the database; this process has not heard of it yet (its catalogue still says otherwise).
+      await db.sql.query(`UPDATE profile_field_defs SET is_sensitive = true WHERE id = $1`, [creed]);
+      const user = await seed({ name: 'Ira' });
+      await call(h, '/v1/me', { token: user.token });
+      const answer = (option: number) => call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { fields: [{ fieldId: creed, option }] } });
+      const without = await answer(1);
+      expect(without.statusCode, without.body).toBe(200);
+      // No statement more: the check is part of the write (the edit, the fresh view, at most the stored completeness).
+      expect(statements(without)).toBeLessThanOrEqual(3);
+      expect(strict(ownProfileSchema, without.json()).fields).toEqual([]);
+      expect(await rows(db, 'SELECT 1 FROM profile_field_values WHERE user_id = $1 AND field_id = $2', [user.id, creed])).toHaveLength(0);
+      // With the consent it is stored.
+      await db.sql.query(`INSERT INTO user_consents (user_id, kind, version) VALUES ($1, 4, 1)`, [user.id]);
+      const consented = await answer(2);
+      expect(consented.statusCode, consented.body).toBe(200);
+      expect(strict(ownProfileSchema, consented.json()).fields).toEqual([{ fieldId: creed, option: 2 }]);
+    });
+
     it('needs the name before anything else of the profile', async () => {
       const user = await seed({ status: 1 });
       const res = await call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { about: 'Hello' } });

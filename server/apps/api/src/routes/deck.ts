@@ -4,7 +4,7 @@ import { cardChangedSince, DeckFlag, dropFromDeck, jobId, loadCards, readDeckHea
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { HttpProblem } from '../lib/problem.js';
 import { activeAccount } from '../services/active.js';
-import { renderCard } from '../services/cards.js';
+import { passesSensitiveFilters, renderCard, sensitiveFiltersOf } from '../services/cards.js';
 import { requireScope } from '../services/session.js';
 
 /**
@@ -24,6 +24,11 @@ import { requireScope } from '../services/session.js';
  *   card the cache holds for the old version. A card built at a newer
  *   version moves the queue's entry to it (with the stamp it was checked
  *   against), so it is not built again.
+ * - A card built again (a change since the entry, or the cache no longer
+ *   holding the entry's version) must still pass the viewer's choice filters
+ *   on sensitive fields, else the person leaves the deck: the deletion of an
+ *   answer given without the consent does not leave them there, where being
+ *   in a deck filtered on it would tell the answer. In memory, no statement.
  * - When the queue runs low (`deck.refill.refill_below`) or is gone, a
  *   refill is queued for the worker (one per person per 30 seconds). An
  *   empty page while a refill is due says `exhausted: false`; `exhausted:
@@ -97,6 +102,7 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       // Cards for a page and its replacements: a person whose card is gone is skipped too.
+      const sensitiveFilters = sensitiveFiltersOf(preferences.filters, cfg.fieldsByKey);
       const cards: ProfileCard[] = [];
       const newer: DeckEntry[] = [];
       let consumed = head.broken.length + (entries.length - visible.length);
@@ -116,7 +122,8 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
           if (cards.length >= limit) break;
           consumed += 1;
           const card = loaded.cards.get(entry.userId);
-          if (!card) {
+          const rebuilt = card !== undefined && (stale.has(entry.userId) || card.v !== entry.version);
+          if (!card || (rebuilt && sensitiveFilters.length > 0 && !passesSensitiveFilters(card, sensitiveFilters))) {
             drop.push(entry.userId);
             continue;
           }

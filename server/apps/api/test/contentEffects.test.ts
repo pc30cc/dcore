@@ -1,5 +1,22 @@
+import { createPool, type Pool } from '@app/db';
 import { adminFieldResultSchema, adminPromptResultSchema, configSchema, deckPageSchema, meSchema, profileCardSchema } from '@app/shared';
-import { CdnUrlSigner, FakeObjectStorage, cellCentre, homeCell, writeDeck, type MediaStore } from '@app/shared/server';
+import {
+  CATALOGUE_BUMP_GAP_MS,
+  CdnUrlSigner,
+  FIELDS_RESYNC_DELAY_MS,
+  FIELDS_RESYNC_JOB_ID,
+  FakeObjectStorage,
+  FakeRealtimePublisher,
+  cellCentre,
+  homeCell,
+  requestCatalogueBump,
+  runRecordSchema,
+  writeDeck,
+  type MediaStore,
+} from '@app/shared/server';
+import { loadConfig as loadWorkerConfig, maintQueue, startWorker, type WorkerRuntime } from '@app/worker';
+import { Queue } from 'bullmq';
+import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, row, seedUser, type TestDatabase } from './accountSupport.js';
@@ -14,7 +31,11 @@ import { hasInfrastructure } from './support.js';
  * catalogue version bump waits behind its ten-minute gate, so the cached
  * card is filtered against the catalogue in memory). The person's own
  * `/v1/me` keeps both answers, and the configuration's and the own view's
- * ETags move.
+ * ETags move. A field made sensitive while the walk waits behind the card
+ * version gate: the save moves the waiting job to run within two minutes,
+ * its answers leave every card until they are cleaned, and the run (the
+ * worker's, on BullMQ) deletes those given without the consent and is
+ * recorded for the jobs page.
  */
 
 const CDN_KEY = 'content-test-cdn-signing-key-0123456789';
@@ -139,4 +160,222 @@ describe.skipIf(!hasInfrastructure)('catalogue edits on cards (PostgreSQL, Valke
     expect(String(me.headers['etag'])).not.toBe(meTag);
     expect(String(after.headers['etag'])).not.toBe(configTag);
   });
+});
+
+describe.skipIf(!hasInfrastructure)('a field made sensitive while the walk waits for the gate (PostgreSQL, Valkey, BullMQ)', () => {
+  let db: TestDatabase;
+  let h: AdminHarness;
+  let owner: AdminSession;
+  let pool: Pool;
+  let worker: WorkerRuntime | null = null;
+  let queue: Queue;
+  const media: MediaStore = {
+    storage: new FakeObjectStorage(),
+    privateBucket: 'uploads',
+    mediaBucket: 'media',
+    urls: new CdnUrlSigner({ baseUrl: 'https://cdn.test.invalid', signingKey: CDN_KEY, scheme: 'hmac' }),
+  };
+
+  beforeAll(async () => {
+    db = await migratedDatabase();
+    // No job producer given: the app's own, on BullMQ.
+    h = await startAdminHarness(db, {}, { media });
+    owner = await adminAs(h, 'superadmin');
+    pool = createPool({ connectionString: db.url, applicationName: 'content-effects-worker', max: 2 });
+    queue = new Queue('maint', { connection: h.redis, prefix: `${h.prefix}bull` });
+  }, 120_000);
+
+  afterAll(async () => {
+    await worker?.stop();
+    await queue?.close();
+    await pool?.end();
+    await h?.close();
+    await db?.drop();
+  });
+
+  async function person(name: string) {
+    const user = await seedUser(h, { name, gender: 1, interestedIn: 4, country: 'TR' });
+    await db.sql.query(`UPDATE profiles SET text_state = 2, about = 'Hello' WHERE user_id = $1`, [user.id]);
+    return user;
+  }
+
+  /** When the fixed job runs (ms), from BullMQ's delayed set; null when it is not delayed. */
+  const dueAt = async () => {
+    const score = await h.redis.zscore(queue.toKey('delayed'), FIELDS_RESYNC_JOB_ID);
+    return score === null ? null : Math.floor(Number(score) / 0x1000);
+  };
+
+  it('runs the deletion within two minutes of the save, never behind the gate, and keeps the answers off cards meanwhile', async () => {
+    const created = await admin(
+      h,
+      '/v1/admin/fields',
+      { key: 'faith', kind: 'single', labels: { en: 'Faith', fa: 'باور' }, options: [{ labels: { en: 'One' } }, { labels: { en: 'Two' } }] },
+      { token: owner.accessToken, method: 'POST' },
+    );
+    expect(created.statusCode, created.body).toBe(201);
+    const field = adminFieldResultSchema.parse(created.json()).field;
+    const ana = await person('Ana');
+    const ben = await person('Ben');
+    const viewer = await person('Cem');
+    await db.sql.query(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $3, 1), ($2, $3, 2)`, [ana.id, ben.id, field.id]);
+    // Ben agreed to sensitive fields; Ana did not.
+    await db.sql.query(`INSERT INTO user_consents (user_id, kind, version) VALUES ($1, 4, 1)`, [ben.id]);
+    const shown = async (target: { publicUid: string }) => {
+      const res = await call(h, `/v1/profiles/${target.publicUid}`, { token: viewer.token });
+      expect(res.statusCode, res.body).toBe(200);
+      return profileCardSchema.parse(res.json()).fields.map((f) => f.fieldId);
+    };
+    expect(await shown(ana)).toEqual([field.id]);
+    expect(await shown(ben)).toEqual([field.id]);
+
+    // A card bump in the last ten minutes holds the gate, one waits for it, and the walk is delayed until it opens (as the worker leaves it).
+    await requestCatalogueBump(h.redis, h.app.keys);
+    expect(await requestCatalogueBump(h.redis, h.app.keys)).toMatchObject({ pending: true });
+    await queue.add('fields-resync', {}, { jobId: FIELDS_RESYNC_JOB_ID, delay: CATALOGUE_BUMP_GAP_MS, attempts: 3, removeOnComplete: true });
+    const gate = (await dueAt())!;
+
+    // Made sensitive: the waiting job is moved to two minutes from the save.
+    const saved = Date.now();
+    const res = await admin(h, `/v1/admin/fields/${field.id}`, { baseRev: field.rev, sensitive: true }, { token: owner.accessToken, method: 'PATCH' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(adminFieldResultSchema.parse(res.json())).toMatchObject({ field: { sensitive: true, purging: true }, sideEffects: 'done' });
+    const due = (await dueAt())!;
+    expect(due).toBeGreaterThanOrEqual(saved + FIELDS_RESYNC_DELAY_MS);
+    expect(due).toBeLessThanOrEqual(Date.now() + FIELDS_RESYNC_DELAY_MS);
+    expect(gate - due).toBeGreaterThan(CATALOGUE_BUMP_GAP_MS - FIELDS_RESYNC_DELAY_MS - 60_000);
+    console.info(`fields-resync: due ${Math.round((due - saved) / 1000)} s after the save (the gate was ${Math.round((gate - saved) / 1000)} s away)`);
+
+    // Meanwhile (once this process has the new catalogue) the field is on nobody's card.
+    await expect.poll(async () => (await shown(ana)).length, { timeout: 5_000 }).toBe(0);
+    expect(await shown(ben)).toEqual([]);
+
+    // Its time comes (brought forward here: the test does not wait two minutes) and the worker runs it.
+    await (await queue.getJob(FIELDS_RESYNC_JOB_ID))!.promote();
+    await startTheWorker();
+    const record = async () => {
+      const raw = await h.redis.hget(`${h.prefix}ops:runs`, 'maint/fields-resync');
+      return raw === null ? null : runRecordSchema.parse(JSON.parse(raw));
+    };
+    await expect.poll(record, { timeout: 15_000 }).not.toBeNull();
+    // Ana's answer is gone, Ben's kept, the mark cleared; the run waits for the gate again, recorded with what it did.
+    const left = await db.sql.query<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1`, [field.id]);
+    expect(left.rows.map((r) => r.user_id)).toEqual([ben.id]);
+    expect((await row<{ purge_unconsented: boolean }>(db, `SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [field.id])).purge_unconsented).toBe(false);
+    const run = (await record())!;
+    expect(run.summary).toMatchObject({ leased: true, purgedFields: 1, purgedUsers: 1, bumped: false });
+    expect(run.summary['again']).toBeGreaterThan(0);
+    expect(await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.getState()).toBe('delayed');
+    // The mark is cleared: Ben's answer is on his card again; Ana has none.
+    await expect.poll(async () => (await shown(ben)).length, { timeout: 5_000 }).toBe(1);
+    expect(await shown(ana)).toEqual([]);
+    await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
+  }, 120_000);
+
+  /** The worker's `maint` processor on BullMQ, started once. */
+  async function startTheWorker() {
+    if (worker) return;
+    const config = loadWorkerConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: db.url,
+      REDIS_URL: h.app.config.redis.url,
+      REDIS_KEY_PREFIX: h.prefix,
+      ID_PUBLIC_KEY: h.app.config.ids.publicKey,
+      ID_BILLING_KEY: h.app.config.ids.billingKey,
+      WORKER_ID: 'content-effects-worker',
+    });
+    worker = await startWorker(config, {
+      logger: pino({ level: 'silent' }),
+      queues: [{ name: 'maint', concurrency: 1, process: maintQueue.process }],
+      consumers: [],
+      services: {
+        pg: pool,
+        cache: h.redis,
+        ids: h.app.ids,
+        keys: h.app.keys,
+        publicIds: h.app.publicIds,
+        realtime: new FakeRealtimePublisher(),
+        media: null,
+        photoModerator: { moderate: async () => ({ decision: 'review' }) } as never,
+      },
+    });
+  }
+
+  /** An active person in discovery: location, two approved photos, approved texts. */
+  async function located(name: string, gender: number, interestedIn: number, cell: string) {
+    const user = await seedUser(h, { name, gender, interestedIn, country: 'TR' });
+    const centre = cellCentre(cell);
+    await db.sql.query(`UPDATE profiles SET text_state = 2, about = 'Hello' WHERE user_id = $1`, [user.id]);
+    await db.sql.query(
+      `INSERT INTO user_locations (user_id, home_h3, source, country, home_geo) VALUES ($1, $2, 1, 'TR', ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography)`,
+      [user.id, cell, centre.lng, centre.lat],
+    );
+    for (let position = 0; position < 2; position += 1) {
+      await db.sql.query(
+        `INSERT INTO photos (id, user_id, position, status, width, height, blurhash, blob_ver) VALUES ($1, $2, $3, 3, 1080, 1350, 'L6PZfSi_.AyE', 1)`,
+        [h.app.ids.nextId(), user.id, position],
+      );
+    }
+    return user;
+  }
+
+  it('takes a person kept in a deck only by a sensitive answer given without the consent out of it once the answer is deleted', async () => {
+    const created = await admin(
+      h,
+      '/v1/admin/fields',
+      {
+        key: 'creed',
+        kind: 'single',
+        labels: { en: 'Creed', fa: 'آیین' },
+        options: [{ labels: { en: 'One' } }, { labels: { en: 'Two' } }],
+        filterable: true,
+        premiumFilter: false,
+      },
+      { token: owner.accessToken, method: 'POST' },
+    );
+    expect(created.statusCode, created.body).toBe(201);
+    const field = adminFieldResultSchema.parse(created.json()).field;
+    const eda = await located('Eda', 1, 4, NEAR);
+    const dan = await located('Dan', 1, 4, NEAR);
+    const viewer = await located('Can', 2, 4, CELL);
+    await db.sql.query(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $3, 1), ($2, $3, 1)`, [eda.id, dan.id, field.id]);
+    // Dan agreed to sensitive fields; Eda did not.
+    await db.sql.query(`INSERT INTO user_consents (user_id, kind, version) VALUES ($1, 4, 1)`, [dan.id]);
+    // The viewer filters on the field (once this process has the new catalogue), and their deck was built under that filter.
+    await expect
+      .poll(async () => (await call(h, '/v1/me/preferences', { method: 'PATCH', token: viewer.token, body: { filters: { creed: [1] } } })).statusCode, { timeout: 5_000 })
+      .toBe(200);
+    const versions = await db.sql.query<{ user_id: string; version: number }>(`SELECT user_id::text, version FROM profiles WHERE user_id = ANY($1::bigint[])`, [[eda.id, dan.id]]);
+    const versionOf = (id: string) => versions.rows.find((r) => r.user_id === id)!.version;
+    await writeDeck(h.app.cache, h.app.keys, viewer.id, {
+      kept: [],
+      front: [],
+      back: [eda, dan].map((p) => ({ userId: p.id, version: versionOf(p.id), km: 2, flags: 0 })),
+      builtAt: Date.now(),
+      cursor: null,
+      exhaustedAt: null,
+    });
+    const deck = async () => {
+      const res = await call(h, '/v1/deck', { token: viewer.token });
+      expect(res.statusCode, res.body).toBe(200);
+      return deckPageSchema.parse(res.json()).cards.map((c) => c.id);
+    };
+    expect(await deck()).toEqual([eda.publicUid, dan.publicUid]);
+
+    // Made sensitive; the worker runs the deletion (brought forward here).
+    const res = await admin(h, `/v1/admin/fields/${field.id}`, { baseRev: field.rev, sensitive: true }, { token: owner.accessToken, method: 'PATCH' });
+    expect(res.statusCode, res.body).toBe(200);
+    await startTheWorker();
+    await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.promote().catch(() => undefined);
+    await expect
+      .poll(async () => (await db.sql.query(`SELECT 1 FROM profile_field_defs WHERE id = $1 AND NOT purge_unconsented`, [field.id])).rowCount, { timeout: 15_000 })
+      .toBe(1);
+    const left = await db.sql.query<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1`, [field.id]);
+    expect(left.rows.map((r) => r.user_id)).toEqual([dan.id]);
+
+    // Eda was in this deck only for the answer now deleted: she leaves it (her card, built again, no longer passes the filter); Dan stays.
+    expect(await deck()).toEqual([dan.publicUid]);
+    expect(await deck()).toEqual([dan.publicUid]);
+    await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
+  }, 120_000);
 });

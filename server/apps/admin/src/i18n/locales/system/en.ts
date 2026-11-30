@@ -232,6 +232,14 @@ export const en = {
   'jobs.task.iap.sub-end': 'Subscription end',
   'jobs.task.iap.rtdn': 'Google Play notice',
 
+  // A run's figures: the task's words for its summary's keys.
+  'jobs.summary.later': '{duration} later',
+  'jobs.summary.maint.fields-resync.chunks': 'Batches walked',
+  'jobs.summary.maint.fields-resync.purgedFields': 'Fields with answers deleted',
+  'jobs.summary.maint.fields-resync.purgedUsers': 'Answers deleted (people)',
+  'jobs.summary.maint.fields-resync.bumped': 'Cards checked again',
+  'jobs.summary.maint.fields-resync.again': 'Runs again',
+
   // Partitions
   'jobs.partitions.title': 'Partitions',
   'jobs.partitions.empty': 'No partitioned tables.',

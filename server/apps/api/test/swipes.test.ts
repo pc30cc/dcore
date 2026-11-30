@@ -191,6 +191,9 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
       await db.sql.query(`UPDATE users SET status = 6 WHERE id = $1`, [b.id]);
       expect((await call(h, `/v1/profiles/${b.publicUid}`, { token: a.token })).statusCode).toBe(404);
       expect((await call(h, `/v1/profiles/aaaaaaaaaaaaa`, { token: a.token })).statusCode).toBe(404);
+      // The viewer's own id: no statement.
+      const own = await call(h, `/v1/profiles/${a.publicUid}`, { token: a.token });
+      expect([own.statusCode, statements(own)]).toEqual([404, 0]);
     });
   });
 

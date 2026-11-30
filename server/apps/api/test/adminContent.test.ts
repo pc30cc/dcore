@@ -294,11 +294,16 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
     expect(bumped).not.toBe(before);
     expect(await h.redis.pttl(`${h.prefix}cat:catv:gate`)).toBeGreaterThan(590_000);
     expect(jobs.jobs).toEqual([]);
-    // Within ten minutes: no new version, a pending bump, the job armed for it.
+    // Within ten minutes: no new version, a pending bump, the job armed for when the gate opens.
     await patch(two, { public: false });
     expect(await h.redis.get(`${h.prefix}cfg:catv`)).toBe(bumped);
     expect(await h.redis.get(`${h.prefix}cat:catv:pending`)).toBe('1');
     expect(jobs.jobs.map((j) => j.id)).toEqual(['fields-resync']);
+    expect(jobs.jobs[0]!.options.delayMs).toBeGreaterThan(590_000);
+    // A field made sensitive meanwhile: the job runs two minutes from now, not behind the gate.
+    const sensitive = adminFieldResultSchema.parse((await patch(await choice(), { sensitive: true })).json());
+    expect(sensitive.sideEffects).toBe('done');
+    expect(jobs.jobs.map((j) => [j.id, j.options.delayMs])).toEqual([['fields-resync', 120_000]]);
   });
 
   it('shows a cached card only what the catalogue shows', () => {
@@ -309,7 +314,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
       verified: false,
       photos: [],
       prompts: [{ p: 1, a: 'Yes' }, { p: 2, a: 'No' }],
-      fields: [{ f: 10, o: 1 }, { f: 11, o: 2 }, { f: 12, n: 180 }],
+      fields: [{ f: 10, o: 1 }, { f: 11, o: 2 }, { f: 12, n: 180 }, { f: 13, o: 1 }],
     };
     const deps = { publicIds: h.app.publicIds, cities: h.app.cities, media: null };
     const catalogue = {
@@ -317,6 +322,8 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
         [10, { active: true, public: true }],
         [11, { active: true, public: false }],
         [12, { active: false, public: true }],
+        // Made sensitive: off every card until the answers given without the consent are deleted.
+        [13, { active: true, public: true, purge: true }],
       ]),
       promptsById: new Map([
         [1, { active: true }],
@@ -324,7 +331,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
       ]),
     };
     const all = renderCard(deps, '123', card, {}, 'en');
-    expect(all.fields.map((f) => f.fieldId)).toEqual([10, 11, 12]);
+    expect(all.fields.map((f) => f.fieldId)).toEqual([10, 11, 12, 13]);
     const shown = renderCard({ ...deps, catalogue }, '123', card, {}, 'en');
     expect(shown.fields.map((f) => f.fieldId)).toEqual([10]);
     expect(shown.prompts.map((p) => p.promptId)).toEqual([1]);

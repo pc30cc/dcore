@@ -307,6 +307,93 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     expect(jobs.jobs.filter((job) => job.id.startsWith('send.support.') && (job.data as { ticketId: string }).ticketId === other)).toHaveLength(1);
   });
 
+  it('closes on a retried send and close whose first attempt left the request open, once, when its rev is current; a stale rev writes nothing', async () => {
+    const user = await seedUser(h);
+    const ticketId = await filed(user);
+    const clientId = randomUUID();
+    // A plain send went through (rev 0 to 1); its answer was lost, or the agent meant to close.
+    const first = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Refunded.', clientId });
+    expect(first.statusCode).toBe(201);
+    const sent = adminTicketReplyResultSchema.parse(first.json());
+    expect(sent.ticket).toMatchObject({ status: 'answered', rev: 1 });
+    const published = realtime.published.length;
+    const queued = jobs.jobs.length;
+    // Send and close again with the same client id on the request's current rev: closed now, the message not written twice.
+    const closing = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Refunded.', clientId, close: true, rev: 1 });
+    expect(closing.statusCode, closing.body).toBe(200);
+    expect(statements(closing)).toBe(3);
+    const closed = adminTicketReplyResultSchema.parse(closing.json());
+    expect(closed).toMatchObject({ sideEffects: 'done', message: { id: sent.message.id }, ticket: { status: 'closed', rev: 2 } });
+    const page = await detail(ticketId);
+    expect(page.status).toBe('closed');
+    expect(page.messages.filter((m) => m.kind === 'message' && m.body === 'Refunded.')).toHaveLength(1);
+    expect(await row<{ closed_reason: number; closed: boolean }>(db, `SELECT closed_reason, closed_at IS NOT NULL AS closed FROM support_tickets WHERE id = $1`, [ticketId])).toEqual({ closed_reason: 1, closed: true });
+    // Its own audit row, as a change of status, beside the one reply row.
+    expect(await auditRows(db, { action: 'ticket.reply', targetType: 9, targetId: ticketId })).toHaveLength(1);
+    const updates = await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: ticketId });
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.detail).toEqual({ changed: ['status'], before: { status: 'answered' }, after: { status: 'closed' } });
+    // The person hears the reply again (no second push: the job id is the message's) and the change of status.
+    const heard = realtime.published.slice(published).map((e) => e.envelope);
+    expect(heard).toEqual([
+      expect.objectContaining({ t: 'support', d: expect.objectContaining({ ticketId, reply: true }) as unknown }),
+      expect.objectContaining({ t: 'support', d: expect.objectContaining({ ticketId, reply: false }) as unknown }),
+    ]);
+    expect(jobs.jobs.length).toBe(queued);
+    // The same retry once more: the closed request, nothing written.
+    const again = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Refunded.', clientId, close: true, rev: 1 });
+    expect(again.statusCode).toBe(200);
+    expect(adminTicketReplyResultSchema.parse(again.json()).ticket).toMatchObject({ status: 'closed', rev: 2 });
+    expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: ticketId })).toHaveLength(1);
+
+    // On a stale rev: 409, and nothing is written.
+    const other = await filed(await seedUser(h));
+    const otherId = randomUUID();
+    expect((await as(agent, 'POST', `/v1/admin/tickets/${other}/messages`, { body: 'Hello', clientId: otherId })).statusCode).toBe(201);
+    const before = await row<{ rev: number; status: number }>(db, `SELECT rev, status FROM support_tickets WHERE id = $1`, [other]);
+    const stale = await as(agent, 'POST', `/v1/admin/tickets/${other}/messages`, { body: 'Hello', clientId: otherId, close: true, rev: 0 });
+    expect(stale.statusCode).toBe(409);
+    expect(code(stale).reason).toBe('ticket_changed');
+    expect(await row<{ rev: number; status: number }>(db, `SELECT rev, status FROM support_tickets WHERE id = $1`, [other])).toEqual(before);
+    expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: other })).toHaveLength(0);
+  });
+
+  it('leaves the request open when a retried send and close carries an edited text, so the edit goes as its own message and closes it', async () => {
+    const user = await seedUser(h);
+    const ticketId = await filed(user);
+    const clientId = randomUUID();
+    // A plain send of the first text went through (rev 0 to 1); its answer was lost.
+    const first = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Hello', clientId });
+    expect(first.statusCode).toBe(201);
+    const sent = adminTicketReplyResultSchema.parse(first.json());
+    const state = () => row<{ rev: number; status: number; closed: boolean }>(db, `SELECT rev, status, closed_at IS NOT NULL AS closed FROM support_tickets WHERE id = $1`, [ticketId]);
+    const before = await state();
+    expect(before).toEqual({ rev: 1, status: 2, closed: false });
+    const published = realtime.published.length;
+    // The agent edited the draft (same client id) and sends and closes on the current rev, then on the one read before.
+    for (const rev of [1, 0]) {
+      const retried = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Hello, here is the fix.', clientId, close: true, rev });
+      expect(retried.statusCode, retried.body).toBe(200);
+      expect(statements(retried)).toBe(1);
+      expect(adminTicketReplyResultSchema.parse(retried.json())).toMatchObject({ message: { id: sent.message.id, body: 'Hello' }, ticket: { status: 'answered', rev: 1 } });
+    }
+    expect(await state()).toEqual(before);
+    expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: ticketId })).toHaveLength(0);
+    expect(await auditRows(db, { action: 'ticket.reply', targetType: 9, targetId: ticketId })).toHaveLength(1);
+    // The person heard the reply again (as on any resend), and no change of status.
+    const heard = realtime.published.slice(published).map((e) => e.envelope);
+    expect(heard).toContainEqual(expect.objectContaining({ t: 'support', d: expect.objectContaining({ ticketId, reply: true }) as unknown }));
+    expect(heard).not.toContainEqual(expect.objectContaining({ d: expect.objectContaining({ ticketId, reply: false }) as unknown }));
+    // The edit as a new message (a new client id) on the current rev: written, and the request closed with it.
+    const edit = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Hello, here is the fix.', clientId: randomUUID(), close: true, rev: 1 });
+    expect(edit.statusCode, edit.body).toBe(201);
+    expect(adminTicketReplyResultSchema.parse(edit.json()).ticket).toMatchObject({ status: 'closed', rev: 2 });
+    const page = await detail(ticketId);
+    expect(page.messages.filter((m) => m.kind === 'message' && m.author.kind === 'staff').map((m) => m.body)).toEqual(['Hello, here is the fix.', 'Hello']);
+    expect(await auditRows(db, { action: 'ticket.reply', targetType: 9, targetId: ticketId })).toHaveLength(2);
+    expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: ticketId })).toHaveLength(0);
+  });
+
   it('lists a person’s requests on the user page, newest first', async () => {
     const user = await seedUser(h);
     const ids = [await filed(user), await filed(user)];

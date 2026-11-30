@@ -253,6 +253,44 @@ describe('the profile fields page', () => {
     );
   });
 
+  it('opens an edit with the cursor after the Persian name, nothing selected, and Save off until something differs', async () => {
+    const user = userEvent.setup();
+    renderPanel('/content/fields', fieldsApi());
+    const [education] = await rows();
+    await user.click(within(education!).getByRole('button', { name: 'Actions for Education' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit field' });
+    const persian = within(dialog).getByDisplayValue<HTMLInputElement>('تحصیلات');
+    await waitFor(() => expect(document.activeElement).toBe(persian));
+    expect([persian.selectionStart, persian.selectionEnd]).toEqual([7, 7]);
+    const save = within(dialog).getByRole('button', { name: 'Save changes' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    // The first key goes after the name, not in its place.
+    await user.keyboard('ی');
+    expect(persian.value).toBe('تحصیلاتی');
+    expect(save.hasAttribute('disabled')).toBe(false);
+    // Back to the field as loaded: nothing to save.
+    await user.keyboard('{Backspace}');
+    expect(save.hasAttribute('disabled')).toBe(true);
+    const required = within(dialog).getByRole('switch', { name: 'Required at sign-up' });
+    await user.click(required);
+    expect(save.hasAttribute('disabled')).toBe(false);
+    await user.click(required);
+    expect(save.hasAttribute('disabled')).toBe(true);
+    await user.click(within(dialog).getByRole('switch', { name: 'Offered: option 2' }));
+    expect(save.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('opens a new field on its key with Add field on, as before (the form is checked when added)', async () => {
+    const user = userEvent.setup();
+    renderPanel('/content/fields', fieldsApi());
+    await rows();
+    await user.click(screen.getAllByRole('button', { name: 'New field' })[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'New field' });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText('Key')));
+    expect(within(dialog).getByRole('button', { name: 'Add field' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('keeps a saved private field private and a sensitive one sensitive', async () => {
     const user = userEvent.setup();
     renderPanel('/content/fields', fieldsApi({}, [field(1, { public: false, filterable: false, premiumFilter: false, sensitive: true })]));

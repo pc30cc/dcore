@@ -513,7 +513,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
 
     // support
     'POST /v1/admin/tickets/{id}/messages': {
-      actions: ['ticket.reply', 'ticket.note'],
+      // ticket.update: a retried send and close that closes the request now.
+      actions: ['ticket.reply', 'ticket.note', 'ticket.update'],
       prepare: async () => send('POST', `/v1/admin/tickets/${await ticket()}/messages`, { body: 'Refunded.' }),
       unchanged: async () => supportEffects(),
     },
