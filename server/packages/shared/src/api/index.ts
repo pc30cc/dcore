@@ -28,6 +28,7 @@ export * from './store.js';
 export * from './adminStats.js';
 
 // content
+export * from './adminContent.js';
 
 // revenue
 export * from './adminRevenue.js';

@@ -507,9 +507,9 @@ private fun DeckHeader(onFilters: () -> Unit, glass: Boolean, backdrop: GlassBac
 }
 
 /**
- * The catalogue's paid filters, as the filters sheet lists them: the choice
- * fields (education, …) first, then the ranges (height), each in the
- * catalogue's order. A range needs its bounds.
+ * The catalogue's filters (paid and free, [FieldDef.premium]), as the
+ * filters sheet lists them: the choice fields (education, …) first, then the
+ * ranges (height), each in the catalogue's order. A range needs its bounds.
  */
 fun advancedFilterFields(catalog: Catalog): List<FieldDef> {
     val choices = catalog.fields.filter { it.filterable && it.kind in CHOICE_KINDS && it.options.isNotEmpty() }

@@ -53,6 +53,8 @@ data class OnboardingFacts(
     val notificationsAskable: Boolean,
     val hasPrompts: Boolean,
     val hasFields: Boolean,
+    /** A required field sign-up offers has no answer on the server (one the panel made required after the step was passed). */
+    val fieldsMissing: Boolean = false,
 ) {
     companion object {
         fun from(me: Me, config: Config?, privacyAccepted: Boolean, notificationsAskable: Boolean): OnboardingFacts {
@@ -76,6 +78,9 @@ data class OnboardingFacts(
                 notificationsAskable = notificationsAskable,
                 hasPrompts = config?.catalog?.prompts.orEmpty().any { it.category != VOICE },
                 hasFields = config?.catalog?.fields.orEmpty().any { it.offeredInOnboarding() },
+                fieldsMissing = config?.catalog?.fields.orEmpty().any { field ->
+                    field.required && field.offeredInOnboarding() && profile?.fields.orEmpty().none { it.fieldId == field.id }
+                },
             )
         }
 
@@ -112,7 +117,8 @@ object OnboardingPlan {
             OnboardingStep.InterestedIn -> facts.interestedIn.isNotEmpty() && passed
             OnboardingStep.Intention -> facts.intention != null && facts.intention != Intention.Unknown
             OnboardingStep.Photos -> facts.usablePhotos >= facts.photosMin && passed
-            OnboardingStep.Prompts, OnboardingStep.Fields, OnboardingStep.Notifications -> passed
+            OnboardingStep.Prompts, OnboardingStep.Notifications -> passed
+            OnboardingStep.Fields -> passed && !facts.fieldsMissing
             OnboardingStep.Location -> facts.hasCity || (facts.hasCountry && passed)
             OnboardingStep.Guidelines -> !facts.guidelinesDue && passed
         }

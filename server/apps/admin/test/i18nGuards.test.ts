@@ -9,6 +9,7 @@ import {
   adminReportViews,
   adminUserFilters,
   appealStatus,
+  appTextGroups,
   auditActions,
   auditTarget,
   automaticBanReasons,
@@ -21,6 +22,7 @@ import {
   deviceBanKind,
   errorCodes,
   evidenceRoleSchema,
+  fieldType,
   filingAuthority,
   gender,
   grantStateSchema,
@@ -42,6 +44,7 @@ import {
   planQuotaKeys,
   platform,
   productKind,
+  promptKind,
   purchaseMatchSchema,
   purchaseOutcomeSchema,
   profileReviewState,
@@ -252,6 +255,9 @@ describe('server values the panel shows have words in every language', () => {
       ['dashboard.queue.', sharedQueueNames()],
 
       // content
+      ['fieldKind.', fieldType.names],
+      ['promptKind.', promptKind.names],
+      ['textGroup.', appTextGroups],
 
       // revenue
       ['storeEvent.', storeEventKind.names],

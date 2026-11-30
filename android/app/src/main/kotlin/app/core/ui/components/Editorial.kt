@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -39,7 +40,6 @@ import androidx.compose.ui.unit.Dp
 import app.core.ui.theme.outerShadow
 import app.core.ui.theme.ShadowLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -175,7 +175,7 @@ private val QUOTE_BAR_INSET = 4.dp
 @Composable
 fun LikeAnswerButton(onClick: () -> Unit) {
     val t = AppTheme.template
-    val label = stringResource(R.string.ui_like_answer)
+    val label = brandString(R.string.ui_like_answer)
     Box(
         Modifier
             .size(48.dp)
@@ -257,7 +257,7 @@ fun NameLine(
     val comma = if (screenLanguage() == app.core.i18n.AppLanguage.FA) "، " else ", "
     // The name as a bidi isolate: a Persian name in an English line (or the reverse) keeps the comma after it.
     val nameText = "\u2068$name\u2069" + if (age != null) comma else ""
-    val onlineLabel = stringResource(R.string.ui_online)
+    val onlineLabel = brandString(R.string.ui_online)
     val measurer = rememberTextMeasurer()
     val minSp = if (onPhoto) NAME_MIN_ON_PHOTO else NAME_MIN
     // The badge and the dot, with the gaps before them: what the name and the age share the rest with.

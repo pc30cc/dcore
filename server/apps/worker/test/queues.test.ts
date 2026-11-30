@@ -94,6 +94,7 @@ describe('the queues the worker runs', () => {
       'stats/rollup',
 
       // content
+      'maint/fields-resync',
 
       // revenue
 

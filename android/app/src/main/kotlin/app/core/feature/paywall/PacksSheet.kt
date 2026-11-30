@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -210,7 +209,7 @@ private fun Packs(packs: List<PackOption>, state: StoreUiState, language: AppLan
 @Composable
 private fun LoadingPacks() {
     val t = AppTheme.template
-    val loading = stringResource(R.string.ui_loading)
+    val loading = brandString(R.string.ui_loading)
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = loading },
         horizontalArrangement = Arrangement.spacedBy(PacksLayout.cardGap),

@@ -1,14 +1,15 @@
 import { configSnapshot, type Pool } from '@app/db';
-import { fieldType, parseAppConfig, type AppConfig } from '@app/shared';
-import type { KeyBuilder } from '@app/shared/server';
+import { fieldType, locales, parseAppConfig, type AppConfig, type Locale } from '@app/shared';
+import { mergeStrings, usablePushOverrides, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { WorkerServices } from '../services.js';
 
 /**
- * What the deck worker keeps of the run-time configuration: the refill and
- * scoring settings of app_config, the filterable fields (for advanced
- * filters), and the plans with their features (see-likes on the cards).
+ * What the worker keeps of the run-time configuration: the deck's refill
+ * and scoring settings of app_config, the filterable fields (paid ones
+ * marked), the plans with their features (see-likes on the cards), the
+ * panel's push texts, and the sensitive fields still being cleaned up.
  * Loaded with the same one-statement snapshot the API uses, and loaded again
  * when `cfg:v` moved (one GET, looked at no more than every 5 seconds, by
  * the next job that needs it), so a plan edited in the panel reaches the
@@ -39,8 +40,8 @@ export interface DeckWeights {
 
 export const DEFAULT_WEIGHTS: DeckWeights = { dist: 1, active: 1, comp: 0.5, recip: 1, pref: 0.5, new: 0.3, verif: 0.3, load: 0.5, boost: 2, shuffle: 0.6 };
 
-/** A field preferences.filters may name, as the deck can apply it. */
-export type FilterField = { kind: 'choice'; slot: number } | { kind: 'height' };
+/** A field preferences.filters may name, as the deck can apply it; `premium`: it needs the advanced filters feature. */
+export type FilterField = ({ kind: 'choice'; slot: number } | { kind: 'height' }) & { premium: boolean };
 
 export interface PlanFeatures {
   id: number;
@@ -60,6 +61,10 @@ export interface DeckSettings {
   crossStore: boolean;
   filterFields: ReadonlyMap<string, FilterField>;
   plans: readonly PlanFeatures[];
+  /** Sensitive fields whose answers of people without the consent are still to be deleted (fields-resync does it). */
+  purgeFields: readonly number[];
+  /** The panel's push texts per language (checked; a missing key takes the default). */
+  pushTexts: ReadonlyMap<Locale, Readonly<Record<string, string>>>;
 }
 
 export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
@@ -72,8 +77,9 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
   for (const f of rows.fields) {
     if (!f.active || !f.filterable) continue;
     const kind = fieldType.name(f.type);
-    if ((kind === 'single' || kind === 'multi') && f.filterSlot !== null) filterFields.set(f.key, { kind: 'choice', slot: f.filterSlot });
-    else if (kind === 'number' && f.discoveryColumn === 'height_cm') filterFields.set(f.key, { kind: 'height' });
+    const premium = f.premiumFilter;
+    if ((kind === 'single' || kind === 'multi') && f.filterSlot !== null) filterFields.set(f.key, { kind: 'choice', slot: f.filterSlot, premium });
+    else if (kind === 'number' && f.discoveryColumn === 'height_cm') filterFields.set(f.key, { kind: 'height', premium });
   }
   return {
     version,
@@ -85,7 +91,14 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     crossStore: config['billing.cross_store_entitlements'],
     filterFields,
     plans: rows.plans.map((p) => ({ id: p.id, key: p.key, rank: p.rank, features: p.features })),
+    purgeFields: rows.fields.filter((f) => f.purge && f.sensitive).map((f) => f.id),
+    pushTexts: pushTextsOf(rows),
   };
+}
+
+function pushTextsOf(rows: Awaited<ReturnType<typeof configSnapshot>>): Map<Locale, Record<string, string>> {
+  const merged = mergeStrings(rows.strings, rows.brand?.id);
+  return new Map(locales.map((locale) => [locale, usablePushOverrides(merged.get(locale) ?? {})]));
 }
 
 /** Whether the best plan held (or the free plan) has a feature, as the API decides it. */

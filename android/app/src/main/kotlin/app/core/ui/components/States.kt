@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -132,7 +132,7 @@ fun StepsHeader(
         // The back glyph lines up with the gutter (8 dp + the 48 dp target's 12 dp); «رد شو» keeps 6 dp at the end.
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
-                AppIconButton(AppIcons.Back, stringResource(R.string.ui_back), onBack)
+                AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
             } else {
                 Spacer(Modifier.size(48.dp))
             }
@@ -152,7 +152,7 @@ fun StepsHeader(
 fun StepProgress(step: Int, total: Int, modifier: Modifier = Modifier) {
     val language = screenLanguage()
     val fraction = if (total <= 0) 0f else (step.toFloat() / total).coerceIn(0f, 1f)
-    val spoken = stringResource(R.string.ui_step_of, Numerals.format(step, language), Numerals.format(total, language))
+    val spoken = brandString(R.string.ui_step_of, Numerals.format(step, language), Numerals.format(total, language))
     ProgressBar(
         fraction,
         modifier.semantics {

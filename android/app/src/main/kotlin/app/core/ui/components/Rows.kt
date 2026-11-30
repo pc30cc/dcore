@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -219,7 +219,7 @@ fun ConversationRow(
 ) {
     val t = AppTheme.template
     val language = screenLanguage()
-    val unreadLabel = if (unread > 0) stringResource(R.string.ui_unread, Numerals.format(unread, language)) else null
+    val unreadLabel = if (unread > 0) brandString(R.string.ui_unread, Numerals.format(unread, language)) else null
     Row(
         modifier = modifier
             .fillMaxWidth()

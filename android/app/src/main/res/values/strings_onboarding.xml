@@ -86,6 +86,7 @@
     <string name="onboarding_fields_private">Not shown on your profile.</string>
     <string name="onboarding_fields_not_set">Not set</string>
     <string name="onboarding_fields_clear">Clear %1$s</string>
+    <string name="fields_choose_up_to">Choose up to %1$s</string>
 
     <string name="onboarding_location_title">Where are you?</string>
     <string name="onboarding_location_body">Only your city and a rough distance are shown.</string>

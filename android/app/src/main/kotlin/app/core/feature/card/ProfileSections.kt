@@ -47,7 +47,10 @@ data class FieldLine(val fieldId: Int, val label: String, val value: String)
  * more photo (photo 2 after the first answer, and so on), then whatever
  * photos are left. The first photo is the first screen's. A prompt with
  * neither a text nor a voice answer, and a field the catalogue no longer
- * has, are left out.
+ * has, are left out. An answer to a question this copy of the catalogue does
+ * not know is shown without its question line (the copy may be older than
+ * the question; the server already leaves answers to questions turned off
+ * off other people's cards).
  */
 fun profileSections(
     card: ProfileCard,

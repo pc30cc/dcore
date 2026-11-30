@@ -61,10 +61,13 @@ internal val OwnProfile.mainPhoto: OwnPhoto? get() = orderedPhotos.firstOrNull {
 /**
  * The profile as other people see it ([app.core.feature.card.ProfileDetails]
  * draws it for «پیش‌نمایش»): approved photos only, the answered prompts in
- * their order, and the fields that are not kept private.
+ * their order but those to a question no longer offered (once a catalogue is
+ * read: the server leaves them off the card), and the fields that are not
+ * kept private.
  */
 internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
     val private = catalog.fields.filter { it.isPrivate }.map { it.id }.toSet()
+    val offered = catalog.prompts.map { it.id }.toSet()
     return ProfileCard(
         id = id,
         v = v,
@@ -83,6 +86,7 @@ internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
         prompts = prompts
             .sortedBy { it.position ?: Int.MAX_VALUE }
             .filter { !it.answer.isNullOrBlank() || it.audioUrl != null }
+            .filter { offered.isEmpty() || it.promptId in offered }
             .map { ProfilePrompt(it.promptId, it.answer, it.audioMs, it.audioUrl) },
         fields = fields.filter { it.fieldId !in private },
     )

@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
@@ -36,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -97,7 +97,7 @@ fun HelperLine(text: String, modifier: Modifier = Modifier, error: Boolean = fal
 @Composable
 private fun ClearButton(onClick: () -> Unit) {
     val t = AppTheme.template
-    val clear = stringResource(R.string.ui_clear)
+    val clear = brandString(R.string.ui_clear)
     Box(
         Modifier
             .size(48.dp)
@@ -308,7 +308,7 @@ fun PhoneField(
     val t = AppTheme.template
     val focused by interactionSource.collectIsFocusedAsState()
     val textStyle = t.type.field.copy(color = t.colors.text)
-    val countryLabel = stringResource(R.string.ui_country_code, dialCode)
+    val countryLabel = brandString(R.string.ui_country_code, dialCode)
     val pill = RoundedCornerShape(t.radii.sm)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

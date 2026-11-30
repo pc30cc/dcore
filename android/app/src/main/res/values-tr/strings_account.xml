@@ -19,6 +19,7 @@
     <string name="edit_work">İş</string>
     <string name="edit_save">Kaydet</string>
     <string name="edit_remove">Kaldır</string>
+    <string name="edit_prompt_retired">Bu soru artık sunulmuyor</string>
 
     <string name="settings_title">Ayarlar</string>
     <string name="settings_notifications">Bildirimler</string>

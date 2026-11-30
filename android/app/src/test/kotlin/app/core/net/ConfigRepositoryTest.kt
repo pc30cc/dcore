@@ -1,0 +1,167 @@
+package app.core.net
+
+import app.core.common.Diag
+import app.core.common.FakeClock
+import app.core.i18n.TextOverrides
+import app.core.model.Config
+import app.core.testing.unsupportedApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import java.io.IOException
+
+/**
+ * The configuration follows the app's language and the panel's changes: the
+ * stored copy (with its text overrides) at once, the server's after it, a
+ * new read when the language changes, and one when the app comes back to
+ * the front after an hour.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConfigRepositoryTest {
+
+    /** `GET /v1/config` per language: the stored copy and the server's, with each read logged. */
+    private class Api : ServerApi by unsupportedApi() {
+        val reads = mutableListOf<String>()
+        var offline = false
+        val stored = mutableMapOf<String, Config>()
+        var serverStrings: (String) -> Map<String, String> = { emptyMap() }
+
+        override suspend fun cachedConfig(locale: String): Config? = stored[locale]
+
+        override suspend fun config(locale: String): Fetched<Config> {
+            reads += locale
+            if (offline) throw ApiError.Network(IOException("offline"))
+            return Fetched(Config(v = reads.size.toLong(), strings = serverStrings(locale)), changed = true)
+        }
+    }
+
+    private val clock = FakeClock()
+    private var language = "en"
+
+    @Before @After fun reset() {
+        TextOverrides.current = TextOverrides.Empty
+    }
+
+    private fun TestScope.repository(api: Api) = ConfigRepository(api, backgroundScope, Diag.Silent, clock) { language }
+
+    @Test
+    fun theStoredCopysOverridesApplyAtOnceThenTheServers() = runTest {
+        val api = Api().apply {
+            offline = true
+            stored["en"] = Config(v = 3, strings = mapOf("deck_filters" to "Stored filters"), appName = "Hamdam")
+        }
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        assertEquals(3L, config.config.value?.v)
+        assertEquals("Stored filters", config.overrides.value.text("deck_filters"))
+        assertEquals("en", config.overrides.value.locale)
+        // Outside composition too, with the brand's name.
+        assertEquals("Stored filters", TextOverrides.current.text("deck_filters"))
+        assertEquals("Hamdam", TextOverrides.current.appName)
+        assertNull("a stored copy is not the server's", config.fresh.value)
+
+        api.offline = false
+        api.serverStrings = { mapOf("deck_filters" to "Search filters") }
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals("Search filters", config.overrides.value.text("deck_filters"))
+        assertEquals(config.config.value, config.fresh.value)
+    }
+
+    @Test
+    fun aLanguageSwitchReadsTheNewLanguagesDocument() = runTest {
+        val api = Api().apply { serverStrings = { mapOf("deck_filters" to "filters in $it") } }
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        assertEquals(listOf("en"), api.reads)
+        // The activity is created again with the same language: nothing to read.
+        config.start()
+        runCurrent()
+        assertEquals(listOf("en"), api.reads)
+
+        language = "fa"
+        config.start()
+        runCurrent()
+        assertEquals(listOf("en", "fa"), api.reads)
+        assertEquals("fa", config.overrides.value.locale)
+        assertEquals("filters in fa", config.overrides.value.text("deck_filters"))
+    }
+
+    @Test
+    fun aSwitchWhoseFirstReadFailsIsReadAgainOnTheNextReturnToTheFront() = runTest {
+        val api = Api().apply { serverStrings = { mapOf("deck_filters" to "filters in $it") } }
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        assertEquals("en", config.overrides.value.locale)
+        // A first switch to Persian (no stored Persian copy) on a network that fails.
+        api.offline = true
+        language = "fa"
+        config.start()
+        runCurrent()
+        assertEquals(listOf("en", "fa"), api.reads)
+        // Minutes later, back in front and online: the Persian document is read, not left for an hour.
+        api.offline = false
+        clock.advance(5 * 60_000L)
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(listOf("en", "fa", "fa"), api.reads)
+        assertEquals("fa", config.overrides.value.locale)
+        assertEquals("filters in fa", config.overrides.value.text("deck_filters"))
+    }
+
+    @Test
+    fun aCopyOfALanguageNoLongerOnScreenIsDropped() = runTest {
+        val api = Api().apply { serverStrings = { mapOf("deck_filters" to "filters in $it") } }
+        val config = repository(api)
+        config.start()
+        // Switched before the first answer came: the English one is not put on a Persian screen.
+        language = "fa"
+        runCurrent()
+        assertNull(config.config.value)
+        assertEquals(TextOverrides.Empty, config.overrides.value)
+        config.start()
+        runCurrent()
+        assertEquals("filters in fa", config.overrides.value.text("deck_filters"))
+    }
+
+    @Test
+    fun backInFrontTheDocumentIsReadAgainOnlyAfterAnHour() = runTest {
+        val api = Api()
+        val config = repository(api)
+        // Before the first start there is nothing to refresh.
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(emptyList<String>(), api.reads)
+
+        config.start()
+        runCurrent()
+        assertEquals(1, api.reads.size)
+        clock.advance(59 * 60_000L)
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(1, api.reads.size)
+        clock.advance(2 * 60_000L)
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(2, api.reads.size)
+        assertEquals(2L, config.config.value?.v)
+        // A failed read leaves the copy, and the next return to the front tries again.
+        api.offline = true
+        clock.advance(ConfigRepository.STALE_AFTER_MS)
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(2L, config.config.value?.v)
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals(4, api.reads.size)
+    }
+}

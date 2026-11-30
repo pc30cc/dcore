@@ -218,6 +218,21 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/stats/moderation', '200', true],
 
   // content
+  ['GET', '/v1/admin/fields', '200', true],
+  ['POST', '/v1/admin/fields', '201', true],
+  ['PATCH', '/v1/admin/fields/{id}', '200', true],
+  ['PUT', '/v1/admin/fields/order', '200', true],
+  ['POST', '/v1/admin/fields/resync', '202', true],
+  ['GET', '/v1/admin/fields/{id}/impact', '200', true],
+  ['GET', '/v1/admin/prompts', '200', true],
+  ['POST', '/v1/admin/prompts', '201', true],
+  ['PATCH', '/v1/admin/prompts/{id}', '200', true],
+  ['PUT', '/v1/admin/prompts/order', '200', true],
+  ['GET', '/v1/admin/prompts/{id}/impact', '200', true],
+  ['GET', '/v1/admin/i18n', '200', true],
+  ['PUT', '/v1/admin/i18n/{locale}/{key}', '200', true],
+  ['DELETE', '/v1/admin/i18n/{locale}/{key}', '204', false],
+  ['GET', '/v1/admin/i18n/{locale}/{key}/history', '200', true],
 
   // revenue
   ['GET', '/v1/admin/purchases', '200', true],

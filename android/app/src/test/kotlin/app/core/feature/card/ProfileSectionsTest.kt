@@ -64,6 +64,16 @@ class ProfileSectionsTest {
     }
 
     @Test
+    fun anAnswerToAQuestionThisCatalogueDoesNotKnowIsShownWithoutItsQuestion() {
+        // The viewer's copy of the catalogue is older than question 1 (added since): the answer still shows, without a question line.
+        val catalog = ScreenTestData.catalog.copy(prompts = ScreenTestData.catalog.prompts.filter { it.id != 1 })
+        val prompts = profileSections(ScreenTestData.negar, catalog).filterIsInstance<ProfileSection.PromptBlock>()
+        assertEquals(2, prompts.size)
+        assertEquals(listOf(1, 2), prompts.map { it.prompt.promptId })
+        assertEquals(null, prompts.first().question)
+    }
+
+    @Test
     fun promptsCarryTheirQuestionFromTheCatalogue() {
         val prompt = profileSections(ScreenTestData.negar, ScreenTestData.catalog).filterIsInstance<ProfileSection.PromptBlock>().first()
         assertEquals("The best trip I took…", prompt.question)

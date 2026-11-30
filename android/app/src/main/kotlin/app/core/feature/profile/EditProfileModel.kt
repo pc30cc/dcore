@@ -8,12 +8,12 @@ import app.core.R
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.FieldAnswer
+import app.core.feature.onboarding.editFor
 import app.core.feature.onboarding.PhotosController
 import app.core.feature.onboarding.StepError
 import app.core.feature.onboarding.offeredInOnboarding
 import app.core.model.Config
 import app.core.model.FieldDef
-import app.core.model.FieldEdit
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
 import app.core.model.ProblemCodes
@@ -132,14 +132,13 @@ class EditProfileModel(
         return save(ProfilePatch(prompts = listOf(PromptEdit(position, prompt.promptId, null))))
     }
 
-    /** One catalogue field; an empty [answer] removes it. */
+    /**
+     * One catalogue field; an empty [answer] removes it. Options no longer on
+     * offer are not sent back; an answer that holds nothing else stays as it
+     * is (nothing to send).
+     */
     suspend fun saveField(field: FieldDef, answer: FieldAnswer): SaveOutcome {
-        val edit = when (field.kind) {
-            "single" -> FieldEdit(field.id, option = answer.option)
-            "multi" -> FieldEdit(field.id, options = answer.options.toList().sorted().takeIf { it.isNotEmpty() })
-            "number" -> FieldEdit(field.id, number = answer.number)
-            else -> FieldEdit(field.id, text = answer.text.trim().takeIf { it.isNotEmpty() })
-        }
+        val edit = field.editFor(answer) ?: return SaveOutcome.Saved
         return save(ProfilePatch(fields = listOf(edit)))
     }
 

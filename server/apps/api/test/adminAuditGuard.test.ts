@@ -134,6 +134,31 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     return seedPurchase(h, { user: await person(), kind, fakes: { play, bazaar } });
   }
 
+  async function field(options: { filterable?: boolean } = {}): Promise<{ id: number; rev: number }> {
+    const res = await send('POST', '/v1/admin/fields', {
+      key: unique('guard_field_'),
+      kind: 'single',
+      labels: { en: 'Guard' },
+      options: [{ labels: { en: 'One' } }, { labels: { en: 'Two' } }],
+      ...(options.filterable ? { filterable: true } : {}),
+    })();
+    if (res.statusCode !== 201) throw new Error(`field ${res.statusCode}: ${res.body}`);
+    return res.json<{ field: { id: number; rev: number } }>().field;
+  }
+
+  async function prompt(): Promise<{ id: number; rev: number }> {
+    const res = await send('POST', '/v1/admin/prompts', { texts: { en: unique('A guard question ') } })();
+    if (res.statusCode !== 201) throw new Error(`prompt ${res.statusCode}: ${res.body}`);
+    return res.json<{ prompt: { id: number; rev: number } }>().prompt;
+  }
+
+  async function catalogueIds(path: '/v1/admin/fields' | '/v1/admin/prompts'): Promise<number[]> {
+    return (await admin(h, path, undefined, { token: superadmin.accessToken })).json<{ items: { id: number }[] }>().items.map((item) => item.id);
+  }
+
+  /** The catalogue's Valkey side: the filters marker, the card version and its gate. */
+  const catalogueMarks = () => h.redis.mget(`${h.prefix}cat:dirty`, `${h.prefix}cfg:catv`, `${h.prefix}cat:catv:pending`);
+
   async function grant(): Promise<string> {
     const res = await send('POST', '/v1/admin/grants', { requestId: randomUUID(), user: (await person()).publicUid, plan: 'plus', days: 3, reason: 'Guard' })();
     if (res.statusCode !== 201) throw new Error(`grant ${res.statusCode}: ${res.body}`);
@@ -344,6 +369,56 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     // dashboard
 
     // content
+    'POST /v1/admin/fields': {
+      actions: ['field.create'],
+      prepare: async () => send('POST', '/v1/admin/fields', { key: unique('guard_new_'), kind: 'number', labels: { en: 'Guard number' }, min: 1, max: 10 }),
+    },
+    'PATCH /v1/admin/fields/{id}': {
+      actions: ['field.update'],
+      prepare: async () => {
+        const created = await field({ filterable: true });
+        return send('PATCH', `/v1/admin/fields/${created.id}`, { baseRev: created.rev, active: false });
+      },
+      unchanged: catalogueMarks,
+    },
+    'PUT /v1/admin/fields/order': {
+      actions: ['field.reorder'],
+      prepare: async () => {
+        await field();
+        await field();
+        return send('PUT', '/v1/admin/fields/order', { ids: (await catalogueIds('/v1/admin/fields')).reverse() });
+      },
+    },
+    'POST /v1/admin/fields/resync': { actions: ['field.resync'], prepare: async () => send('POST', '/v1/admin/fields/resync'), unchanged: catalogueMarks },
+    'POST /v1/admin/prompts': { actions: ['prompt.create'], prepare: async () => send('POST', '/v1/admin/prompts', { texts: { en: unique('Guard prompt ') } }) },
+    'PATCH /v1/admin/prompts/{id}': {
+      actions: ['prompt.update'],
+      prepare: async () => {
+        const created = await prompt();
+        return send('PATCH', `/v1/admin/prompts/${created.id}`, { baseRev: created.rev, active: false });
+      },
+      unchanged: catalogueMarks,
+    },
+    'PUT /v1/admin/prompts/order': {
+      actions: ['prompt.reorder'],
+      prepare: async () => {
+        await prompt();
+        await prompt();
+        return send('PUT', '/v1/admin/prompts/order', { ids: (await catalogueIds('/v1/admin/prompts')).reverse() });
+      },
+    },
+    'PUT /v1/admin/i18n/{locale}/{key}': {
+      actions: ['app_text.set'],
+      prepare: async () => send('PUT', '/v1/admin/i18n/en/app.deck_filters', { value: unique('Guard filters ') }),
+    },
+    'DELETE /v1/admin/i18n/{locale}/{key}': {
+      actions: ['app_text.reset'],
+      prepare: async () => {
+        const put = await send('PUT', '/v1/admin/i18n/fa/push.like.title', { value: unique('لایک ') })();
+        if (put.statusCode !== 200) throw new Error(`text ${put.statusCode}: ${put.body}`);
+        return send('DELETE', '/v1/admin/i18n/fa/push.like.title');
+      },
+    },
 
     // revenue
     // A hit by order id links a purchase to a person: audited, and with its row refused nothing is answered.

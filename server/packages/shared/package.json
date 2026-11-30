@@ -24,7 +24,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p src/server/tsconfig.build.json && node scripts/copy-assets.mjs",
     "typecheck": "tsc -p tsconfig.lib.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "texts:sync": "node scripts/app-texts.mjs"
   },
   "dependencies": {
     "h3-js": "^4.5.0",

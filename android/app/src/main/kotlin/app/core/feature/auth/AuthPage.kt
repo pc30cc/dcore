@@ -1,5 +1,6 @@
 package app.core.feature.auth
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -110,7 +110,7 @@ internal fun AuthPage(
         if (hero && t.switches.glow) Box(Modifier.fillMaxSize().background(t.paints.heroBg))
         Column(Modifier.fillMaxSize().authTopInsets().authSideInsets()) {
             Row(Modifier.fillMaxWidth().height(PageLayout.topRow).padding(start = PageLayout.backInset), verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) AppIconButton(AppIcons.Back, stringResource(R.string.ui_back), onBack)
+                if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
             }
             Box(
                 Modifier

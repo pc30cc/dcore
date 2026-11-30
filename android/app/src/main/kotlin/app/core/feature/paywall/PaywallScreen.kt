@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -370,7 +369,7 @@ private fun shownPlan(catalogue: Catalogue, state: StoreUiState): PlanGroup? =
 @Composable
 private fun LoadingPlans() {
     val t = AppTheme.template
-    val loading = stringResource(R.string.ui_loading)
+    val loading = brandString(R.string.ui_loading)
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).semantics(mergeDescendants = true) { contentDescription = loading }) {
         Box(Modifier.fillMaxWidth().height(PaywallLayout.selector).skeleton(RoundedCornerShape(t.radii.button)))
         Spacer(Modifier.height(PaywallLayout.group))

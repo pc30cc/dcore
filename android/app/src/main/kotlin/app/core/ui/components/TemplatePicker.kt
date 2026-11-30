@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -70,8 +70,8 @@ fun TemplatePicker(
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.settings_template), style = t.type.bodyStrong, color = t.colors.text)
-        val names = options.map { stringResource(templateName(it)) }
+        Text(brandString(R.string.settings_template), style = t.type.bodyStrong, color = t.colors.text)
+        val names = options.map { brandString(templateName(it)) }
         val measurer = rememberTextMeasurer()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val gap = PICKER_GAP

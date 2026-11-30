@@ -19,6 +19,7 @@
     <string name="edit_work">کار</string>
     <string name="edit_save">ذخیره</string>
     <string name="edit_remove">حذف</string>
+    <string name="edit_prompt_retired">این سؤال دیگه در دسترس نیست</string>
 
     <string name="settings_title">تنظیمات</string>
     <string name="settings_notifications">اعلان‌ها</string>

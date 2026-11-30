@@ -168,8 +168,8 @@ internal fun LicencesSheet(onDismiss: () -> Unit) {
     val io = LocalIoDispatcher.current
     val texts by produceState<List<Pair<String, List<LicenceBlock>>>?>(null, resources) {
         val names = listOf(
-            resources.getString(R.string.licences_font, resources.getString(R.string.brand_font_fa_name)) to R.raw.license_brand_fa,
-            resources.getString(R.string.licences_font, resources.getString(R.string.brand_font_latin_name)) to R.raw.license_brand_latin,
+            resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_fa_name)) to R.raw.license_brand_fa,
+            resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_latin_name)) to R.raw.license_brand_latin,
         )
         value = withContext(io) {
             names.map { (name, raw) -> name to resources.openRawResource(raw).bufferedReader().use { it.readText() } }

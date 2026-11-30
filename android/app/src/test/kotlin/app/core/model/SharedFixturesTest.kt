@@ -182,6 +182,38 @@ class SharedFixturesTest {
     }
 
     /**
+     * The catalogue's filter and choice rules (`premium`, `maxChoices`, a
+     * number's range and unit) and the panel's text overrides by resource
+     * name read as the server sends them; a server without the two newer
+     * keys means every filter is paid and no choice has a limit.
+     */
+    @Test
+    fun theCatalogueAndTheTextOverridesReadAsTheServerMeantThem() {
+        val config = Wire.json.decodeFromString(Config.serializer(), text("v1", "config"))
+        val fields = config.catalog.fields.associateBy { it.key }
+        val height = fields.getValue("height")
+        assertEquals(false, height.premium)
+        assertEquals(120, height.min)
+        assertEquals(230, height.max)
+        assertEquals("cm", height.unit)
+        assertTrue(fields.getValue("smoking").premium)
+        assertEquals(2, fields.getValue("languages").maxChoices)
+        assertNull(fields.getValue("smoking").maxChoices)
+        assertEquals(mapOf("deck_filters" to "Search filters"), config.strings)
+
+        val older = Wire.json.parseToJsonElement(text("v1", "config")).jsonObject.let { root ->
+            val catalog = root["catalog"]!!.jsonObject
+            val bare = kotlinx.serialization.json.JsonArray(
+                (catalog["fields"] as kotlinx.serialization.json.JsonArray).map { JsonObject(it.jsonObject - "premium" - "maxChoices") },
+            )
+            JsonObject(root + ("catalog" to JsonObject(catalog + ("fields" to bare))))
+        }
+        val read = Wire.json.decodeFromString(Config.serializer(), older.toString()).catalog.fields
+        assertTrue("every filter is paid without the key", read.all { it.premium })
+        assertTrue(read.all { it.maxChoices == null })
+    }
+
+    /**
      * The template fields (`config.ui`, `settings.template`) read strictly
      * whether the server's fixtures carry them yet or not: each fixture is
      * read as it is, with the fields taken out (a server older than

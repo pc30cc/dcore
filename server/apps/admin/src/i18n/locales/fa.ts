@@ -1128,7 +1128,6 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'auditTarget.verification': 'تأیید هویت',
   'auditTarget.message': 'پیام',
   'auditTarget.feature_flag': 'کلید قابلیت',
-  'auditTarget.i18n_string': 'متن رابط',
   'auditTarget.product': 'محصول فروشگاه',
   'auditTarget.plan': 'پلن',
   'auditTarget.legal_hold': 'نگه‌داری قانونی',

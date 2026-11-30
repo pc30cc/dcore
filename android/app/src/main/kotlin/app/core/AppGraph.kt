@@ -192,7 +192,7 @@ class AppGraph(private val app: Application) {
         )
     }
 
-    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, ::language) }
+    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, ::language) }
 
     /** The store this build was made for: Cafe Bazaar or Google Play, from the flavor's `StoreModule`. */
     val store: StoreServices by lazy { StoreModule.create(app, diag) }

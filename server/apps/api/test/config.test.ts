@@ -56,7 +56,7 @@ describe.skipIf(!hasInfrastructure)('configuration', () => {
   it('follows the panel: a change announced on cfg:changed is served at once, with a new ETag', async () => {
     h = await startHarness(db);
     const before = await call(h, '/v1/config?store=play&locale=tr');
-    await db.sql.query(`INSERT INTO i18n_strings (brand_id, locale, key, value) VALUES (0, 'tr', 'deck.empty', 'Yakında kimse yok')`);
+    await db.sql.query(`INSERT INTO i18n_strings (brand_id, locale, key, value) VALUES (0, 'tr', 'app.deck_filters', 'Arama filtreleri'), (0, 'tr', 'push.match.title', 'Eşleştin')`);
     await db.sql.query(
       `INSERT INTO profile_field_defs (type, key, i18n, options, is_filterable, filter_slot)
        VALUES (1, 'smoking', '{"en": "Smoking", "tr": "Sigara"}', '[{"id": 1, "i18n": {"en": "No", "tr": "Hayır"}}, {"id": 2, "i18n": {"en": "Yes"}, "active": false}]', true, 1)`,
@@ -67,10 +67,22 @@ describe.skipIf(!hasInfrastructure)('configuration', () => {
     expect(after.statusCode).toBe(200);
     expect(after.headers.etag).not.toBe(before.headers.etag);
     const doc = configSchema.strict().parse(after.json());
-    expect(doc.strings).toEqual({ 'deck.empty': 'Yakında kimse yok' });
+    // The app's own strings by resource name; the server's texts never reach the app.
+    expect(doc.strings).toEqual({ deck_filters: 'Arama filtreleri' });
     expect(doc.minVersion).toEqual({ required: 40, recommended: 45 });
     expect(doc.catalog.fields).toEqual([
-      { id: expect.any(Number) as number, key: 'smoking', label: 'Sigara', kind: 'single', options: [{ id: 1, label: 'Hayır' }], private: false, filterable: true, sensitive: false, required: false },
+      {
+        id: expect.any(Number) as number,
+        key: 'smoking',
+        label: 'Sigara',
+        kind: 'single',
+        options: [{ id: 1, label: 'Hayır' }],
+        private: false,
+        filterable: true,
+        premium: false,
+        sensitive: false,
+        required: false,
+      },
     ]);
     expect(doc.catalog.prompts.map((p) => [p.text, p.category])).toEqual([
       ['İyi bir gün', undefined],

@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
@@ -70,8 +70,8 @@ fun Avatar(
     val t = AppTheme.template
     val ring = if (newMatch) 2.5.dp else 0.dp
     val gap = if (newMatch) 2.5.dp else 0.dp
-    val onlineLabel = stringResource(R.string.ui_online)
-    val newLabel = stringResource(R.string.ui_new_match)
+    val onlineLabel = brandString(R.string.ui_online)
+    val newLabel = brandString(R.string.ui_new_match)
     val described = listOfNotNull(contentDescription, newLabel.takeIf { newMatch }, onlineLabel.takeIf { online }).joinToString("، ")
     Box(
         modifier
@@ -189,7 +189,7 @@ fun PhotoTile(
     photo: @Composable BoxScope.() -> Unit,
 ) {
     val t = AppTheme.template
-    val remove = stringResource(R.string.ui_remove_photo)
+    val remove = brandString(R.string.ui_remove_photo)
     val shape = RoundedCornerShape(t.radii.tile)
     Box(
         modifier
@@ -335,7 +335,7 @@ private val DASH_OFF = 3.dp
  */
 @Composable
 fun VerifiedBadge(size: Dp, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.ui_verified)
+    val label = brandString(R.string.ui_verified)
     val template = AppTheme.template
     val fill = template.paints.verified
     val check = template.colors.onVerified

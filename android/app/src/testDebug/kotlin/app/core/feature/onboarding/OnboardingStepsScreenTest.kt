@@ -401,6 +401,27 @@ class OnboardingStepsScreenTest {
         assertTrue(compose.onAllNodes(hasText("۱۷۸ سانتی‌متر")).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test
+    fun aMultipleChoiceSaysItsLimitInPersianAndStopsThere() {
+        val model = model(locale = "fa")
+        persian {
+            val state by model.state.collectAsStateWithLifecycle()
+            FieldsStep(state, model, chrome)
+        }
+        compose.waitUntil(5_000) { model.state.value.config != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("حداکثر ۳ تا انتخاب کن").performScrollTo().assertIsDisplayed()
+        model.fieldChanged(3, FieldAnswer(options = setOf(31, 33, 32)))
+        compose.waitForIdle()
+        // At three: the other languages wait, a chosen one can still be taken away.
+        compose.onNodeWithText("عربی").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("فارسی").assertIsEnabled()
+        compose.onNodeWithText("فارسی").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("عربی").assertIsEnabled()
+        assertEquals(setOf(33, 32), model.state.value.fields[3]?.options)
+    }
+
     private fun wheel(label: String) =
         compose.onNode(hasContentDescription(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).fetchSemanticsNode()
 }

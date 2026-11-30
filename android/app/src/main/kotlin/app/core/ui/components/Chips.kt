@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -54,7 +55,9 @@ fun ChipRow(modifier: Modifier = Modifier, centered: Boolean = false, group: Boo
  * ([choiceFrame]) and a 17 dp check before the label. [count] follows the
  * label in `--text-3` («همه ۱۲»). Never an icon of its own. [kind] is
  * what TalkBack calls it: a checkbox among several choices, a radio button
- * in a single choice, a tab for a filter that switches the list.
+ * in a single choice, a tab for a filter that switches the list. A chip
+ * that cannot be chosen now ([enabled] false: a choice past the field's
+ * limit) keeps its place at 40 % opacity.
  */
 @Composable
 fun ChoiceChip(
@@ -64,17 +67,19 @@ fun ChoiceChip(
     modifier: Modifier = Modifier,
     count: String? = null,
     kind: ChoiceKind = ChoiceKind.Multi,
+    enabled: Boolean = true,
 ) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.chip)
     val choose = when (kind) {
-        ChoiceKind.Multi -> Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
-        ChoiceKind.Single -> Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        ChoiceKind.Tab -> Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+        ChoiceKind.Multi -> Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+        ChoiceKind.Single -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        ChoiceKind.Tab -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
     }
     Box(
         modifier
             .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(shape)
             .then(choose),
         contentAlignment = Alignment.Center,
@@ -93,6 +98,9 @@ fun ChoiceChip(
         }
     }
 }
+
+/** A chip that cannot be chosen now, as a disabled call button. */
+private const val DISABLED_ALPHA = 0.4f
 
 /** What a [ChoiceChip] is to TalkBack. */
 enum class ChoiceKind { Multi, Single, Tab }

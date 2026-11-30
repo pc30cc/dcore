@@ -70,3 +70,55 @@ SELECT (SELECT max(id) FROM chunk)::text AS last, (SELECT count(gone.id) FROM go
     );
   },
 );
+
+// ─── content: the deck's filter columns after a catalogue change ─────────
+
+/**
+ * One chunk of `discovery_resync()`: the next `limit` people in discovery's
+ * primary-key order after `after` recomputed (a row that would not change is
+ * not written). `last` is null once the table ends.
+ */
+export const discoveryResync = defineQuery(
+  { name: 'maint.discoveryResync', statements: 1 },
+  async (db, after: string | null, limit: number): Promise<{ last: string | null }> => {
+    return one<{ last: string | null }>(db, sql`SELECT discovery_resync(${after}::bigint, ${limit}::integer)::text AS last`);
+  },
+);
+
+/**
+ * One chunk of a sensitive field's clean-up: of the next `limit` accounts
+ * after `after` in primary-key order, the answers to `fieldIds` of those
+ * without the sensitive-fields consent (`consentKind`, not withdrawn) are
+ * deleted. `last` is null once the table ends; `users` are the accounts
+ * whose answers went (their own view and card change).
+ */
+export const purgeUnconsentedAnswers = defineQuery(
+  { name: 'maint.purgeUnconsented', statements: 1 },
+  async (db, input: { fieldIds: readonly number[]; consentKind: number; after: string | null; limit: number }): Promise<{ last: string | null; users: string[] }> => {
+    const row = await one<{ last: string | null; users: string[] | null }>(
+      db,
+      sql`
+WITH chunk AS (
+  SELECT id FROM users WHERE id > coalesce(${input.after}::bigint, 0) ORDER BY id LIMIT ${input.limit}::integer
+), gone AS (
+  DELETE FROM profile_field_values v
+   USING chunk c
+   WHERE v.user_id = c.id AND v.field_id = ANY(${input.fieldIds}::smallint[])
+     AND NOT EXISTS (SELECT 1 FROM user_consents k
+                      WHERE k.user_id = v.user_id AND k.kind = ${input.consentKind}::smallint AND k.withdrawn_at IS NULL)
+  RETURNING v.user_id
+)
+SELECT (SELECT max(id) FROM chunk)::text AS last, (SELECT array_agg(DISTINCT gone.user_id::text) FROM gone) AS users`,
+    );
+    return { last: row.last, users: row.users ?? [] };
+  },
+);
+
+/** The clean-up of these sensitive fields is done; the fields whose mark was cleared. */
+export const clearPurgeMarks = defineQuery({ name: 'maint.clearPurgeMarks', statements: 1 }, async (db, fieldIds: readonly number[]): Promise<number[]> => {
+  const rows = await many<{ id: number }>(
+    db,
+    sql`UPDATE profile_field_defs SET purge_unconsented = false WHERE id = ANY(${fieldIds}::smallint[]) AND purge_unconsented RETURNING id`,
+  );
+  return rows.map((r) => Number(r.id));
+});

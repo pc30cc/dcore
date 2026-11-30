@@ -522,6 +522,65 @@ class OnboardingViewModelTest {
         assertEquals(StepError.Incomplete, model.state.value.error)
     }
 
+    @Test
+    fun `a field made required since the configuration was read is asked for when the finish is refused`() = vmTest {
+        val s = newAccount()
+        var current = config
+        var refreshed = 0
+        val refusing = object : ServerApi by s.api {
+            var refuse = true
+            override suspend fun updateProfile(patch: app.core.model.ProfilePatch): app.core.model.OwnProfile {
+                if (refuse && patch.onboardingStep == OnboardingCodes.DONE) {
+                    throw ApiError.Http(422, app.core.model.Problem.of(422, app.core.model.ProblemCodes.FIELD_INVALID))
+                }
+                return s.api.updateProfile(patch)
+            }
+        }
+        val model = OnboardingViewModel(
+            api = refusing, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
+            saved = SavedStateHandle(),
+            config = { current },
+            uploader = PhotoUploader(refusing, s.api, clock, Diag.Silent),
+            photoCache = LocalPhotoCache(folder.newFolder()),
+            notificationsAskable = { false },
+            zone = { ZoneOffset.UTC },
+            // The fresh copy: the panel made smoking required after this phone read the catalogue.
+            refreshConfig = {
+                refreshed++
+                current = config.copy(catalog = config.catalog.copy(fields = config.catalog.fields.map { if (it.key == "smoking") it.copy(required = true) else it }))
+            },
+        )
+        models += model
+        runCurrent()
+        finishSignUp(model)
+        assertEquals("the configuration is read again with the account", 1, refreshed)
+        assertEquals(Root.Onboarding, s.gate.root.value)
+        assertEquals(OnboardingStep.Fields, model.state.value.step)
+        assertEquals(StepError.Incomplete, model.state.value.error)
+        assertFalse("the required field holds the step", model.fieldsComplete())
+
+        refusing.refuse = false
+        model.fieldChanged(2, FieldAnswer(option = 21))
+        assertTrue(model.fieldsComplete())
+        model.submitFields()
+        runCurrent()
+        assertEquals(listOf(2), stored(s.api).profile?.fields?.map { it.fieldId })
+        // Nothing else was missing: the sign-up finishes.
+        assertEquals(AccountStatus.Active, model.state.value.done?.status)
+    }
+
+    @Test
+    fun `sign-up stops a multiple choice at its limit and sends only options on offer`() = vmTest {
+        val s = newAccount()
+        val model = model(s)
+        val languages = model.offeredFields().single { it.key == "languages" }
+        assertEquals(3, languages.maxChoices)
+        model.fieldChanged(3, FieldAnswer(options = setOf(31, 32, 33, 34)))
+        assertFalse("four of three", model.fieldsComplete())
+        model.fieldChanged(3, FieldAnswer(options = setOf(31, 33, 99)))
+        assertTrue("an option no longer on offer does not count", model.fieldsComplete())
+    }
+
     // MARK: - One account read at a time
 
     @Test

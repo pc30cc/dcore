@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.onboarding.FieldAnswer
 import app.core.feature.onboarding.PromptPickSheet
+import app.core.feature.onboarding.atChoiceLimit
+import app.core.feature.onboarding.choicesHint
+import app.core.feature.onboarding.withinLimit
 import app.core.feature.onboarding.numberText
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
@@ -110,8 +113,11 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
         }
         is EditSheet.Answer -> {
             val replacing = sheet.position?.let { p -> prompts.firstOrNull { it.position == p } }
+            // A question the catalogue no longer offers: its answer can be read, changed to another question or removed.
+            val question = questions.firstOrNull { it.id == sheet.promptId }?.text
             AnswerSheet(
-                question = questions.firstOrNull { it.id == sheet.promptId }?.text.orEmpty(),
+                question = question ?: brandString(R.string.edit_prompt_retired),
+                retired = question == null,
                 initial = replacing?.takeIf { it.promptId == sheet.promptId }?.answer.orEmpty(),
                 existing = replacing != null,
                 saving = saving,
@@ -151,6 +157,7 @@ private fun SaveError(error: String?) {
 @Composable
 private fun AnswerSheet(
     question: String,
+    retired: Boolean,
     initial: String,
     existing: Boolean,
     saving: Boolean,
@@ -166,10 +173,10 @@ private fun AnswerSheet(
             title = question,
             action = brandString(R.string.edit_save),
             onAction = { onSave(text) },
-            actionEnabled = text.isNotBlank(),
+            actionEnabled = !retired && text.isNotBlank(),
             actionLoading = saving,
         ) {
-            AppTextArea(text, { text = it }, maxLength = EditProfileModel.PROMPT_MAX, placeholder = question, minHeight = EditSheetLayout.answerHeight)
+            AppTextArea(text, { text = it }, maxLength = EditProfileModel.PROMPT_MAX, placeholder = question, enabled = !retired, minHeight = EditSheetLayout.answerHeight)
             SaveError(error)
             if (existing) {
                 Row(Modifier.fillMaxWidth().padding(top = EditSheetLayout.actionsTop), horizontalArrangement = Arrangement.spacedBy(EditSheetLayout.actionsGap)) {
@@ -195,6 +202,8 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
             title = field.label,
             action = brandString(R.string.edit_save),
             onAction = { onSave(FieldAnswer(option = option, options = options.toSet(), number = number, text = text)) },
+            // A lower limit set since the answer was given: fewer choices first.
+            actionEnabled = field.withinLimit(FieldAnswer(options = options.toSet())),
             actionLoading = saving,
         ) {
             when (field.kind) {
@@ -214,13 +223,18 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
                         },
                     )
                 }
-                "single", "multi" -> ChipRow(Modifier.fillMaxWidth(), group = field.kind != "multi") {
+                "single", "multi" -> {
                     val multi = field.kind == "multi"
-                    field.options.forEach { o ->
-                        val on = if (multi) o.id in options else option == o.id
-                        ChoiceChip(o.label, on, kind = if (multi) ChoiceKind.Multi else ChoiceKind.Single, onClick = {
-                            if (multi) options = if (on) options - o.id else options + o.id else option = if (on) null else o.id
-                        })
+                    choicesHint(field, language)?.let { HelperLine(it, Modifier.padding(bottom = EditSheetLayout.hintBottom)) }
+                    // At the field's limit, only a chosen option can be tapped (to take it away).
+                    val full = multi && field.atChoiceLimit(options.toSet())
+                    ChipRow(Modifier.fillMaxWidth(), group = !multi) {
+                        field.options.forEach { o ->
+                            val on = if (multi) o.id in options else option == o.id
+                            ChoiceChip(o.label, on, kind = if (multi) ChoiceKind.Multi else ChoiceKind.Single, enabled = on || !full, onClick = {
+                                if (multi) options = if (on) options - o.id else options + o.id else option = if (on) null else o.id
+                            })
+                        }
                     }
                 }
                 else -> AppTextField(value = text, onValueChange = { text = it }, maxLength = FIELD_TEXT_MAX, placeholder = field.label)
@@ -249,6 +263,7 @@ private fun TextSheet(title: String, initial: String, maxLength: Int, area: Bool
 /** The sheets on the design's phone (dp). */
 private object EditSheetLayout {
     val answerHeight = 96.dp
+    val hintBottom = 8.dp
     val actionsTop = 8.dp
     val actionsGap = 4.dp
     val errorTop = 8.dp

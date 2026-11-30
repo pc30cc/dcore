@@ -175,6 +175,14 @@ export function createKeys(prefix: string) {
     workerHeartbeat: () => k('worker', 'heartbeat'),
 
     // content
+    /** A catalogue edit left discovery's filter columns to be walked again (kv-core, no TTL): the time of the latest such edit, ms. */
+    catalogueDirty: () => k('cat', 'dirty'),
+    /** Held for ten minutes after a `cfg:catv` bump (kv-core, PX): a bump asked for meanwhile waits. */
+    catalogueBumpGate: () => k('cat', 'catv', 'gate'),
+    /** A `cfg:catv` bump waits for the gate (kv-core, no TTL; the fields-resync job applies it). */
+    catalogueBumpPending: () => k('cat', 'catv', 'pending'),
+    /** Where an unfinished discovery walk stopped (kv-core, 1 day): `<marker>|<last user id>`, resumed while the marker is unchanged. */
+    catalogueWalkCursor: () => k('cat', 'walk'),
 
     // revenue
     /** One admin action on a purchase at a time (the acting admin's id, kv-core, 120 s; released when it ends). */

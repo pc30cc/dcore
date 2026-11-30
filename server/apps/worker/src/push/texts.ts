@@ -1,4 +1,6 @@
 import type { PushText } from '@app/shared';
+import { statementCounter } from '@app/db';
+import { pushText } from '@app/shared/server';
 
 /**
  * The text of the pushes the worker sends, in the person's language (fa,
@@ -18,31 +20,23 @@ export function pushLocale(locale: string | null | undefined): PushLocale {
 }
 
 /**
- * The words follow the app's own (its notification and chat strings): in
- * Persian «مچ» for a match and «لایک» for a like, and «تازه» for new.
+ * The words are the shared push templates (`pushTemplates`: the app's own
+ * notification and chat words, «مچ» for a match and «لایک» for a like in
+ * Persian), each overridable per language from the panel (`push.*` texts);
+ * `overrides` are the panel's texts of the person's language, already
+ * checked (`usablePushOverrides`, read by `pushOverridesOf`).
  */
-const TEXTS = {
-  match: {
-    en: { title: 'You have a new match', body: "Say hello while it's fresh.", named: (name: string) => `You and ${name} matched.` },
-    fa: { title: 'مچ تازه دارید', body: 'تا داغ است سلام کنید.', named: (name: string) => `شما و ${name} مچ شدید.` },
-    tr: { title: 'Yeni bir eşleşmen var', body: 'Sıcakken bir merhaba de.', named: (name: string) => `Sen ve ${name} eşleştiniz.` },
-  },
-  like: {
-    en: { title: 'New like', one: 'Someone likes you.', many: (n: string) => `${n} people like you.` },
-    fa: { title: 'لایک تازه', one: 'کسی شما را لایک کرده.', many: (n: string) => `${n} نفر شما را لایک کرده‌اند.` },
-    tr: { title: 'Yeni beğeni', one: 'Biri seni beğendi.', many: (n: string) => `${n} kişi seni beğendi.` },
-  },
-  message: {
-    en: { title: 'New message', body: 'You have a new message.', sent: 'Sent you a message.' },
-    fa: { title: 'پیام تازه', body: 'یک پیام تازه دارید.', sent: 'برایتان پیام فرستاد.' },
-    tr: { title: 'Yeni mesaj', body: 'Yeni bir mesajın var.', sent: 'Sana bir mesaj gönderdi.' },
-  },
-  request: {
-    en: { title: 'New message request', body: 'Someone wants to talk to you.' },
-    fa: { title: 'درخواست پیام تازه', body: 'کسی می‌خواهد با شما گفتگو کند.' },
-    tr: { title: 'Yeni mesaj isteği', body: 'Biri seninle konuşmak istiyor.' },
-  },
-} as const;
+export type PushOverrides = Readonly<Record<string, string>> | undefined;
+
+/** The panel's push texts per language: from the worker's settings, outside the job's statement tally; none when they cannot be read (the defaults are sent). */
+export async function pushOverridesOf(source: { get(): Promise<{ pushTexts: ReadonlyMap<string, Readonly<Record<string, string>>> }> }, log: { warn(obj: unknown, msg: string): void }): Promise<ReadonlyMap<string, Readonly<Record<string, string>>>> {
+  try {
+    return (await statementCounter.detached(() => source.get())).pushTexts;
+  } catch (error) {
+    log.warn({ err: error }, 'push: the panel texts could not be read; the defaults are sent');
+    return new Map();
+  }
+}
 
 /** What a push may show of a text: this many characters, on one line. */
 export const PREVIEW_MAX_CHARS = 100;
@@ -86,16 +80,18 @@ export function firstName(name: string): string {
 
 const NUMBER_LOCALE: Record<PushLocale, string> = { en: 'en-US', fa: 'fa-IR', tr: 'tr-TR' };
 
-export function matchText(locale: PushLocale, previews: boolean, peerName: string | undefined): PushText {
-  const t = TEXTS.match[locale];
+export function matchText(locale: PushLocale, previews: boolean, peerName: string | undefined, overrides?: PushOverrides): PushText {
   const name = peerName ? firstName(peerName) : '';
-  return { title: t.title, body: previews && name ? t.named(name) : t.body };
+  return {
+    title: pushText('push.match.title', locale, overrides),
+    body: previews && name ? pushText('push.match.named', locale, overrides, { name }) : pushText('push.match.body', locale, overrides),
+  };
 }
 
-export function likeText(locale: PushLocale, total: number): PushText {
-  const t = TEXTS.like[locale];
-  if (total <= 1) return { title: t.title, body: t.one };
-  return { title: t.title, body: t.many(new Intl.NumberFormat(NUMBER_LOCALE[locale]).format(total)) };
+export function likeText(locale: PushLocale, total: number, overrides?: PushOverrides): PushText {
+  const title = pushText('push.like.title', locale, overrides);
+  if (total <= 1) return { title, body: pushText('push.like.one', locale, overrides) };
+  return { title, body: pushText('push.like.many', locale, overrides, { count: new Intl.NumberFormat(NUMBER_LOCALE[locale]).format(total) }) };
 }
 
 /**
@@ -103,15 +99,13 @@ export function likeText(locale: PushLocale, total: number): PushText {
  * name as the title and the start of a text as the body (or "sent you a
  * message" for anything else, or a text a push must not show).
  */
-export function messageText(locale: PushLocale, previews: boolean, senderName: string | undefined, preview: string | undefined): PushText {
-  const t = TEXTS.message[locale];
+export function messageText(locale: PushLocale, previews: boolean, senderName: string | undefined, preview: string | undefined, overrides?: PushOverrides): PushText {
   const name = senderName ? firstName(senderName) : '';
-  if (!previews || !name) return { title: t.title, body: t.body };
-  return { title: name, body: pushPreview(preview) ?? t.sent };
+  if (!previews || !name) return { title: pushText('push.message.title', locale, overrides), body: pushText('push.message.body', locale, overrides) };
+  return { title: name, body: pushPreview(preview) ?? pushText('push.message.sent', locale, overrides) };
 }
 
 /** A message request: always generic. */
-export function requestText(locale: PushLocale): PushText {
-  const t = TEXTS.request[locale];
-  return { title: t.title, body: t.body };
+export function requestText(locale: PushLocale, overrides?: PushOverrides): PushText {
+  return { title: pushText('push.request.title', locale, overrides), body: pushText('push.request.body', locale, overrides) };
 }

@@ -36,6 +36,9 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   // dashboard
 
   // content
+  'profile_field',
+  'prompt',
+  'i18n_string',
 
   // revenue
   'purchase',
@@ -71,6 +74,9 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     // dashboard
 
     // content
+    field: 'audit.area.field',
+    prompt: 'audit.area.prompt',
+    app_text: 'audit.area.app_text',
 
     // revenue
     purchase: 'audit.area.purchase',

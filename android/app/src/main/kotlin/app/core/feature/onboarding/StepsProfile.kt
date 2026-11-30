@@ -465,12 +465,14 @@ private fun FieldSection(
                 )
             }
             "single", "multi" -> {
-                FieldHeader(field, null, Modifier.padding(bottom = FieldLayout.chipsTop))
                 val multi = field.kind == "multi"
+                FieldHeader(field, null, Modifier.padding(bottom = FieldLayout.chipsTop), hint = choicesHint(field, language))
+                // At the field's limit, only a chosen option can be tapped (to take it away).
+                val full = multi && field.atChoiceLimit(answer.options)
                 ChipRow(Modifier.fillMaxWidth(), group = !multi) {
                     field.options.forEach { option ->
                         val on = if (multi) option.id in answer.options else answer.option == option.id
-                        ChoiceChip(option.label, on, kind = if (multi) ChoiceKind.Multi else ChoiceKind.Single, onClick = {
+                        ChoiceChip(option.label, on, kind = if (multi) ChoiceKind.Multi else ChoiceKind.Single, enabled = on || !full, onClick = {
                             onChange(
                                 if (multi) {
                                     answer.copy(options = if (on) answer.options - option.id else answer.options + option.id)
@@ -495,12 +497,13 @@ private fun FieldSection(
  * own height so the slider under it does not move.
  */
 @Composable
-private fun FieldHeader(field: FieldDef, value: String?, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null) {
+private fun FieldHeader(field: FieldDef, value: String?, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null, hint: String? = null) {
     val t = AppTheme.template
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(field.label, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.semantics { heading() })
             if (field.isPrivate) Text(brandString(R.string.onboarding_fields_private), style = t.type.bodySm, color = t.colors.text3)
+            if (hint != null) Text(hint, style = t.type.bodySm, color = t.colors.text3)
         }
         if (value != null) Text(value, style = t.type.bodySm, color = t.colors.text2)
         if (onClear != null) {
@@ -546,6 +549,13 @@ private fun TextFieldSheet(field: FieldDef, text: String, onDone: (String) -> Un
             AppTextField(value = value, onValueChange = { value = it }, maxLength = TEXT_MAX, placeholder = field.label)
         }
     }
+}
+
+/** «حداکثر ۲ تا انتخاب کن» under a multiple choice with a limit; null without one. */
+@Composable
+internal fun choicesHint(field: FieldDef, language: AppLanguage): String? {
+    val max = field.maxChoices?.takeIf { field.kind == "multi" } ?: return null
+    return brandString(R.string.fields_choose_up_to, Numerals.format(max, language))
 }
 
 /** A number with its unit: a height in the screen's language («۱۷۸ سانتی‌متر», "178 cm"), other units as the catalogue names them. */

@@ -20,11 +20,23 @@ export interface JobOptions {
   attempts?: number | undefined;
   /** Exponential backoff between attempts, starting at this many milliseconds. */
   backoffMs?: number | undefined;
+  /** Removed once it completes (failures are kept as usual), so the same fixed id can be added again at once. */
+  transient?: boolean | undefined;
 }
+
+/** What arming a fixed-id job did: added anew, a delayed one made to run now, or one already waiting left as it is. */
+export type ArmOutcome = 'added' | 'promoted' | 'waiting';
 
 export interface JobProducer {
   /** Adds a job the worker runs (`queueJobs`); throws when Valkey cannot take it. */
   add<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options?: JobOptions): Promise<void>;
+  /**
+   * Arms a job kept under a fixed id: one the queue still keeps as failed
+   * or finished is removed and added again (an add would be swallowed by
+   * the id); a delayed one runs now when `delayMs` is 0, else keeps its
+   * time; one waiting or running is left. Throws when Valkey cannot take it.
+   */
+  arm<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options?: JobOptions): Promise<ArmOutcome>;
   close(): Promise<void>;
 }
 
@@ -62,7 +74,7 @@ export class BullJobProducer implements JobProducer {
     try {
       await target.add(name, data, {
         jobId: id,
-        removeOnComplete: retention.removeOnComplete,
+        removeOnComplete: options.transient ? true : retention.removeOnComplete,
         removeOnFail: retention.removeOnFail,
         ...(options.delayMs ? { delay: options.delayMs } : {}),
         ...(options.attempts ? { attempts: options.attempts } : {}),
@@ -74,6 +86,30 @@ export class BullJobProducer implements JobProducer {
       await target.close().catch(() => undefined);
       throw new JobsUnavailableError(error);
     }
+  }
+
+  async arm<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options: JobOptions = {}): Promise<ArmOutcome> {
+    const target = this.queue(queue);
+    try {
+      const kept = await target.getJob(id);
+      if (kept) {
+        const state = await kept.getState();
+        if (state === 'delayed') {
+          if (options.delayMs) return 'waiting';
+          // Moved to waiting unless it left the delayed set meanwhile (then it runs anyway).
+          await kept.promote().catch(() => undefined);
+          return 'promoted';
+        }
+        if (state !== 'failed' && state !== 'completed' && state !== 'unknown') return 'waiting';
+        if (state !== 'unknown') await kept.remove();
+      }
+    } catch (error) {
+      this.queues.delete(queue);
+      await target.close().catch(() => undefined);
+      throw new JobsUnavailableError(error);
+    }
+    await this.add(queue, name, id, data, options);
+    return 'added';
   }
 
   async close(): Promise<void> {
@@ -89,6 +125,8 @@ export interface RecordedJob {
   id: string;
   data: Record<string, unknown>;
   options: JobOptions;
+  /** Kept as failed (its attempts used up), as BullMQ keeps one under its id. */
+  failed?: boolean;
 }
 
 /** Keeps jobs in memory (tests): one per id, as BullMQ does while a job is kept. */
@@ -100,6 +138,25 @@ export class MemoryJobProducer implements JobProducer {
     if (this.failWith) throw new JobsUnavailableError(this.failWith);
     if (this.jobs.some((job) => job.queue === queue && job.id === id)) return;
     this.jobs.push({ queue, name, id, data, options });
+  }
+
+  async arm<Q extends ActiveQueueName>(queue: Q, name: JobName<Q>, id: string, data: Record<string, unknown>, options: JobOptions = {}): Promise<ArmOutcome> {
+    if (this.failWith) throw new JobsUnavailableError(this.failWith);
+    const index = this.jobs.findIndex((job) => job.queue === queue && job.id === id);
+    const kept = this.jobs[index];
+    if (kept && !kept.failed) {
+      if (options.delayMs || !kept.options.delayMs) return 'waiting';
+      kept.options = { ...kept.options, delayMs: 0 };
+      return 'promoted';
+    }
+    if (kept) this.jobs.splice(index, 1);
+    await this.add(queue, name, id, data, options);
+    return 'added';
+  }
+
+  /** The kept job under this id used up its attempts (tests). */
+  fail(id: string): void {
+    for (const job of this.jobs) if (job.id === id) job.failed = true;
   }
 
   close(): Promise<void> {

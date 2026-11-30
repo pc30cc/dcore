@@ -17,6 +17,7 @@ import { isolate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { roleName } from '@/lib/admins';
 import { auditActionGroups, auditActionLabel, auditFiltered, auditTargetLabel, auditFiltersOf, auditParamsOf, auditQueryOf, auditRequestOf, auditTargetChoices, auditTargetValid, emptyAuditFilters, exportName, type AuditFilterState } from '@/lib/audit';
+import { auditedTextName, contentAuditLink } from '@/lib/content';
 import { apiDownload, saveBlob } from '@/lib/download';
 import { asciiDigits, factSeparator, formatDateTime, joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
@@ -265,6 +266,9 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   // dashboard
 
   // content
+  profile_field: contentAuditLink,
+  prompt: contentAuditLink,
+  i18n_string: contentAuditLink,
 
   // revenue
   purchase: (entry) => (entry.targetRef && can(sessionState().me, 'billing.read') ? `/revenue/purchases/${entry.targetRef}` : null),
@@ -273,6 +277,29 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
 
   // app
   config: (entry) => configLink(configKeyOf(entry)),
+
+  // support
+
+  // system
+};
+
+/**
+ * How a row names its target when its id says nothing to a reader (a hash,
+ * or no id at all), by its kind; a kind not listed here (or one whose
+ * function answers null) shows its id. Each area adds its kinds under its
+ * own anchor.
+ */
+const targetNames: Partial<Record<AuditTarget, (entry: AuditEntry) => string | null>> = {
+  // dashboard
+
+  // content
+  i18n_string: auditedTextName,
+
+  // revenue
+
+  // growth
+
+  // app
 
   // support
 
@@ -384,7 +411,7 @@ function TargetCell({ entry }: { entry: AuditEntry }) {
       </span>
     );
   }
-  const id = entry.user ?? entry.targetRef ?? configKeyOf(entry);
+  const id = entry.user ?? targetNames[entry.targetType]?.(entry) ?? entry.targetRef ?? configKeyOf(entry);
   const href = entry.user ? `/users/${entry.user}` : (targetLinks[entry.targetType]?.(entry) ?? null);
   return (
     <span className="grid min-w-0">

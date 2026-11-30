@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.ui.Modifier
 import app.core.R
 import app.core.ui.theme.Space
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -162,7 +162,7 @@ fun AppBottomSheet(
     val t = AppTheme.template
     val shape = RoundedCornerShape(topStart = t.radii.sheet, topEnd = t.radii.sheet)
     val scope = rememberCoroutineScope()
-    val close = stringResource(R.string.action_close)
+    val close = brandString(R.string.action_close)
     // The sheet's own position (it rides an inner layout of the sheet): the shadow follows it.
     val at = { IntOffset(0, runCatching { sheetState.requireOffset() }.getOrDefault(0f).roundToInt()) }
     ModalBottomSheet(

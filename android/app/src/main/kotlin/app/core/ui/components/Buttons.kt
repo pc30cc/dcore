@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,7 +98,7 @@ fun PrimaryButton(
     val pressed by interaction.collectIsPressedAsState()
     val active = enabled && !loading
     val scale = pressScale(pressed && active)
-    val loadingLabel = stringResource(R.string.ui_loading)
+    val loadingLabel = brandString(R.string.ui_loading)
     val content = if (enabled) t.colors.onPrimary else t.colors.text3
     Box(
         modifier = modifier

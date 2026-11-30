@@ -256,7 +256,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     const rowsById = new Map<string, DeckCandidate>();
     for (const row of [...injected, ...pool]) if (!rowsById.has(row.userId) && row.userId !== userId) rowsById.set(row.userId, row);
 
-    const filters = compileFilters(prefs.filters, settings.filterFields);
+    const filters = compileFilters(prefs.filters, settings.filterFields, { paid: planHas(settings, v.plans ?? [], 'advanced_filters') });
     let seenDropped = 0;
     let filteredOut = 0;
     const kept: DeckCandidate[] = [];

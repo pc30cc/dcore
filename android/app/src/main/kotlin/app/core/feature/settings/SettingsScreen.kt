@@ -298,7 +298,8 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit) {
 private fun rememberNotices(): (Int) -> String {
     val resources = androidx.compose.ui.platform.LocalResources.current
     val name = app.core.i18n.LocalAppName.current
-    return remember(resources, name) { { id: Int -> app.core.i18n.brandText(resources.getString(id), name) } }
+    val overrides = app.core.i18n.LocalTextOverrides.current
+    return remember(resources, name, overrides) { { id: Int -> resources.brandString(id, overrides = overrides, appName = name) } }
 }
 
 /**

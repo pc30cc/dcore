@@ -326,7 +326,8 @@ internal object SampleData {
             ),
             catalog = Catalog(
                 fields = listOf(
-                    FieldDef(1, "height", t("قد", "Height", "Boy"), "number", min = 120, max = 230, unit = "cm", filterable = true),
+                    // A free filter (every plan), beside education's paid one.
+                    FieldDef(1, "height", t("قد", "Height", "Boy"), "number", min = 120, max = 230, unit = "cm", filterable = true, premium = false),
                     FieldDef(
                         5, "education", t("تحصیلات", "Education", "Eğitim"), "single",
                         options = listOf(
@@ -355,6 +356,7 @@ internal object SampleData {
                             FieldOption(34, t("عربی", "Arabic", "Arapça")),
                             FieldOption(35, t("کردی", "Kurdish", "Kürtçe")),
                         ),
+                        maxChoices = 3,
                     ),
                     FieldDef(4, "religion", t("دین", "Religion", "Din"), "text", isPrivate = true, sensitive = true),
                 ) + listOfNotNull(

@@ -22,6 +22,7 @@ import app.core.feature.call.ProvideCallsToChat
 import app.core.feature.card.LocalDistanceUnit
 import app.core.i18n.AppLocales
 import app.core.i18n.LocalAppName
+import app.core.i18n.LocalTextOverrides
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
 import app.core.template.TemplateStore
@@ -79,12 +80,15 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(templateId) { rememberLaunchTemplate(templateId) }
             val config by graph.config.config.collectAsStateWithLifecycle()
             val appName = config?.appName?.takeIf { it.isNotBlank() } ?: AppBrand.appName
+            // The panel's text overrides of that copy, used where they are in the language on screen.
+            val overrides by graph.config.overrides.collectAsStateWithLifecycle()
             val distanceUnit by graph.distanceUnit.collectAsStateWithLifecycle()
 
             AppTheme(template = template) {
                 CompositionLocalProvider(
                     LocalAppGraph provides graph,
                     LocalAppName provides appName,
+                    LocalTextOverrides provides overrides,
                     LocalSystemBars provides bars,
                     LocalDistanceUnit provides distanceUnit,
                 ) {
@@ -99,6 +103,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Back in front: a configuration older than an hour is read again (catalogue, texts, maintenance, minimum). */
+    override fun onStart() {
+        super.onStart()
+        appGraph.config.refreshIfStale()
     }
 
     /** A notification tap (the app's own, or one the system drew from a push) opens what it is about. */

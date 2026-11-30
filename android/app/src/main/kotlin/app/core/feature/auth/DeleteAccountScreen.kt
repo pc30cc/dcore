@@ -35,7 +35,6 @@ import app.core.feature.onboarding.formatDate
 import app.core.feature.settings.DataExport
 import app.core.feature.settings.SettingsEvent
 import app.core.i18n.brandString
-import app.core.i18n.brandText
 import app.core.billing.wireName
 import app.core.model.DeletionPreflight
 import app.core.model.StoreSubscriptionNotice
@@ -142,7 +141,7 @@ fun DeleteAccountRoute(onBack: () -> Unit) {
     LaunchedEffect(model) {
         model.events.collect { event ->
             when (event) {
-                is SettingsEvent.Notice -> snackbar.showSnackbar(brandText(resources.getString(event.text)))
+                is SettingsEvent.Notice -> snackbar.showSnackbar(resources.brandString(event.text))
                 is SettingsEvent.Open -> runCatching { uri.openUri(event.url) }
                 SettingsEvent.NeedsPlan -> Unit
             }

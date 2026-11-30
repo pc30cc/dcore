@@ -38,10 +38,11 @@ import {
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { countPushes, pushTally, releaseDeadToken } from '../push/deliver.js';
-import { firstName, pushLocale } from '../push/texts.js';
+import { firstName, pushLocale, pushOverridesOf } from '../push/texts.js';
 import { dropTextOnLastFailure } from '../queues/push.js';
 import { queueJob } from '../social/jobs.js';
 import type { JobContext, QueueDefinition } from '../queues/types.js';
+import { deckSettingsOf } from '../deck/settings.js';
 import { missedCallText } from './texts.js';
 
 /**
@@ -389,13 +390,15 @@ async function sendMissedCall(context: JobContext, sender: PushSender, call: Liv
   const target = await pushTargetsOf(services.pg, call.calleeId);
   if (!target || (target.notifyFlags & notifyFlags.code('calls')) === 0) return;
   const previews = (target.notifyFlags & notifyFlags.code('previews')) !== 0;
+  const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
   const tally = pushTally();
   try {
     for (const device of target.devices) {
+      const locale = pushLocale(device.locale ?? target.locale);
       const payload = pushPayload(
         'call_missed',
         { callId: call.id, conversationId: call.matchId },
-        { text: missedCallText(pushLocale(device.locale ?? target.locale), call.kind, previews, call.callerName) },
+        { text: missedCallText(locale, call.kind, previews, call.callerName, texts.get(locale)) },
       );
       const outcome = await sender.send(device.token, payload);
       tally.add(outcome);

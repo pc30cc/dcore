@@ -52,6 +52,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   // dashboard
 
   // content
+  height_taken: 'content.problem.heightTaken',
 
   // revenue
   purchase_changed: 'purchase.error.changed',
@@ -176,6 +177,30 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   // dashboard
 
   // content
+  options_required: 'content.problem.optionsRequired',
+  max_choices_kind: 'content.problem.maxChoicesKind',
+  range_invalid: 'content.problem.rangeInvalid',
+  unit_kind: 'content.problem.unitKind',
+  height_kind: 'content.problem.heightKind',
+  height_sensitive: 'content.problem.heightSensitive',
+  required_rule: 'content.problem.requiredRule',
+  text_must_be_private: 'content.problem.textPrivate',
+  filter_kind: 'content.problem.filterKind',
+  filter_needs_public: 'content.problem.filterPublic',
+  premium_needs_filter: 'content.problem.premiumFilter',
+  private_fixed: 'content.problem.privateFixed',
+  sensitive_fixed: 'content.problem.sensitiveFixed',
+  option_missing: 'content.problem.optionMissing',
+  options_full: 'content.problem.optionsFull',
+  catalogue_full: 'content.problem.catalogueFull',
+  slots_full: 'content.problem.slotsFull',
+  voice_not_supported: 'content.problem.voice',
+  text_locked: 'content.problem.locked',
+  control_chars: 'content.problem.control',
+  same_as_default: 'content.problem.same',
+  format_invalid: 'content.problem.format',
+  placeholder_unknown: 'content.problem.placeholder',
+  store_named: 'content.problem.store',
 
   // revenue
   archived_plan: 'grant.error.archivedPlan',

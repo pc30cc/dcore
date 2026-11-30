@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import app.core.i18n.brandString
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -40,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
 import app.core.R
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
@@ -198,7 +198,7 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
         is TabBadge.Dot -> b.description
         null -> null
     }
-    val spoken = badgeText?.let { stringResource(R.string.ui_tab_badge, tab.label, it) }
+    val spoken = badgeText?.let { brandString(R.string.ui_tab_badge, tab.label, it) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),

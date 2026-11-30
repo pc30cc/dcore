@@ -277,12 +277,16 @@ private fun NoteField(value: String, onValue: (String) -> Unit, max: Int, number
 
 /**
  * Who the deck shows (m03): distance (or anywhere in the country), ages,
- * verified only, and the paid filters («بیشتر» with the «اشتراک» pill
- * when the plan lacks them): each filterable field as a row with its value
- * («هر چی» when unset) and a chevron, opening its options or, for a range
- * (height), a range slider; without the plan the row opens the paywall. «پیش‌فرض» puts every value back to the defaults. One `PATCH
+ * verified only, and the catalogue's filters («بیشتر»): each filterable
+ * field as a row with its value («هر چی» when unset) and a chevron, opening
+ * its options or, for a range (height), a range slider. A paid filter
+ * ([FieldDef.premium]) needs a plan with advanced filters: without one its
+ * row opens the paywall, and the «اشتراک» pill marks it (on the section's
+ * title when every filter is paid, on each paid row when some are free).
+ * «پیش‌فرض» puts every value back to the defaults. One `PATCH
  * /v1/me/preferences` on «نشونم بده», never one per slider move (the server
- * limits distance changes per day).
+ * limits distance changes per day); without the plan it carries only the
+ * free filters, and only when one of them changed.
  */
 @Composable
 fun FiltersSheet(
@@ -290,9 +294,9 @@ fun FiltersSheet(
     saving: Boolean,
     onApply: (PreferencesPatch) -> Unit,
     onDismiss: () -> Unit,
-    /** The plan includes advanced filters; without it their rows open the paywall. */
+    /** The plan includes advanced filters; without it the paid filters' rows open the paywall. */
     advanced: Boolean = false,
-    /** The config's filterable fields: choices (single or multi) and ranges (number, with bounds); see [advancedFilterFields]. */
+    /** The config's filterable fields, paid and free: choices (single or multi) and ranges (number, with bounds); see [advancedFilterFields]. */
     advancedFields: List<FieldDef> = emptyList(),
     /** The account's country (ISO 3166), which «هر جای …» names in the reader's language. */
     country: String? = null,
@@ -304,7 +308,8 @@ fun FiltersSheet(
     val paywall = LocalPaywall.current
     val start = preferences ?: DiscoveryPreferences()
     val defaults = DiscoveryPreferences()
-    var chosen by remember(preferences) { mutableStateOf(start.filters.mapValues { it.value.toSet() }) }
+    // What the catalogue still offers: a filter or an option turned off since it was stored has no chip, so it never comes back.
+    var chosen by remember(preferences, advancedFields) { mutableStateOf(currentFilters(start.filters, advancedFields).mapValues { it.value.toSet() }) }
     var distance by remember(preferences) { mutableFloatStateOf(start.maxDistanceKm.coerceIn(MIN_KM, Widening.MAX_DISTANCE_KM).toFloat()) }
     var wholeCountry by remember(preferences) { mutableStateOf(start.wholeCountry) }
     var ages by remember(preferences) { mutableStateOf(start.ageMin.toFloat()..start.ageMax.toFloat()) }
@@ -373,7 +378,7 @@ fun FiltersSheet(
             Separator()
             Row(Modifier.fillMaxWidth().padding(top = SheetLayout.moreTop, bottom = SheetLayout.moreBottom), verticalAlignment = Alignment.CenterVertically) {
                 Text(brandString(R.string.filters_more), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
-                if (!advanced && advancedFields.isNotEmpty()) Pill(brandString(R.string.filters_paid), kind = PillKind.Tint)
+                if (!advanced && advancedFields.isNotEmpty() && advancedFields.all { it.premium }) Pill(brandString(R.string.filters_paid), kind = PillKind.Tint)
             }
             if (intentions.isNotEmpty()) {
                 // The server takes intentions from every plan, so this row never opens the paywall.
@@ -389,8 +394,11 @@ fun FiltersSheet(
                     field.options.filter { it.id in picked }.joinToString(separator) { it.label }.ifEmpty { any }
                 }
                 if (index > 0 || intentions.isNotEmpty()) HorizontalDivider(thickness = 1.dp, color = t.colors.line)
-                ChoiceRow(field.label, value) {
-                    if (advanced) {
+                val locked = field.premium && !advanced
+                // Some filters free, some paid: each paid row says so itself.
+                val paidPill = locked && !advancedFields.all { it.premium }
+                ChoiceRow(field.label, value, paid = if (paidPill) brandString(R.string.filters_paid) else null) {
+                    if (!locked) {
                         if (field.kind == RANGE_KIND) pickingRange = field else picking = field
                     } else {
                         onDismiss()
@@ -415,8 +423,7 @@ fun FiltersSheet(
                         ageMax = max.takeIf { it != start.ageMax },
                         verifiedOnly = verifiedOnly.takeIf { it != start.verifiedOnly },
                         intents = Intention.entries.filter { it in intents }.takeIf { intents != start.intents.toSet() },
-                        filters = chosen.filterValues { it.isNotEmpty() }.mapValues { it.value.sorted() }
-                            .takeIf { advanced && it != start.filters },
+                        filters = filtersPatch(chosen, start.filters, advancedFields, advanced),
                     ),
                 )
             },
@@ -513,9 +520,54 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
-/** A paid filter's row: its label, its value in `--text-3` and a chevron (52 dp). */
+/**
+ * The stored filters the catalogue still offers: only keys of its filters,
+ * and for a choice filter only the options it offers (a key left with none
+ * is dropped); a range stays as it is. The server refuses the whole set when
+ * one key or id is no longer offered, and the sheet has no chip to remove
+ * it, so a stale entry is never sent back. An empty catalogue (not read
+ * yet) drops nothing.
+ */
+internal fun currentFilters(filters: Map<String, Collection<Int>>, fields: List<FieldDef>): Map<String, List<Int>> {
+    if (fields.isEmpty()) return filters.mapValues { it.value.toList() }
+    val byKey = fields.associateBy { it.key }
+    return buildMap {
+        for ((key, values) in filters) {
+            val field = byKey[key] ?: continue
+            val kept = if (field.kind == "number") values.toList() else field.options.map { it.id }.toSet().let { offered -> values.filter { it in offered } }
+            if (kept.isNotEmpty()) put(key, kept)
+        }
+    }
+}
+
+/**
+ * What «نشونم بده» sends as `filters` (the whole set replaces the stored
+ * one), or null to leave them; only what the catalogue still offers
+ * ([currentFilters]), compared with the set as stored, so a set holding a
+ * filter or an option turned off since is written back clean. With the
+ * plan: every chosen filter, when they changed. Without it: only the free
+ * ones the person may set, when one of them changed (the server refuses a
+ * paid filter without the plan, and a paid one stored under an earlier plan
+ * has no effect without it).
+ */
+internal fun filtersPatch(
+    chosen: Map<String, Set<Int>>,
+    stored: Map<String, List<Int>>,
+    fields: List<FieldDef>,
+    advanced: Boolean,
+): Map<String, List<Int>>? {
+    val next = currentFilters(chosen.filterValues { it.isNotEmpty() }, fields).mapValues { it.value.sorted() }
+    val before = stored.mapValues { it.value.sorted() }
+    if (advanced) return next.takeIf { it != before }
+    val free = fields.filterNot { it.premium }.map { it.key }.toSet()
+    if (free.isEmpty()) return null
+    val mine = next.filterKeys { it in free }
+    return mine.takeIf { it != before.filterKeys { key -> key in free } }
+}
+
+/** A filter's row: its label, the «اشتراک» pill when [paid] names it, its value in `--text-3` and a chevron (52 dp). */
 @Composable
-private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
+private fun ChoiceRow(label: String, value: String, paid: String? = null, onClick: () -> Unit) {
     val t = AppTheme.template
     Row(
         Modifier
@@ -524,7 +576,10 @@ private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
+            if (paid != null) Pill(paid, Modifier.padding(start = Space.sm), kind = PillKind.Tint)
+        }
         Text(value, style = t.type.bodySm, color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.md))
         Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.padding(start = Space.sm).size(SheetLayout.chevron))
     }

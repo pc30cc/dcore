@@ -80,7 +80,7 @@ export class LikesService {
   ) {}
 
   private cardDeps() {
-    return { publicIds: this.app.publicIds, media: this.app.media, cities: this.app.cities };
+    return { publicIds: this.app.publicIds, media: this.app.media, cities: this.app.cities, catalogue: this.cfg };
   }
 
   private async seesLikes(): Promise<boolean> {

@@ -123,6 +123,25 @@ class OnboardingPlanTest {
     }
 
     @Test
+    fun `a field the panel made required after the step was passed takes sign-up back to it`() {
+        val past = me(
+            step = OnboardingCodes.LOCATION, name = "Sara", birth = LocalDate.of(1995, 4, 2), gender = Gender.Woman,
+            interested = listOf(Gender.Man), intention = Intention.Marriage, photos = listOf(PhotoStatus.Approved, PhotoStatus.Approved),
+        )
+        assertTrue(OnboardingPlan.isDone(OnboardingStep.Fields, facts(past)))
+        val required = config.copy(
+            catalog = config.catalog.copy(fields = config.catalog.fields + FieldDef(7, "smoking", "Smoking", "single", options = listOf(app.core.model.FieldOption(1, "No")), required = true)),
+        )
+        val missing = OnboardingFacts.from(past, required, privacyAccepted = true, notificationsAskable = true)
+        assertTrue(missing.fieldsMissing)
+        assertFalse(OnboardingPlan.isDone(OnboardingStep.Fields, missing))
+        assertEquals(OnboardingStep.Fields, OnboardingPlan.resume(missing))
+        // Answered on the server: done again.
+        val answered = past.copy(profile = past.profile!!.copy(fields = listOf(app.core.model.ProfileFieldValue(7, option = 1))))
+        assertFalse(OnboardingFacts.from(answered, required, privacyAccepted = true, notificationsAskable = true).fieldsMissing)
+    }
+
+    @Test
     fun `sensitive fields and voice prompts are not part of sign-up`() {
         val onlySensitive = Config(catalog = Catalog(fields = listOf(FieldDef(4, "religion", "Religion", "text", sensitive = true)), prompts = listOf(PromptDef(3, "Voice", "voice"))))
         val f = OnboardingFacts.from(me(), onlySensitive, privacyAccepted = true, notificationsAskable = true)

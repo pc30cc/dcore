@@ -30,7 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -228,7 +228,8 @@ private fun LegalLine() {
     val terms = brandString(R.string.legal_terms).replace(' ', NO_BREAK_SPACE)
     val privacy = brandString(R.string.legal_privacy).replace(' ', NO_BREAK_SPACE)
     // The raw template, unformatted: its %1$s and %2$s become links below.
-    val template = brandText(stringResource(R.string.auth_legal_notice_links), LocalAppName.current)
+    // A locked text (consent): never overridden, so the resource itself.
+    val template = brandText(LocalResources.current.getString(R.string.auth_legal_notice_links), LocalAppName.current)
     val linkStyle = TextLinkStyles(SpanStyle(color = t.colors.text2, textDecoration = TextDecoration.Underline))
     val text = buildAnnotatedString {
         val parts = template.split("%1\$s", "%2\$s")

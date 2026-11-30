@@ -87,6 +87,7 @@ fun OnboardingRoute() {
                     uploader = graph.photoUploader,
                     photoCache = graph.photoCache,
                     notificationsAskable = { notificationsAskable(app) },
+                    refreshConfig = { graph.config.refresh() },
                 )
             }
         },

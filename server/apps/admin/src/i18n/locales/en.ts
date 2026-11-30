@@ -1132,7 +1132,6 @@ export const en = {
   'auditTarget.verification': 'Verification',
   'auditTarget.message': 'Message',
   'auditTarget.feature_flag': 'Feature flag',
-  'auditTarget.i18n_string': 'Text string',
   'auditTarget.product': 'Store product',
   'auditTarget.plan': 'Plan',
   'auditTarget.legal_hold': 'Legal hold',

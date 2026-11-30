@@ -25,10 +25,23 @@ export interface CardExtras {
   activeRecently?: boolean | undefined;
 }
 
+/** The catalogue a card is shown against: what is on, and which fields are public. */
+export interface CardCatalogue {
+  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean }>;
+  promptsById: ReadonlyMap<number, { active: boolean }>;
+}
+
 export interface CardRenderer {
   publicIds: PublicIds;
   cities: CityIndex;
   media: Pick<MediaStore, 'urls'> | null;
+  /**
+   * When given, a cached card's fields and prompt answers are kept only
+   * while the catalogue still shows them (a field turned off or made
+   * private, a prompt turned off leave the card at once, before the cached
+   * card is built again under the next catalogue version).
+   */
+  catalogue?: CardCatalogue | undefined;
 }
 
 export function renderCard(
@@ -64,12 +77,18 @@ export function renderCard(
     ...(extras.likesYou || extras.superliked ? { likesYou: true as const } : {}),
     ...(extras.superliked ? { superliked: true as const } : {}),
     photos,
-    prompts: card.prompts.map((p) => ({
+    prompts: card.prompts.filter((p) => !deps.catalogue || deps.catalogue.promptsById.get(p.p)?.active === true).map((p) => ({
       promptId: p.p,
       ...(p.a !== undefined ? { answer: p.a } : {}),
       ...(p.ms !== undefined ? { audioMs: p.ms } : {}),
     })),
-    fields: card.fields.map((f) => ({
+    fields: card.fields
+      .filter((f) => {
+        if (!deps.catalogue) return true;
+        const def = deps.catalogue.fieldsById.get(f.f);
+        return def !== undefined && def.active && def.public;
+      })
+      .map((f) => ({
       fieldId: f.f,
       ...(f.o !== undefined ? { option: f.o } : {}),
       ...(f.os !== undefined ? { options: f.os } : {}),

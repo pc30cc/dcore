@@ -1,0 +1,284 @@
+import type { AdminField } from '@app/shared';
+import { ArrowUpDown, ListChecks, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { LoadError, TableSkeleton } from '@/components/QueryState';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { MessageKey } from '@/i18n/messages';
+import { useI18n } from '@/i18n/useI18n';
+import {
+  contentKeys,
+  contentName,
+  countText,
+  fieldReachesDecks,
+  isChoice,
+  rangeText,
+  rebuildFilters,
+  reloadCatalogue,
+  saveFieldOrder,
+  storeField,
+  updateField,
+  useFieldImpact,
+  useFields,
+} from '@/lib/content';
+import { formatNumber } from '@/lib/format';
+import { asApiError } from '@/lib/http';
+import { problemText } from '@/lib/problemText';
+import { queryClient } from '@/lib/queries';
+import { can } from '@/lib/session';
+import { showToast } from '@/lib/toast';
+import { savedToast } from '@/lib/users';
+import { useSession } from '@/lib/useSession';
+import { cn } from '@/lib/utils';
+import { ActiveCell, CatalogOrderDialog, EmptyCatalogue, RowMenu } from './CatalogParts';
+import { FieldDialog } from './FieldDialog';
+
+/** `/content/fields`: the profile field catalogue, in the order the app asks it; added, changed, turned off and reordered. */
+export function FieldsPage() {
+  const { t, locale, dir } = useI18n();
+  const { me } = useSession();
+  const writer = can(me, 'content.write');
+  const fields = useFields();
+  const items = fields.data?.items ?? [];
+  const [editing, setEditing] = useState<AdminField | 'new' | null>(null);
+  const [ordering, setOrdering] = useState(false);
+  const [turningOff, setTurningOff] = useState<AdminField | null>(null);
+  const [switching, setSwitching] = useState<number | null>(null);
+  const nameOf = (field: AdminField) => contentName(field.labels, locale, field.key);
+
+  async function setActive(field: AdminField, active: boolean) {
+    setSwitching(field.id);
+    try {
+      const result = await updateField(field.id, { baseRev: field.rev, active });
+      storeField(result.field);
+      savedToast(result.sideEffects);
+      setTurningOff(null);
+    } catch (failure) {
+      const problem = asApiError(failure);
+      if (problem.code === 'conflict' && problem.reason === 'stale') {
+        showToast((t) => t('content.stale.field'), 'error', 6_000);
+        setTurningOff(null);
+        await reloadCatalogue(contentKeys.fields);
+      } else showToast((t, lang) => problemText(problem, t, lang), 'error', 6_000);
+    } finally {
+      setSwitching(null);
+    }
+  }
+
+  async function rebuild() {
+    try {
+      const result = await rebuildFilters();
+      if (result.sideEffects === 'failed') showToast((t) => t('content.fields.resync.failed'), 'error', 6_000);
+      else showToast((t) => t('content.fields.resync.done'));
+    } catch (failure) {
+      showToast((t, lang) => problemText(asApiError(failure), t, lang), 'error', 6_000);
+    }
+  }
+
+  const newButton = (
+    <Button onClick={() => setEditing('new')}>
+      <Plus aria-hidden="true" />
+      {t('content.fields.new')}
+    </Button>
+  );
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader
+        icon={ListChecks}
+        title={t('content.fields.title')}
+        actions={
+          writer &&
+          items.length > 0 && (
+            <>
+              {newButton}
+              {items.length > 1 && (
+                <Button variant="outline" onClick={() => setOrdering(true)}>
+                  <ArrowUpDown aria-hidden="true" />
+                  {t('content.order.title')}
+                </Button>
+              )}
+              <DropdownMenu dir={dir}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label={t('content.fields.more')}>
+                    <MoreHorizontal aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => void rebuild()}>
+                    <RefreshCw aria-hidden="true" />
+                    {t('content.fields.resync')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )
+        }
+      />
+      <Card className="gap-0 overflow-hidden py-0">
+        {fields.isPending ? (
+          <TableSkeleton />
+        ) : fields.isError ? (
+          <div className="p-4">
+            <LoadError error={fields.error} onRetry={() => void fields.refetch()} />
+          </div>
+        ) : items.length === 0 ? (
+          <EmptyCatalogue text={t('content.fields.empty')} action={writer ? newButton : undefined} />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>{t('content.fields.col.field')}</TableHead>
+                <TableHead className="hidden sm:table-cell">{t('content.fields.col.kind')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('content.fields.col.options')}</TableHead>
+                <TableHead className="w-20">{t('content.fields.col.active')}</TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">{t('common.actions')}</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((field) => {
+                const name = nameOf(field);
+                return (
+                  <TableRow key={field.id} className={cn(!field.active && 'text-muted-foreground')}>
+                    <TableCell className="max-w-0 min-w-48 whitespace-normal sm:max-w-none">
+                      <span className="grid min-w-0 gap-1">
+                        <span className="font-medium break-words">
+                          <bdi>{name}</bdi>
+                        </span>
+                        <code dir="ltr" className="w-fit max-w-full truncate text-xs text-muted-foreground">
+                          {field.key}
+                        </code>
+                        <FieldFlags field={field} />
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden text-sm sm:table-cell">{t(`fieldKind.${field.kind}` as MessageKey)}</TableCell>
+                    <TableCell className="hidden text-sm tabular-nums lg:table-cell">
+                      <FieldShape field={field} />
+                    </TableCell>
+                    <TableCell>
+                      <ActiveCell
+                        active={field.active}
+                        writer={writer}
+                        busy={switching === field.id}
+                        label={t('content.fields.activeFor', { field: name })}
+                        onChange={(active) => (active ? void setActive(field, true) : setTurningOff(field))}
+                      />
+                    </TableCell>
+                    <TableCell className="text-end">
+                      <RowMenu writer={writer} label={t('content.fields.actionsFor', { field: name })} onOpen={() => setEditing(field)} />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </Card>
+      {editing && (
+        <FieldDialog
+          field={editing === 'new' ? null : editing}
+          writer={writer}
+          onClose={() => setEditing(null)}
+          onSaved={(result) => {
+            storeField(result.field);
+            savedToast(result.sideEffects);
+            setEditing(null);
+          }}
+        />
+      )}
+      {ordering && (
+        <CatalogOrderDialog
+          items={items.map((field) => ({ id: field.id, name: nameOf(field), code: field.key, muted: !field.active }))}
+          onClose={() => setOrdering(false)}
+          save={saveFieldOrder}
+          onSaved={(result) => {
+            queryClient.setQueryData(contentKeys.fields, { items: result.items });
+            savedToast(result.sideEffects, 'content.order.saved');
+            setOrdering(false);
+          }}
+          onStale={() => {
+            showToast((t) => t('content.stale.order'), 'error', 6_000);
+            setOrdering(false);
+            void reloadCatalogue(contentKeys.fields);
+          }}
+        />
+      )}
+      {turningOff && (
+        <TurnOffDialog
+          field={turningOff}
+          busy={switching === turningOff.id}
+          onCancel={() => setTurningOff(null)}
+          onConfirm={() => void setActive(turningOff, false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What a field is, as badges under its name. */
+function FieldFlags({ field }: { field: AdminField }) {
+  const { t } = useI18n();
+  const flags: { key: MessageKey; tone: 'muted' | 'warning' }[] = [];
+  if (field.required) flags.push({ key: 'content.fields.flag.required', tone: 'muted' });
+  if (!field.public) flags.push({ key: 'content.fields.flag.private', tone: 'muted' });
+  if (field.filterable && field.heightFilter) flags.push({ key: field.premiumFilter ? 'content.fields.flag.paidHeight' : 'content.fields.flag.height', tone: 'muted' });
+  else if (field.filterable) flags.push({ key: field.premiumFilter ? 'content.fields.flag.paid' : 'content.fields.flag.filter', tone: 'muted' });
+  if (field.sensitive) flags.push({ key: 'content.fields.flag.sensitive', tone: 'warning' });
+  if (field.purging) flags.push({ key: 'content.fields.flag.purging', tone: 'warning' });
+  if (flags.length === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {flags.map((flag) => (
+        <Badge key={flag.key} variant={flag.tone} className="font-normal">
+          {t(flag.key)}
+        </Badge>
+      ))}
+    </span>
+  );
+}
+
+/** A field's options (their count) or range (with its unit); "—" for the others. */
+function FieldShape({ field }: { field: AdminField }) {
+  const { t, locale } = useI18n();
+  if (isChoice(field.kind)) {
+    const offered = field.options.filter((option) => option.active).length;
+    return <>{offered === 1 ? t('content.fields.optionOne') : t('content.fields.optionCount', { count: formatNumber(offered, locale) })}</>;
+  }
+  if (field.kind === 'number' && field.min !== null && field.max !== null) {
+    return <span className="whitespace-nowrap">{rangeText(field.min, field.max, field.unit, locale)}</span>;
+  }
+  return <span className="text-muted-foreground">{t('common.none')}</span>;
+}
+
+/** "Turn this field off?", naming the decks re-checked when it reaches them. */
+function TurnOffDialog({ field, busy, onCancel, onConfirm }: { field: AdminField; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t, locale } = useI18n();
+  const reaches = fieldReachesDecks(field);
+  const impact = useFieldImpact(reaches ? field.id : null);
+  const counting = reaches && impact.isPending;
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && !busy && onCancel()}
+      title={t('content.fields.off.title')}
+      description={
+        <>
+          <span>{t('content.fields.off.body')}</span>
+          {reaches && impact.data && <span>{t('content.cost', { count: countText(impact.data.listed, t, locale) })}</span>}
+          {counting && <span className="text-muted-foreground">{t('content.counting')}</span>}
+        </>
+      }
+      confirmLabel={t('content.fields.off.confirm')}
+      busy={busy}
+      confirmDisabled={counting}
+      onConfirm={onConfirm}
+    />
+  );
+}

@@ -375,7 +375,10 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
 
   describe('preferences, settings and push switches', () => {
     it('keeps filters for the advanced-filters plan and limits radius changes', async () => {
-      await db.sql.query(`INSERT INTO profile_field_defs (type, key, i18n, is_filterable) VALUES (4, 'height', '{"en": "Height"}', true)`);
+      await db.sql.query(
+        `INSERT INTO profile_field_defs (type, key, i18n, is_filterable, is_premium_filter, discovery_column, num_min, num_max)
+         VALUES (4, 'height', '{"en": "Height"}', true, true, 'height_cm', 120, 230)`,
+      );
       await setAppConfig(h, 'deck.pass_return_days', 31);
       const user = await seed({ name: 'Ida', interestedIn: 2 });
       await h.redis.rpush(`${h.prefix}deck:${user.id}`, '1', '2');

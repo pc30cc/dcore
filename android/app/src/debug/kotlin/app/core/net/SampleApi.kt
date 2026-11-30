@@ -1087,7 +1087,9 @@ class SampleApi(
 
     override suspend fun updatePreferences(patch: PreferencesPatch): DiscoveryPreferences = route("me.preferences") {
         full()
-        if (!patch.filters.isNullOrEmpty() && !currentEntitlements().features.advancedFilters) {
+        // As the server: only a paid filter needs the plan's advanced filters.
+        val paid = SampleData.config(store, "en", configVersion).catalog.fields.filter { it.premium }.map { it.key }.toSet()
+        if (patch.filters.orEmpty().keys.any { it in paid } && !currentEntitlements().features.advancedFilters) {
             fail(403, ProblemCodes.ENTITLEMENT_REQUIRED, "feature" to "advanced_filters")
         }
         val ageMin = patch.ageMin ?: preferences.ageMin

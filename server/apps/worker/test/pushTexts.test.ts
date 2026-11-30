@@ -1,6 +1,7 @@
+import { mergeStrings, usablePushOverrides } from '@app/shared/server';
 import { describe, expect, it } from 'vitest';
 import { missedCallText } from '../src/calls/texts.js';
-import { likeText, matchText, messageText, pushLocale, requestText, type PushLocale } from '../src/push/texts.js';
+import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText, type PushLocale } from '../src/push/texts.js';
 
 /**
  * The texts of the pushes the worker writes, in each language, as the app
@@ -96,5 +97,39 @@ describe('push texts', () => {
         expect(text, locale).not.toMatch(/[{}%$]|undefined|null/);
       }
     }
+  });
+  it('takes the panel’s texts of a language in place of the defaults, and leaves a broken one out', () => {
+    const rows = [
+      { brandId: 0, locale: 'en', key: 'push.match.title', value: 'It’s a match!' },
+      { brandId: 0, locale: 'en', key: 'push.match.named', value: '{name} likes you back.' },
+      { brandId: 0, locale: 'en', key: 'push.like.many', value: '{count} new likes' },
+      // A row written by hand that breaks a rule: an unknown placeholder, too long, an unknown key.
+      { brandId: 0, locale: 'en', key: 'push.message.title', value: 'From {sender}' },
+      { brandId: 0, locale: 'en', key: 'push.request.body', value: 'x'.repeat(301) },
+      { brandId: 0, locale: 'en', key: 'push.nope.title', value: 'Nope' },
+      { brandId: 0, locale: 'fa', key: 'push.match.title', value: 'مچ شدید!' },
+    ];
+    const merged = mergeStrings(rows, 0);
+    const en = usablePushOverrides(merged.get('en') ?? {});
+    expect(en).toEqual({ 'push.match.title': 'It’s a match!', 'push.match.named': '{name} likes you back.', 'push.like.many': '{count} new likes' });
+    expect(matchText('en', true, 'Negar', en)).toEqual({ title: 'It’s a match!', body: 'Negar likes you back.' });
+    expect(matchText('en', false, 'Negar', en)).toEqual({ title: 'It’s a match!', body: "Say hello while it's fresh." });
+    expect(likeText('en', 3, en)).toEqual({ title: 'New like', body: '3 new likes' });
+    expect(messageText('en', false, 'Negar', undefined, en).title).toBe('New message');
+    expect(requestText('en', en)).toEqual(requestText('en'));
+    // Each language has its own texts: one without any keeps its defaults.
+    expect(usablePushOverrides(merged.get('tr') ?? {})).toEqual({});
+    const fa = usablePushOverrides(merged.get('fa') ?? {});
+    expect(matchText('fa', false, 'Negar', fa).title).toBe('مچ شدید!');
+  });
+
+  it('sends the defaults when the panel’s texts cannot be read', async () => {
+    const warned: string[] = [];
+    const failing = { get: () => Promise.reject(new Error('down')) };
+    const map = await pushOverridesOf(failing, { warn: (_obj, msg) => warned.push(msg) });
+    expect(map.size).toBe(0);
+    expect(warned).toHaveLength(1);
+    const texts = new Map([['en', { 'push.like.title': 'Likes!' }]]);
+    expect((await pushOverridesOf({ get: () => Promise.resolve({ pushTexts: texts }) }, { warn: () => undefined })).get('en')).toEqual({ 'push.like.title': 'Likes!' });
   });
 });

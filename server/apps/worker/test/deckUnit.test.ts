@@ -89,11 +89,11 @@ describe('the search cells', () => {
   });
 });
 
-describe('advanced filters', () => {
+describe('deck filters', () => {
   const fields = new Map<string, FilterField>([
-    ['smoking', { kind: 'choice', slot: 3 }],
-    ['languages', { kind: 'choice', slot: 4 }],
-    ['height', { kind: 'height' }],
+    ['smoking', { kind: 'choice', slot: 3, premium: true }],
+    ['languages', { kind: 'choice', slot: 4, premium: true }],
+    ['height', { kind: 'height', premium: true }],
   ]);
 
   it('need one wanted option of every filtered field, and a height inside the range', () => {
@@ -110,6 +110,20 @@ describe('advanced filters', () => {
     const filters = compileFilters({ gone: [1], smoking: [] }, fields);
     expect(filters).toEqual([]);
     expect(passesFilters({ attrs: [], heightCm: null }, filters)).toBe(true);
+  });
+
+  it('apply a paid filter only with the plan, a free one always', () => {
+    const mixed = new Map<string, FilterField>([
+      ['smoking', { kind: 'choice', slot: 3, premium: false }],
+      ['height', { kind: 'height', premium: true }],
+    ]);
+    const wanted = { smoking: [1], height: [160, 170] };
+    expect(compileFilters(wanted, mixed, { paid: true })).toHaveLength(2);
+    const free = compileFilters(wanted, mixed, { paid: false });
+    expect(free).toEqual([{ kind: 'choice', codes: new Set([3 * 256 + 1]) }]);
+    // Without the plan a kept height filter no longer narrows the deck; the free one still does.
+    expect(passesFilters({ attrs: [3 * 256 + 1], heightCm: 190 }, free)).toBe(true);
+    expect(passesFilters({ attrs: [3 * 256 + 2], heightCm: 165 }, free)).toBe(false);
   });
 });
 

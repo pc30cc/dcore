@@ -2,12 +2,19 @@ package app.core.feature.paywall
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.deck.FiltersSheet
+import app.core.feature.deck.filtersPatch
 import app.core.feature.deck.QuotaSheet
 import app.core.feature.card.LikeTarget
 import app.core.feature.likes.LikesActions
@@ -27,6 +34,7 @@ import app.core.model.WalletItem
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,4 +121,85 @@ class GateEntryTest {
         assertEquals(mapOf("smoking" to listOf(1)), applied.single().filters)
         assertEquals(emptyList<PaywallRequest>(), opened)
     }
+
+    @Test
+    fun aFreeFilterOpensWithoutThePlanAndOnlyThePaidRowsSaySo() {
+        val fields = listOf(
+            FieldDef(id = 7, key = "smoking", label = "Smoking", kind = "single", options = listOf(FieldOption(1, "Never"), FieldOption(2, "Sometimes")), filterable = true, premium = false),
+            FieldDef(id = 5, key = "education", label = "Education", kind = "single", options = listOf(FieldOption(53, "Bachelor’s")), filterable = true),
+        )
+        val applied = mutableListOf<PreferencesPatch>()
+        // A paid filter stored under an earlier plan: without the plan it is not sent back.
+        val stored = DiscoveryPreferences(filters = mapOf("education" to listOf(53)))
+        show { FiltersSheet(stored, saving = false, onApply = { applied += it }, onDismiss = { dismissed += "filters" }, advanced = false, advancedFields = fields) }
+        // Some free, some paid: the paid row carries the pill, the section title does not.
+        compose.onNode(hasText("Education") and hasText("Subscription")).performScrollTo().assertExists()
+        compose.onNode(hasText("Smoking") and hasText("Subscription")).assertDoesNotExist()
+        compose.onAllNodes(hasText("Subscription")).assertCountEquals(1)
+        // The free row opens its options, no paywall.
+        compose.onNodeWithText("Smoking").performScrollTo().performClick()
+        compose.onNodeWithText("Never").performClick()
+        assertEquals(emptyList<PaywallRequest>(), opened)
+        compose.onAllNodes(hasContentDescription("Close") and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onLast()
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        assertEquals(mapOf("smoking" to listOf(1)), applied.single().filters)
+        // The paid row opens the paywall.
+        compose.onNodeWithText("Education").performScrollTo().performClick()
+        assertEquals(listOf(PaywallRequest.Plans(PaywallEntry.ADVANCED_FILTERS)), opened)
+    }
+
+    @Test
+    fun withoutThePlanOnlyAChangedFreeFilterIsSent() {
+        val free = FieldDef(7, "smoking", "Smoking", "single", options = listOf(FieldOption(1, "Never")), filterable = true, premium = false)
+        val paid = FieldDef(5, "education", "Education", "single", options = listOf(FieldOption(53, "Bachelor’s")), filterable = true)
+        val fields = listOf(free, paid)
+        val stored = mapOf("education" to listOf(53), "smoking" to listOf(1))
+        // Nothing free changed: the filters are left as they are.
+        assertNull(filtersPatch(mapOf("smoking" to setOf(1), "education" to setOf(53)), stored, fields, advanced = false))
+        // A free one changed: only the free ones go (the server refuses a paid one without the plan).
+        assertEquals(emptyMap<String, List<Int>>(), filtersPatch(mapOf("education" to setOf(53)), stored, fields, advanced = false))
+        // No free filter at all: nothing to send without the plan.
+        assertNull(filtersPatch(mapOf("education" to setOf(53)), emptyMap(), listOf(paid), advanced = false))
+        // With the plan, the whole set when it changed.
+        assertEquals(mapOf("education" to listOf(53)), filtersPatch(mapOf("education" to setOf(53)), emptyMap(), fields, advanced = true))
+        assertNull(filtersPatch(mapOf("education" to setOf(53), "smoking" to setOf(1)), stored, fields, advanced = true))
+    }
+
+    @Test
+    fun aFilterOrAnOptionTurnedOffSinceIsNeverSentBack() {
+        val education = FieldDef(5, "education", "Education", "single", options = listOf(FieldOption(2, "Diploma"), FieldOption(53, "Bachelor’s")), filterable = true)
+        val height = FieldDef(9, "height", "Height", "number", min = 120, max = 230, filterable = true)
+        val smoking = FieldDef(7, "smoking", "Smoking", "single", options = listOf(FieldOption(1, "Never")), filterable = true, premium = false)
+        // Stored: option 5 of education (turned off since), a field no longer a filter, a range.
+        val stored = mapOf("education" to listOf(2, 5), "religion" to listOf(3), "height" to listOf(160, 190))
+        val fields = listOf(education, height, smoking)
+        // With the plan, a height change: the set goes without the stale id and the stale key.
+        assertEquals(
+            mapOf("education" to listOf(2), "height" to listOf(150, 190)),
+            filtersPatch(mapOf("education" to setOf(2, 5), "religion" to setOf(3), "height" to setOf(150, 190)), stored, fields, advanced = true),
+        )
+        // A key left with no offered option is dropped.
+        assertEquals(mapOf("height" to listOf(160, 190)), filtersPatch(mapOf("education" to setOf(5), "height" to setOf(160, 190)), stored, fields, advanced = true))
+        // A stored set with stale entries is written back clean though nothing else moved.
+        assertEquals(mapOf("education" to listOf(2), "height" to listOf(160, 190)), filtersPatch(stored.mapValues { it.value.toSet() }, stored, fields, advanced = true))
+        // Without the plan, a free filter holding a turned-off option goes without it.
+        val freeStored = mapOf("smoking" to listOf(1, 4))
+        assertEquals(mapOf("smoking" to listOf(1)), filtersPatch(mapOf("smoking" to setOf(1, 4)), freeStored, fields, advanced = false))
+        // An empty catalogue (not read yet) drops nothing and sends nothing that did not change.
+        assertNull(filtersPatch(stored.mapValues { it.value.toSet() }, stored, emptyList(), advanced = true))
+    }
+
+    @Test
+    fun theSheetOpensWithoutStaleEntriesAndSendsTheSetClean() {
+        val education = FieldDef(5, "education", "Education", "single", options = listOf(FieldOption(2, "Diploma"), FieldOption(53, "Bachelor’s")), filterable = true)
+        val height = FieldDef(9, "height", "Height", "number", min = 120, max = 230, filterable = true)
+        val preferences = DiscoveryPreferences(filters = mapOf("education" to listOf(2, 5), "religion" to listOf(3)))
+        val applied = mutableListOf<PreferencesPatch>()
+        show { FiltersSheet(preferences, saving = false, onApply = { applied += it }, onDismiss = {}, advanced = true, advancedFields = listOf(education, height)) }
+        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        assertEquals(mapOf("education" to listOf(2)), applied.single().filters)
+    }
 }
+

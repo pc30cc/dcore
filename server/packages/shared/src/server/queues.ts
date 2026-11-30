@@ -44,7 +44,7 @@ export const queueJobs = {
   push: ['send'],
   calls: ['ring', 'room', 'finalize', 'ring-push', 'ring-stop'],
   chat: ['like-notes', 'unsend-clear', 'read-flush'],
-  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild'],
+  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild', 'fields-resync'],
   iap: ['ack', 'consume', 'recheck', 'refund-check', 'revoke', 'sub-end', 'rtdn', 'voided', 'checks'],
 
   // dashboard

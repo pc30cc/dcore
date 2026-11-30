@@ -31,6 +31,7 @@ export * from './billing.js';
 export * from './stats.js';
 
 // content
+export * from './content.js';
 
 // revenue
 export * from './adminRevenue.js';

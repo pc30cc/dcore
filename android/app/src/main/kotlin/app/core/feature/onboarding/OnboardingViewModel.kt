@@ -21,7 +21,6 @@ import app.core.model.Config
 import app.core.model.ConsentKind
 import app.core.model.EXPLICIT_CONSENT_VERSION
 import app.core.model.FieldDef
-import app.core.model.FieldEdit
 import app.core.model.Gender
 import app.core.model.Intention
 import app.core.model.LegalVersions
@@ -138,6 +137,8 @@ class OnboardingViewModel(
     /** Android 13+ and the notification permission not granted yet. */
     private val notificationsAskable: () -> Boolean,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** Reads `GET /v1/config` again (a field the panel made required since the copy in [config] was read). */
+    private val refreshConfig: suspend () -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OnboardingUiState())
@@ -520,19 +521,22 @@ class OnboardingViewModel(
     /** Catalogue fields sign-up offers, required ones first. */
     fun offeredFields(): List<FieldDef> = config()?.catalog?.fields.orEmpty().filter { it.offeredInOnboarding() }.sortedByDescending { it.required }
 
-    fun fieldsComplete(): Boolean = offeredFields().filter { it.required }.all { _state.value.fields[it.id]?.isEmpty() == false }
+    /** Every required field answered, and no multiple choice past its limit. */
+    fun fieldsComplete(): Boolean {
+        val answers = _state.value.fields
+        val fields = offeredFields()
+        return fields.filter { it.required }.all { answers[it.id]?.isEmpty() == false } &&
+            fields.all { f -> answers[f.id]?.let(f::withinLimit) ?: true }
+    }
 
     fun submitFields(skip: Boolean = false) {
         if (!skip && !fieldsComplete()) return
         val defs = offeredFields().associateBy { it.id }
-        val edits = if (skip) emptyList() else _state.value.fields.filterKeys { it in defs }.map { (id, a) ->
-            when (defs.getValue(id).kind) {
-                "single" -> FieldEdit(id, option = a.option)
-                "multi" -> FieldEdit(id, options = a.options.toList().sorted().takeIf { it.isNotEmpty() })
-                "number" -> FieldEdit(id, number = a.number)
-                else -> FieldEdit(id, text = a.text.trim().takeIf { it.isNotEmpty() })
-            }
-        }
+        // What the server already holds is not sent again (an answer holding an option no longer on offer stays).
+        val stored = me?.profile?.fields.orEmpty().associate { it.fieldId to FieldAnswer(it.option, it.options.orEmpty().toSet(), it.number, it.text.orEmpty()) }
+        val edits = if (skip) emptyList() else _state.value.fields.filterKeys { it in defs }
+            .filter { (id, a) -> stored[id] != a && !(a.isEmpty() && id !in stored) }
+            .mapNotNull { (id, a) -> defs.getValue(id).editFor(a) }
         submit({ writeStep(OnboardingStep.Fields.passedCode, if (edits.isEmpty()) ProfilePatch() else ProfilePatch(fields = edits)) }) {
             advance(OnboardingStep.Fields)
         }
@@ -679,7 +683,9 @@ class OnboardingViewModel(
             }.onFailure { e ->
                 _state.update { it.copy(finishing = false) }
                 if (e is ApiError.Http && e.status == 422) {
-                    // Something required is not on the server: read it again and go there.
+                    // Something required is not on the server (or a field the panel made required since the
+                    // configuration here was read): read both again and go there.
+                    runCatchingUnlessCancelled { refreshConfig() }
                     runCatchingUnlessCancelled { api.me().value }.onSuccess { me = it; photos.sync(it.profile?.photos.orEmpty()) }
                     goTo(OnboardingPlan.resume(facts()) ?: OnboardingStep.Guidelines)
                     _state.update { it.copy(error = StepError.Incomplete) }

@@ -27,17 +27,24 @@ export type LegalVersions = z.infer<typeof legalVersionsSchema>;
 
 export const fieldDefSchema = z.object({
   id: z.number().int().positive(),
-  key: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  key: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
   label: z.string(),
   kind: z.enum(['single', 'multi', 'text', 'number', 'country']),
+  /** The offered options, in order (turned-off ones are left out; answers that hold one keep it). */
   options: z.array(z.object({ id: z.number().int().min(1).max(255), label: z.string() })).optional(),
+  /** A number field's range (both or neither). */
   min: z.number().int().optional(),
   max: z.number().int().optional(),
+  /** A number field's unit (`cm`), shown in the app's own words. */
   unit: z.string().optional(),
+  /** At most this many options of a multiple-choice field. */
+  maxChoices: z.number().int().min(1).max(30).optional(),
   /** Shown to its holder only. */
   private: z.boolean(),
-  /** Usable as an advanced filter. */
+  /** Usable as a deck filter. */
   filterable: z.boolean(),
+  /** As a filter, it needs a plan with advanced filters; a free filter works on every plan. */
+  premium: z.boolean(),
   /** A special category: stored only with the `sensitive_fields` consent. */
   sensitive: z.boolean(),
   /** Must be answered before the profile counts as complete. */
@@ -124,7 +131,11 @@ export const configSchema = z.object({
     commentMax: z.number().int().positive(),
   }),
   calls: z.object({ audio: z.boolean(), video: z.boolean() }),
-  /** Text overrides from the admin panel, this locale only; the app ships its own strings. */
+  /**
+   * The panel's overrides of the app's own strings, this locale and this
+   * store's build only, by resource name (the store's own variant over the
+   * shared one). Consent, legal, deletion and payment texts are never among them.
+   */
   strings: z.record(z.string(), z.string()),
   /** Absent when neither brand.json nor the panel sets a welcome. */
   welcome: welcomeConfigSchema.optional(),

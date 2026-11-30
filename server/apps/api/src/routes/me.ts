@@ -159,6 +159,10 @@ function fieldValue(def: FieldDefinition, edit: FieldEdit, index: number, consen
     }
     case 'number':
       if (edit.number === undefined) throw fieldInvalid('This field takes a number.', `${pointer}/number`);
+      // A range set in the panel binds new answers; answers stored before it stay as they are.
+      if (def.numMin !== null && def.numMax !== null && (edit.number < def.numMin || edit.number > def.numMax)) {
+        throw fieldInvalid(`The number is outside ${def.numMin}-${def.numMax}.`, `${pointer}/number`);
+      }
       return { fieldId: def.id, num: edit.number, opt: null, opts: null, txt: null };
     case 'country': {
       const code = edit.text?.trim().toUpperCase();
@@ -328,7 +332,9 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
         const set: NonNullable<ProfileWrite['fields']>['set'] = [];
         body.fields.forEach((edit, index) => {
           const def = cfg.fieldsById.get(edit.fieldId);
-          if (!def?.active) throw fieldInvalid('Unknown field.', `/fields/${index}/fieldId`);
+          // A field turned off takes no answer, but its answer can still be cleared.
+          const clearing = edit.option === undefined && edit.options === undefined && edit.number === undefined && (edit.text === undefined || edit.text === null);
+          if (!def || (!def.active && !clearing)) throw fieldInvalid('Unknown field.', `/fields/${index}/fieldId`);
           if (seen.has(def.id)) throw fieldInvalid('A field is edited once per request.', `/fields/${index}/fieldId`);
           seen.add(def.id);
           const value = fieldValue(def, edit, index, consented);
@@ -441,7 +447,9 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           filters[key] = values;
         }
-        if (Object.keys(filters).length > 0 && !(await planHasFeature(request, cfg, session.userId, session.storeCode, 'advanced_filters'))) {
+        // Only paid filters need the plan's advanced filters; a free one works on every plan.
+        const paid = Object.keys(filters).some((key) => cfg.fieldsByKey.get(key)?.premiumFilter === true);
+        if (paid && !(await planHasFeature(request, cfg, session.userId, session.storeCode, 'advanced_filters'))) {
           throw new HttpProblem('entitlement_required', { extensions: { feature: 'advanced_filters' } });
         }
       }

@@ -86,6 +86,7 @@
     <string name="onboarding_fields_private">Profilinde görünmez.</string>
     <string name="onboarding_fields_not_set">Seçilmedi</string>
     <string name="onboarding_fields_clear">%1$s alanını temizle</string>
+    <string name="fields_choose_up_to">En fazla %1$s tane seç</string>
 
     <string name="onboarding_location_title">Neredesin?</string>
     <string name="onboarding_location_body">Sadece şehrin ve yaklaşık mesafe görünür.</string>

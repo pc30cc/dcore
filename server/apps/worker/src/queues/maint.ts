@@ -1,6 +1,7 @@
 import { deleteStaleSessions, dropExpiredPartition, maintainPartitions, markActive, partitionParents, type PartitionAction } from '@app/db';
 import { utcDay } from '@app/shared/server';
 import type { Job } from 'bullmq';
+import { FIELDS_RESYNC_EVERY_MS, fieldsResyncJob } from '../content/fieldsResync.js';
 import { lkRebuildJob } from '../deck/likeBuckets.js';
 import { takeLease } from '../lease.js';
 import type { JobContext, QueueDefinition } from './types.js';
@@ -23,6 +24,11 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `lk-rebuild` (on demand, and every 15 minutes as a check that costs one
  *   EXISTS while `lk:ready` is there): the like buckets from `likes` after a
  *   Valkey loss (`deck/likeBuckets.ts`).
+ * - `fields-resync` (armed by the panel's catalogue saves, and every 10
+ *   minutes as a check that costs a few GETs when nothing is due): the deck's
+ *   filter columns walked again, unconsented answers of a field made
+ *   sensitive deleted, a held-back card version bump applied
+ *   (`content/fieldsResync.ts`).
  */
 
 export const MAINT_QUEUE = 'maint';
@@ -184,6 +190,12 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
       repeat: { every: 15 * 60_000 },
       opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
     },
+    {
+      id: 'fields-resync',
+      name: 'fields-resync',
+      repeat: { every: FIELDS_RESYNC_EVERY_MS },
+      opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
+    },
   ],
   async process(job: Job<{ day?: string }>, context) {
     switch (job.name) {
@@ -195,6 +207,8 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
         return sessionsCleanupJob(context);
       case 'lk-rebuild':
         return lkRebuildJob(context);
+      case 'fields-resync':
+        return fieldsResyncJob(context, job);
       default:
         throw new Error(`the maint queue has no job named "${job.name}"`);
     }

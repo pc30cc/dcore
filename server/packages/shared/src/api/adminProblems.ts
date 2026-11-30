@@ -1,3 +1,4 @@
+import { textIssueCodes } from '../texts.js';
 import { originsIssueCodes } from './origins.js';
 
 /**
@@ -44,6 +45,8 @@ export const adminConflictReasons = [
   // dashboard
 
   // content
+  /** Another field is the deck's height filter. */
+  'height_taken',
 
   // revenue
   /** The purchase is in another state than the admin saw (`from`). */
@@ -190,6 +193,46 @@ export const adminFieldCodes = [
   // dashboard
 
   // content
+  /** A choice field without an offered option. */
+  'options_required',
+  /** Most choices for a multiple-choice field only (and it needs one). */
+  'max_choices_kind',
+  /** A number field's range: lowest below highest, both set. */
+  'range_invalid',
+  /** A unit for a number field only. */
+  'unit_kind',
+  /** The height filter reads a number field only. */
+  'height_kind',
+  /** The height filter is never a sensitive field (its number is copied to discovery). */
+  'height_sensitive',
+  /** A field asked at sign-up is neither sensitive nor a country. */
+  'required_rule',
+  /** Short-text answers stay private. */
+  'text_must_be_private',
+  /** Filters are choice fields and the height field. */
+  'filter_kind',
+  /** A filter is shown on profiles. */
+  'filter_needs_public',
+  /** A paid filter is a filter. */
+  'premium_needs_filter',
+  /** A private field never becomes public. */
+  'private_fixed',
+  /** A sensitive field stays sensitive. */
+  'sensitive_fixed',
+  /** Every saved option stays in the list (turned off, not removed). */
+  'option_missing',
+  /** No option ids left (255 per field). */
+  'options_full',
+  /** The catalogue holds its most fields or prompts. */
+  'catalogue_full',
+  /** No filter places left (127). */
+  'slots_full',
+  /** Prompts are answered in text. */
+  'voice_not_supported',
+  /** A consent, legal, deletion or payment text: never overridden. */
+  'text_locked',
+  /** Why a text override cannot be stored. */
+  ...textIssueCodes,
 
   // revenue
   'archived_plan',

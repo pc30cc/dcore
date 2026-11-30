@@ -4,7 +4,8 @@ import { chatKeys, countPendingLikes } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, type PushDevice } from '../push/deliver.js';
-import { likeText, matchText, messageText, pushLocale, requestText } from '../push/texts.js';
+import { deckSettingsOf } from '../deck/settings.js';
+import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText } from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -187,22 +188,24 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   if ((target.notifyFlags & FLAG[data.type]) === 0) return { outcome: 'skipped', reason: 'switched_off' };
   if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
   const previews = (target.notifyFlags & PREVIEWS) !== 0;
+  const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
 
   const payloadOf = (device: PushDevice): PushPayload => {
     const locale = pushLocale(device.locale ?? target.locale);
+    const own = texts.get(locale);
     switch (data.type) {
       case 'like':
-        return pushPayload('like', { total: String(Math.min(total, 9_999_999_999)) }, { text: likeText(locale, total) });
+        return pushPayload('like', { total: String(Math.min(total, 9_999_999_999)) }, { text: likeText(locale, total, own) });
       case 'match':
-        return pushPayload('match', { conversationId: data.conversationId }, { text: matchText(locale, previews, data.peerName) });
+        return pushPayload('match', { conversationId: data.conversationId }, { text: matchText(locale, previews, data.peerName, own) });
       case 'message':
         return pushPayload(
           'message',
           { conversationId: data.conversationId, messageId: data.messageId },
-          { text: messageText(locale, previews, data.senderName, data.preview) },
+          { text: messageText(locale, previews, data.senderName, data.preview, own) },
         );
       case 'request':
-        return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale) });
+        return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale, own) });
     }
   };
 

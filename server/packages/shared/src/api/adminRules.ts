@@ -184,6 +184,15 @@ export const auditActions = [
   // dashboard
 
   // content
+  'field.create',
+  'field.update',
+  'field.reorder',
+  'field.resync',
+  'prompt.create',
+  'prompt.update',
+  'prompt.reorder',
+  'app_text.set',
+  'app_text.reset',
 
   // revenue
   'purchase.search',

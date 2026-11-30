@@ -150,7 +150,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
 }
 
 @Composable
-private fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: Catalog, onOpen: (EditSheet) -> Unit) {
+internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: Catalog, onOpen: (EditSheet) -> Unit) {
     val t = AppTheme.template
     val language = screenLanguage()
     val photos by model.photos.state.collectAsStateWithLifecycle()
@@ -191,7 +191,8 @@ private fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: Ca
                 )
                 SettingsGroup {
                     prompts.forEachIndexed { index, prompt ->
-                        val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text.orEmpty()
+                        // A question the catalogue no longer offers: its answer stays here, to replace or remove.
+                        val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
                         SettingsRow(
                             prompt.answer.orEmpty(),
                             overline = question,

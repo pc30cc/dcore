@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -121,4 +125,80 @@ class EditSheetsTest {
         // Not saving any more: the sheet closes again.
         compose.onNode(hasContentDescription("Close") and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).assertExists()
     }
+
+    /** The sample backend as it is (saves go through), with [config] as the catalogue. */
+    private fun editorWith(config: app.core.model.Config): EditProfileModel {
+        val sample = SampleApi(clock = Clock.System)
+        val photos = OwnPhotos(sample, PhotoUploader(sample, sample, Clock.System, Diag.Silent), LocalPhotoCache(folder.newFolder()), scope, Diag.Silent)
+        return EditProfileModel(sample, photos, Clock.System) { config }.also { made = it }
+    }
+
+    @Test
+    fun aMultipleChoiceStopsAtItsLimitAndSaysSo() {
+        val base = SampleData.config("bazaar", "en", 1)
+        val config = base.copy(catalog = base.catalog.copy(fields = base.catalog.fields.map { if (it.key == "languages") it.copy(maxChoices = 2) else it }))
+        val model = editorWith(config)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(EditSheet.Field(3), model, profile, config.catalog, state.saving) {} }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("Choose up to 2").assertIsDisplayed()
+        // The sample's answer holds two languages: at the limit, the others wait, the chosen ones can be taken away.
+        compose.onNodeWithText("Persian").assertIsOn().assertIsEnabled()
+        compose.onNodeWithText("English").assertIsOn()
+        compose.onNodeWithText("Turkish").assertIsNotEnabled()
+        compose.onNodeWithText("Persian").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Turkish").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Turkish").assertIsOn()
+        compose.onNodeWithText("Arabic").assertIsNotEnabled()
+    }
+
+    /** The sample's catalogue with the first question turned off by the panel (no longer listed). */
+    private fun withoutFirstQuestion(): app.core.model.Config {
+        val base = SampleData.config("bazaar", "en", 1)
+        return base.copy(catalog = base.catalog.copy(prompts = base.catalog.prompts.filter { it.id != 1 }))
+    }
+
+    @Test
+    fun anAnswerToAQuestionNoLongerOfferedStaysInTheEditorUnderALineThatSaysSo() {
+        val config = withoutFirstQuestion()
+        val model = editorWith(config)
+        val opened = mutableListOf<EditSheet>()
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditorBody(model, profile, config.catalog) { opened += it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        // The row: the answer under the line (its question's place).
+        compose.onNodeWithText("This question is no longer offered").performScrollTo().performClick()
+        assertEquals(listOf<EditSheet>(EditSheet.Answer(1, 0)), opened)
+    }
+
+    @Test
+    fun itsSheetSaysSoKeepsTheAnswerReadOnlyAndOffersChangeAndRemove() {
+        val config = withoutFirstQuestion()
+        val model = editorWith(config)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(EditSheet.Answer(1, 0), model, profile, config.catalog, state.saving) {} }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("This question is no longer offered").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Change").assertIsEnabled()
+        compose.onNodeWithText("Remove").assertIsEnabled()
+    }
 }
+

@@ -63,6 +63,7 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!view.location) throw new HttpProblem('location_required');
       const cfg = app.cfg.get();
       const settings = cfg.app['deck.refill'];
+      const cardDeps = { publicIds: app.publicIds, cities: app.cities, media: app.media, catalogue: cfg };
       const { keys } = app;
       const userId = session.userId;
       const now = Date.now();
@@ -124,7 +125,7 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
           else if (card.v !== entry.version) newer.push({ ...entry, version: card.v });
           cards.push(
             renderCard(
-              app,
+              cardDeps,
               entry.userId,
               card,
               {

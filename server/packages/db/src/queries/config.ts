@@ -39,6 +39,11 @@ export const configSnapshotSchema = z.object({
       discoveryColumn: z.string().nullable(),
       i18n,
       options: z.array(fieldOption).nullable(),
+      numMin: z.number().int().nullable(),
+      numMax: z.number().int().nullable(),
+      unit: z.string().nullable(),
+      /** Answers of people without the sensitive-fields consent are still to be deleted. */
+      purge: z.boolean(),
     }),
   ),
   prompts: z.array(
@@ -109,7 +114,8 @@ SELECT jsonb_build_object(
                  'id', f.id, 'key', f.key, 'type', f.type, 'sort', f.sort, 'filterSlot', f.filter_slot,
                  'maxChoices', f.max_choices, 'active', f.is_active, 'required', f.is_required, 'public', f.is_public,
                  'filterable', f.is_filterable, 'premiumFilter', f.is_premium_filter, 'sensitive', f.is_sensitive,
-                 'discoveryColumn', f.discovery_column, 'i18n', f.i18n, 'options', f.options)
+                 'discoveryColumn', f.discovery_column, 'i18n', f.i18n, 'options', f.options,
+                 'numMin', f.num_min, 'numMax', f.num_max, 'unit', f.unit, 'purge', f.purge_unconsented)
                ORDER BY f.sort, f.id), '[]'::jsonb)
                FROM profile_field_defs f),
   'prompts', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'kind', p.kind, 'sort', p.sort, 'active', p.is_active, 'i18n', p.i18n)

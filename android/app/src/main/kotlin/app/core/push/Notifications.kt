@@ -1,5 +1,6 @@
 package app.core.push
 
+import app.core.i18n.runtimeAppName
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,7 +18,6 @@ import androidx.core.content.ContextCompat
 import app.core.MainActivity
 import app.core.R
 import app.core.i18n.brandString
-import app.core.i18n.brandText
 import app.core.model.PushData
 
 /**
@@ -139,7 +139,7 @@ class Notifications(private val context: Context) : NotificationSink {
         val shownBody = body?.takeIf { it.isNotBlank() } ?: fallback.second
         val open = openIntent(push, tag)
         val public = builder(push, open)
-            .setContentTitle(context.getString(R.string.app_name))
+            .setContentTitle(runtimeAppName())
             .setContentText(fallback.first)
             .build()
         val notification = builder(push, open)
@@ -185,7 +185,7 @@ class Notifications(private val context: Context) : NotificationSink {
             is PushData.Offer -> R.string.push_offer_title to R.string.push_offer_body
             else -> R.string.push_account_title to R.string.push_account_body
         }
-        return brandText(context.getString(title)) to brandText(context.getString(body))
+        return context.brandString(title) to context.brandString(body)
     }
 
     /** Opens the app on what the notification is about, with the same extras FCM puts on its own. */

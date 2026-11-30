@@ -25,7 +25,10 @@ data class Config(
     val catalog: Catalog = Catalog(),
     val limits: Limits = Limits(),
     val calls: CallSwitches = CallSwitches(),
-    /** Text overrides from the admin panel, for this locale only; the app ships its own strings. */
+    /**
+     * The admin panel's overrides of the app's own strings, by resource name,
+     * for this locale and this store's build only (`i18n/TextOverrides`).
+     */
     val strings: Map<String, String> = emptyMap(),
     /** Push for the store in the query; used only by a build that has no Firebase project of its own. */
     val push: PushOptions = PushOptions(),
@@ -158,8 +161,15 @@ data class FieldDef(
     val unit: String? = null,
     /** Shown to its holder only. */
     @SerialName("private") val isPrivate: Boolean = false,
-    /** Usable as an advanced filter. */
+    /** Usable as a deck filter. */
     val filterable: Boolean = false,
+    /**
+     * As a filter, it needs a plan with advanced filters; a free one works on
+     * every plan. A server without the key treated every filter as paid.
+     */
+    val premium: Boolean = true,
+    /** At most this many options of a multiple-choice field; null: no limit. */
+    val maxChoices: Int? = null,
     /** A special category (religion, ...): stored only with the sensitive-fields consent. */
     val sensitive: Boolean = false,
     /** Must be answered before the profile is complete. */

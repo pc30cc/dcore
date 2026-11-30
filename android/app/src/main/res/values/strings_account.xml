@@ -22,6 +22,7 @@
     <string name="edit_work">Work</string>
     <string name="edit_save">Save</string>
     <string name="edit_remove">Remove</string>
+    <string name="edit_prompt_retired">This question is no longer offered</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

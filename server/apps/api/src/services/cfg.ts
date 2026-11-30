@@ -8,6 +8,7 @@ import {
   fieldType,
   intention,
   locales,
+  overrideFits,
   parseAppConfig,
   planDisplayName,
   reportReason,
@@ -20,13 +21,14 @@ import {
   type Locale,
   type UiSettings,
 } from '@app/shared';
-import type { KeyBuilder } from '@app/shared/server';
+import { appTextDefault, appTexts, mergeStrings, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { FastifyBaseLogger } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { clientPolicyFromConfig, type ClientPolicyHolder } from '../plugins/client.js';
 import { BannedTerms } from './bannedTerms.js';
 import { deletionReasonLabels, intentionLabels, label, reportReasonLabels } from './labels.js';
+import { textCatalogue } from './textCatalogue.js';
 import { welcomeFor } from './welcome.js';
 
 /**
@@ -69,6 +71,12 @@ export interface FieldDefinition {
   premiumFilter: boolean;
   sensitive: boolean;
   discoveryColumn: string | null;
+  /** A number field's range (both or neither) and unit. */
+  numMin: number | null;
+  numMax: number | null;
+  unit: string | null;
+  /** Answers of people without the sensitive-fields consent are still being deleted. */
+  purge: boolean;
   i18n: Record<string, unknown>;
   options: FieldOptionDef[];
 }
@@ -183,12 +191,15 @@ export async function publishConfigChange(redis: Redis, keys: KeyBuilder): Promi
   return version;
 }
 
-function text(i18n: Record<string, unknown>, locale: Locale, fallback: string): string {
-  const own = i18n[locale];
-  if (typeof own === 'string' && own.length > 0) return own;
-  const en = i18n['en'];
-  return typeof en === 'string' && en.length > 0 ? en : fallback;
+/** A catalogue text in `locale`, else English, else Persian (a catalogue written in Persian only shows in Turkish too), else `fallback`. */
+export function catalogueText(i18n: Record<string, unknown>, locale: Locale, fallback: string): string {
+  for (const candidate of [locale, 'en', 'fa']) {
+    const value = i18n[candidate];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return fallback;
 }
+const text = catalogueText;
 
 const legalOverride = ['privacyUrl', 'termsUrl', 'guidelinesUrl', 'childSafetyUrl', 'deleteAccountUrl', 'supportEmail'] as const;
 
@@ -243,26 +254,39 @@ function effectiveBrand(brand: Brand, row: ConfigSnapshotRows['brand'], log: Fas
   return out;
 }
 
-function buildStrings(rows: ConfigSnapshotRows['strings'], activeBrandId: number | undefined): Map<Locale, Record<string, string>> {
-  const out = new Map<Locale, Record<string, string>>(locales.map((locale) => [locale, {}]));
-  // Shared rows (brand 0) first, so the active brand's rows win.
-  const ordered = [...rows].sort((a, b) => (a.brandId === 0 ? 0 : 1) - (b.brandId === 0 ? 0 : 1));
-  for (const row of ordered) {
-    if (row.brandId !== 0 && row.brandId !== activeBrandId) continue;
-    const locale = row.locale.split('-')[0] as Locale;
-    const bucket = out.get(locale);
-    if (bucket) bucket[row.key] = row.value;
-  }
-  return out;
-}
-
 function catalogLabel(strings: Readonly<Record<string, string>>, key: string, fallback: string): string {
   return strings[key] ?? fallback;
 }
 
-/** The strings the app may override: push texts and catalogue labels are the server's own. */
-function appStrings(strings: Readonly<Record<string, string>>): Record<string, string> {
-  return Object.fromEntries(Object.entries(strings).filter(([key]) => !key.startsWith('push.') && !key.startsWith('catalog.') && !key.startsWith('photo.reject.')));
+/**
+ * The app's string overrides a store's build gets (`GET /v1/config`
+ * `strings`), by resource name: the shared `app.<name>` override and, over
+ * it, the store's own `app.<store>.<name>`; only resources that build has,
+ * never a locked one, never one whose format no longer fits its default (a
+ * row written by hand). Server texts never reach the app this way.
+ */
+export function appStrings(strings: Readonly<Record<string, string>>, store: AppStore): Record<string, string> {
+  const catalogue = textCatalogue();
+  const out: Record<string, string> = {};
+  const pick = (name: string, key: string) => {
+    const value = strings[key];
+    if (value === undefined) return;
+    const resolved = catalogue.resolve(key);
+    if (!resolved || resolved.entry.locked || !resolved.entry.reaches.includes(store)) return;
+    const source = appTexts[name];
+    const defaultText = source ? (appTextDefault(source, store, 'en') ?? resolved.entry.defaults.en) : resolved.entry.defaults.en;
+    if (overrideFits(value, defaultText, resolved.entry.max)) out[name] = value;
+  };
+  for (const key of Object.keys(strings)) {
+    if (!key.startsWith('app.')) continue;
+    const parts = key.split('.');
+    if (parts.length === 2) pick(parts[1]!, key);
+  }
+  for (const key of Object.keys(strings)) {
+    const parts = key.split('.');
+    if (parts.length === 3 && parts[0] === 'app' && parts[1] === store) pick(parts[2]!, key);
+  }
+  return out;
 }
 
 export interface BuiltSnapshotInput {
@@ -280,7 +304,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
   const unknown = unknownAll.filter((key) => !key.startsWith('providers.'));
   const providers = Object.fromEntries(providerConfigKeys.filter((key) => rows.appConfig[key] !== undefined).map((key) => [key, rows.appConfig[key]]));
   const effective = effectiveBrand(brand, rows.brand, log);
-  const strings = buildStrings(rows.strings, rows.brand?.id);
+  const strings = mergeStrings(rows.strings, rows.brand?.id);
   const fields: FieldDefinition[] = rows.fields.map((f) => ({
     id: f.id,
     key: f.key,
@@ -295,6 +319,10 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
     premiumFilter: f.premiumFilter,
     sensitive: f.sensitive,
     discoveryColumn: f.discoveryColumn,
+    numMin: f.numMin,
+    numMax: f.numMax,
+    unit: f.unit,
+    purge: f.purge,
     i18n: f.i18n,
     options: (f.options ?? []).map((o) => ({ id: o.id, active: o.active !== false, i18n: o.i18n ?? {} })),
   }));
@@ -334,8 +362,12 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
               ...(f.kind === 'single' || f.kind === 'multi'
                 ? { options: f.options.filter((o) => o.active).map((o) => ({ id: o.id, label: text(o.i18n, locale, String(o.id)) })) }
                 : {}),
+              ...(f.kind === 'number' && f.numMin !== null && f.numMax !== null ? { min: f.numMin, max: f.numMax } : {}),
+              ...(f.kind === 'number' && f.unit !== null ? { unit: f.unit } : {}),
+              ...(f.kind === 'multi' && f.maxChoices !== null ? { maxChoices: f.maxChoices } : {}),
               private: !f.public,
               filterable: f.filterable,
+              premium: f.filterable && f.premiumFilter,
               sensitive: f.sensitive,
               required: f.required,
             })),
@@ -362,7 +394,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
           commentMax: 300,
         },
         calls: app['calls.enabled'],
-        strings: appStrings(own),
+        strings: appStrings(own, store),
         ...(welcome ? { welcome } : {}),
         ui: { defaultTemplate: ui.defaultTemplate, templates: [...ui.templates] },
       };

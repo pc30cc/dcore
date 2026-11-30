@@ -19,6 +19,7 @@ export * from './visibility.js';
 export * from './stats.js';
 
 // content
+export * from './texts.js';
 
 // revenue
 
