@@ -87,7 +87,7 @@ describe.skipIf(!hasInfrastructure)('admin: app texts', () => {
     expect(found.items.map((t) => t.key)).toContain('app.auth_closed_body');
     expect((await page('locale=en&q=FILTERS&limit=100')).items.map((t) => t.key)).toContain('app.deck_filters');
     const push = await page('locale=en&group=push&limit=100');
-    expect(push.items.length).toBe(15);
+    expect(push.items.length).toBe(17);
     expect(push.items.every((t) => t.key.startsWith('push.'))).toBe(true);
     expect((await page('locale=tr&changed=true')).items).toEqual([]);
     expect((await go('GET', '/v1/admin/i18n?locale=xx')).statusCode).toBe(400);

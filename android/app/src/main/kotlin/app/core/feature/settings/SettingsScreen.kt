@@ -88,7 +88,7 @@ private enum class SettingsSheet { Language, Notifications, Privacy, Account, He
  * something; each opens a sheet (or the plans, or [onDelete]).
  */
 @Composable
-fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit) {
+fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val model: SettingsModel = viewModel(
         factory = viewModelFactory { initializer { SettingsModel(graph.api, graph.auth, graph.clock, graph.preferences::signedInAs) } },
@@ -97,6 +97,7 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit) {
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
     val templates by graph.templates.state.collectAsStateWithLifecycle()
+    val supportUnread by graph.support.unread.collectAsStateWithLifecycle()
     LaunchedEffect(graph) { graph.entitlements.ensure() }
     val paywall = LocalPaywall.current
     val activity = LocalActivity.current
@@ -169,7 +170,13 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit) {
                     )
                 }
                 SettingsGroup {
-                    SettingsRow(brandString(R.string.settings_help), minHeight = SettingsLayout.row, onClick = { sheet = SettingsSheet.Help })
+                    SettingsRow(
+                        brandString(R.string.settings_help),
+                        minHeight = SettingsLayout.row,
+                        // An answer from support not seen yet.
+                        dot = if (supportUnread) brandString(R.string.support_unread) else null,
+                        onClick = { sheet = SettingsSheet.Help },
+                    )
                     SettingsRow(brandString(R.string.settings_legal), divider = true, minHeight = SettingsLayout.row, onClick = { sheet = SettingsSheet.Legal })
                 }
                 SettingsGroup {
@@ -228,6 +235,11 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit) {
         )
         SettingsSheet.Help -> HelpSheet(
             supportEmail = config?.legal?.supportEmail?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.supportEmail,
+            supportUnread = supportUnread,
+            onSupport = {
+                sheet = null
+                onSupport()
+            },
             onDismiss = close,
             onEmail = { email ->
                 val intent = Intent(Intent.ACTION_SENDTO, "mailto:$email".toUri())

@@ -587,6 +587,7 @@ export const supportTicketStatus = codes('support_tickets', 'status', {
   answered: [2, 'waiting for the user'],
   closed: [3, 'closed'],
 });
+export type SupportTicketStatus = (typeof supportTicketStatus.names)[number];
 
 /** audit_log.target_type: what an audit row is about (`targetId` names the row of that kind). */
 export const auditTarget = codes('audit_log', 'target_type', {
@@ -766,6 +767,33 @@ export const profileReviewState = codes('profile_reviews', 'state', {
 export type ProfileReviewState = (typeof profileReviewState.names)[number];
 
 // support
+/** support_tickets.category: what a request is about (fixed; the labels are panel texts `catalog.support.<name>`). */
+export const supportCategory = codes('support_tickets', 'category', {
+  account: [1, 'account'],
+  billing: [2, 'billing'],
+  safety: [3, 'safety'],
+  bug: [4, 'bug'],
+  privacy: [5, 'privacy and data'],
+  feedback: [6, 'feedback'],
+  other: [7, 'other'],
+});
+export type SupportCategory = (typeof supportCategory.names)[number];
+
+/** support_tickets.closed_reason: who or what closed a request. */
+export const supportClosedReason = codes('support_tickets', 'closed_reason', {
+  staff: [1, 'staff'],
+  user: [2, 'the user'],
+  inactive: [3, 'no reply'],
+  account_deleted: [4, 'account deleted'],
+});
+export type SupportClosedReason = (typeof supportClosedReason.names)[number];
+
+/** support_messages.kind: a message the person reads, or a note only staff read. */
+export const supportMessageKind = codes('support_messages', 'kind', {
+  message: [1, 'message'],
+  note: [2, 'internal note'],
+});
+export type SupportMessageKind = (typeof supportMessageKind.names)[number];
 
 // system
 
@@ -846,6 +874,9 @@ export const codeTables: readonly CodeTable<string>[] = [
   profileReviewState,
 
   // support
+  supportCategory,
+  supportClosedReason,
+  supportMessageKind,
 
   // system
 ];

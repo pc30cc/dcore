@@ -197,11 +197,12 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['profile_reviews', 'reason_text'], ['profile_reviews', 'state'],
 
       // support
+      ['support_messages', 'body'], ['support_messages', 'client_id'], ['support_tickets', 'client_id'],
 
       // system
     ];
     for (const [table, name] of denied) expect(await column(table, name), `${table}.${name}`).toBe(false);
-    for (const table of ['profile_field_values', 'legal_holds', 'report_filings', 'admin_sessions']) {
+    for (const table of ['profile_field_values', 'legal_holds', 'report_filings', 'admin_sessions', 'support_replies']) {
       expect(await scalar<boolean>(client, `SELECT has_table_privilege('app_ro', $1, 'SELECT') AS v`, [table])).toBe(false);
     }
     const allowed: [string, string][] = [
@@ -221,6 +222,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       // app
 
       // support
+      ['support_tickets', 'due_at'], ['support_messages', 'kind'], ['support_tags', 'name'],
 
       // system
     ];

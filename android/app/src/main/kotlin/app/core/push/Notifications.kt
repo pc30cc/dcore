@@ -213,6 +213,11 @@ class Notifications(private val context: Context) : NotificationSink {
         runCatching { manager.cancel("likes", ID) }
     }
 
+    /** A support request's thread is on screen: the notification of its answer goes. */
+    fun clearSupport(ticketId: String) {
+        runCatching { manager.cancel("support:$ticketId", ID) }
+    }
+
     /** Every notification of this app (a sign-out). */
     fun clearAll() {
         runCatching { manager.cancelAll() }

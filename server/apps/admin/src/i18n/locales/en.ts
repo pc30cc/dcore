@@ -1128,7 +1128,6 @@ export const en = {
   'auditTarget.config': 'Settings',
   'auditTarget.admin': 'Admin',
   'auditTarget.campaign': 'Campaign',
-  'auditTarget.ticket': 'Ticket',
   'auditTarget.verification': 'Verification',
   'auditTarget.message': 'Message',
   'auditTarget.feature_flag': 'Feature flag',

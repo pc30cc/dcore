@@ -41,7 +41,7 @@ class ReviewPageTest {
     private val calls = mutableListOf<String>()
     private val message = "Add a photo where your face is clearly visible."
 
-    private fun show(review: ProfileReview?, loading: Boolean = false, busy: Boolean = false, error: String? = null) {
+    private fun show(review: ProfileReview?, loading: Boolean = false, busy: Boolean = false, error: String? = null, support: Boolean = false) {
         compose.setContent {
             AppTheme(template = Templates.White) {
                 ReviewPage(
@@ -54,10 +54,49 @@ class ReviewPageTest {
                     onResubmit = { calls += "resubmit" },
                     onSignOut = { calls += "signOut" },
                     onDelete = { calls += "delete" },
+                    onSupport = if (support) ({ calls += "support" }) else null,
                 )
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun everyDecidedOrWaitingStateOffersToMessageSupport() {
+        // Waiting, asked for changes, not accepted: the person can ask the team, in the app.
+        var review by mutableStateOf(ProfileReview(ReviewState.Waiting))
+        compose.setContent {
+            AppTheme(template = Templates.White) {
+                ReviewPage(
+                    review,
+                    loading = false,
+                    busy = false,
+                    error = null,
+                    onCheck = {},
+                    onEdit = {},
+                    onResubmit = {},
+                    onSignOut = {},
+                    onDelete = {},
+                    onSupport = { calls += "support:${review.state}" },
+                )
+            }
+        }
+        for (next in listOf(
+            ProfileReview(ReviewState.Waiting),
+            ProfileReview(ReviewState.NeedsChanges, message, Instant.parse("2026-11-27T09:30:00Z")),
+            ProfileReview(ReviewState.Rejected, "Not a real person.", Instant.parse("2026-11-27T09:30:00Z")),
+        )) {
+            review = next
+            compose.waitForIdle()
+            compose.onNodeWithText("Message support").performClick()
+        }
+        assertEquals(listOf("support:Waiting", "support:NeedsChanges", "support:Rejected"), calls)
+    }
+
+    @Test
+    fun beforeTheFirstAnswerThereIsNoSupportLinkYet() {
+        show(review = null, loading = true, support = true)
+        absent("Message support")
     }
 
     private fun absent(text: String) = assertTrue("$text is shown", compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty())

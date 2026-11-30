@@ -61,7 +61,7 @@ describe('the rest', () => {
   });
 
   it('names what a change takes away, by permission', () => {
-    expect(removedPermissions(['support.*', 'users.read'], ['support.read', 'users.read'])).toEqual(['support.write']);
+    expect(removedPermissions(['support.*', 'users.read'], ['support.read', 'users.read'])).toEqual(['support.write', 'support.manage']);
     expect(removedPermissions(['support.read'], ['support.*'])).toEqual([]);
   });
 });

@@ -2,11 +2,11 @@ import type { Locale } from '@app/shared';
 
 /**
  * Default labels of the fixed catalogue lists `GET /v1/config` carries
- * (intentions, report reasons, deletion reasons) and of photo rejection
+ * (intentions, report reasons, deletion reasons, support categories) and of photo rejection
  * reasons, text rejection reasons and moderation reasons. The panel
  * overrides any of them per brand and locale with an i18n string
  * (`catalog.intention.<key>`, `catalog.report.<key>`,
- * `catalog.deletion.<key>`, `photo.reject.<code>`, `text.reject.<code>`,
+ * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `text.reject.<code>`,
  * `moderation.reason.<code>`).
  */
 
@@ -38,6 +38,17 @@ export const deletionReasonLabels: Readonly<Record<string, Texts>> = {
   privacy: { en: 'Privacy concerns', fa: 'نگرانی درباره‌ی حریم خصوصی', tr: 'Gizlilik endişeleri' },
   bad_experience: { en: 'A bad experience', fa: 'تجربه‌ی بد', tr: 'Kötü bir deneyim' },
   other: { en: 'Something else', fa: 'دلیلی دیگر', tr: 'Başka bir neden' },
+};
+
+/** What a support request is about (support_tickets.category), as the app offers it. */
+export const supportCategoryLabels: Readonly<Record<string, Texts>> = {
+  account: { en: 'Account', fa: 'حساب کاربری', tr: 'Hesap' },
+  billing: { en: 'Payments and subscriptions', fa: 'پرداخت و اشتراک', tr: 'Ödemeler ve abonelik' },
+  safety: { en: 'Safety', fa: 'ایمنی', tr: 'Güvenlik' },
+  bug: { en: 'A problem in the app', fa: 'مشکل در اپ', tr: 'Uygulamada bir sorun' },
+  privacy: { en: 'Privacy and my data', fa: 'حریم خصوصی و اطلاعاتم', tr: 'Gizlilik ve verilerim' },
+  feedback: { en: 'Feedback', fa: 'پیشنهاد و نظر', tr: 'Geri bildirim' },
+  other: { en: 'Something else', fa: 'موضوعی دیگر', tr: 'Başka bir konu' },
 };
 
 /** Photo rejection reasons (photos.reject_reason, 1-30); codes without their own text use `0`. */

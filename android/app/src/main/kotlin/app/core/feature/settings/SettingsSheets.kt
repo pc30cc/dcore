@@ -113,17 +113,33 @@ internal fun AccountSheet(exporting: Boolean, onDismiss: () -> Unit, onExport: (
     }
 }
 
-/** «کمک و پشتیبانی»: write to us (the support address, when there is one), rate us, look for an update. */
+/**
+ * «کمک و پشتیبانی»: «پیام به پشتیبانی» (the requests, with the dot while an
+ * answer is unseen), write to us (the support address, when there is one),
+ * rate us, look for an update.
+ */
 @Composable
-internal fun HelpSheet(supportEmail: String, onDismiss: () -> Unit, onEmail: (String) -> Unit, onRate: () -> Unit, onUpdates: () -> Unit) {
+internal fun HelpSheet(
+    supportEmail: String,
+    onDismiss: () -> Unit,
+    onEmail: (String) -> Unit,
+    onRate: () -> Unit,
+    onUpdates: () -> Unit,
+    supportUnread: Boolean = false,
+    onSupport: () -> Unit = {},
+) {
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.settings_help)) {
-            var first = true
+            SettingsRow(
+                brandString(R.string.settings_support_contact),
+                minHeight = SettingsLayout.row,
+                dot = if (supportUnread) brandString(R.string.support_unread) else null,
+                onClick = onSupport,
+            )
             if (supportEmail.isNotBlank()) {
-                SettingsRow(brandString(R.string.settings_support_email), value = "\u2066$supportEmail\u2069", minHeight = SettingsLayout.row, onClick = { onEmail(supportEmail) })
-                first = false
+                SettingsRow(brandString(R.string.settings_support_email), value = "\u2066$supportEmail\u2069", divider = true, minHeight = SettingsLayout.row, onClick = { onEmail(supportEmail) })
             }
-            SettingsRow(brandString(R.string.settings_rate), divider = !first, minHeight = SettingsLayout.row, onClick = onRate)
+            SettingsRow(brandString(R.string.settings_rate), divider = true, minHeight = SettingsLayout.row, onClick = onRate)
             SettingsRow(brandString(R.string.settings_updates), divider = true, minHeight = SettingsLayout.row, onClick = onUpdates)
         }
     }

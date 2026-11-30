@@ -7,6 +7,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -102,6 +103,10 @@ class SharedFixturesTest {
         "review-resubmit" to ReviewResubmitted.serializer(),
 
         // support
+        "support-tickets-page" to SupportTickets.serializer(),
+        "support-ticket-body" to SupportTicketBody.serializer(),
+        "support-messages-page" to SupportMessages.serializer(),
+        "support-message-body" to SupportMessageBody.serializer(),
     )
 
     /** The model of every realtime event's payload (`d`). A fixture with no entry fails [everyRealtimePayloadDecodesWithoutFallingBack]. */
@@ -363,6 +368,8 @@ class SharedFixturesTest {
             "problem-validation" to ProblemCodes.VALIDATION_FAILED,
             "problem-rate-limited" to ProblemCodes.RATE_LIMITED,
             "problem-country-not-supported" to ProblemCodes.COUNTRY_NOT_SUPPORTED,
+            "problem-limit-reached" to ProblemCodes.LIMIT_REACHED,
+            "problem-ticket-closed" to ProblemCodes.TICKET_CLOSED,
         )
         assertEquals(expected.keys.sorted(), names("v1").filter { it.startsWith("problem-") })
         for ((name, code) in expected) {
@@ -375,6 +382,68 @@ class SharedFixturesTest {
         assertEquals("Back in a few minutes.", Problem.parse(503, text("v1", "problem-maintenance")).message)
         assertEquals(listOf("terms"), Problem.parse(403, text("v1", "problem-consent-required")).kinds)
         assertEquals(42L, Problem.parse(429, text("v1", "problem-rate-limited")).retryAfterSeconds)
+        assertEquals(3, Problem.parse(422, text("v1", "problem-limit-reached")).limit)
+        assertEquals(409, Problem.parse(409, text("v1", "problem-ticket-closed")).status)
+    }
+
+    /**
+     * Support requests, field by field from the JSON (unknown keys are
+     * ignored, so a field the models lacked would pass unseen): the list's
+     * unread mark and close time, the first page's request, the answer to a
+     * message with the request after it, the team as `staff` and nothing
+     * naming who; the configuration's topics are the app's own, in order.
+     */
+    @Test
+    fun theSupportRequestsReadAsTheServerMeantThem() {
+        fun Instant?.wire(): String? = this?.let(InstantSerializer::format)
+        fun JsonObject.str(key: String): String? = this[key]?.stringOrNull
+        fun ticket(sent: JsonObject, read: SupportTicket) {
+            assertEquals(sent.str("id"), read.id)
+            assertEquals(sent.str("category"), read.category)
+            assertEquals(sent.str("subject"), read.subject)
+            assertEquals(sent.str("status"), read.status.wire)
+            assertEquals(sent.str("createdAt"), read.createdAt.wire())
+            assertEquals(sent.str("updatedAt"), read.updatedAt.wire())
+            assertEquals(sent.str("closedAt"), read.closedAt.wire())
+            assertEquals(sent["unread"]!!.intOrNull, read.unread)
+        }
+
+        val page = Wire.json.parseToJsonElement(text("v1", "support-tickets-page")).jsonObject
+        val tickets = Wire.json.decodeFromString(SupportTickets.serializer(), page.toString())
+        val items = page["items"] as kotlinx.serialization.json.JsonArray
+        assertEquals(items.size, tickets.items.size)
+        items.zip(tickets.items).forEach { (sent, read) -> ticket(sent.jsonObject, read) }
+        assertTrue("the fixture has an unread answer and a closed request", tickets.items.any { it.unread == 1 } && tickets.items.any { it.closedAt != null })
+        assertEquals(page.str("nextCursor"), tickets.nextCursor)
+
+        val messages = Wire.json.parseToJsonElement(text("v1", "support-messages-page")).jsonObject
+        val read = Wire.json.decodeFromString(SupportMessages.serializer(), messages.toString())
+        ticket(messages["ticket"]!!.jsonObject, read.ticket!!)
+        val sentItems = messages["items"] as kotlinx.serialization.json.JsonArray
+        sentItems.zip(read.items).forEach { (sent, message) ->
+            assertEquals(sent.jsonObject.str("author"), message.author.wire)
+            assertEquals(sent.jsonObject.str("body"), message.body)
+        }
+        assertEquals(setOf(TicketAuthor.User, TicketAuthor.Staff), read.items.map { it.author }.toSet())
+        for (item in sentItems) assertEquals("a message names no one", setOf("id", "author", "body", "at"), item.jsonObject.keys)
+
+        val body = Wire.json.parseToJsonElement(text("v1", "support-message-body")).jsonObject
+        val sent = Wire.json.decodeFromString(SupportMessageBody.serializer(), body.toString())
+        ticket(body["ticket"]!!.jsonObject, sent.ticket!!)
+        assertEquals(body["message"]!!.jsonObject.str("id"), sent.message.id)
+
+        val config = Wire.json.decodeFromString(Config.serializer(), text("v1", "config"))
+        assertEquals(app.core.feature.support.SUPPORT_CATEGORY_KEYS, config.catalog.supportCategories.map { it.key })
+        assertTrue(config.catalog.supportCategories.all { it.label.isNotBlank() })
+
+        // The realtime event says whether the team answered (the dot) or only changed the request.
+        val event = Wire.json.parseToJsonElement(text("realtime", "support")).jsonObject["d"]!!.jsonObject
+        val support = Wire.json.decodeFromString(SupportEvent.serializer(), event.toString())
+        assertEquals(event.str("ticketId"), support.ticketId)
+        assertEquals(event["reply"]!!.jsonPrimitive.booleanOrNull, support.reply)
+        assertTrue(support.reply)
+        val statusOnly = Wire.json.decodeFromString(SupportEvent.serializer(), """{"ticketId":"1","reply":false}""")
+        assertFalse("a status change alone lights no dot", statusOnly.reply)
     }
 
     @Test

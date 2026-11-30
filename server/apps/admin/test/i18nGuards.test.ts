@@ -7,6 +7,7 @@ import {
   adminFieldCodes,
   adminForbiddenReasons,
   adminReportViews,
+  adminTicketViews,
   adminUserFilters,
   appealStatus,
   appTextGroups,
@@ -58,6 +59,9 @@ import {
   store,
   storeEventKind,
   storeEventSource,
+  supportCategory,
+  supportClosedReason,
+  supportTicketStatus,
   subscriptionStatus,
   textRejectReason,
   textState,
@@ -272,6 +276,11 @@ describe('server values the panel shows have words in every language', () => {
       ['review.state.', profileReviewState.names],
 
       // support
+      ['ticketStatus.', supportTicketStatus.names],
+      ['supportCategory.', supportCategory.names],
+      ['ticketClosed.', supportClosedReason.names],
+      ['support.view.', adminTicketViews],
+      ['support.empty.', adminTicketViews],
 
       // system
       ['permissionArea.', permissionAreas],

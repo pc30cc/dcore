@@ -73,6 +73,16 @@ export const adminConflictReasons = [
   'brand_mismatch',
 
   // support
+  /** The request moved since the panel read it (`rev`). */
+  'ticket_changed',
+  /** A reply to a closed request (reopen it first). */
+  'ticket_closed',
+  /** The person's account is erased: no reply reaches them. */
+  'account_purged',
+  /** support.settings was saved by someone else since it was read (`baseVersion`). */
+  'support_settings_changed',
+  /** A tag of that name exists. */
+  'tag_exists',
 
   // system
   /** The caller holds the role it tries to change (another admin with enough access must change it). */
@@ -261,6 +271,12 @@ export const adminFieldCodes = [
   'rtdn_required',
 
   // support
+  /** A tag that does not exist or is turned off. */
+  'unknown_tag',
+  /** The admin's roles do not let them answer requests. */
+  'not_an_agent',
+  /** The saved replies or tags are at their most. */
+  'support_full',
 
   // system
   /** A grant this build does not know (a permission, or the wildcard of an area). */

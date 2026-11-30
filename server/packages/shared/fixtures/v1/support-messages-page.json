@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "id": "1287390234923488102",
+      "author": "staff",
+      "body": "Hi, the plan is active again. Restart the app if it still shows free.",
+      "at": "2026-11-03T11:00:00.000Z"
+    },
+    {
+      "id": "1287390234923488101",
+      "author": "user",
+      "body": "I paid but the app still shows the free plan.",
+      "at": "2026-11-03T09:00:00.000Z"
+    }
+  ],
+  "nextCursor": null,
+  "ticket": {
+    "id": "1287390234923488001",
+    "category": "billing",
+    "subject": "Plan",
+    "status": "answered",
+    "createdAt": "2026-11-03T09:00:00.000Z",
+    "updatedAt": "2026-11-03T11:00:00.000Z",
+    "unread": 0
+  }
+}

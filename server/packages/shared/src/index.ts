@@ -28,5 +28,6 @@ export * from './texts.js';
 // app
 
 // support
+export * from './support.js';
 
 // system

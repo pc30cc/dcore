@@ -307,6 +307,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
     });
   });
 
+  describe('a support answer push', () => {
+    it('says only that the team answered, in each device\'s language, whatever the push switches', async () => {
+      const dara = await person('Dara', { flags: 0, locale: 'fa' });
+      await device(dara, 'tok-sup-fa', 'fa');
+      await device(dara, 'tok-sup-tr', 'tr');
+      const ticketId = ids.nextId();
+      expect(await sendPushJob(standIn({ type: 'support', userId: dara, ticketId }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      const bodies = fcm.requests.map((r) => r.body.message);
+      for (const sent of bodies) expect(sent.data).toEqual({ type: 'support', ticketId });
+      const texts = fcm.requests.map((_, i) => {
+        const shown = notificationOf(i);
+        return { title: shown['title'], body: shown['body'], channel: shown['channel_id'], tag: shown['tag'] };
+      });
+      // Tagged by request: a later answer replaces the notification, and the app clears it when the request is opened.
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          { title: 'پشتیبانی پاسخ داد', body: 'برای خوندن جواب بزن.', channel: 'account', tag: `support:${ticketId}` },
+          { title: 'Destek yanıtladı', body: 'Yanıtı okumak için dokun.', channel: 'account', tag: `support:${ticketId}` },
+        ]),
+      );
+    });
+
+    it('is skipped without a device of a live session', async () => {
+      const eli = await person('Eli', { flags: 15 });
+      expect(await sendPushJob(standIn({ type: 'support', userId: eli, ticketId: ids.nextId() }), context)).toEqual({ outcome: 'skipped', reason: 'no_devices' });
+    });
+  });
+
   describe('delivery', () => {
     it('retries only the devices FCM did not take, so no phone is alerted twice, and drops the text before a last failure is kept', async () => {
       const ava = await person();

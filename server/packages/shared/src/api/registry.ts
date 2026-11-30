@@ -37,6 +37,7 @@ import { realtimeTokenSchema } from './realtime.js';
 import { blockListSchema, reportReceiptSchema } from './safety.js';
 import { conversationsPageSchema, likesPageSchema, swipesResponseSchema } from './social.js';
 import { boostStartedSchema, purchasePendingSchema, purchaseResultSchema, restoreResultSchema, storeProductsSchema } from './store.js';
+import { supportMessageBodySchema, supportMessagesPageSchema, supportTicketBodySchema, supportTicketsPageSchema } from './support.js';
 
 /**
  * The response bodies of the routes this package describes, by the name of
@@ -96,6 +97,10 @@ export const responseSchemas = {
   'restore-result': restoreResultSchema,
   entitlements: entitlementsSchema,
   'boost-started': boostStartedSchema,
+  'support-tickets-page': supportTicketsPageSchema,
+  'support-ticket-body': supportTicketBodySchema,
+  'support-messages-page': supportMessagesPageSchema,
+  'support-message-body': supportMessageBodySchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type ResponseFixtureName = keyof typeof responseSchemas;

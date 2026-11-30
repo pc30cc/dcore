@@ -223,6 +223,9 @@ class HttpServerApiTest {
         Case("sendSupportMessage", HttpMethod.Post, "/v1/support/tickets/1287390234923488001/messages", "support-message", HttpStatusCode.Created) {
             sendSupportMessage("1287390234923488001", "Thanks")
         },
+        Case("closeSupportTicket", HttpMethod.Post, "/v1/support/tickets/1287390234923488001/close", "support-ticket") {
+            closeSupportTicket("1287390234923488001")
+        },
         Case("requestExport", HttpMethod.Post, "/v1/me/export", "export", HttpStatusCode.Accepted) { requestExport() },
         Case("exportStatus", HttpMethod.Get, "/v1/me/export", "export-status") { exportStatus() },
         Case("sendEvents", HttpMethod.Post, "/v1/events", null, HttpStatusCode.NoContent) {
@@ -417,6 +420,72 @@ class HttpServerApiTest {
         } catch (expected: ApiError.Network) {
         }
         assertTrue(api.hasSession())
+    }
+
+    /**
+     * A support request or message sent with its client id may be sent
+     * again after a gateway failure, with the same body (the server answers
+     * the first one); without one it is never sent twice. Closing is a POST
+     * without a body that may be repeated.
+     */
+    @Test
+    fun supportWritesCarryTheirClientIdAndARetrySendsTheSameBody() = runTest {
+        signIn()
+        val sent = mutableListOf<HttpRequestData>()
+        var failures = 0
+        val flaky = MockEngine { request ->
+            sent += request
+            if (failures > 0) {
+                failures--
+                respond("", HttpStatusCode.BadGateway)
+            } else {
+                val fixture = if (request.url.encodedPath.endsWith("/messages")) "support-message" else "support-ticket"
+                respond(Fixtures.text(fixture), HttpStatusCode.Created, headersOf(HttpHeaders.ContentType, "application/json"))
+            }
+        }
+        val retrying = ApiClient(
+            "https://api.test", session, cache, flaky, "play/1", { "en" },
+            Diag.Silent, clock = clock, retry = RetryPolicy(), pause = {},
+        )
+        val api = HttpServerApi(retrying, session, device, "play", clock)
+
+        failures = 1
+        val ticket = api.openSupportTicket("billing", "I paid but the plan still shows free.", subject = "Plan", clientId = "c0a8012e-0000-4000-8000-000000000001")
+        assertEquals("1287390234923488002", ticket.id)
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].bodyText(), sent[1].bodyText())
+        assertEquals(
+            """{"category":"billing","body":"I paid but the plan still shows free.","subject":"Plan","clientId":"c0a8012e-0000-4000-8000-000000000001"}""",
+            sent[0].bodyText(),
+        )
+
+        sent.clear()
+        failures = 1
+        val reply = api.sendSupportMessage("1287390234923488001", "Thanks", clientId = "c0a8012e-0000-4000-8000-000000000002")
+        assertEquals(2, sent.size)
+        assertEquals("""{"body":"Thanks","clientId":"c0a8012e-0000-4000-8000-000000000002"}""", sent[1].bodyText())
+        assertEquals("the answer carries the request after it", app.core.model.TicketStatus.Open, reply.ticket?.status)
+
+        // No client id: a lost answer is not sent again, so nothing is filed twice.
+        sent.clear()
+        failures = 1
+        try {
+            api.openSupportTicket("billing", "Again")
+            fail("expected the gateway failure")
+        } catch (expected: ApiError.Http) {
+            assertEquals(502, expected.status)
+        }
+        assertEquals(1, sent.size)
+        assertEquals("""{"category":"billing","body":"Again"}""", sent[0].bodyText())
+
+        // Closing has no body and may be repeated.
+        sent.clear()
+        failures = 1
+        api.closeSupportTicket("1287390234923488001")
+        assertEquals(2, sent.size)
+        assertEquals(HttpMethod.Post, sent[1].method)
+        assertEquals("/v1/support/tickets/1287390234923488001/close", sent[1].url.encodedPath)
+        assertNull(sent[1].bodyText())
     }
 
     @Test

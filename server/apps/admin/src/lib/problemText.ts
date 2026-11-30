@@ -70,6 +70,11 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   brand_mismatch: 'brand.mismatch',
 
   // support
+  ticket_changed: 'ticket.error.changed',
+  ticket_closed: 'ticket.error.closed',
+  account_purged: 'ticket.error.purged',
+  support_settings_changed: 'supportSettings.conflict',
+  tag_exists: 'supportTags.exists',
 
   // system
   own_role: 'roles.error.own',
@@ -221,6 +226,9 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   rtdn_required: 'providers.error.rtdnRequired',
 
   // support
+  unknown_tag: 'ticket.error.unknownTag',
+  not_an_agent: 'ticket.error.notAgent',
+  support_full: 'supportReplies.full',
 
   // system
   unknown_permission: 'roles.error.unknownPermission',

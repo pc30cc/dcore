@@ -43,6 +43,8 @@ export * from './settings.js';
 export * from './profileReviews.js';
 
 // support
+export * from './support.js';
+export * from './adminSupport.js';
 
 // system
 export * from './system.js';

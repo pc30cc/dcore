@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Support requests: the list, a new request, a request's thread, and the
+  ways in (Settings → Help, the restricted screen). The panel can override
+  them (text group "support"). Every key is also in values-fa and values-tr.
+-->
+<resources>
+    <string name="support_title">Support</string>
+    <string name="settings_support_contact">Message support</string>
+    <string name="restricted_contact_support">Message support</string>
+    <string name="support_new">New request</string>
+    <string name="support_empty_title">No requests yet</string>
+    <string name="support_empty_body">Write to us about anything. The answer comes here.</string>
+    <string name="support_status_open">Waiting for an answer</string>
+    <string name="support_status_answered">Answered</string>
+    <string name="support_status_closed">Closed</string>
+    <string name="support_row_meta">%1$s, %2$s</string>
+    <string name="support_unread">New answer</string>
+    <string name="support_topic">Topic</string>
+    <string name="support_subject">Subject (optional)</string>
+    <string name="support_message">Message</string>
+    <string name="support_message_hint">Tell us what happened.</string>
+    <string name="support_send">Send</string>
+    <string name="support_reply_hint">Write a message</string>
+    <string name="support_author_team">%1$s team</string>
+    <string name="support_load_older">Earlier messages</string>
+    <string name="support_mark_solved">My problem is solved</string>
+    <string name="support_mark_solved_title">Close this request?</string>
+    <string name="support_mark_solved_body">You can start a new one any time.</string>
+    <string name="support_close">Close it</string>
+    <string name="support_closed_notice">This request is closed.</string>
+    <string name="support_closed_new">Start a new request</string>
+    <string name="support_closed_kept">Your message wasn’t sent. It’s kept for a new request.</string>
+    <string name="support_safety_hint">To report someone, use Report on their profile or in your chat.</string>
+    <string name="support_limit">You already have open requests. Reply there or close one.</string>
+    <string name="support_failed">Couldn’t send. Try again.</string>
+    <string name="support_load_failed">Couldn’t load.</string>
+    <string name="support_missing">This request isn’t available.</string>
+    <string name="support_rate_limited">Too many messages. Wait a little.</string>
+    <string name="support_new_rate_limited">You’ve filed several requests today. Write in an open one or try again tomorrow.</string>
+    <string name="support_close_failed">Couldn’t close it. Try again.</string>
+    <string name="support_sending">Sending</string>
+    <string name="support_not_sent">Not sent. Tap to try again.</string>
+    <string name="support_category_account">Account</string>
+    <string name="support_category_billing">Payments and subscriptions</string>
+    <string name="support_category_safety">Safety</string>
+    <string name="support_category_bug">A problem in the app</string>
+    <string name="support_category_privacy">Privacy and my data</string>
+    <string name="support_category_feedback">Feedback</string>
+    <string name="support_category_other">Something else</string>
+</resources>

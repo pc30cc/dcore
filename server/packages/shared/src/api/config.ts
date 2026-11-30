@@ -121,6 +121,8 @@ export const configSchema = z.object({
     intentions: z.array(catalogEntrySchema),
     reportReasons: z.array(catalogEntrySchema),
     deletionReasons: z.array(catalogEntrySchema),
+    /** What a support request may be about, in code order. */
+    supportCategories: z.array(catalogEntrySchema),
   }),
   limits: z.object({
     photosMax: z.number().int().positive(),

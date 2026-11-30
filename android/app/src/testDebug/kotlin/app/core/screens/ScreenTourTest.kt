@@ -93,6 +93,8 @@ import app.core.i18n.LocalAppName
 import app.core.media.LocalRemoteImages
 import app.core.model.AccountStatus
 import app.core.model.ReviewState
+import app.core.model.TicketStatus
+import app.core.push.OpenTarget
 import app.core.model.CallKind
 import app.core.model.SettingsPatch
 import app.core.model.WalletItem
@@ -678,6 +680,7 @@ class ScreenTourTest {
         lateinit var server: SampleApi
         start(signedIn = true) { sample ->
             server = sample
+            sample.supportAnswers = false
             runBlocking {
                 sample.stageOwnProfile()
                 sample.setAccountStatus(AccountStatus.PendingReview)
@@ -699,6 +702,23 @@ class ScreenTourTest {
         compose.onNodeWithText(str(R.string.review_check)).performClick()
         waitFor(hasText(reason), timeoutMs = 20_000)
         capture("review-rejected")
+
+        // Asking the team why, from the review screen; a support push opens the thread over it.
+        compose.onNode(hasText(str(R.string.restricted_contact_support))).performScrollTo()
+        compose.onNodeWithText(str(R.string.restricted_contact_support)).performClick()
+        waitFor(hasText(str(R.string.support_new)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("review-support-list")
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasText(reason), timeoutMs = 20_000)
+        val answered = server.supportRequests.first { it.status == TicketStatus.Answered }
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Support(answered.id)) }
+        waitFor(hasText(str(R.string.support_reply_hint)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.support_author_team, AppBrand.appName), substring = true), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("review-support-thread")
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasText(reason), timeoutMs = 20_000)
     }
 
     /** Maintenance with the panel's message: «حذف حساب» beside «دوباره امتحان کن», and back in once it is over. */
@@ -776,6 +796,129 @@ class ScreenTourTest {
         if (compose.onAllNodes(content).fetchSemanticsNodes().isEmpty()) return
         compose.onNode(content).performTouchInput { swipeDown() }
         compose.waitForIdle()
+    }
+
+    // MARK: - Support
+
+    @Test @Config(qualifiers = "+fa") fun supportPersianLight() = support()
+    @Test @Config(qualifiers = "+fa-night") fun supportPersianDark() = support()
+    @Test @Config(qualifiers = "+en") fun supportEnglishLight() = support()
+    @Test @Config(qualifiers = "+fa") fun supportFromRestrictedPersian() = supportFromRestricted()
+    @Test @Config(qualifiers = "+en") fun supportFromRestrictedEnglish() = supportFromRestricted()
+
+    /**
+     * Support from Settings: the team's answer over realtime puts the dot on
+     * «کمک و پشتیبانی» and on «پیام به پشتیبانی»; the requests list; a new
+     * request (the safety line); its thread with the team's answer under
+     * «تیم {appName}»; closing it («مشکلم حل شد») and the closed state; a
+     * support push opening a thread over the tabs.
+     */
+    private fun support() {
+        flow = "u"
+        TourPhotos.photoAliases = ownPhotos
+        lateinit var server: SampleApi
+        start(signedIn = true, chat = true) { sample ->
+            server = sample
+            // The team answers by hand here, so every screen is the one asked for.
+            sample.supportAnswers = false
+            runBlocking { sample.stageOwnProfile() }
+        }
+        val answered = server.supportRequests.first { it.status == TicketStatus.Answered }
+        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        tab(R.string.tab_profile)
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+
+        // An answer arrives over realtime while Settings is open: the dot on Help.
+        runBlocking { server.supportTeamReply(answered.id) }
+        waitFor(hasContentDescription(str(R.string.support_unread)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        compose.onNode(list).performScrollToNode(hasText(str(R.string.settings_help)))
+        compose.waitForIdle()
+        capture("support-settings-dot")
+        openSheet(list, str(R.string.settings_help))
+        captureWithSheet("support-help")
+        compose.onNode(hasText(str(R.string.settings_support_contact)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+
+        waitFor(hasText(str(R.string.support_new)), timeoutMs = 20_000)
+        waitFor(hasText(answered.subject!!, substring = true), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-list")
+
+        compose.onNodeWithText(str(R.string.support_new)).performClick()
+        waitFor(hasText(str(R.string.support_topic)), timeoutMs = 10_000)
+        compose.onNode(hasText(str(R.string.support_category_safety)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.support_safety_hint)), timeoutMs = 10_000)
+        val body = if (language == "fa") "یه نفر توی گفتگو تهدیدم می‌کنه. چی کار کنم؟" else "Someone in a chat is threatening me. What can I do?"
+        compose.onNode(hasContentDescription(str(R.string.support_message_hint)) and hasSetTextAction()).performTextInput(body)
+        compose.waitForIdle()
+        captureWithSheet("support-new-request")
+        compose.onNode(hasText(str(R.string.support_send)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+
+        // The new request's thread, then the team's answer to it.
+        waitFor(hasText(body), timeoutMs = 20_000)
+        val filed = server.supportRequests.first()
+        val answer = if (language == "fa") "ممنون که خبر دادی. اون حساب رو بررسی می‌کنیم؛ از توی گفتگو هم می‌تونی گزارشش بدی." else "Thanks for telling us. We’re looking at that account; you can also report it from the chat."
+        runBlocking { server.supportTeamReply(filed.id, answer) }
+        waitFor(hasText(answer), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.support_author_team, AppBrand.appName), substring = true), timeoutMs = 10_000)
+        compose.waitForIdle()
+        capture("support-thread")
+
+        compose.onNodeWithContentDescription(str(R.string.action_more)).performClick()
+        compose.onNodeWithText(str(R.string.support_mark_solved)).performClick()
+        waitFor(isDialog())
+        captureWithDialog("support-close-confirm")
+        compose.onNodeWithText(str(R.string.support_close)).performClick()
+        waitFor(hasText(str(R.string.support_closed_new)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-closed")
+
+        // A support push tapped while the app is in: the answered request's thread over the tabs.
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Support(answered.id)) }
+        waitFor(hasText(str(R.string.support_status_answered)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.support_reply_hint)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-push-thread")
+    }
+
+    /**
+     * A suspended account writes to support from the restricted screen, and
+     * a support push opens the thread over it (the rest of the app waits).
+     */
+    private fun supportFromRestricted() {
+        flow = "w"
+        lateinit var server: SampleApi
+        val reason = if (language == "fa") "پیام‌های توهین‌آمیز، طبق گزارش چند نفر" else "Insulting messages, reported by several people"
+        start(signedIn = true) { sample ->
+            server = sample
+            sample.supportAnswers = false
+            runBlocking {
+                sample.stageOwnProfile()
+                sample.setAccountStatus(AccountStatus.Suspended, reason = reason)
+            }
+        }
+        waitFor(hasText(str(R.string.restricted_suspended_title)), timeoutMs = 20_000)
+        waitFor(hasText(reason), timeoutMs = 20_000)
+        compose.onNode(hasText(str(R.string.restricted_contact_support))).performScrollTo()
+        compose.waitForIdle()
+        capture("support-restricted")
+        compose.onNodeWithText(str(R.string.restricted_contact_support)).performClick()
+        waitFor(hasText(str(R.string.support_new)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-restricted-list")
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasText(str(R.string.restricted_suspended_title)), timeoutMs = 20_000)
+
+        val answered = server.supportRequests.first { it.status == TicketStatus.Answered }
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Support(answered.id)) }
+        waitFor(hasText(str(R.string.support_reply_hint)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.support_author_team, AppBrand.appName), substring = true), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-restricted-thread")
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasText(str(R.string.restricted_suspended_title)), timeoutMs = 20_000)
     }
 
     // MARK: - Deck, profile, match, likes

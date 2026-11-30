@@ -13,6 +13,15 @@ fun interface CallPushHandler {
     suspend fun onCallPush(push: PushData, data: Map<String, String>, sentTimeMillis: Long): Boolean
 }
 
+/**
+ * Who hears a support answer's push: the support inbox, which sets the dot
+ * and returns true when that request is on screen (its notification is then
+ * not drawn).
+ */
+fun interface SupportPushHandler {
+    fun replied(ticketId: Id): Boolean
+}
+
 /** What a push means for the chat, while the app is running. */
 interface PushChatHooks {
     /** The account signed in on this phone, as stored (no request): a push for nobody is dropped. */
@@ -47,6 +56,9 @@ class PushRouter(
 ) {
     /** Set by the call layer; rings arriving while it is not set are dropped (and logged). */
     @Volatile var calls: CallPushHandler? = null
+
+    /** Set by the app: the support inbox's dot. */
+    @Volatile var support: SupportPushHandler? = null
 
     /**
      * Handles one push. [title] and [body] are the server's notification
@@ -92,7 +104,15 @@ class PushRouter(
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }
-            is PushData.NewLike, PushData.AccountNotice, is PushData.SupportReply, is PushData.Offer -> {
+            is PushData.SupportReply -> {
+                if (support?.replied(push.ticketId) == true) {
+                    PushHandled.OnScreen
+                } else {
+                    notifications.show(push, title, body)
+                    PushHandled.Shown
+                }
+            }
+            is PushData.NewLike, PushData.AccountNotice, is PushData.Offer -> {
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }

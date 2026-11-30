@@ -47,6 +47,8 @@ import app.core.feature.requests.RequestsRoute
 import app.core.feature.auth.DeleteAccountRoute
 import app.core.feature.profile.EditProfileRoute
 import app.core.feature.settings.SettingsRoute
+import app.core.feature.support.SupportRoute
+import app.core.feature.support.SupportThreadRoute
 import app.core.push.OpenTarget
 import androidx.compose.runtime.remember
 import app.core.feature.onboarding.OnboardingRoute
@@ -94,6 +96,12 @@ import kotlinx.serialization.Serializable
 
 /** Deleting the account: over Settings, the restricted screen or the review screen. */
 @Serializable data object DeleteAccountKey : NavKey
+
+/** The support requests: over Settings, or over the restricted screen. */
+@Serializable data object SupportKey : NavKey
+
+/** One support request's thread: over the requests, or opened by its push. */
+@Serializable data class SupportThreadKey(val ticketId: String) : NavKey
 
 /** The root key for each place [AuthGate] can put the app. */
 private fun Root.key(): NavKey = when (this) {
@@ -150,9 +158,17 @@ fun AppNavHost(config: Config?) {
     val tabs = remember { kotlinx.coroutines.channels.Channel<MainTab>(kotlinx.coroutines.channels.Channel.CONFLATED) }
     val tabRequests = remember(tabs) { tabs.receiveAsFlow() }
     LaunchedEffect(root) {
-        if (root != Root.Main) return@LaunchedEffect
+        if (root != Root.Main && root != Root.Restricted && root != Root.Review) return@LaunchedEffect
         links.pending.collect { target ->
             target ?: return@collect
+            if (root == Root.Restricted || root == Root.Review) {
+                // A suspended or banned account, or a profile in review, reaches support only: other places wait for the app.
+                if (target is OpenTarget.Support) {
+                    backStack.openOverRoot(root.key(), target.ticketId?.let(::SupportThreadKey) ?: SupportKey)
+                    links.taken(target)
+                }
+                return@collect
+            }
             when (target) {
                 is OpenTarget.Thread -> backStack.openOver(ChatKey(target.conversationId))
                 OpenTarget.Requests -> backStack.openOver(RequestsKey)
@@ -167,6 +183,7 @@ fun AppNavHost(config: Config?) {
                 // app
 
                 // support
+                is OpenTarget.Support -> backStack.openOver(target.ticketId?.let(::SupportThreadKey) ?: SupportKey)
 
                 else -> backStack.backToMain()
             }
@@ -194,9 +211,15 @@ fun AppNavHost(config: Config?) {
                         entry<AuthKey> { AuthRoute() }
                         entry<OnboardingKey> { OnboardingRoute() }
                         entry<ReviewKey> {
-                            ReviewRoute(onEdit = { backStack.push(EditProfileKey) }, onDelete = { backStack.push(DeleteAccountKey) })
+                            ReviewRoute(
+                                onEdit = { backStack.push(EditProfileKey) },
+                                onDelete = { backStack.push(DeleteAccountKey) },
+                                onSupport = { backStack.push(SupportKey) },
+                            )
                         }
-                        entry<RestrictedKey> { RestrictedRoute(onDelete = { backStack.push(DeleteAccountKey) }) }
+                        entry<RestrictedKey> {
+                            RestrictedRoute(onDelete = { backStack.push(DeleteAccountKey) }, onSupport = { backStack.push(SupportKey) })
+                        }
                         entry<RestoreKey> { RestoreRoute() }
                         entry<MainKey> {
                             MainRoute(
@@ -208,7 +231,11 @@ fun AppNavHost(config: Config?) {
                             )
                         }
                         entry<SettingsKey> {
-                            SettingsRoute(onBack = { backStack.pop(SettingsKey) }, onDelete = { backStack.push(DeleteAccountKey) })
+                            SettingsRoute(
+                                onBack = { backStack.pop(SettingsKey) },
+                                onDelete = { backStack.push(DeleteAccountKey) },
+                                onSupport = { backStack.push(SupportKey) },
+                            )
                         }
                         entry<EditProfileKey> { EditProfileRoute(onBack = { backStack.pop(EditProfileKey) }) }
                         entry<DeleteAccountKey> { DeleteAccountRoute(onBack = { backStack.pop(DeleteAccountKey) }) }
@@ -232,6 +259,17 @@ fun AppNavHost(config: Config?) {
                         // app
 
                         // support
+                        entry<SupportKey> {
+                            SupportRoute(onBack = { backStack.pop(SupportKey) }, onOpenThread = { id -> backStack.push(SupportThreadKey(id)) })
+                        }
+                        entry<SupportThreadKey> { key ->
+                            SupportThreadRoute(
+                                key.ticketId,
+                                onBack = { backStack.pop(key) },
+                                // A new request from a closed one's thread takes its place.
+                                onOpenThread = { id -> backStack.replaceTop(key, SupportThreadKey(id)) },
+                            )
+                        }
                     },
                 )
                 StorePrompts(root, config, Modifier.align(Alignment.BottomCenter))
@@ -266,6 +304,24 @@ private fun NavBackStack<NavKey>.openOver(key: NavKey) {
     }
 }
 
+/** Opens [key] over a root screen of its own (the restricted or the review screen; a notification tap), replacing what is open over it. */
+private fun NavBackStack<NavKey>.openOverRoot(root: NavKey, key: NavKey) {
+    if (lastOrNull() == key) return
+    Snapshot.withMutableSnapshot {
+        removeAll { it != root }
+        add(key)
+    }
+}
+
+/** [next] in place of [current], while [current] is the screen on top. */
+private fun NavBackStack<NavKey>.replaceTop(current: NavKey, next: NavKey) {
+    if (lastOrNull() != current) return
+    Snapshot.withMutableSnapshot {
+        removeLastOrNull()
+        if (lastOrNull() != next) add(next)
+    }
+}
+
 /** Back to the tabs, closing what is open over them. */
 private fun NavBackStack<NavKey>.backToMain() {
     Snapshot.withMutableSnapshot { removeAll { it.isOverMain() } }
@@ -273,7 +329,8 @@ private fun NavBackStack<NavKey>.backToMain() {
 
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
-    this is ChatKey || this is RequestsKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey
+    this is ChatKey || this is RequestsKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
+        this is SupportKey || this is SupportThreadKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */
 private fun NavBackStack<NavKey>.replaceAll(key: NavKey) {

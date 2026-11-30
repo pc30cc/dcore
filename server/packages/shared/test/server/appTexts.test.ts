@@ -68,7 +68,7 @@ describe('app texts', () => {
   });
 
   it('give the push templates every language and a length that fits the kind', () => {
-    expect(pushTextKeys).toHaveLength(15);
+    expect(pushTextKeys).toHaveLength(17);
     for (const key of pushTextKeys) {
       for (const locale of locales) expect(pushTemplates[key][locale].length, `${key} ${locale}`).toBeGreaterThan(0);
       expect([TEXT_MAX.pushTitle, TEXT_MAX.pushBody]).toContain(pushTextMax(key));

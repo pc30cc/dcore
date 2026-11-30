@@ -5,6 +5,7 @@ import {
   adminReportDetailSchema,
   adminReportPageSchema,
   adminReportSummarySchema,
+  encodeCursor,
   problemSchemaFor,
 } from '@app/shared';
 import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
@@ -131,6 +132,10 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(older.items.map((r) => [r.id, r.status, r.resolution])).toEqual([[low, 'dismissed', 'no_violation']]);
       // A cursor of the open views is not one of the closed view.
       expect((await get(`/v1/admin/reports?view=resolved&cursor=${page.nextCursor}`)).statusCode).toBe(400);
+      // A hand-made cursor whose time is no time: 400 at the cursor, never a failed cast.
+      const madeUp = await get(`/v1/admin/reports?view=resolved&cursor=${encodeCursor({ at: '2026-13-45T25:61:61.000000Z', id: urgent })}`);
+      expect(madeUp.statusCode).toBe(400);
+      expect(madeUp.json<{ errors?: { pointer: string }[] }>().errors?.[0]?.pointer).toBe('/cursor');
     });
 
     it('is for the roles holding reports.read', async () => {

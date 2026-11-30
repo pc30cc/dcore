@@ -5,8 +5,9 @@ import { locationRoutes } from './location.js';
 import { meRoutes } from './me.js';
 import { moderationRoutes } from './moderation.js';
 import { realtimeRoutes } from './realtime.js';
+import { supportRoutes } from './support.js';
 
-/** The configuration, own-account, location, device, realtime-token and moderation routes. */
+/** The configuration, own-account, location, device, realtime-token, moderation and support routes. */
 export const accountRoutes: FastifyPluginAsync = async (app) => {
   await app.register(configRoutes);
   await app.register(meRoutes);
@@ -14,4 +15,5 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
   await app.register(deviceRoutes);
   await app.register(realtimeRoutes);
   await app.register(moderationRoutes);
+  await app.register(supportRoutes);
 };

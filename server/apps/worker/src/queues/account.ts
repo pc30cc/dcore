@@ -23,6 +23,7 @@ import { DelayedError, Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
 import { exportJob, type ExportResult } from '../export/job.js';
 import { takeLease } from '../lease.js';
+import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -49,6 +50,10 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   for every account deleted in the last 50 minutes (one the API could not
  *   queue; a fan-out finished within the hour is still kept, so it is not
  *   run twice).
+ * - `support-sweep` (daily, 02:47 UTC, under a lease): support requests
+ *   waiting for the person closed after the quiet days, open ones of erased
+ *   accounts closed, closed ones deleted after their retention
+ *   (`supportSweep.ts`).
  * - `realtime-end` (queued by the API when its own kick failed): expires
  *   every Centrifugo connection of the person; a failure throws, so BullMQ
  *   retries it. No statement.
@@ -296,13 +301,22 @@ export function accountQueue(
   options: AccountQueueOptions = {},
 ): QueueDefinition<
   DeletionFanoutData | PurgeData | RealtimeEndData | Record<string, never>,
-  FanoutResult | PurgeResult | SweepResult | UnmatchPurgeResult | ExportResult | RealtimeEndResult
+  FanoutResult | PurgeResult | SweepResult | UnmatchPurgeResult | ExportResult | RealtimeEndResult | SupportSweepResult
 > {
   const now = options.now ?? Date.now;
   return {
     name: ACCOUNT_QUEUE,
     concurrency: options.concurrency ?? 2,
-    schedules: [{ id: accountJobNames.sweep, name: accountJobNames.sweep, repeat: { every: SWEEP_EVERY_MS } }],
+    schedules: [
+      { id: accountJobNames.sweep, name: accountJobNames.sweep, repeat: { every: SWEEP_EVERY_MS } },
+      // Support requests: auto-close, erased accounts, retention.
+      {
+        id: accountJobNames.supportSweep,
+        name: accountJobNames.supportSweep,
+        repeat: { pattern: '47 2 * * *', tz: 'UTC' },
+        opts: { attempts: 3, backoff: { type: 'exponential', delay: 600_000 } },
+      },
+    ],
     async process(job, context) {
       if (job.name === accountJobNames.fanout) return deletionFanoutJob(job as Job<DeletionFanoutData>, context);
       if (job.name === accountJobNames.purge) return purgeJob(job as Job<PurgeData>, context, now);
@@ -310,6 +324,7 @@ export function accountQueue(
       if (job.name === accountJobNames.realtimeEnd) return realtimeEndJob(job as Job<RealtimeEndData>, context);
       if (job.name === 'unmatch-purge') return unmatchPurgeJob(job, context);
       if (job.name === EXPORT_JOB) return exportJob(job, context);
+      if (job.name === accountJobNames.supportSweep) return supportSweepJob(context);
       throw new Error(`the account queue has no job named "${job.name}"`);
     },
   };

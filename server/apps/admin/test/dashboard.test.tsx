@@ -92,7 +92,7 @@ describe('the dashboard', () => {
     expect(screen.queryByText('$312.47')).toBeNull();
   });
 
-  it('links each review queue to its page only for an admin who may open it, and support requests not before that page is built', async () => {
+  it('links each review queue to its page only for an admin who may open it', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read', 'support.read']));
     renderPanel('/', liveApi());
     const card = (await screen.findByRole('heading', { name: 'Waiting for review' })).closest('section')!;
@@ -102,8 +102,8 @@ describe('the dashboard', () => {
     expect(within(card).queryByRole('link', { name: /Open reports/ })).toBeNull();
     expect(within(card).queryByRole('link', { name: /Appeals/ })).toBeNull();
     expect(within(card).getByText('2 urgent')).toBeTruthy();
-    // The support page is still a placeholder: no link, and a capped count reads "10,000+".
-    expect(within(card).queryByRole('link', { name: /Support requests/ })).toBeNull();
+    // Support requests open the inbox (support.read); a capped count reads "10,000+".
+    expect(within(card).getByRole('link', { name: /Support requests/ }).getAttribute('href')).toBe('/support');
     expect(within(card).getByText('10,000+')).toBeTruthy();
     // A row without a link keeps the chevron's place, so its count lines up with the linked rows'.
     const rows = within(card).getAllByRole('listitem');

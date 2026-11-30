@@ -61,6 +61,11 @@ data class PublicDeletionConfirm(
 @Serializable
 data class PublicDeletionGoogle(val idToken: String)
 
+/**
+ * One of the person's support requests (`/v1/support/` routes). [category] is a
+ * key of the configuration's `catalog.supportCategories`; [unread] is 1
+ * while an answer from the team is unseen.
+ */
 @Serializable
 data class SupportTicket(
     val id: Id,
@@ -68,26 +73,35 @@ data class SupportTicket(
     val subject: String? = null,
     val status: TicketStatus = TicketStatus.Unknown,
     val createdAt: Instant,
+    /** The latest message. */
     val updatedAt: Instant? = null,
+    val closedAt: Instant? = null,
     val unread: Int = 0,
 )
 
+/** Newest filed first. */
 @Serializable
 data class SupportTickets(
     val items: List<SupportTicket> = emptyList(),
     val nextCursor: String? = null,
 )
 
+/**
+ * A new request. [clientId] (a UUID made once per send) makes a resend
+ * answer the request the first send made.
+ */
 @Serializable
 data class SupportTicketCreate(
     val category: String,
     val body: String,
     val subject: String? = null,
+    val clientId: String? = null,
 )
 
 @Serializable
 data class SupportTicketBody(val ticket: SupportTicket)
 
+/** A line of a request: the person's own ([TicketAuthor.User]) or the team's, never naming who. */
 @Serializable
 data class SupportMessage(
     val id: Id,
@@ -96,17 +110,21 @@ data class SupportMessage(
     val at: Instant,
 )
 
+/** Newest first; [ticket] on the first page (no cursor) only. */
 @Serializable
 data class SupportMessages(
     val items: List<SupportMessage> = emptyList(),
     val nextCursor: String? = null,
+    val ticket: SupportTicket? = null,
 )
 
+/** A message on a request; [clientId] as for [SupportTicketCreate]. */
 @Serializable
-data class SupportMessageCreate(val body: String)
+data class SupportMessageCreate(val body: String, val clientId: String? = null)
 
+/** The message as stored and the request after it (an answered one is open again). */
 @Serializable
-data class SupportMessageBody(val message: SupportMessage)
+data class SupportMessageBody(val message: SupportMessage, val ticket: SupportTicket? = null)
 
 /** `POST /v1/me/export` (202): the export the request started, or the same one again for a repeat within minutes. */
 @Serializable

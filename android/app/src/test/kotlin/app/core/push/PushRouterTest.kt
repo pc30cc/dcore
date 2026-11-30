@@ -120,4 +120,30 @@ class PushRouterTest {
         // The app's own notification carries the same keys a system-drawn one does.
         assertEquals(mapOf("type" to "message", "conversationId" to "12", "messageId" to "13"), OpenTargets.extras(PushData.NewMessage("12", "13")))
     }
+    /**
+     * A support answer: the inbox hears it (the dot); its notification is
+     * drawn unless that request's thread is on screen, and it carries only
+     * the server's generic words.
+     */
+    @Test
+    fun aSupportAnswerRaisesTheDotAndIsNotDrawnOverItsOwnThread() = runTest {
+        val heard = mutableListOf<Id>()
+        var onScreen: Id? = null
+        router.support = SupportPushHandler { id -> heard += id; id == onScreen }
+        val push = mapOf("type" to "support", "ticketId" to "1287390234923488001")
+
+        assertEquals(PushHandled.Shown, router.onMessage(push, "Support replied", "Tap to read the answer.", 0))
+        assertEquals(PushData.SupportReply("1287390234923488001"), shade.shown.single().first)
+        assertEquals(listOf("1287390234923488001"), heard)
+
+        onScreen = "1287390234923488001"
+        assertEquals(PushHandled.OnScreen, router.onMessage(push, "Support replied", "Tap to read the answer.", 0))
+        assertEquals("not drawn over its own thread", 1, shade.shown.size)
+        assertEquals(2, heard.size)
+
+        // Nobody signed in: dropped before the inbox hears it.
+        chat.account = null
+        assertEquals(PushHandled.Ignored, router.onMessage(push, null, null, 0))
+        assertEquals(2, heard.size)
+    }
 }

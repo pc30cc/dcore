@@ -1,7 +1,7 @@
 import { mergeStrings, usablePushOverrides } from '@app/shared/server';
 import { describe, expect, it } from 'vitest';
 import { missedCallText } from '../src/calls/texts.js';
-import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText, type PushLocale } from '../src/push/texts.js';
+import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText, supportText, type PushLocale } from '../src/push/texts.js';
 
 /**
  * The texts of the pushes the worker writes, in each language, as the app
@@ -21,6 +21,7 @@ function everyText(locale: PushLocale): string[] {
     messageText(locale, false, 'Negar', 'hello'),
     messageText(locale, true, 'Negar', undefined),
     requestText(locale),
+    supportText(locale),
     missedCallText(locale, 'audio', false, 'Negar'),
     missedCallText(locale, 'video', true, 'Negar'),
   ].flatMap((t) => [t.title, t.body]);
@@ -71,6 +72,10 @@ describe('push texts', () => {
     expect(requestText('fa')).toEqual({ title: 'درخواست پیام تازه', body: 'کسی می‌خواهد با شما گفتگو کند.' });
     expect(requestText('en')).toEqual({ title: 'New message request', body: 'Someone wants to talk to you.' });
     expect(requestText('tr')).toEqual({ title: 'Yeni mesaj isteği', body: 'Biri seninle konuşmak istiyor.' });
+    // A support answer: the app's own fallback words, never the answer.
+    expect(supportText('en')).toEqual({ title: 'Support replied', body: 'Tap to read the answer.' });
+    expect(supportText('fa')).toEqual({ title: 'پشتیبانی پاسخ داد', body: 'برای خوندن جواب بزن.' });
+    expect(supportText('tr')).toEqual({ title: 'Destek yanıtladı', body: 'Yanıtı okumak için dokun.' });
   });
 
   it('titles a missed call as the app’s call notification does', () => {

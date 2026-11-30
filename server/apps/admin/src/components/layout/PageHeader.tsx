@@ -19,7 +19,8 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="grid min-w-0 gap-1.5">
+      {/* One shrinkable track: a long title truncates (or wraps, when the page asks) instead of widening the page. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
         {eyebrow && <div className="text-sm text-muted-foreground">{eyebrow}</div>}
         <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
           {Icon && <Icon className="size-6 shrink-0 text-primary" aria-hidden="true" />}

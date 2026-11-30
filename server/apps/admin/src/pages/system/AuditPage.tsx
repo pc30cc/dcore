@@ -279,6 +279,9 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   config: (entry) => configLink(configKeyOf(entry)),
 
   // support
+  ticket: (entry) => (entry.targetRef && can(sessionState().me, 'support.read') ? `/support/${entry.targetRef}` : null),
+  support_reply: () => (can(sessionState().me, 'support.read') ? '/support/settings' : null),
+  support_tag: () => (can(sessionState().me, 'support.read') ? '/support/settings' : null),
 
   // system
 };
@@ -318,6 +321,8 @@ function configLink(key: string | null): string | null {
   const me = sessionState().me;
   if (key.startsWith('providers.') || key === 'auth.sms_routing') return can(me, 'config.providers') ? '/app/providers' : null;
   if (key.startsWith('origins')) return isOwner(me) ? '/hosts' : null;
+  // Saved on the support area's own page (not an /app/config key), for its readers.
+  if (key === 'support.settings') return can(me, 'support.read') ? '/support/settings' : null;
   if (!can(me, 'config.read')) return null;
   if (key === 'brand') return '/app/brand';
   if (key === 'ui.templates') return '/app/appearance';

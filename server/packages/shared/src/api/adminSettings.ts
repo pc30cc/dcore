@@ -45,6 +45,8 @@ export const adminConfigKeys = {
   'retention.unsent_body_hours': { write: 'config.legal' },
   'retention.report_evidence_days': { write: 'config.legal' },
   'retention.unmatched_messages_days': { write: 'config.legal' },
+  /** Closed support requests (written here only, not on the support settings page). */
+  'retention.support_closed_days': { write: 'config.legal' },
   'legal.versions': { write: 'config.legal' },
   'safety.child_safety_contact': { write: 'config.legal' },
   'auth.sms_routing': { write: 'config.providers' },
@@ -79,6 +81,7 @@ export const ADMIN_CONFIG_BOUNDS = {
     'retention.unsent_body_hours': { min: 1, max: 168 },
     'retention.report_evidence_days': { min: 30, max: 3_650 },
     'retention.unmatched_messages_days': { min: 1, max: 90 },
+    'retention.support_closed_days': { min: 30, max: 3_650 },
   },
   legalVersionMax: 1_000,
   contactNameMax: 100,

@@ -48,6 +48,9 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   // app
 
   // support
+  'ticket',
+  'support_reply',
+  'support_tag',
 
   // system
 
@@ -89,6 +92,9 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     profile: 'audit.area.profile',
 
     // support
+    ticket: 'audit.area.ticket',
+    support_reply: 'audit.area.support_reply',
+    support_tag: 'audit.area.support_tag',
 
     // system
     role: 'audit.area.role',

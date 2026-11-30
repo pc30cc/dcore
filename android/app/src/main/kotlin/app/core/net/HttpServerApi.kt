@@ -99,7 +99,6 @@ import app.core.model.SentRequestBody
 import app.core.model.Settings
 import app.core.model.SettingsPatch
 import app.core.model.StoreProducts
-import app.core.model.SupportMessage
 import app.core.model.SupportMessageBody
 import app.core.model.SupportMessageCreate
 import app.core.model.SupportMessages
@@ -596,11 +595,12 @@ class HttpServerApi(
     override suspend fun supportTickets(cursor: String?): SupportTickets =
         client.get("support.tickets", "v1/support/tickets", SupportTickets.serializer(), listOf("cursor" to cursor)).value
 
-    override suspend fun openSupportTicket(category: String, body: String, subject: String?): SupportTicket =
+    // A resend with the same client id answers what the first one wrote: safe to retry. Without one, never retried.
+    override suspend fun openSupportTicket(category: String, body: String, subject: String?, clientId: String?): SupportTicket =
         client.send(
             "support.open", HttpMethod.Post, "v1/support/tickets",
-            SupportTicketCreate(category, body, subject), SupportTicketCreate.serializer(), SupportTicketBody.serializer(),
-            Idempotency.NONE,
+            SupportTicketCreate(category, body, subject, clientId), SupportTicketCreate.serializer(), SupportTicketBody.serializer(),
+            if (clientId != null) Idempotency.KEYED else Idempotency.NONE,
         ).value.ticket
 
     override suspend fun supportMessages(ticketId: Id, cursor: String?): SupportMessages =
@@ -608,11 +608,12 @@ class HttpServerApi(
             "support.messages", "v1/support/tickets/${seg(ticketId)}/messages", SupportMessages.serializer(), listOf("cursor" to cursor),
         ).value
 
-    override suspend fun sendSupportMessage(ticketId: Id, body: String): SupportMessage =
+    override suspend fun sendSupportMessage(ticketId: Id, body: String, clientId: String?): SupportMessageBody =
         client.send(
             "support.send", HttpMethod.Post, "v1/support/tickets/${seg(ticketId)}/messages",
-            SupportMessageCreate(body), SupportMessageCreate.serializer(), SupportMessageBody.serializer(), Idempotency.NONE,
-        ).value.message
+            SupportMessageCreate(body, clientId), SupportMessageCreate.serializer(), SupportMessageBody.serializer(),
+            if (clientId != null) Idempotency.KEYED else Idempotency.NONE,
+        ).value
 
     override suspend fun requestExport(): ExportStarted =
         client.post("me.export", "v1/me/export", ExportStarted.serializer(), Idempotency.KEYED).value
@@ -637,6 +638,9 @@ class HttpServerApi(
         client.post("me.review.resubmit", "v1/me/review/resubmit", ReviewResubmitted.serializer(), Idempotency.IDEMPOTENT).value.review
 
     // support
+    // Closing a closed request answers it as it is.
+    override suspend fun closeSupportTicket(ticketId: Id): SupportTicket =
+        client.post("support.close", "v1/support/tickets/${seg(ticketId)}/close", SupportTicketBody.serializer(), Idempotency.IDEMPOTENT).value.ticket
 
     private fun seg(id: String): String = id.encodeURLPathPart()
 

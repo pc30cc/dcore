@@ -98,7 +98,7 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
     }
     expect((await admin(h, '/v1/admin/me', undefined, { token: bystander.accessToken })).statusCode).toBe(200);
     expect((await admin(h, '/v1/admin/me', undefined, { token: owner.accessToken })).statusCode).toBe(200);
-    expect((await lastAudit(db, { action: 'role.update' }))!.detail).toMatchObject({ permissionsRemoved: ['support.write'], removed: ['support.*'], added: ['support.read'] });
+    expect((await lastAudit(db, { action: 'role.update' }))!.detail).toMatchObject({ permissionsRemoved: ['support.write', 'support.manage'], removed: ['support.*'], added: ['support.read'] });
     // Put the seeded grants back.
     const restore = await put('support', { grants: ['dashboard.read', 'support.*', 'users.read'], base: await grantsOf('support') });
     expect(restore.statusCode, restore.body).toBe(200);

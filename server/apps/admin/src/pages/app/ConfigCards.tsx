@@ -979,6 +979,7 @@ const retentionLabel: Readonly<Record<RetentionKey, MessageKey>> = {
   'retention.message_requests_days': 'appConfig.retention.messageRequests',
   'retention.unsent_body_hours': 'appConfig.retention.unsentBody',
   'retention.report_evidence_days': 'appConfig.retention.reportEvidence',
+  'retention.support_closed_days': 'appConfig.retention.supportClosed',
 };
 
 export function RetentionCard({ items, ...notice }: { items: Items } & CardNotice) {

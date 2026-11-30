@@ -568,4 +568,73 @@ class SampleApiTest {
         // A refusal starts no wait: the next place goes through at once.
         api.updateLocation(LocationUpdate(source = LocationSource.City, cityId = 112931))
     }
+
+    /**
+     * Support as the server answers it: a suspended account may write, a
+     * deleted one may not; a filing and a message sent again with their
+     * client id are written once; at most three open; the first page marks
+     * the team's answer seen; a closed request takes no message.
+     */
+    @Test
+    fun supportRequestsFollowTheServersRules() = runTest {
+        val api = SampleApi(clock = clock)
+        val seeded = api.supportTickets().items
+        assertEquals("an answered request and a closed one", listOf(app.core.model.TicketStatus.Answered, app.core.model.TicketStatus.Closed), seeded.map { it.status })
+        val answered = seeded.first()
+        assertEquals(1, answered.unread)
+        val first = api.supportMessages(answered.id)
+        assertEquals("newest first", app.core.model.TicketAuthor.Staff, first.items.first().author)
+        assertEquals(0, first.ticket?.unread)
+        assertEquals(0, api.supportTickets().items.first().unread)
+
+        api.setAccountStatus(AccountStatus.Suspended, "Spam reports.")
+        val clientId = UUID.randomUUID().toString()
+        val opened = api.openSupportTicket("safety", "Someone is threatening me.", clientId = clientId)
+        assertEquals(opened, api.openSupportTicket("safety", "Someone is threatening me.", clientId = clientId))
+        assertEquals("written once", 3, api.supportTickets().items.size)
+        api.openSupportTicket("account", "Why am I suspended?")
+        val limit = expectProblem(422, ProblemCodes.LIMIT_REACHED) { api.openSupportTicket("other", "A fourth one") }
+        assertEquals(3, limit.problem.limit)
+        expectProblem(400, ProblemCodes.VALIDATION_FAILED) { api.openSupportTicket("unknown", "x") }
+
+        val messageId = UUID.randomUUID().toString()
+        val sent = api.sendSupportMessage(answered.id, "Still free", messageId)
+        assertEquals(app.core.model.TicketStatus.Open, sent.ticket?.status)
+        assertEquals(sent.message, api.sendSupportMessage(answered.id, "Still free", messageId).message)
+        assertEquals(2, api.supportMessages(answered.id).items.count { it.author == app.core.model.TicketAuthor.User })
+
+        val closed = api.closeSupportTicket(answered.id)
+        assertEquals(app.core.model.TicketStatus.Closed, closed.status)
+        assertNotNull(closed.closedAt)
+        assertEquals("closing again changes nothing", closed, api.closeSupportTicket(answered.id))
+        expectProblem(409, ProblemCodes.TICKET_CLOSED) { api.sendSupportMessage(answered.id, "Hello?") }
+        // A closed one no longer counts: a new request fits.
+        api.openSupportTicket("other", "A new one")
+
+        api.supportAnswers = false
+        api.supportTeamReply(opened.id, "We are looking into it.")
+        val reply = api.supportTickets().items.single { it.id == opened.id }
+        assertEquals(app.core.model.TicketStatus.Answered, reply.status)
+        assertEquals(1, reply.unread)
+        expectProblem(404, ProblemCodes.NOT_FOUND) { api.supportMessages("1") }
+
+        api.setAccountStatus(AccountStatus.Deleted)
+        expectProblem(403, ProblemCodes.ACCOUNT_DELETED) { api.supportTickets() }
+    }
+
+    @Test
+    fun supportListsArePaged() = runTest {
+        val api = SampleApi(clock = clock)
+        api.supportAnswers = false
+        // Closed requests do not count against the open ones.
+        repeat(25) {
+            val ticket = api.openSupportTicket("feedback", "Idea $it")
+            api.closeSupportTicket(ticket.id)
+        }
+        val first = api.supportTickets()
+        assertEquals(20, first.items.size)
+        val next = api.supportTickets(first.nextCursor)
+        assertNull(next.nextCursor)
+        assertEquals(27, (first.items + next.items).map { it.id }.toSet().size)
+    }
 }

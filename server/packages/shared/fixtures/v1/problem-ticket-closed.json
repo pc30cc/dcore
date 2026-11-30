@@ -1,0 +1,8 @@
+{
+  "type": "urn:problem-type:ticket-closed",
+  "title": "Request closed",
+  "status": 409,
+  "code": "ticket_closed",
+  "detail": "This request is closed.",
+  "requestId": "req-1"
+}

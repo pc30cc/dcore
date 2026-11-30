@@ -127,8 +127,9 @@ data class AccountEvent(
     val export: ExportReady? = null,
 )
 
+/** A request of the person's moved: [reply] when the team answered it (the unread dot), false for a status change alone (a close, a reopen). */
 @Serializable
-data class SupportEvent(val ticketId: Id, val at: Instant? = null)
+data class SupportEvent(val ticketId: Id, val at: Instant? = null, val reply: Boolean = true)
 
 @Serializable
 data class ConfigEvent(val v: Long = 0)

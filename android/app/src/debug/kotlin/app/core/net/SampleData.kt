@@ -392,6 +392,16 @@ internal object SampleData {
                     CatalogEntry("break", t("به استراحت نیاز دارم", "I need a break", "Ara vermek istiyorum")),
                     CatalogEntry("other", t("دیگر", "Other", "Diğer")),
                 ),
+                // As the server's default labels (`labels.ts`), in code order.
+                supportCategories = listOf(
+                    CatalogEntry("account", t("حساب کاربری", "Account", "Hesap")),
+                    CatalogEntry("billing", t("پرداخت و اشتراک", "Payments and subscriptions", "Ödemeler ve abonelik")),
+                    CatalogEntry("safety", t("ایمنی", "Safety", "Güvenlik")),
+                    CatalogEntry("bug", t("مشکل در اپ", "A problem in the app", "Uygulamada bir sorun")),
+                    CatalogEntry("privacy", t("حریم خصوصی و اطلاعاتم", "Privacy and my data", "Gizlilik ve verilerim")),
+                    CatalogEntry("feedback", t("پیشنهاد و نظر", "Feedback", "Geri bildirim")),
+                    CatalogEntry("other", t("موضوعی دیگر", "Something else", "Başka bir konu")),
+                ),
             ),
             limits = Limits(messageMax = 2000),
             calls = CallSwitches(audio = true, video = true),

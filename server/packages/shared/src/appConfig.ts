@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
+import { supportCategory } from './codes.js';
 import { localeSchema } from './locale.js';
 import { uiTemplatesConfigSchema } from './templates.js';
 
@@ -151,6 +152,20 @@ export const appConfigSchemas = {
   }),
 
   // support
+  /**
+   * Support requests: the hours within which the team owes an answer (by
+   * category, else `default_hours`; wall-clock), the days a request waiting
+   * for the person stays open without a word from them, and how many open
+   * requests one person may have.
+   */
+  'support.settings': z.strictObject({
+    default_hours: z.number().int().min(1).max(168),
+    category_hours: z.partialRecord(supportCategory.schema, z.number().int().min(1).max(168)),
+    auto_close_days: z.number().int().min(1).max(60),
+    max_open: z.number().int().min(1).max(10),
+  }),
+  /** Days after its closing before a support request and its messages are deleted (never under a legal hold). */
+  'retention.support_closed_days': z.number().int().min(30).max(3_650),
 
   // system
 } as const;

@@ -1,0 +1,9 @@
+{
+  "type": "urn:problem-type:limit-reached",
+  "title": "Limit reached",
+  "status": 422,
+  "code": "limit_reached",
+  "detail": "You have 3 open requests.",
+  "requestId": "req-1",
+  "limit": 3
+}

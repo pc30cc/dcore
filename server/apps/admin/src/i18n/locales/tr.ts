@@ -1125,7 +1125,6 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'auditTarget.config': 'Ayarlar',
   'auditTarget.admin': 'Yönetici',
   'auditTarget.campaign': 'Kampanya',
-  'auditTarget.ticket': 'Talep',
   'auditTarget.verification': 'Doğrulama',
   'auditTarget.message': 'Mesaj',
   'auditTarget.feature_flag': 'Özellik bayrağı',

@@ -1124,7 +1124,6 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'auditTarget.config': 'تنظیمات',
   'auditTarget.admin': 'مدیر',
   'auditTarget.campaign': 'کمپین',
-  'auditTarget.ticket': 'تیکت',
   'auditTarget.verification': 'تأیید هویت',
   'auditTarget.message': 'پیام',
   'auditTarget.feature_flag': 'کلید قابلیت',

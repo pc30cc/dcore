@@ -109,3 +109,8 @@ export function messageText(locale: PushLocale, previews: boolean, senderName: s
 export function requestText(locale: PushLocale, overrides?: PushOverrides): PushText {
   return { title: pushText('push.request.title', locale, overrides), body: pushText('push.request.body', locale, overrides) };
 }
+
+/** An answer from the support team: always generic (the answer itself is read in the app). */
+export function supportText(locale: PushLocale, overrides?: PushOverrides): PushText {
+  return { title: pushText('push.support.title', locale, overrides), body: pushText('push.support.body', locale, overrides) };
+}

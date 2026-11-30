@@ -35,6 +35,7 @@ import { ChatsTab } from './tabs/ChatsTab';
 import { ModerationTab } from './tabs/ModerationTab';
 import { AuditTab, ConsentsTab, DevicesTab, PurchasesTab, ReportsTab, SessionsTab, WalletTab } from './tabs/RecordTabs';
 import { ProfileTab } from './tabs/ProfileTab';
+import { SupportTab } from './tabs/SupportTab';
 
 type Open = { kind: ActionKind } | { kind: 'signOut' } | { kind: 'delete' } | { kind: 'rename' } | { kind: 'test'; on: boolean } | null;
 
@@ -120,6 +121,7 @@ function UserView({ user }: { user: AdminUserDetail }) {
       label: 'user.tab.reports',
       shown: can(me, 'reports.read'),
     },
+    { id: 'support', label: 'user.tab.support', shown: can(me, 'support.read') },
     { id: 'chats', label: 'user.tab.chats', shown: can(me, 'users.chats') },
     { id: 'purchases', label: 'user.tab.purchases', shown: true },
     { id: 'wallet', label: 'user.tab.wallet', shown: true },
@@ -215,6 +217,7 @@ function UserView({ user }: { user: AdminUserDetail }) {
         </TabsContent>
         <TabsContent value="moderation">{tab === 'moderation' && <ModerationTab user={user} />}</TabsContent>
         <TabsContent value="reports">{tab === 'reports' && <ReportsTab user={user} />}</TabsContent>
+        <TabsContent value="support">{tab === 'support' && <SupportTab user={user} />}</TabsContent>
         <TabsContent value="chats">{tab === 'chats' && <ChatsTab user={user} />}</TabsContent>
         <TabsContent value="purchases">{tab === 'purchases' && <PurchasesTab user={user} />}</TabsContent>
         <TabsContent value="wallet">{tab === 'wallet' && <WalletTab user={user} />}</TabsContent>

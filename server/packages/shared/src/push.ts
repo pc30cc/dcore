@@ -117,6 +117,8 @@ export const pushTypes = {
     channel: 'account',
     ttlSeconds: 3 * DAY,
     data: z.strictObject({ ticketId: idSchema }),
+    // One notification per request: a later answer replaces it, and opening the request clears it.
+    tag: (d) => `support:${d['ticketId']}`,
   },
   offer: {
     kind: 'notification',

@@ -128,7 +128,9 @@ import app.core.model.SettingsPatch
 import app.core.model.StoreName
 import app.core.model.StoreProducts
 import app.core.model.StoreSubscriptionNotice
+import app.core.model.SupportEvent
 import app.core.model.SupportMessage
+import app.core.model.SupportMessageBody
 import app.core.model.SupportMessages
 import app.core.model.SupportTicket
 import app.core.model.SupportTickets
@@ -285,6 +287,8 @@ class SampleApi(
 
     private class Ticket(var ticket: SupportTicket, val messages: MutableList<SupportMessage>)
     private val tickets = linkedMapOf<Id, Ticket>()
+    private val ticketByClientId = mutableMapOf<String, Id>()
+    private val supportMessageByClientId = mutableMapOf<Pair<Id, String>, SupportMessage>()
     private class SampleExport(val id: Id, val requestedAt: Long, var announced: Boolean = false)
     private var export: SampleExport? = null
     private var eventsReceived = 0
@@ -496,15 +500,47 @@ class SampleApi(
             nextId(), ModerationKind.Warning, "Please keep messages respectful.", startsAt = t0.minus(Duration.ofDays(40)),
         )
 
-        val ticketId = nextId()
-        tickets[ticketId] = Ticket(
-            SupportTicket(ticketId, "billing", "Subscription not showing", TicketStatus.Answered, createdAt = at(60 * 72), updatedAt = at(60 * 70), unread = 1),
+        seedSupport(::at)
+        refillDeck()
+    }
+
+    /** A request the team answered (its answer not seen yet) and an older one closed, in the request's language. */
+    private fun seedSupport(at: (Long) -> Instant) {
+        fun text(fa: String, en: String, tr: String) = when (language()) { "fa" -> fa; "tr" -> tr; else -> en }
+        val closedId = nextId()
+        tickets[closedId] = Ticket(
+            SupportTicket(
+                closedId, "bug", null, TicketStatus.Closed,
+                createdAt = at(60 * 24 * 20), updatedAt = at(60 * 24 * 19), closedAt = at(60 * 24 * 12),
+            ),
             mutableListOf(
-                SupportMessage(nextId(), TicketAuthor.User, "I paid but the plan still shows free.", at(60 * 72)),
-                SupportMessage(nextId(), TicketAuthor.Staff, "Thanks, it is fixed now. Please reopen the app.", at(60 * 70)),
+                SupportMessage(nextId(), TicketAuthor.User, text("عکس‌هام بارگذاری نمی‌شن.", "My photos don’t upload.", "Fotoğraflarım yüklenmiyor."), at(60 * 24 * 20)),
+                SupportMessage(
+                    nextId(), TicketAuthor.Staff,
+                    text("درستش کردیم؛ اپ رو به‌روز کن و دوباره امتحان کن.", "We fixed it; update the app and try again.", "Düzelttik; uygulamayı güncelleyip tekrar dene."),
+                    at(60 * 24 * 19),
+                ),
             ),
         )
-        refillDeck()
+        val ticketId = nextId()
+        tickets[ticketId] = Ticket(
+            SupportTicket(
+                ticketId, "billing", text("اشتراکم نشون داده نمی‌شه", "Subscription not showing", "Abonelik görünmüyor"), TicketStatus.Answered,
+                createdAt = at(60 * 72), updatedAt = at(60 * 70), unread = 1,
+            ),
+            mutableListOf(
+                SupportMessage(
+                    nextId(), TicketAuthor.User,
+                    text("پرداخت کردم ولی اپ هنوز طرح رایگان رو نشون می‌ده.", "I paid but the plan still shows free.", "Ödeme yaptım ama uygulama hâlâ ücretsiz planı gösteriyor."),
+                    at(60 * 72),
+                ),
+                SupportMessage(
+                    nextId(), TicketAuthor.Staff,
+                    text("ممنون که خبر دادی. درست شد؛ لطفاً اپ رو یه بار ببند و باز کن.", "Thanks, it is fixed now. Please reopen the app.", "Teşekkürler, düzeldi. Lütfen uygulamayı yeniden aç."),
+                    at(60 * 70),
+                ),
+            ),
+        )
     }
 
     private fun refillDeck() {
@@ -2134,35 +2170,68 @@ class SampleApi(
 
     // MARK: - Support, export, events
 
-    override suspend fun supportTickets(cursor: String?): SupportTickets = route("support.tickets") {
-        user()
-        SupportTickets(tickets.values.map { it.ticket }.sortedByDescending { it.updatedAt ?: it.createdAt })
+    /** As the server: suspended and banned accounts may write to support; a deleted one in its grace period may not. */
+    private fun supportUser(): AuthUser {
+        val me = user()
+        if (me.status == AccountStatus.Deleted) fail(403, ProblemCodes.ACCOUNT_DELETED, "restorableUntil" to deletion?.purgeAt)
+        return me
     }
 
-    override suspend fun openSupportTicket(category: String, body: String, subject: String?): SupportTicket = route("support.open") {
-        user()
-        if (body.isBlank() || category.isBlank()) fail(422, ProblemCodes.FIELD_INVALID)
+    /** The page of [all] after [cursor] (an id of the list, as this sample writes its cursors). */
+    private fun <T> pageAfter(all: List<T>, cursor: String?, size: Int, id: (T) -> String): Pair<List<T>, String?> {
+        val from = if (cursor == null) 0 else all.indexOfFirst { id(it) == cursor }.takeIf { it >= 0 }?.plus(1) ?: fail(400, ProblemCodes.VALIDATION_FAILED)
+        val page = all.drop(from).take(size)
+        return page to page.lastOrNull()?.let(id)?.takeIf { from + page.size < all.size }
+    }
+
+    override suspend fun supportTickets(cursor: String?): SupportTickets = route("support.tickets") {
+        supportUser()
+        val (page, next) = pageAfter(tickets.values.map { it.ticket }.sortedByDescending { it.id.toLong() }, cursor, SUPPORT_PAGE) { it.id }
+        SupportTickets(page, next)
+    }
+
+    override suspend fun openSupportTicket(category: String, body: String, subject: String?, clientId: String?): SupportTicket = route("support.open") {
+        supportUser()
+        clientId?.let(ticketByClientId::get)?.let { return@route tickets.getValue(it).ticket }
+        val text = body.trim()
+        val title = subject?.trim()?.takeIf { it.isNotEmpty() }
+        if (category !in SUPPORT_CATEGORIES || text.isEmpty() || text.length > SUPPORT_BODY_MAX || (title?.length ?: 0) > SUPPORT_SUBJECT_MAX) {
+            fail(400, ProblemCodes.VALIDATION_FAILED)
+        }
+        if (tickets.values.count { it.ticket.status != TicketStatus.Closed } >= SUPPORT_MAX_OPEN) {
+            fail(422, ProblemCodes.LIMIT_REACHED, "limit" to SUPPORT_MAX_OPEN)
+        }
         val id = nextId()
-        val ticket = SupportTicket(id, category, subject, TicketStatus.Open, createdAt = now(), updatedAt = now())
-        tickets[id] = Ticket(ticket, mutableListOf(SupportMessage(nextId(), TicketAuthor.User, body, now())))
+        val ticket = SupportTicket(id, category, title, TicketStatus.Open, createdAt = now(), updatedAt = now())
+        tickets[id] = Ticket(ticket, mutableListOf(SupportMessage(nextId(), TicketAuthor.User, text, now())))
+        clientId?.let { ticketByClientId[it] = id }
+        answerLater(id)
         ticket
     }
 
     override suspend fun supportMessages(ticketId: Id, cursor: String?): SupportMessages = route("support.messages") {
-        user()
+        supportUser()
         val ticket = tickets[ticketId] ?: fail(404, ProblemCodes.NOT_FOUND)
-        ticket.ticket = ticket.ticket.copy(unread = 0)
-        SupportMessages(ticket.messages.toList())
+        val (page, next) = pageAfter(ticket.messages.asReversed().toList(), cursor, SUPPORT_MESSAGES_PAGE) { it.id }
+        // The first page marks the team's answers seen, and carries the request.
+        if (cursor == null) ticket.ticket = ticket.ticket.copy(unread = 0)
+        SupportMessages(page, next, ticket = ticket.ticket.takeIf { cursor == null })
     }
 
-    override suspend fun sendSupportMessage(ticketId: Id, body: String): SupportMessage = route("support.send") {
-        user()
+    override suspend fun sendSupportMessage(ticketId: Id, body: String, clientId: String?): SupportMessageBody = route("support.send") {
+        supportUser()
         val ticket = tickets[ticketId] ?: fail(404, ProblemCodes.NOT_FOUND)
-        if (body.isBlank()) fail(422, ProblemCodes.FIELD_INVALID)
-        val message = SupportMessage(nextId(), TicketAuthor.User, body, now())
+        clientId?.let { supportMessageByClientId[ticketId to it] }?.let { return@route SupportMessageBody(it, ticket.ticket) }
+        val text = body.trim()
+        if (text.isEmpty() || text.length > SUPPORT_BODY_MAX) fail(400, ProblemCodes.VALIDATION_FAILED)
+        if (ticket.ticket.status == TicketStatus.Closed) fail(409, ProblemCodes.TICKET_CLOSED)
+        val message = SupportMessage(nextId(), TicketAuthor.User, text, now())
         ticket.messages += message
-        ticket.ticket = ticket.ticket.copy(status = TicketStatus.Open, updatedAt = now())
-        message
+        // An answered request is the team's turn again.
+        ticket.ticket = ticket.ticket.copy(status = TicketStatus.Open, updatedAt = message.at)
+        clientId?.let { supportMessageByClientId[ticketId to it] = message }
+        answerLater(ticketId)
+        SupportMessageBody(message, ticket.ticket)
     }
 
     override suspend fun requestExport(): ExportStarted = route("me.export") {
@@ -2271,6 +2340,60 @@ class SampleApi(
     }
 
     // support
+    override suspend fun closeSupportTicket(ticketId: Id): SupportTicket = route("support.close") {
+        supportUser()
+        val ticket = tickets[ticketId] ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (ticket.ticket.status != TicketStatus.Closed) ticket.ticket = ticket.ticket.copy(status = TicketStatus.Closed, closedAt = now())
+        ticket.ticket
+    }
+
+    /**
+     * The team answers [ticketId] as the panel's reply does: the request
+     * waits for the person, its answer unseen, and the account's channel
+     * hears `support` (a push in the real app; none here).
+     */
+    suspend fun supportTeamReply(ticketId: Id, body: String = sampleSupportReply()) = route("sample.support") {
+        teamReply(ticketId, body)
+    }
+
+    /** The team closes [ticketId] (the panel's close, or the sweep's for a quiet one): the channel hears `support`. */
+    suspend fun supportTeamClose(ticketId: Id) = route("sample.support") {
+        val ticket = tickets[ticketId] ?: return@route
+        if (ticket.ticket.status == TicketStatus.Closed) return@route
+        ticket.ticket = ticket.ticket.copy(status = TicketStatus.Closed, closedAt = now())
+        // A close, not an answer: open screens read it again, no dot.
+        channel.publish(RealtimeTypes.SUPPORT, nextId(), SupportEvent.serializer(), SupportEvent(ticketId, now(), reply = false))
+    }
+
+    /** The account's requests, newest filed first, for tests and tours. */
+    val supportRequests: List<SupportTicket> get() = tickets.values.map { it.ticket }.sortedByDescending { it.id.toLong() }
+
+    private fun teamReply(ticketId: Id, body: String) {
+        val ticket = tickets[ticketId] ?: return
+        if (ticket.ticket.status == TicketStatus.Closed) return
+        val message = SupportMessage(nextId(), TicketAuthor.Staff, body, now())
+        ticket.messages += message
+        ticket.ticket = ticket.ticket.copy(status = TicketStatus.Answered, updatedAt = message.at, unread = 1)
+        channel.publish(RealtimeTypes.SUPPORT, nextId(), SupportEvent.serializer(), SupportEvent(ticketId, message.at, reply = true))
+    }
+
+    /** On the wall clock only, as for calls: the sample team answers a couple of seconds after the person writes. */
+    private fun answerLater(ticketId: Id) {
+        if (clock !== Clock.System || !supportAnswers) return
+        callTimers.launch {
+            delay(SUPPORT_ANSWER_MS)
+            lock.withLock { teamReply(ticketId, sampleSupportReply()) }
+        }
+    }
+
+    /** Whether the sample team answers by itself (tests and tours that answer by hand turn it off). */
+    @Volatile var supportAnswers: Boolean = true
+
+    private fun sampleSupportReply(): String = when (language()) {
+        "fa" -> "ممنون که نوشتی. بررسی کردیم و درست شد. اگه هنوز مشکلی هست، همین‌جا بنویس."
+        "tr" -> "Yazdığın için teşekkürler. Kontrol ettik, düzeldi. Hâlâ bir sorun varsa buraya yaz."
+        else -> "Thanks for writing. We checked and it’s fixed now. If anything is still wrong, write here."
+    }
 
     private fun refused(text: String): Boolean = REFUSED.any { text.contains(it, ignoreCase = true) }
 
@@ -2291,6 +2414,13 @@ class SampleApi(
         private const val RESEND_AFTER_MS = 60_000L
         private const val OTP_ATTEMPTS = 5
         private const val LOCATION_EVERY_MS = 60_000L
+        private const val SUPPORT_PAGE = 20
+        private const val SUPPORT_MESSAGES_PAGE = 50
+        private const val SUPPORT_MAX_OPEN = 3
+        private const val SUPPORT_BODY_MAX = 4_000
+        private const val SUPPORT_SUBJECT_MAX = 120
+        private const val SUPPORT_ANSWER_MS = 2_000L
+        private val SUPPORT_CATEGORIES = setOf("account", "billing", "safety", "bug", "privacy", "feedback", "other")
         private const val EXPORT_EVERY_MS = 7L * 24 * 3600 * 1000
         private const val EXPORT_REPEAT_MS = 2 * 60_000L
         private const val EXPORT_BUILD_MS = 8_000L

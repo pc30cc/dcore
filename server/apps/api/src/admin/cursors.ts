@@ -1,5 +1,5 @@
 import { decodeCursor, encodeCursor } from '@app/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { HttpProblem } from '../lib/problem.js';
 
 /**
@@ -7,6 +7,20 @@ import { HttpProblem } from '../lib/problem.js';
  * `encodeCursor`, read back against its schema; a cursor that does not
  * decode, or is another list's, is a 400 at `/cursor`.
  */
+
+/**
+ * A cursor's time to the microsecond (`2026-11-30T10:00:00.123456Z`), as the
+ * time-ordered lists write it: a real UTC time, so a hand-made one is a 400
+ * at `/cursor`, never a cast error of the statement.
+ */
+export const exactTimeKeySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/)
+  .refine((at) => {
+    const millis = `${at.slice(0, 23)}Z`;
+    const ms = Date.parse(millis);
+    return !at.startsWith('0000') && Number.isFinite(ms) && new Date(ms).toISOString() === millis;
+  });
 
 export function readCursorKey<S extends z.ZodType>(schema: S, cursor: string | undefined): z.output<S> | null {
   if (cursor === undefined) return null;

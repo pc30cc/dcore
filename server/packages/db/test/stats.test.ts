@@ -591,7 +591,7 @@ describe.skipIf(!hasDatabase)('migration 0035: statistics', () => {
     for (const position of [1, 2]) await client.query(`INSERT INTO photos (id, user_id, position, status) VALUES (id_next(), $1, $2, 2)`, [a, position]);
     await client.query(`INSERT INTO reports (id, reporter_id, target_id, context, reason) VALUES ($1, $2, $3, 1, 8)`, [await idAt(f, now), a, b]);
     await client.query(`INSERT INTO reports (id, reporter_id, target_id, context, reason) VALUES ($1, $2, $3, 1, 8)`, [await idAt(f, now), t, b]);
-    await client.query(`INSERT INTO support_tickets (id, user_id, status) VALUES (id_next(), $1, 1), (id_next(), $1, 2)`, [a]);
+    await client.query(`INSERT INTO support_tickets (id, user_id, status, due_at) VALUES (id_next(), $1, 1, DEFAULT), (id_next(), $1, 2, NULL)`, [a]);
     const live = await json<Record<string, unknown>>(client, `SELECT stats_live(1) AS v`);
     expect(live).toMatchObject({ day: dayBack(0), signups: 2, photos: 2, reportsOpen: 2, reportsUrgent: 2, reports: 1, tickets: 1, revenue: [] });
     const roomy = await json<Record<string, unknown>>(client, `SELECT stats_live(10000) AS v`);

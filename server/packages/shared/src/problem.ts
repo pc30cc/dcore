@@ -60,6 +60,8 @@ const catalogue = {
   answered_elsewhere: [409, 'Answered on another device'],
   call_not_live: [409, 'Call not live'],
   appeal_open: [409, 'Appeal already open'],
+  /** A reply to a support request that is closed (a new request is the way). */
+  ticket_closed: [409, 'Request closed'],
   purchase_other_account: [409, 'Purchase belongs to another account'],
   // 410
   otp_expired: [410, 'Code expired'],
@@ -191,6 +193,8 @@ export const problemExtensions = {
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
   maintenance: z.strictObject({ message: z.string().optional() }),
+  /** `limit`: how many there may be (open support requests). */
+  limit_reached: z.strictObject({ limit: z.number().int().positive().optional() }),
   /** Why, as a word a client can branch on (the admin API's: `adminConflictReasons`). */
   conflict: z.strictObject({ reason: z.string().min(1).optional() }),
   /** Why, as a word (the admin API's: `adminForbiddenReasons`), and the permissions a refused role change would give. */

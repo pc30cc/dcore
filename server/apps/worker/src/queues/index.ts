@@ -80,5 +80,6 @@ export * from '../stats/rollup.js';
 // app
 
 // support
+export * from './supportSweep.js';
 
 // system

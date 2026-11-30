@@ -301,6 +301,7 @@ export const retentionKeys: readonly RetentionKey[] = [
   'retention.message_requests_days',
   'retention.unsent_body_hours',
   'retention.report_evidence_days',
+  'retention.support_closed_days',
 ];
 export const retentionUnit = (key: RetentionKey): 'hours' | 'days' => (key === 'retention.unsent_body_hours' ? 'hours' : 'days');
 

@@ -84,6 +84,8 @@ export const permissionCatalog = {
 
   'support.read': {},
   'support.write': {},
+  /** Support settings, saved replies and tags (`support.*` covers it). */
+  'support.manage': {},
 
   'admins.read': { restricted: true },
   'admins.manage': { restricted: true },

@@ -51,11 +51,13 @@ import app.core.store.StoreModule
 import app.core.store.StoreServices
 import app.core.store.UpdatePacing
 import app.core.push.PushGraph
+import app.core.push.SupportPushHandler
 import app.core.realtime.KtorRealtimeTransport
 import app.core.realtime.RealtimeCoordinator
 import app.core.realtime.RealtimeTransport
 import app.core.sync.CachedDeckSnapshotStore
 import app.core.sync.ChatGraph
+import app.core.sync.SupportInbox
 import app.core.sync.DeckRepository
 import app.core.sync.EntitlementRepository
 import androidx.lifecycle.Lifecycle
@@ -207,6 +209,7 @@ class AppGraph(private val app: Application) {
                 if (purchasesHolder.isInitialized()) purchases.clear()
                 if (ownPhotosHolder.isInitialized()) ownPhotos.reset()
                 preferences.rememberSignIn(null)
+                support.clear()
             })
         }
     }
@@ -291,6 +294,8 @@ class AppGraph(private val app: Application) {
         ChatGraph(
             app, api, cacheDatabase, realtimeTransport, auth, entitlements, config, appScope, clock, diag,
             realtimeAlternates = { origins.realtimeSockets() },
+            // An answer lights the dot; a status change alone (a close, a reopen) only makes open screens read again.
+            onSupport = { event -> if (event.reply) support.onReply(event.ticketId) else support.changed(event.ticketId) },
         )
     }
 
@@ -324,7 +329,10 @@ class AppGraph(private val app: Application) {
     /** Push: the FCM transport, the registration, the router and the notification taps (push/). */
     val push: PushGraph by lazy {
         // Rings and their stops go to the calls, even for a push that cold-started the process.
-        PushGraph(app, api, secureStore, chat.sync, appScope, clock, diag).also { it.router.calls = calls.pushHandler }
+        PushGraph(app, api, secureStore, chat.sync, appScope, clock, diag).also {
+            it.router.calls = calls.pushHandler
+            it.router.support = SupportPushHandler(support::onReply)
+        }
     }
 
     // content
@@ -334,6 +342,8 @@ class AppGraph(private val app: Application) {
     // app
 
     // support
+    /** Whether the team answered a support request the person has not seen: the dot on Settings → Help (sync/). */
+    val support: SupportInbox by lazy { SupportInbox(secureStore, appScope, diag) }
 }
 
 val Context.appGraph: AppGraph get() = (applicationContext as CoreApp).graph

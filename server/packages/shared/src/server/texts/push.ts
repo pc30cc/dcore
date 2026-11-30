@@ -25,6 +25,9 @@ export const pushTemplates = {
   'push.call.video': { en: 'Missed video call', fa: 'تماس تصویری بی‌پاسخ', tr: 'Cevapsız görüntülü arama' },
   'push.call.body': { en: 'You missed a call.', fa: 'یک تماس بی‌پاسخ دارید.', tr: 'Bir aramayı kaçırdın.' },
   'push.call.named': { en: '{name} called you.', fa: '{name} با شما تماس گرفت.', tr: '{name} seni aradı.' },
+  // The app's own fallback words for a support answer (strings_push.xml), never the answer itself.
+  'push.support.title': { en: 'Support replied', fa: 'پشتیبانی پاسخ داد', tr: 'Destek yanıtladı' },
+  'push.support.body': { en: 'Tap to read the answer.', fa: 'برای خوندن جواب بزن.', tr: 'Yanıtı okumak için dokun.' },
 } as const satisfies Record<string, Readonly<Record<Locale, string>>>;
 
 export type PushTextKey = keyof typeof pushTemplates;

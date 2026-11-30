@@ -169,6 +169,36 @@
         "key": "met_someone",
         "label": "I met someone"
       }
+    ],
+    "supportCategories": [
+      {
+        "key": "account",
+        "label": "Account"
+      },
+      {
+        "key": "billing",
+        "label": "Payments and subscriptions"
+      },
+      {
+        "key": "safety",
+        "label": "Safety"
+      },
+      {
+        "key": "bug",
+        "label": "A problem in the app"
+      },
+      {
+        "key": "privacy",
+        "label": "Privacy and my data"
+      },
+      {
+        "key": "feedback",
+        "label": "Feedback"
+      },
+      {
+        "key": "other",
+        "label": "Something else"
+      }
     ]
   },
   "limits": {

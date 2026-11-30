@@ -1,5 +1,5 @@
-import { exportAccount, exportOwnMessages, type ExportMessageRow } from '@app/db';
-import { accountStatus, messageKind, realtimeEnvelope, userChannel, wireTime } from '@app/shared';
+import { exportAccount, exportOwnMessages, exportSupport, type ExportMessageRow } from '@app/db';
+import { accountStatus, messageKind, realtimeEnvelope, supportCategory, supportTicketStatus, userChannel, wireTime } from '@app/shared';
 import {
   EXPORT_EVERY_SECONDS,
   EXPORT_LINK_MIN_SECONDS,
@@ -24,10 +24,13 @@ import { buildZip, type ZipEntry } from './zip.js';
  * preferences, consents), `conversations.json` (when each began and whether
  * it is still on; never who the other person is), `messages.json` (the
  * person's own messages, by conversation), `purchases.json` (store
- * purchases, subscriptions, the wallet's movements) and `photos/<n>.webp`
+ * purchases, subscriptions, the wallet's movements), `support.json` (the
+ * person's support requests and the messages they and the team wrote: the
+ * team as `team`, never which admin, and never an internal note) and
+ * `photos/<n>.webp`
  * (the largest stripped variant of each photo the person still has). One
  * statement reads the account, then a keyset read per {@link MESSAGES_PAGE}
- * messages.
+ * messages, then one read of the support requests.
  *
  * Steps are kept in the job: a retry after the upload publishes the same
  * archive under the same event id, and a published one only waits for its
@@ -80,6 +83,20 @@ async function ownMessages(context: JobContext, userId: string, conversationIds:
   return [...byConversation].map(([conversationId, messages]) => ({ conversationId, messages }));
 }
 
+/** The person's support requests as the export shows them (codes as words, the team never by name). */
+async function supportRequests(context: JobContext, userId: string): Promise<Record<string, unknown>[]> {
+  const rows = await exportSupport(context.services.pg, userId);
+  return rows.map((t) => ({
+    id: t.id,
+    category: supportCategory.nameOrUndefined(t.category) ?? t.category,
+    ...(t.subject !== null ? { subject: t.subject } : {}),
+    status: supportTicketStatus.nameOrUndefined(t.status) ?? t.status,
+    createdAt: wireTime(t.createdAtMs),
+    ...(t.closedAtMs !== null ? { closedAt: wireTime(t.closedAtMs) } : {}),
+    messages: t.messages.map((m) => ({ from: m.staff ? 'team' : 'you', body: m.body, at: wireTime(m.atMs) })),
+  }));
+}
+
 async function photos(media: MediaStore, rows: readonly { id: string; position: number; status: number; blobVer: number }[]): Promise<ZipEntry[]> {
   const entries: ZipEntry[] = [];
   // Processing photos have no variants yet; rejected ones are not the profile's.
@@ -110,6 +127,7 @@ async function build(context: JobContext, media: MediaStore, userId: string): Pr
     { name: 'conversations.json', data: json(data['conversations']) },
     { name: 'messages.json', data: json(await ownMessages(context, userId, account.conversationIds)) },
     { name: 'purchases.json', data: json({ purchases: data['purchases'], subscriptions: data['subscriptions'], wallet: data['wallet'] }) },
+    { name: 'support.json', data: json({ requests: await supportRequests(context, userId) }) },
     ...(await photos(media, account.photos)),
   ];
   return { bytes: buildZip(entries), status: account.status };

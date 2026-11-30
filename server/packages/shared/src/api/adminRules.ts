@@ -214,6 +214,14 @@ export const auditActions = [
   'profile.needs_changes',
 
   // support
+  'ticket.reply',
+  'ticket.note',
+  'ticket.update',
+  'support_reply.create',
+  'support_reply.update',
+  'support_reply.delete',
+  'support_tag.create',
+  'support_tag.update',
 
   // system
   'role.update',

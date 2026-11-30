@@ -58,6 +58,9 @@ class Problem(
     val kinds: List<String>
         get() = (members["kinds"] as? JsonArray).orEmpty().mapNotNull { it.stringOrNull }
 
+    /** `limit_reached`: the most allowed at once (open support requests). */
+    val limit: Int? get() = int("limit")
+
     /** `upgrade_required`. */
     val minVersionCode: Int? get() = int("minVersionCode")
 
@@ -184,6 +187,9 @@ object ProblemCodes {
     const val ANSWERED_ELSEWHERE = "answered_elsewhere"
     const val CALL_NOT_LIVE = "call_not_live"
     const val APPEAL_OPEN = "appeal_open"
+
+    /** A message on a support request that is closed: a new request can be filed. */
+    const val TICKET_CLOSED = "ticket_closed"
     const val PURCHASE_OTHER_ACCOUNT = "purchase_other_account"
 
     // 410

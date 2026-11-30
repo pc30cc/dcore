@@ -54,6 +54,8 @@ const PROBLEM_FIXTURES: Record<string, ErrorCode> = {
   'problem-validation': 'validation_failed',
   'problem-rate-limited': 'rate_limited',
   'problem-country-not-supported': 'country_not_supported',
+  'problem-limit-reached': 'limit_reached',
+  'problem-ticket-closed': 'ticket_closed',
 };
 
 describe('response fixtures', () => {

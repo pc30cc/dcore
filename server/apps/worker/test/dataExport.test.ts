@@ -186,13 +186,21 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       [ids.nextId(), me],
     );
 
+    // A support request: the person's words and the team's answer go in; the team's note and the admin's name never.
+    const admin = (await db.admin.query<{ id: number }>(`INSERT INTO admin_users (email, display_name, password_hash) VALUES ('agent@example.com', 'Agent Shirin', '$argon2id$x') RETURNING id`)).rows[0]!.id;
+    const ticket = ids.nextId();
+    await db.admin.query(`INSERT INTO support_tickets (id, user_id, category, subject, status, due_at, assigned_to) VALUES ($1, $2, 2, 'Plan', 2, NULL, $3)`, [ticket, me, admin]);
+    await db.admin.query(`INSERT INTO support_messages (id, ticket_id, body) VALUES ($1, $2, 'my plan is gone')`, [ids.nextId(), ticket]);
+    await db.admin.query(`INSERT INTO support_messages (id, ticket_id, author_admin, kind, body) VALUES ($1, $2, $3, 2, 'internal: refunded by hand')`, [ids.nextId(), ticket, admin]);
+    await db.admin.query(`INSERT INTO support_messages (id, ticket_id, author_admin, body) VALUES ($1, $2, $3, 'it is back now')`, [ids.nextId(), ticket, admin]);
+
     const exportId = ids.nextId();
     const job = fakeJob({ userId: me, exportId });
     const startedAt = Date.now();
     const { result, tally } = await statementCounter.measure(() => exportJob(job, context).catch((error: unknown) => error));
     // Announced, then delayed until the link runs out (the same job removes the archive then).
     expect(result).toBeInstanceOf(DelayedError);
-    expect(tally.statements).toBe(2);
+    expect(tally.statements).toBe(3);
     expect(job.data.stored?.key).toBe(exportObjectKey(exportId));
     expect(job.data.published).toBe(true);
     const expiresAtMs = job.data.stored!.expiresAtMs;
@@ -205,7 +213,11 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     const stored = await storage.getObject('uploads', `exports/${exportId}.zip`);
     expect(stored).not.toBeNull();
     const entries = readZip(Buffer.from(stored!));
-    expect([...entries.keys()].sort()).toEqual(['account.json', 'conversations.json', 'messages.json', 'photos/1.webp', 'purchases.json']);
+    expect([...entries.keys()].sort()).toEqual(['account.json', 'conversations.json', 'messages.json', 'photos/1.webp', 'purchases.json', 'support.json']);
+    const support = JSON.parse(entries.get('support.json')!.toString('utf8')) as { requests: { id: string; category: string; subject: string; status: string; messages: { from: string; body: string }[] }[] };
+    expect(support.requests).toEqual([
+      expect.objectContaining({ id: ticket, category: 'billing', subject: 'Plan', status: 'answered', messages: [expect.objectContaining({ from: 'you', body: 'my plan is gone' }), expect.objectContaining({ from: 'team', body: 'it is back now' })] }),
+    ]);
     expect(entries.get('photos/1.webp')!.equals(picture)).toBe(true);
     const account = JSON.parse(entries.get('account.json')!.toString('utf8')) as unknown;
     expect(account).toMatchObject({ account: { status: 'active', country: 'IR', birthDate: '1994-05-17' }, profile: { displayName: 'Mina', about: 'Tea and mountains.' } });
@@ -223,7 +235,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(purchases.purchases[0]).toMatchObject({ orderId: 'GPA.1234', state: 2 });
     // Nothing of anybody else, and no store token or internal id of the person.
     const text = [...entries].filter(([name]) => name.endsWith('.json')).map(([, data]) => data.toString('utf8')).join('\n');
-    for (const leaked of [peer, blocker, me, publicIds.user.encode(peer), publicIds.user.encode(blocker), 'Peyman', 'Bahar', 'a reply that is not mine', 'tok-secret']) {
+    for (const leaked of [peer, blocker, me, publicIds.user.encode(peer), publicIds.user.encode(blocker), 'Peyman', 'Bahar', 'a reply that is not mine', 'tok-secret', 'internal: refunded', 'Shirin', 'agent@example.com']) {
       expect(text, leaked).not.toContain(leaked);
     }
 

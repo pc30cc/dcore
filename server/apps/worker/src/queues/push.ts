@@ -5,7 +5,7 @@ import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, type PushDevice } from '../push/deliver.js';
 import { deckSettingsOf } from '../deck/settings.js';
-import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText } from '../push/texts.js';
+import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText, supportText } from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -13,7 +13,8 @@ import type { JobContext, QueueDefinition } from './types.js';
  * id (`send.<kind>.<...>`), so a second add while one waits or runs is a
  * no-op (a like push waits half a minute and collapses a burst of likes into
  * one; a burst of messages is collapsed before its job is added, by the
- * sender's `push:m:` window). The job reads where the push goes (one
+ * sender's `push:m:` window). A support answer (`send.support.<messageId>`)
+ * says only that the team answered and follows no push switch. The job reads where the push goes (one
  * statement: the person's push switches, language and devices with a live
  * session), builds the text in each device's language and sends it through
  * FCM. Nothing is stored about the push itself.
@@ -51,6 +52,8 @@ export const pushJobSchema = z.discriminatedUnion('type', [
     preview: z.string().max(400).optional(),
   }),
   z.object({ type: z.literal('request'), userId: ID, requestId: ID }),
+  // An answer from the support team: generic words only, never the answer.
+  z.object({ type: z.literal('support'), userId: ID, ticketId: ID }),
 ]);
 export type PushJob = z.infer<typeof pushJobSchema>;
 
@@ -72,11 +75,13 @@ export interface PushJobOptions {
   settleMs?: number | undefined;
 }
 
+/** The push switch each type follows; a support answer follows none (the person asked; the phone's account channel can be muted). */
 const FLAG = {
   like: notifyFlags.code('likes'),
   match: notifyFlags.code('matches'),
   message: notifyFlags.code('messages'),
   request: notifyFlags.code('messages'),
+  support: null,
 } as const;
 const PREVIEWS = notifyFlags.code('previews');
 
@@ -185,7 +190,8 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
 
   const target = await pushTargetsOf(services.pg, data.userId);
   if (!target) return { outcome: 'skipped', reason: 'no_account' };
-  if ((target.notifyFlags & FLAG[data.type]) === 0) return { outcome: 'skipped', reason: 'switched_off' };
+  const flag = FLAG[data.type];
+  if (flag !== null && (target.notifyFlags & flag) === 0) return { outcome: 'skipped', reason: 'switched_off' };
   if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
   const previews = (target.notifyFlags & PREVIEWS) !== 0;
   const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
@@ -206,6 +212,8 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         );
       case 'request':
         return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale, own) });
+      case 'support':
+        return pushPayload('support', { ticketId: data.ticketId }, { text: supportText(locale, own) });
     }
   };
 

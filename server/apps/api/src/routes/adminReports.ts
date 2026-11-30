@@ -55,7 +55,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
-import { pageOf, readCursorKey } from '../admin/cursors.js';
+import { exactTimeKeySchema, pageOf, readCursorKey } from '../admin/cursors.js';
 import { withIdLease } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { actionOf, actionVisible, adminRefOf, filingOf, holdOf, messageFlagNames, photoUrls, promptQuestion, reportSummaryOf, resolutionVisible, userReadScope } from '../admin/refs.js';
@@ -87,7 +87,7 @@ import { adminIdOf } from './adminAuth.js';
 const reportParams = z.object({ id: idSchema });
 const holdParams = z.object({ id: idSchema });
 const openCursor = z.object({ p: z.number().int().min(0).max(100), id: idSchema });
-const closedCursor = z.object({ at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: idSchema });
+const closedCursor = z.object({ at: exactTimeKeySchema, id: idSchema });
 const idCursor = z.object({ id: idSchema });
 
 const noSuchReport = () => new HttpProblem('not_found', { detail: 'No such report.' });

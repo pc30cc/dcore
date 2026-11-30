@@ -87,7 +87,8 @@ export const realtimePayloads = {
     moderation: moderationActionSchema.optional(),
     export: z.object({ url: z.url({ protocol: /^https?$/ }), expiresAt: timeSchema }).optional(),
   }),
-  support: z.object({ ticketId: idSchema, at: timeSchema }),
+  /** A request of the person's moved: `reply` when the team answered it (the app's unread dot), false for a status change alone. */
+  support: z.object({ ticketId: idSchema, at: timeSchema, reply: z.boolean() }),
   /** Broadcast by the worker after a config change. */
   config: z.object({ v: z.number().int().nonnegative() }),
 } as const;

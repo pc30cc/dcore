@@ -165,6 +165,21 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     return adminGrantResultSchema.parse(res.json()).grant.id;
   }
 
+  /** A person's open support request with its first message. */
+  async function ticket(): Promise<string> {
+    const user = await person();
+    const id = h.app.ids.nextId();
+    await db.sql.query(`INSERT INTO support_tickets (id, user_id, category) VALUES ($1, $2, 2)`, [id, user.id]);
+    await db.sql.query(`INSERT INTO support_messages (id, ticket_id, body) VALUES ($1, $2, 'The plan does not show.')`, [h.app.ids.nextId(), id]);
+    return id;
+  }
+
+  /** What a support write sends the person after its commit: the realtime events and the push jobs about requests. */
+  const supportEffects = () => ({
+    events: realtime.published.filter((p) => p.envelope.t === 'support').length,
+    pushes: jobs.jobs.filter((job) => job.id.startsWith('send.support.')).map((job) => job.id),
+  });
+
   async function bannedTerm(): Promise<string> {
     const res = await send('POST', '/v1/admin/banned-terms', { term: unique('guardterm'), match: 'substring', severity: 'ask', scope: ['name'] })();
     return res.json<{ term: { id: string } }>().term.id;
@@ -497,6 +512,52 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     },
 
     // support
+    'POST /v1/admin/tickets/{id}/messages': {
+      actions: ['ticket.reply', 'ticket.note'],
+      prepare: async () => send('POST', `/v1/admin/tickets/${await ticket()}/messages`, { body: 'Refunded.' }),
+      unchanged: async () => supportEffects(),
+    },
+    'PATCH /v1/admin/tickets/{id}': {
+      actions: ['ticket.update'],
+      prepare: async () => send('PATCH', `/v1/admin/tickets/${await ticket()}`, { rev: 0, status: 'closed', category: 'bug' }),
+      unchanged: async () => supportEffects(),
+    },
+    'PUT /v1/admin/support/settings': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/support/settings', undefined, { token: superadmin.accessToken })).json<{ version: string; defaultHours: number }>();
+        return send('PUT', '/v1/admin/support/settings', { baseVersion: read.version, defaultHours: read.defaultHours === 24 ? 23 : 24, categoryHours: { safety: 4 }, autoCloseDays: 7, maxOpen: 3 });
+      },
+    },
+    'POST /v1/admin/support/replies': {
+      actions: ['support_reply.create'],
+      prepare: async () => send('POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi {name}' } }),
+    },
+    'PATCH /v1/admin/support/replies/{id}': {
+      actions: ['support_reply.update'],
+      prepare: async () => {
+        const created = await send('POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        return send('PATCH', `/v1/admin/support/replies/${created.json<{ reply: { id: string } }>().reply.id}`, { sort: 5 });
+      },
+    },
+    'DELETE /v1/admin/support/replies/{id}': {
+      actions: ['support_reply.delete'],
+      prepare: async () => {
+        const created = await send('POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        return send('DELETE', `/v1/admin/support/replies/${created.json<{ reply: { id: string } }>().reply.id}`);
+      },
+    },
+    'POST /v1/admin/support/tags': {
+      actions: ['support_tag.create'],
+      prepare: async () => send('POST', '/v1/admin/support/tags', { name: unique('Guard tag ') }),
+    },
+    'PATCH /v1/admin/support/tags/{id}': {
+      actions: ['support_tag.update'],
+      prepare: async () => {
+        const created = await send('POST', '/v1/admin/support/tags', { name: unique('Guard tag ') })();
+        return send('PATCH', `/v1/admin/support/tags/${created.json<{ tag: { id: number } }>().tag.id}`, { active: false });
+      },
+    },
 
     // system
     'PUT /v1/admin/roles/{key}/permissions': {
@@ -546,23 +607,46 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
    * this guard does not cover; the list keeps them from becoming writes,
    * and from quietly gaining an audit row, without this file changing.
    */
-  const UNAUDITED_READS = ['GET /v1/admin/users/{id}/chats', 'GET /v1/admin/users/{id}/chats/{conversationId}', 'GET /v1/admin/users/{id}/chat-requests'] as const;
+  const UNAUDITED_READS = [
+    'GET /v1/admin/users/{id}/chats',
+    'GET /v1/admin/users/{id}/chats/{conversationId}',
+    'GET /v1/admin/users/{id}/chat-requests',
+    'GET /v1/admin/tickets',
+    'GET /v1/admin/tickets/{id}',
+    'GET /v1/admin/tickets/{id}/messages',
+    'GET /v1/admin/users/{id}/tickets',
+  ] as const;
 
   it('keeps the unaudited reads to GET, and reading them writes no row anywhere', async () => {
     const doc = (await h.app.inject({ method: 'GET', url: '/openapi.json' })).json<{ paths: Record<string, Record<string, unknown>> }>();
     for (const route of UNAUDITED_READS) {
       const [method, path] = route.split(' ') as [string, string];
-      expect(Object.keys(doc.paths[path] ?? {}), route).toEqual([method.toLowerCase()]);
+      const methods = Object.keys(doc.paths[path] ?? {});
+      expect(methods, route).toContain(method.toLowerCase());
+      // Any other method on the same path is a write this guard holds to its audit row.
+      for (const other of methods.filter((m) => m !== method.toLowerCase())) expect(Object.keys(AUDITED_WRITES), `${route}: ${other}`).toContain(`${other.toUpperCase()} ${path}`);
     }
     const subject = await person();
     const other = await person();
     const matchId = await seedMatch(h, subject.id, other.id);
     await db.sql.query(`INSERT INTO messages (match_id, id, sender_id, kind, body) VALUES ($1, $2, $3, 1, 'A message')`, [matchId, h.app.ids.nextId(), other.id]);
     await db.sql.query(`INSERT INTO message_requests (id, from_id, to_id, body) VALUES ($1, $2, $3, 'A request')`, [h.app.ids.nextId(), other.id, subject.id]);
+    // A request with an answer the person has not read and a message the team has not read: reading it marks neither.
+    const ticketId = h.app.ids.nextId();
+    await db.sql.query(`INSERT INTO support_tickets (id, user_id, category, unread_by_user, unread_by_staff) VALUES ($1, $2, 2, true, true)`, [ticketId, subject.id]);
+    await db.sql.query(`INSERT INTO support_messages (id, ticket_id, body) VALUES ($1, $2, 'The plan does not show.')`, [h.app.ids.nextId(), ticketId]);
     const before = await digest();
     const queued = jobs.jobs.length;
     const published = realtime.published.length;
-    for (const url of [`/v1/admin/users/${subject.publicUid}/chats`, `/v1/admin/users/${subject.publicUid}/chats/${matchId}`, `/v1/admin/users/${subject.publicUid}/chat-requests`]) {
+    for (const url of [
+      `/v1/admin/users/${subject.publicUid}/chats`,
+      `/v1/admin/users/${subject.publicUid}/chats/${matchId}`,
+      `/v1/admin/users/${subject.publicUid}/chat-requests`,
+      '/v1/admin/tickets',
+      `/v1/admin/tickets/${ticketId}`,
+      `/v1/admin/tickets/${ticketId}/messages`,
+      `/v1/admin/users/${subject.publicUid}/tickets`,
+    ]) {
       const res = await admin(h, url, undefined, { token: superadmin.accessToken });
       expect(res.statusCode, res.body).toBe(200);
     }

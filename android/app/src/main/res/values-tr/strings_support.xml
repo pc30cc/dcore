@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="support_title">Destek</string>
+    <string name="settings_support_contact">Desteğe yaz</string>
+    <string name="restricted_contact_support">Desteğe yaz</string>
+    <string name="support_new">Yeni talep</string>
+    <string name="support_empty_title">Henüz talebin yok</string>
+    <string name="support_empty_body">Her konuda bize yaz. Yanıt buraya gelir.</string>
+    <string name="support_status_open">Yanıt bekleniyor</string>
+    <string name="support_status_answered">Yanıtlandı</string>
+    <string name="support_status_closed">Kapandı</string>
+    <string name="support_row_meta">%1$s, %2$s</string>
+    <string name="support_unread">Yeni yanıt</string>
+    <string name="support_topic">Konu</string>
+    <string name="support_subject">Başlık (isteğe bağlı)</string>
+    <string name="support_message">Mesaj</string>
+    <string name="support_message_hint">Ne olduğunu anlat.</string>
+    <string name="support_send">Gönder</string>
+    <string name="support_reply_hint">Bir mesaj yaz</string>
+    <string name="support_author_team">%1$s ekibi</string>
+    <string name="support_load_older">Önceki mesajlar</string>
+    <string name="support_mark_solved">Sorunum çözüldü</string>
+    <string name="support_mark_solved_title">Bu talep kapatılsın mı?</string>
+    <string name="support_mark_solved_body">İstediğin zaman yeni bir talep başlatabilirsin.</string>
+    <string name="support_close">Kapat</string>
+    <string name="support_closed_notice">Bu talep kapalı.</string>
+    <string name="support_closed_new">Yeni bir talep başlat</string>
+    <string name="support_closed_kept">Mesajın gönderilmedi; yeni bir talep için saklandı.</string>
+    <string name="support_safety_hint">Birini bildirmek için profilinde veya sohbette Bildir’i kullan.</string>
+    <string name="support_limit">Zaten açık taleplerin var. Oradan yanıt ver ya da birini kapat.</string>
+    <string name="support_failed">Gönderilemedi. Tekrar dene.</string>
+    <string name="support_load_failed">Yüklenemedi.</string>
+    <string name="support_missing">Bu talep bulunamadı.</string>
+    <string name="support_rate_limited">Çok fazla mesaj. Biraz bekle.</string>
+    <string name="support_new_rate_limited">Bugün birkaç talep gönderdin. Açık bir talebe yaz ya da yarın tekrar dene.</string>
+    <string name="support_close_failed">Kapatılamadı. Tekrar dene.</string>
+    <string name="support_sending">Gönderiliyor</string>
+    <string name="support_not_sent">Gönderilemedi. Tekrar denemek için dokun.</string>
+    <string name="support_category_account">Hesap</string>
+    <string name="support_category_billing">Ödemeler ve abonelik</string>
+    <string name="support_category_safety">Güvenlik</string>
+    <string name="support_category_bug">Uygulamada bir sorun</string>
+    <string name="support_category_privacy">Gizlilik ve verilerim</string>
+    <string name="support_category_feedback">Geri bildirim</string>
+    <string name="support_category_other">Başka bir konu</string>
+</resources>

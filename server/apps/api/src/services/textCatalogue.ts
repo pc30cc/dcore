@@ -6,13 +6,14 @@ import {
   locales,
   parseTextKey,
   reportReason,
+  supportCategory,
   TEXT_MAX,
   type AppStore,
   type AppTextGroup,
   type Locale,
 } from '@app/shared';
 import { appTextDefault, appTextReach, appTexts, appTextSharedDefault, pushTemplates, pushTextMax, type AppTextEntry, type PushTextKey } from '@app/shared/server';
-import { deletionReasonLabels, intentionLabels, moderationReasonLabels, photoRejectLabels, reportReasonLabels, textRejectLabels } from './labels.js';
+import { deletionReasonLabels, intentionLabels, moderationReasonLabels, photoRejectLabels, reportReasonLabels, supportCategoryLabels, textRejectLabels } from './labels.js';
 
 /**
  * Every text the panel may override, with its defaults: the app's string
@@ -104,6 +105,7 @@ function buildEntries(): TextEntry[] {
   out.push(...labelled('catalog.intention', 'lists', intentionLabels, intention.names));
   out.push(...labelled('catalog.report', 'lists', reportReasonLabels, reportReason.names));
   out.push(...labelled('catalog.deletion', 'lists', deletionReasonLabels, Object.keys(deletionReasonLabels)));
+  out.push(...labelled('catalog.support', 'lists', supportCategoryLabels, supportCategory.names));
   out.push(...labelled('photo.reject', 'reasons', photoRejectLabels, Object.keys(photoRejectLabels)));
   out.push(...labelled('text.reject', 'reasons', textRejectLabels, Object.keys(textRejectLabels)));
   out.push(...labelled('moderation.reason', 'reasons', moderationReasonLabels, Object.keys(moderationReasonLabels)));

@@ -26,7 +26,12 @@ import { idSchema, timeSchema } from './common.js';
 export const ADMIN_PASSWORD_MIN = 12;
 export const ADMIN_PASSWORD_MAX = 128;
 
-export const adminIdSchema = z.string().regex(/^[1-9][0-9]{0,9}$/, 'must be a decimal admin id');
+/** The largest admin id (admin_users.id is an integer column). */
+export const ADMIN_ID_MAX = 2_147_483_647;
+export const adminIdSchema = z
+  .string()
+  .regex(/^[1-9][0-9]{0,9}$/, 'must be a decimal admin id')
+  .refine((value) => Number(value) <= ADMIN_ID_MAX, 'must be a decimal admin id');
 export const adminEmailSchema = z
   .string()
   .trim()

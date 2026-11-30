@@ -29,6 +29,8 @@ export const accountJobNames = {
   purge: 'purge',
   sweep: 'deletion-sweep',
   realtimeEnd: 'realtime-end',
+  /** Daily: support requests waiting for the person closed after the quiet days, open ones of erased accounts closed, closed ones deleted after their retention. */
+  supportSweep: 'support-sweep',
 } as const;
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);

@@ -197,6 +197,8 @@ data class Catalog(
     val intentions: List<CatalogEntry> = emptyList(),
     val reportReasons: List<CatalogEntry> = emptyList(),
     val deletionReasons: List<CatalogEntry> = emptyList(),
+    /** Support request topics, in the order to offer them. */
+    val supportCategories: List<CatalogEntry> = emptyList(),
 )
 
 @Serializable

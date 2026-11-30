@@ -13,6 +13,7 @@ import {
   planDisplayName,
   reportReason,
   store as storeCodes,
+  supportCategory,
   uiSettingsOf,
   type AppConfig,
   type AppStore,
@@ -27,7 +28,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { clientPolicyFromConfig, type ClientPolicyHolder } from '../plugins/client.js';
 import { BannedTerms } from './bannedTerms.js';
-import { deletionReasonLabels, intentionLabels, label, reportReasonLabels } from './labels.js';
+import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, supportCategoryLabels } from './labels.js';
 import { textCatalogue } from './textCatalogue.js';
 import { welcomeFor } from './welcome.js';
 
@@ -383,6 +384,10 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
           deletionReasons: Object.keys(deletionReasonLabels).map((key) => ({
             key,
             label: catalogLabel(own, `catalog.deletion.${key}`, label(deletionReasonLabels[key], locale, key)),
+          })),
+          supportCategories: supportCategory.names.map((key) => ({
+            key,
+            label: catalogLabel(own, `catalog.support.${key}`, label(supportCategoryLabels[key], locale, key)),
           })),
         },
         limits: {

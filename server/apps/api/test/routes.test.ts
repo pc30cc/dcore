@@ -70,6 +70,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // §3.11 (reads and appeals; the API name of the actions is "moderation")
   ['GET', '/v1/me/moderation', '200', true],
   ['POST', '/v1/appeals', '201', true],
+  ['GET', '/v1/support/tickets', '200', true],
+  ['POST', '/v1/support/tickets', '201', true],
+  ['GET', '/v1/support/tickets/{id}/messages', '200', true],
+  ['POST', '/v1/support/tickets/{id}/messages', '201', true],
+  ['POST', '/v1/support/tickets/{id}/close', '200', true],
   // §3.11 (blocks and reports)
   ['POST', '/v1/blocks', '204', false],
   ['GET', '/v1/blocks', '200', true],
@@ -266,6 +271,22 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/review/resubmit', '200', true],
 
   // support
+  ['GET', '/v1/admin/tickets', '200', true],
+  ['GET', '/v1/admin/tickets/{id}', '200', true],
+  ['PATCH', '/v1/admin/tickets/{id}', '200', true],
+  ['GET', '/v1/admin/tickets/{id}/messages', '200', true],
+  ['POST', '/v1/admin/tickets/{id}/messages', '201', true],
+  ['GET', '/v1/admin/users/{id}/tickets', '200', true],
+  ['GET', '/v1/admin/support/settings', '200', true],
+  ['PUT', '/v1/admin/support/settings', '200', true],
+  ['GET', '/v1/admin/support/replies', '200', true],
+  ['POST', '/v1/admin/support/replies', '201', true],
+  ['PATCH', '/v1/admin/support/replies/{id}', '200', true],
+  ['DELETE', '/v1/admin/support/replies/{id}', '204', false],
+  ['GET', '/v1/admin/support/tags', '200', true],
+  ['POST', '/v1/admin/support/tags', '201', true],
+  ['PATCH', '/v1/admin/support/tags/{id}', '200', true],
+  ['GET', '/v1/admin/support/agents', '200', true],
 
   // system
   ['GET', '/v1/admin/system/health', '200', true],

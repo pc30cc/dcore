@@ -306,7 +306,7 @@ private fun accountModel(): AccountStateViewModel {
  * its own title and line and a way to read again.
  */
 @Composable
-fun RestrictedRoute(onDelete: () -> Unit = {}) {
+fun RestrictedRoute(onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) {
     val model = accountModel()
     val state by model.state.collectAsStateWithLifecycle()
     val language = screenLanguage()
@@ -362,6 +362,7 @@ fun RestrictedRoute(onDelete: () -> Unit = {}) {
         onManage = { activity?.let { graph.store.info.openSubscriptions(it, null, renewing?.manageUrl) } },
         onSignOut = askSignOut,
         onDelete = onDelete,
+        onSupport = onSupport,
     )
 }
 
@@ -410,6 +411,8 @@ fun RestrictedPage(
     onManage: () -> Unit,
     onSignOut: () -> Unit,
     onDelete: () -> Unit,
+    /** «پیام به پشتیبانی»: the support requests (null: not offered). */
+    onSupport: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
     val title = when {
@@ -486,6 +489,10 @@ fun RestrictedPage(
                 onRetry,
                 Modifier.padding(top = if (lifted && error == null) StateLayout.liftedRetryTop else StateLayout.retryTop),
             )
+        }
+        // Support stays open to a suspended or banned account: a question, or what the appeal cannot say.
+        if (onSupport != null && !lifted) {
+            TextAction(brandString(R.string.restricted_contact_support), onSupport, Modifier.padding(top = StateLayout.retryTop))
         }
         if (renewing && !lifted) {
             FlowRow(
@@ -581,10 +588,11 @@ fun RestoreRoute() {
  * their message, «ویرایش پروفایل» and «برای بررسی بفرست». When it was not
  * accepted: the reason. Read again whenever the app comes back, and moved
  * at once by the team's decision while in front; signing out and deleting
- * the account stay at the bottom in every state.
+ * the account stay at the bottom in every state, and «پیام به پشتیبانی»
+ * ([onSupport]) under the review's words, to ask about it.
  */
 @Composable
-fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}) {
+fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) {
     val model = accountModel()
     val state by model.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
@@ -599,6 +607,7 @@ fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}) {
         onResubmit = model::resubmit,
         onSignOut = askSignOut,
         onDelete = onDelete,
+        onSupport = onSupport,
     )
 }
 
@@ -619,6 +628,7 @@ fun ReviewPage(
     onResubmit: () -> Unit,
     onSignOut: () -> Unit,
     onDelete: () -> Unit,
+    onSupport: (() -> Unit)? = null,
 ) {
     val state = review?.state
     val message = review?.message?.takeIf { it.isNotBlank() }
@@ -684,6 +694,18 @@ fun ReviewPage(
             )
         }
         if (error != null) HelperLine(error, Modifier.padding(top = StateLayout.errorTop), error = true)
+        // Waiting, asked for changes or not accepted: the person can ask the team why, in the app.
+        // A link like the edit one (flush with the text above), clear of the edit link's touch target.
+        if (onSupport != null && !unread) {
+            Text(
+                brandString(R.string.restricted_contact_support),
+                style = AppTheme.template.type.link,
+                color = AppTheme.template.colors.primary,
+                modifier = Modifier
+                    .padding(top = if (state == ReviewState.NeedsChanges) StateLayout.linkAfterLink else StateLayout.linkTop)
+                    .overhangingTarget(onSupport),
+            )
+        }
     }
 }
 
@@ -769,4 +791,6 @@ private object StateLayout {
     val manageGap: Dp = 6.dp
     /** A link under a card (its 48 dp target overhangs this gap). */
     val linkTop: Dp = 18.dp
+    /** A link under another link: their 48 dp touch targets do not overlap. */
+    val linkAfterLink: Dp = 28.dp
 }

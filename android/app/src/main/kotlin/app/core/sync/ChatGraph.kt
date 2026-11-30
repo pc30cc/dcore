@@ -16,6 +16,7 @@ import app.core.feature.auth.Root
 import app.core.model.AuthUser
 import app.core.model.RealtimeEvent
 import app.core.model.StoreName
+import app.core.model.SupportEvent
 import app.core.net.ConfigRepository
 import app.core.net.ServerApi
 import app.core.net.internetAvailability
@@ -54,6 +55,8 @@ class ChatGraph(
     realtimeAlternates: () -> List<String> = { emptyList() },
     /** The store this build is for: an `entitlement` event of another store's build is only a hint ([EntitlementEvents]). */
     buildStore: StoreName = StoreName.fromWire(AppBrand.store.id),
+    /** The team answered ([SupportEvent.reply]) or only changed a support request ([SupportInbox.onReply], [SupportInbox.changed]). */
+    private val onSupport: (SupportEvent) -> Unit = {},
 ) {
     val store = ChatStore(holder, diag)
     val conversations = ConversationRepository(api, store, clock, diag)
@@ -144,6 +147,7 @@ class ChatGraph(
         when (event) {
             is RealtimeEvent.EntitlementsChanged -> entitlementEvents.onEvent(event)
             is RealtimeEvent.ConfigChanged -> config.refresh()
+            is RealtimeEvent.SupportReplied -> onSupport(event.support)
             is RealtimeEvent.ProfileModerated -> event.profile.review?.let(auth::reviewDecided)
             is RealtimeEvent.AccountChanged -> runCatchingUnlessCancelled { api.me().value }.getOrNull()?.let { me ->
                 auth.accountChanged(AuthUser(me.id, me.status, me.onboardingStep))

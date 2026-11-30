@@ -56,6 +56,7 @@ class RestrictedPageTest {
         appeal: AppealState = AppealState.Open,
         renewing: Boolean = false,
         error: String? = null,
+        support: Boolean = true,
     ) {
         compose.setContent {
             AppTheme(template = Templates.White) {
@@ -76,6 +77,7 @@ class RestrictedPageTest {
                     onManage = { calls += "manage" },
                     onSignOut = { calls += "signOut" },
                     onDelete = { calls += "delete" },
+                    onSupport = if (support) ({ calls += "support" }) else null,
                 )
             }
         }
@@ -255,5 +257,19 @@ class RestrictedPageTest {
         assertNull(renewingStorePlan(null, store))
         val other = if (store == Store.PLAY) EntitlementSource.Bazaar else EntitlementSource.Play
         assertNull(renewingStorePlan(Entitlements(plan = "plus", source = other, autoRenew = true), store))
+    }
+
+    /** Support stays open to a suspended or banned account, under the appeal; not while the lift is being caught up. */
+    @Test
+    fun supportIsOfferedToASuspendedOrBannedAccount() {
+        show(banned = true, until = null)
+        compose.onNodeWithText("Message support").assertIsDisplayed().performClick()
+        assertEquals(listOf("support"), calls)
+    }
+
+    @Test
+    fun aLiftedActionOffersNoSupportLink() {
+        show(lifted = true, reason = null, until = null, appeal = AppealState.None)
+        absent("Message support")
     }
 }

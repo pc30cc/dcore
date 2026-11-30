@@ -67,7 +67,7 @@ import app.core.model.SentRequest
 import app.core.model.Settings
 import app.core.model.SettingsPatch
 import app.core.model.StoreProducts
-import app.core.model.SupportMessage
+import app.core.model.SupportMessageBody
 import app.core.model.SupportMessages
 import app.core.model.SupportTicket
 import app.core.model.SupportTickets
@@ -369,17 +369,21 @@ interface ServerApi {
 
     // MARK: - Support, export, events
 
-    /** `GET /v1/support/tickets`. */
+    /** `GET /v1/support/tickets`: the account's requests, newest filed first (suspended and banned accounts too). */
     suspend fun supportTickets(cursor: String? = null): SupportTickets
 
-    /** `POST /v1/support/tickets`. */
-    suspend fun openSupportTicket(category: String, body: String, subject: String? = null): SupportTicket
+    /**
+     * `POST /v1/support/tickets`. The same [clientId] again answers the
+     * request the first send made; 422 `limit_reached` (with `limit`) while
+     * too many are open.
+     */
+    suspend fun openSupportTicket(category: String, body: String, subject: String? = null, clientId: String? = null): SupportTicket
 
-    /** `GET /v1/support/tickets/:id/messages`. */
+    /** `GET /v1/support/tickets/:id/messages`: newest first; the first page carries the request and marks the team's answers seen. */
     suspend fun supportMessages(ticketId: Id, cursor: String? = null): SupportMessages
 
-    /** `POST /v1/support/tickets/:id/messages`. */
-    suspend fun sendSupportMessage(ticketId: Id, body: String): SupportMessage
+    /** `POST /v1/support/tickets/:id/messages`: the message and the request after it; 409 `ticket_closed` on a closed one. */
+    suspend fun sendSupportMessage(ticketId: Id, body: String, clientId: String? = null): SupportMessageBody
 
     /**
      * `POST /v1/me/export`: a ZIP of the account's data, announced by
@@ -411,4 +415,6 @@ interface ServerApi {
     suspend fun resubmitReview(): ProfileReview
 
     // support
+    /** `POST /v1/support/tickets/:id/close`: the person closes the request (one already closed answers as it is). */
+    suspend fun closeSupportTicket(ticketId: Id): SupportTicket
 }

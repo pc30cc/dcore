@@ -52,6 +52,7 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
     case 'retention.report_evidence_days':
     case 'retention.unmatched_messages_days':
     case 'retention.deleted_account_days':
+    case 'retention.support_closed_days':
       return [[[], ADMIN_CONFIG_BOUNDS.retention[name]]];
     case 'legal.versions':
       return (['terms', 'privacy', 'guidelines'] as const).map((field) => [[field], { min: 1, max: ADMIN_CONFIG_BOUNDS.legalVersionMax }] as const);

@@ -2,6 +2,9 @@ package app.core.ui.components
 
 import app.core.i18n.brandString
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,7 +81,8 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, end: String? = nul
  * [titleLines] lines) with an optional small [overline] above it and
  * subtitle (`--type-body-sm`, `--text-3`) or [below] content under it, a
  * value (`--text-2`) and a chevron or a switch at the end; [danger] draws the
- * title in `--error`. [divider] draws the `--line` hairline above it
+ * title in `--error`. [dot] puts a 9 dp `--like` dot before the end (news
+ * not seen yet, as on the Chats tab), saying [dot] to TalkBack. [divider] draws the `--line` hairline above it
  * (between rows, never above the first). No icon tile.
  *
  * The title keeps its own width: a long value (a job, several choices, an
@@ -101,6 +105,7 @@ fun SettingsRow(
     below: (@Composable () -> Unit)? = null,
     /** The title or value is the person's own words: each takes the direction of its text (a Persian answer in an English page). */
     ownWords: Boolean = false,
+    dot: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
@@ -131,6 +136,9 @@ fun SettingsRow(
                     if (subtitle != null) Text(subtitle, style = t.type.bodySm, color = t.colors.text3)
                     below?.invoke()
                 }
+            }
+            if (dot != null) {
+                Box(Modifier.size(ROW_DOT).background(t.colors.like, CircleShape).semantics { contentDescription = dot })
             }
             when (end) {
                 RowEnd.Chevron -> Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(CHEVRON))
@@ -189,6 +197,7 @@ private val ROW_PAD = 8.dp
 private val ROW_GAP = 12.dp
 private val OVERLINE_GAP = 1.dp
 private val CHEVRON = 20.dp
+private val ROW_DOT = 9.dp
 
 /**
  * A conversation in the list (76 dp): the 54 dp avatar with the online dot,

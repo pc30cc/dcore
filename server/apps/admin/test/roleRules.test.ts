@@ -23,7 +23,7 @@ describe('the editor’s state', () => {
   });
 
   it('counts what a change adds and takes away, expanded', () => {
-    expect(grantsChange(['support.*'], ['support.read'])).toEqual({ added: [], removed: ['support.write'] });
+    expect(grantsChange(['support.*'], ['support.read'])).toEqual({ added: [], removed: ['support.write', 'support.manage'] });
     expect(grantsChange(['users.read'], ['users.read', 'campaigns.read']).added).toEqual(['campaigns.read']);
     expect(sameGrants(['a.b', 'c.d'], ['c.d', 'a.b'])).toBe(true);
     expect(sameGrants(['a.b'], ['a.b', 'c.d'])).toBe(false);

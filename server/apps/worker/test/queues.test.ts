@@ -76,6 +76,7 @@ describe('the queues the worker runs', () => {
     }
     expect(scheduled.sort()).toEqual([
       'account/deletion-sweep',
+      'account/support-sweep',
       'chat/read-flush',
       'iap/checks',
       'iap/voided',

@@ -60,7 +60,7 @@ describe('the roles page', () => {
     expect(ownerCard.getByText('Your role')).toBeTruthy();
     const support = await card('Support');
     expect(await support.findByText('Admins: 2')).toBeTruthy();
-    expect(support.getByText('Permissions: 4')).toBeTruthy();
+    expect(support.getByText('Permissions: 5')).toBeTruthy();
     expect(support.getByRole('button', { name: 'Edit permissions of Support' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /^Edit permissions of / })).toHaveLength(6);
   });
@@ -115,7 +115,7 @@ describe('the roles page', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The card shows what the save answered.
-    expect((await card('Support')).getByText('Permissions: 6')).toBeTruthy();
+    expect((await card('Support')).getByText('Permissions: 7')).toBeTruthy();
   });
 
   it('keeps users.chats on the admin role and the analyst on dashboards, for the owner too', async () => {
