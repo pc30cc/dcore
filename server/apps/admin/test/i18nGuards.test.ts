@@ -72,6 +72,16 @@ import {
   likeKind,
   permissionAreas,
   streamNameSchema,
+  storageBucketVerdicts,
+  storageDeleteError,
+  storageRecentActions,
+  storageRemoveBlocks,
+  storageRoles,
+  storageStates,
+  storageTestSteps,
+  storageTypes,
+  storageWalkModes,
+  storageWalkReason,
   type Locale,
 } from '@app/shared';
 import ts from 'typescript';
@@ -274,6 +284,16 @@ describe('server values the panel shows have words in every language', () => {
 
       // app
       ['review.state.', profileReviewState.names],
+      ['storage.preset.', storageTypes],
+      ['storage.role.', storageRoles],
+      ['storage.state.', storageStates],
+      ['storage.walk.mode.', storageWalkModes],
+      ['storage.walkReason.', [...storageWalkReason.names, 'unknown']],
+      ['storage.verdict.', storageBucketVerdicts],
+      ['storage.test.step.', storageTestSteps],
+      ['storage.remove.block.', storageRemoveBlocks],
+      ['storage.recent.', storageRecentActions],
+      ['storage.code.', storageDeleteError.names],
 
       // support
       ['ticketStatus.', supportTicketStatus.names],
@@ -331,7 +351,7 @@ describe('server values the panel shows have words in every language', () => {
  * text someone forgot to translate.
  */
 const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
-  fa: ['hosts.role.api', 'hosts.role.cdn', 'devices.ios', 'authority.ncmec', 'messageKind.gif', 'audit.col.ip', 'provider.smsir', 'providers.storage.cdn'],
+  fa: ['hosts.role.api', 'hosts.role.cdn', 'devices.ios', 'authority.ncmec', 'messageKind.gif', 'audit.col.ip', 'provider.smsir', 'providers.storage.cdn', 'storage.preset.minio', 'storage.preset.ftp'],
   tr: [
     'hosts.role.api',
     'hosts.role.cdn',
@@ -358,6 +378,9 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'provider.fcm',
     'provider.livekit',
     'providers.storage.cdn',
+    'storage.preset.arvan',
+    'storage.preset.minio',
+    'storage.preset.ftp',
   ],
 };
 

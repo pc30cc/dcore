@@ -65,6 +65,7 @@ export * from './texts/strings.js';
 // growth
 
 // app
+export * from './storage/index.js';
 
 // support
 

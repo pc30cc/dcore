@@ -49,6 +49,29 @@ export async function queueJob<Q extends ActiveQueueName>(redis: Redis, prefix: 
   });
 }
 
+/** Several jobs in one `addBulk` per queue (a deterministic id that is waiting, running or kept is a no-op). */
+export async function queueJobsBulk<Q extends ActiveQueueName>(redis: Redis, prefix: string, jobs: readonly LaterJob<Q>[]): Promise<void> {
+  const byQueue = new Map<Q, LaterJob<Q>[]>();
+  for (const job of jobs) byQueue.set(job.queue, [...(byQueue.get(job.queue) ?? []), job]);
+  for (const [name, list] of byQueue) {
+    const retention = queueRetention(name);
+    await queueOf(redis, prefix, name).addBulk(
+      list.map((job) => ({
+        name: job.name,
+        data: job.data,
+        opts: {
+          jobId: job.id,
+          removeOnComplete: retention.removeOnComplete,
+          removeOnFail: retention.removeOnFail,
+          ...(job.delayMs ? { delay: job.delayMs } : {}),
+          ...(job.attempts ? { attempts: job.attempts } : {}),
+          ...(job.backoffMs ? { backoff: { type: 'exponential', delay: job.backoffMs } } : {}),
+        },
+      })),
+    );
+  }
+}
+
 /**
  * A sweep's re-queue: nothing while a job of that id waits, is delayed or
  * runs; one that finished (kept by retention, so a plain add would be a

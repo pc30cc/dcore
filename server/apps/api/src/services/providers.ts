@@ -1,6 +1,6 @@
 import { hostname } from 'node:os';
 import { effectiveProviders, type EffectiveProviders, type EnvProviders, type ProviderConfigs } from '@app/config';
-import { providerKinds, type AppStore, type ProviderKind, type ProviderSource } from '@app/shared';
+import { providerKinds, type AppStore, type ProviderKind, type ProviderSource, type StorageApplied } from '@app/shared';
 import {
   DataSealer,
   KavenegarSender,
@@ -39,7 +39,7 @@ import type { ConfigSnapshot } from './cfg.js';
  * show which processes use which key, by fingerprint only. The report also
  * carries the process's own state (`proc`: when it started, the settings
  * version it loaded, the roles version and whether their load fails), which
- * the jobs page lists. It is written at start, after every configuration
+ * the jobs page lists, and the storage pool rev it loaded. It is written at start, after every configuration
  * load and every roles load, and every 30 seconds; the field is removed
  * when the app closes. A failure there never changes what is applied.
  */
@@ -111,6 +111,8 @@ export interface AppliedReport {
   moderation?: { provider: string; autoApprove: boolean } | undefined;
   /** The process's own state (shared `ops/processes.ts`). */
   proc?: ProcessInfo | undefined;
+  /** The storage pool rev this process holds (a mirror's readiness waits for every process to reach its turn-on). */
+  storage?: StorageApplied | undefined;
 }
 
 export function reportOf(effective: EffectiveProviders, kinds: readonly ProviderKind[], atMs: number): AppliedReport {
@@ -219,7 +221,12 @@ export const providersPlugin = fp<ProvidersOptions>(
     let closing = false;
     const report = async (): Promise<void> => {
       if (closing || app.redis.status !== 'ready') return;
-      const body: AppliedReport = { ...reportOf(effective, providerKinds.filter((kind) => kind !== 'fcm'), Date.now()), proc: processState() };
+      const pool = app.cfg.peek()?.storage;
+      const body: AppliedReport = {
+        ...reportOf(effective, providerKinds.filter((kind) => kind !== 'fcm'), Date.now()),
+        proc: processState(),
+        ...(pool ? { storage: { rev: pool.rev } } : {}),
+      };
       await app.redis.hset(app.keys.providersApplied(), processName, JSON.stringify(body)).catch((error: unknown) => log.debug({ err: error }, 'providers: report not written'));
     };
 

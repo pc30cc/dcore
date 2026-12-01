@@ -1,0 +1,226 @@
+import { expandGrants, type AdminStorageMember } from '@app/shared';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
+import { adminWith, fakeApi, owner, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
+import { at, ftpBackup, member, pool, primary } from './storageFixtures';
+
+/**
+ * `/app/providers/storage` (the owner only): a card per store, the primary
+ * first and testable only; each card's badges, the lines that need the owner
+ * and its facts; the page's own lines (second factor off, deletes waiting
+ * more than 7 and 30 days, the primary's notices); the actions as buttons on
+ * a wide screen and one menu on a phone. Another role holding the providers
+ * permission is told it is for the owner only, and nothing is requested.
+ */
+
+const theOwner = { ...owner, permissions: expandGrants(['*']) };
+const realMatchMedia = window.matchMedia;
+
+/** A wide screen (the card's actions are buttons) or a phone (one menu). */
+function screenWidth(wide: boolean) {
+  window.matchMedia = ((query: string) => ({ matches: wide && query.includes('min-width'), media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false }));
+}
+
+beforeEach(() => {
+  resetPanel();
+  signInAs(theOwner);
+  screenWidth(true);
+});
+
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+function api(answer: () => unknown = () => pool([primary(), member()]), extra: Record<string, (call: Call) => unknown> = {}) {
+  return fakeApi({ 'GET /v1/admin/storage': answer, ...extra });
+}
+
+/** A store's card by its shown name. */
+async function card(name: string): Promise<HTMLElement> {
+  return (await screen.findByRole('heading', { level: 2, name })).closest<HTMLElement>('[data-member]')!;
+}
+
+/** The line of a card or of the page that starts with `prefix` (values sit in their own isolates). */
+const lineWith = (el: ParentNode, prefix: string) => Array.from(el.querySelectorAll<HTMLElement>('[data-tone]')).find((line) => line.textContent?.startsWith(prefix));
+
+const badges = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-slot="member-badges"] [data-slot="badge"]'), (b) => b.textContent?.trim());
+
+describe('the storage page', () => {
+  it('lists the deployment store first, testable only, then each store with its badges, location and fingerprints', async () => {
+    const fake = api();
+    renderPanel('/app/providers/storage', fake);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Storage' })).toBeTruthy();
+    await card('Deployment store');
+    const cards = Array.from(document.querySelectorAll('[data-member]'));
+    expect(cards.map((c) => c.getAttribute('data-member'))).toEqual(['0', '1']);
+    const deployment = await card('Deployment store');
+    expect(badges(deployment)).toEqual(['Deployment', 'Primary']);
+    expect(within(deployment).getAllByRole('button').map((b) => b.textContent)).toEqual(['Test']);
+    const mirror = await card('R2 mirror');
+    expect(badges(mirror)).toEqual(['Cloudflare R2', 'Mirror', 'In sync']);
+    expect(within(mirror).getByText('https://store.example.com')).toBeTruthy();
+    expect(within(mirror).getByText('photos-private')).toBeTruthy();
+    // Keys by fingerprint only: the access key's plain one, the secret's keyed one, the location's.
+    expect(mirror.textContent).toContain('••• 0a1b2c3d4e5f');
+    expect(mirror.textContent).toContain('••• aa11bb22cc33');
+    expect(mirror.textContent).toContain('••• f0e1d2c3b4a5');
+    expect(within(mirror).getAllByRole('button').map((b) => b.textContent)).toEqual(['Test', 'Edit', 'Turn off', 'Resync']);
+    // Copies go to the mirror, not to the primary they go out from: its figures are the deletes only.
+    const figures = (el: HTMLElement) => Array.from(el.querySelectorAll('dt'), (dt) => dt.textContent);
+    expect(figures(mirror)).toContain('Copied today');
+    expect(figures(deployment)).not.toContain('Copied today');
+    expect(figures(deployment)).toContain('Pending deletes');
+    // Only the pool is read.
+    expect(new Set(fake.calls.map((c) => `${c.method} ${c.path}`))).toEqual(new Set(['GET /v1/admin/storage']));
+  });
+
+  it('marks an encrypted FTP backup behind, its pending deletes, the oldest waiting more than a day', async () => {
+    renderPanel('/app/providers/storage', api(() => pool([primary(), ftpBackup()])));
+    const ftp = await card('NAS backup');
+    expect(badges(ftp)).toEqual(['FTP', 'Backup copy', 'Encrypted', 'Largest size only', 'Pinned certificate', expect.stringMatching(/^Behind since /)]);
+    expect(within(ftp).getByText('nas.example.com:21')).toBeTruthy();
+    expect(within(ftp).getByText('/backups/photos')).toBeTruthy();
+    expect(lineWith(ftp, 'Deletes waiting since ')?.getAttribute('data-tone')).toBe('red');
+    expect(within(ftp).getByText('Pending deletes').nextElementSibling?.textContent).toBe('12');
+    expect(within(ftp).getByText('Held').nextElementSibling?.textContent).toBe('2');
+    expect(within(ftp).getByText('Repair list').nextElementSibling?.textContent).toBe('37');
+  });
+
+  it('words every state a card can be in', async () => {
+    const states: Partial<AdminStorageMember>[] = [
+      { id: 3, name: 'Needs', state: 'needsTest', needsTest: true },
+      { id: 4, name: 'Resync', state: 'walkNeeded', walkNeeded: { at: at(2), reason: 'repair_overflow' } },
+      { id: 5, name: 'Held', status: 'emptying', role: 'emptying', state: 'heldWait', pendingDeletes: { count: 3, capped: false, oldestAt: at(2), held: 3 } },
+      { id: 6, name: 'Down', state: 'unreachable', breaker: { state: 'open', since: at(30), code: 'connection' } },
+      { id: 7, name: 'Keys', source: 'unreadable', state: 'unreadable' },
+      { id: 8, name: 'Copying', state: 'copying', walk: { mode: 'sync', startedAt: at(1), endedAt: null, done: false, running: true, scanned: 6_000, copied: 5_000, skipped: 0, sourceMissing: 0, failed: 0, deleted: 0, held: 0, error: null } },
+    ];
+    renderPanel('/app/providers/storage', api(() => pool([primary(), ...states.map((s) => member(s))])));
+    expect(badges(await card('Needs'))).toContain('Needs a Test');
+    const resync = await card('Resync');
+    expect(badges(resync)).toContain('Full resync needed');
+    expect(within(resync).getByText(wholeText('Full resync needed: too many copies to repair'))).toBeTruthy();
+    expect(badges(await card('Held'))).toContain('Waiting for 3 held photos');
+    expect(badges(await card('Down'))).toEqual(expect.arrayContaining([expect.stringMatching(/^Not reachable since /)]));
+    const keys = await card('Keys');
+    expect(badges(keys)).toContain('Cannot be read');
+    expect(within(keys).getByText('This server cannot open its keys. Type them again.')).toBeTruthy();
+    // 6,000 of 20,000 photos' three sizes listed.
+    expect(badges(await card('Copying'))).toContain('Copying 10%');
+  });
+
+  it('keeps an amber line for an abandoned plain store, a quiet one for an encrypted one', async () => {
+    renderPanel(
+      '/app/providers/storage',
+      api(() =>
+        pool([
+          primary(),
+          member({ id: 3, name: 'Gone plain', status: 'abandoned', role: 'abandoned', state: null, pendingDeletes: { count: 5, capped: false, oldestAt: at(400), held: 0 }, remove: { empty: null, abandon: 'not_off', wiped: 'not_retired', sameStore: 'not_retired' } }),
+          member({ id: 4, name: 'Gone sealed', status: 'abandoned', role: 'abandoned', encrypt: true, copies: 'largest', state: null }),
+        ]),
+      ),
+    );
+    const plain = await card('Gone plain');
+    const amber = within(plain).getByText(wholeText('Copies may still be readable at Gone plain. 5 deletes could not be made.'));
+    expect(amber.closest('[data-tone]')?.getAttribute('data-tone')).toBe('amber');
+    expect(within(plain).getAllByRole('button').map((b) => b.textContent)).toEqual(['Remove']);
+    const sealed = await card('Gone sealed');
+    expect(within(sealed).getByText('Its key was destroyed: the copies there can no longer be read.').closest('[data-tone]')?.getAttribute('data-tone')).toBe('quiet');
+  });
+
+  it('shows an old deployment store with its notice on top and its two confirmations', async () => {
+    const retired = member({ id: 9, name: 'deployment-old-9', role: 'retired', status: 'abandoned', source: 'retired', location: null, secrets: {}, locationFingerprint: null, state: null, notices: [{ code: 'moved', at: at(2), count: 1_200 }], remove: { empty: 'retired', abandon: 'retired', wiped: null, sameStore: null } });
+    renderPanel('/app/providers/storage', api(() => pool([primary(), retired])));
+    const old = await card('deployment-old-9');
+    expect(badges(old)).toEqual(['Deployment', 'Old deployment store']);
+    expect(within(old).getAllByRole('button').map((b) => b.textContent)).toEqual(['The old place is wiped', 'Same store, only the address spelling changed']);
+    const lines = document.querySelector('[data-slot="pool-lines"]')!;
+    expect(within(lines as HTMLElement).getByText(wholeText('The deployment store changed; the old place may still hold 1200 photos.'))).toBeTruthy();
+    // Not repeated on the card.
+    expect(within(old).queryByText(/the old place may still hold/)).toBeNull();
+  });
+
+  it('shows the second factor off and deletes waiting more than 7 days, then 30, in red under the head', async () => {
+    const { unmount } = renderPanel('/app/providers/storage', api(() => pool([primary(), ftpBackup()], { flags: { insecure: true, privateAllow: 1, mfaOff: true, backupKeepDays: 14 }, alert: [{ id: 2, name: 'NAS backup', since: at(8 * 24) }] })));
+    const lines = (await screen.findByText(/Second factor is off on this deployment/)).closest<HTMLElement>('[data-slot="pool-lines"]')!;
+    expect(lineWith(lines, 'Second factor is off')?.getAttribute('data-tone')).toBe('red');
+    expect(lineWith(lines, 'Deletes have waited more than 7 days on')?.textContent).toMatch(/^Deletes have waited more than 7 days on .?NAS backup.?\.$/);
+    expect(within(lines).getByText('Unencrypted connections are allowed on this deployment.')).toBeTruthy();
+    expect(within(lines).getByText('Private addresses allowed: 1')).toBeTruthy();
+    unmount();
+    resetPanel();
+    signInAs(theOwner);
+    renderPanel('/app/providers/storage', api(() => pool([primary(), ftpBackup()], { alert: [{ id: 2, name: 'NAS backup', since: at(31 * 24) }, { id: 0, name: 'deployment', since: at(32 * 24) }] })));
+    await card('NAS backup');
+    expect(lineWith(document, 'Deletes have waited more than 30 days on')?.textContent).toMatch(/NAS backup, Deployment store.?: fix it or abandon it\.$/);
+    expect(screen.queryByText(/Second factor is off/)).toBeNull();
+  });
+
+  it('shows the primary’s notices on top (versioning on proves no delete there)', async () => {
+    renderPanel('/app/providers/storage', api(() => pool([primary({ notices: [{ code: 'primary_versioning', at: at(1), count: null }] }), member()])));
+    const line = await screen.findByText('The deployment store keeps old versions or locks files: deletes there are not proven.');
+    expect(line.closest('[data-tone]')?.getAttribute('data-tone')).toBe('red');
+  });
+
+  it('offers the empty pool a way to add the first store', async () => {
+    renderPanel('/app/providers/storage', api(() => pool([primary()])));
+    expect(await screen.findByText('No other storage yet')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Add storage' })).toHaveLength(2);
+    // The head's Add is the screen's one gradient action.
+    expect(screen.getAllByRole('button', { name: 'Add storage' }).filter((b) => b.className.includes('bg-brand-gradient'))).toHaveLength(1);
+  });
+
+  it('puts a card’s actions in one menu on a phone', async () => {
+    screenWidth(false);
+    const user = userEvent.setup();
+    renderPanel('/app/providers/storage', api());
+    const mirror = await card('R2 mirror');
+    expect(within(mirror).queryByRole('button', { name: /^Turn off/ })).toBeNull();
+    await user.click(within(mirror).getByRole('button', { name: 'Actions for R2 mirror' }));
+    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+    expect(items).toEqual(['Test', 'Edit', 'Turn off', 'Resync']);
+    // The deployment's card holds the Test alone.
+    await user.keyboard('{Escape}');
+    await user.click(within(await card('Deployment store')).getByRole('button', { name: 'Actions for Deployment store' }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Test']);
+  });
+
+  it('turns a store off after a confirmation that says deletes still reach it', async () => {
+    const user = userEvent.setup();
+    const fake = api(undefined, { 'PUT /v1/admin/storage/members/1/state': () => ({ member: member({ status: 'off', role: 'off', state: null }), sideEffects: 'done' }) });
+    renderPanel('/app/providers/storage', fake);
+    await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Turn off/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('New photos stop reaching it; deletes still do.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/storage/members/1/state')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/storage/members/1/state')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA', enabled: false });
+  });
+
+  it('starts a resync and says so', async () => {
+    const user = userEvent.setup();
+    const fake = api(undefined, { 'POST /v1/admin/storage/members/1/resync': () => [202, { memberId: 1, walkId: 'w1', sideEffects: 'done' }] });
+    renderPanel('/app/providers/storage', fake);
+    await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Resync/ }));
+    expect(await screen.findByText('A sync has started.')).toBeTruthy();
+    expect(fake.of('POST /v1/admin/storage/members/1/resync')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA' });
+  });
+
+  it('writes Persian words and digits in Persian', async () => {
+    renderPanel('/app/providers/storage', api(() => pool([primary(), ftpBackup()])), { locale: 'fa' });
+    const ftp = await card('NAS backup');
+    expect(badges(ftp)).toEqual(expect.arrayContaining(['کپی پشتیبان', 'رمزگذاری‌شده', 'فقط بزرگ‌ترین اندازه']));
+    expect(within(ftp).getByText(messages.fa['storage.counters.pendingDeletes']).nextElementSibling?.textContent).toBe('۱۲');
+    expect(screen.getByRole('heading', { level: 1, name: 'فضای ذخیره' })).toBeTruthy();
+  });
+
+  it('tells a role granted the providers that storage is the owner’s, and asks the API nothing', async () => {
+    signInAs(adminWith(['config.providers', 'config.read'], ['admin']));
+    const fake = api();
+    renderPanel('/app/providers/storage', fake);
+    expect(await screen.findByText('Only the owner manages storage.')).toBeTruthy();
+    await waitFor(() => expect(fake.of('GET /v1/admin/storage')).toHaveLength(0));
+  });
+});

@@ -37,6 +37,7 @@ export * from './adminRevenue.js';
 
 // app
 export * from './adminSettings.js';
+export * from './adminStorage.js';
 
 // support
 export * from './adminSupport.js';

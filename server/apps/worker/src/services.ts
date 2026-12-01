@@ -2,6 +2,7 @@ import { loadBrand } from '@app/config';
 import { createPool, testAccountIds, type Pool } from '@app/db';
 import type { Brand } from '@app/shared';
 import {
+  type StorageView,
   CentrifugoPublisher,
   FcmSender,
   IdGenerator,
@@ -20,7 +21,9 @@ import type { Logger } from 'pino';
 import type { WorkerConfig } from './config.js';
 import { iapServicesFrom, type IapServices } from './iap/verifiers.js';
 import { FakePhotoModerator, type PhotoModerator } from './photos/moderation.js';
+import { sealerOf } from './providers.js';
 import { createWorkerRedis } from './redis.js';
+import { StoragePool } from './storage/pool.js';
 
 /**
  * The clients a job may use, made once per process: the PostgreSQL pool,
@@ -59,6 +62,10 @@ export interface WorkerServices {
   // growth
 
   // app
+  /** The storage pool's view, replaced by reference on every change (absent: no pool in this process; null: not loaded yet). */
+  storagePool?: StorageView | null | undefined;
+  /** The storage pool's runtime: the view's loader, the deployment store's start checks, the lanes and the outbound guard. */
+  storage?: StoragePool | undefined;
 
   // support
 
@@ -162,11 +169,27 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
     // growth
 
     // app
+    storagePool: null,
 
     // support
 
     // system
   };
+  // app: the storage pool (member 0 from S3_*; the panel's members opened with PROVIDER_KEYS).
+  services.storage = new StoragePool({
+    pg,
+    redis,
+    keys,
+    log: logger.child({ component: 'storage' }),
+    processId: config.workerId,
+    flags: config.storagePool,
+    media: services.media,
+    env: config.storage ?? null,
+    sealer: sealerOf(config),
+    onView: (view) => {
+      services.storagePool = view;
+    },
+  });
   return {
     services,
     async close() {

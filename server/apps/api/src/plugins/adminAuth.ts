@@ -1,4 +1,4 @@
-import type { Permission } from '@app/shared';
+import { OWNER_ROLE, type Permission } from '@app/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { AdminPasswords, DEFAULT_HASH_GATE, HashGate, type HashGateOptions } from '../admin/hashing.js';
@@ -80,7 +80,21 @@ declare module 'fastify' {
     requireMfa: AuthGuard;
     /** The routes that carry {@link requireMfa} (`METHOD /path`), for their test. */
     routesRequiringMfa(): string[];
+    /**
+     * preHandler after the permission: the session's roles include the owner
+     * role (`superadmin`), else 403 `owner_only`, whatever else they grant
+     * (a role given `config.providers` by name is not the owner). The storage
+     * pool's routes use it.
+     */
+    requireOwner: AuthGuard;
+    /** The routes that carry {@link requireOwner} (`METHOD /path`), for their test. */
+    routesRequiringOwner(): string[];
   }
+}
+
+/** Whether an admin principal's roles include the owner role. */
+export function isOwnerSession(roles: readonly string[]): boolean {
+  return roles.includes(OWNER_ROLE);
 }
 
 const ADMIN_PATH = /^\/v1\/admin(\/|$)/;
@@ -135,6 +149,22 @@ export const adminAuthPlugin = fp<AdminAuthOptions>(
       for (const method of ([] as string[]).concat(route.method)) if (method !== 'HEAD') mfaRoutes.push(`${method} ${route.url}`);
     });
     app.decorate('routesRequiringMfa', () => [...mfaRoutes]);
+
+    const requireOwner: AuthGuard = async (request: FastifyRequest) => {
+      const principal = request.principal;
+      if (principal?.kind !== 'admin') {
+        throw unauthorized(principal ? new TokenError('invalid', 'not an admin token') : request.authFailure);
+      }
+      if (!isOwnerSession(principal.roles)) throw adminForbidden('owner_only', 'Only the owner may do this.');
+    };
+    app.decorate('requireOwner', requireOwner);
+    const ownerRoutes: string[] = [];
+    app.addHook('onRoute', (route) => {
+      const handlers = ([] as unknown[]).concat(route.preHandler ?? []);
+      if (!handlers.includes(requireOwner)) return;
+      for (const method of ([] as string[]).concat(route.method)) if (method !== 'HEAD') ownerRoutes.push(`${method} ${route.url}`);
+    });
+    app.decorate('routesRequiringOwner', () => [...ownerRoutes]);
 
     // After the token was verified (and the deny list read): a session without a second factor counts only while none is required.
     app.addHook('onRequest', async (request: FastifyRequest) => {

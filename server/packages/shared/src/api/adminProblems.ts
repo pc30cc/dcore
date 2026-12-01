@@ -71,6 +71,22 @@ export const adminConflictReasons = [
   'settings_changed',
   /** The database's active brand row is another brand's, or brand.json's id cannot name a row. */
   'brand_mismatch',
+  /** A storage member changed since the panel read it (`baseVersion`). */
+  'storage_changed',
+  /** A walk of the member is running (a resync waits for it). */
+  'walk_running',
+  /** Abandon needs 14 days of failed calls and a last Test that failed. */
+  'not_failing_long_enough',
+  /** A new mark only under the keys and settings the recorded mark was last seen with. */
+  'credentials_changed',
+  /** The member's keys or settings changed since its last successful call (abandon refused). */
+  'changed_since_success',
+  /** The held check of a legal hold is not current, or a held photo is missing from the primary. */
+  'held_objects',
+  /** The primary store is never edited, turned off, emptied or abandoned. */
+  'primary_locked',
+  /** A member holding one of the deployment store's places (or while its place holds another mark) is neither turned on nor emptied. */
+  'primary_place',
 
   // support
   /** The request moved since the panel read it (`rev`). */
@@ -119,6 +135,8 @@ export const adminForbiddenReasons = [
   'mfa_required',
   /** The setting is shown, never written from the panel. */
   'read_only',
+  /** The storage pool is for the owner role only, even for a role granted config.providers. */
+  'owner_only',
 
   // support
 
@@ -269,6 +287,51 @@ export const adminFieldCodes = [
   'host_not_allowed',
   /** The deployment's Play has notifications (RTDN): a panel Play entry must name its audience too. */
   'rtdn_required',
+  // Storage: the server's refusals and the Test's findings, one word each.
+  /** A location field (or encrypt, copies, the type) is fixed at creation. */
+  'location_locked',
+  /** Another member holds this bucket or folder (or a folder that holds it, or is inside it). */
+  'location_taken',
+  /** A member given up (or an old deployment store) still holds this place. */
+  'location_abandoned',
+  /** The FTP folder resolved elsewhere than the absolute folder given. */
+  'location_moved',
+  /** The place holds another installation's identity mark. */
+  'foreign_deployment',
+  /** The place already holds photos of ours that no mark of this deployment names. */
+  'foreign_data',
+  /** Another member has this name. */
+  'name_taken',
+  /** An address the server never connects to (internal, private, a stack service). */
+  'endpoint_refused',
+  /** Plain http or FTP where only TLS is allowed. */
+  'insecure_transport',
+  /** The store answered with a redirect. */
+  'redirect_refused',
+  /** Turning on needs a passing Test of the current keys and settings, at most 30 minutes old. */
+  'test_required',
+  /** The typed name is not the member's. */
+  'confirm_mismatch',
+  /** The bucket holds other files: turning on needs the acknowledgement. */
+  'not_dedicated',
+  /** The bucket keeps old versions. */
+  'versioning_on',
+  /** The bucket's versioning or object lock could not be read (the key lacks the two bucket-level read actions). */
+  'versioning_unknown',
+  /** The bucket locks objects. */
+  'object_lock_on',
+  /** The member's identity mark is missing. */
+  'mark_missing',
+  /** The FTPS certificate is not trusted (or not the pinned one). */
+  'cert_untrusted',
+  /** The FTP listing cannot be read. */
+  'list_unsupported',
+  /** An FTP folder is an absolute path of safe characters. */
+  'folder_invalid',
+  /** The pool holds its most members. */
+  'pool_full',
+  /** An acknowledgement the action needs was not given. */
+  'ack_required',
 
   // support
   /** A tag that does not exist or is turned off. */

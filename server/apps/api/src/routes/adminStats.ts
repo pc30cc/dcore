@@ -34,13 +34,15 @@ import {
   type StatsCounterName,
   type StatsSeriesMetric,
 } from '@app/shared';
-import { callKeys, statsLiveSnapshotSchema, utcDay } from '@app/shared/server';
+import { callKeys, parseStorageAlert, parseStorageRecent, statsLiveSnapshotSchema, utcDay } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
 import { adminForbidden } from '../admin/problems.js';
 import { callerMay } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
+import { isOwnerSession } from '../plugins/adminAuth.js';
+import { alertMembers } from '../services/storagePool.js';
 
 /**
  * The dashboard and the statistics (`dashboard.read`; money with
@@ -118,11 +120,14 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
     .get(app.keys.workerHeartbeat())
     .exists(app.keys.statsTestIds())
     .sintercard(2, app.keys.activeDay(day), app.keys.statsTestIds());
+  // Storage lines for owner-role sessions (pending deletes past a day, the deployment store's notices, recent changes).
+  const owner = request.principal?.kind === 'admin' && isOwnerSession(request.principal.roles);
+  if (owner) pipeline.hgetall(app.keys.storageAlert()).lrange(app.keys.storageRecent(), 0, 19);
   let replies: [Error | null, unknown][];
   try {
     replies = (await pipeline.exec()) ?? [];
     const failed = replies.find(([error]) => error !== null);
-    if (failed || replies.length < 7) throw failed?.[0] ?? new Error('no answer');
+    if (failed || replies.length < (owner ? 9 : 7)) throw failed?.[0] ?? new Error('no answer');
   } catch (error) {
     throw new HttpProblem('service_unavailable', { detail: 'Valkey cannot be read.', headers: { 'retry-after': '5' }, cause: error });
   }
@@ -191,6 +196,18 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
       failed: counters.get(providerHealth[name].failed) ?? 0,
     })),
   };
+  if (owner) {
+    const alert = parseStorageAlert((replies[7]?.[1] as Record<string, string> | null) ?? {});
+    const members = app.storagePool.current()?.members ?? [];
+    const names = new Map(members.map((m) => [m.id, m.name]));
+    answer.storage = {
+      alert: alertMembers(alert.oldest, members.filter((m) => m.status !== 'abandoned' && !m.retired), now),
+      notices: [...alert.notices.entries()].flatMap(([memberId, list]) =>
+        list.map((n) => ({ memberId, name: names.get(memberId) ?? String(memberId), code: n.code, at: wireTime(n.at), count: n.count ?? null })),
+      ),
+      recent: parseStorageRecent((replies[8]?.[1] as string[] | null) ?? [], now).map((r) => ({ at: wireTime(r.at), action: r.action, memberName: r.memberName })),
+    };
+  }
   if (callerMay(app, request, 'dashboard.revenue')) {
     // By currency code: amounts of different currencies are never compared.
     answer.revenueToday = (sameDay?.db.revenue ?? [])

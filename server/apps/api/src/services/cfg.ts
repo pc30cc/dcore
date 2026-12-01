@@ -13,6 +13,10 @@ import {
   planDisplayName,
   reportReason,
   store as storeCodes,
+  storageCopies,
+  storageKind,
+  storageMemberStatus,
+  storagePreset,
   supportCategory,
   uiSettingsOf,
   type AppConfig,
@@ -20,6 +24,10 @@ import {
   type Brand,
   type Config,
   type Locale,
+  type StorageCopies,
+  type StorageKind,
+  type StorageMemberStatus,
+  type StorageType,
   type UiSettings,
 } from '@app/shared';
 import { appTextDefault, appTexts, mergeStrings, type KeyBuilder } from '@app/shared/server';
@@ -147,6 +155,47 @@ export interface ConfigSnapshot {
   providers: Readonly<Record<string, unknown>>;
   /** Moves only when a provider entry moved. */
   providersHash: string;
+  /** The storage pool's members (no secrets): the moderation route's copies and wakes, the dashboard's names. */
+  storage: StoragePoolSnapshot;
+}
+
+/** A storage pool member as the API keeps it: names and switches, never a location, a secret or a fingerprint. */
+export interface StoragePoolSnapshotMember {
+  id: number;
+  kind: StorageKind;
+  type: StorageType;
+  status: StorageMemberStatus;
+  encrypt: boolean;
+  copies: StorageCopies;
+  name: string;
+  everOn: boolean;
+  /** An old place of the deployment store: no credentials, no Test. */
+  retired: boolean;
+}
+
+/** The storage pool (members not removed), from the snapshot's one statement; replaced, never changed, on each load. */
+export interface StoragePoolSnapshot {
+  rev: number;
+  primaryId: number;
+  members: readonly StoragePoolSnapshotMember[];
+  byId: ReadonlyMap<number, StoragePoolSnapshotMember>;
+}
+
+/** Decodes the snapshot's storage block; a member with a code this build does not know is left out (and logged). */
+export function storagePoolOf(rows: ConfigSnapshotRows['storage'], log: FastifyBaseLogger): StoragePoolSnapshot {
+  const members: StoragePoolSnapshotMember[] = [];
+  for (const m of rows.members) {
+    const kind = storageKind.nameOrUndefined(m.kind);
+    const preset = storagePreset.nameOrUndefined(m.preset);
+    const status = storageMemberStatus.nameOrUndefined(m.status);
+    const copies = storageCopies.nameOrUndefined(m.copies);
+    if (!kind || !preset || !status || !copies) {
+      log.warn({ memberId: m.id }, 'config: a storage member with a code this build does not know is left out');
+      continue;
+    }
+    members.push({ id: m.id, kind, type: kind === 'ftp' ? 'ftp' : preset, status, encrypt: m.encrypt, copies, name: m.name, everOn: m.everOn, retired: m.retired });
+  }
+  return { rev: rows.rev, primaryId: rows.primaryId, members, byId: new Map(members.map((m) => [m.id, m])) };
 }
 
 /** The brand as the app sees it: brand.json with the panel's overrides from the active `brands` row. */
@@ -413,7 +462,8 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
 
   return {
     version,
-    fingerprint: createHash('sha256').update(JSON.stringify(rows)).update(effective.appName).digest('base64url').slice(0, 12),
+    // The storage pool is no part of what the apps read: its changes leave the documents' ETags as they are.
+    fingerprint: createHash('sha256').update(JSON.stringify({ ...rows, storage: undefined })).update(effective.appName).digest('base64url').slice(0, 12),
     loadedAt: new Date(),
     app,
     brand: effective,
@@ -432,6 +482,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
     unknownKeys: unknown,
     providers,
     providersHash: providersHash(providers),
+    storage: storagePoolOf(rows.storage, log),
   };
 }
 

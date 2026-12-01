@@ -206,6 +206,17 @@ export class DataSealer {
     return this.open(sealed, purpose).toString('utf8');
   }
 
+  /**
+   * A key for another use than sealing (keyed fingerprints), derived from master `kid` with HKDF-SHA256 under
+   * `label`. A label never starts with `seal:`, so no derived key is ever a sealing key, and none reveals the master.
+   */
+  derivedKey(label: string, kid: KeyId = this.currentKid): { kid: KeyId; key: Buffer } {
+    if (label.length === 0 || label.startsWith('seal:')) throw new TypeError('not a label for a derived key');
+    const master = this.masters.get(kid);
+    if (!master) throw new SealError(`no data key ${kid}`);
+    return { kid, key: Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), label, 32)) };
+  }
+
   /** The key id a sealed value was made under (to find values to re-seal after a key change). */
   static keyIdOf(sealed: Uint8Array): KeyId {
     if (sealed.length === 0) throw new SealError('empty sealed value');

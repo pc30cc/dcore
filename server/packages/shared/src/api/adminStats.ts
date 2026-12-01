@@ -3,6 +3,7 @@ import { appStoreSchema } from '../codes.js';
 import { providerHealthNames, signupStageKeys, statsSeriesMetrics } from '../stats.js';
 import { adminIdSchema } from './admin.js';
 import { countrySchema, dateSchema, timeSchema } from './common.js';
+import { adminStorageLiveSchema } from './adminStorage.js';
 
 /**
  * The dashboard (`/`) and statistics (`/stats`) of the admin panel, all
@@ -99,6 +100,8 @@ export const adminStatsLiveSchema = z.object({
   providers: z.array(providerTodaySchema),
   /** Only with `dashboard.revenue`: today's payments per currency, by currency code (amounts of different currencies are never compared). */
   revenueToday: z.array(z.object({ currency: currencySchema, amountMicros: microsSchema, estimated: z.boolean() })).optional(),
+  /** Only for the owner: pending storage deletes past a day, the deployment store's notices and recent storage changes. */
+  storage: adminStorageLiveSchema.optional(),
 });
 export type AdminStatsLive = z.infer<typeof adminStatsLiveSchema>;
 

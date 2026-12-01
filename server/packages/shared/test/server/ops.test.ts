@@ -37,16 +37,23 @@ describe('the jobs page policy', () => {
       if (rule === '*') continue;
       for (const name of rule) expect((queueJobs as Record<string, readonly string[]>)[queue], `${queue}/${name}`).toContain(name);
     }
-    for (const [queue, name] of [['photo', 'process'], ['photo', 'delete'], ['maint', 'partitions'], ['iap', 'recheck'], ['account', 'purge'], ['deck', 'refill'], ['calls', 'finalize'], ['stats', 'rollup'], ['system', 'origins-publish'], ['chat', 'like-notes']] as const) {
+    for (const [queue, name] of [['photo', 'process'], ['photo', 'delete'], ['maint', 'partitions'], ['iap', 'recheck'], ['account', 'purge'], ['deck', 'refill'], ['calls', 'finalize'], ['stats', 'rollup'], ['system', 'origins-publish'], ['chat', 'like-notes'], ['storage', 'copy'], ['storage', 'delete'], ['storage-ctl', 'daily']] as const) {
       expect(isRetryable(queue, name), `${queue}/${name}`).toBe(true);
     }
-    for (const [queue, name] of [['push', 'send'], ['calls', 'ring'], ['calls', 'ring-push'], ['calls', 'ring-stop'], ['calls', 'room'], ['system', 'heartbeat'], ['chat', 'read-flush'], ['stats', 'live'], ['photo', 'other'], ['photo', 'nope'], ['nope', 'process']] as const) {
+    for (const [queue, name] of [['push', 'send'], ['calls', 'ring'], ['calls', 'ring-push'], ['calls', 'ring-stop'], ['calls', 'room'], ['system', 'heartbeat'], ['chat', 'read-flush'], ['stats', 'live'], ['storage-ctl', 'test'], ['storage-ctl', 'mark'], ['storage-ctl', 'tick'], ['photo', 'other'], ['photo', 'nope'], ['nope', 'process']] as const) {
       expect(isRetryable(queue, name), `${queue}/${name}`).toBe(false);
     }
   });
 
   it('runs by hand the maintenance tasks and the daily figures only, once a minute', () => {
-    expect(runnableTasks.map((t) => `${t.queue}/${t.name}`)).toEqual(['maint/partitions', 'maint/lk-rebuild', 'system/origins-publish', 'stats/rollup']);
+    expect(runnableTasks.map((t) => `${t.queue}/${t.name}`)).toEqual([
+      'maint/partitions',
+      'maint/lk-rebuild',
+      'system/origins-publish',
+      'stats/rollup',
+      'storage-ctl/daily',
+      'storage-ctl/weekly',
+    ]);
     for (const task of runnableTasks) expect(queueJobs[task.queue] as readonly string[]).toContain(task.name);
     expect(isRunnable('maint', 'partitions')).toBe(true);
     expect(isRunnable('maint', 'sessions-cleanup')).toBe(false);

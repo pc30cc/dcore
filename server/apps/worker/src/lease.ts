@@ -18,3 +18,10 @@ const RELEASE_IF_HELD = `if redis.call('GET', KEYS[1]) == ARGV[1] then return re
 export async function releaseLease(redis: Redis, key: string, holder: string): Promise<boolean> {
   return Number(await redis.eval(RELEASE_IF_HELD, 1, key, holder)) === 1;
 }
+
+const RENEW_IF_HELD = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end return 0`;
+
+/** Extends a lease this holder took (true), unless another holder has it now or it expired (false). */
+export async function renewLease(redis: Redis, key: string, holder: string, ttlMs: number): Promise<boolean> {
+  return Number(await redis.eval(RENEW_IF_HELD, 1, key, holder, String(Math.floor(ttlMs)))) === 1;
+}

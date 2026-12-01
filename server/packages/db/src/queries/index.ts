@@ -41,6 +41,8 @@ export * from './adminRevenue.js';
 // app
 export * from './settings.js';
 export * from './profileReviews.js';
+export * from './storage.js';
+export * from './adminStorage.js';
 
 // support
 export * from './support.js';

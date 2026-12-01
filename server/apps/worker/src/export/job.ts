@@ -101,7 +101,8 @@ async function photos(media: MediaStore, rows: readonly { id: string; position: 
   const entries: ZipEntry[] = [];
   // Processing photos have no variants yet; rejected ones are not the profile's.
   for (const photo of rows.filter((p) => p.status === 2 || p.status === 3)) {
-    const bytes = await media.storage.getObject(media.mediaBucket, photoVariantKey(photo.id, photo.blobVer, PHOTO_SIZE));
+    // A variant is far below 4 MB; a larger object is not ours to hand out.
+    const bytes = await media.storage.getObject(media.mediaBucket, photoVariantKey(photo.id, photo.blobVer, PHOTO_SIZE), { maxBytes: 4 * 1024 * 1024 });
     if (bytes) entries.push({ name: `photos/${photo.position + 1}.webp`, data: bytes, compress: false });
   }
   return entries;

@@ -74,13 +74,15 @@ cat > "$work/media-read.json" <<JSON
 JSON
 mc anonymous set-json "$work/media-read.json" "store/$S3_BUCKET_MEDIA"
 
+# The worker reads each bucket's versioning and object lock answers: a delete
+# counts as proven only while both are off (a kept version is no deletion).
 cat > "$work/app-policy.json" <<JSON
 {
   "Version": "2012-10-17",
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"],
+      "Action": ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads", "s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration"],
       "Resource": ["arn:aws:s3:::$S3_BUCKET_PRIVATE", "arn:aws:s3:::$S3_BUCKET_MEDIA"]
     },
     {

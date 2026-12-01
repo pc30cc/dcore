@@ -10,10 +10,13 @@ import {
   redisEnvShape,
   storageConfigOf,
   storageEnvShape,
+  storagePoolEnvShape,
+  storagePoolFlagsOf,
   storeConfigOf,
   storeEnvShape,
   type Env,
   type StorageConfig,
+  type StoragePoolFlags,
   type StoreConfig,
   TEMPLATE_BRAND_ID,
 } from '@app/config';
@@ -30,6 +33,8 @@ const envSchema = z
     ...databaseEnvShape,
     ...redisEnvShape,
     ...storageEnvShape,
+    /** The storage pool's switches and the worker's storage lanes (STORAGE_*). */
+    ...storagePoolEnvShape,
     ...storeEnvShape,
     /** BRAND and BRANDS_DIR, the same as the API's (the subscription links of entitlement events). */
     ...brandEnvShape,
@@ -184,6 +189,8 @@ export interface WorkerConfig {
   ids: { publicKey: string; billingKey: string };
   /** Undefined without S3_*: photo jobs then wait and retry. */
   storage: StorageConfig | undefined;
+  /** The storage pool: insecure transport (never in production), single private addresses, slots, the primary's read rate, the repair cap. */
+  storagePool: StoragePoolFlags;
   realtime: { apiUrl: string; apiKey: string } | undefined;
   photos: { provider: WorkerEnv['MODERATION_PROVIDER']; autoApprove: boolean; concurrency: number; maxPixels: number };
   maint: { enabled: boolean };
@@ -224,6 +231,7 @@ export function loadConfig(source: Env = process.env): WorkerConfig {
     },
     ids: { publicKey: env.ID_PUBLIC_KEY, billingKey: env.ID_BILLING_KEY },
     storage: storageConfigOf(env),
+    storagePool: storagePoolFlagsOf(env),
     realtime: env.CENTRIFUGO_API_URL && env.CENTRIFUGO_API_KEY ? { apiUrl: env.CENTRIFUGO_API_URL, apiKey: env.CENTRIFUGO_API_KEY } : undefined,
     photos: {
       provider: env.MODERATION_PROVIDER,

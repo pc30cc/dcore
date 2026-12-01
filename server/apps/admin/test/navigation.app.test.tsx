@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { brandView, configList, providersView, rtcView } from './appFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
+import { pool as storagePool } from './storageFixtures';
 
 /**
  * The app area in the navigation: App settings and Brand for whoever reads
@@ -50,6 +51,7 @@ const api = () =>
       nextCursor: null,
     }),
     'GET /v1/admin/stats/live': () => ({}),
+    'GET /v1/admin/storage': () => storagePool(),
   });
 
 const links = () =>
@@ -117,5 +119,24 @@ describe('the app area in the navigation', () => {
     renderPanel('/app/brand', api(), { locale: 'fa' });
     const nav = (await screen.findAllByRole('navigation', { name: 'بخش‌ها' }))[0]!;
     for (const word of ['تنظیمات اپ', 'برند', 'سرویس‌دهنده‌ها', 'پروفایل‌های تازه']) expect(within(nav).getByText(word)).toBeTruthy();
+  });
+
+  it('opens the storage page from the providers for the owner, under the Providers item', async () => {
+    as('superadmin');
+    const fake = api();
+    const { router } = renderPanel('/app/providers/storage', fake);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Storage' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/app/providers/storage');
+    const providers = within(screen.getAllByRole('navigation', { name: 'Sections' })[0]!).getByRole('link', { name: 'Providers' });
+    expect(providers.getAttribute('aria-current')).toBe('page');
+    await waitFor(() => expect(fake.of('GET /v1/admin/storage').length).toBeGreaterThan(0));
+  });
+
+  it('refuses the storage address to the admin role without asking the API', async () => {
+    as('admin');
+    const fake = api();
+    renderPanel('/app/providers/storage', fake);
+    expect(await screen.findByText('No access')).toBeTruthy();
+    await waitFor(() => expect(fake.of('GET /v1/admin/storage')).toHaveLength(0));
   });
 });

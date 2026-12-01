@@ -195,6 +195,9 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
 
       // app
       ['profile_reviews', 'reason_text'], ['profile_reviews', 'state'],
+      ['storage_members', 'secrets'], ['storage_members', 'data_key'], ['storage_members', 'location'], ['storage_members', 'fingerprints'],
+      ['storage_members', 'name'], ['storage_member_state', 'cert_pem'], ['storage_member_state', 'mark'], ['storage_places', 'place'],
+      ['storage_pool', 'deployment_id'], ['storage_deletes', 'user_id'], ['storage_delete_targets', 'photo_id'], ['storage_recopy', 'user_id'],
 
       // support
       ['support_messages', 'body'], ['support_messages', 'client_id'], ['support_tickets', 'client_id'],
@@ -220,6 +223,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       // growth
 
       // app
+      ['storage_members', 'status'], ['storage_members', 'encrypt'], ['storage_member_state', 'synced_at'],
 
       // support
       ['support_tickets', 'due_at'], ['support_messages', 'kind'], ['support_tags', 'name'],

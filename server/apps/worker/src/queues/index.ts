@@ -1,5 +1,6 @@
 import { callsQueue } from '../calls/queue.js';
 import type { WorkerConfig } from '../config.js';
+import { storageCtlQueue, storageQueue } from '../storage/queue.js';
 import { accountQueue } from './account.js';
 import { chatQueue } from './chat.js';
 import { deckQueue } from './deck.js';
@@ -40,6 +41,8 @@ export function defaultQueues(config: WorkerConfig): QueueDefinition[] {
     // growth
 
     // app
+    storageQueue(config.storagePool.concurrency),
+    storageCtlQueue(config.storagePool.ctlConcurrency),
 
     // support
 
@@ -78,6 +81,9 @@ export * from '../stats/rollup.js';
 // growth
 
 // app
+export * from '../storage/queue.js';
+export * from '../storage/pool.js';
+export * from '../storage/lanes.js';
 
 // support
 export * from './supportSweep.js';

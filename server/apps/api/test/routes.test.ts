@@ -269,6 +269,14 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/users/{id}/needs-changes', '200', true],
   ['POST', '/v1/admin/users/{id}/reject', '200', true],
   ['POST', '/v1/me/review/resubmit', '200', true],
+  ['GET', '/v1/admin/storage', '200', true],
+  ['POST', '/v1/admin/storage/members', '201', true],
+  ['PUT', '/v1/admin/storage/members/{id}', '200', true],
+  ['POST', '/v1/admin/storage/members/{id}/test', '202', true],
+  ['PUT', '/v1/admin/storage/members/{id}/state', '200', true],
+  ['POST', '/v1/admin/storage/members/{id}/resync', '202', true],
+  ['POST', '/v1/admin/storage/members/{id}/remove', '200', true],
+  ['POST', '/v1/admin/storage/members/{id}/mark', '200', true],
 
   // support
   ['GET', '/v1/admin/tickets', '200', true],

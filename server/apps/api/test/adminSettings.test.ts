@@ -300,6 +300,15 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'DELETE /v1/admin/providers/:kind',
         'GET /v1/admin/providers/rtc',
         'PUT /v1/admin/providers/rtc',
+        // app: the storage pool (owner role only as well)
+        'GET /v1/admin/storage',
+        'POST /v1/admin/storage/members',
+        'PUT /v1/admin/storage/members/:id',
+        'POST /v1/admin/storage/members/:id/test',
+        'PUT /v1/admin/storage/members/:id/state',
+        'POST /v1/admin/storage/members/:id/resync',
+        'POST /v1/admin/storage/members/:id/remove',
+        'POST /v1/admin/storage/members/:id/mark',
         // system: the role editor and the jobs page's actions
         'PUT /v1/admin/roles/:key/permissions',
         'POST /v1/admin/system/dead-letters/delete',

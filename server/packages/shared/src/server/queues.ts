@@ -28,6 +28,8 @@ export const queueNames = [
   'maint',
   'campaigns',
   'stats',
+  'storage',
+  'storage-ctl',
 ] as const;
 export type QueueName = (typeof queueNames)[number];
 
@@ -59,6 +61,8 @@ export const queueJobs = {
   // growth
 
   // app
+  storage: ['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep'],
+  'storage-ctl': ['test', 'mark', 'tick', 'daily', 'weekly'],
 
   // support
 

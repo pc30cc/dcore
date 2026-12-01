@@ -46,6 +46,7 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   // growth
 
   // app
+  'storage',
 
   // support
   'ticket',
@@ -90,6 +91,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
 
     // app
     profile: 'audit.area.profile',
+    storage: 'audit.area.storage',
 
     // support
     ticket: 'audit.area.ticket',

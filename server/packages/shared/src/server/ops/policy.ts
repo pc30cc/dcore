@@ -26,6 +26,8 @@ export const retryableJobs: { readonly [Q in ActiveQueueName]?: readonly (typeof
   iap: '*',
   calls: ['finalize'],
   stats: ['rollup'],
+  storage: '*',
+  'storage-ctl': ['daily', 'weekly'],
 };
 
 /** Tasks the jobs page starts by hand. */
@@ -34,6 +36,8 @@ export const runnableTasks = [
   { queue: 'maint', name: 'lk-rebuild' },
   { queue: 'system', name: 'origins-publish' },
   { queue: 'stats', name: 'rollup' },
+  { queue: 'storage-ctl', name: 'daily' },
+  { queue: 'storage-ctl', name: 'weekly' },
 ] as const satisfies readonly { queue: ActiveQueueName; name: string }[];
 
 export type RunnableTask = (typeof runnableTasks)[number];

@@ -198,6 +198,36 @@ export function createKeys(prefix: string) {
      * `{ atMs, hash, kinds, moderation? }`; written after every rebuild and every 60 s; fields older than an hour pruned).
      */
     providersApplied: () => k('prov', 'applied'),
+    /** A pool member's counters of a day (`st:m:<id>:<yyyymmdd>`, kv-core hash, 8 days): copied, copyFailed, deleted, deleteFailed, skipped, sourceMissing, lastErr, lastErrAt. */
+    storageCounters: (memberId: number, day: string) => k('st', 'm', memberId, day),
+    /** A member's request token bucket (`st:rl:<id>`, kv-core hash, 10 s). */
+    storageRate: (memberId: number) => k('st', 'rl', memberId),
+    /** A member's circuit breaker (`st:cb:<id>`, kv-core hash, no TTL). */
+    storageBreaker: (memberId: number) => k('st', 'cb', memberId),
+    /** A member's permits across every process (`st:sem:<id>`, kv-core sorted set holder → expiry ms; holders expire after 6 min unless renewed). */
+    storageSemaphore: (memberId: number) => k('st', 'sem', memberId),
+    /** One walk per member (`st:walk:<id>`, kv-core lease, 10 min, renewed per page). */
+    storageWalkLease: (memberId: number) => k('st', 'walk', memberId),
+    /** One delete chain per member (`st:del:<id>`, kv-core lease, 3 min, renewed per batch). */
+    storageDeleteLease: (memberId: number) => k('st', 'del', memberId),
+    /** A delete chain is waiting for one of the member's permits (`st:delwait:<id>`, kv-core flag, 60 s): walks yield theirs. */
+    storageDeleteWaiting: (memberId: number) => k('st', 'delwait', memberId),
+    /** A member's repair set (`st:dirty:<id>`, kv-core set of `<photoId>.<ver>`, capped, no TTL). */
+    storageRepair: (memberId: number) => k('st', 'dirty', memberId),
+    /** The repair set reached its cap: a full sync walk is owed (`st:dirtyover:<id>`, kv-core flag, until the next sync walk starts). */
+    storageRepairOverflow: (memberId: number) => k('st', 'dirtyover', memberId),
+    /** Orphan candidates of a member (`st:orph:<id>`, kv-core hash photoId → epoch ms of the first sighting, 21 days). */
+    storageOrphans: (memberId: number) => k('st', 'orph', memberId),
+    /** The oldest open, non-held delete target per member (`st:alert`, kv-core hash memberId → ms, no TTL). */
+    storageAlert: () => k('st', 'alert'),
+    /** Where the tick's next page of heads to unlink starts (`st:unlink`, kv-core `<userId>:<photoId>`, 7 days). */
+    storageUnlinkCursor: () => k('st', 'unlink'),
+    /** Recent storage changes for the dashboard (`st:recent`, kv-core list of JSON `{at, action, memberName}`, capped at 20, 7 days). */
+    storageRecent: () => k('st', 'recent'),
+    /** What the lanes saw of a member (`st:hl:<id>`, kv-core hash `okAt`, `okVersion`, `failAt`, `walkOffUntil`; 30 days): the tick folds it into storage_member_state. */
+    storageHealth: (memberId: number) => k('st', 'hl', memberId),
+    /** A member's last bucket-level verdict (`st:bv:<id>`, kv-core JSON `{at, verdict}`, 2 days): read again before a destructive step when older than a day. */
+    storageVerdict: (memberId: number) => k('st', 'bv', memberId),
 
     // support
 

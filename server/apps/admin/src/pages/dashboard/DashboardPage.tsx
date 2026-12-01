@@ -45,6 +45,7 @@ import { can } from '@/lib/session';
 import { formatMoney, formatPercent, formatSpan, ratio, useStatsLive } from '@/lib/stats';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { StorageHealth } from '@/pages/app/storage/StorageCard';
 
 /** Whether a page of the navigation is built (its item has no placeholder number). */
 function built(path: string): boolean {
@@ -374,6 +375,8 @@ function HealthCard({ data }: { data: AdminStatsLive }) {
             </Badge>
           )}
         </div>
+        {/* Storage lines for the owner (the server sends them to owner sessions only). */}
+        {data.storage && <StorageHealth storage={data.storage} />}
         {data.snapshotAt === null ? (
           <Waiting />
         ) : (

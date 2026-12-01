@@ -8,7 +8,8 @@ import { testApp } from './support.js';
  * "No raw user id in a response", over what the API really registers: every
  * route's response schemas as the OpenAPI document publishes them. A member
  * that names a person must be a public id; no member may be called like a
- * raw user id; integer ids are catalogue entries only. And every account
+ * raw user id; integer ids are catalogue entries only (fields, prompts,
+ * cities, storage pool members). And every account
  * route declares its success response, so the check covers it.
  */
 
@@ -89,7 +90,7 @@ function check(doc: OpenApi): { violations: string[]; checked: number } {
             if (PERSON.test(property.name) && !patternsOf(property.schema).includes(PUBLIC_UID_PATTERN.source)) {
               violations.push(`${where}${property.path} must be a public id`);
             }
-            if (/[iI]d$/.test(property.name) && property.schema['type'] === 'integer' && !/^(id|fieldId|promptId|cityId)$/.test(property.name)) {
+            if (/[iI]d$/.test(property.name) && property.schema['type'] === 'integer' && !/^(id|fieldId|promptId|cityId|memberId|primaryId)$/.test(property.name)) {
               violations.push(`${where}${property.path} is an integer id`);
             }
           }

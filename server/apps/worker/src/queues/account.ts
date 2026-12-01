@@ -14,6 +14,7 @@ import {
   purgeDataSchema,
   queueRetention,
   realtimeEndDataSchema,
+  STORAGE_DELETE_GRACE_MS,
   type DeletionFanoutData,
   type MediaStore,
   type PurgeData,
@@ -23,6 +24,8 @@ import { DelayedError, Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
 import { exportJob, type ExportResult } from '../export/job.js';
 import { takeLease } from '../lease.js';
+import { deleteOwedMembers } from '../storage/common.js';
+import { wakeDeletes } from '../storage/deletes.js';
 import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
 import type { JobContext, QueueDefinition } from './types.js';
@@ -204,6 +207,16 @@ async function deleteBlobs(media: MediaStore, photos: readonly { id: string; blo
   return objects;
 }
 
+/** The ledger's delete chains of every store that may hold a purged photo, at the end of its grace (the tick is the fallback). */
+async function wakeLedger(context: JobContext): Promise<void> {
+  const view = context.services.storagePool ?? context.services.storage?.view() ?? null;
+  if (!view) return;
+  const due = Date.now() + STORAGE_DELETE_GRACE_MS + 5_000;
+  for (const member of deleteOwedMembers(view, 1)) {
+    await wakeDeletes(context, member.id, due).catch((error: unknown) => context.log.warn({ err: error, memberId: member.id }, 'purge: the ledger was not woken; the tick does it'));
+  }
+}
+
 export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: () => number): Promise<PurgeResult> {
   const { services, log } = context;
   const data = purgeDataSchema.parse(job.data);
@@ -246,7 +259,9 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
       return later(job, context, STORAGE_WAIT_MS);
     }
     objects = await deleteBlobs(media, outcome.photos);
+    // The rows go with the ledger's heads (account_purge_photos): every store that may hold a copy owes its delete.
     await purgePhotos(services.pg, data.userId, outcome.photos.map((p) => p.id));
+    await wakeLedger(context);
   }
   log.info({ matches: outcome.matchIds.length, heldMatches: outcome.heldMatchIds.length, photos: outcome.photos.length, objects }, 'account purged');
   if (outcome.heldMatchIds.length > 0) {

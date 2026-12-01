@@ -6,8 +6,8 @@ import { defineQuery } from './define.js';
  * Everything a process keeps of the run-time configuration, in one
  * statement: app_config, the active brand's overrides, the panel's strings,
  * the field and prompt catalogues, plans and their features, banned terms,
- * feature flags and the store catalogue. Read at start-up and after `cfg:changed`, never on a
- * request path.
+ * feature flags, the store catalogue and the storage pool's members (no
+ * secret). Read at start-up and after `cfg:changed`, never on a request path.
  */
 
 const i18n = z.record(z.string(), z.unknown());
@@ -96,6 +96,32 @@ export const configSnapshotSchema = z.object({
       listCurrency: z.string().nullable(),
     }),
   ),
+  /**
+   * The storage pool as the API keeps it (migration 0042): the revision, the
+   * primary and the members that are not removed, by codes, with their names.
+   * Never a secret, a data key, a certificate, a location or a fingerprint:
+   * the API never opens a member, and the worker reads its own view
+   * (`storageConfig`).
+   */
+  storage: z.object({
+    rev: z.number().int().positive(),
+    primaryId: z.number().int().nonnegative(),
+    members: z.array(
+      z.object({
+        id: z.number().int().nonnegative(),
+        kind: z.number().int().min(1).max(2),
+        preset: z.number().int().min(1).max(4),
+        status: z.number().int().min(1).max(5),
+        encrypt: z.boolean(),
+        copies: z.number().int().min(1).max(2),
+        /** The name the panel shows (the dashboard's lines and audit rows of jobs added without a read). */
+        name: z.string(),
+        everOn: z.boolean(),
+        /** An old place of the deployment store (location source env-old): no credentials. */
+        retired: z.boolean(),
+      }),
+    ),
+  }),
 });
 export type ConfigSnapshotRows = z.infer<typeof configSnapshotSchema>;
 
@@ -141,7 +167,16 @@ SELECT jsonb_build_object(
                         'badge', p.badge, 'sort', p.sort, 'active', p.is_active,
                         'listPriceMinor', p.list_price_minor, 'listCurrency', p.list_currency)
                       ORDER BY p.store, p.sort, p.id), '[]'::jsonb)
-                      FROM store_products p)
+                      FROM store_products p),
+  'storage', (SELECT jsonb_build_object(
+                  'rev', sp.rev, 'primaryId', sp.primary_id,
+                  'members', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                  'id', m.id, 'kind', m.kind, 'preset', m.preset, 'status', m.status,
+                                  'encrypt', m.encrypt, 'copies', m.copies, 'name', m.name, 'everOn', m.ever_on,
+                                  'retired', coalesce(m.location->>'source' = 'env-old', false))
+                                ORDER BY m.id), '[]'::jsonb)
+                                FROM storage_members m WHERE m.status <> 4))
+                FROM storage_pool sp WHERE sp.id = 1)
 ) AS snapshot`,
   );
   return configSnapshotSchema.parse(row.snapshot);

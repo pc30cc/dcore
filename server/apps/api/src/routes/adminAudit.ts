@@ -67,7 +67,9 @@ function searchOf(app: FastifyInstance, filters: AuditFilters, where: 'query' | 
       if (decoded === null) return null;
       targetId = decoded;
     } else {
-      if (!idSchema.safeParse(filters.target).success) throw badQuery('/target', 'not_an_id', 'Not an id.', where);
+      // The storage pool's deployment store is member 0.
+      const storageZero = filters.targetType === 'storage' && filters.target === '0';
+      if (!storageZero && !idSchema.safeParse(filters.target).success) throw badQuery('/target', 'not_an_id', 'Not an id.', where);
       targetId = filters.target;
     }
   }

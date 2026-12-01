@@ -103,12 +103,15 @@ export type PhotoDeleteResult =
  * other than 1, onboarding), a photo that is not rejected may go only while
  * at least `minimum` other photos that are not rejected stay. The account's
  * photo rows are locked first, so two deletes at once cannot both pass the
- * check. Returns the blob version, which the blob delete job needs.
+ * check. Returns the blob version, which the blob delete job needs. The
+ * same statement owes the delete of every stored copy to each store that may
+ * hold it (`storage_ledger_add`, migration 0042: a head and its targets, the
+ * primary included), so the deletion ledger never depends on a job.
  */
 export const deletePhoto = defineQuery(
   { name: 'photos.delete', statements: 1 },
   async (db, userId: string, photoId: string, minimum: number): Promise<PhotoDeleteResult> => {
-    const row = await one<{ found: boolean; blob_ver: number | null }>(
+    const row = await one<{ found: boolean; blob_ver: number | null; owed: number | null }>(
       db,
       sql`
 WITH locked AS (
@@ -122,9 +125,12 @@ WITH locked AS (
       OR (SELECT status FROM users WHERE id = ${userId}::bigint) = 1
       OR (SELECT count(l.id) FROM locked l WHERE l.id <> t.id AND l.status <> 4) >= ${minimum}::integer
 ), gone AS (
-  DELETE FROM photos p USING allowed a WHERE p.id = a.id RETURNING p.blob_ver
+  DELETE FROM photos p USING allowed a WHERE p.id = a.id RETURNING p.id, p.blob_ver
+), ledger AS (
+  SELECT storage_ledger_add(1::smallint, ${userId}::bigint, array_agg(g.id), array_agg(g.blob_ver)) AS n
+    FROM gone g HAVING count(g.id) > 0
 )
-SELECT EXISTS (SELECT 1 FROM target) AS found, (SELECT blob_ver FROM gone) AS blob_ver`,
+SELECT EXISTS (SELECT 1 FROM target) AS found, (SELECT blob_ver FROM gone) AS blob_ver, (SELECT n FROM ledger) AS owed`,
     );
     if (!row.found) return { kind: 'missing' };
     if (row.blob_ver === null) return { kind: 'minimum' };
@@ -140,15 +146,20 @@ export interface PhotoToProcess {
   status: number;
   blobVer: number;
   position: number;
+  /** `storage_served`: its variants belong on the storage pool's mirrors (a finished photo whose copies may be owed). */
+  served: boolean;
 }
 
 /** The photo a `process` job works on, or null when it does not exist (yet, or any more). */
 export const photoToProcess = defineQuery({ name: 'photos.toProcess', statements: 1 }, async (db, photoId: string) => {
-  const row = await maybeOne<{ user_id: string; status: number; blob_ver: number; position: number }>(
+  const row = await maybeOne<{ user_id: string; status: number; blob_ver: number; position: number; served: boolean | null }>(
     db,
-    sql`SELECT user_id::text, status, blob_ver, position FROM photos WHERE id = ${photoId}::bigint`,
+    sql`SELECT p.user_id::text, p.status, p.blob_ver, p.position, storage_served(p.status, p.width, p.mod_flags, u.status) AS served
+          FROM photos p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ${photoId}::bigint`,
   );
-  return row ? ({ userId: row.user_id, status: row.status, blobVer: row.blob_ver, position: row.position } satisfies PhotoToProcess) : null;
+  return row
+    ? ({ userId: row.user_id, status: row.status, blobVer: row.blob_ver, position: row.position, served: row.served === true } satisfies PhotoToProcess)
+    : null;
 });
 
 export interface PhotoOutcome {
@@ -169,6 +180,8 @@ export interface FinishedPhoto {
   userId: string;
   status: number;
   modFlags: number;
+  /** `storage_served`: its variants belong on the storage pool's mirrors. */
+  served: boolean;
 }
 
 /** Bit 32 of photos.mod_flags: the picture is (nearly) another account's. */
@@ -184,7 +197,7 @@ const DUPLICATE_FLAG = 32;
 export const finishPhoto = defineQuery(
   { name: 'photos.finish', statements: 1 },
   async (db, photoId: string, outcome: PhotoOutcome): Promise<FinishedPhoto | null> => {
-    const row = await maybeOne<{ user_id: string; status: number; mod_flags: number }>(
+    const row = await maybeOne<{ user_id: string; status: number; mod_flags: number; served: boolean | null }>(
       db,
       sql`
 WITH dup AS (
@@ -212,9 +225,10 @@ UPDATE photos p
        decided_at = CASE WHEN x.status IN (3, 4) THEN now() END
   FROM decided x
  WHERE p.id = ${photoId}::bigint AND p.status = 1
-RETURNING p.user_id::text, p.status, p.mod_flags`,
+RETURNING p.user_id::text, p.status, p.mod_flags,
+          storage_served(p.status, p.width, p.mod_flags, (SELECT u.status FROM users u WHERE u.id = p.user_id)) AS served`,
     );
-    return row ? { userId: row.user_id, status: row.status, modFlags: row.mod_flags } : null;
+    return row ? { userId: row.user_id, status: row.status, modFlags: row.mod_flags, served: row.served === true } : null;
   },
 );
 

@@ -1,4 +1,4 @@
-import { adminDecidePhoto, adminPhotoQueue, type AdminQueuePhotoRow } from '@app/db';
+import { adminDecidePhoto, adminPhotoQueue, type AdminQueuePhotoRow, type PhotoDecisionOutcome } from '@app/db';
 import {
   adminPhotoApproveRequestSchema,
   adminPhotoDecisionSchema,
@@ -21,7 +21,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
-import { afterCommit, publishToUser, withIdLease } from '../admin/effects.js';
+import { afterCommit, publishToUser, withIdLease, worst } from '../admin/effects.js';
 import { englishReason } from '../admin/reasons.js';
 import { personLocale, photoUrls, userRefOf } from '../admin/refs.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
@@ -36,8 +36,10 @@ import { adminIdOf } from './adminAuth.js';
  *   POST /v1/admin/moderation/photos/{id}/approve
  *   POST /v1/admin/moderation/photos/{id}/reject     { reason }
  *
- * A decision is one statement (photo_decide) and its audit row, about the
- * person (their audit tab shows it). After the commit the person's own view
+ * A decision is one statement (photo_decide, which also writes the storage
+ * ledger's targets of a rejection) and its audit row, about the person
+ * (their audit tab shows it). After the commit the storage mirrors get their
+ * copies (an approval) or a wake of their deletes (a rejection), the person's own view
  * and card move on, and their app hears `profile` with the photo's state
  * and, when rejected, the reason in their language. Approving a rejected
  * photo and rejecting an approved one are allowed (a report on a live
@@ -130,6 +132,7 @@ async function decide(
   // A repeated decision (unchanged) runs the side again: it is idempotent and repairs one that failed before.
   const current = outcome.outcome === 'decided' ? outcome.after : outcome;
   const after = stateOf(current);
+  const storage = outcome.outcome === 'decided' ? await afterCommit(request, 'photo decision: storage', () => storageAfterDecision(app, outcome), { photoId }) : 'done';
   const sideEffects = await afterCommit(
     request,
     'photo decision',
@@ -148,7 +151,23 @@ async function decide(
     },
     { photoId },
   );
-  return { photo: { id: photoId, ...after }, sideEffects };
+  return { photo: { id: photoId, ...after }, sideEffects: worst(sideEffects, storage) };
+}
+
+/**
+ * The mirrors' side of a decision (the ledger itself rides photo_decide):
+ * an approval of a photo the mirrors may not hold yet (a review photo,
+ * labelled or not, or a rejected one) queues its copies, delayed past any
+ * delete of it in flight; a rejection of a served photo wakes the deletes
+ * owed to the mirrors at the end of their grace.
+ */
+async function storageAfterDecision(app: FastifyInstance, decided: Extract<PhotoDecisionOutcome, { outcome: 'decided' }>): Promise<void> {
+  const before = decided.before.status;
+  if (decided.after.status === photoStatus.code('approved') && (before === photoStatus.code('review') || before === photoStatus.code('rejected'))) {
+    await app.storagePool.queueApprovalCopies(decided.photoId, decided.blobVer);
+  } else if (decided.after.status === photoStatus.code('rejected') && (before === photoStatus.code('review') || before === photoStatus.code('approved'))) {
+    await app.storagePool.wakeDeletes();
+  }
 }
 
 export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -174,7 +193,8 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/moderation/photos/:id/approve',
     {
       preHandler: decideGuard,
-      config: { pgBudget: 2 },
+      // photo_decide and the audit row; one more only when the mirrors' copies cannot be queued (a full sync walk is then owed).
+      config: { pgBudget: 3 },
       schema: { tags, summary: 'Approve a photo', params: photoParams, body: adminPhotoApproveRequestSchema, response: { 200: adminPhotoDecisionSchema } },
     },
     async (request) => decide(app, request, request.params.id, null, request.body.from),

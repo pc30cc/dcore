@@ -102,6 +102,9 @@ describe('the queues the worker runs', () => {
       // growth
 
       // app
+      'storage-ctl/daily',
+      'storage-ctl/tick',
+      'storage-ctl/weekly',
 
       // support
 

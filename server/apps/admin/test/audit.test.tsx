@@ -460,4 +460,45 @@ describe('the audit log page', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByRole('button', { name: 'خروجی CSV' })).toBeTruthy();
   });
+
+  it('names a storage row by the store’s name, links it to the storage page for the owner, and shows no location', async () => {
+    const rows = () =>
+      page([
+        entry('21', {
+          action: 'storage.member_update',
+          targetType: 'storage',
+          targetRef: '2',
+          user: undefined,
+          detail: { name: 'NAS backup', changed: ['secrets.password'], before: { secrets: { password: { fp: '1234abcd5678' } } }, after: { secrets: { password: { fp: '9876fedc5432' } } } },
+        }),
+      ]);
+    signInAs(adminWith(['audit.read', 'config.providers'], ['superadmin']));
+    renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': rows }));
+    const link = await screen.findByRole('link', { name: 'NAS backup' });
+    expect(link.getAttribute('href')).toBe('/app/providers/storage');
+    const row = link.closest('tr')!;
+    expect(within(row).getByText('Storage saved')).toBeTruthy();
+    expect(within(row).getByText('Storage')).toBeTruthy();
+    expect(row.textContent).not.toMatch(/example\.com|bucket/);
+  });
+
+  it('names the deployment\'s own store (member 0) by its words, also on a row the worker wrote without a name (review r1 #42)', async () => {
+    const rows = () =>
+      page([
+        entry('23', { action: 'storage.test', targetType: 'storage', targetRef: '0', user: undefined, detail: { name: 'deployment' } }),
+        entry('24', { action: 'storage.held_restore', targetType: 'storage', targetRef: '0', user: undefined, admin: null, detail: { source: 1, count: 2 } }),
+      ]);
+    renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': rows }));
+    expect(await screen.findAllByText('Deployment store')).toHaveLength(2);
+    expect(screen.queryByText('deployment')).toBeNull();
+  });
+
+  it('shows a storage row without a link to an auditor who is not the owner', async () => {
+    const rows = () => page([entry('22', { action: 'storage.test', targetType: 'storage', targetRef: '2', user: undefined, detail: { name: 'NAS backup' } })]);
+    renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': rows }));
+    const name = await screen.findByText('NAS backup');
+    expect(screen.queryByRole('link', { name: 'NAS backup' })).toBeNull();
+    expect(within(name.closest('tr')!).getByText('Storage connection tested')).toBeTruthy();
+  });
 });
+

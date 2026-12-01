@@ -304,3 +304,29 @@ describe('the panel’s home', () => {
     expect(await screen.findByText('No access')).toBeTruthy();
   });
 });
+
+describe('the owner’s storage lines on the health card', () => {
+  const storage = {
+    alert: [{ id: 2, name: 'NAS backup', since: new Date(Date.now() - 9 * 86_400_000).toISOString() }],
+    notices: [{ memberId: 3, name: 'deployment-old-3', code: 'moved' as const, at: new Date().toISOString(), count: 120 }],
+    recent: [{ at: new Date().toISOString(), action: 'keys' as const, memberName: 'R2 mirror' }],
+  };
+
+  it('shows deletes waiting more than 7 days, a moved deployment store and the recent changes', async () => {
+    renderPanel('/', liveApi(() => live({ storage })));
+    const card = await cardOf('System health');
+    const lines = within(card).getByText('Storage').closest<HTMLElement>('[data-slot="storage-health"]')!;
+    const text = lines.textContent.replace(/[\u2066-\u2069]/g, '');
+    expect(text).toContain('Deletes have waited more than 7 days on NAS backup.');
+    expect(text).toContain('The deployment store changed; the old place may still hold 120 photos.');
+    expect(within(lines).getByText('Recent storage changes')).toBeTruthy();
+    expect(text).toContain("R2 mirror's keys changed");
+  });
+
+  it('has no storage lines when the server sends none (any session but the owner’s)', async () => {
+    renderPanel('/', liveApi(() => live()));
+    await cardOf('System health');
+    expect(document.querySelector('[data-slot="storage-health"]')).toBeNull();
+  });
+});
+

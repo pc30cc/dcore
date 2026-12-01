@@ -20,6 +20,7 @@ export function ConfirmDialog({
   destructive = false,
   busy = false,
   confirmDisabled = false,
+  onCloseAutoFocus,
   children,
 }: {
   open: boolean;
@@ -32,6 +33,8 @@ export function ConfirmDialog({
   busy?: boolean;
   /** The action cannot be taken yet (a choice is missing). */
   confirmDisabled?: boolean;
+  /** Where focus goes when it closes (a dialog opened from outside its Root has no trigger to return to). */
+  onCloseAutoFocus?: (event: Event) => void;
   children?: ReactNode;
 }) {
   const { t, dir } = useI18n();
@@ -41,6 +44,7 @@ export function ConfirmDialog({
         <AlertDialogPrimitive.Overlay className={OVERLAY} />
         <AlertDialogPrimitive.Content
           dir={dir}
+          {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
           className={cn(
             'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto rounded-2xl border bg-popover p-6 text-popover-foreground shadow-float',
             'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',

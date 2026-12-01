@@ -16,7 +16,7 @@ import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { appliedSummary, providerName, providerTone, settingFields, shownValues } from '@/lib/providerForm';
 import { queryClient } from '@/lib/queries';
-import { can } from '@/lib/session';
+import { can, isOwner } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
@@ -24,13 +24,15 @@ import { PendingPage } from './PendingPage';
 import { ProviderDialog } from './ProviderDialog';
 import { RtcCard } from './RtcCard';
 import { SmsRoutingCard } from './SmsRoutingCard';
+import { StorageCard } from './storage/StorageCard';
 
 /**
  * `/app/providers` (owner only): the sign-in message, store, push and call
  * providers. Each row says where its credentials come from (set here, the
  * deployment's, off, unreadable, none), shows its secrets as fingerprints
- * only, and which running servers use them. Storage, LiveKit and photo
- * moderation are the deployment's and shown read-only.
+ * only, and which running servers use them. LiveKit and photo moderation are
+ * the deployment's and shown read-only; storage is the pool card, for the
+ * owner only (other roles see the deployment's store read-only).
  */
 export function ProvidersPage() {
   const { t } = useI18n();
@@ -97,9 +99,14 @@ export function ProvidersPage() {
       </Section>
 
       <Section icon={HardDrive} title={t('providers.section.storage')}>
-        <List>
-          <StorageRow storage={view.readOnly.storage} />
-        </List>
+        {/* The owner manages the storage pool; a role granted the providers keeps the deployment's read-only row. */}
+        {isOwner(me) ? (
+          <StorageCard />
+        ) : (
+          <List>
+            <StorageRow storage={view.readOnly.storage} />
+          </List>
+        )}
       </Section>
 
       <Section icon={ScanEye} title={t('providers.section.moderation')}>

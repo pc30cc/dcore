@@ -68,6 +68,14 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   // app
   settings_changed: 'settings.conflict',
   brand_mismatch: 'brand.mismatch',
+  storage_changed: 'storage.error.storage_changed',
+  walk_running: 'storage.error.walk_running',
+  not_failing_long_enough: 'storage.error.not_failing_long_enough',
+  credentials_changed: 'storage.error.credentials_changed',
+  changed_since_success: 'storage.error.changed_since_success',
+  held_objects: 'storage.error.held_objects',
+  primary_locked: 'storage.error.primary_locked',
+  primary_place: 'storage.error.primary_place',
 
   // support
   ticket_changed: 'ticket.error.changed',
@@ -101,6 +109,7 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   // app
   mfa_required: 'access.mfaRequired',
   read_only: 'settings.readOnly',
+  owner_only: 'storage.error.owner_only',
 
   // support
 
@@ -224,6 +233,28 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   credentials_invalid: 'providers.error.credentials',
   host_not_allowed: 'brand.error.host',
   rtdn_required: 'providers.error.rtdnRequired',
+  location_locked: 'storage.error.location_locked',
+  location_taken: 'storage.error.location_taken',
+  location_abandoned: 'storage.error.location_abandoned',
+  location_moved: 'storage.error.location_moved',
+  foreign_deployment: 'storage.error.foreign_deployment',
+  foreign_data: 'storage.error.foreign_data',
+  name_taken: 'storage.error.name_taken',
+  endpoint_refused: 'storage.error.endpoint_refused',
+  insecure_transport: 'storage.error.insecure_transport',
+  redirect_refused: 'storage.error.redirect_refused',
+  test_required: 'storage.error.test_required',
+  confirm_mismatch: 'storage.error.confirm_mismatch',
+  not_dedicated: 'storage.error.not_dedicated',
+  versioning_on: 'storage.error.versioning_on',
+  versioning_unknown: 'storage.error.versioning_unknown',
+  object_lock_on: 'storage.error.object_lock_on',
+  mark_missing: 'storage.error.mark_missing',
+  cert_untrusted: 'storage.error.cert_untrusted',
+  list_unsupported: 'storage.error.list_unsupported',
+  folder_invalid: 'storage.error.folder_invalid',
+  pool_full: 'storage.error.pool_full',
+  ack_required: 'storage.error.ack_required',
 
   // support
   unknown_tag: 'ticket.error.unknownTag',

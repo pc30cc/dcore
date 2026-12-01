@@ -335,10 +335,22 @@ describe.skipIf(!hasDatabase || !hasRedis)('the photo jobs (PostgreSQL, Valkey)'
 
     const holdId = ids.nextId();
     await db.admin.query(`INSERT INTO legal_holds (id, user_id, kind) VALUES ($1, $2, 1)`, [holdId, userId]);
-    const held = fakeJob<DeleteJobData>('delete', { photoId, userId, blobVer: 2 });
-    await expect(deletePhotoJob(held, context)).rejects.toBeInstanceOf(DelayedError);
-    expect(held.delayedUntil).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+    // Under the hold the job deletes nothing and ends: the ledger's head keeps the blobs (with the SHA-256 of the
+    // primary's variants of the current version), so nothing depends on a job that re-arms itself.
+    const held = await statementCounter.measure(() => deletePhotoJob(fakeJob<DeleteJobData>('delete', { photoId, userId, blobVer: 2 }), context));
+    expect(held.result).toEqual({ outcome: 'skipped', reason: 'held' });
+    expect(held.tally.statements).toBe(2);
     expect(storage.keys('media', `p/${photoId}/`)).toHaveLength(4);
+    const { rows: heads } = await db.admin.query<{ kind: number; user_id: string; sha256: Record<string, string> }>(
+      `SELECT kind, user_id::text, sha256 FROM storage_deletes WHERE photo_id = $1`,
+      [photoId],
+    );
+    expect(heads).toHaveLength(1);
+    expect(heads[0]).toMatchObject({ kind: 1, user_id: userId });
+    // Version 2 holds only its 640 here: that is what the primary has of it.
+    expect(Object.keys(heads[0]!.sha256)).toEqual(['640']);
+    const { rows: targets } = await db.admin.query(`SELECT member_id FROM storage_delete_targets WHERE photo_id = $1`, [photoId]);
+    expect(targets).toEqual([{ member_id: 0 }]);
 
     await db.admin.query(`UPDATE legal_holds SET released_at = now() WHERE id = $1`, [holdId]);
     const { result, tally } = await statementCounter.measure(() => deletePhotoJob(fakeJob<DeleteJobData>('delete', { photoId, userId, blobVer: 2 }), context));

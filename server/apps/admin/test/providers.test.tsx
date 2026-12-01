@@ -6,6 +6,7 @@ import { translate } from '../src/i18n/translate';
 import { appliedSummary, missingSecrets, providerBody, providerFormOf } from '../src/lib/providerForm';
 import { configList, configSaved, provider, providersView, rtcView, STORED, v } from './appFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
+import { ftpBackup, member as storageMember, pool as storagePool, primary as storagePrimary } from './storageFixtures';
 
 /**
  * `/app/providers` (owner only): where each provider's credentials come
@@ -26,6 +27,7 @@ function api(handlers: Record<string, (call: Call) => unknown> = {}) {
     'GET /v1/admin/providers': () => providersView(),
     'GET /v1/admin/providers/rtc': () => rtcView(),
     'GET /v1/admin/config': configList(),
+    'GET /v1/admin/storage': () => storagePool([storagePrimary(), storageMember(), ftpBackup()], { alert: [{ id: 2, name: 'NAS backup', since: new Date(Date.now() - 8 * 86_400_000).toISOString() }] }),
     ...handlers,
   });
 }
@@ -113,8 +115,7 @@ describe('/app/providers', () => {
     expect(play.getByText('Save the key again.')).toBeTruthy();
     expect((await row('Cafe Bazaar')).getByText('Off')).toBeTruthy();
     expect((await row('Firebase Cloud Messaging')).getByText('Deployment')).toBeTruthy();
-    // The deployment's storage, LiveKit and moderation, read-only.
-    expect((await row('Object storage and CDN')).getByText('media-private · media')).toBeTruthy();
+    // LiveKit and moderation are the deployment's, read-only; storage is the pool card for the owner (below).
     const livekit = await row('LiveKit');
     expect(livekit.getByText('Fingerprint 444444444444')).toBeTruthy();
     // The address is its one fact.
@@ -493,5 +494,47 @@ describe('/app/providers', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'سرویس‌دهنده‌ها' })).toBeTruthy();
     expect(await screen.findByText('کاوه‌نگار')).toBeTruthy();
     expect(screen.getAllByText('تنظیم در پنل').length).toBeGreaterThan(0);
+  });
+});
+
+describe('the storage section', () => {
+  it('gives the owner the pool’s card: the primary, the states, pending deletes, the 7-day banner and the way to the storage page', async () => {
+    const fake = api();
+    renderPanel('/app/providers', fake);
+    const card = (await screen.findByRole('link', { name: 'Manage storage' })).closest<HTMLElement>('[data-slot="storage-card"]')!;
+    await within(card).findByText('1 in sync');
+    expect(card.textContent.replace(/[\u2066-\u2069]/g, '')).toContain('Primary: Deployment store');
+    expect(within(card).getByText('1 in sync')).toBeTruthy();
+    expect(within(card).getByText('1 behind')).toBeTruthy();
+    expect(within(card).getByText('12 pending deletes')).toBeTruthy();
+    expect(card.textContent).toMatch(/Deletes have waited more than 7 days on/);
+    expect(within(card).getByRole('link', { name: 'Manage storage' }).getAttribute('href')).toBe('/app/providers/storage');
+    // The deployment's read-only row is the card now.
+    expect(screen.queryByText('Object storage and CDN')).toBeNull();
+  });
+
+  it('counts each store once: one that is off and not reachable needs attention, and is not also counted off', async () => {
+    const fake = api({
+      'GET /v1/admin/storage': () =>
+        storagePool([
+          storagePrimary(),
+          storageMember({ id: 4, name: 'Lab', status: 'off', role: 'off', state: 'unreachable', breaker: { state: 'open', since: new Date(Date.now() - 86_400_000).toISOString(), code: 'timeout' } }),
+          storageMember({ id: 6, name: 'Staging', status: 'off', role: 'off', state: null }),
+        ]),
+    });
+    renderPanel('/app/providers', fake);
+    const card = (await screen.findByRole('link', { name: 'Manage storage' })).closest<HTMLElement>('[data-slot="storage-card"]')!;
+    expect(await within(card).findByText('1 needs attention')).toBeTruthy();
+    expect(within(card).getByText('1 off')).toBeTruthy();
+  });
+
+  it('keeps the read-only row for a role granted the providers, and never reads the pool for it', async () => {
+    resetPanel();
+    signInAs(adminWith(['config.providers', 'config.read'], ['admin']));
+    const fake = api();
+    renderPanel('/app/providers', fake);
+    expect((await row('Object storage and CDN')).getByText('media-private · media')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Manage storage' })).toBeNull();
+    await waitFor(() => expect(fake.of('GET /v1/admin/storage')).toHaveLength(0));
   });
 });

@@ -22,6 +22,7 @@
     "@app/config": "workspace:*",
     "@app/db": "workspace:*",
     "@app/shared": "workspace:*",
+    "basic-ftp": "6.2.6",
     "blurhash": "^2.0.5",
     "bullmq": "^6.5.3",
     "ioredis": "^6.0.0",

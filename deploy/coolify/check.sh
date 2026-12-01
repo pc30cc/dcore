@@ -43,6 +43,11 @@
 #   9. The worker is never handed the API's master keys (DATA_KEYS,
 #      HASH_PEPPERS, the token signing keys): it decodes untrusted images,
 #      and holds only PROVIDER_KEYS for the panel's provider credentials.
+#  10. The storage pool's switches, as compose hands them to each service that
+#      takes them (the same renders as step 7): STORAGE_ALLOW_INSECURE is
+#      never true (every service runs in production, where the servers refuse
+#      it), and every STORAGE_PRIVATE_ALLOW entry is one address (bare, /32
+#      or /128), never a range that could cover the stack's own network.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -311,6 +316,71 @@ if [ "$locale_failed" -eq 1 ]; then
   status=1
 else
   echo "check: ADMIN_DEFAULT_LOCALE is a language of the admin panel"
+fi
+
+# The storage pool's switches: no plain transport in production, private addresses one by one.
+storage_failed=0
+sed '/STORAGE_ALLOW_INSECURE\|STORAGE_PRIVATE_ALLOW/d' "$example" > "$work/storage-unset.env"
+storage_services=$(awk '
+  /^  [a-z][a-z0-9-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /^      - STORAGE_ALLOW_INSECURE=/ { print svc }
+' "$compose" | sort -u)
+if [ -z "$storage_services" ]; then
+  echo "check: no service takes STORAGE_ALLOW_INSECURE: the storage pool's switches would not reach the servers" >&2
+  storage_failed=1
+fi
+for env_file in "$work/storage-unset.env" "$example" "$@"; do
+  case $env_file in
+    "$work/storage-unset.env") name="a stack without the storage pool's variables" ;;
+    "$example") name=".env.example" ;;
+    *) name=$env_file ;;
+  esac
+  [ -f "$env_file" ] || continue
+  for svc in $storage_services; do
+    if ! insecure=$(service_value "$svc" environment STORAGE_ALLOW_INSECURE "$env_file"); then
+      echo "check: compose does not render with $name" >&2
+      storage_failed=1
+      continue 2
+    fi
+    case $(printf '%s' "${insecure#=}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr 'A-Z' 'a-z') in
+      false | 0 | no | off) ;;
+      true | 1 | yes | on)
+        echo "check: $name gives the $svc STORAGE_ALLOW_INSECURE${insecure}: plain http and FTP are refused in production; the $svc does not start" >&2
+        storage_failed=1
+        ;;
+      *)
+        echo "check: $name gives the $svc STORAGE_ALLOW_INSECURE${insecure}, which is not true or false: the $svc does not start" >&2
+        storage_failed=1
+        ;;
+    esac
+    allow=$(service_value "$svc" environment STORAGE_PRIVATE_ALLOW "$env_file") || allow=unset
+    [ "$allow" != unset ] || allow==
+    set -f
+    for entry in $(printf '%s' "${allow#=}" | tr ',' ' '); do
+      address=${entry%/*}
+      [ "$address" = "$entry" ] && prefix= || prefix=${entry##*/}
+      address=${address#[}
+      address=${address%]}
+      case $address in
+        *:*) family=6; good=$(printf '%s' "$address" | grep -Ec '^[0-9A-Fa-f:.]+$' || true) ;;
+        *) family=4; good=$(printf '%s' "$address" | grep -Ec '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$' || true) ;;
+      esac
+      case "$family:$prefix" in
+        4: | 4:32 | 6: | 6:128) ;;
+        *) good=0 ;;
+      esac
+      if [ "$good" -ne 1 ]; then
+        echo "check: $name gives the $svc a STORAGE_PRIVATE_ALLOW entry that is not one address (bare, /32 or /128): $entry; the $svc does not start" >&2
+        storage_failed=1
+      fi
+    done
+    set +f
+  done
+done
+if [ "$storage_failed" -eq 1 ]; then
+  status=1
+else
+  echo "check: the storage pool allows no plain transport and private addresses one by one ($(echo $storage_services))"
 fi
 
 exit "$status"

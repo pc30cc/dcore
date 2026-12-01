@@ -43,8 +43,11 @@ describe('the audit actions', () => {
     }
     // The settings saves write theirs in SQL (packages/db: config.update).
     written.add('config.update');
+    // The worker writes the system's storage action (a held photo restored to the primary), never the API.
+    const workerOnly = ['storage.held_restore'];
+    for (const action of workerOnly) written.add(action);
     expect([...written].sort()).toEqual([...auditActions].sort());
-    for (const action of auditActions) expect(everywhere.has(action) || action === 'config.update', action).toBe(true);
+    for (const action of auditActions) expect(everywhere.has(action) || action === 'config.update' || workerOnly.includes(action), action).toBe(true);
   });
 });
 

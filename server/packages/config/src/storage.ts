@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { ConfigError, envBoolean, envUrl, type ConfigIssue } from './env.js';
 
@@ -111,5 +112,84 @@ export function storageConfigOf(env: StorageEnv): StorageConfig | undefined {
       env.CDN_BASE_URL && env.CDN_SIGNING_KEY
         ? { baseUrl: env.CDN_BASE_URL, signingKey: env.CDN_SIGNING_KEY, scheme: env.CDN_SIGNING_SCHEME }
         : undefined,
+  };
+}
+
+/**
+ * The storage pool's switches (API and worker; the worker reads them all, the API the first two). Kept apart from
+ * `storageEnvShape` so each app adds them to its own schema with its `.env.example`.
+ */
+export const storagePoolEnvShape = {
+  /** Plain http and FTP to pool members: development only, refused in production. */
+  STORAGE_ALLOW_INSECURE: envBoolean(false),
+  /**
+   * Private addresses a pool member may be reached at, one by one (comma or space separated, each bare or with /32
+   * or /128): never a range, so no entry can cover the Docker gateway, the stack's subnet or the host's network.
+   */
+  STORAGE_PRIVATE_ALLOW: z.string().max(2_000).optional(),
+  /** Storage slots of a worker process (copies, deletes, walks); slow members hold at most half of them. */
+  STORAGE_CONCURRENCY: z.string().regex(/^\d+$/, 'must be an integer').transform(Number).pipe(z.number().int().min(1).max(64)).prefault('8'),
+  /** Slots of the control lane (Tests, the tick, marks, the schedulers). */
+  STORAGE_CTL_CONCURRENCY: z.string().regex(/^\d+$/, 'must be an integer').transform(Number).pipe(z.number().int().min(1).max(16)).prefault('2'),
+  /** Requests per second the copies may read from the deployment store. */
+  STORAGE_PRIMARY_MAX_RPS: z.string().regex(/^\d+$/, 'must be an integer').transform(Number).pipe(z.number().int().min(1).max(1_000)).prefault('50'),
+  /** Entries a member's repair set may hold (about 60 bytes each in kv-core). */
+  STORAGE_REPAIR_CAP: z.string().regex(/^\d+$/, 'must be an integer').transform(Number).pipe(z.number().int().min(1_000).max(1_000_000)).prefault('50000'),
+};
+
+type StoragePoolEnv = {
+  NODE_ENV: 'development' | 'test' | 'production';
+  STORAGE_ALLOW_INSECURE: boolean;
+  STORAGE_PRIVATE_ALLOW?: string | undefined;
+  STORAGE_CONCURRENCY: number;
+  STORAGE_CTL_CONCURRENCY: number;
+  STORAGE_PRIMARY_MAX_RPS: number;
+  STORAGE_REPAIR_CAP: number;
+};
+
+export interface StoragePoolFlags {
+  allowInsecure: boolean;
+  /** Single addresses (as written; the outbound guard normalizes them). */
+  privateAllow: string[];
+  concurrency: number;
+  ctlConcurrency: number;
+  primaryMaxRps: number;
+  repairCap: number;
+}
+
+/** One `STORAGE_PRIVATE_ALLOW` entry: a single IPv4 (optionally /32) or IPv6 (optionally /128) address. */
+export function storagePrivateAllowEntries(text: string | undefined): { entries: string[]; invalid: number } {
+  const entries: string[] = [];
+  let invalid = 0;
+  for (const entry of (text ?? '').split(/[\s,]+/).filter(Boolean)) {
+    const match = /^(\[?)([^/\]]+)(\]?)(?:\/(\d{1,3}))?$/.exec(entry);
+    const address = match?.[2] ?? '';
+    const family = isIP(address);
+    const prefix = match?.[4];
+    if (!match || family === 0 || (match[1] === '[') !== (match[3] === ']') || (prefix !== undefined && Number(prefix) !== (family === 4 ? 32 : 128))) {
+      invalid += 1;
+      continue;
+    }
+    entries.push(address);
+  }
+  return { entries, invalid };
+}
+
+/** The pool's switches, checked; throws ConfigError naming the variable (never a value). */
+export function storagePoolFlagsOf(env: StoragePoolEnv): StoragePoolFlags {
+  const issues: ConfigIssue[] = [];
+  if (env.NODE_ENV === 'production' && env.STORAGE_ALLOW_INSECURE) {
+    issues.push({ variable: 'STORAGE_ALLOW_INSECURE', message: 'must not be true in production' });
+  }
+  const allow = storagePrivateAllowEntries(env.STORAGE_PRIVATE_ALLOW);
+  if (allow.invalid > 0) issues.push({ variable: 'STORAGE_PRIVATE_ALLOW', message: 'takes single addresses only (bare, /32 or /128), never a range' });
+  if (issues.length > 0) throw new ConfigError(issues);
+  return {
+    allowInsecure: env.STORAGE_ALLOW_INSECURE,
+    privateAllow: allow.entries,
+    concurrency: env.STORAGE_CONCURRENCY,
+    ctlConcurrency: env.STORAGE_CTL_CONCURRENCY,
+    primaryMaxRps: env.STORAGE_PRIMARY_MAX_RPS,
+    repairCap: env.STORAGE_REPAIR_CAP,
   };
 }

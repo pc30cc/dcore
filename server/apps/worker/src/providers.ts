@@ -47,6 +47,13 @@ export interface WorkerProvidersOptions {
   iapFactories?: Partial<Record<'play' | 'bazaar', IapIntegrationFactory>> | undefined;
   /** How long start() waits for the first read before the workers start anyway. */
   startTimeoutMs?: number | undefined;
+  /**
+   * app: called when `cfg:v` moved (the storage pool reads its members again). False (or a throw) means the read
+   * failed: it is tried again at every check until it succeeds, without waiting for another move.
+   */
+  onConfigMove?: (() => Promise<boolean | void>) | undefined;
+  /** app: the storage pool's part of the report (`storage: {rev, unreadable?}`), when the process holds a view. */
+  storageReport?: (() => unknown) | undefined;
 }
 
 /** The worker's environment values. */
@@ -71,6 +78,8 @@ export class WorkerProviders {
   private effective: EffectiveProviders;
   private version: string | null = null;
   private hash: string | null = null;
+  /** app: the storage pool still owes a read of the last move. */
+  private storagePending = false;
   private lastReport = 0;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
@@ -128,6 +137,9 @@ export class WorkerProviders {
           this.apply(next);
           this.hash = next.hash;
         }
+        // app: the storage pool follows the same move.
+        this.storagePending = true;
+        await this.storageMove();
         // A new settings version shows on the jobs page at once.
         await this.report();
         return;
@@ -135,7 +147,24 @@ export class WorkerProviders {
     } catch (error) {
       log.warn({ err: error }, 'providers: not checked; the clients stay as they are');
     }
+    // app: a storage read that failed on an earlier move is tried again.
+    if (this.storagePending) await this.storageMove();
     if (Date.now() - this.lastReport >= (this.options.reportMs ?? PROCESS_REPORT_EVERY_MS)) await this.report();
+  }
+
+  /** app: the storage pool's read after a move; pending again when it failed. */
+  private async storageMove(): Promise<void> {
+    const move = this.options.onConfigMove;
+    if (!move) {
+      this.storagePending = false;
+      return;
+    }
+    try {
+      this.storagePending = (await move()) === false;
+    } catch (error) {
+      this.storagePending = true;
+      this.options.log.warn({ err: error }, 'storage: the pool was not read again');
+    }
   }
 
   private apply(next: EffectiveProviders): void {
@@ -209,6 +238,7 @@ export class WorkerProviders {
       kinds: Object.fromEntries(WORKER_KINDS.map((kind) => [kind, { source: this.effective.sources[kind], fp: this.effective.fingerprints[kind] }])),
       moderation: { provider: config.photos.provider, autoApprove: config.photos.autoApprove },
       ...(this.options.process ? { proc: this.processState(this.options.process) } : {}),
+      ...(this.options.storageReport?.() ? { storage: this.options.storageReport() } : {}),
     };
     try {
       await redis.hset(keys.providersApplied(), `worker:${config.workerId}`, JSON.stringify(body));

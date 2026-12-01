@@ -43,6 +43,7 @@ import { rateLimitPlugin } from './plugins/rateLimit.js';
 import { securityPlugin } from './plugins/security.js';
 import { storePlugin, type StoreOptions } from './plugins/store.js';
 import { providersPlugin, type ProvidersOptions } from './services/providers.js';
+import { storagePoolPlugin } from './services/storagePool.js';
 import { accountRoutes } from './routes/account.js';
 import { adminAccountRoutes } from './routes/adminAccounts.js';
 import { adminAppearanceRoutes } from './routes/adminAppearance.js';
@@ -172,7 +173,8 @@ export function createLogger(config: ApiConfig): Logger {
     level: config.log.level,
     base: { service: 'api' },
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      // A storage member's typed secrets and pasted certificate fingerprint, should a body ever be logged.
+      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.body.secrets', 'req.body.settings.certSha256'],
       censor: '[redacted]',
     },
     ...(config.log.pretty ? { transport: { target: 'pino-pretty', options: { singleLine: true } } } : {}),
@@ -336,6 +338,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(storePlugin, deps.store ?? {});
   // app
   await app.register(providersPlugin, deps.providers ?? {});
+  await app.register(storagePoolPlugin);
 
   await app.register(healthRoutes, { readiness });
   await app.register(accountRoutes);

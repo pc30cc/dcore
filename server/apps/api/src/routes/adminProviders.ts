@@ -5,6 +5,7 @@ import {
   mergeProviderUpdate,
   openStoredProvider,
   providerConfigKey,
+  STORAGE_FINGERPRINT_KEY_LABEL,
   providerFingerprint,
   secretFieldFingerprint,
   type EnvProviders,
@@ -28,6 +29,7 @@ import {
   type ProviderSource,
   type SecretView,
 } from '@app/shared';
+import { keyedStorageFingerprint } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -225,6 +227,11 @@ function readOnlyOf(app: FastifyInstance, applied: readonly AppliedEntry[] | nul
   const storage = app.config.storage;
   const livekit = app.config.livekit;
   const fp = (value: string | undefined): SecretView => (value ? { set: true, fingerprint: providerFingerprint(value), unreadable: false } : unset);
+  // The deployment store's secret keys (D7): a keyed fingerprint, as the storage page shows it, never an unkeyed hash
+  // (a key a person chose could be confirmed offline from one). Without PROVIDER_KEYS: set, no fingerprint.
+  const sealer = app.providers.sealer;
+  const keyed = (field: string, value: string | undefined): SecretView =>
+    value ? { set: true, fingerprint: sealer ? keyedStorageFingerprint(sealer.derivedKey(STORAGE_FINGERPRINT_KEY_LABEL), field, value).fp : null, unreadable: false } : unset;
   const workers = (applied ?? []).filter((entry) => entry.field.startsWith('worker:') && entry.moderation);
   return {
     storage: {
@@ -235,8 +242,8 @@ function readOnlyOf(app: FastifyInstance, applied: readonly AppliedEntry[] | nul
       mediaBucket: storage?.mediaBucket ?? null,
       pathStyle: storage?.pathStyle ?? null,
       accessKeyId: fp(storage?.accessKeyId),
-      secretAccessKey: fp(storage?.secretAccessKey),
-      cdn: storage?.cdn ? { baseUrl: storage.cdn.baseUrl, scheme: storage.cdn.scheme, signingKey: fp(storage.cdn.signingKey) } : null,
+      secretAccessKey: keyed('secretAccessKey', storage?.secretAccessKey),
+      cdn: storage?.cdn ? { baseUrl: storage.cdn.baseUrl, scheme: storage.cdn.scheme, signingKey: keyed('signingKey', storage.cdn.signingKey) } : null,
     },
     livekit: {
       configured: livekit !== undefined,

@@ -3,7 +3,7 @@ import type { RouteObject } from 'react-router';
 import { RequirePermission } from '@/components/layout/RequireAdmin';
 import type { Section } from '@/lib/sections';
 import { Loading } from '@/pages/lazy';
-import { AppConfigPage, BrandPage, ProfileReviewPage, ProvidersPage } from './lazy';
+import { AppConfigPage, BrandPage, ProfileReviewPage, ProvidersPage, StoragePage } from './lazy';
 
 /**
  * The app area of the panel: its navigation items (spread into their group
@@ -70,6 +70,17 @@ export const routes: readonly RouteObject[] = [
       <RequirePermission permission="config.providers">
         <Loading>
           <ProvidersPage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    // The storage pool: the owner only (the page itself answers other roles that hold the permission).
+    path: 'app/providers/storage',
+    element: (
+      <RequirePermission permission="config.providers">
+        <Loading>
+          <StoragePage />
         </Loading>
       </RequirePermission>
     ),

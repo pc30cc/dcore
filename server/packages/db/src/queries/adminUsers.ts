@@ -541,13 +541,16 @@ export const adminUserConsents = defineQuery({ name: 'adminUsers.consents', stat
   return { found: row.found, value: z.array(consentRow).parse(row.items) };
 });
 
+/** An audit row's target: an id, or 0 (the storage pool's deployment store is member 0). */
+const auditTargetId = z.string().regex(/^(0|[1-9][0-9]{0,18})$/);
+
 const auditRow = z.object({
   id,
   atMs: epochMs,
   admin: adminRef.nullable(),
   action: z.string(),
   targetType: z.number().int(),
-  targetId: id.nullable(),
+  targetId: auditTargetId.nullable(),
   ip: z.string().nullable(),
   detail: z.record(z.string(), z.unknown()).nullable(),
 });

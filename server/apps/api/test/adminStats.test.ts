@@ -257,6 +257,8 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
       zcount: () => broken,
       exists: () => broken,
       sintercard: () => broken,
+      hgetall: () => broken,
+      lrange: () => broken,
       exec: () => Promise.reject(new Error('valkey down')),
     };
     h.app.redis.pipeline = (() => broken) as unknown as typeof h.app.redis.pipeline;

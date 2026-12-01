@@ -212,6 +212,16 @@ export const auditActions = [
   'profile.approve',
   'profile.reject',
   'profile.needs_changes',
+  'storage.member_create',
+  'storage.member_update',
+  'storage.member_on',
+  'storage.member_off',
+  'storage.test',
+  'storage.resync',
+  'storage.remove',
+  'storage.mark_reset',
+  /** The system (the worker's held check) restored a held photo to the primary. */
+  'storage.held_restore',
 
   // support
   'ticket.reply',

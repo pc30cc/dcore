@@ -614,6 +614,7 @@ export const auditTarget = codes('audit_log', 'target_type', {
   prompt: [20, 'prompt'],
   support_reply: [21, 'support reply'],
   support_tag: [22, 'support tag'],
+  storage: [23, 'storage'],
 });
 export type AuditTarget = (typeof auditTarget.names)[number];
 
@@ -766,6 +767,87 @@ export const profileReviewState = codes('profile_reviews', 'state', {
 });
 export type ProfileReviewState = (typeof profileReviewState.names)[number];
 
+// Storage pool (0042). The wire names are the stored shapes' (`api/adminStorage.ts`: storageKinds,
+// storageS3Presets, storageMemberStatuses, storageCopiesValues), whose types these tables share.
+/** storage_members.kind: the driver. */
+export const storageKind = codes('storage_members', 'kind', {
+  s3: [1, 's3'],
+  ftp: [2, 'ftp'],
+});
+
+/** storage_members.preset: an S3 member's preset (an FTP member keeps 1). */
+export const storagePreset = codes('storage_members', 'preset', {
+  generic: [1, 'generic'],
+  r2: [2, 'r2'],
+  arvan: [3, 'arvan'],
+  minio: [4, 'minio'],
+});
+
+/** storage_members.status. */
+export const storageMemberStatus = codes('storage_members', 'status', {
+  off: [1, 'off'],
+  on: [2, 'on'],
+  emptying: [3, 'emptying'],
+  removed: [4, 'removed'],
+  abandoned: [5, 'abandoned'],
+});
+
+/** storage_members.copies: which variant sizes a member keeps. */
+export const storageCopies = codes('storage_members', 'copies', {
+  all: [1, 'all sizes'],
+  largest: [2, 'largest only'],
+});
+
+/** storage_places.role: a bucket of an S3 member, or an FTP member's folder. */
+export const storagePlaceRole = codes('storage_places', 'role', {
+  private: [1, 'private bucket'],
+  media: [2, 'media bucket'],
+  folder: [3, 'folder'],
+});
+export type StoragePlaceRole = (typeof storagePlaceRole.names)[number];
+
+/** storage_member_state.dirty_reason: why the repair set has entries. */
+export const storageDirtyReason = codes('storage_member_state', 'dirty_reason', {
+  copy_failed: [1, 'copy failed'],
+  check_missing: [2, 'check missing'],
+  check_mismatch: [3, 'check mismatch'],
+});
+export type StorageDirtyReason = (typeof storageDirtyReason.names)[number];
+
+/** storage_member_state.walk_reason: why only a full sync walk can repair a member. */
+export const storageWalkReason = codes('storage_member_state', 'walk_reason', {
+  enqueue_failed: [1, 'enqueue failed'],
+  repair_overflow: [2, 'repair set over its cap'],
+  repair_lost: [3, 'repair set lost'],
+  primary_moved: [4, 'primary moved'],
+});
+export type StorageWalkReason = (typeof storageWalkReason.names)[number];
+
+/** storage_deletes.kind: a photo row deleted (every store), or rejected or hidden (the mirrors only). */
+export const storageDeleteKind = codes('storage_deletes', 'kind', {
+  gone: [1, 'gone'],
+  rejected: [2, 'rejected or hidden'],
+});
+export type StorageDeleteKind = (typeof storageDeleteKind.names)[number];
+
+/** storage_delete_targets.last_error: why the last attempt at a target proved nothing. */
+export const storageDeleteError = codes('storage_delete_targets', 'last_error', {
+  not_proven: [1, 'not proven'],
+  connection: [2, 'connection'],
+  auth: [3, 'auth'],
+  rate_or_auth: [4, 'rate or auth'],
+  bucket_missing: [5, 'bucket missing'],
+  clock_skew: [6, 'clock skew'],
+  throttle: [7, 'throttled'],
+  redirect_refused: [8, 'redirect refused'],
+  versioning: [9, 'versioning or object lock'],
+  mark_missing: [10, 'mark missing'],
+  temp_left: [11, 'temporary file left'],
+  deadline: [12, 'deadline'],
+  other: [13, 'other'],
+});
+export type StorageDeleteError = (typeof storageDeleteError.names)[number];
+
 // support
 /** support_tickets.category: what a request is about (fixed; the labels are panel texts `catalog.support.<name>`). */
 export const supportCategory = codes('support_tickets', 'category', {
@@ -872,6 +954,15 @@ export const codeTables: readonly CodeTable<string>[] = [
 
   // app
   profileReviewState,
+  storageKind,
+  storagePreset,
+  storageMemberStatus,
+  storageCopies,
+  storagePlaceRole,
+  storageDirtyReason,
+  storageWalkReason,
+  storageDeleteKind,
+  storageDeleteError,
 
   // support
   supportCategory,

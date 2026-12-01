@@ -10,6 +10,8 @@ import {
   redisEnvShape,
   storageConfigOf,
   storageEnvShape,
+  storagePoolEnvShape,
+  storagePoolFlagsOf,
   storeConfigOf,
   storeEnvShape,
   type Env,
@@ -72,6 +74,11 @@ const envSchema = z
     ...databaseEnvShape,
     ...redisEnvShape,
     ...storageEnvShape,
+    // The storage pool's switches the API reads (the worker reads the rest).
+    STORAGE_ALLOW_INSECURE: storagePoolEnvShape.STORAGE_ALLOW_INSECURE,
+    STORAGE_PRIVATE_ALLOW: storagePoolEnvShape.STORAGE_PRIVATE_ALLOW,
+    // How long the database backups are kept (the backup service's own setting): the storage page names it at an abandon.
+    BACKUP_KEEP_DAYS: envInt(14, { min: 1, max: 3_650 }),
     ...storeEnvShape,
     HOST: z.string().default('0.0.0.0'),
     PORT: envInt(8080, { min: 1, max: 65_535 }),
@@ -350,6 +357,11 @@ export interface ApiConfig {
   };
   /** Object storage and the CDN of photos; undefined without S3_* (the photo routes answer 503). */
   storage: StorageConfig | undefined;
+  /**
+   * The storage pool's switches: plain http and FTP to a member (never in
+   * production), and the private addresses a member may be at, one by one.
+   */
+  storagePool: { allowInsecure: boolean; privateAllow: string[]; backupKeepDays: number };
   /** The website's origin (account deletion without signing in); undefined: https://<the brand's domains.legal>. */
   siteOrigin: string | undefined;
   /** LiveKit's server API and the identity key of calls; undefined: calls answer 503. */
@@ -375,6 +387,13 @@ function parseTrustProxy(value: string): TrustProxy {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+/** The pool's two switches the API reads, checked as the worker checks them (a range or insecure transport in production refused). */
+function storagePoolOf(env: { NODE_ENV: ApiConfig['env']; STORAGE_ALLOW_INSECURE: boolean; STORAGE_PRIVATE_ALLOW?: string | undefined; BACKUP_KEEP_DAYS: number }): ApiConfig['storagePool'] {
+  // The worker-only switches take their defaults here; only the two above are read.
+  const flags = storagePoolFlagsOf({ ...env, STORAGE_CONCURRENCY: 8, STORAGE_CTL_CONCURRENCY: 2, STORAGE_PRIMARY_MAX_RPS: 50, STORAGE_REPAIR_CAP: 50_000 });
+  return { allowInsecure: flags.allowInsecure, privateAllow: flags.privateAllow, backupKeepDays: env.BACKUP_KEEP_DAYS };
 }
 
 export function loadConfig(source: Env = process.env): ApiConfig {
@@ -464,6 +483,7 @@ export function loadConfig(source: Env = process.env): ApiConfig {
       fake: env.SMS_FAKE ?? (env.NODE_ENV === 'production' ? 'off' : env.NODE_ENV === 'test' ? 'memory' : 'log'),
     },
     storage: storageConfigOf(env),
+    storagePool: storagePoolOf(env),
     siteOrigin: env.SITE_ORIGIN,
     livekit:
       env.LIVEKIT_API_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_IDENTITY_SECRET

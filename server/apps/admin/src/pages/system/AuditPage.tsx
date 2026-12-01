@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
-import { isolate } from '@/i18n/translate';
+import { isolate, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { roleName } from '@/lib/admins';
 import { auditActionGroups, auditActionLabel, auditFiltered, auditTargetLabel, auditFiltersOf, auditParamsOf, auditQueryOf, auditRequestOf, auditTargetChoices, auditTargetValid, emptyAuditFilters, exportName, type AuditFilterState } from '@/lib/audit';
@@ -277,6 +277,7 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
 
   // app
   config: (entry) => configLink(configKeyOf(entry)),
+  storage: () => (isOwner(sessionState().me) ? '/app/providers/storage' : null),
 
   // support
   ticket: (entry) => (entry.targetRef && can(sessionState().me, 'support.read') ? `/support/${entry.targetRef}` : null),
@@ -292,7 +293,7 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
  * function answers null) shows its id. Each area adds its kinds under its
  * own anchor.
  */
-const targetNames: Partial<Record<AuditTarget, (entry: AuditEntry) => string | null>> = {
+const targetNames: Partial<Record<AuditTarget, (entry: AuditEntry, t: Translate) => string | null>> = {
   // dashboard
 
   // content
@@ -303,6 +304,8 @@ const targetNames: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   // growth
 
   // app
+  // A store by the name the owner gave it (its id is a pool number); the deployment's own store, member 0, by its words.
+  storage: (entry, t) => (entry.targetRef === '0' ? t('storage.name.deployment') : typeof entry.detail?.['name'] === 'string' ? entry.detail['name'] : null),
 
   // support
 
@@ -416,18 +419,22 @@ function TargetCell({ entry }: { entry: AuditEntry }) {
       </span>
     );
   }
-  const id = entry.user ?? targetNames[entry.targetType]?.(entry) ?? entry.targetRef ?? configKeyOf(entry);
+  const named = entry.user ? null : (targetNames[entry.targetType]?.(entry, t) ?? null);
+  const id = entry.user ?? named ?? entry.targetRef ?? configKeyOf(entry);
   const href = entry.user ? `/users/${entry.user}` : (targetLinks[entry.targetType]?.(entry) ?? null);
+  // A store's name is words (the page's direction, the text face); an id or a key is code (left to right, mono).
+  const name = named !== null && entry.targetType === 'storage';
+  const face = name ? 'text-xs break-words' : 'font-mono text-xs break-all';
   return (
     <span className="grid min-w-0">
       <span className="text-sm">{type}</span>
       {id &&
         (href ? (
-          <Link to={href} dir="ltr" className="w-fit font-mono text-xs break-all text-primary hover:underline">
+          <Link to={href} dir={name ? 'auto' : 'ltr'} className={cn('w-fit text-primary hover:underline', face)}>
             {id}
           </Link>
         ) : (
-          <span dir="ltr" className="w-fit font-mono text-xs break-all text-muted-foreground">
+          <span dir={name ? 'auto' : 'ltr'} className={cn('w-fit text-muted-foreground', face)}>
             {id}
           </span>
         ))}

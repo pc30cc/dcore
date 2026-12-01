@@ -281,6 +281,11 @@ services:
       - BUNDLED_S3_SECRET_ACCESS_KEY=${SERVICE_PASSWORD_64_S3APP}
       - BUNDLED_CDN_URL=${SERVICE_URL_MEDIA}
       - BUNDLED_CDN_SIGNING_KEY=${SERVICE_PASSWORD_64_MEDIASIGN}
+      # Storage pool members: plain http/FTP only outside production (check.sh); private addresses one by one.
+      - STORAGE_ALLOW_INSECURE=${STORAGE_ALLOW_INSECURE:-false}
+      - STORAGE_PRIVATE_ALLOW=${STORAGE_PRIVATE_ALLOW:-}
+      # The backups' keep days (the postgres service's own): named by the storage page at an abandon.
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
       - PUBLIC_API_URL=${SERVICE_URL_API}
       - PUBLIC_ADMIN_URL=${SERVICE_URL_ADMIN}
       - PUBLIC_SITE_URL=${SERVICE_URL_WEB}
@@ -396,6 +401,15 @@ services:
       - BUNDLED_S3_SECRET_ACCESS_KEY=${SERVICE_PASSWORD_64_S3APP}
       - BUNDLED_CDN_URL=${SERVICE_URL_MEDIA}
       - BUNDLED_CDN_SIGNING_KEY=${SERVICE_PASSWORD_64_MEDIASIGN}
+      # Storage pool members: plain http/FTP only outside production (check.sh); private addresses one by one.
+      - STORAGE_ALLOW_INSECURE=${STORAGE_ALLOW_INSECURE:-false}
+      - STORAGE_PRIVATE_ALLOW=${STORAGE_PRIVATE_ALLOW:-}
+      # The pool's lanes: storage slots per process (slow stores hold at most half), the control lane's slots,
+      # reads per second from the deployment store, and the entries a store's repair set may hold.
+      - STORAGE_CONCURRENCY=${STORAGE_CONCURRENCY:-8}
+      - STORAGE_CTL_CONCURRENCY=${STORAGE_CTL_CONCURRENCY:-2}
+      - STORAGE_PRIMARY_MAX_RPS=${STORAGE_PRIMARY_MAX_RPS:-50}
+      - STORAGE_REPAIR_CAP=${STORAGE_REPAIR_CAP:-50000}
       - PUBLIC_API_URL=${SERVICE_URL_API}
       - PUBLIC_ADMIN_URL=${SERVICE_URL_ADMIN}
       - PUBLIC_SITE_URL=${SERVICE_URL_WEB}

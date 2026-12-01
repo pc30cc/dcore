@@ -84,10 +84,22 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
             streams: writeBehindStreams.filter((name) => consumerDefinitions.some((c) => c.stream === services.keys.stream(name))),
             maint: config.maint.enabled,
           },
+          // app: the storage pool reads its members on every config move and reports the rev its view holds.
+          onConfigMove: services.storage ? () => services.storage!.reload() : undefined,
+          storageReport: services.storage ? () => services.storage!.report() : undefined,
           ...options.providers,
         })
       : null;
   await providers?.start();
+  // app: the storage pool before any queue worker takes a job: its view, the deployment store's mark, places and
+  // verdicts (D5), the outbound guard's blocked set. Bounded; what does not finish is tried again by the tick.
+  if (services.storage) {
+    await services.storage.guard.refreshBlocked().catch((error: unknown) => logger.warn({ err: error }, 'storage: the blocked addresses were not read'));
+    const primary = await services.storage.startPrimary();
+    services.storage.notePrimaryStart(primary);
+    if (primary !== 'ready') await services.storage.refresh();
+    logger.info({ primary }, 'storage: pool loaded');
+  }
 
   const workers: Worker[] = [];
   const schedulerQueues: Queue[] = [];
@@ -188,6 +200,8 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
     workers,
     stop() {
       stopping ??= (async () => {
+        // app: storage runs end at their next provider call and give back their permits and leases.
+        services.storage?.stopping();
         // Workers finish their active jobs before close() resolves.
         await Promise.allSettled([...workers.map((w) => w.close()), ...consumers.map((c) => c.stop())]);
         await Promise.allSettled(schedulerQueues.map((q) => q.close()));
@@ -203,6 +217,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
 
         // app
         await providers?.stop();
+        await services.storage?.close();
 
         // support
 

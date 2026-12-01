@@ -122,7 +122,8 @@ describe('publish targets from the environment', () => {
     expect(requests[1]).toMatchObject({ url: 'https://storage.example.org/zone/origins.json', init: { method: 'PUT', headers: { AccessKey: 'k-123', 'content-type': 'application/json' } } });
     status = 401;
     await expect(targetOf(put!, fetchFn).put(body)).rejects.toThrow(/mirror: answered 401/);
-    await expect(targetOf(s3!, fetchFn).put(body)).rejects.toThrow(/answered 401/);
+    // The S3 client names the method, status and code, never the answer's body.
+    await expect(targetOf(s3!, fetchFn).put(body)).rejects.toThrow(/PUT 401$/);
     const unreachable = async () => {
       throw new TypeError('fetch failed');
     };

@@ -424,3 +424,21 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     }
   });
 });
+
+describe('the deployment store\'s bootstrap policy (deploy/storage/bootstrap.sh)', () => {
+  it('lets the application read both buckets\' versioning and object lock answers (a delete proves nothing without them)', () => {
+    const script = readFileSync(join(DEPLOY, 'storage/bootstrap.sh'), 'utf8');
+    const block = /cat > "\$work\/app-policy\.json" <<JSON\n([\s\S]*?)\nJSON\n/.exec(script);
+    expect(block, 'the application policy heredoc').not.toBeNull();
+    const policy = JSON.parse(block![1]!) as { Statement: { Effect: string; Action: string[]; Resource: string[] }[] };
+    const buckets = ['arn:aws:s3:::$S3_BUCKET_PRIVATE', 'arn:aws:s3:::$S3_BUCKET_MEDIA'];
+    for (const action of ['s3:GetBucketVersioning', 's3:GetBucketObjectLockConfiguration', 's3:ListBucket']) {
+      for (const bucket of buckets) {
+        expect(policy.Statement.some((s) => s.Effect === 'Allow' && s.Action.includes(action) && s.Resource.includes(bucket)), `${action} on ${bucket}`).toBe(true);
+      }
+    }
+    // Nothing that changes a bucket's settings or reads object versions.
+    const all = policy.Statement.flatMap((s) => s.Action);
+    expect(all.filter((a) => /^s3:(Put|Delete)Bucket|Version|Retention|LegalHold|^s3:\*$/.test(a) && !a.startsWith("s3:GetBucket"))).toEqual([]);
+  });
+});

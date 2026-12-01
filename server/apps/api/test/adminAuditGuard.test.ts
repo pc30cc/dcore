@@ -21,6 +21,7 @@ import {
 } from './adminSupport.js';
 import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedTexts } from './moderationSupport.js';
 import { seedPurchase, type SeededPurchase } from './revenueSupport.js';
+import { createStorage, recordTest, s3Member, setState, snapshotHas, storageMember } from './storageSupport.js';
 import { hasInfrastructure } from './support.js';
 import { deadLetter, failJobs, failedKey } from './systemSupport.js';
 
@@ -509,6 +510,64 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/users/{id}/reject': {
       actions: ['profile.reject'],
       prepare: async () => send('POST', `/v1/admin/users/${(await person({ status: 2 })).publicUid}/reject`, { from: 'waiting', reasonText: 'Not a real person.' }),
+    },
+    'POST /v1/admin/storage/members': {
+      actions: ['storage.member_create'],
+      prepare: async () => send('POST', '/v1/admin/storage/members', s3Member()),
+      unchanged: () => h.redis.lrange(h.app.keys.storageRecent(), 0, -1),
+    },
+    'PUT /v1/admin/storage/members/{id}': {
+      actions: ['storage.member_update'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        return send('PUT', `/v1/admin/storage/members/${member.id}`, { baseVersion: member.version, secrets: { secretAccessKey: unique('guard-secret-') } });
+      },
+      unchanged: () => h.redis.lrange(h.app.keys.storageRecent(), 0, -1),
+    },
+    'POST /v1/admin/storage/members/{id}/test': {
+      actions: ['storage.test'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        await snapshotHas(h, member.id);
+        return send('POST', `/v1/admin/storage/members/${member.id}/test`, {});
+      },
+    },
+    'PUT /v1/admin/storage/members/{id}/state': {
+      actions: ['storage.member_on'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        await recordTest(h, member.id);
+        const view = await storageMember(h, superadmin.accessToken, member.id);
+        return send('PUT', `/v1/admin/storage/members/${member.id}/state`, { baseVersion: view.version, enabled: true, confirmName: member.name });
+      },
+      unchanged: () => h.redis.lrange(h.app.keys.storageRecent(), 0, -1),
+    },
+    'POST /v1/admin/storage/members/{id}/resync': {
+      actions: ['storage.resync'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        await recordTest(h, member.id);
+        await db.sql.query(`UPDATE storage_members SET status = 2, ever_on = true WHERE id = $1`, [member.id]);
+        return send('POST', `/v1/admin/storage/members/${member.id}/resync`, {});
+      },
+    },
+    'POST /v1/admin/storage/members/{id}/remove': {
+      actions: ['storage.remove'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        return send('POST', `/v1/admin/storage/members/${member.id}/remove`, { baseVersion: member.version, confirmName: member.name, mode: 'empty' });
+      },
+    },
+    'POST /v1/admin/storage/members/{id}/mark': {
+      actions: ['storage.mark_reset'],
+      prepare: async () => {
+        const member = await createStorage(h, superadmin.accessToken);
+        const version = await recordTest(h, member.id, { ok: false, tested: false, steps: [{ step: 'marks', ok: false, ms: 10, code: 'mark_missing' }] });
+        await setState(h, member.id, { mark_seen_version: version });
+        const view = await storageMember(h, superadmin.accessToken, member.id);
+        return send('POST', `/v1/admin/storage/members/${member.id}/mark`, { baseVersion: view.version, confirmName: member.name });
+      },
+      unchanged: () => h.redis.lrange(h.app.keys.storageRecent(), 0, -1),
     },
 
     // support
