@@ -237,3 +237,19 @@ describe('the photo queue', () => {
     expect(within(dialog).queryByText('1')).toBeNull();
   });
 });
+
+describe('the photo queue’s look', () => {
+  it('has one gradient action, Approve in the pane, and marks a labelled thumbnail', async () => {
+    renderPanel('/moderation/photos', queueApi());
+    const region = await screen.findByRole('region', { name: 'Photo under review' });
+    const gradients = [...document.querySelectorAll('main .bg-brand-gradient')];
+    expect(gradients).toHaveLength(1);
+    expect(region.contains(gradients[0]!)).toBe(true);
+    expect(gradients[0]!.getAttribute('aria-keyshortcuts')).toBe('A');
+    // A thumbnail the checks labelled carries the red mark (decorative: its name says the label); the next one does not.
+    const thumbs = within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button');
+    expect(thumbs[0]!.querySelector('.bg-destructive-dot')?.getAttribute('aria-hidden')).toBe('true');
+    expect(thumbs[0]!.getAttribute('aria-label')).toContain('Nudity');
+    expect(thumbs[1]!.querySelector('.bg-destructive-dot')).toBeNull();
+  });
+});

@@ -6,6 +6,7 @@ export const tr = {
   'nav.grants': 'Hediyeler ve düzeltmeler',
 
   'purchases.title': 'Satın almalar',
+  'purchases.intro': 'Her mağazanın satın almaları, en yeniler en üstte.',
   'purchases.state.all': 'Tüm durumlar',
   'purchases.search.label': 'Satın alma bul',
   'purchases.search.placeholder': 'Sipariş, jeton, satın alma veya kişi no',
@@ -100,6 +101,7 @@ export const tr = {
   'storeEventSource.bazaar': 'Cafe Bazaar kontrolü',
 
   'grants.title': 'Hediyeler ve düzeltmeler',
+  'grants.intro': 'Yöneticilerin verdiği plan günleri ile cüzdan hediyeleri ve düzeltmeleri.',
   'grants.tab.plans': 'Plan günleri',
   'grants.filter.label': 'Göster',
   'grants.filter.all': 'Tümü',

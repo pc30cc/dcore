@@ -1,11 +1,13 @@
 import type { AdminChatMessage, AdminChatRequest, AdminChatSummary, AdminUserDetail } from '@app/shared';
-import { ArrowLeft, ArrowRight, EyeOff, ImageIcon, MessagesSquare, Mic, Phone, PhoneMissed, RefreshCw, SmilePlus, Undo2, Video } from 'lucide-react';
+import { ArrowLeft, ArrowRight, EyeOff, ImageIcon, Inbox, MessagesSquare, Mic, Phone, PhoneMissed, RefreshCw, SmilePlus, Undo2, Video } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ChatBubble, ChatLine } from '@/components/chat/ChatBubble';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
@@ -81,9 +83,8 @@ export function ChatsTab({ user }: { user: AdminUserDetail }) {
       </div>
       {!none &&
         (open === null ? (
-          <div className="sticky top-20 hidden h-[calc(100dvh-7rem)] max-h-[52rem] min-h-[24rem] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground lg:flex">
-            <MessagesSquare className="size-6" aria-hidden="true" />
-            {t('chats.unselected')}
+          <div className="sticky top-20 hidden h-[calc(100dvh-7rem)] max-h-[52rem] min-h-[24rem] place-items-center rounded-xl border border-dashed border-border-strong bg-card/60 lg:grid">
+            <EmptyState icon={MessagesSquare} title={t('chats.unselected')} />
           </div>
         ) : (
           <Conversation
@@ -118,7 +119,7 @@ function ChatList({
   return (
     <Panel>
       {items.length > 0 && (
-        <div className="grid gap-1 border-b px-4 py-2 text-xs text-muted-foreground">
+        <div className="grid gap-1 border-b bg-muted/50 px-5 py-2.5 text-xs text-muted-foreground">
           <p>{t('chats.order')}</p>
           {partial && (
             <StatusDot tone="amber" className="text-xs whitespace-normal">
@@ -134,9 +135,9 @@ function ChatList({
           <LoadError error={chats.error} onRetry={() => void chats.refetch()} />
         </div>
       ) : items.length === 0 ? (
-        <Empty text={t('chats.empty')} />
+        <Empty icon={MessagesSquare} text={t('chats.empty')} />
       ) : (
-        <ul className="divide-y" aria-label={t('user.tab.chats')}>
+        <ul className="grid gap-0.5 p-2" aria-label={t('user.tab.chats')}>
           {items.map((chat) => (
             <li key={chat.id}>
               <ChatRow chat={chat} open={chat.id === open} state={state} onOpen={onOpen} />
@@ -168,9 +169,12 @@ function RequestList({ userId }: { userId: string }) {
   return (
     <section aria-labelledby={heading} className="mt-4">
       <Panel>
-        <h3 id={heading} className="border-b px-4 py-2 text-sm font-medium">
-          {t('chats.requests.title')}
-        </h3>
+        <div className="flex min-h-12 items-center gap-2.5 border-b px-5 py-2.5">
+          <IconChip icon={Inbox} size="sm" />
+          <h3 id={heading} className="text-card-title font-semibold">
+            {t('chats.requests.title')}
+          </h3>
+        </div>
         {requests.isPending ? (
           <TableSkeleton rows={2} />
         ) : requests.isError && items.length === 0 ? (
@@ -178,7 +182,7 @@ function RequestList({ userId }: { userId: string }) {
             <LoadError error={requests.error} onRetry={() => void requests.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <Empty text={t('chats.requests.empty')} />
+          <Empty icon={Inbox} text={t('chats.requests.empty')} />
         ) : (
           <ul className="divide-y" aria-labelledby={heading}>
             {items.map((request) => (
@@ -199,28 +203,28 @@ function RequestRow({ request }: { request: AdminChatRequest }) {
   const { t, locale } = useI18n();
   const name = request.other.status === 'purged' ? t('chats.deletedAccount') : (request.other.name ?? t('users.noName'));
   return (
-    <div className="grid gap-2 px-4 py-3 text-sm">
+    <div className="grid gap-2.5 px-5 py-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{t(request.direction === 'sent' ? 'chats.requests.sent' : 'chats.requests.received')}</Badge>
         {request.other.status === 'purged' ? (
           <span className="font-medium">{name}</span>
         ) : (
-          <Link to={`/users/${request.other.id}?tab=chats`} className="font-medium underline-offset-4 hover:underline">
+          <Link to={`/users/${request.other.id}?tab=chats`} className="rounded-sm font-semibold underline-offset-4 hover:underline">
             <bdi>{name}</bdi>
           </Link>
         )}
-        <StatusDot tone={requestTone[request.status]} className="text-xs">
+        <Badge variant={TONE_BADGE[requestTone[request.status]]} dot>
           {t(`requestStatus.${request.status}`)}
-        </StatusDot>
+        </Badge>
       </div>
-      <p dir="auto" className="rounded-lg bg-muted px-3 py-2 break-words whitespace-pre-wrap">
+      <p dir="auto" className="rounded-lg border bg-muted/60 px-3.5 py-2.5 leading-relaxed break-words whitespace-pre-wrap">
         {request.body}
       </p>
       <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         <span>{t('chats.requests.sentAt', { date: formatDateTime(request.sentAt, locale) })}</span>
         {request.decidedAt && <span>{t('chats.requests.endedAt', { date: formatDateTime(request.decidedAt, locale) })}</span>}
         {request.conversationId && (
-          <Link to={{ search: `?tab=chats&c=${request.conversationId}` }} className="underline-offset-4 hover:underline">
+          <Link to={{ search: `?tab=chats&c=${request.conversationId}` }} className="rounded-sm font-medium text-primary underline-offset-4 hover:underline">
             {t('chats.requests.open')}
           </Link>
         )}
@@ -248,14 +252,15 @@ function ChatRow({ chat, open, state, onOpen }: { chat: AdminChatSummary; open: 
       data-chat={chat.id}
       aria-current={open ? 'true' : undefined}
       onClick={() => onOpen(chat.id)}
-      className="flex items-start gap-3 px-4 py-3 outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=true]:bg-muted"
+      className="group relative flex items-start gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-muted/70 aria-[current=true]:bg-primary-soft"
     >
+      <span aria-hidden="true" className="absolute inset-y-2.5 start-0 hidden w-[3px] rounded-full bg-primary group-aria-[current=true]:block" />
       <Avatar url={chat.other.photoUrl} size={40} />
       <span className="grid min-w-0 flex-1 justify-items-start gap-1">
-        <span className="max-w-full truncate font-medium" title={name}>
+        <span className="max-w-full truncate font-semibold" title={name}>
           <bdi>{name}</bdi>
         </span>
-        <span dir="ltr" className="font-mono text-xs text-muted-foreground">
+        <span dir="ltr" className="font-mono text-xs leading-none text-muted-foreground">
           {chat.other.id}
         </span>
         <ChatBadges chat={chat} />
@@ -281,10 +286,10 @@ function ChatBadges({ chat }: { chat: AdminChatSummary }) {
   const { t } = useI18n();
   const hidden = chat.state === 'active' && chat.visibility;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <StatusDot tone={stateTone[chat.state]} className="text-xs whitespace-normal">
+    <span className="flex flex-wrap items-center gap-1.5">
+      <Badge variant={TONE_BADGE[stateTone[chat.state]]} dot>
         {t(`chats.state.${chat.state}` as MessageKey)}
-      </StatusDot>
+      </Badge>
       {chat.held && <Badge variant="destructive">{t('user.badge.held')}</Badge>}
       {hidden && !hidden.otherSeesSubject && <Badge variant="warning">{t('chats.hiddenFromOther')}</Badge>}
       {hidden && !hidden.subjectSeesOther && <Badge variant="warning">{t('chats.hiddenFromSubject')}</Badge>}
@@ -380,9 +385,9 @@ function Conversation({
       ref={section}
       tabIndex={-1}
       aria-label={chat ? t('chats.conversationWith', { name }) : t('chats.messages')}
-      className="flex h-[calc(100dvh-5rem)] max-h-[52rem] min-h-[24rem] min-w-0 scroll-mt-20 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs outline-none lg:sticky lg:top-20 lg:h-[calc(100dvh-7rem)]"
+      className="flex h-[calc(100dvh-5rem)] max-h-[52rem] min-h-[24rem] min-w-0 scroll-mt-20 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card outline-none lg:sticky lg:top-20 lg:h-[calc(100dvh-7rem)]"
     >
-      <header className="grid gap-2 border-b px-4 py-3">
+      <header className="grid gap-2.5 border-b px-5 py-4">
         <BackToList />
         {chat ? (
           <ConversationHeader chat={chat} fetching={query.isFetching && !query.isFetchingNextPage} onRefresh={() => void queryClient.resetQueries({ queryKey: queryKeys.userChat(user.id, conversationId) })} />
@@ -419,9 +424,9 @@ function Conversation({
           role="region"
           aria-label={t('chats.messages')}
           tabIndex={0}
-          className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset sm:px-4"
+          className="flex-1 overflow-y-auto overscroll-contain px-3 py-5 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]! sm:px-5"
         >
-          <div className="grid gap-4">
+          <div className="grid gap-5">
             {query.hasNextPage ? (
               <div className="grid justify-items-center gap-1">
                 {backlog && (
@@ -440,15 +445,15 @@ function Conversation({
             {items.length === 0 ? (
               // Older pages may still hold messages (a page that stopped early): no "no messages" then.
               !query.hasNextPage && (
-                <p className="py-8 text-center text-sm text-muted-foreground">
+                <p className="py-10 text-center text-sm text-muted-foreground">
                   {chat?.retentionDays ? t('chats.retention', { days: chat.retentionDays }) : t('chats.noMessages')}
                 </p>
               )
             ) : (
               days.map((group) => (
-                <div key={group.label} className="grid gap-2">
-                  <h3 className="justify-self-center rounded-full border bg-card px-3 py-0.5 text-xs font-normal text-muted-foreground">{group.label}</h3>
-                  <ol className="grid gap-2">
+                <div key={group.label} className="grid gap-3">
+                  <h3 className="flex items-center gap-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">{group.label}</h3>
+                  <ol className="grid gap-2.5">
                     {group.items.map((message) => (
                       <MessageItem key={message.id} message={message} names={{ subject: subjectName, other: name }} byId={byId} />
                     ))}
@@ -469,7 +474,7 @@ function BackToList() {
   const state: unknown = useLocation().state;
   const Back = dir === 'rtl' ? ArrowRight : ArrowLeft;
   return (
-    <Link to={{ search: '?tab=chats' }} state={state} className="inline-flex w-fit items-center gap-1 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hidden">
+    <Link to={{ search: '?tab=chats' }} state={state} className="inline-flex w-fit items-center gap-1.5 rounded-sm text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground lg:hidden">
       <Back className="size-4" aria-hidden="true" />
       {t('chats.back')}
     </Link>
@@ -493,11 +498,11 @@ function ConversationHeader({ chat, fetching, onRefresh }: { chat: AdminChatSumm
       <div className="flex items-start gap-3">
         <Avatar url={chat.other.photoUrl} size={40} />
         <div className="grid min-w-0 flex-1 justify-items-start gap-0.5">
-          <h2 className="flex max-w-full min-w-0 text-base font-semibold">
+          <h2 className="text-card-title flex max-w-full min-w-0 font-semibold">
             {purged ? (
               title
             ) : (
-              <Link to={`/users/${chat.other.id}?tab=chats&c=${chat.id}`} className="flex min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <Link to={`/users/${chat.other.id}?tab=chats&c=${chat.id}`} className="flex min-w-0 rounded-sm hover:underline">
                 {title}
               </Link>
             )}
@@ -506,7 +511,7 @@ function ConversationHeader({ chat, fetching, onRefresh }: { chat: AdminChatSumm
             {chat.other.id}
           </span>
         </div>
-        <Button variant="ghost" size="icon" onClick={onRefresh} disabled={fetching} aria-label={t('chats.refresh')} title={t('chats.refresh')}>
+        <Button variant="outline" size="icon" onClick={onRefresh} disabled={fetching} aria-label={t('chats.refresh')} title={t('chats.refresh')}>
           <RefreshCw className={cn(fetching && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
         </Button>
       </div>
@@ -563,7 +568,7 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
   if (message.kind === 'unsend') {
     const hidden = message.flags.includes('hidden');
     return (
-      <ChatLine icon={hidden ? EyeOff : Undo2} at={message.at} timeOnly note={note}>
+      <ChatLine icon={hidden ? EyeOff : Undo2} mirror={!hidden} at={message.at} timeOnly note={note}>
         <Worded text={(say) => (hidden ? say('chats.line.hidden') : say('chats.line.unsend', { name }))} />
       </ChatLine>
     );
@@ -620,7 +625,7 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
       badges={badges}
       quote={
         reply ? (
-          <span className="grid gap-0.5 border-s-2 border-foreground/20 ps-2 text-xs text-muted-foreground">
+          <span className="grid gap-0.5 rounded-md border-s-2 border-primary/60 bg-card/70 px-2.5 py-1.5 text-xs text-muted-foreground">
             <span className="font-medium">{t('chats.reply')}</span>
             {quote && (
               <span dir="auto" className="line-clamp-2 break-words">
@@ -638,3 +643,5 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
     </ChatBubble>
   );
 }
+
+const TONE_BADGE = { green: 'success', amber: 'warning', red: 'destructive', gray: 'muted' } as const;

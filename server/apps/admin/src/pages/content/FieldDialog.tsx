@@ -213,14 +213,12 @@ export function FieldDialog({ field, writer, onClose, onSaved }: { field: AdminF
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <code dir="ltr" className="rounded bg-muted px-2 py-0.5 text-sm">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2.5">
+              <code dir="ltr" className="rounded-md bg-card px-2 py-0.5 font-mono text-sm font-medium ring-1 ring-border ring-inset">
                 {form.key}
               </code>
-              <Badge variant="muted" className="font-normal">
-                {t(`fieldKind.${form.kind}` as MessageKey)}
-              </Badge>
-              {kindFixed && <span className="text-xs text-muted-foreground">{t('content.fields.fixed')}</span>}
+              <Badge variant="secondary">{t(`fieldKind.${form.kind}` as MessageKey)}</Badge>
+              {kindFixed && <span className="ms-auto text-xs text-muted-foreground">{t('content.fields.fixed')}</span>}
             </div>
           )}
 
@@ -362,7 +360,7 @@ export function FieldDialog({ field, writer, onClose, onSaved }: { field: AdminF
             </FormSection>
           )}
 
-          <FormSection title={t('content.fields.section.rules')} className="sm:grid-cols-2 sm:gap-x-10">
+          <FormSection title={t('content.fields.section.rules')} className="gap-2.5 sm:grid-cols-2">
             <SwitchRow
               id={`${id}-public`}
               label={t('content.fields.rule.public')}
@@ -466,9 +464,9 @@ function OptionList({ id, options, readOnly, invalid, onChange }: { id: string; 
         const n = formatPlain(index + 1, locale);
         const offeredId = `${id}-${option.key}-offered`;
         return (
-          <li key={option.key} className={cn('grid gap-2 rounded-lg border p-3', !option.active && 'bg-muted/40')}>
+          <li key={option.key} className={cn('grid gap-2.5 rounded-xl border p-3', option.active ? 'bg-card' : 'bg-muted/60')}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-sm font-medium">{t('content.fields.option.n', { n })}</span>
+              <span className={cn('text-sm font-semibold', !option.active && 'text-muted-foreground')}>{t('content.fields.option.n', { n })}</span>
               <span className="flex items-center gap-2">
                 <Switch
                   id={offeredId}
@@ -483,14 +481,23 @@ function OptionList({ id, options, readOnly, invalid, onChange }: { id: string; 
                 </label>
               </span>
               {!readOnly && (
-                <span className="ms-auto flex items-center">
-                  <Button type="button" variant="ghost" size="icon" disabled={index === 0} onClick={() => onChange(moved(options, index, -1))} aria-label={t('content.fields.option.up', { n })}>
+                <span className="ms-auto flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    disabled={index === 0}
+                    onClick={() => onChange(moved(options, index, -1))}
+                    aria-label={t('content.fields.option.up', { n })}
+                  >
                     <ArrowUp aria-hidden="true" />
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
+                    className="size-8"
                     disabled={index === options.length - 1}
                     onClick={() => onChange(moved(options, index, 1))}
                     aria-label={t('content.fields.option.down', { n })}
@@ -498,7 +505,14 @@ function OptionList({ id, options, readOnly, invalid, onChange }: { id: string; 
                     <ArrowDown aria-hidden="true" />
                   </Button>
                   {option.id === null && (
-                    <Button type="button" variant="ghost" size="icon" onClick={() => onChange(options.filter((_, i) => i !== index))} aria-label={t('content.fields.option.remove', { n })}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                      onClick={() => onChange(options.filter((_, i) => i !== index))}
+                      aria-label={t('content.fields.option.remove', { n })}
+                    >
                       <Trash2 aria-hidden="true" />
                     </Button>
                   )}

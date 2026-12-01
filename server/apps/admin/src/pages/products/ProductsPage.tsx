@@ -1,13 +1,14 @@
 import type { AdminPlan, AdminProduct, AppStore } from '@app/shared';
-import { Lock, MoreHorizontal, Pencil, Plus, Power, PowerOff, ShoppingBag } from 'lucide-react';
+import { Lock, MoreHorizontal, Package, Pencil, Plus, Power, PowerOff, Repeat, ShoppingBag, Store, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip } from '@/components/ui/icon-chip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -22,6 +23,7 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { badgeText } from '../plans/planText';
+import { Block, BlockHead, StatePill, WalletItemChip } from '../revenue/parts';
 import { ProductDialog } from './ProductDialog';
 import { itemText, periodText, storeText } from './productText';
 
@@ -39,10 +41,10 @@ export function ProductsPage() {
   const [params, setParams] = useSearchParams();
   const store: AppStore = params.get('store') === 'bazaar' ? 'bazaar' : 'play';
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader icon={ShoppingBag} title={t('products.title')} description={t('products.intro')} />
-      <Tabs value={store} onValueChange={(value) => setParams(value === 'play' ? {} : { store: value }, { replace: true })}>
-        <TabsList>
+      <Tabs value={store} onValueChange={(value) => setParams(value === 'play' ? {} : { store: value }, { replace: true })} className="min-w-0">
+        <TabsList aria-label={t('purchases.col.store')}>
           {storeOrder.map((code) => (
             <TabsTrigger key={code} value={code}>
               {t(storeText[code])}
@@ -50,7 +52,7 @@ export function ProductsPage() {
           ))}
         </TabsList>
         {storeOrder.map((code) => (
-          <TabsContent key={code} value={code}>
+          <TabsContent key={code} value={code} className="min-w-0">
             {code === store && <StoreProducts store={code} />}
           </TabsContent>
         ))}
@@ -95,11 +97,12 @@ function StoreProducts({ store }: { store: AppStore }) {
   const loading = products.isPending || plans.isPending;
 
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-sm text-muted-foreground">{store === 'play' ? t('products.store.play') : t('products.store.bazaar')}</p>
+    <div className="grid grid-cols-1 gap-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-card px-4 py-3.5 shadow-card sm:px-5">
+        <IconChip icon={Store} tone="blue" />
+        <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-secondary-foreground">{store === 'play' ? t('products.store.play') : t('products.store.bazaar')}</p>
         {canWrite && (
-          <Button onClick={() => setEditing({ kind: 'new' })} disabled={loading}>
+          <Button gradient onClick={() => setEditing({ kind: 'new' })} disabled={loading}>
             <Plus aria-hidden="true" />
             {t('products.new')}
           </Button>
@@ -107,6 +110,7 @@ function StoreProducts({ store }: { store: AppStore }) {
       </div>
 
       <ProductTable
+        icon={Repeat}
         title={t('products.subscriptions')}
         description={t('products.subscriptions.body')}
         store={store}
@@ -119,6 +123,7 @@ function StoreProducts({ store }: { store: AppStore }) {
         onToggle={setToggle}
       />
       <ProductTable
+        icon={Package}
         title={t('products.consumables')}
         description={t('products.consumables.body')}
         store={store}
@@ -157,6 +162,7 @@ function StoreProducts({ store }: { store: AppStore }) {
 }
 
 function ProductTable({
+  icon,
   title,
   description,
   store,
@@ -168,6 +174,7 @@ function ProductTable({
   onEdit,
   onToggle,
 }: {
+  icon: LucideIcon;
   title: string;
   description: string;
   store: AppStore;
@@ -186,27 +193,24 @@ function ProductTable({
     return plan ? localized(plan.names, locale, plan.key) : (key ?? '');
   };
   return (
-    <Card className="gap-0 overflow-hidden py-0">
-      <CardHeader className="border-b py-4">
-        <CardTitle className="text-base">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
+    <Block>
+      <BlockHead icon={icon} tone={subscription ? 'violet' : 'pink'} title={title} description={description} />
       {loading ? (
         <TableSkeleton rows={3} />
       ) : items.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t('products.empty')}</p>
+        <EmptyState compact icon={icon} title={t('products.empty')} />
       ) : (
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>{t('product.productId')}</TableHead>
-              {subscription && store === 'play' && <TableHead>{t('product.basePlanId')}</TableHead>}
+              {subscription && store === 'play' && <TableHead className="hidden sm:table-cell">{t('product.basePlanId')}</TableHead>}
               <TableHead>{subscription ? t('product.plan') : t('product.grants')}</TableHead>
-              {subscription && <TableHead>{t('product.period')}</TableHead>}
-              <TableHead>{t('plan.badge')}</TableHead>
-              <TableHead>{t('plan.sort')}</TableHead>
-              <TableHead>{t('product.listPrice')}</TableHead>
-              <TableHead>{t('product.status')}</TableHead>
+              {subscription && <TableHead className="hidden md:table-cell">{t('product.period')}</TableHead>}
+              <TableHead className="hidden xl:table-cell">{t('plan.badge')}</TableHead>
+              <TableHead className="hidden xl:table-cell">{t('plan.sort')}</TableHead>
+              <TableHead className="hidden lg:table-cell">{t('product.listPrice')}</TableHead>
+              <TableHead className="hidden sm:table-cell">{t('product.status')}</TableHead>
               <TableHead>
                 <span className="sr-only">{t('common.actions')}</span>
               </TableHead>
@@ -215,9 +219,9 @@ function ProductTable({
           <TableBody>
             {items.map((product) => (
               <TableRow key={product.id}>
-                <TableCell>
+                <TableCell className="py-3.5">
                   <span className="flex items-center gap-2">
-                    <code dir="ltr" className="text-sm font-medium">
+                    <code dir="ltr" className="font-mono text-xs font-semibold sm:text-[0.8125rem]">
                       {product.productId}
                     </code>
                     {product.hasPurchases && (
@@ -227,38 +231,51 @@ function ProductTable({
                       </span>
                     )}
                   </span>
+                  {/* On a phone the base plan, the period and the state sit here (their columns are hidden). */}
+                  <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-secondary-foreground md:hidden">
+                    {subscription && store === 'play' && product.basePlanId && (
+                      <code dir="ltr" className="inline-flex h-5 items-center rounded-md bg-muted px-1.5 font-mono font-medium sm:hidden">
+                        {product.basePlanId}
+                      </code>
+                    )}
+                    {subscription && product.period && product.period in periodText && <span>{t(periodText[product.period as keyof typeof periodText])}</span>}
+                    <StatePill tone={product.active ? 'green' : 'gray'} className="sm:hidden">
+                      {product.active ? t('product.on') : t('product.off')}
+                    </StatePill>
+                  </span>
                 </TableCell>
                 {subscription && store === 'play' && (
-                  <TableCell>
-                    <code dir="ltr" className="text-sm text-muted-foreground">
+                  <TableCell className="hidden sm:table-cell">
+                    <code dir="ltr" className="inline-flex h-6 items-center rounded-md bg-muted px-2 font-mono text-xs font-medium text-secondary-foreground">
                       {product.basePlanId}
                     </code>
                   </TableCell>
                 )}
                 <TableCell>
                   {subscription ? (
-                    <span className="grid justify-items-start">
-                      <span>{planName(product.plan)}</span>
-                      <code dir="ltr" className="text-xs text-muted-foreground">
+                    <span className="grid justify-items-start gap-0.5">
+                      <span className="font-medium">{planName(product.plan)}</span>
+                      <code dir="ltr" className="font-mono text-xs text-muted-foreground">
                         {product.plan}
                       </code>
                     </span>
                   ) : (
-                    <span className="tabular-nums">
+                    <span className="inline-flex items-center gap-2.5 font-medium tabular-nums">
+                      {product.item && <WalletItemChip item={product.item} size="sm" className="hidden sm:grid" />}
                       {t('product.grantsLine', { item: product.item ? t(itemText[product.item]) : t('common.none'), count: formatNumber(product.quantity ?? 0, locale) })}
                     </span>
                   )}
                 </TableCell>
-                {subscription && <TableCell className="whitespace-nowrap">{product.period && product.period in periodText ? (
+                {subscription && <TableCell className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{product.period && product.period in periodText ? (
                       t(periodText[product.period as keyof typeof periodText])
                     ) : (
                       <code dir="ltr">{product.period}</code>
                     )}</TableCell>}
-                <TableCell>{product.badge ? <Badge variant="secondary">{t(badgeText[product.badge])}</Badge> : <span className="text-muted-foreground">—</span>}</TableCell>
-                <TableCell className="tabular-nums">{formatNumber(product.sort, locale)}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{product.listPrice ? formatPrice(product.listPrice, locale) : <span className="text-muted-foreground">—</span>}</TableCell>
-                <TableCell>
-                  <StatusDot tone={product.active ? 'green' : 'gray'}>{product.active ? t('product.on') : t('product.off')}</StatusDot>
+                <TableCell className="hidden xl:table-cell">{product.badge ? <Badge>{t(badgeText[product.badge])}</Badge> : <span className="text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="hidden text-secondary-foreground tabular-nums xl:table-cell">{formatNumber(product.sort, locale)}</TableCell>
+                <TableCell className="hidden font-medium whitespace-nowrap tabular-nums lg:table-cell">{product.listPrice ? formatPrice(product.listPrice, locale) : <span className="font-normal text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="hidden sm:table-cell">
+                  <StatePill tone={product.active ? 'green' : 'gray'}>{product.active ? t('product.on') : t('product.off')}</StatePill>
                 </TableCell>
                 <TableCell className="text-end">
                   {canWrite && (
@@ -286,6 +303,6 @@ function ProductTable({
           </TableBody>
         </Table>
       )}
-    </Card>
+    </Block>
   );
 }

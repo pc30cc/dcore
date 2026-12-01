@@ -1,12 +1,15 @@
 import type { AdminSystemHealth } from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { Activity, ChevronDown, Cpu, Database, HeartPulse, Layers, MemoryStick, Server, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { CardBody } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { IconChip } from '@/components/ui/icon-chip';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatTime, joinFacts } from '@/lib/format';
+import { formatDateTime, formatNumber, formatTime, joinFacts } from '@/lib/format';
 import { behind, formatBytes, formatLatency, formatShare, memoryTone, queueLabel } from '@/lib/system';
 import { cn } from '@/lib/utils';
-import { CardQuery, Code, SystemCard } from './parts';
+import { CardQuery, Code, SystemCard, TONE_TEXT } from './parts';
 
 type Health = AdminSystemHealth;
 type Valkey = Health['valkey'][number];
@@ -20,14 +23,16 @@ type Valkey = Health['valkey'][number];
 export function HealthCard({ query }: { query: UseQueryResult<Health> }) {
   const { t } = useI18n();
   return (
-    <SystemCard title={t('jobs.health.title')}>
+    <SystemCard title={t('jobs.health.title')} icon={Activity}>
       <CardQuery query={query} rows={4}>
         {(health) => (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <CardBody className="grid gap-6">
             <Services health={health} />
-            <Workers health={health} />
-            <Servers health={health} />
-          </div>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Workers health={health} />
+              <Servers health={health} />
+            </div>
+          </CardBody>
         )}
       </CardQuery>
     </SystemCard>
@@ -37,50 +42,48 @@ export function HealthCard({ query }: { query: UseQueryResult<Health> }) {
 function Up({ up, latencyMs }: { up: boolean; latencyMs?: number }) {
   const { t, locale } = useI18n();
   return (
-    <span className="flex flex-wrap items-center justify-end gap-x-2">
-      <StatusDot tone={up ? 'green' : 'red'} className={cn(!up && 'font-medium text-destructive')}>
+    <>
+      <Badge variant={up ? 'success' : 'destructive'} dot>
         {t(up ? 'jobs.health.up' : 'jobs.health.down')}
-      </StatusDot>
+      </Badge>
       {up && latencyMs !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{formatLatency(latencyMs, locale, t)}</span>}
-    </span>
+    </>
   );
 }
 
-const BAR: Readonly<Record<ReturnType<typeof memoryTone>, string>> = { green: 'bg-emerald-500', amber: 'bg-amber-500', red: 'bg-red-500' };
+const BAR: Readonly<Record<ReturnType<typeof memoryTone>, string>> = { green: 'bg-success-dot', amber: 'bg-warning-dot', red: 'bg-destructive-dot' };
 
 function Memory({ valkey }: { valkey: Valkey }) {
   const { t, locale } = useI18n();
   if (valkey.usedBytes === null) return null;
   if (valkey.maxBytes === null) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        {joinFacts([formatBytes(valkey.usedBytes, locale), t('jobs.health.noLimit')], locale)}
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">{joinFacts([formatBytes(valkey.usedBytes, locale), t('jobs.health.noLimit')], locale)}</p>;
   }
   const share = Math.min(1, valkey.usedBytes / valkey.maxBytes);
   const tone = memoryTone(valkey.usedBytes, valkey.maxBytes);
   const percent = formatShare(share, locale, t);
   return (
-    <div className="grid gap-1">
+    <div className="grid gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
         <span className="text-muted-foreground">{t('jobs.health.memory', { used: formatBytes(valkey.usedBytes, locale), max: formatBytes(valkey.maxBytes, locale) })}</span>
-        <span className={cn('font-medium tabular-nums', tone === 'red' ? 'text-destructive' : tone === 'amber' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>{percent}</span>
+        <span className={cn('tabular-nums', tone === 'green' ? 'font-medium text-muted-foreground' : TONE_TEXT[tone])}>{percent}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+      <div className="h-1.5 overflow-hidden rounded-full bg-accent" aria-hidden="true">
         <div className={cn('h-full rounded-full', BAR[tone])} style={{ width: `${Math.max(2, share * 100)}%` }} />
       </div>
     </div>
   );
 }
 
-function ServiceRow({ label, children, below }: { label: string; children: ReactNode; below?: ReactNode }) {
+/** One of the services the panel and the workers stand on: its chip and name, its state, and what more it says. */
+function ServiceTile({ icon, label, children, below }: { icon: LucideIcon; label: string; children: ReactNode; below?: ReactNode }) {
   return (
-    <li className="grid gap-1.5 py-2.5 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="text-sm">{label}</span>
-        {children}
-      </div>
+    <li className="grid min-w-0 content-start gap-3 rounded-xl border bg-muted/40 p-3.5">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <IconChip icon={icon} />
+        <span className="min-w-0 text-sm font-semibold">{label}</span>
+      </span>
+      <span className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">{children}</span>
       {below}
     </li>
   );
@@ -92,29 +95,31 @@ function Services({ health }: { health: Health }) {
   const core = valkey('core');
   const cache = valkey('cache');
   return (
-    <ul className="grid content-start divide-y">
-      <ServiceRow label={t('jobs.health.database')}>
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ServiceTile icon={Database} label={t('jobs.health.database')}>
         <Up up={health.database.status === 'up'} latencyMs={health.database.latencyMs} />
-      </ServiceRow>
+      </ServiceTile>
       {core && (
-        <ServiceRow label={t('jobs.health.core')} below={core.status === 'up' && <Memory valkey={core} />}>
+        <ServiceTile icon={MemoryStick} label={t('jobs.health.core')} below={core.status === 'up' && <Memory valkey={core} />}>
           <Up up={core.status === 'up'} latencyMs={core.latencyMs} />
-        </ServiceRow>
+        </ServiceTile>
       )}
       {cache && (
-        <ServiceRow label={t('jobs.health.cache')} below={cache.status === 'up' && !cache.sharedWithCore && <Memory valkey={cache} />}>
+        <ServiceTile icon={Layers} label={t('jobs.health.cache')} below={cache.status === 'up' && !cache.sharedWithCore && <Memory valkey={cache} />}>
           {cache.sharedWithCore ? <span className="text-sm text-muted-foreground">{t('jobs.health.shared')}</span> : <Up up={cache.status === 'up'} latencyMs={cache.latencyMs} />}
-        </ServiceRow>
+        </ServiceTile>
       )}
-      <ServiceRow label={t('jobs.health.runner')}>
+      <ServiceTile icon={HeartPulse} label={t('jobs.health.runner')}>
         {health.heartbeat ? (
-          <StatusDot tone="green">{t('jobs.health.beat', { time: formatTime(health.heartbeat.at, locale) })}</StatusDot>
+          <Badge variant="success" dot>
+            {t('jobs.health.beat', { time: formatTime(health.heartbeat.at, locale) })}
+          </Badge>
         ) : (
-          <StatusDot tone="red" className="font-medium text-destructive">
+          <Badge variant="destructive" dot>
             {t('jobs.health.noBeat')}
-          </StatusDot>
+          </Badge>
         )}
-      </ServiceRow>
+      </ServiceTile>
     </ul>
   );
 }
@@ -130,7 +135,11 @@ function ProcessFacts({ at, startedAt, cfgVersion, current }: { at: string; star
       {cfgVersion !== null && (
         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {t('jobs.health.settings', { version: cfgVersion })}
-          {behind(cfgVersion, current) && <Badge variant="warning">{t('jobs.health.behind')}</Badge>}
+          {behind(cfgVersion, current) && (
+            <Badge variant="warning" dot>
+              {t('jobs.health.behind')}
+            </Badge>
+          )}
         </span>
       )}
     </>
@@ -140,19 +149,39 @@ function ProcessFacts({ at, startedAt, cfgVersion, current }: { at: string; star
 function ProcessList({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
   const { locale } = useI18n();
   return (
-    <div className="grid content-start gap-2">
-      <h3 className="flex items-center gap-2 text-sm font-medium">
+    <div className="grid min-w-0 content-start gap-2.5">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
         {title}
-        <span className="text-muted-foreground tabular-nums">{new Intl.NumberFormat(locale).format(count)}</span>
+        <Badge variant="muted" className="min-w-6 tabular-nums">
+          {formatNumber(count, locale)}
+        </Badge>
       </h3>
       {count === 0 ? (
-        <StatusDot tone="red" className="font-medium text-destructive">
-          {empty}
-        </StatusDot>
+        <div className="rounded-xl border border-dashed px-3.5 py-3">
+          <Badge variant="destructive" dot>
+            {empty}
+          </Badge>
+        </div>
       ) : (
-        <ul className="grid divide-y rounded-lg border">{children}</ul>
+        <ul className="grid divide-y rounded-xl border">{children}</ul>
       )}
     </div>
+  );
+}
+
+/** A process heard from: its chip, its name and marks, then its facts. */
+function ProcessRow({ icon, name, marks, children }: { icon: LucideIcon; name: string; marks?: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex min-w-0 items-start gap-3 px-3.5 py-3">
+      <IconChip icon={icon} size="sm" className="mt-0.5" />
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <Code className="text-sm font-medium">{name}</Code>
+          {marks}
+        </span>
+        {children}
+      </span>
+    </li>
   );
 }
 
@@ -161,16 +190,15 @@ function Workers({ health }: { health: Health }) {
   return (
     <ProcessList title={t('jobs.health.workers')} count={health.workers.length} empty={t('jobs.health.workers.none')}>
       {health.workers.map((worker) => (
-        <li key={worker.name} className="grid gap-1 px-3 py-2.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <Code className="text-sm">{worker.name}</Code>
-            {worker.maint && <Badge variant="secondary">{t('dashboard.queue.maint')}</Badge>}
-          </span>
+        <ProcessRow key={worker.name} icon={Cpu} name={worker.name} marks={worker.maint && <Badge variant="secondary">{t('dashboard.queue.maint')}</Badge>}>
           <ProcessFacts at={worker.at} startedAt={worker.startedAt} cfgVersion={worker.cfgVersion} current={health.config.version} />
           {worker.queues.length > 0 && (
-            <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer select-none">{t('jobs.health.queues', { count: worker.queues.length })}</summary>
-              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            <details className="group text-xs text-muted-foreground">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm font-medium select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                {t('jobs.health.queues', { count: worker.queues.length })}
+              </summary>
+              <ul className="mt-2 flex flex-wrap gap-1.5">
                 {worker.queues.map((queue) => (
                   <li key={queue}>
                     <Badge variant="outline">{queueLabel(queue, t).name}</Badge>
@@ -179,7 +207,7 @@ function Workers({ health }: { health: Health }) {
               </ul>
             </details>
           )}
-        </li>
+        </ProcessRow>
       ))}
     </ProcessList>
   );
@@ -190,18 +218,16 @@ function Servers({ health }: { health: Health }) {
   return (
     <ProcessList title={t('jobs.health.servers')} count={health.apis.length} empty={t('jobs.health.servers.none')}>
       {health.apis.map((api) => (
-        <li key={api.name} className="grid gap-1 px-3 py-2.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <Code className="text-sm">{api.name}</Code>
-            {api.self && <Badge variant="muted">{t('jobs.health.self')}</Badge>}
-          </span>
+        <ProcessRow key={api.name} icon={Server} name={api.name} marks={api.self && <Badge variant="info">{t('jobs.health.self')}</Badge>}>
           <ProcessFacts at={api.at} startedAt={api.startedAt} cfgVersion={api.cfgVersion} current={health.config.version} />
           {api.rolesFailing && (
-            <StatusDot tone="red" className="text-xs font-medium text-destructive">
-              {t('jobs.health.rolesFailing')}
-            </StatusDot>
+            <span>
+              <Badge variant="destructive" dot>
+                {t('jobs.health.rolesFailing')}
+              </Badge>
+            </span>
           )}
-        </li>
+        </ProcessRow>
       ))}
     </ProcessList>
   );

@@ -61,8 +61,19 @@ describe('the roles page', () => {
     const support = await card('Support');
     expect(await support.findByText('Admins: 2')).toBeTruthy();
     expect(support.getByText('Permissions: 5')).toBeTruthy();
+    // A role nobody holds says so in words, not with a lone 0 (a Persian ۰ reads like a dot).
+    expect(await (await card('Marketing')).findByText('No admins yet')).toBeTruthy();
     expect(support.getByRole('button', { name: 'Edit permissions of Support' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /^Edit permissions of / })).toHaveLength(6);
+    // Two columns, each its own stack (no shared rows: a short card beside a tall one leaves no hole, and opening one
+    // grows only its own column). The first half fills the first column, so the order reads down one, then the next.
+    const columns = [...document.querySelectorAll('[data-roles-column]')];
+    expect(columns).toHaveLength(2);
+    expect(columns[0]!.parentElement!.className).toContain('md:grid-cols-2');
+    expect(columns[0]!.parentElement!.className).toContain('items-start');
+    const names = columns.map((column) => within(column as HTMLElement).getAllByRole('listitem').filter((li) => li.parentElement === column).length);
+    expect(names[0]! - names[1]!).toBeGreaterThanOrEqual(0);
+    expect(names[0]! - names[1]!).toBeLessThanOrEqual(1);
   });
 
   it('gives an admin who only reads no Edit at all', async () => {

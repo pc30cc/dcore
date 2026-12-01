@@ -135,8 +135,9 @@ describe('runs and tones', () => {
   it('word a task’s figures where it has words, the span ones as a length of time later, and keep any other key', () => {
     expect(runFigureLabel('maint', 'fields-resync', 'purgedUsers', t('en'))).toEqual({ name: 'Answers deleted (people)', mono: false });
     expect(runFigureLabel('maint', 'fields-resync', 'again', t('fa'))).toEqual({ name: 'اجرای دوباره', mono: false });
-    // The words are the task's own: the same key of another task keeps its code.
-    expect(runFigureLabel('maint', 'sessions-cleanup', 'chunks', t('en'))).toEqual({ name: 'chunks', mono: true });
+    // The words are the task's own: a key no task of this build reports keeps its code.
+    expect(runFigureLabel('maint', 'sessions-cleanup', 'later', t('en'))).toEqual({ name: 'later', mono: true });
+    expect(runFigureLabel('maint', 'partitions', 'again', t('en'))).toEqual({ name: 'again', mono: true });
     expect(runFigureValue('maint', 'fields-resync', 'again', 120_000, t('en'), 'en')).toBe(`${unbreakable('2 min')} later`);
     expect(runFigureValue('maint', 'fields-resync', 'again', 45_000, t('fa'), 'fa')).toBe(`${unbreakable('۴۵ ثانیه')} بعد`);
     expect(runFigureValue('maint', 'fields-resync', 'again', 1_500, t('tr'), 'tr')).toBe(`${unbreakable(formatShortSpan(1_500, 'tr'))} sonra`);
@@ -144,6 +145,51 @@ describe('runs and tones', () => {
     expect(runFigureValue('maint', 'fields-resync', 'bumped', false, t('fa'), 'fa')).toBe('خیر');
     // A number of another task is a number, never a length.
     expect(runFigureValue('maint', 'sessions-cleanup', 'again', 120_000, t('en'), 'en')).toBe('120,000');
+  });
+
+  it('word every figure a recorded task reports, in every language, never by its key', () => {
+    // The numbers and switches of each recorded job's result (the worker's own result types; `leased` is the run's state).
+    const figures: Readonly<Record<string, readonly string[]>> = {
+      'maint/partitions': ['ensured', 'dropped', 'deferred', 'held'],
+      'maint/active-drain': ['ids', 'written', 'batches'],
+      'maint/sessions-cleanup': ['deleted', 'chunks'],
+      'maint/lk-rebuild': ['likes', 'added', 'full', 'skipped', 'chunks'],
+      'maint/fields-resync': ['chunks', 'purgedFields', 'purgedUsers', 'bumped', 'again'],
+      'chat/read-flush': ['conversations', 'written', 'statements'],
+      'stats/live': ['online', 'testActive'],
+      'account/deletion-sweep': ['purges', 'fanouts'],
+      'account/support-sweep': ['closed', 'purgedAccounts', 'deleted'],
+      'safety/moderation-sweep': ['queued'],
+      'safety/requests-sweep': ['expired', 'deleted'],
+      'safety/evidence-sweep': ['purged'],
+      'iap/checks': ['rechecks', 'actions', 'queued', 'pending', 'noIntegration', 'grants'],
+      'iap/voided': ['fromMs', 'toMs', 'pages', 'entries', 'revoked', 'failed', 'complete'],
+      'system/origins-publish': ['version'],
+    };
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      for (const [task, keys] of Object.entries(figures)) {
+        const [queue, name] = task.split('/') as [string, string];
+        for (const key of keys) {
+          const label = runFigureLabel(queue, name, key, t(locale));
+          expect(label.mono, `${locale} ${task} ${key}`).toBe(false);
+          expect(label.name).not.toBe(key);
+          // Persian never sets a middle dot (it would read as a zero beside its digits).
+          if (locale === 'fa') expect(label.name).not.toContain('·');
+        }
+      }
+    }
+  });
+
+  it('write a sweep’s window as moments, in the panel’s calendar and digits', () => {
+    const at = Date.UTC(2026, 10, 28, 4, 43);
+    expect(runFigureValue('iap', 'voided', 'fromMs', at, t('en'), 'en')).toBe(formatDateTime(new Date(at).toISOString(), 'en'));
+    expect(runFigureValue('iap', 'voided', 'toMs', at, t('fa'), 'fa')).toBe(formatDateTime(new Date(at).toISOString(), 'fa'));
+    expect(runFigureValue('iap', 'voided', 'toMs', at, t('fa'), 'fa')).not.toMatch(/[0-9]/);
+    // Its counts stay counts, its switch a yes or no.
+    expect(runFigureValue('iap', 'voided', 'entries', 1_204, t('en'), 'en')).toBe('1,204');
+    expect(runFigureValue('iap', 'voided', 'complete', true, t('tr'), 'tr')).toBe(translate('tr', 'common.yes'));
+    // A moment of another task is a number.
+    expect(runFigureValue('iap', 'checks', 'fromMs', 12, t('en'), 'en')).toBe('12');
   });
 
   it('bound a failed group’s action to the count shown only when the page counted every failed job', () => {

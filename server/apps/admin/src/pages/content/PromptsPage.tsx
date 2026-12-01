@@ -1,5 +1,5 @@
 import { PROMPT_TEXT_MAX, type AdminPrompt } from '@app/shared';
-import { ArrowUpDown, MessageSquareQuote, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowUpDown, MessageSquareQuote, Mic, Plus, TriangleAlert, Type } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { focusFirstInput } from '@/lib/dialogFocus';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -78,8 +79,9 @@ export function PromptsPage() {
     }
   }
 
-  const newButton = (
-    <Button onClick={() => setEditing('new')}>
+  // The page's one main action: the brand's gradient in the head; in the empty list it is a plain button.
+  const newButton = (gradient: boolean) => (
+    <Button gradient={gradient} onClick={() => setEditing('new')}>
       <Plus aria-hidden="true" />
       {t('content.prompts.new')}
     </Button>
@@ -90,11 +92,12 @@ export function PromptsPage() {
       <PageHeader
         icon={MessageSquareQuote}
         title={t('content.prompts.title')}
+        description={t('content.prompts.intro')}
         actions={
           writer &&
           items.length > 0 && (
             <>
-              {newButton}
+              {newButton(true)}
               {items.length > 1 && (
                 <Button variant="outline" onClick={() => setOrdering(true)}>
                   <ArrowUpDown aria-hidden="true" />
@@ -113,7 +116,7 @@ export function PromptsPage() {
             <LoadError error={prompts.error} onRetry={() => void prompts.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyCatalogue text={t('content.prompts.empty')} action={writer ? newButton : undefined} />
+          <EmptyCatalogue icon={MessageSquareQuote} text={t('content.prompts.empty')} action={writer ? newButton(false) : undefined} />
         ) : (
           <Table>
             <TableHeader>
@@ -121,8 +124,8 @@ export function PromptsPage() {
                 <TableHead>{t('content.prompts.col.prompt')}</TableHead>
                 <TableHead className="hidden sm:table-cell">{t('content.prompts.col.languages')}</TableHead>
                 <TableHead className="hidden md:table-cell">{t('content.prompts.col.kind')}</TableHead>
-                <TableHead className="w-20">{t('content.prompts.col.active')}</TableHead>
-                <TableHead className="w-12">
+                <TableHead className="w-24">{t('content.prompts.col.active')}</TableHead>
+                <TableHead className="w-14">
                   <span className="sr-only">{t('common.actions')}</span>
                 </TableHead>
               </TableRow>
@@ -132,16 +135,20 @@ export function PromptsPage() {
                 const text = textOf(prompt);
                 return (
                   <TableRow key={prompt.id} className={cn(!prompt.active && 'text-muted-foreground')}>
-                    <TableCell className="max-w-0 min-w-48 whitespace-normal sm:max-w-none">
-                      <span className="block break-words">
-                        <bdi>{text}</bdi>
+                    <TableCell className="max-w-0 min-w-48 py-3.5 whitespace-normal sm:max-w-none">
+                      <span className="flex min-w-0 items-center gap-3">
+                        <IconChip icon={prompt.kind === 'voice' ? Mic : MessageSquareQuote} className={cn(!prompt.active && 'opacity-60')} />
+                        <span className={cn('min-w-0 break-words', prompt.active ? 'font-semibold text-foreground' : 'font-medium')}>
+                          <bdi>{text}</bdi>
+                        </span>
                       </span>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <LanguageChips texts={prompt.texts} />
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
-                      <Badge variant="muted" className="font-normal">
+                      <Badge variant={prompt.kind === 'voice' ? 'info' : 'secondary'}>
+                        {prompt.kind === 'voice' ? <Mic aria-hidden="true" /> : <Type aria-hidden="true" />}
                         {t(`promptKind.${prompt.kind}` as MessageKey)}
                       </Badge>
                     </TableCell>

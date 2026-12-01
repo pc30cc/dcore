@@ -1,5 +1,5 @@
 import { smsProviders, type AdminConfigItem, type AdminProvider, type AppConfig, type SmsProviderName } from '@app/shared';
-import { ChevronUp, Plus, Trash2, X } from 'lucide-react';
+import { ChevronUp, Plus, Route, Trash2, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { appKeys, latestChange, putConfig, storeConfigItem, useSmsRouting } from '@/lib/appSettings';
+import { formatPlain } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { fieldText, problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
@@ -141,6 +142,7 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
 
   return (
     <SettingsCard
+      icon={Route}
       title={t('providers.routing.title')}
       writable={writable}
       dirty={dirty}
@@ -154,12 +156,12 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
         setNotice(null);
       }}
     >
-      <ul className="grid gap-4">
+      <ul className="grid divide-y overflow-hidden rounded-xl border">
         {form.routes.map((route, i) => {
           const prefixError = problems[`routes/${i}/prefix`];
           const listError = problems[`routes/${i}/providers`];
           return (
-            <li key={route.rowId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:gap-3">
+            <li key={route.rowId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 bg-card p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:gap-3">
               <div className="grid gap-1">
                 <Input
                   dir="ltr"
@@ -193,7 +195,7 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="col-start-2 row-start-1 justify-self-end sm:col-start-3"
+                className="col-start-2 row-start-1 justify-self-end text-muted-foreground hover:text-destructive sm:col-start-3"
                 aria-label={t('providers.routing.remove', {
                   prefix: route.prefix.trim(),
                 })}
@@ -209,8 +211,8 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
             </li>
           );
         })}
-        <li className="grid gap-2 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-start sm:gap-3">
-          <span className="text-sm font-medium sm:pt-2">{t('providers.routing.default')}</span>
+        <li className="grid gap-2 bg-muted/50 p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-start sm:gap-3">
+          <span className="text-sm font-semibold sm:pt-2">{t('providers.routing.default')}</span>
           <Chips
             label={t('providers.routing.default')}
             value={form.fallback}
@@ -262,22 +264,25 @@ function Chips({
   error?: string | undefined;
   onChange: (next: SmsProviderName[]) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const left = smsProviders.filter((name) => !value.includes(name));
   return (
     <div className={cn('grid min-w-0 gap-1.5', className)} role="group" aria-label={label}>
       <div className="flex min-h-9 flex-wrap items-center gap-2">
         {value.length === 0 && empty && <span className="text-sm text-muted-foreground">{empty}</span>}
         {value.map((name, i) => (
-          <span key={name} className="inline-flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 ps-2 pe-0.5 text-sm">
-            <bdi>{t(smsName[name])}</bdi>
+          <span key={name} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border-strong bg-card py-0.5 ps-1 pe-0.5 text-sm shadow-xs">
+            <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-[0.6875rem] font-semibold text-secondary-foreground tabular-nums">
+              {formatPlain(i + 1, locale)}
+            </span>
+            <bdi className="font-medium">{t(smsName[name])}</bdi>
             {name !== 'fake' && unset(name) && <Badge variant="warning">{t('providers.routing.notSetUp')}</Badge>}
             {i > 0 && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-6"
+                className="size-6 rounded-full"
                 aria-label={t('providers.routing.earlier', {
                   name: t(smsName[name]),
                 })}
@@ -290,7 +295,7 @@ function Chips({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-6"
+              className="size-6 rounded-full"
               aria-label={t('providers.routing.removeProvider', {
                 name: t(smsName[name]),
               })}

@@ -1,6 +1,6 @@
 import { textRejectReason, type AdminUserDetail, type SideEffects } from '@app/shared';
-import { ArrowLeft, ArrowRight, LogOut, MoreHorizontal, Pencil, ShieldAlert, ShieldCheck, ShieldOff, Trash2, TriangleAlert, Undo2, UserX } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, Lock, LogOut, MoreHorizontal, Pencil, ShieldAlert, ShieldOff, Trash2, TriangleAlert, Undo2, UserX } from 'lucide-react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useFromList } from '@/lib/listState';
 import { Field } from '@/components/form/Field';
@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { ActionDialog, type ActionKind } from '@/components/moderation/ActionDialog';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -30,7 +30,8 @@ import { queryClient, queryKeys, storeUser, useUser } from '@/lib/queries';
 import { can, isOwner } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
-import { savedToast, statusTone, type UserTab } from '@/lib/users';
+import { savedToast, type UserTab } from '@/lib/users';
+import { PersonMarks, StatusBadge } from './parts';
 import { ChatsTab } from './tabs/ChatsTab';
 import { ModerationTab } from './tabs/ModerationTab';
 import { AuditTab, ConsentsTab, DevicesTab, PurchasesTab, ReportsTab, SessionsTab, WalletTab } from './tabs/RecordTabs';
@@ -49,25 +50,44 @@ export function UserPage() {
   // An id the API does not know, or one that is not an id at all: nothing to retry.
   const missing = code === 'not_found' || code === 'validation_failed';
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
-      <PageHeader
-        eyebrow={<BackToUsers />}
-        title={
-          missing ? (
-            t('user.notFound')
-          ) : (
-            <span className="flex items-center gap-4" aria-hidden="true">
-              <Skeleton className="size-14 rounded-full" />
-              <span className="grid gap-2">
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-4 w-32" />
-              </span>
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      {missing ? (
+        <PageHeader eyebrow={<BackToUsers />} title={t('user.notFound')} />
+      ) : (
+        <PersonHead
+          avatar={<Skeleton className="size-14 rounded-full sm:size-16" />}
+          title={<Skeleton className="h-8 w-56 max-w-full" />}
+          meta={
+            <span className="flex items-center gap-2" aria-hidden="true">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-6 w-16 rounded-full" />
             </span>
-          )
-        }
-      />
+          }
+        />
+      )}
       {user.isPending && <TableSkeleton rows={4} />}
       {user.isError && !missing && <LoadError error={user.error} onRetry={() => void user.refetch()} />}
+    </div>
+  );
+}
+
+/**
+ * A person's head: the way back, then the face beside the large title (the
+ * name), a line of facts under it and the actions at the end. The face sits
+ * outside the heading, so the heading is the name alone.
+ */
+function PersonHead({ avatar, title, meta, actions, crumb }: { avatar: ReactNode; title: ReactNode; meta?: ReactNode; actions?: ReactNode; crumb?: string }) {
+  return (
+    <div className="grid gap-2">
+      <div className="text-[0.8125rem] font-medium text-muted-foreground">
+        <BackToUsers />
+      </div>
+      <div className="flex min-w-0 items-start gap-4 sm:items-center sm:gap-5">
+        <span className="mt-1 shrink-0 sm:mt-0">{avatar}</span>
+        <div className="min-w-0 flex-1">
+          <PageHeader title={title} meta={meta} actions={actions} crumb={crumb} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -77,7 +97,7 @@ function BackToUsers() {
   const from = useFromList();
   const Back = dir === 'rtl' ? ArrowRight : ArrowLeft;
   return (
-    <Link to={`/users${from}`} className="inline-flex items-center gap-1 hover:text-foreground">
+    <Link to={`/users${from}`} className="inline-flex items-center gap-1.5 rounded-sm transition-colors hover:text-foreground">
       <Back className="size-4" aria-hidden="true" />
       {t('users.title')}
     </Link>
@@ -149,14 +169,21 @@ function UserView({ user }: { user: AdminUserDetail }) {
   const noteBody = () => (note.trim() ? { note: note.trim() } : {});
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
-      <PageHeader
-        eyebrow={<BackToUsers />}
-        title={<UserTitle user={user} />}
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PersonHead
+        avatar={<Avatar url={user.photoUrl} size={64} className="size-14 sm:size-16" />}
+        // A long name wraps to two lines (the full name on hover), never cut on a phone.
+        title={
+          <bdi className="line-clamp-2 break-words whitespace-normal" title={user.name ?? undefined}>
+            {user.name ?? t('users.noName')}
+          </bdi>
+        }
+        crumb={user.name ?? t('users.noName')}
+        meta={<UserFacts user={user} />}
         actions={
           <>
             {isOwner(me) && live && (
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex h-9 cursor-pointer items-center gap-2.5 rounded-lg border border-border-strong bg-card px-3 text-sm font-medium text-secondary-foreground">
                 <Switch checked={user.test} onCheckedChange={(checked) => setOpen({ kind: 'test', on: checked })} aria-label={t('user.testAccount')} />
                 {t('user.testAccount')}
               </label>
@@ -167,16 +194,17 @@ function UserView({ user }: { user: AdminUserDetail }) {
                   <Button variant="outline">
                     <MoreHorizontal aria-hidden="true" />
                     {t('user.actions')}
+                    <ChevronDown className="text-muted-foreground" aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-52">
+                <DropdownMenuContent align="end" className="min-w-56">
                   {live && allow.warn && <MenuItem icon={TriangleAlert} labelKey="action.menu.warn" onSelect={() => setOpen({ kind: 'warn' })} />}
                   {live && allow.suspend && <MenuItem icon={ShieldAlert} labelKey="action.menu.suspend" onSelect={() => setOpen({ kind: 'suspend' })} />}
                   {live && allow.ban && <MenuItem icon={ShieldOff} labelKey="action.menu.ban" onSelect={() => setOpen({ kind: 'ban' })} />}
                   {live && allow.shadowban && <MenuItem icon={UserX} labelKey="action.menu.shadowban" onSelect={() => setOpen({ kind: 'shadowban' })} />}
-                  {live && allow.lift && <MenuItem icon={Undo2} labelKey="action.menu.lift" onSelect={() => setOpen({ kind: 'lift' })} />}
+                  {live && allow.lift && <MenuItem icon={Undo2} mirror labelKey="action.menu.lift" onSelect={() => setOpen({ kind: 'lift' })} />}
                   {penalties && (allow.signOut || allow.rename) && <DropdownMenuSeparator />}
-                  {allow.signOut && <MenuItem icon={LogOut} labelKey="action.menu.signOut" onSelect={() => setOpen({ kind: 'signOut' })} />}
+                  {allow.signOut && <MenuItem icon={LogOut} mirror labelKey="action.menu.signOut" onSelect={() => setOpen({ kind: 'signOut' })} />}
                   {allow.rename && <MenuItem icon={Pencil} labelKey="action.menu.rename" onSelect={() => setOpen({ kind: 'rename' })} />}
                   {allow.delete && (
                     <>
@@ -201,7 +229,7 @@ function UserView({ user }: { user: AdminUserDetail }) {
         dir={dir}
         className="min-w-0"
       >
-        <TabsScroller value={tab} className="lg:mx-0 lg:px-0">
+        <TabsScroller value={tab} className="border-b pb-3 lg:mx-0 lg:px-1">
           <TabsList>
             {tabs
               .filter((item) => item.shown)
@@ -296,11 +324,23 @@ function UserView({ user }: { user: AdminUserDetail }) {
   );
 }
 
-function MenuItem({ icon: Icon, labelKey, onSelect, destructive = false }: { icon: typeof Pencil; labelKey: MessageKey; onSelect: () => void; destructive?: boolean }) {
+function MenuItem({
+  icon: Icon,
+  labelKey,
+  onSelect,
+  destructive = false,
+  mirror = false,
+}: {
+  icon: typeof Pencil;
+  labelKey: MessageKey;
+  onSelect: () => void;
+  destructive?: boolean;
+  mirror?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <DropdownMenuItem destructive={destructive} onSelect={onSelect}>
-      <Icon aria-hidden="true" />
+      <Icon aria-hidden="true" className={mirror ? 'rtl:-scale-x-100' : undefined} />
       {t(labelKey)}
     </DropdownMenuItem>
   );
@@ -316,37 +356,30 @@ function NoteField({ value, onChange }: { value: string; onChange: (value: strin
   );
 }
 
-function UserTitle({ user }: { user: AdminUserDetail }) {
+/** The facts under a person's name: the public id (copies itself), the state and the marks. */
+function UserFacts({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
   return (
-    <span className="flex min-w-0 items-center gap-4">
-      <Avatar url={user.photoUrl} size={56} />
-      <span className="grid min-w-0 gap-1">
-        <span className="truncate">
-          <bdi>{user.name ?? t('users.noName')}</bdi>
-        </span>
-        <span className="flex flex-wrap items-center gap-2 text-sm font-normal">
-          <CopyId value={user.id} />
-          <StatusDot tone={statusTone[user.status]}>{t(`status.account.${user.status}` as MessageKey)}</StatusDot>
-          {user.shadowbanned && <Badge variant="warning">{t('user.badge.shadowbanned')}</Badge>}
-          {user.test && <Badge variant="secondary">{t('user.badge.test')}</Badge>}
-          {user.verified && (
-            <Badge variant="success">
-              <ShieldCheck aria-hidden="true" />
-              {t('user.badge.verified')}
-            </Badge>
-          )}
-          {user.heldNow && <Badge variant="destructive">{t('user.badge.held')}</Badge>}
-          {user.status === 'deleted' && user.purgeAt && (
-            <Badge variant="muted">
-              {t('user.badge.deleted', {
-                date: formatDate(user.purgeAt, locale),
-              })}
-            </Badge>
-          )}
-        </span>
+    <>
+      <CopyId value={user.id} />
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={user.status} />
+        <PersonMarks verified={user.verified} shadowbanned={user.shadowbanned} test={user.test} />
+        {user.heldNow && (
+          <Badge variant="destructive">
+            <Lock aria-hidden="true" />
+            {t('user.badge.held')}
+          </Badge>
+        )}
+        {user.status === 'deleted' && user.purgeAt && (
+          <Badge variant="muted">
+            {t('user.badge.deleted', {
+              date: formatDate(user.purgeAt, locale),
+            })}
+          </Badge>
+        )}
       </span>
-    </span>
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { AdminHold, LegalHoldKind } from '@app/shared';
-import { Lock, MoreHorizontal, Plus, Unlock } from 'lucide-react';
+import { ChevronDown, Lock, MoreHorizontal, Plus, Unlock } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CopyId } from '@/components/CopyId';
@@ -8,7 +8,9 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
@@ -19,13 +21,13 @@ import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
-import { asciiDigits, formatDate } from '@/lib/format';
+import { asciiDigits, factSeparator, formatDate } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { holdKindTone, holdKinds } from '@/lib/moderation';
 import { problemText } from '@/lib/problemText';
 import { queryClient, useHolds } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
-import { EmptyLine, RefreshButton } from './QueueParts';
+import { RefreshButton } from './QueueParts';
 
 type HoldState = 'active' | 'released';
 
@@ -52,20 +54,31 @@ export function HoldsPage() {
         actions={
           <>
             <RefreshButton onClick={() => void holds.refetch()} busy={holds.isFetching} />
-            <Button onClick={() => setCreating(true)}>
+            <Button gradient onClick={() => setCreating(true)}>
               <Plus aria-hidden="true" />
               {t('holds.new')}
             </Button>
           </>
         }
       />
-      <Tabs value={state} onValueChange={(value) => setParams(value === 'active' ? {} : { state: value }, { replace: true })} dir={dir} className="gap-4">
-        <TabsList aria-label={t('holds.title')}>
-          <TabsTrigger value="active">{t('holds.active')}</TabsTrigger>
-          <TabsTrigger value="released">{t('holds.released')}</TabsTrigger>
-        </TabsList>
-        <TabsContent value={state}>
-          <section className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs">
+      <Tabs
+        value={state}
+        onValueChange={(value) =>
+          setParams(value === 'active' ? {} : { state: value }, {
+            replace: true,
+          })
+        }
+        dir={dir}
+        className="min-w-0 gap-0"
+      >
+        <Card className="gap-0 overflow-hidden py-0">
+          <div className="flex items-center gap-3 border-b px-4 py-3">
+            <TabsList aria-label={t('holds.title')}>
+              <TabsTrigger value="active">{t('holds.active')}</TabsTrigger>
+              <TabsTrigger value="released">{t('holds.released')}</TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value={state} className="flex flex-col">
             {holds.isPending ? (
               <TableSkeleton />
             ) : holds.isError && items.length === 0 ? (
@@ -73,19 +86,20 @@ export function HoldsPage() {
                 <LoadError error={holds.error} onRetry={() => void holds.refetch()} />
               </div>
             ) : items.length === 0 ? (
-              <EmptyLine text={t('holds.empty')} />
+              <EmptyState icon={state === 'released' ? Unlock : Lock} title={t('holds.empty')} />
             ) : (
               <HoldTable rows={items} released={state === 'released'} onRelease={setReleasing} />
             )}
             {holds.hasNextPage && (
-              <div className="border-t p-3 text-center">
+              <div className="flex justify-center border-t px-4 py-3">
                 <Button variant="outline" size="sm" onClick={() => void holds.fetchNextPage()} disabled={holds.isFetchingNextPage}>
+                  <ChevronDown aria-hidden="true" />
                   {t('common.loadMore')}
                 </Button>
               </div>
             )}
-          </section>
-        </TabsContent>
+          </TabsContent>
+        </Card>
       </Tabs>
       {creating && (
         <NewHoldDialog
@@ -131,7 +145,7 @@ function HoldTable({ rows, released, onRelease }: { rows: readonly AdminHold[]; 
         {rows.map((hold) => (
           <TableRow key={hold.id}>
             <TableCell>
-              <Badge variant={holdKindTone[hold.kind]} className="whitespace-normal sm:whitespace-nowrap">
+              <Badge variant={holdKindTone[hold.kind]} dot className="whitespace-normal sm:whitespace-nowrap">
                 {t(`holdKind.${hold.kind}` as MessageKey)}
               </Badge>
             </TableCell>
@@ -174,17 +188,11 @@ function HoldTable({ rows, released, onRelease }: { rows: readonly AdminHold[]; 
             </TableCell>
             <TableCell className="hidden text-sm sm:table-cell">
               <span className="grid">
-                <span className="whitespace-nowrap">{formatDate(hold.createdAt, locale)}</span>
+                <span className="whitespace-nowrap tabular-nums">{formatDate(hold.createdAt, locale)}</span>
                 <span className="text-xs text-muted-foreground">{hold.createdBy?.displayName ?? t('common.automatic')}</span>
               </span>
             </TableCell>
-            <TableCell className="hidden lg:table-cell">
-              {hold.authorityRef ? (
-                <CaseNumber value={hold.authorityRef} />
-              ) : (
-                <span className="text-muted-foreground">{t('common.none')}</span>
-              )}
-            </TableCell>
+            <TableCell className="hidden lg:table-cell">{hold.authorityRef ? <CaseNumber value={hold.authorityRef} /> : <span className="text-muted-foreground">{t('common.none')}</span>}</TableCell>
             <TableCell className="hidden text-sm lg:table-cell">
               {hold.filing ? (
                 <span className="grid">
@@ -213,7 +221,13 @@ function HoldTable({ rows, released, onRelease }: { rows: readonly AdminHold[]; 
               <TableCell className="text-end">
                 <DropdownMenu dir={dir}>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={t('holds.actionsFor', { what: holdName(hold, t) })}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('holds.actionsFor', {
+                        what: holdName(hold, t, locale),
+                      })}
+                    >
                       <MoreHorizontal aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -239,9 +253,9 @@ export function CaseNumber({ value }: { value: string }) {
 }
 
 /** A hold named for a menu or a title: its kind and what it keeps. */
-function holdName(hold: AdminHold, t: ReturnType<typeof useI18n>['t']): string {
+function holdName(hold: AdminHold, t: ReturnType<typeof useI18n>['t'], locale: ReturnType<typeof useI18n>['locale']): string {
   const what = hold.user ? (hold.user.name ?? hold.user.id) : t('holds.conversation', { id: hold.conversationId ?? '' });
-  return `${t(`holdKind.${hold.kind}` as MessageKey)} · ${what}`;
+  return `${t(`holdKind.${hold.kind}` as MessageKey)}${factSeparator(locale)}${what}`;
 }
 
 /** What a hold keeps, in brief: its kind, the person or the conversation, the report and the case. */
@@ -249,7 +263,7 @@ function HoldSummary({ hold }: { hold: AdminHold }) {
   const { t } = useI18n();
   const caseRef = hold.authorityRef ?? hold.filing?.externalRef ?? null;
   return (
-    <div className="grid gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
+    <div className="grid gap-2.5 rounded-lg border bg-muted px-3.5 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={holdKindTone[hold.kind]}>{t(`holdKind.${hold.kind}` as MessageKey)}</Badge>
         {hold.filing && <span className="text-muted-foreground">{t(`authority.${hold.filing.authority}` as MessageKey)}</span>}
@@ -295,9 +309,7 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: AdminHold; onClose: ()
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const title = hold.user
-    ? t('holds.release.titleUser', { name: hold.user.name ?? hold.user.id })
-    : t('holds.release.titleConversation', { id: hold.conversationId ?? '' });
+  const title = hold.user ? t('holds.release.titleUser', { name: hold.user.name ?? hold.user.id }) : t('holds.release.titleConversation', { id: hold.conversationId ?? '' });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -308,7 +320,10 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: AdminHold; onClose: ()
     if (busy) return;
     setBusy(true);
     try {
-      await apiRequest(`/v1/admin/holds/${hold.id}/release`, { method: 'POST', body: { reason: reason.trim() } });
+      await apiRequest(`/v1/admin/holds/${hold.id}/release`, {
+        method: 'POST',
+        body: { reason: reason.trim() },
+      });
       onDone();
     } catch (failure) {
       showToast((t, lang) => problemText(asApiError(failure), t, lang), 'error', 6_000);
@@ -343,7 +358,11 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: AdminHold; onClose: ()
 }
 
 /** A field the API refused, by its pointer (a value of the wrong form). */
-const POINTERS: Readonly<Record<string, 'user' | 'conversationId' | 'reportId'>> = { '/user': 'user', '/conversationId': 'conversationId', '/reportId': 'reportId' };
+const POINTERS: Readonly<Record<string, 'user' | 'conversationId' | 'reportId'>> = {
+  '/user': 'user',
+  '/conversationId': 'conversationId',
+  '/reportId': 'reportId',
+};
 
 const ERROR_FIELDS: Readonly<Record<string, 'user' | 'conversationId' | 'reportId'>> = {
   unknown_user: 'user',
@@ -427,7 +446,9 @@ export function NewHoldDialog({ initial = {}, onClose, onDone }: { initial?: New
               {(control) => <Input {...control} dir="ltr" className="font-mono" maxLength={13} value={user} onChange={(event) => setUser(event.target.value)} autoComplete="off" />}
             </Field>
             <Field id={`${id}-conversation`} label={t('holds.field.conversation')} error={errors.conversationId}>
-              {(control) => <Input {...control} dir="ltr" inputMode="numeric" className="font-mono" value={conversationId} onChange={(event) => setConversationId(event.target.value)} autoComplete="off" />}
+              {(control) => (
+                <Input {...control} dir="ltr" inputMode="numeric" className="font-mono" value={conversationId} onChange={(event) => setConversationId(event.target.value)} autoComplete="off" />
+              )}
             </Field>
             <Field id={`${id}-report`} label={t('holds.field.report')} optional={t('form.optional')} error={errors.reportId}>
               {(control) => <Input {...control} dir="ltr" inputMode="numeric" className="font-mono" value={reportId} onChange={(event) => setReportId(event.target.value)} autoComplete="off" />}

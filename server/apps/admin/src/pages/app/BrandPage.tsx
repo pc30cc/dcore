@@ -1,14 +1,13 @@
 import { BRAND_APP_NAME_MAX, type AdminBrand, type BrandValueKey } from '@app/shared';
-import { ArrowDown, ArrowUp, ExternalLink, Image as ImageIcon, Info, Lock, Palette, Plus, Save, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, AtSign, Clock, ExternalLink, Image as ImageIcon, Info, Link2, Lock, Package, Palette, Plus, Save, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -38,12 +37,14 @@ import { runtimeConfig } from '@/lib/runtimeConfig';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { cn } from '@/lib/utils';
+import { PendingPage } from './PendingPage';
 
 /** `/app/brand`: the app's name, support e-mail, legal links and welcome pictures as the app reads them at run time. */
 export function BrandPage() {
+  const { t } = useI18n();
   const brand = useBrandSettings();
-  if (brand.isPending) return <TableSkeleton rows={6} />;
-  if (brand.isError) return <LoadError error={brand.error} onRetry={() => void brand.refetch()} />;
+  if (brand.isPending || brand.isError) return <PendingPage title={t('brand.title')} description={t('brand.intro')} width="max-w-6xl" query={brand} />;
   return <BrandEditor key={brand.data.version} view={brand.data} />;
 }
 
@@ -126,7 +127,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
 
   return (
     <form
-      className="mx-auto grid max-w-5xl grid-cols-1 gap-6 pb-24"
+      className="mx-auto grid max-w-6xl grid-cols-1 gap-6 pb-24"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -136,9 +137,11 @@ function BrandEditor({ view }: { view: AdminBrand }) {
       <PageHeader
         icon={Palette}
         title={t('brand.title')}
+        description={t('brand.intro')}
         meta={
           view.updatedAt && (
-            <span className="text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="size-3.5 shrink-0" aria-hidden="true" />
               {view.updatedBy ? (
                 <Worded
                   text={(t) =>
@@ -171,7 +174,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
       )}
 
       <fieldset disabled={!canWrite || saving} className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-2">
-        <Section title={t('brand.name.title')}>
+        <Section icon={AtSign} title={t('brand.name.title')}>
           <Field
             id={`${id}-appName`}
             label={
@@ -215,7 +218,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
           </Field>
         </Section>
 
-        <Section title={t('brand.legal.title')} badge={canWrite && !canLegal ? <LegalLock /> : undefined}>
+        <Section icon={Link2} title={t('brand.legal.title')} badge={canWrite && !canLegal ? <LegalLock /> : undefined}>
           {brandUrlKeys.map((key) => (
             <Field key={key} id={`${id}-${key}`} label={t(brandLabel[key])} error={problems[key] && t(problems[key])}>
               {(control) => (
@@ -231,7 +234,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
                     value={form.values[key]}
                     onChange={(event) => setValue(key, event.target.value)}
                   />
-                  <Button asChild variant="ghost" size="icon" className="shrink-0">
+                  <Button asChild variant="outline" size="icon" className="shrink-0 text-muted-foreground hover:text-foreground">
                     <a href={effective(key)} target="_blank" rel="noreferrer" aria-label={t('brand.open', { name: t(brandLabel[key]) })} title={t('brand.open', { name: t(brandLabel[key]) })}>
                       <ExternalLink aria-hidden="true" />
                     </a>
@@ -242,19 +245,22 @@ function BrandEditor({ view }: { view: AdminBrand }) {
           ))}
         </Section>
 
-        <Section title={t('brand.welcome.title')} className="lg:col-span-2">
+        <Section icon={ImageIcon} title={t('brand.welcome.title')} className="lg:col-span-2">
           {form.images.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('brand.welcome.empty')}</p>
+            <p className="flex items-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+              <ImageIcon className="size-4 shrink-0" aria-hidden="true" />
+              {t('brand.welcome.empty')}
+            </p>
           ) : (
-            <ol className="grid gap-3">
+            <ol className="grid divide-y overflow-hidden rounded-xl border">
               {form.images.map((row, i) => {
                 const error = problems[`images/${i}`];
                 const inputId = `${id}-image-${row.rowId}`;
                 const label = t('brand.welcome.url', { n: i + 1 });
                 return (
-                  <li key={row.rowId} className="grid gap-1">
-                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                      <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted text-muted-foreground">
+                  <li key={row.rowId} className="grid gap-1 bg-card px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+                      <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground ring-1 ring-border ring-inset">
                         {previewable(row.url.trim(), cdnOrigin) ? <img src={row.url.trim()} alt="" className="size-full object-cover" /> : <ImageIcon className="size-4" aria-hidden="true" />}
                       </span>
                       <Input
@@ -270,27 +276,43 @@ function BrandEditor({ view }: { view: AdminBrand }) {
                         value={row.url}
                         onChange={(event) => setImages(form.images.map((held, j) => (j === i ? { ...held, url: event.target.value } : held)))}
                       />
-                      <div className="ms-auto flex shrink-0">
-                        <Button type="button" variant="ghost" size="icon" disabled={i === 0} aria-label={t('brand.welcome.up', { n: i + 1 })} onClick={() => setImages(swap(form.images, i, i - 1))}>
+                      <div className="ms-auto flex shrink-0 gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          disabled={i === 0}
+                          aria-label={t('brand.welcome.up', { n: i + 1 })}
+                          onClick={() => setImages(swap(form.images, i, i - 1))}
+                        >
                           <ArrowUp aria-hidden="true" />
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
+                          className="size-8"
                           disabled={i === form.images.length - 1}
                           aria-label={t('brand.welcome.down', { n: i + 1 })}
                           onClick={() => setImages(swap(form.images, i, i + 1))}
                         >
                           <ArrowDown aria-hidden="true" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon" aria-label={t('brand.welcome.remove', { n: i + 1 })} onClick={() => setImages(form.images.filter((_, j) => j !== i))}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          aria-label={t('brand.welcome.remove', { n: i + 1 })}
+                          onClick={() => setImages(form.images.filter((_, j) => j !== i))}
+                        >
                           <Trash2 aria-hidden="true" />
                         </Button>
                       </div>
                     </div>
                     {error && (
-                      <p id={`${inputId}-error`} className="text-sm text-destructive">
+                      <p id={`${inputId}-error`} className="ps-15 text-sm text-destructive">
                         {t(error)}
                       </p>
                     )}
@@ -308,38 +330,47 @@ function BrandEditor({ view }: { view: AdminBrand }) {
         </Section>
       </fieldset>
 
-      <Section title={t('brand.build.title')} badge={<Badge variant="muted">{t('brand.build.badge')}</Badge>}>
-        <dl className="grid gap-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-8">
-          <dt className="text-muted-foreground">{t('brand.build.id')}</dt>
-          <dd dir="ltr" className="justify-self-start font-mono">
-            {view.brandId}
-          </dd>
-          <dt className="text-muted-foreground">{t('brand.build.colors')}</dt>
-          <dd className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
-            {COLOR_ROLES.flatMap((role) =>
-              THEMES.map((theme) => (
-                <span key={`${role}-${theme}`} className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-6 shrink-0 rounded-md border" style={{ background: view.colors[role][theme] }} />
-                  <span className="grid leading-tight">
-                    <span className="text-xs">{t(role === 'brand' ? 'brand.color.brand' : 'brand.color.onBrand')}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {t(theme === 'light' ? 'brand.color.light' : 'brand.color.dark')} · <bdi className="font-mono uppercase">{view.colors[role][theme]}</bdi>
+      <Section icon={Package} title={t('brand.build.title')} badge={<Badge variant="muted">{t('brand.build.badge')}</Badge>}>
+        <dl className="grid text-sm">
+          <div className="grid gap-1 border-b pb-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-6">
+            <dt className="text-muted-foreground">{t('brand.build.id')}</dt>
+            <dd dir="ltr" className="justify-self-start font-mono text-[0.8125rem] font-medium">
+              {view.brandId}
+            </dd>
+          </div>
+          <div className="grid gap-3 border-b py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-6">
+            <dt className="text-muted-foreground sm:pt-2">{t('brand.build.colors')}</dt>
+            {/* One swatch per colour: its role on the first line, its theme and value under it (no dot between them). */}
+            <dd className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {COLOR_ROLES.flatMap((role) =>
+                THEMES.map((theme) => (
+                  <span key={`${role}-${theme}`} className="flex min-w-0 items-center gap-2.5 rounded-lg border bg-card p-2">
+                    <span aria-hidden="true" className="size-8 shrink-0 rounded-md ring-1 ring-black/10 ring-inset dark:ring-white/15" style={{ background: view.colors[role][theme] }} />
+                    <span className="grid min-w-0 leading-tight">
+                      <span className="truncate text-xs font-medium">{t(role === 'brand' ? 'brand.color.brand' : 'brand.color.onBrand')}</span>
+                      <span className="truncate text-xs text-muted-foreground">{t(theme === 'light' ? 'brand.color.light' : 'brand.color.dark')}</span>
+                      <bdi dir="ltr" className="font-mono text-[0.6875rem] text-muted-foreground uppercase">
+                        {view.colors[role][theme]}
+                      </bdi>
                     </span>
                   </span>
-                </span>
-              )),
-            )}
-          </dd>
-          <dt className="text-muted-foreground">{t('brand.build.fonts')}</dt>
-          <dd dir="ltr" className="justify-self-start">
-            {view.fonts.latin} · {view.fonts.persian}
-          </dd>
+                )),
+              )}
+            </dd>
+          </div>
+          <div className="grid gap-2 pt-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-6">
+            <dt className="text-muted-foreground">{t('brand.build.fonts')}</dt>
+            <dd dir="ltr" className="flex flex-wrap justify-self-start gap-1.5">
+              <Badge variant="outline">{view.fonts.latin}</Badge>
+              <Badge variant="outline">{view.fonts.persian}</Badge>
+            </dd>
+          </div>
         </dl>
       </Section>
 
       {canWrite && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
+        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 text-sm" aria-live="polite">
               {notice ? (
                 <span className="flex items-center gap-2 text-destructive">
@@ -362,7 +393,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
             >
               {t('form.discard')}
             </Button>
-            <Button type="submit" disabled={!dirty || saving}>
+            <Button type="submit" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving}>
               <Save aria-hidden="true" />
               {saving ? t('common.saving') : t('form.save')}
             </Button>
@@ -408,14 +439,12 @@ function LegalLock() {
   );
 }
 
-function Section({ title, badge, className, children }: { title: string; badge?: ReactNode; className?: string; children: ReactNode }) {
+/** A card of the page: a subtle header with its icon chip and pill, then its fields. */
+function Section({ icon, title, badge, className, children }: { icon: LucideIcon; title: string; badge?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <Card className={className ? `gap-5 ${className}` : 'gap-5'}>
-      <CardHeader className="flex flex-wrap items-center gap-2">
-        <CardTitle className="text-base">{title}</CardTitle>
-        {badge}
-      </CardHeader>
-      <CardContent className="grid gap-5">{children}</CardContent>
+    <Card className={cn('gap-0 py-0', className)}>
+      <CardHead icon={icon} title={title} actions={badge} />
+      <CardBody className="grid gap-5 pb-6">{children}</CardBody>
     </Card>
   );
 }

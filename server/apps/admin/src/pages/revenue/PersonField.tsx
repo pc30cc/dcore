@@ -27,7 +27,9 @@ export function PersonField({ id, fixed, value, onChange, error }: { id: string;
     return (
       <div className="grid gap-2">
         <span className="text-sm font-medium">{t('purchases.col.person')}</span>
-        <UserRef user={fixed} link={false} />
+        <span className="rounded-xl border bg-muted/50 px-3 py-2.5">
+          <UserRef user={fixed} link={false} size={36} />
+        </span>
       </div>
     );
   }
@@ -37,7 +39,11 @@ export function PersonField({ id, fixed, value, onChange, error }: { id: string;
       {(control) => (
         <div className="grid gap-2">
           <Input {...control} dir="ltr" className="font-mono" autoComplete="off" spellCheck={false} maxLength={40} value={value} onChange={(event) => onChange(event.target.value)} />
-          {lookup.data && !unknown && <UserRef user={lookup.data} link={false} />}
+          {lookup.data && !unknown && (
+            <span className="rounded-xl border bg-muted/50 px-3 py-2.5">
+              <UserRef user={lookup.data} link={false} size={36} />
+            </span>
+          )}
         </div>
       )}
     </Field>

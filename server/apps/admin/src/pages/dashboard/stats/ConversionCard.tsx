@@ -1,3 +1,4 @@
+import { CreditCard } from 'lucide-react';
 import { FactLine, Figures, StatsCard } from '@/components/charts/StatsCard';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber } from '@/lib/format';
@@ -33,6 +34,7 @@ export function ConversionCard({ range, className }: { range: StatsRange; classN
   return (
     <StatsCard
       title={title}
+      icon={CreditCard}
       className={className}
       state={cardState(query)}
       empty={lines.length === 0}

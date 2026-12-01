@@ -24,14 +24,14 @@ export function Toaster() {
           <div
             key={toast.id}
             className={cn(
-              'pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg animate-in fade-in-0 slide-in-from-bottom-2',
+              'pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-float animate-in fade-in-0 slide-in-from-bottom-2',
             )}
           >
-            <Icon className={cn('mt-0.5 size-4 shrink-0', toast.tone === 'success' && 'text-emerald-600 dark:text-emerald-400', toast.tone === 'error' && 'text-destructive')} aria-hidden="true" />
+            <Icon className={cn('mt-0.5 size-4 shrink-0', toast.tone === 'success' && 'text-success-dot', toast.tone === 'error' && 'text-destructive')} aria-hidden="true" />
             <span className="flex-1">
               <Worded text={toast.text} />
             </span>
-            <button type="button" onClick={() => dismissToast(toast.id)} className="text-muted-foreground hover:text-foreground" aria-label={t('common.close')}>
+            <button type="button" onClick={() => dismissToast(toast.id)} className="-m-1 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t('common.close')}>
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>

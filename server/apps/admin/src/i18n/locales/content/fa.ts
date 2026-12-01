@@ -70,6 +70,7 @@ export const fa = {
   'content.order.saved': 'ترتیب ذخیره شد.',
 
   'content.fields.title': 'فیلدهای پروفایل',
+  'content.fields.intro': 'چیزهایی که هر کس در پروفایلش پر می‌کند، به همان ترتیبی که اپ می‌پرسد.',
   'content.fields.new': 'فیلد جدید',
   'content.fields.more': 'کارهای بیشتر',
   'content.fields.resync': 'بازسازی فیلترها',
@@ -145,6 +146,7 @@ export const fa = {
   'content.fields.both.confirm': 'خصوصی و حساس کن',
 
   'content.prompts.title': 'پرسش‌ها',
+  'content.prompts.intro': 'پرسش‌هایی که هر کس در پروفایلش به آن‌ها جواب می‌دهد، به ترتیب اپ.',
   'content.prompts.new': 'پرسش جدید',
   'content.prompts.empty': 'هنوز پرسشی نیست.',
   'content.prompts.col.prompt': 'پرسش',
@@ -163,6 +165,7 @@ export const fa = {
   'content.prompts.off.confirm': 'خاموش کردن',
 
   'content.texts.title': 'متن‌های اپ',
+  'content.texts.intro': 'همه‌ی متن‌های اپ و پیام‌های سرور؛ تغییر هر متن در چند دقیقه به اپ‌ها می‌رسد.',
   'content.texts.language': 'زبان',
   'content.texts.search': 'جست‌وجوی متن‌ها',
   'content.texts.searchClear': 'پاک کردن جست‌وجو',

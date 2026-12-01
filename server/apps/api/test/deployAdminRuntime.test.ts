@@ -124,6 +124,34 @@ describe('admin-runtime.sh: the panel\'s default language', () => {
   });
 });
 
+describe('admin-runtime.sh: the bundled Persian face with a run-time font', () => {
+  const PRELOAD = '  <link rel="preload" href="/assets/vazirmatn-fa-AbC123.woff2" as="font" type="font/woff2" crossorigin>\n';
+  const withPreload = (locale: string, dir: string) => page(locale, dir).replace('</head>', `\n${PRELOAD}  </head>`);
+  const preloaded = (() => {
+    const dir = mkdtempSync(join(work, 'html-'));
+    writeFileSync(join(dir, 'index.html'), withPreload('fa', 'rtl'));
+    writeFileSync(join(dir, 'index.fa.html'), withPreload('fa', 'rtl'));
+    writeFileSync(join(dir, 'index.en.html'), page('en', 'ltr'));
+    return dir;
+  })();
+
+  it('keeps the preload when no run-time font is set', () => {
+    const result = run({}, preloaded);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(result.out, 'index.html'), 'utf8')).toBe(readFileSync(join(preloaded, 'index.fa.html'), 'utf8'));
+  });
+
+  it('drops only the preload line when one is set (the face stays a fallback, fetched on demand)', () => {
+    const result = run({ ADMIN_PERSIAN_FONT_CSS_URL: 'https://fonts.example.com/brand/sans.css', ADMIN_PERSIAN_FONT_FAMILY: 'Brand Sans' }, preloaded);
+    expect(result.status, result.stderr).toBe(0);
+    const html = readFileSync(join(result.out, 'index.html'), 'utf8');
+    expect(html).not.toContain('rel="preload"');
+    expect(html).toBe(readFileSync(join(preloaded, 'index.fa.html'), 'utf8').replace(PRELOAD, ''));
+    expect(html).toContain(SCRIPT);
+    expect(configOf(result.out)['persianFontFamily']).toBe('Brand Sans');
+  });
+});
+
 describe('the build steps of the admin pages', () => {
   const node = (args: string[]) => spawnSync(process.execPath, args, { encoding: 'utf8' });
 

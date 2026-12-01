@@ -1,8 +1,10 @@
 import type { AdminPurchaseActionResult, AdminPurchaseDetail } from '@app/shared';
 import { REVENUE_NOTE_MAX } from '@app/shared';
+import { Receipt } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
@@ -14,6 +16,7 @@ import { problemText } from '@/lib/problemText';
 import { actionBody, actionLabel, actionRequest, noteRequired, outcomeMessage, purchaseKeys, refundModes, storePurchase, type PurchaseButton } from '@/lib/purchases';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
+import { PurchaseStateDot } from './parts';
 
 /**
  * One admin action on a purchase: what it does in one sentence, the refund's
@@ -74,6 +77,15 @@ export function PurchaseActionDialog({ purchase, action, onClose }: { purchase: 
           <DialogTitle>{t(actionLabel[action])}</DialogTitle>
           <DialogDescription>{body}</DialogDescription>
         </DialogHeader>
+        {/* What the action is taken on, as the page shows it. */}
+        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border bg-muted/50 px-3 py-2.5">
+          <IconChip icon={Receipt} size="sm" className="bg-card" />
+          <span dir="ltr" className="min-w-0 truncate font-mono text-[0.8125rem] font-semibold">
+            {purchase.productId}
+            {purchase.basePlanId && <span className="font-normal text-muted-foreground"> {purchase.basePlanId}</span>}
+          </span>
+          <PurchaseStateDot state={purchase.state} className="ms-auto" />
+        </div>
         <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
           {modes.length > 1 && (
             <div className="grid gap-2">

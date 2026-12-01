@@ -46,7 +46,9 @@ describe('the banned terms page', () => {
     const regex = within(rows[0]!).getByText('(?:buy|sell)\\s+now');
     expect(regex.getAttribute('dir')).toBe('ltr');
     expect(within(rows[0]!).getByText('Regular expression')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Flag')).toBeTruthy();
+    // In its column, and again under the term for a phone (one of the two hidden by width).
+    expect(within(rows[0]!).getAllByText('Flag')).toHaveLength(2);
+    expect(within(within(rows[0]!).getAllByRole('cell')[0]!).getByText('Flag').closest('.sm\\:hidden')).not.toBeNull();
     expect(within(rows[0]!).getByText('Messages')).toBeTruthy();
     expect(within(rows[0]!).getByText('Any language')).toBeTruthy();
     expect(within(rows[1]!).getByText('تلگرام').getAttribute('dir')).toBe('auto');
@@ -75,6 +77,8 @@ describe('the banned terms page', () => {
     const user = userEvent.setup();
     renderPanel('/moderation/terms', api);
     await screen.findByText('تلگرام');
+    // The page's one main action, in the brand's gradient as on every list page.
+    expect(screen.getByRole('button', { name: 'New term' }).className).toContain('bg-brand-gradient');
     await user.click(screen.getByRole('button', { name: 'New term' }));
     const dialog = await screen.findByRole('dialog', { name: 'New term' });
     await user.click(within(dialog).getByRole('button', { name: 'Add term' }));

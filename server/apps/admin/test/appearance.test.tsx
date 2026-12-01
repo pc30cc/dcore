@@ -88,6 +88,7 @@ describe('the appearance page', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('link', { name: 'Appearance' }));
     await screen.findByRole('heading', { name: 'App appearance' });
+    await screen.findByRole('radiogroup', { name: 'Default template' });
     expect(defaults().getByRole('radio', { name: 'Dark' })).toHaveProperty('checked', true);
     expect(defaults().getByRole('radio', { name: 'White' })).toHaveProperty('checked', false);
     const neon = screen.getByRole('img', { name: 'Preview of Dark' });
@@ -223,6 +224,7 @@ describe('the appearance page in Persian and Turkish', () => {
     const api = fakeApi({ 'GET /v1/admin/appearance': () => view('neon', ['neon', 'white']) });
     renderPanel('/app/appearance', api, { locale: 'fa' });
     await screen.findByRole('heading', { name: 'ظاهر اپ' });
+    await screen.findByRole('radiogroup', { name: 'قالب پیش‌فرض' });
     expect(document.documentElement.dir).toBe('rtl');
     expect(defaults('قالب پیش‌فرض').getByRole('radio', { name: 'تیره' })).toHaveProperty('checked', true);
     expect(defaults('قالب پیش‌فرض').getByRole('radio', { name: 'سفید' })).toBeTruthy();

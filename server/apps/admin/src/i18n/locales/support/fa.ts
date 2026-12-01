@@ -85,6 +85,7 @@ export const fa = {
 
   // A request
   'ticket.title': 'درخواست پشتیبانی',
+  'ticket.crumb': 'درخواست',
   'ticket.notFound': 'درخواست پیدا نشد',
   'ticket.number': 'شماره‌ی درخواست',
   'ticket.createdAt': 'ثبت: {time}',

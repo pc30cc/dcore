@@ -1,12 +1,13 @@
 import { FREE_PLAN_KEY, planFlagKeys, type AdminPlan } from '@app/shared';
-import { ArrowUpDown, ChevronRight, Layers, Plus, Users } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, ChevronRight, Layers, Plus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
@@ -15,6 +16,8 @@ import { planStatus } from '@/lib/plans';
 import { usePlans } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
+import { cn } from '@/lib/utils';
+import { StatePill } from '../revenue/parts';
 import { badgeText, statusText } from './planText';
 import { PlanRanksDialog } from './PlanRanksDialog';
 
@@ -36,7 +39,7 @@ export function PlansPage() {
   const shown = items.filter((plan) => showArchived || plan.archivedAt === null);
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         icon={Layers}
         title={t('plans.title')}
@@ -48,7 +51,7 @@ export function PlansPage() {
                 <ArrowUpDown aria-hidden="true" />
                 {t('plans.reorder')}
               </Button>
-              <Button asChild>
+              <Button asChild gradient>
                 <Link to="/revenue/plans/new">
                   <Plus aria-hidden="true" />
                   {t('plans.new')}
@@ -62,12 +65,13 @@ export function PlansPage() {
       {plans.isError && <LoadError error={plans.error} onRetry={() => void plans.refetch()} />}
 
       <Card className="gap-0 overflow-hidden py-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+          <p className="flex items-center gap-2.5 text-sm font-medium text-secondary-foreground">
+            <IconChip icon={Layers} size="sm" />
             {plans.data ? t('plans.count', { count: formatNumber(items.length - archivedCount, locale), archived: formatNumber(archivedCount, locale) }) : t('common.loading')}
           </p>
           {archivedCount > 0 && (
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2.5 text-sm">
               <Switch checked={showArchived} onCheckedChange={setShowArchived} aria-label={t('plans.showArchived')} />
               {t('plans.showArchived')}
             </label>
@@ -80,12 +84,12 @@ export function PlansPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>{t('plans.col.plan')}</TableHead>
-                <TableHead>{t('plans.col.rank')}</TableHead>
+                <TableHead className="hidden sm:table-cell">{t('plans.col.rank')}</TableHead>
                 <TableHead>{t('plans.col.status')}</TableHead>
-                <TableHead>{t('plans.col.features')}</TableHead>
-                <TableHead>{t('plans.col.holders')}</TableHead>
-                <TableHead>{t('plans.col.updated')}</TableHead>
-                <TableHead>
+                <TableHead className="hidden md:table-cell">{t('plans.col.features')}</TableHead>
+                <TableHead className="hidden md:table-cell">{t('plans.col.holders')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('plans.col.updated')}</TableHead>
+                <TableHead className="hidden sm:table-cell">
                   <span className="sr-only">{t('common.actions')}</span>
                 </TableHead>
               </TableRow>
@@ -105,44 +109,67 @@ export function PlansPage() {
 }
 
 function PlanRow({ plan }: { plan: AdminPlan }) {
-  const { t, locale } = useI18n();
+  const { t, locale, dir } = useI18n();
   const status = statusText[planStatus(plan)];
   const on = planFlagKeys.filter((key) => plan.features[key]).length;
   const name = localized(plan.names, locale, plan.key);
+  const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
+  const archived = plan.archivedAt !== null;
   return (
-    <TableRow className={plan.archivedAt !== null ? 'opacity-60' : undefined}>
-      <TableCell>
-        <Link to={`/revenue/plans/${plan.key}`} className="group grid justify-items-start gap-0.5 outline-none">
-          <span className="flex items-center gap-2 font-medium group-hover:underline group-focus-visible:underline">
+    <TableRow className={cn(archived && 'bg-muted/40')}>
+      <TableCell className="py-3.5">
+        <Link to={`/revenue/plans/${plan.key}`} className="group grid justify-items-start gap-0.5 rounded-sm">
+          <span className={cn('flex flex-wrap items-center gap-2 font-semibold group-hover:text-primary group-hover:underline', archived ? 'text-secondary-foreground' : 'text-foreground')}>
             {name}
-            {plan.badge && <Badge variant="secondary">{t(badgeText[plan.badge])}</Badge>}
+            {plan.badge && <Badge>{t(badgeText[plan.badge])}</Badge>}
           </span>
-          <code className="text-xs text-muted-foreground" dir="ltr">
+          <code className="font-mono text-xs text-muted-foreground" dir="ltr">
             {plan.key}
           </code>
         </Link>
+        {/* On a phone the place in the upgrade order sits here (its column is hidden). */}
+        <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground sm:hidden">
+          {t('plans.col.rank')}
+          <span className="font-semibold text-secondary-foreground tabular-nums">{plan.key === FREE_PLAN_KEY ? t('plans.baseline') : formatNumber(plan.rank, locale)}</span>
+        </span>
       </TableCell>
-      <TableCell className="tabular-nums">{plan.key === FREE_PLAN_KEY ? <span className="text-muted-foreground">{t('plans.baseline')}</span> : formatNumber(plan.rank, locale)}</TableCell>
-      <TableCell>
-        <StatusDot tone={status.tone}>{t(status.label)}</StatusDot>
+      <TableCell className="hidden sm:table-cell">
+        {plan.key === FREE_PLAN_KEY ? (
+          <span className="text-sm text-muted-foreground">{t('plans.baseline')}</span>
+        ) : (
+          <span className="inline-grid h-7 min-w-7 place-items-center rounded-md bg-muted px-1.5 text-xs font-semibold text-secondary-foreground tabular-nums ring-1 ring-border ring-inset">
+            {formatNumber(plan.rank, locale)}
+          </span>
+        )}
       </TableCell>
-      <TableCell className="text-muted-foreground tabular-nums">{t('plans.featuresOn', { on: formatNumber(on, locale), total: formatNumber(planFlagKeys.length, locale) })}</TableCell>
       <TableCell>
+        <StatePill tone={status.tone}>{t(status.label)}</StatePill>
+      </TableCell>
+      <TableCell className="hidden md:table-cell">
+        <span className="grid w-28 gap-1.5">
+          <span className="text-sm whitespace-nowrap text-secondary-foreground tabular-nums">{t('plans.featuresOn', { on: formatNumber(on, locale), total: formatNumber(planFlagKeys.length, locale) })}</span>
+          {/* The share of features on, at a glance (the words above say it). */}
+          <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-accent">
+            <span className="block h-full rounded-full bg-tint-violet" style={{ width: `${(on / planFlagKeys.length) * 100}%` }} />
+          </span>
+        </span>
+      </TableCell>
+      <TableCell className="hidden md:table-cell">
         {plan.hasLiveSubscriptions ? (
-          <span className="inline-flex items-center gap-1.5 text-sm">
-            <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+            <Users className="size-4 text-tint-violet" aria-hidden="true" />
             {t('plans.holders.yes')}
           </span>
         ) : (
           <span className="text-sm text-muted-foreground">{t('plans.holders.none')}</span>
         )}
       </TableCell>
-      <TableCell className="text-sm whitespace-nowrap text-muted-foreground">{formatDateTime(plan.updatedAt, locale)}</TableCell>
-      <TableCell className="text-end">
+      <TableCell className="hidden text-sm whitespace-nowrap text-secondary-foreground lg:table-cell">{formatDateTime(plan.updatedAt, locale)}</TableCell>
+      <TableCell className="hidden text-end sm:table-cell">
         <Button asChild variant="ghost" size="sm">
           <Link to={`/revenue/plans/${plan.key}`} aria-label={t('plans.editNamed', { name })}>
             {t('common.edit')}
-            <ChevronRight className="rtl:rotate-180" aria-hidden="true" />
+            <Chevron aria-hidden="true" />
           </Link>
         </Button>
       </TableCell>

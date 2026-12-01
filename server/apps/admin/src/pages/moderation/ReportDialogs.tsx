@@ -74,7 +74,11 @@ export function CloseDialog({
     }
     setBusy(true);
     try {
-      const body = { resolution, ...(note.trim() ? { note: note.trim() } : {}), ...(sameTarget ? { sameTarget: true } : {}) };
+      const body = {
+        resolution,
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(sameTarget ? { sameTarget: true } : {}),
+      };
       const result = await apiRequest<{ items: AdminReportSummary[] }>(`/v1/admin/reports/${report.id}/${mode}`, { method: 'POST', body });
       onDone(result.items);
     } catch (failure) {
@@ -106,8 +110,8 @@ export function CloseDialog({
           <Field id={`${id}-note`} label={t('action.note')} optional={t('form.optional')}>
             {(control) => <Textarea {...control} rows={2} maxLength={2_000} value={note} onChange={(event) => setNote(event.target.value)} />}
           </Field>
-          <label className="flex items-center gap-3 text-sm">
-            <input type="checkbox" checked={sameTarget} onChange={(event) => setSameTarget(event.target.checked)} className="size-4 accent-primary" />
+          <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border-strong px-3.5 py-2.5 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary-soft">
+            <input type="checkbox" checked={sameTarget} onChange={(event) => setSameTarget(event.target.checked)} className="size-4 shrink-0 accent-primary" />
             {t('report.sameTarget')}
           </label>
           <DialogFooter>
@@ -142,7 +146,10 @@ export function HoldAndFileDialog({ report, onClose, onDone }: { report: AdminRe
     if (busy) return;
     setBusy(true);
     try {
-      const body = { authority: authority as FilingAuthority, ...(externalRef.trim() ? { externalRef: externalRef.trim() } : {}) };
+      const body = {
+        authority: authority as FilingAuthority,
+        ...(externalRef.trim() ? { externalRef: externalRef.trim() } : {}),
+      };
       onDone(await apiRequest<AdminHoldAndFile>(`/v1/admin/reports/${report.id}/hold-and-file`, { method: 'POST', body }));
     } catch (failure) {
       showToast((t, lang) => problemText(asApiError(failure), t, lang), 'error', 6_000);
@@ -159,7 +166,7 @@ export function HoldAndFileDialog({ report, onClose, onDone }: { report: AdminRe
         </DialogHeader>
         <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
           {contact && (
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg border bg-muted px-3.5 py-3 text-sm">
               <dt className="text-muted-foreground">{t('report.contact')}</dt>
               <dd>
                 <bdi>{contact.name ?? t('common.none')}</bdi>

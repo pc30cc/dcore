@@ -68,6 +68,7 @@ export const en = {
   'content.order.saved': 'Order saved.',
 
   'content.fields.title': 'Profile fields',
+  'content.fields.intro': 'What people fill in on their profile, in the order the app asks.',
   'content.fields.new': 'New field',
   'content.fields.more': 'More actions',
   'content.fields.resync': 'Rebuild filters',
@@ -143,6 +144,7 @@ export const en = {
   'content.fields.both.confirm': 'Make private and sensitive',
 
   'content.prompts.title': 'Prompts',
+  'content.prompts.intro': 'Questions people answer on their profile, in the app’s order.',
   'content.prompts.new': 'New prompt',
   'content.prompts.empty': 'No prompts yet.',
   'content.prompts.col.prompt': 'Prompt',
@@ -161,6 +163,7 @@ export const en = {
   'content.prompts.off.confirm': 'Turn off',
 
   'content.texts.title': 'App texts',
+  'content.texts.intro': 'Every text of the app and of the server’s messages; a change reaches apps within minutes.',
   'content.texts.language': 'Language',
   'content.texts.search': 'Search texts',
   'content.texts.searchClear': 'Clear the search',

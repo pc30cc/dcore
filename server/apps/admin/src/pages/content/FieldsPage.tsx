@@ -1,5 +1,5 @@
-import type { AdminField } from '@app/shared';
-import { ArrowUpDown, ListChecks, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import type { AdminField, FieldType } from '@app/shared';
+import { ArrowUpDown, CircleDot, Crown, EyeOff, Globe, Hash, ListChecks, MoreHorizontal, Plus, RefreshCw, SlidersHorizontal, Type, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
@@ -80,8 +81,9 @@ export function FieldsPage() {
     }
   }
 
-  const newButton = (
-    <Button onClick={() => setEditing('new')}>
+  // The page's one main action: the brand's gradient in the head; in the empty list it is a plain button.
+  const newButton = (gradient: boolean) => (
+    <Button gradient={gradient} onClick={() => setEditing('new')}>
       <Plus aria-hidden="true" />
       {t('content.fields.new')}
     </Button>
@@ -92,11 +94,12 @@ export function FieldsPage() {
       <PageHeader
         icon={ListChecks}
         title={t('content.fields.title')}
+        description={t('content.fields.intro')}
         actions={
           writer &&
           items.length > 0 && (
             <>
-              {newButton}
+              {newButton(true)}
               {items.length > 1 && (
                 <Button variant="outline" onClick={() => setOrdering(true)}>
                   <ArrowUpDown aria-hidden="true" />
@@ -128,7 +131,7 @@ export function FieldsPage() {
             <LoadError error={fields.error} onRetry={() => void fields.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyCatalogue text={t('content.fields.empty')} action={writer ? newButton : undefined} />
+          <EmptyCatalogue icon={ListChecks} text={t('content.fields.empty')} action={writer ? newButton(false) : undefined} />
         ) : (
           <Table>
             <TableHeader>
@@ -136,8 +139,8 @@ export function FieldsPage() {
                 <TableHead>{t('content.fields.col.field')}</TableHead>
                 <TableHead className="hidden sm:table-cell">{t('content.fields.col.kind')}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t('content.fields.col.options')}</TableHead>
-                <TableHead className="w-20">{t('content.fields.col.active')}</TableHead>
-                <TableHead className="w-12">
+                <TableHead className="w-24">{t('content.fields.col.active')}</TableHead>
+                <TableHead className="w-14">
                   <span className="sr-only">{t('common.actions')}</span>
                 </TableHead>
               </TableRow>
@@ -147,19 +150,22 @@ export function FieldsPage() {
                 const name = nameOf(field);
                 return (
                   <TableRow key={field.id} className={cn(!field.active && 'text-muted-foreground')}>
-                    <TableCell className="max-w-0 min-w-48 whitespace-normal sm:max-w-none">
-                      <span className="grid min-w-0 gap-1">
-                        <span className="font-medium break-words">
-                          <bdi>{name}</bdi>
+                    <TableCell className="max-w-0 min-w-48 py-3.5 whitespace-normal sm:max-w-none">
+                      <span className="flex min-w-0 items-start gap-3">
+                        <IconChip icon={KIND_ICON[field.kind]} className={cn('mt-0.5', !field.active && 'opacity-60')} />
+                        <span className="grid min-w-0 gap-1">
+                          <span className={cn('break-words', field.active ? 'font-semibold text-foreground' : 'font-medium')}>
+                            <bdi>{name}</bdi>
+                          </span>
+                          <code dir="ltr" className="w-fit max-w-full truncate font-mono text-xs text-muted-foreground">
+                            {field.key}
+                          </code>
+                          <FieldFlags field={field} />
                         </span>
-                        <code dir="ltr" className="w-fit max-w-full truncate text-xs text-muted-foreground">
-                          {field.key}
-                        </code>
-                        <FieldFlags field={field} />
                       </span>
                     </TableCell>
-                    <TableCell className="hidden text-sm sm:table-cell">{t(`fieldKind.${field.kind}` as MessageKey)}</TableCell>
-                    <TableCell className="hidden text-sm tabular-nums lg:table-cell">
+                    <TableCell className={cn('hidden text-sm sm:table-cell', field.active && 'text-secondary-foreground')}>{t(`fieldKind.${field.kind}` as MessageKey)}</TableCell>
+                    <TableCell className={cn('hidden text-sm tabular-nums lg:table-cell', field.active && 'text-secondary-foreground')}>
                       <FieldShape field={field} />
                     </TableCell>
                     <TableCell>
@@ -222,22 +228,31 @@ export function FieldsPage() {
   );
 }
 
-/** What a field is, as badges under its name. */
+/** A field's type as the icon of its row (decorative: the Type column and the dialog say it in words). */
+const KIND_ICON: Readonly<Record<FieldType, LucideIcon>> = { single: CircleDot, multi: ListChecks, text: Type, number: Hash, country: Globe };
+
+type Flag = { key: MessageKey; tone: 'secondary' | 'outline' | 'default' | 'warning' | 'destructive'; icon?: LucideIcon; dot?: boolean };
+
+/** What a field is, as pills under its name: plain facts quiet, a paid filter in the brand's tint, sensitive and deleting answers in their state's colour with a dot. */
 function FieldFlags({ field }: { field: AdminField }) {
   const { t } = useI18n();
-  const flags: { key: MessageKey; tone: 'muted' | 'warning' }[] = [];
-  if (field.required) flags.push({ key: 'content.fields.flag.required', tone: 'muted' });
-  if (!field.public) flags.push({ key: 'content.fields.flag.private', tone: 'muted' });
-  if (field.filterable && field.heightFilter) flags.push({ key: field.premiumFilter ? 'content.fields.flag.paidHeight' : 'content.fields.flag.height', tone: 'muted' });
-  else if (field.filterable) flags.push({ key: field.premiumFilter ? 'content.fields.flag.paid' : 'content.fields.flag.filter', tone: 'muted' });
-  if (field.sensitive) flags.push({ key: 'content.fields.flag.sensitive', tone: 'warning' });
-  if (field.purging) flags.push({ key: 'content.fields.flag.purging', tone: 'warning' });
+  const flags: Flag[] = [];
+  if (field.required) flags.push({ key: 'content.fields.flag.required', tone: 'secondary' });
+  if (!field.public) flags.push({ key: 'content.fields.flag.private', tone: 'outline', icon: EyeOff });
+  if (field.filterable && field.heightFilter) {
+    flags.push(field.premiumFilter ? { key: 'content.fields.flag.paidHeight', tone: 'default', icon: Crown } : { key: 'content.fields.flag.height', tone: 'secondary', icon: SlidersHorizontal });
+  } else if (field.filterable) {
+    flags.push(field.premiumFilter ? { key: 'content.fields.flag.paid', tone: 'default', icon: Crown } : { key: 'content.fields.flag.filter', tone: 'secondary', icon: SlidersHorizontal });
+  }
+  if (field.sensitive) flags.push({ key: 'content.fields.flag.sensitive', tone: 'warning', dot: true });
+  if (field.purging) flags.push({ key: 'content.fields.flag.purging', tone: 'destructive', dot: true });
   if (flags.length === 0) return null;
   return (
-    <span className="flex flex-wrap gap-1">
-      {flags.map((flag) => (
-        <Badge key={flag.key} variant={flag.tone} className="font-normal">
-          {t(flag.key)}
+    <span className="mt-0.5 flex flex-wrap gap-1">
+      {flags.map(({ key, tone, icon: Icon, dot }) => (
+        <Badge key={key} variant={tone} dot={dot ?? false}>
+          {Icon && <Icon aria-hidden="true" />}
+          {t(key)}
         </Badge>
       ))}
     </span>

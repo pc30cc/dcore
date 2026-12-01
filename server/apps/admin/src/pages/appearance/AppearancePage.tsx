@@ -1,13 +1,12 @@
 import { uiTemplates, type AdminAppearance, type UiTemplate } from '@app/shared';
-import { Check, Contrast, Info, Save, TriangleAlert } from 'lucide-react';
+import { Check, Contrast, Info, Save, SwatchBook, ToggleRight, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -33,13 +32,14 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { PendingPage } from '@/pages/app/PendingPage';
 import { TemplateChip, TemplateSwatch } from './TemplateSwatch';
 
 /** `/app/appearance`: the default template and the templates people may choose. */
 export function AppearancePage() {
+  const { t } = useI18n();
   const appearance = useAppearance();
-  if (appearance.isPending) return <TableSkeleton rows={6} />;
-  if (appearance.isError) return <LoadError error={appearance.error} onRetry={() => void appearance.refetch()} />;
+  if (appearance.isPending || appearance.isError) return <PendingPage title={t('appearance.title')} description={t('appearance.intro')} width="max-w-6xl" query={appearance} />;
   // A save (or a newer read) starts the form again from the setting as the API now has it.
   return <AppearanceEditor key={JSON.stringify(appearance.data)} view={appearance.data} />;
 }
@@ -99,8 +99,8 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
   }
 
   return (
-    <form className="mx-auto grid max-w-5xl gap-6 pb-24" onSubmit={submit} noValidate>
-      <PageHeader icon={Contrast} title={t('appearance.title')} />
+    <form className="mx-auto grid max-w-6xl gap-6 pb-24" onSubmit={submit} noValidate>
+      <PageHeader icon={Contrast} title={t('appearance.title')} description={t('appearance.intro')} />
 
       {!canWrite && (
         <Alert>
@@ -110,7 +110,7 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
       )}
 
       <fieldset disabled={!canWrite || saving} className="grid min-w-0 gap-6">
-        <Section titleId={`${baseId}-default`} title={t('appearance.default.title')}>
+        <Section icon={SwatchBook} titleId={`${baseId}-default`} title={t('appearance.default.title')}>
           <div role="radiogroup" aria-labelledby={`${baseId}-default`} className="grid gap-4 sm:grid-cols-2">
             {uiTemplates.map((id) => {
               const checked = form.defaultTemplate === id;
@@ -119,9 +119,10 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
                 <label
                   key={id}
                   className={cn(
-                    'relative grid cursor-pointer gap-3 rounded-xl border bg-card p-3 transition-shadow',
-                    'has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-default',
-                    checked ? 'border-primary ring-2 ring-primary/30' : 'hover:border-foreground/25',
+                    'relative grid cursor-pointer gap-3 rounded-2xl border p-3 transition-[border-color,background-color,box-shadow]',
+                    // The radio is hidden: the tile wears the panel's two focus rings.
+                    'has-focus-visible:shadow-[0_0_0_2px_var(--focus-gap),0_0_0_4px_var(--ring)] has-disabled:cursor-default',
+                    checked ? 'border-primary bg-primary-soft shadow-raised' : 'bg-card hover:border-border-strong',
                   )}
                 >
                   <input
@@ -134,17 +135,17 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
                     className="sr-only"
                   />
                   <TemplateSwatch id={id} colors={swatches[id]} label={t('appearance.preview', { name: name(id) })} />
-                  <div className="flex items-center justify-between gap-3 px-1 pb-1">
-                    <span id={nameId} className="font-medium">
+                  <div className="flex min-h-7 items-center justify-between gap-3 px-1 pb-0.5">
+                    <span id={nameId} className="font-semibold">
                       {name(id)}
                     </span>
                     {checked ? (
-                      <Badge>
+                      <Badge className="bg-card">
                         <Check aria-hidden="true" />
                         {t('appearance.default.current')}
                       </Badge>
                     ) : (
-                      <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
+                      <span aria-hidden="true" className="size-[1.125rem] shrink-0 rounded-full border-[1.5px] border-input bg-card" />
                     )}
                   </div>
                 </label>
@@ -153,20 +154,20 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
           </div>
         </Section>
 
-        <Section title={t('appearance.offered.title')}>
-          <ul className="grid divide-y rounded-lg border">
+        <Section icon={ToggleRight} title={t('appearance.offered.title')}>
+          <ul className="grid divide-y overflow-hidden rounded-xl border">
             {uiTemplates.map((id) => {
               const isDefault = form.defaultTemplate === id;
               const switchId = `${baseId}-${id}-offered`;
               const badgeId = `${switchId}-default`;
               return (
-                <li key={id} className="flex items-center gap-4 px-4 py-3">
+                <li key={id} className="flex items-center gap-4 bg-card px-4 py-3">
                   <TemplateChip id={id} colors={swatches[id]} />
-                  <label htmlFor={switchId} className="min-w-0 flex-1 text-sm font-medium">
+                  <label htmlFor={switchId} className="min-w-0 flex-1 text-sm font-semibold">
                     {name(id)}
                   </label>
                   {isDefault && (
-                    <Badge id={badgeId} variant="secondary">
+                    <Badge id={badgeId} variant="default">
                       {t('appearance.default.current')}
                     </Badge>
                   )}
@@ -186,8 +187,8 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
       </fieldset>
 
       {canWrite && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
+        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 text-sm" aria-live="polite">
               {notice ? (
                 <span className="flex items-center gap-2 text-destructive">
@@ -209,7 +210,7 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
             >
               {t('form.discard')}
             </Button>
-            <Button type="submit" disabled={!dirty || saving}>
+            <Button type="submit" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving}>
               <Save aria-hidden="true" />
               {saving ? t('common.saving') : t('form.save')}
             </Button>
@@ -235,15 +236,12 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
   );
 }
 
-function Section({ title, titleId, children }: { title: string; titleId?: string; children: ReactNode }) {
+/** A card of the page: a subtle header with its icon chip, then its choices. */
+function Section({ icon, title, titleId, children }: { icon: LucideIcon; title: string; titleId?: string; children: ReactNode }) {
   return (
-    <Card className="gap-5">
-      <CardHeader>
-        <CardTitle id={titleId} className="text-base">
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-5">{children}</CardContent>
+    <Card className="gap-0 py-0">
+      <CardHead icon={icon} title={titleId ? <span id={titleId}>{title}</span> : title} />
+      <CardBody className="grid gap-5 pb-6">{children}</CardBody>
     </Card>
   );
 }

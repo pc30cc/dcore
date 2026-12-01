@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, type ComponentType, type KeyboardEvent } from 'react';
 import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 
@@ -6,6 +6,10 @@ import { cn } from '@/lib/utils';
  * A choice of a few words as a segmented control: one radio group, one tab
  * stop (the chosen option), the arrow keys move the choice (left and right
  * follow the page's direction), Home and End go to the first and the last.
+ * The chosen option is marked as a chosen tab is (the accent's ink on its
+ * soft fill), so it stands apart from the track in both themes. With
+ * `icon`, each option shows its icon and keeps its words for a screen
+ * reader and as its tooltip.
  */
 export function Segmented<V extends string>({
   label,
@@ -13,6 +17,7 @@ export function Segmented<V extends string>({
   options,
   text,
   onChange,
+  icon,
   className,
 }: {
   label: string;
@@ -20,6 +25,7 @@ export function Segmented<V extends string>({
   options: readonly V[];
   text: (option: V) => string;
   onChange: (value: V) => void;
+  icon?: (option: V) => ComponentType<{ className?: string; 'aria-hidden'?: 'true' }>;
   className?: string;
 }) {
   const { dir } = useI18n();
@@ -48,27 +54,39 @@ export function Segmented<V extends string>({
   }
 
   return (
-    <div role="radiogroup" aria-label={label} className={cn('grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-muted p-1', className)}>
-      {options.map((option, index) => (
-        <button
-          key={option}
-          ref={(element) => {
-            buttons.current[index] = element;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={value === option}
-          tabIndex={index === current ? 0 : -1}
-          onClick={() => onChange(option)}
-          onKeyDown={onKeyDown}
-          className={cn(
-            'rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-            value === option && 'bg-background text-foreground shadow-sm',
-          )}
-        >
-          {text(option)}
-        </button>
-      ))}
+    <div role="radiogroup" aria-label={label} className={cn('grid auto-cols-fr grid-flow-col gap-0.5 rounded-lg bg-muted p-[3px] ring-1 ring-border ring-inset', className)}>
+      {options.map((option, index) => {
+        const Icon = icon?.(option);
+        return (
+          <button
+            key={option}
+            ref={(element) => {
+              buttons.current[index] = element;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={value === option}
+            tabIndex={index === current ? 0 : -1}
+            title={Icon ? text(option) : undefined}
+            onClick={() => onChange(option)}
+            onKeyDown={onKeyDown}
+            className={cn(
+              'inline-flex min-h-8 items-center justify-center rounded-md px-3 py-1 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-10',
+              Icon && 'px-2',
+              value === option && 'bg-primary-soft font-semibold text-primary shadow-[0_1px_2px_rgb(17_17_20/0.06)] hover:text-primary dark:shadow-none',
+            )}
+          >
+            {Icon ? (
+              <>
+                <Icon className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">{text(option)}</span>
+              </>
+            ) : (
+              text(option)
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

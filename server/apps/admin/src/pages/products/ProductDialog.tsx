@@ -1,5 +1,5 @@
 import type { AdminPlan, AdminProduct, AppStore } from '@app/shared';
-import { Lock, TriangleAlert } from 'lucide-react';
+import { Lock, Package, Repeat, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -137,22 +137,28 @@ export function ProductDialog({
 
         <form className="grid gap-5" noValidate onSubmit={(event) => void submit(event)}>
           {!product && (
-            <div role="radiogroup" aria-label={t('product.kind')} className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
-              {kinds.map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  role="radio"
-                  aria-checked={form.kind === kind}
-                  onClick={() => update({ ...newProductForm(kind), productId: form.productId, badge: form.badge, sort: form.sort, active: form.active, price: form.price, currency: form.currency })}
-                  className={cn(
-                    'rounded-md px-3 py-2 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                    form.kind === kind && 'bg-background text-foreground shadow-sm',
-                  )}
-                >
-                  {t(kind === 'subscription' ? 'product.kind.subscription' : 'product.kind.consumable')}
-                </button>
-              ))}
+            <div role="radiogroup" aria-label={t('product.kind')} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 ring-1 ring-border ring-inset">
+              {kinds.map((kind) => {
+                const Icon = kind === 'subscription' ? Repeat : Package;
+                const chosen = form.kind === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    onClick={() => update({ ...newProductForm(kind), productId: form.productId, badge: form.badge, sort: form.sort, active: form.active, price: form.price, currency: form.currency })}
+                    className={cn(
+                      'flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
+                      // The chosen kind as a chosen tab is marked (the accent's ink on its soft fill), apart from the track in both themes.
+                      chosen && 'bg-primary-soft font-semibold text-primary shadow-[0_1px_2px_rgb(17_17_20/0.06)] hover:text-primary dark:shadow-none',
+                    )}
+                  >
+                    <Icon className={cn('size-4', chosen ? (kind === 'subscription' ? 'text-tint-violet' : 'text-tint-pink') : 'text-muted-foreground')} aria-hidden="true" />
+                    {t(kind === 'subscription' ? 'product.kind.subscription' : 'product.kind.consumable')}
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -200,7 +206,7 @@ export function ProductDialog({
               {subscription && store === 'bazaar' && (
                 <div className="grid content-start gap-2">
                   <span className="text-sm font-medium">{t('product.basePlanId')}</span>
-                  <p className="flex min-h-9 items-center rounded-md border border-dashed px-3 text-sm text-muted-foreground">{t('product.basePlanId.bazaar')}</p>
+                  <p className="flex min-h-9 items-center rounded-lg border border-dashed border-border-strong bg-muted/40 px-3 text-sm text-muted-foreground">{t('product.basePlanId.bazaar')}</p>
                   {errors.basePlanId && <p className="text-sm text-destructive">{t(errors.basePlanId)}</p>}
                 </div>
               )}
@@ -253,7 +259,8 @@ export function ProductDialog({
               </div>
             )}
 
-            <div className="grid gap-5 sm:grid-cols-3">
+            {/* Badge and order side by side; the list price on a row of its own, so its hint reads on one line. */}
+            <div className="grid gap-5 sm:grid-cols-2">
               <Field id={`${baseId}-badge`} label={t('plan.badge')}>
                 {(control) => (
                   <NativeSelect {...control} value={form.badge} onChange={(event) => update({ badge: event.target.value as ProductForm['badge'] })}>
@@ -269,11 +276,11 @@ export function ProductDialog({
               <Field id={`${baseId}-sort`} label={t('plan.sort')} error={err('sort')} {...(product ? {} : { optional: t('form.optional') })}>
                 {(control) => <Input {...control} dir="ltr" inputMode="numeric" placeholder={formatPlain(0, locale)} value={form.sort} onChange={(event) => update({ sort: event.target.value })} />}
               </Field>
-              <div className="grid content-start gap-2">
+              <div className="grid content-start gap-2 sm:col-span-2">
                 <span className="text-sm font-medium">
                   {t('product.listPrice')} <span className="text-xs font-normal text-muted-foreground">{t('form.optional')}</span>
                 </span>
-                <div className="flex gap-2">
+                <div className="flex gap-2 sm:max-w-sm">
                   <Input
                     id={`${baseId}-price`}
                     dir="ltr"
@@ -305,10 +312,10 @@ export function ProductDialog({
               </div>
             </div>
 
-            <label className="flex items-start justify-between gap-4 rounded-lg border p-4">
+            <label className="flex items-start justify-between gap-4 rounded-xl border bg-muted/40 p-4">
               <span className="grid gap-0.5">
                 <span className="text-sm font-medium">{t('product.active')}</span>
-                <span className="text-xs text-muted-foreground">{t('product.active.help')}</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">{t('product.active.help')}</span>
               </span>
               <Switch checked={form.active} onCheckedChange={(active) => update({ active })} aria-label={t('product.active')} />
             </label>

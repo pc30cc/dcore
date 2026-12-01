@@ -1,11 +1,12 @@
 import { ADMIN_PASSWORD_MAX, ADMIN_PASSWORD_MIN, OWNER_ROLE, type AdminAccount } from '@app/shared';
-import { Check, Copy, KeyRound, TriangleAlert } from 'lucide-react';
+import { Check, Copy, Crown, KeyRound, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { RolePermissions } from '@/components/RolePermissions';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -21,22 +22,31 @@ import { cn } from '@/lib/utils';
 function RolePicker({ roles, value, onChange, invalid }: { roles: readonly AdminRole[]; value: readonly string[]; onChange: (roles: string[]) => void; invalid?: boolean }) {
   const { t, locale } = useI18n();
   return (
-    <div role="group" aria-label={t('admins.roles')} className={cn('grid gap-2 sm:grid-cols-2', invalid && 'rounded-lg ring-2 ring-destructive/40')}>
+    <div role="group" aria-label={t('admins.roles')} className={cn('grid gap-2 sm:grid-cols-2', invalid && 'rounded-xl ring-2 ring-destructive/40 ring-offset-2 ring-offset-popover')}>
       {roles.map((role) => {
         const checked = value.includes(role.key);
         const owner = role.key === OWNER_ROLE;
         return (
-          <div key={role.key} className={cn('grid gap-2 rounded-lg border p-3 text-sm', checked && 'border-primary bg-primary/5')}>
+          <div
+            key={role.key}
+            className={cn(
+              'grid content-start gap-2 rounded-xl border bg-card p-3 text-sm transition-colors has-[input:focus-visible]:border-primary',
+              checked ? 'border-primary-line bg-primary-soft' : 'hover:border-border-strong',
+            )}
+          >
             <label className="flex cursor-pointer items-start gap-3">
               <input
                 type="checkbox"
-                className="mt-0.5 size-4 accent-primary"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
                 checked={checked}
                 onChange={(event) => onChange(event.target.checked ? [...value, role.key] : value.filter((key) => key !== role.key))}
               />
               <span className="grid gap-0.5">
-                <span className="font-medium">{roleName(role, role.key, locale, t)}</span>
-                {owner && <span className="text-xs text-muted-foreground">{t('admins.role.owner')}</span>}
+                <span className="flex items-center gap-1.5 font-semibold">
+                  {owner && <Crown className="size-3.5 text-primary" aria-hidden="true" />}
+                  {roleName(role, role.key, locale, t)}
+                </span>
+                {owner && <span className="text-xs leading-relaxed text-muted-foreground">{t('admins.role.owner')}</span>}
               </span>
             </label>
             {!owner && <RolePermissions permissions={role.permissions} />}
@@ -224,16 +234,14 @@ export function InitialPasswordDialog({ admin, password, onClose }: { admin: Adm
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <div className="mb-1 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <KeyRound className="size-5" aria-hidden="true" />
-          </div>
+          <IconChip icon={KeyRound} tone="violet" size="lg" className="mb-1" />
           <DialogTitle>{t('admins.password.once.title')}</DialogTitle>
           <DialogDescription>
             <Worded text={(say) => say('admins.password.once.body', { name: admin.displayName, email: admin.email })} />
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-2">
-          <code dir="ltr" className="flex min-h-10 flex-1 items-center rounded-md border bg-muted/50 px-3 font-mono text-sm break-all select-all">
+          <code dir="ltr" className="flex min-h-10 flex-1 items-center rounded-lg border border-border-strong bg-muted/50 px-3 font-mono text-[0.9375rem] font-medium tracking-wide break-all select-all">
             {password}
           </code>
           <Button type="button" variant="outline" size="icon" className="size-10" onClick={() => void copy()} aria-label={copied ? t('common.copied') : t('common.copy')}>

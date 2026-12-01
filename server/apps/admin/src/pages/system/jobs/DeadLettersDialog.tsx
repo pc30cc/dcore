@@ -1,10 +1,12 @@
 import { SYSTEM_DEAD_LETTER_DELETE_MAX, type AdminDeadLetter, type AdminDeadLetterDelete, type StreamName } from '@app/shared';
-import { Trash2 } from 'lucide-react';
+import { CircleCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDateTime, formatNumber, joinFacts } from '@/lib/format';
@@ -75,9 +77,11 @@ export function DeadLettersDialog({ stream, dead, canWrite, onClose }: { stream:
         {pages.isPending ? (
           <TableSkeleton rows={4} />
         ) : pages.isError && items.length === 0 ? (
-          <LoadError error={pages.error} onRetry={() => void pages.refetch()} />
+          <div className="py-4">
+            <LoadError error={pages.error} onRetry={() => void pages.refetch()} />
+          </div>
         ) : items.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">{t('jobs.dead.empty')}</p>
+          <EmptyState icon={CircleCheck} tone="green" title={t('jobs.dead.empty')} />
         ) : (
           <div className="-mx-6 grid gap-3">
             <Table>
@@ -114,7 +118,7 @@ export function DeadLettersDialog({ stream, dead, canWrite, onClose }: { stream:
               </div>
             )}
             {pages.hasNextPage && !pages.isFetchNextPageError && (
-              <div className="flex justify-center px-6 pb-3">
+              <div className="flex justify-center px-6 pb-4">
                 <Button variant="outline" size="sm" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
                   {t('common.loadMore')}
                 </Button>
@@ -124,8 +128,8 @@ export function DeadLettersDialog({ stream, dead, canWrite, onClose }: { stream:
         )}
         </div>
         {canWrite && items.length > 0 ? (
-          <div className="-mx-6 flex flex-col-reverse gap-2 border-t bg-background px-6 py-4 sm:flex-row sm:justify-end">
-            <Button variant="destructive" disabled={busy} onClick={() => setConfirm({ stream, upTo: items[0]!.id })}>
+          <div className="-mx-6 flex flex-col-reverse gap-2 border-t bg-muted/50 px-6 py-4 sm:flex-row sm:justify-end">
+            <Button variant="outline" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setConfirm({ stream, upTo: items[0]!.id })}>
               <Trash2 aria-hidden="true" />
               {t('jobs.dead.deleteAll')}
             </Button>
@@ -175,17 +179,21 @@ function EntryRow({ item, canWrite, checked, disabled, onToggle }: { item: Admin
       )}
       <TableCell>
         <span className="grid gap-0.5">
-          <span className="text-sm whitespace-nowrap">{at}</span>
+          <span className="text-sm font-medium whitespace-nowrap">{at}</span>
           {/* On a phone the other facts sit here (their columns are hidden). */}
           <span className="text-xs text-muted-foreground sm:hidden">
             {joinFacts([reason, kind, `${t('jobs.dead.col.tries')} ${formatNumber(item.deliveries, locale)}`], locale)}
           </span>
         </span>
       </TableCell>
-      <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{item.entryAt ? formatDateTime(item.entryAt, locale) : t('common.none')}</TableCell>
-      <TableCell className="hidden text-sm sm:table-cell">{reason}</TableCell>
+      <TableCell className="hidden text-sm whitespace-nowrap text-secondary-foreground sm:table-cell">{item.entryAt ? formatDateTime(item.entryAt, locale) : t('common.none')}</TableCell>
+      <TableCell className="hidden sm:table-cell">
+        <Badge variant={item.reason === 'malformed' ? 'warning' : 'destructive'} className="whitespace-normal">
+          {reason}
+        </Badge>
+      </TableCell>
       <TableCell className="hidden text-end text-sm tabular-nums sm:table-cell">{formatNumber(item.deliveries, locale)}</TableCell>
-      <TableCell className="hidden text-sm sm:table-cell">{kind}</TableCell>
+      <TableCell className="hidden text-sm text-secondary-foreground sm:table-cell">{kind}</TableCell>
     </TableRow>
   );
 }

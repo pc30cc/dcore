@@ -1,9 +1,10 @@
 import type { AdminUserDetail, TextState } from '@app/shared';
-import { Check, X } from 'lucide-react';
+import { Check, FileText, IdCard, Images, ShieldAlert, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { TextDecisionDialog, type TextDecision } from '@/components/moderation/TextDecisionDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
@@ -23,7 +24,11 @@ const stateVariant: Readonly<Record<TextState, 'success' | 'warning' | 'destruct
 
 function StateBadge({ state }: { state: TextState }) {
   const { t } = useI18n();
-  return <Badge variant={stateVariant[state]}>{t(`textState.${state}` as MessageKey)}</Badge>;
+  return (
+    <Badge variant={stateVariant[state]} dot>
+      {t(`textState.${state}` as MessageKey)}
+    </Badge>
+  );
 }
 
 /** The profile tab: the texts with their states and decisions, the photos, and the account's details. */
@@ -67,6 +72,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="grid min-w-0 content-start gap-6">
         <SectionCard
+          icon={FileText}
           title={t('user.section.texts')}
           actions={
             canDecide && (
@@ -84,11 +90,11 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
           }
         >
           {profile === null ? (
-            <p className="text-sm text-muted-foreground">{t('user.noProfile')}</p>
+            <EmptyState compact icon={FileText} title={t('user.noProfile')} />
           ) : profile.about === null && profile.job === null && profile.prompts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('user.noTexts')}</p>
+            <EmptyState compact icon={FileText} title={t('user.noTexts')} />
           ) : (
-            <dl className="grid gap-4">
+            <dl className="grid gap-5">
               <TextPart label={t('user.field.about')} state={profile.textState} reason={profile.textRejectReason}>
                 {profile.about}
               </TextPart>
@@ -103,28 +109,32 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
             </dl>
           )}
         </SectionCard>
-        <SectionCard title={t('user.section.photos')}>
+        <SectionCard icon={Images} title={t('user.section.photos')}>
           <PhotosTab user={user} />
         </SectionCard>
       </div>
       <div className="contents lg:grid lg:content-start lg:gap-6">
         {user.standing.length > 0 && (
           <div className="order-first lg:order-none">
-            <SectionCard title={t('user.section.standing')}>
-              <ul className="grid gap-2 text-sm">
+            <SectionCard icon={ShieldAlert} tone="red" title={t('user.section.standing')} flush>
+              <ul className="divide-y text-sm">
                 {user.standing.map((action) => (
-                  <li key={action.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Badge variant={actionTone[action.kind] ?? 'secondary'}>{t(`kind.action.${action.kind}` as MessageKey)}</Badge>
-                    <span>{t(reasonLabel(action))}</span>
-                    <span className="ms-auto text-xs text-muted-foreground">{standingPeriod(action, t, locale)}</span>
+                  <li key={action.id} className="grid gap-1.5 px-5 py-3.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Badge variant={actionTone[action.kind] ?? 'secondary'} dot>
+                        {t(`kind.action.${action.kind}` as MessageKey)}
+                      </Badge>
+                      <span className="font-medium">{t(reasonLabel(action))}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">{standingPeriod(action, t, locale)}</span>
                   </li>
                 ))}
               </ul>
             </SectionCard>
           </div>
         )}
-        <SectionCard title={t('user.section.details')}>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
+        <SectionCard icon={IdCard} title={t('user.section.details')} flush>
+          <dl className="grid px-5 py-2 text-sm">
             <Detail label={t('user.field.gender')}>{user.gender ? t(`gender.${user.gender}` as MessageKey) : t('common.none')}</Detail>
             <Detail label={t('user.field.birthDate')}>{user.birthDate ? formatDate(`${user.birthDate}T12:00:00.000Z`, locale) : t('common.none')}</Detail>
             {profile?.intention && <Detail label={t('user.field.intention')}>{t(`intention.${profile.intention}` as MessageKey)}</Detail>}
@@ -194,24 +204,25 @@ function TextPart({ label, state, reason, children }: { label: string; state: Te
   const { t } = useI18n();
   if (children === null || children === undefined) return null;
   return (
-    <div className="grid gap-1.5">
-      <dt className="flex flex-wrap items-center gap-2 text-sm font-medium">
+    <div className="grid gap-2">
+      <dt className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-semibold text-secondary-foreground">
         <span dir="auto">{label}</span>
         <StateBadge state={state} />
-        {state === 'rejected' && reason && <span className="text-xs text-destructive">{t(`reason.text.${reason}` as MessageKey)}</span>}
+        {state === 'rejected' && reason && <span className="text-xs font-medium text-destructive">{t(`reason.text.${reason}` as MessageKey)}</span>}
       </dt>
-      <dd dir="auto" className="rounded-md bg-muted/50 px-3 py-2 text-sm whitespace-pre-wrap text-foreground/90">
+      <dd dir="auto" className="rounded-lg border bg-muted/60 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
         {children}
       </dd>
     </div>
   );
 }
 
+/** One fact of the details card: its name at the start, the value at the end, a hairline between rows. */
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate">{children}</dd>
-    </>
+    <div className="flex min-h-11 items-center justify-between gap-4 border-b py-2 last:border-b-0">
+      <dt className="shrink-0 text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-end font-medium">{children}</dd>
+    </div>
   );
 }

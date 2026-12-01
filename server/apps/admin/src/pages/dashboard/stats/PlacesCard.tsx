@@ -1,4 +1,5 @@
 import type { AdminStatsPlaces } from '@app/shared';
+import { MapPin } from 'lucide-react';
 import { useState } from 'react';
 import { StackBar } from '@/components/charts/HBars';
 import { StatsCard } from '@/components/charts/StatsCard';
@@ -67,6 +68,7 @@ export function PlacesCard({ className }: { className?: string | undefined }) {
   return (
     <StatsCard
       title={title}
+      icon={MapPin}
       className={className}
       meta={data?.day ? <span>{t('stats.places.meta', { day: formatStatsDay(data.day, locale) })}</span> : undefined}
       actions={

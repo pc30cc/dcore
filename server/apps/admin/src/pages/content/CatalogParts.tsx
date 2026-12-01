@@ -1,11 +1,12 @@
 import type { LocalizedTexts } from '@app/shared';
-import { ArrowDown, ArrowUp, Eye, MoreHorizontal, Pencil, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, MoreHorizontal, Pencil, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -30,7 +31,11 @@ import { cn } from '@/lib/utils';
 export function ActiveCell({ active, writer, busy, label, onChange }: { active: boolean; writer: boolean; busy: boolean; label: string; onChange: (active: boolean) => void }) {
   const { t, dir } = useI18n();
   if (!writer) {
-    return <StatusDot tone={active ? 'green' : 'gray'}>{active ? t('content.state.on') : t('content.state.off')}</StatusDot>;
+    return (
+      <Badge variant={active ? 'success' : 'muted'} dot>
+        {active ? t('content.state.on') : t('content.state.off')}
+      </Badge>
+    );
   }
   return <Switch checked={active} disabled={busy} onCheckedChange={onChange} aria-label={label} dir={dir} />;
 }
@@ -47,7 +52,7 @@ export function RowMenu({ writer, label, onOpen }: { writer: boolean; label: str
   return (
     <DropdownMenu dir={dir}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label}>
+        <Button variant="ghost" size="icon" className="text-muted-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground" aria-label={label}>
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -81,7 +86,7 @@ export function LanguageChips({ texts }: { texts: LocalizedTexts }) {
       {contentLocales.map((code) => {
         const name = localeNames[code];
         return texts[code] ? (
-          <Badge key={code} variant="muted" className="font-normal">
+          <Badge key={code} variant="secondary">
             {name}
           </Badge>
         ) : (
@@ -117,9 +122,12 @@ export function SwitchRow({
   const { dir } = useI18n();
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
-  // The switch leads its own label, so in a grid of rules each switch sits beside the words it belongs to.
+  // The switch leads its own label, so in a grid of rules each switch sits beside the words it belongs to; the row tints while on.
   return (
-    <div className="flex items-start gap-3">
+    <div
+      data-slot="switch-row"
+      className={cn('flex items-start gap-3 rounded-lg border px-3.5 py-3 transition-colors', checked && !disabled ? 'border-primary-line bg-primary-soft' : 'bg-card', error && 'border-destructive')}
+    >
       <Switch
         id={id}
         checked={checked}
@@ -131,7 +139,7 @@ export function SwitchRow({
         className="mt-0.5 shrink-0"
       />
       <div className="grid min-w-0 gap-1">
-        <Label htmlFor={id} className={cn(disabled && 'text-muted-foreground')}>
+        <Label htmlFor={id} className={cn('leading-snug', disabled && 'text-muted-foreground')}>
           {label}
         </Label>
         {hint && (
@@ -152,8 +160,8 @@ export function SwitchRow({
 /** A section of a dialog's form: its title and its controls. */
 export function FormSection({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <fieldset className={cn('grid min-w-0 gap-4 border-t pt-4', className)}>
-      <legend className="float-start col-span-full mb-1 w-full text-sm font-semibold">{title}</legend>
+    <fieldset className={cn('grid min-w-0 gap-4 border-t pt-5', className)}>
+      <legend className="float-start col-span-full mb-0.5 w-full text-[0.8125rem] font-semibold text-secondary-foreground">{title}</legend>
       {children}
     </fieldset>
   );
@@ -360,15 +368,17 @@ export function CatalogOrderDialog<R>({
         <DialogHeader>
           <DialogTitle>{t('content.order.title')}</DialogTitle>
         </DialogHeader>
-        <ol className="grid gap-2" aria-label={t('content.order.title')}>
+        <ol className="grid divide-y overflow-hidden rounded-xl border" aria-label={t('content.order.title')}>
           {order.map((id, index) => {
             const item = byId.get(id);
             const name = item?.name ?? String(id);
             return (
-              <li key={id} className="flex items-center gap-3 rounded-lg border px-3 py-2">
-                <span className="w-6 shrink-0 text-center text-sm text-muted-foreground tabular-nums">{formatPlain(index + 1, locale)}</span>
+              <li key={id} className="flex items-center gap-3 bg-card px-3 py-2">
+                <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-secondary-foreground tabular-nums">
+                  {formatPlain(index + 1, locale)}
+                </span>
                 <span className="grid min-w-0 flex-1 justify-items-start">
-                  <span className={cn('max-w-full truncate font-medium', item?.muted && 'text-muted-foreground')}>
+                  <span className={cn('max-w-full truncate text-sm font-semibold', item?.muted && 'font-medium text-muted-foreground')}>
                     <bdi>{name}</bdi>
                   </span>
                   {item?.code && (
@@ -377,13 +387,22 @@ export function CatalogOrderDialog<R>({
                     </code>
                   )}
                 </span>
-                <Button ref={arrowRef(id, true)} variant="ghost" size="icon" disabled={index === 0 || busy} onClick={() => move(index, -1)} aria-label={t('content.order.up', { name })}>
+                <Button
+                  ref={arrowRef(id, true)}
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  disabled={index === 0 || busy}
+                  onClick={() => move(index, -1)}
+                  aria-label={t('content.order.up', { name })}
+                >
                   <ArrowUp aria-hidden="true" />
                 </Button>
                 <Button
                   ref={arrowRef(id, false)}
                   variant="ghost"
                   size="icon"
+                  className="size-8"
                   disabled={index === order.length - 1 || busy}
                   onClick={() => move(index, 1)}
                   aria-label={t('content.order.down', { name })}
@@ -415,12 +434,7 @@ export function CatalogOrderDialog<R>({
   );
 }
 
-/** A line under a page's list: what a reader sees when nothing is there yet, with the way to start for a writer. */
-export function EmptyCatalogue({ text, action }: { text: string; action?: ReactNode }) {
-  return (
-    <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
-      <p className="text-sm text-muted-foreground">{text}</p>
-      {action}
-    </div>
-  );
+/** What a page's list shows when nothing is there yet (or nothing matches), with the way to start for a writer. */
+export function EmptyCatalogue({ text, action, icon }: { text: string; action?: ReactNode; icon?: LucideIcon }) {
+  return <EmptyState icon={icon} title={text} action={action} />;
 }

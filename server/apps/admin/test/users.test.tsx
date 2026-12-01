@@ -72,7 +72,8 @@ describe('the users page', () => {
     const cursors = api.of('GET /v1/admin/users').map((c) => c.query['cursor'] ?? null);
     expect(cursors[0]).toBeNull();
     expect(cursors.at(-1)).toBe('c2');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'banned');
+    // The filters are the tabs of the list's card.
+    await user.click(within(screen.getByRole('tablist', { name: 'Show' })).getByRole('tab', { name: 'Banned' }));
     await waitFor(() => expect(router.state.location.search).toBe('?filter=banned'));
     await waitFor(() => expect(api.of('GET /v1/admin/users').at(-1)?.query).toEqual({ filter: 'banned', limit: '20' }));
   });
@@ -97,6 +98,23 @@ describe('the users page', () => {
     expect(api.calls.every((c) => !JSON.stringify(c.query).includes('912'))).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(await screen.findByText('علی رضایی')).toBeTruthy();
+  });
+
+  it('keeps the filters still while a search answers, and gives them back after the search is cleared', async () => {
+    const api = fakeApi({
+      'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),
+      'POST /v1/admin/users/search': () => ({ items: [people[0]!] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/users', api);
+    await screen.findByText('علی رضایی');
+    await user.type(within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' }), 'Sara');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.queryByText('علی رضایی')).toBeNull());
+    expect(screen.getByRole('tab', { name: 'Banned' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(await screen.findByText('علی رضایی')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Banned' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('shows only the error when the list fails to load, never “No people.” under it', async () => {
@@ -124,7 +142,7 @@ describe('the users page', () => {
     const api = fakeApi({});
     renderPanel('/users', api);
     await screen.findByText('No access');
-    const nav = screen.getByRole('navigation');
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).queryByRole('link', { name: /Users/ })).toBeNull();
     await waitFor(() => expect(api.calls.filter((call) => call.path.startsWith('/v1/admin/users'))).toHaveLength(0));
   });
@@ -133,7 +151,7 @@ describe('the users page', () => {
     signInAs(adminWith(MODERATOR, ['moderator']));
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [], nextCursor: null }) }));
     expect(await screen.findByText('No people.')).toBeTruthy();
-    expect(within(screen.getByRole('navigation')).getByRole('link', { name: /Users/ })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /Users/ })).toBeTruthy();
   });
 
   it('speaks Persian, right to left', async () => {
@@ -153,5 +171,57 @@ describe('the users page', () => {
     expect(await screen.findByText('Sara Ahmadi')).toBeTruthy();
     expect(screen.getAllByText('Gölge yasaklı').length).toBeGreaterThan(0);
     expect(screen.getByText('Test hesabı')).toBeTruthy();
+  });
+});
+
+describe('the users page: keys', () => {
+  const people = [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi' }), summary('bbbbbbbbbbbbb', { name: 'Leo Brandt' }), summary('ccccccccccccc', { name: 'Zeynep Kaya' })];
+  const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+
+  it('moves through the rows with J and K, marks the row reached and opens it with Enter', async () => {
+    const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/users', api);
+    await screen.findByText('Zeynep Kaya');
+    // The keys are named for a screen reader as one sentence.
+    expect(screen.getByText('J and K move through the list, Enter opens')).toBeTruthy();
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(within(rowOf('Sara Ahmadi')).getByRole('link'));
+    expect(rowOf('Sara Ahmadi').getAttribute('data-active')).toBe('true');
+    await user.keyboard('jj');
+    expect(document.activeElement).toBe(within(rowOf('Zeynep Kaya')).getByRole('link'));
+    // The last row stays the last.
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(within(rowOf('Zeynep Kaya')).getByRole('link'));
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(within(rowOf('Leo Brandt')).getByRole('link'));
+    expect(rowOf('Leo Brandt').getAttribute('data-active')).toBe('true');
+    expect(rowOf('Zeynep Kaya').hasAttribute('data-active')).toBe(false);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/users/bbbbbbbbbbbbb'));
+  });
+
+  it('starts from the last row with K, and leaves the keys to a field being typed in', async () => {
+    const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });
+    const user = userEvent.setup();
+    renderPanel('/users', api);
+    await screen.findByText('Zeynep Kaya');
+    const box = within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' });
+    await user.click(box);
+    await user.keyboard('jk');
+    expect((box as HTMLInputElement).value).toBe('jk');
+    expect(document.activeElement).toBe(box);
+    expect(document.querySelector('[data-active]')).toBeNull();
+    await user.click(document.body);
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(within(rowOf('Zeynep Kaya')).getByRole('link'));
+  });
+
+  it('leaves the keys alone with a modifier held', async () => {
+    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) }));
+    const user = userEvent.setup();
+    await screen.findByText('Zeynep Kaya');
+    await user.keyboard('{Alt>}j{/Alt}');
+    expect(document.querySelector('[data-active]')).toBeNull();
   });
 });

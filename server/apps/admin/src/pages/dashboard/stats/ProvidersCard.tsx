@@ -1,4 +1,5 @@
 import { providerHealth, providerHealthNames, type StatsSeriesMetric } from '@app/shared';
+import { Zap } from 'lucide-react';
 import { Figures, StatsCard } from '@/components/charts/StatsCard';
 import { ChartLegend, TimeChart, type ChartSeries } from '@/components/charts/TimeChart';
 import { useI18n } from '@/i18n/useI18n';
@@ -31,6 +32,7 @@ export function ProvidersCard({ range, className }: { range: StatsRange; classNa
   return (
     <StatsCard
       title={title}
+      icon={Zap}
       className={className}
       state={cardState(query)}
       empty={empty}

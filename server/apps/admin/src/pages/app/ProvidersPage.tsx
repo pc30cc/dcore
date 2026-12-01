@@ -1,12 +1,12 @@
 import type { AdminProvider, AdminProviders, ProviderKind, SecretView } from '@app/shared';
-import { KeyRound, Pencil, RotateCcw, TriangleAlert } from 'lucide-react';
+import { BellRing, HardDrive, KeyRound, MessageSquareText, Pencil, Phone, RotateCcw, ScanEye, Store, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
@@ -19,6 +19,8 @@ import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { cn } from '@/lib/utils';
+import { PendingPage } from './PendingPage';
 import { ProviderDialog } from './ProviderDialog';
 import { RtcCard } from './RtcCard';
 import { SmsRoutingCard } from './SmsRoutingCard';
@@ -36,37 +38,48 @@ export function ProvidersPage() {
   const providers = useProviders();
   const [editing, setEditing] = useState<AdminProvider | null>(null);
 
-  if (providers.isPending) return <TableSkeleton rows={8} />;
-  if (providers.isError) return <LoadError error={providers.error} onRetry={() => void providers.refetch()} />;
+  if (providers.isPending || providers.isError) return <PendingPage title={t('providers.title')} description={t('providers.intro')} width="max-w-6xl" query={providers} rows={8} />;
   const view = providers.data;
   const byKind = (kind: ProviderKind) => view.items.find((item) => item.kind === kind);
   const rows = (kinds: readonly ProviderKind[]) =>
     kinds
       .map((kind) => byKind(kind))
       .filter((item): item is AdminProvider => item !== undefined)
-      .map((item) => <ProviderRow key={item.kind} provider={item} appliedKnown={view.appliedKnown} onEdit={() => setEditing(item)} />);
+      .map((item) => <ProviderRow key={item.kind} icon={KIND_ICON[item.kind]} provider={item} appliedKnown={view.appliedKnown} onEdit={() => setEditing(item)} />);
 
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8">
-      <PageHeader icon={KeyRound} title={t('providers.title')} meta={!view.appliedKnown && <span className="text-muted-foreground">{t('providers.applied.unknown')}</span>} />
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader
+        icon={KeyRound}
+        title={t('providers.title')}
+        description={t('providers.intro')}
+        meta={
+          !view.appliedKnown && (
+            <span className="inline-flex items-center gap-1.5">
+              <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+              {t('providers.applied.unknown')}
+            </span>
+          )
+        }
+      />
 
-      <Section title={t('providers.section.sms')}>
+      <Section icon={MessageSquareText} title={t('providers.section.sms')}>
         <List>{rows(SMS_KINDS)}</List>
         {can(me, 'config.read') && <SmsRoutingCard providers={view.items} />}
       </Section>
 
-      <Section title={t('providers.section.stores')}>
+      <Section icon={Store} title={t('providers.section.stores')}>
         <List>{rows(STORE_KINDS)}</List>
       </Section>
 
-      <Section title={t('providers.section.push')}>
+      <Section icon={BellRing} title={t('providers.section.push')}>
         <List>{rows(PUSH_KINDS)}</List>
       </Section>
 
-      <Section title={t('providers.section.calls')}>
+      <Section icon={Phone} title={t('providers.section.calls')}>
         <RtcCard />
         <List>
-          <ReadOnlyRow name={t('provider.livekit')} configured={view.readOnly.livekit.configured}>
+          <ReadOnlyRow icon={Phone} name={t('provider.livekit')} configured={view.readOnly.livekit.configured}>
             {view.readOnly.livekit.apiUrl && (
               <Facts>
                 <Fact label={t('providers.field.url')} value={view.readOnly.livekit.apiUrl} />
@@ -83,15 +96,15 @@ export function ProvidersPage() {
         </List>
       </Section>
 
-      <Section title={t('providers.section.storage')}>
+      <Section icon={HardDrive} title={t('providers.section.storage')}>
         <List>
           <StorageRow storage={view.readOnly.storage} />
         </List>
       </Section>
 
-      <Section title={t('providers.section.moderation')}>
+      <Section icon={ScanEye} title={t('providers.section.moderation')}>
         <List>
-          <ReadOnlyRow name={t('provider.moderation')} configured>
+          <ReadOnlyRow icon={ScanEye} name={t('provider.moderation')} configured>
             {view.readOnly.moderation.autoApprove ? (
               <Badge variant="warning" className="whitespace-normal">
                 <TriangleAlert aria-hidden="true" />
@@ -113,10 +126,29 @@ const SMS_KINDS: readonly ProviderKind[] = ['kavenegar', 'smsir', 'telnyx'];
 const STORE_KINDS: readonly ProviderKind[] = ['play', 'bazaar'];
 const PUSH_KINDS: readonly ProviderKind[] = ['fcm'];
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A provider's row icon by its section (decorative: its name says what it is). */
+const KIND_ICON: Readonly<Record<ProviderKind, LucideIcon>> = {
+  kavenegar: MessageSquareText,
+  smsir: MessageSquareText,
+  telnyx: MessageSquareText,
+  play: Store,
+  bazaar: Store,
+  fcm: BellRing,
+};
+
+/**
+ * One kind of provider: a section label with its icon chip and a hairline
+ * running to the end, then its cards (each a block of its own, so a section
+ * can take one more card, such as a storage form, without changing the others).
+ */
+function Section({ icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
-    <section className="grid grid-cols-1 gap-3">
-      <h2 className="text-base font-semibold">{title}</h2>
+    <section className="grid grid-cols-1 gap-3.5">
+      <div className="flex items-center gap-2.5">
+        <IconChip icon={icon} size="sm" />
+        <h2 className="text-card-title font-semibold">{title}</h2>
+        <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
+      </div>
       {children}
     </section>
   );
@@ -124,21 +156,21 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function List({ children }: { children: ReactNode }) {
   return (
-    <Card className="gap-0 py-0">
+    <Card className="gap-0 overflow-hidden py-0">
       <ul className="divide-y">{children}</ul>
     </Card>
   );
 }
 
 function Facts({ children }: { children: ReactNode }) {
-  return <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">{children}</dl>;
+  return <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-[0.8125rem]">{children}</dl>;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex max-w-full min-w-0 items-baseline gap-2">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd dir="ltr" className="min-w-0 truncate font-mono text-xs" title={value}>
+      <dd dir="ltr" className="min-w-0 truncate font-mono text-xs text-secondary-foreground" title={value}>
         {value}
       </dd>
     </div>
@@ -155,7 +187,7 @@ function Secrets({ secrets }: { secrets: Readonly<Record<string, SecretView>> })
       {shown.map(([name, view]) => (
         <li key={name}>
           <Badge variant={view.unreadable ? 'destructive' : 'outline'} className="font-mono" title={secretLabel(name, t)}>
-            <span className="font-sans font-normal text-muted-foreground">{secretLabel(name, t)}</span>
+            <span className={cn('font-sans font-normal', !view.unreadable && 'text-muted-foreground')}>{secretLabel(name, t)}</span>
             <span aria-hidden="true" dir="ltr">
               ••• {view.fingerprint ?? ''}
             </span>
@@ -181,7 +213,7 @@ const SECRET_LABEL: Readonly<Record<string, MessageKey>> = {
 };
 const secretLabel = (name: string, t: (key: MessageKey) => string) => (SECRET_LABEL[name] ? t(SECRET_LABEL[name]) : name);
 
-function ProviderRow({ provider, appliedKnown, onEdit }: { provider: AdminProvider; appliedKnown: boolean; onEdit: () => void }) {
+function ProviderRow({ icon, provider, appliedKnown, onEdit }: { icon: LucideIcon; provider: AdminProvider; appliedKnown: boolean; onEdit: () => void }) {
   const { t, locale } = useI18n();
   const [clearing, setClearing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -216,14 +248,22 @@ function ProviderRow({ provider, appliedKnown, onEdit }: { provider: AdminProvid
   }
 
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 sm:px-6">
-      <div className="grid min-w-0 flex-1 basis-64 grid-cols-1 gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{name}</span>
-          <Badge variant={providerTone[provider.source]}>{t(`providers.source.${provider.source}` as MessageKey)}</Badge>
+    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
+      <IconChip icon={icon} tone={provider.source === 'unreadable' ? 'red' : 'neutral'} className="mt-0.5 max-sm:hidden" />
+      <div className="grid min-w-0 flex-1 basis-56 grid-cols-1 gap-2">
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <span className="font-medium text-foreground">{name}</span>
+          <Badge variant={providerTone[provider.source]} dot>
+            {t(`providers.source.${provider.source}` as MessageKey)}
+          </Badge>
           {provider.kind === 'bazaar' && settings['auth'] && <Badge variant="muted">{t(settings['auth'] === 'oauth' ? 'providers.field.authOauth' : 'providers.field.authPishkhan')}</Badge>}
         </div>
-        {provider.source === 'unreadable' && <p className="text-sm text-destructive">{t('providers.unreadable.help')}</p>}
+        {provider.source === 'unreadable' && (
+          <p className="flex items-start gap-2 text-sm text-destructive">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            {t('providers.unreadable.help')}
+          </p>
+        )}
         {(facts.length > 0 || shown?.account) && (
           <Facts>
             {facts.map((field) => (
@@ -241,7 +281,7 @@ function ProviderRow({ provider, appliedKnown, onEdit }: { provider: AdminProvid
           </p>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div className="ms-auto flex shrink-0 flex-wrap gap-2">
         {provider.panel && (
           <Button variant="ghost" size="sm" onClick={() => setClearing(true)}>
             <RotateCcw aria-hidden="true" />
@@ -266,15 +306,18 @@ function ProviderRow({ provider, appliedKnown, onEdit }: { provider: AdminProvid
   );
 }
 
-function ReadOnlyRow({ name, configured, children }: { name: string; configured: boolean; children: ReactNode }) {
+function ReadOnlyRow({ icon, name, configured, children }: { icon: LucideIcon; name: string; configured: boolean; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <li className="grid grid-cols-1 gap-2 px-4 py-4 sm:px-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{name}</span>
-        <Badge variant={configured ? 'secondary' : 'outline'}>{t(configured ? 'providers.readOnly' : 'providers.source.none')}</Badge>
+    <li className="flex items-start gap-x-4 px-4 py-4 sm:px-5">
+      <IconChip icon={icon} className="mt-0.5 max-sm:hidden" />
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-2">
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <span className="font-medium text-foreground">{name}</span>
+          <Badge variant={configured ? 'secondary' : 'outline'}>{t(configured ? 'providers.readOnly' : 'providers.source.none')}</Badge>
+        </div>
+        {children}
       </div>
-      {children}
     </li>
   );
 }
@@ -283,7 +326,7 @@ function StorageRow({ storage }: { storage: AdminProviders['readOnly']['storage'
   const { t } = useI18n();
   const buckets = [storage.privateBucket, storage.mediaBucket].filter((b): b is string => Boolean(b)).join(' · ');
   return (
-    <ReadOnlyRow name={t('provider.storage')} configured={storage.configured}>
+    <ReadOnlyRow icon={HardDrive} name={t('provider.storage')} configured={storage.configured}>
       <Facts>
         {storage.endpoint && <Fact label={t('providers.storage.endpoint')} value={storage.endpoint} />}
         {storage.region && <Fact label={t('providers.storage.region')} value={storage.region} />}

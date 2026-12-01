@@ -46,6 +46,7 @@ export const fa = {
 
   // App settings
   'appConfig.title': 'تنظیمات اپ',
+  'appConfig.intro': 'آنچه اپ هنگام کار می‌خواند. هر کارت جداگانه ذخیره می‌شود.',
   'appConfig.readOnly': 'نقش شما این تنظیمات را می‌بیند ولی نمی‌تواند تغییرشان دهد.',
   'appConfig.range': '{min} تا {max}',
   'appConfig.unit.days': 'روز',
@@ -132,6 +133,7 @@ export const fa = {
 
   // Brand
   'brand.title': 'برند',
+  'brand.intro': 'نام، راه تماس، پیوندها و تصویرهایی که اپ نشان می‌دهد؛ بدون نسخه‌ی تازه تغییر می‌کنند.',
   'brand.readOnly': 'نقش شما برند را می‌بیند ولی نمی‌تواند تغییرش دهد.',
   'brand.name.title': 'نام و تماس',
   'brand.appName': 'نام اپ',
@@ -169,6 +171,7 @@ export const fa = {
 
   // Providers
   'providers.title': 'سرویس‌دهنده‌ها',
+  'providers.intro': 'کلیدهای هر سرویس از کجا می‌آید؛ هر رمز فقط با اثر انگشتش نشان داده می‌شود.',
   'providers.section.sms': 'پیامک‌های ورود',
   'providers.section.stores': 'فروشگاه‌ها',
   'providers.section.push': 'اعلان',
@@ -274,10 +277,10 @@ export const fa = {
   'profiles.noPhotos': 'هنوز عکسی نیست',
   'profiles.needsChanges': 'درخواست اصلاح',
   'profiles.refuse': 'رد',
-  'profiles.lastDecision.needsChangesBy': 'درخواست اصلاح · {name}، {time}',
-  'profiles.lastDecision.needsChanges': 'درخواست اصلاح · {time}',
-  'profiles.lastDecision.rejectedBy': 'رد · {name}، {time}',
-  'profiles.lastDecision.rejected': 'رد · {time}',
+  'profiles.lastDecision.needsChangesBy': 'درخواست اصلاح، {name}، {time}',
+  'profiles.lastDecision.needsChanges': 'درخواست اصلاح، {time}',
+  'profiles.lastDecision.rejectedBy': 'رد، {name}، {time}',
+  'profiles.lastDecision.rejected': 'رد، {time}',
   'profiles.message': 'پیام به {name}',
   'profiles.note': 'یادداشت برای تیم',
   'profiles.needsChanges.title': 'درخواست اصلاح از {name}',

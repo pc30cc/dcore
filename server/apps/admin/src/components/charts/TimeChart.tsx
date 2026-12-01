@@ -20,6 +20,14 @@ const TOP = 10;
 const TICK = { dy: '0.32em', textAnchor: 'end' } as const;
 const CRISP = { shapeRendering: 'crispEdges' } as const;
 const ROUND = { strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
+/** The picked day's hairline: dashed, so it reads as a guide and not as data. */
+const GUIDE = { strokeDasharray: '3 3' } as const;
+/** How strong the fill under the first line is at its top (it fades to nothing at the axis). */
+const AREA_OPACITY = 0.16;
+/** The axis labels' size, and about how wide one of their characters is (for the start margin). */
+const TICK_CHAR_PX = 6.8;
+/** About how far apart the day labels under the chart are. */
+const LABEL_GAP = 120;
 
 function anchorOf(index: number, count: number, mark: Mark): 'start' | 'middle' | 'end' {
   if (mark === 'bar' || count < 2) return 'middle';
@@ -62,6 +70,47 @@ function groupDays(dayCount: number, width: number, seriesCount: number): number
 /** SVG text in the page's direction inside the left-to-right chart («۶ آبان» stays «۶ آبان»). */
 const isolated = (text: string, dir: 'ltr' | 'rtl') => (dir === 'rtl' ? `\u2067${text}\u2069` : text);
 
+const r2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * A line through the points as a smooth curve that never overshoots them
+ * (monotone cubic, Fritsch–Carlson tangents): between two days it stays
+ * between their values, so it never dips under the axis or invents a peak.
+ */
+function curvePath(points: readonly (readonly [number, number])[]): string {
+  const n = points.length;
+  const at = (i: number) => points[i]!;
+  if (n < 3) return `M${points.map(([x, y]) => `${r2(x)},${r2(y)}`).join('L')}`;
+  const slopes: number[] = Array.from({ length: n }, () => 0);
+  for (let i = 1; i < n - 1; i += 1) {
+    const [x0, y0] = at(i - 1);
+    const [x1, y1] = at(i);
+    const [x2, y2] = at(i + 1);
+    const h0 = x1 - x0;
+    const h1 = x2 - x1;
+    const s0 = (y1 - y0) / h0;
+    const s1 = (y2 - y1) / h1;
+    const p = (s0 * h1 + s1 * h0) / (h0 + h1);
+    slopes[i] = (Math.sign(s0) + Math.sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0;
+  }
+  const endSlope = (i: number, j: number, inner: number) => {
+    const [x0, y0] = at(i);
+    const [x1, y1] = at(j);
+    const h = x1 - x0;
+    return h ? (3 * (y1 - y0)) / h / 2 - inner / 2 : inner;
+  };
+  slopes[0] = endSlope(0, 1, slopes[1]!);
+  slopes[n - 1] = endSlope(n - 2, n - 1, slopes[n - 2]!);
+  let d = `M${r2(at(0)[0])},${r2(at(0)[1])}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const [x0, y0] = at(i);
+    const [x1, y1] = at(i + 1);
+    const h = (x1 - x0) / 3;
+    d += `C${r2(x0 + h)},${r2(y0 + h * slopes[i]!)} ${r2(x1 - h)},${r2(y1 - h * slopes[i + 1]!)} ${r2(x1)},${r2(y1)}`;
+  }
+  return d;
+}
+
 function barPath(x: number, y: number, w: number, h: number): string {
   const r = Math.min(4, w / 2, h);
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
@@ -88,6 +137,7 @@ export function TimeChart({
   formatTick = formatValue,
   weeks = false,
   whole = false,
+  area,
   height = 200,
   className,
 }: {
@@ -104,6 +154,8 @@ export function TimeChart({
   weeks?: boolean;
   /** Counts: the axis steps by whole numbers. */
   whole?: boolean;
+  /** Lines: a soft fill under the first series (default: when it is the only one). */
+  area?: boolean;
   height?: number;
   className?: string | undefined;
 }) {
@@ -112,6 +164,9 @@ export function TimeChart({
   const [ref, width] = useWidth<HTMLDivElement>(320);
   const [active, setActive] = useState<number | null>(null);
   const tipId = useId();
+  // An id for the fill's gradient, safe inside url(#…).
+  const fillId = `fill${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const filled = mark === 'line' && (area ?? seriesList.length === 1);
 
   // A long range, or a narrow chart of many days: whole weeks back from the last day, so no column falls under MIN_BAR.
   const size = bars && weeks ? groupDays(dayList.length, width, seriesList.length) : 1;
@@ -129,7 +184,7 @@ export function TimeChart({
   const known = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const { ticks, texts: tickTexts } = axisTicks(Math.max(0, ...known), formatTick, whole);
   const top = Math.max(1e-9, ticks.at(-1) ?? 1);
-  const start = Math.max(28, Math.max(...tickTexts.map((text) => text.length)) * 6.5 + 10);
+  const start = Math.max(30, Math.max(...tickTexts.map((text) => text.length)) * TICK_CHAR_PX + 10);
   const end = mark === 'line' ? 8 : 2;
   const plotW = Math.max(40, width - start - end);
   const plotH = Math.max(40, height - TOP - AXIS);
@@ -160,7 +215,9 @@ export function TimeChart({
     event.preventDefault();
   }
 
-  const labelIndexes = n === 0 ? [] : [...new Set([0, Math.floor((n - 1) / 2), n - 1])];
+  // Day labels about every LABEL_GAP px (three at least, seven at most), the first and the last always.
+  const labelCount = Math.min(n, Math.max(3, Math.min(7, Math.floor(plotW / LABEL_GAP) + 1)));
+  const labelIndexes = n === 0 ? [] : n === 1 ? [0] : [...new Set(Array.from({ length: labelCount }, (_, k) => Math.round((k * (n - 1)) / Math.max(1, labelCount - 1))))];
   const long = n > 1 && Date.parse(days[n - 1]!) - Date.parse(days[0]!) > LONG_SPAN_MS;
   const barCount = series.length;
   const barW = Math.max(1, barWidth(band, barCount));
@@ -185,7 +242,7 @@ export function TimeChart({
     <div
       ref={ref}
       dir="ltr"
-      className={cn('relative w-full min-w-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', className)}
+      className={cn('relative w-full min-w-0 rounded-md', className)}
       role="img"
       aria-label={label}
       tabIndex={0}
@@ -194,10 +251,18 @@ export function TimeChart({
       aria-describedby={active === null ? undefined : tipId}
     >
       <svg width={width} height={height} className="block overflow-visible" aria-hidden="true">
+        {filled && series[0] && (
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" style={{ stopColor: slotColor(series[0].slot), stopOpacity: AREA_OPACITY }} />
+              <stop offset="1" style={{ stopColor: slotColor(series[0].slot), stopOpacity: 0 }} />
+            </linearGradient>
+          </defs>
+        )}
         {ticks.map((tick, i) => (
           <g key={tick}>
             <line x1={start} x2={start + plotW} y1={yAt(tick)} y2={yAt(tick)} style={{ stroke: 'var(--border)', ...CRISP }} strokeWidth={1} />
-            <text x={start - 8} y={yAt(tick)} {...TICK} className="fill-muted-foreground text-[11px] tabular-nums">
+            <text x={start - 8} y={yAt(tick)} {...TICK} className="fill-muted-foreground text-xs tabular-nums">
               {isolated(tickTexts[i]!, dir)}
             </text>
           </g>
@@ -208,7 +273,7 @@ export function TimeChart({
             x={xAt(i)}
             y={TOP + plotH + 16}
             textAnchor={anchorOf(k, labelIndexes.length, mark)}
-            className="fill-muted-foreground text-[11px]"
+            className="fill-muted-foreground text-xs"
           >
             {isolated(axisDay(days[i]!, locale, long), dir)}
           </text>
@@ -230,7 +295,7 @@ export function TimeChart({
                 );
               }),
             )
-          : series.map((s) => {
+          : series.map((s, k) => {
               const runs: [number, number][][] = [];
               let run: [number, number][] = [];
               s.values.forEach((value, i) => {
@@ -243,11 +308,24 @@ export function TimeChart({
               const lastIndex = s.values.findLastIndex((v) => v !== null);
               return (
                 <g key={s.key} style={{ stroke: slotColor(s.slot), fill: slotColor(s.slot) }}>
+                  {k === 0 &&
+                    filled &&
+                    runs.map((points, r) =>
+                      points.length > 1 ? (
+                        <path
+                          key={`area-${r}`}
+                          d={`${curvePath(points)}L${r2(points.at(-1)![0])},${TOP + plotH}L${r2(points[0]![0])},${TOP + plotH}Z`}
+                          strokeWidth={0}
+                          data-area=""
+                          style={{ fill: `url(#${fillId})` }}
+                        />
+                      ) : null,
+                    )}
                   {runs.map((points, r) =>
                     points.length === 1 ? (
                       <circle key={r} cx={points[0]![0]} cy={points[0]![1]} r={3} strokeWidth={0} />
                     ) : (
-                      <path key={r} d={`M${points.map(([x, y]) => `${x},${y}`).join('L')}`} fill="none" strokeWidth={2} style={ROUND} />
+                      <path key={r} d={curvePath(points)} fill="none" strokeWidth={2.25} style={ROUND} />
                     ),
                   )}
                   {lastIndex >= 0 && active === null && <circle cx={xAt(lastIndex)} cy={yAt(s.values[lastIndex]!)} r={4} strokeWidth={2} style={{ stroke: 'var(--card)' }} />}
@@ -256,7 +334,7 @@ export function TimeChart({
             })}
         {active !== null && mark === 'line' && (
           <g>
-            <line x1={xAt(active)} x2={xAt(active)} y1={TOP} y2={TOP + plotH} style={{ stroke: 'var(--muted-foreground)' }} strokeOpacity={0.6} strokeWidth={1} />
+            <line x1={xAt(active)} x2={xAt(active)} y1={TOP} y2={TOP + plotH} style={{ stroke: 'var(--muted-foreground)', ...GUIDE }} strokeOpacity={0.7} strokeWidth={1} />
             {series.map((s) => {
               const value = s.values[active];
               return value === null || value === undefined ? null : (
@@ -280,16 +358,16 @@ export function TimeChart({
         <div
           id={tipId}
           dir={dir}
-          className="pointer-events-none absolute top-0 z-10 min-w-36 -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
+          className="pointer-events-none absolute top-0 z-10 min-w-40 -translate-x-1/2 rounded-lg border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-float"
           style={{ left: tipX }}
         >
-          <div className="mb-1 text-muted-foreground">{activeDay}</div>
+          <div className="mb-1.5 font-medium text-muted-foreground">{activeDay}</div>
           {series.map((s) => {
             const value = s.values[active];
             return (
-              <div key={s.key} className="flex items-center gap-2">
-                <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: slotColor(s.slot) }} aria-hidden="true" />
-                <span className="font-semibold tabular-nums">{value === null || value === undefined ? '—' : formatValue(value)}</span>
+              <div key={s.key} className="flex items-center gap-2 py-0.5">
+                <span className="h-[3px] w-3 shrink-0 rounded-full" style={{ background: slotColor(s.slot) }} aria-hidden="true" />
+                <span className="text-[0.8125rem] font-bold tabular-nums">{value === null || value === undefined ? '—' : formatValue(value)}</span>
                 <span className="text-muted-foreground">{s.label}</span>
               </div>
             );
@@ -308,10 +386,10 @@ export function TimeChart({
 export function ChartLegend({ series, bars = false }: { series: readonly Pick<ChartSeries, 'key' | 'label' | 'slot'>[]; bars?: boolean }) {
   if (series.length < 2) return null;
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[0.8125rem] text-secondary-foreground">
       {series.map((s) => (
         <li key={s.key} className="flex items-center gap-1.5">
-          <span className={cn('shrink-0', bars ? 'size-2.5 rounded-sm' : 'h-0.5 w-3.5 rounded-full')} style={{ background: slotColor(s.slot) }} aria-hidden="true" />
+          <span className={cn('shrink-0', bars ? 'size-2.5 rounded-[3px]' : 'h-[3px] w-3.5 rounded-full')} style={{ background: slotColor(s.slot) }} aria-hidden="true" />
           {s.label}
         </li>
       ))}

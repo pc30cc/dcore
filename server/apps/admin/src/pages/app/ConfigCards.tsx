@@ -1,5 +1,5 @@
 import { ADMIN_CONFIG_BOUNDS, type AdminConfigItem, type AdminConfigKey, type AppConfig, type Locale } from '@app/shared';
-import { Lock, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, Earth, Gauge, Lock, Phone, Plus, Scale, Smartphone, Trash2, UserPlus, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -165,10 +165,10 @@ function ConfirmPending({ pending, saving, onClose, children, confirmDisabled }:
   );
 }
 
-/** A switch with its label on the start side, as one row. */
+/** A switch with its label on the start side, as one bordered row that takes the brand's soft tint while on. */
 function SwitchRow({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className={cn('flex min-h-12 items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors', checked ? 'border-primary-line bg-primary-soft' : 'bg-card')}>
       <label htmlFor={id} className="min-w-0 flex-1 text-sm font-medium">
         {label}
       </label>
@@ -177,6 +177,9 @@ function SwitchRow({ id, label, checked, onChange, children }: { id: string; lab
     </div>
   );
 }
+
+/** The small semibold heading of a group inside a card (a legend). */
+const GROUP = 'text-[0.8125rem] font-semibold text-secondary-foreground';
 
 const VERSION_FIELDS = ['required', 'recommended'] as const;
 const CALL_KINDS = ['audio', 'video'] as const;
@@ -234,6 +237,7 @@ export function VersionsCard({ item, ...notice }: { item: AdminConfigItem } & Ca
   return (
     <SettingsCard
       className="lg:col-span-2"
+      icon={Smartphone}
       title={t('appConfig.versions.title')}
       writable={writable}
       dirty={dirty}
@@ -248,10 +252,10 @@ export function VersionsCard({ item, ...notice }: { item: AdminConfigItem } & Ca
         notice.setNotice(null);
       }}
     >
-      <div className="grid gap-4">
+      <div className="grid divide-y">
         {versionStores.map((store) => (
-          <div key={store} className="grid items-start gap-3 sm:grid-cols-[minmax(7rem,10rem)_minmax(0,12rem)_minmax(0,12rem)]">
-            <span className="text-sm font-medium sm:pt-8">{storeName(store)}</span>
+          <div key={store} className="grid items-start gap-3 py-4 first:pt-0 last:pb-0 sm:grid-cols-[minmax(7rem,10rem)_minmax(0,12rem)_minmax(0,12rem)]">
+            <span className="text-sm font-semibold sm:pt-8">{storeName(store)}</span>
             <div className="grid grid-cols-2 gap-3 sm:contents">
               {VERSION_FIELDS.map((field) => {
                 const key = `${store}/${field}`;
@@ -360,8 +364,16 @@ export function MaintenanceCard({ item, ...notice }: { item: AdminConfigItem } &
   return (
     <SettingsCard
       className="lg:col-span-2"
+      icon={Wrench}
+      tone={stored.enabled ? 'red' : 'neutral'}
       title={t('appConfig.maintenance.title')}
-      badges={stored.enabled && <Badge variant="destructive">{t('appConfig.maintenance.on')}</Badge>}
+      badges={
+        stored.enabled && (
+          <Badge variant="destructive" dot>
+            {t('appConfig.maintenance.on')}
+          </Badge>
+        )
+      }
       writable={writable}
       dirty={dirty}
       saving={saving}
@@ -438,7 +450,8 @@ export function MaintenanceCard({ item, ...notice }: { item: AdminConfigItem } &
 // ─── Sign-up ──────────────────────────────────────────────────────────────
 
 export function SignupCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
+  const Onward = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const { me } = useSession();
   const id = useId();
   const stored = item.value as AppConfig['onboarding.waitlist'];
@@ -461,6 +474,7 @@ export function SignupCard({ item, ...notice }: { item: AdminConfigItem } & Card
 
   return (
     <SettingsCard
+      icon={UserPlus}
       title={t('appConfig.signup.title')}
       writable={writable}
       dirty={enabled !== stored.enabled}
@@ -483,8 +497,9 @@ export function SignupCard({ item, ...notice }: { item: AdminConfigItem } & Card
         }}
       />
       {can(me, 'moderation.read') && (
-        <Link to="/moderation/profiles" className="w-fit rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <Link to="/moderation/profiles" className="inline-flex w-fit items-center gap-1.5 rounded-sm text-[0.8125rem] font-semibold text-primary hover:underline">
           {t('nav.profiles')}
+          <Onward className="size-3.5" aria-hidden="true" />
         </Link>
       )}
       <ConfirmPending pending={pending} saving={saving} onClose={() => setPending(null)} />
@@ -520,6 +535,7 @@ export function CallsCard({ item, ...notice }: { item: AdminConfigItem } & CardN
 
   return (
     <SettingsCard
+      icon={Phone}
       title={t('appConfig.calls.title')}
       writable={writable}
       dirty={form.audio !== stored.audio || form.video !== stored.video}
@@ -618,6 +634,7 @@ export function CountriesCard({ item, ...notice }: { item: AdminConfigItem } & C
   return (
     <SettingsCard
       className="lg:col-span-2"
+      icon={Earth}
       title={t('appConfig.countries.title')}
       writable={writable}
       dirty={dirty}
@@ -636,19 +653,19 @@ export function CountriesCard({ item, ...notice }: { item: AdminConfigItem } & C
         <span className="text-sm text-muted-foreground">{t(form.defaultAllowed ? 'appConfig.countries.open' : 'appConfig.countries.closed')}</span>
       </SwitchRow>
       {form.countries.length > 0 && (
-        <div className="grid gap-3">
-          <div className="hidden grid-cols-[minmax(0,1fr)_8rem_9rem_2.25rem] gap-3 text-xs font-medium text-muted-foreground md:grid" aria-hidden="true">
+        <div className="overflow-hidden rounded-xl border">
+          <div className="hidden grid-cols-[minmax(0,1fr)_8rem_9rem_2.25rem] gap-3 border-b bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:grid" aria-hidden="true">
             <span>{t('appConfig.countries.col.country')}</span>
             <span>{t('appConfig.countries.col.unit')}</span>
             <span>{t('appConfig.countries.col.signup')}</span>
             <span />
           </div>
-          <ul className="grid gap-3">
+          <ul className="grid divide-y">
             {form.countries.map((row, i) => {
               const error = problemOf(problems, t, `countries/${i}/code`) ?? problemOf(fieldErrors, t, `countries/${i}/code`) ?? problemOf(fieldErrors, t, `countries/${i}`);
               const label = name(row.code) || t('appConfig.countries.code');
               return (
-                <li key={row.rowId} className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-3 rounded-lg border p-3 md:grid-cols-[minmax(0,1fr)_8rem_9rem_2.25rem] md:items-start md:border-0 md:p-0">
+                <li key={row.rowId} className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-3 p-3 md:grid-cols-[minmax(0,1fr)_8rem_9rem_2.25rem] md:items-start md:px-4 md:py-2.5">
                   <div className="grid gap-1">
                     <div className="flex items-center gap-3">
                       <Input
@@ -663,7 +680,7 @@ export function CountriesCard({ item, ...notice }: { item: AdminConfigItem } & C
                         value={row.code}
                         onChange={(event) => setRow(i, { code: event.target.value.toUpperCase() })}
                       />
-                      <span dir="auto" className="min-w-0 flex-1 truncate text-sm">
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-medium">
                         {name(row.code)}
                       </span>
                     </div>
@@ -695,13 +712,13 @@ export function CountriesCard({ item, ...notice }: { item: AdminConfigItem } & C
                         country: label,
                       })}
                     />
-                    <span className="text-muted-foreground">{t(row.allowed ? 'appConfig.countries.open' : 'appConfig.countries.closed')}</span>
+                    <span className={row.allowed ? 'text-secondary-foreground' : 'text-muted-foreground'}>{t(row.allowed ? 'appConfig.countries.open' : 'appConfig.countries.closed')}</span>
                   </label>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="col-start-2 row-start-1 justify-self-end md:col-start-auto md:row-start-auto md:justify-self-auto"
+                    className="col-start-2 row-start-1 justify-self-end text-muted-foreground hover:text-destructive md:col-start-auto md:row-start-auto md:justify-self-auto"
                     aria-label={t('appConfig.countries.remove', {
                       country: label,
                     })}
@@ -787,6 +804,7 @@ export function LimitsCard({ item, ...notice }: { item: AdminConfigItem } & Card
 
   return (
     <SettingsCard
+      icon={Gauge}
       title={t('appConfig.limits.title')}
       writable={writable}
       dirty={dirty}
@@ -911,6 +929,7 @@ export function LegalCard({ versions, contact, ...notice }: { versions: AdminCon
 
   return (
     <SettingsCard
+      icon={Scale}
       title={t('appConfig.legal.title')}
       writable={writable}
       dirty={dirty}
@@ -926,7 +945,7 @@ export function LegalCard({ versions, contact, ...notice }: { versions: AdminCon
       }}
     >
       <fieldset className="@container grid gap-3">
-        <legend className="mb-3 text-sm font-semibold">{t('appConfig.legal.versions')}</legend>
+        <legend className={cn('mb-3', GROUP)}>{t('appConfig.legal.versions')}</legend>
         {/* Keyed to the card's width, not the viewport's (beside the limits card it is half as wide): one under another until the three names fit on a line each. */}
         <div className="grid grid-cols-1 gap-4 @lg:grid-cols-3 @lg:gap-x-3 @lg:gap-y-2">
           {legalTexts.map((text) => {
@@ -955,8 +974,8 @@ export function LegalCard({ versions, contact, ...notice }: { versions: AdminCon
           })}
         </div>
       </fieldset>
-      <fieldset className="grid gap-3">
-        <legend className="mb-3 text-sm font-semibold">{t('appConfig.legal.contact')}</legend>
+      <fieldset className="grid gap-3 border-t pt-5">
+        <legend className={cn('float-start mb-3 w-full', GROUP)}>{t('appConfig.legal.contact')}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id={`${id}-name`} label={t('appConfig.legal.contactName')} error={problemOf(problems, t, 'contact/name') ?? fieldTexts['contact/name']}>
             {(control) => <Input {...control} dir="auto" autoComplete="off" value={form.name} onChange={(event) => change({ ...form, name: event.target.value })} />}
@@ -1032,6 +1051,7 @@ export function RetentionCard({ items, ...notice }: { items: Items } & CardNotic
   return (
     <SettingsCard
       className="lg:col-span-2"
+      icon={Archive}
       title={t('appConfig.retention.title')}
       writable={editable.length > 0}
       dirty={dirty}

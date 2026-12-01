@@ -1,4 +1,5 @@
 import type { AdminStatsRevenue } from '@app/shared';
+import { Banknote } from 'lucide-react';
 import { useState } from 'react';
 import { Figures, StatsCard, StatsTableView } from '@/components/charts/StatsCard';
 import { ChartLegend, TimeChart, type ChartSeries } from '@/components/charts/TimeChart';
@@ -50,6 +51,7 @@ export function RevenueCard({ range, className }: { range: StatsRange; className
   return (
     <StatsCard
       title={title}
+      icon={Banknote}
       className={className}
       meta={data?.estimated ? <Badge variant="muted">{t('stats.revenue.estimated')}</Badge> : undefined}
       actions={

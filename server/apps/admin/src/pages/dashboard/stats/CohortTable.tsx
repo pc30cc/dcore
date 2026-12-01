@@ -1,3 +1,4 @@
+import { heatColor } from '@/components/charts/slots';
 import { SCROLL_BOX, STICKY_HEADER } from '@/components/charts/StatsCard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
@@ -35,7 +36,7 @@ export function CohortTable({ caption, measures, lines, average, weekly }: { cap
             key={i}
             className={cn('py-2 text-end tabular-nums whitespace-nowrap', pad)}
             title={base}
-            style={rate === null ? undefined : { background: `color-mix(in oklab, var(--chart-1) ${Math.round(Math.min(1, rate) * 55)}%, transparent)` }}
+            style={rate === null ? undefined : { background: heatColor(rate) }}
           >
             {rate === null ? (
               <>

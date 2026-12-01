@@ -1,3 +1,4 @@
+import { Gavel } from 'lucide-react';
 import { StatsCard } from '@/components/charts/StatsCard';
 import { TimeChart } from '@/components/charts/TimeChart';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -32,6 +33,7 @@ export function ModerationCard({ range, className }: { range: StatsRange; classN
   return (
     <StatsCard
       title={title}
+      icon={Gavel}
       className={className}
       state={cardState(query)}
       empty={rows.length === 0}

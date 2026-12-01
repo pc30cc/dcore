@@ -1,18 +1,23 @@
-import { Download, Table2 } from 'lucide-react';
+import { Download, Table2, type LucideIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { LoadError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
+import { Card, CardHead } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TileValue, Wash } from '@/components/ui/tile';
 import { useI18n } from '@/i18n/useI18n';
 import { csvBlob } from '@/lib/csv';
 import { saveBlob } from '@/lib/download';
 import { statsCellText, statsCsvRows, type CardState, type StatsColumn, type StatsTable } from '@/lib/stats';
 import { cn } from '@/lib/utils';
+import { slotColor, type ChartSlot } from './slots';
 
 /**
- * A card of the statistics: its title and facts, its own controls, then
- * the chart. While nothing has answered: a grey block; a read that failed
+ * A card of the statistics: a quiet head (its icon, title and facts, its
+ * own controls) over a hairline, then the chart. While nothing has answered: a grey block; a read that failed
  * with nothing to show: why, and a retry; nothing recorded: one line. With
  * a table, "Show table" puts the chart's figures in an accessible table
  * and "Download CSV" saves them (built here, from what is shown). A card
@@ -21,6 +26,7 @@ import { cn } from '@/lib/utils';
  */
 export function StatsCard({
   title,
+  icon,
   meta,
   actions,
   state,
@@ -33,6 +39,8 @@ export function StatsCard({
   children,
 }: {
   title: string;
+  /** The head's icon (a neutral chip; decorative). */
+  icon?: LucideIcon | undefined;
   meta?: ReactNode;
   actions?: ReactNode;
   state: CardState;
@@ -55,59 +63,57 @@ export function StatsCard({
   const shown = chartTable?.table ?? (tableOnly ? undefined : table);
   const download = (what: StatsTable, name: string) => saveBlob(csvBlob(what.columns.map((c) => c.label), statsCsvRows(what)), name);
 
+  const controls = (actions ?? (ready && (table ?? shown))) && (
+    <>
+      {actions}
+      {ready && shown && (
+        <Button variant="ghost" size="sm" aria-expanded={showTable} aria-controls={tableId} onClick={() => setShowTable(!showTable)}>
+          <Table2 aria-hidden="true" />
+          {showTable ? t('stats.table.hide') : t('stats.table.show')}
+        </Button>
+      )}
+      {ready && table && file && (
+        <Button variant="ghost" size="sm" onClick={() => download(table, file)}>
+          <Download aria-hidden="true" />
+          {t('stats.csv')}
+        </Button>
+      )}
+    </>
+  );
+
   return (
-    <section className={cn('grid min-w-0 grid-cols-1 content-start gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5', className)} aria-busy={state.pending || state.refreshing}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="grid min-w-0 gap-1">
-          <h2 className="text-base font-semibold">{title}</h2>
-          {meta && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">{meta}</div>}
-        </div>
-        {(actions ?? (ready && (table ?? shown))) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            {ready && shown && (
-              <Button variant="ghost" size="sm" aria-expanded={showTable} aria-controls={tableId} onClick={() => setShowTable(!showTable)}>
-                <Table2 aria-hidden="true" />
-                {showTable ? t('stats.table.hide') : t('stats.table.show')}
-              </Button>
-            )}
-            {ready && table && file && (
-              <Button variant="ghost" size="sm" onClick={() => download(table, file)}>
-                <Download aria-hidden="true" />
-                {t('stats.csv')}
-              </Button>
+    <Card className={cn('gap-0 py-0', className)} aria-busy={state.pending || state.refreshing}>
+      <CardHead icon={icon} title={title} hint={meta && <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">{meta}</span>} actions={controls || undefined} />
+      <div className="grid min-w-0 grid-cols-1 content-start gap-5 px-4 pt-4 pb-5 sm:px-5 sm:pt-5">
+        {state.pending ? (
+          <div aria-hidden="true" className="grid gap-3">
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        ) : state.error ? (
+          <LoadError error={state.error} onRetry={state.retry} />
+        ) : empty ? (
+          <EmptyState compact icon={icon} title={t('stats.empty')} />
+        ) : (
+          <div className={cn('grid min-w-0 grid-cols-1 gap-5 transition-opacity', state.refreshing && 'opacity-60')}>
+            {children}
+            {showTable && shown && (
+              <div id={tableId} className="grid gap-2">
+                {chartTable?.file && (
+                  <div className="flex justify-end">
+                    <Button variant="ghost" size="sm" onClick={() => download(chartTable.table, chartTable.file!)}>
+                      <Download aria-hidden="true" />
+                      {t('stats.csv')}
+                    </Button>
+                  </div>
+                )}
+                <StatsTableView table={shown} caption={title} />
+              </div>
             )}
           </div>
         )}
       </div>
-      {state.pending ? (
-        <div aria-hidden="true" className="grid gap-3">
-          <Skeleton className="h-6 w-40" />
-          <Skeleton className="h-40 w-full" />
-        </div>
-      ) : state.error ? (
-        <LoadError error={state.error} onRetry={state.retry} />
-      ) : empty ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">{t('stats.empty')}</p>
-      ) : (
-        <div className={cn('grid min-w-0 grid-cols-1 gap-4 transition-opacity', state.refreshing && 'opacity-60')}>
-          {children}
-          {showTable && shown && (
-            <div id={tableId} className="grid gap-2">
-              {chartTable?.file && (
-                <div className="flex justify-end">
-                  <Button variant="ghost" size="sm" onClick={() => download(chartTable.table, chartTable.file!)}>
-                    <Download aria-hidden="true" />
-                    {t('stats.csv')}
-                  </Button>
-                </div>
-              )}
-              <StatsTableView table={shown} caption={title} />
-            </div>
-          )}
-        </div>
-      )}
-    </section>
+    </Card>
   );
 }
 
@@ -184,13 +190,45 @@ export function StatsTableView({ table, caption, className }: { table: StatsTabl
   );
 }
 
-/** A figure with its name above and an optional line below; a dash when it is not known. */
-export function StatTile({ label, value, sub, tone, className }: { label: string; value: string | null; sub?: ReactNode; tone?: 'muted'; className?: string | undefined }) {
+/**
+ * A figure with its name above and an optional line below; a dash when it
+ * is not known. `icon` and `accent` give it a tinted icon chip and a very
+ * light wash of that tone (violet people, pink likes and matches, red
+ * reports); `badge` sits at the end of the name's row, `aside` at the end
+ * of the figure's (a sparkline).
+ */
+export function StatTile({
+  label,
+  value,
+  sub,
+  tone,
+  icon,
+  accent = 'neutral',
+  badge,
+  aside,
+  className,
+}: {
+  label: string;
+  value: string | null;
+  sub?: ReactNode;
+  tone?: 'muted';
+  icon?: LucideIcon | undefined;
+  accent?: Tone;
+  badge?: ReactNode;
+  aside?: ReactNode;
+  className?: string | undefined;
+}) {
   return (
-    <div className={cn('grid min-w-0 content-start gap-1 rounded-xl border bg-card p-4 text-card-foreground shadow-xs', className)}>
-      <div className="truncate text-sm text-muted-foreground">{label}</div>
-      <div className={cn('truncate text-2xl font-semibold tracking-tight sm:text-3xl', (value === null || tone === 'muted') && 'text-muted-foreground')}>{value ?? '—'}</div>
-      {sub && <div className="min-w-0 text-xs text-muted-foreground">{sub}</div>}
+    <div data-slot="stat-tile" className={cn('relative isolate grid min-w-0 content-start gap-3 overflow-hidden rounded-xl border bg-card p-4 text-card-foreground shadow-card sm:p-5', className)}>
+      <Wash tone={accent} />
+      <div className="flex min-w-0 items-center gap-2.5">
+        {icon && <IconChip icon={icon} tone={accent} />}
+        {/* Two lines at most, so a long name on a phone's narrow tile is read whole rather than cut. */}
+        <div className="line-clamp-2 min-w-0 flex-1 text-[0.84375rem] leading-snug font-medium text-secondary-foreground">{label}</div>
+        {badge}
+      </div>
+      <TileValue value={value ?? '—'} aside={aside} muted={value === null || tone === 'muted'} />
+      {sub && <div className="-mt-1.5 min-w-0 text-[0.8125rem] text-balance text-muted-foreground">{sub}</div>}
     </div>
   );
 }
@@ -200,15 +238,19 @@ export function StatTile({ label, value, sub, tone, className }: { label: string
  * height). A value is never cut: a long amount wraps at its spaces (and,
  * only if it must, inside), so its most significant digits always show.
  * `fit`: as many columns of at least 9rem as the card holds (a half-width
- * card).
+ * card). An item with a `slot` names its chart line: the line's colour
+ * before its label, so the figures are the chart's key.
  */
-export function Figures({ items, fit = false }: { items: readonly { key: string; label: string; value: string | null; sub?: ReactNode }[]; fit?: boolean }) {
+export function Figures({ items, fit = false }: { items: readonly { key: string; label: string; value: string | null; sub?: ReactNode; slot?: ChartSlot }[]; fit?: boolean }) {
   return (
-    <dl className={cn('grid gap-x-4 gap-y-3', fit ? 'grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4')}>
+    <dl className={cn('grid gap-x-5 gap-y-4', fit ? 'grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4')}>
       {items.map((item) => (
-        <div key={item.key} className="grid min-w-0 content-start gap-0.5">
-          <dt className="text-xs break-words text-muted-foreground">{item.label}</dt>
-          <dd className={cn('min-w-0 text-base font-semibold [overflow-wrap:anywhere] sm:text-lg', item.value === null && 'text-muted-foreground')}>
+        <div key={item.key} className="grid min-w-0 content-start gap-1">
+          <dt className="text-[0.8125rem] break-words text-muted-foreground">
+            {item.slot && <span aria-hidden="true" className="me-1.5 inline-block h-[3px] w-3.5 rounded-full align-middle" style={{ background: slotColor(item.slot) }} />}
+            {item.label}
+          </dt>
+          <dd className={cn('min-w-0 text-lg leading-snug font-bold [overflow-wrap:anywhere] tabular-nums sm:text-xl', item.value === null && 'text-muted-foreground')}>
             {item.value === null ? '—' : breakable(item.value)}
           </dd>
           {item.sub && <dd className="text-xs text-muted-foreground">{item.sub}</dd>}

@@ -306,8 +306,8 @@ function PenaltyFields({
         {(control) => <Textarea {...control} rows={2} maxLength={NOTE_MAX} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />}
       </Field>
       {offerDeviceBan && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-primary" checked={alsoDevices} onChange={(event) => setAlsoDevices(event.target.checked)} />
+        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border-strong px-3.5 py-2.5 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={alsoDevices} onChange={(event) => setAlsoDevices(event.target.checked)} />
           {t('action.alsoBan')}
         </label>
       )}
@@ -359,11 +359,14 @@ function LiftForm({ user, onClose, onDone }: { user: AdminUserDetail; onClose: (
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('action.lift.which')}</legend>
           {standing.map((action) => (
-            <label key={action.id} className="flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm has-checked:border-primary has-checked:bg-primary/5">
+            <label
+              key={action.id}
+              className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border-strong px-3.5 py-2.5 text-sm transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary-soft"
+            >
               <input type="radio" name={`${id}-action`} value={action.id} checked={actionId === action.id} onChange={() => setActionId(action.id)} className="accent-primary" />
               <span className="font-medium">{t(`kind.action.${action.kind}` as MessageKey)}</span>
               <span className="text-muted-foreground">{t(reasonLabel(action))}</span>
-              <span className="ms-auto text-xs text-muted-foreground">{standingPeriod(action, t, locale)}</span>
+              <span className="ms-auto text-xs text-muted-foreground tabular-nums">{standingPeriod(action, t, locale)}</span>
             </label>
           ))}
         </fieldset>

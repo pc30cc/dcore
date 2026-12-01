@@ -67,20 +67,30 @@ export function ReasonPicker({
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-2 text-sm font-medium">{label}</legend>
-      <div ref={group} role="radiogroup" aria-label={label} className="grid gap-1.5 sm:grid-cols-2">
+      <div ref={group} role="radiogroup" aria-label={label} className="grid gap-2 sm:grid-cols-2">
         {options.map((option, index) => {
           const chosen = value === option.value;
           return (
             <label
               key={option.value}
               className={cn(
-                'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors',
-                'has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50',
-                chosen ? 'border-primary bg-primary/10 font-medium text-foreground' : 'hover:bg-muted/60',
+                'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors',
+                // The radio itself is hidden: its keyboard focus is drawn on the tile, as the panel's two rings.
+                'has-focus-visible:shadow-[0_0_0_2px_var(--focus-gap),0_0_0_4px_var(--ring)]',
+                chosen ? 'border-primary bg-primary-soft font-medium text-foreground' : 'border-border-strong bg-card hover:bg-muted',
               )}
             >
               <input type="radio" name={name} value={option.value} checked={chosen} onChange={() => onChange(option.value)} className="sr-only" />
-              {index < 9 && <kbd className={cn('rounded border px-1 text-xs font-normal', chosen ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground')}>{formatNumber(index + 1, locale)}</kbd>}
+              {index < 9 && (
+                <kbd
+                  className={cn(
+                    'inline-grid h-5 min-w-5 shrink-0 place-items-center rounded-[5px] px-1 font-sans text-[0.6875rem] leading-none font-semibold tabular-nums',
+                    chosen ? 'bg-primary text-primary-foreground' : 'bg-muted text-secondary-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]',
+                  )}
+                >
+                  {formatNumber(index + 1, locale)}
+                </kbd>
+              )}
               <span className="min-w-0 flex-1">{option.label}</span>
               {chosen && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
             </label>

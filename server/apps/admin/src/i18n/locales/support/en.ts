@@ -83,6 +83,7 @@ export const en = {
 
   // A request
   'ticket.title': 'Support request',
+  'ticket.crumb': 'Request',
   'ticket.notFound': 'Request not found',
   'ticket.number': 'Request',
   'ticket.createdAt': 'Opened {time}',

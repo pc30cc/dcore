@@ -25,7 +25,12 @@ describe('the run-time Persian font', () => {
     expect(document.documentElement.style.getPropertyValue('--font-persian')).toBe('"Vazirmatn"');
   });
 
-  it('does nothing without one (no font file is part of the build)', () => {
+  it("keeps the face bundled with the panel last, after a brand family that is not it", () => {
+    applyRuntimeFont({ cssUrl: 'https://fonts.example.com/kit/fa.css', family: 'Brand Sans' }, document, 'Shop Sans');
+    expect(document.documentElement.style.getPropertyValue('--font-persian')).toBe('"Brand Sans", "Shop Sans", "Vazirmatn"');
+  });
+
+  it('does nothing without one (index.html names the brand family and the bundled face)', () => {
     applyRuntimeFont(null);
     expect(document.head.querySelectorAll('link')).toHaveLength(0);
     expect(document.documentElement.style.getPropertyValue('--font-persian')).toBe('');

@@ -54,7 +54,7 @@ function scrollBoxOf(element: Element): HTMLElement {
 
 /** The card whose title is `title`, once its reads have answered. */
 async function card(title: string): Promise<HTMLElement> {
-  const section = (await screen.findByRole('heading', { name: title, level: 2 })).closest('section')!;
+  const section = (await screen.findByRole('heading', { name: title, level: 2 })).closest<HTMLElement>('[data-slot="card"]')!;
   await waitFor(() => expect(section.getAttribute('aria-busy')).toBe('false'));
   return section;
 }
@@ -280,6 +280,34 @@ describe('the statistics page', () => {
     await userEvent.setup().keyboard('{End}');
     const spoken = active.parentElement!.querySelector('[aria-live="polite"]') ?? active.querySelector('[aria-live="polite"]');
     expect(spoken?.textContent).toContain(messages.fa['stats.metric.dau']);
+  });
+
+  it('draws its lines as curves that never leave the plot, with a soft fill under the main one', async () => {
+    renderPanel('/stats?days=7', statsApi({ 'GET /v1/admin/stats/daily': (call) => series(call, { dau: (i) => [0, 9, 0, 9, 0, 9, 9][i]!, wau: () => 9, mau: () => 9 }) }));
+    const active = await card('Active people');
+    const chart = within(active).getByRole('img');
+    const svg = chart.querySelector('svg')!;
+    const bottom = Number(svg.getAttribute('height')) - 24;
+    const lines = [...svg.querySelectorAll('path[fill="none"]')];
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      const d = line.getAttribute('d')!;
+      expect(d).toContain('C');
+      // Every point and control point (x, y pairs) stays between the plot's top and its axis: no overshoot under 0 or over the top.
+      const ys = [...d.matchAll(/-?[\d.]+,(-?[\d.]+)/g)].map((m) => Number(m[1]));
+      for (const y of ys) {
+        expect(y).toBeGreaterThanOrEqual(10 - 1e-6);
+        expect(y).toBeLessThanOrEqual(bottom + 1e-6);
+      }
+    }
+    // One fill, under the first line (daily), from a gradient of its own colour fading to nothing.
+    expect(svg.querySelectorAll('path[data-area]')).toHaveLength(1);
+    const gradient = svg.querySelector('linearGradient')!;
+    expect(gradient.getAttribute('id')).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(gradient.querySelectorAll('stop')).toHaveLength(2);
+    // Columns never get one.
+    const moderators = await card('Moderators');
+    expect(within(moderators).getByRole('img').querySelector('linearGradient')).toBeNull();
   });
 
   it('steps a count axis by whole numbers: a top of 1 reads 0 and 1, never a label twice', async () => {

@@ -60,7 +60,7 @@ describe('the jobs page', () => {
     expect(await h.findByText('Database')).toBeTruthy();
     expect(h.getAllByText('Up').length).toBeGreaterThanOrEqual(3);
     // kv-core at 75 %: amber; the cache at 25 %.
-    expect(h.getByText('75%').className).toContain('text-amber');
+    expect(h.getByText('75%').className).toContain('text-warning');
     expect(h.getByText('25%').className).toContain('text-muted-foreground');
     expect(h.getByText('3 GB of 4 GB')).toBeTruthy();
     expect(h.getByText(/^Last beat /)).toBeTruthy();
@@ -110,7 +110,7 @@ describe('the jobs page', () => {
     const s = await card('Saving queues');
     const msg = s.getByRole('row', { name: /Messages/ });
     // The larger of the oldest pending entry and the watermark: 90 s.
-    expect(within(msg).getAllByText('2 min').some((cell) => cell.className.includes('text-amber'))).toBe(true);
+    expect(within(msg).getAllByText('2 min').some((cell) => cell.className.includes('text-warning'))).toBe(true);
     const likes = s.getByRole('row', { name: /Likes/ });
     expect(within(likes).getByText('2').className).toContain('text-destructive');
     expect(within(likes).getByRole<HTMLButtonElement>('button', { name: 'View failed entries of Likes' }).disabled).toBe(false);
@@ -152,9 +152,13 @@ describe('the jobs page', () => {
     expect(kept.className).toContain('xl:table-cell');
     expect(kept.className).not.toContain('md:table-cell');
     expect(cellOf(matches, 'Kept entries').className).toContain('xl:table-cell');
-    const wrappers = [...document.querySelectorAll('[data-slot="table-container"]')].map((container) => container.parentElement!).filter((w) => w.className.includes('-mx-4'));
-    expect(wrappers.length).toBeGreaterThanOrEqual(3);
-    for (const wrapper of wrappers) expect(wrapper.className.split(' ')).toContain('min-w-0');
+    // Each card's table is flush with its card and scrolls inside it (the wrapper may shrink below the table's width).
+    const containers = [...document.querySelectorAll('section [data-slot="card"] [data-slot="table-container"]')];
+    expect(containers.length).toBeGreaterThanOrEqual(3);
+    for (const container of containers) {
+      expect(container.className.split(' ')).toContain('overflow-x-auto');
+      expect(container.parentElement!.className.split(' ')).toContain('min-w-0');
+    }
   });
 
   it('lists failed entries without people or conversations, pages them, and deletes the ticked ones', async () => {
@@ -334,10 +338,11 @@ describe('the jobs page', () => {
     renderPanel('/system/jobs', api({ 'GET /v1/admin/system/queues': () => figures }));
     const tasks = await card('Scheduled tasks');
     const row = within(tasks.getByRole('row', { name: /Partitions/ }));
-    for (const [key, value] of [['ensured', '2'], ['dropped', '1'], ['held', '0']] as const) {
-      const label = row.getAllByText(key)[0]!;
+    for (const [words, value] of [['Periods made or checked', '2'], ['Partitions removed', '1'], ['Kept for a legal hold', '0']] as const) {
+      const label = row.getAllByText(words)[0]!;
       expect(label.nextElementSibling?.textContent).toBe(value);
     }
+    for (const key of ['ensured', 'dropped', 'held']) expect(row.queryByText(key)).toBeNull();
     // The lease is not repeated as a figure (the state says it).
     expect(row.queryByText('leased')).toBeNull();
     // The task cell carries the last success and the next run (their columns are hidden below lg).
@@ -356,7 +361,7 @@ describe('the jobs page', () => {
       last: run({ summary: { leased: true, chunks: 3, purgedFields: 1, purgedUsers: 23, bumped: true, again: 120_000 } }),
       runnable: true,
     });
-    const figures = queues({ tasks: [resync, task('maint', 'sessions-cleanup', { last: run({ summary: { leased: true, deleted: 4, chunks: 2 } }) })] });
+    const figures = queues({ tasks: [resync, task('maint', 'sessions-cleanup', { last: run({ summary: { leased: true, deleted: 4, chunks: 2, later: 1 } }) })] });
     const cases = [
       {
         locale: 'en',
@@ -409,9 +414,11 @@ describe('the jobs page', () => {
       // No raw key and no bare milliseconds.
       for (const key of ['chunks', 'purgedFields', 'purgedUsers', 'bumped', 'again']) expect(row.queryByText(key)).toBeNull();
       expect(row.queryByText(/120[,.]?000|۱۲۰٬۰۰۰/)).toBeNull();
-      // Another task's figures without words keep their key (the words are the task's own).
+      // Another task's figures in its own words; a key this build has no words for keeps it, as code.
       const other = within(tasks.getByRole('row', { name: /Old sessions|نشست‌های قدیمی|Eski oturumların/ }));
-      expect(other.getAllByText('chunks')[0]!.className).toContain('font-mono');
+      expect(other.queryByText('chunks')).toBeNull();
+      expect(other.getAllByText(messages[locale]['jobs.summary.maint.sessions-cleanup.deleted'])[0]!.nextElementSibling?.textContent).toBe(locale === 'fa' ? '۴' : '4');
+      expect(other.getAllByText('later')[0]!.className).toContain('font-mono');
       view.unmount();
     }
   });
@@ -525,7 +532,7 @@ describe('the jobs page', () => {
     }
     const likes = within(p.getByRole('heading', { level: 3, name: 'Likes' }).closest('section')!);
     expect(likes.getByText('37 days')).toBeTruthy();
-    expect(likes.getByText('Fewer than 4').className).toContain('text-amber');
+    expect(likes.getByText('Fewer than 4').className).toContain('text-warning');
     expect(likes.getByText('High: check autovacuum')).toBeTruthy();
     const audit = within(p.getByRole('heading', { level: 3, name: 'Audit log' }).closest('section')!);
     expect(audit.getByText('For good')).toBeTruthy();
@@ -536,7 +543,8 @@ describe('the jobs page', () => {
     renderPanel('/system/jobs', api({ 'GET /v1/admin/system/queues': () => problem(503, 'service_unavailable', { detail: 'The job queues cannot be read right now.' }) }));
     const q = await card('Job queues');
     expect(await q.findByText('It could not be loaded')).toBeTruthy();
-    expect((await card('Scheduled tasks')).getByText('It could not be loaded')).toBeTruthy();
+    // The scheduled tasks card renders its own refusal on its own schedule: wait for it (under a loaded suite it can come after the queues card's).
+    expect(await (await card('Scheduled tasks')).findByText('It could not be loaded')).toBeTruthy();
     expect(await (await card('Partitions')).findByText('Messages')).toBeTruthy();
     expect(await (await card('Health')).findByText('Database')).toBeTruthy();
   });

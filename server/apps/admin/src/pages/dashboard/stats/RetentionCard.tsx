@@ -1,3 +1,4 @@
+import { Repeat2 } from 'lucide-react';
 import { StatsCard } from '@/components/charts/StatsCard';
 import { useI18n } from '@/i18n/useI18n';
 import { cardState, cellRate, cohortLines, cohortTable, csvName, mergeLines, useStatsRetention, type StatsRange } from '@/lib/stats';
@@ -18,6 +19,7 @@ export function RetentionCard({ range, className }: { range: StatsRange; classNa
   return (
     <StatsCard
       title={title}
+      icon={Repeat2}
       className={className}
       state={cardState(query)}
       empty={lines.length === 0}

@@ -7,14 +7,21 @@ import { Worded } from '@/i18n/Worded';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 
-/** A list that is loading: a few grey rows, and "Loading…" for a screen reader. */
+/** A list that is loading: a few grey rows (a round face and two lines each), and "Loading…" for a screen reader. */
 export function TableSkeleton({ rows = 4 }: { rows?: number }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-3 p-4" aria-busy="true">
+    <div className="grid gap-1 px-5 py-3" aria-busy="true">
       <span className="sr-only">{t('common.loading')}</span>
       {Array.from({ length: rows }, (_, index) => (
-        <Skeleton key={index} aria-hidden="true" className="h-10 w-full" />
+        <div key={index} aria-hidden="true" className="flex items-center gap-3 py-2.5">
+          <Skeleton className="size-9 shrink-0 rounded-full" />
+          <div className="grid flex-1 gap-2">
+            <Skeleton className="h-3.5 w-2/5" />
+            <Skeleton className="h-3 w-1/4" />
+          </div>
+          <Skeleton className="hidden h-3.5 w-24 sm:block" />
+        </div>
       ))}
     </div>
   );
@@ -30,7 +37,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
       <AlertTitle>{t('common.error.load')}</AlertTitle>
       <AlertDescription>
         <Worded text={(t, lang) => problemText(failure, t, lang)} />
-        <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
+        <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={onRetry}>
           <RefreshCw aria-hidden="true" />
           {t('common.retry')}
         </Button>

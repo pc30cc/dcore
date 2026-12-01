@@ -176,7 +176,7 @@ describe('sign-in', () => {
     });
     const user = userEvent.setup();
     renderPanel('/', api);
-    await user.click(await screen.findByRole('button', { name: 'Your account' }));
+    await user.click(await screen.findByRole('button', { name: /Your account/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await screen.findByText('You are signed out.');
     const logout = api.of('POST /v1/admin/auth/logout')[0];

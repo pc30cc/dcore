@@ -52,9 +52,14 @@ export function JobsPage() {
         title={t('nav.system')}
         meta={
           <>
-            {newest && <span className="text-muted-foreground">{t('dashboard.updated', { time: formatTime(newest, locale) })}</span>}
+            {newest && (
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <span aria-hidden="true" className={cn('size-1.5 rounded-full', stale ? 'bg-warning-dot' : 'bg-success-dot')} />
+                {t('dashboard.updated', { time: formatTime(newest, locale) })}
+              </span>
+            )}
             {stale && (
-              <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300" role="status">
+              <span className="flex items-center gap-1.5 font-medium text-warning" role="status">
                 <TriangleAlert className="size-3.5" aria-hidden="true" />
                 {t('dashboard.stale')}
               </span>

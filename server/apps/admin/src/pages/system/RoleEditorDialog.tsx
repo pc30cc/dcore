@@ -120,36 +120,38 @@ export function RoleEditorDialog({ role, grants, holders, onClose }: { role: Adm
           )}
         </DialogHeader>
         <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(event) => void save(event)}>
-          <div className="-mx-6 min-h-0 flex-1 overflow-y-auto border-t px-6 py-4">
+          <div className="-mx-6 min-h-0 flex-1 overflow-y-auto border-t bg-muted/30 px-6 py-4">
             <fieldset disabled={saving} className="grid min-w-0 gap-3">
               {editorAreas().map((area) => (
                 <AreaBlock key={area.area} area={area} role={role.key} grants={grants} state={state} onChange={update} />
               ))}
             </fieldset>
           </div>
-          <div className="-mx-6 grid gap-3 border-t bg-background px-6 py-4">
+          <div className="-mx-6 grid gap-3 border-t bg-popover px-6 py-4">
             <div aria-live="polite" className="grid gap-2 empty:hidden">
               {changed && (
-                <p className="flex items-start gap-2 text-sm">
-                  <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                <p className="flex items-start gap-2 rounded-lg bg-info-soft px-3 py-2 text-sm text-info">
+                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   {t('roles.error.changed')}
                 </p>
               )}
               {notice && (
-                <p className="flex items-start gap-2 text-sm text-destructive">
+                <p className="flex items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive">
                   <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <Worded text={notice} />
                 </p>
               )}
               {dirty && diff.removed.length > 0 && holders !== 0 && (
-                <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+                <p className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
                   <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   {holders === undefined ? t('roles.signOutAny') : t('roles.signOut', { count: holders })}
                 </p>
               )}
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-xs text-muted-foreground">{dirty ? t('roles.diff', { added: diff.added.length, removed: diff.removed.length }) : t('form.noChanges')}</span>
+              <span className={cn('text-xs tabular-nums', dirty ? 'font-medium text-secondary-foreground' : 'text-muted-foreground')}>
+                {dirty ? t('roles.diff', { added: diff.added.length, removed: diff.removed.length }) : t('form.noChanges')}
+              </span>
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
                 <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                   {t('common.cancel')}
@@ -188,8 +190,8 @@ function AreaBlock({ area, role, grants, state, onChange }: { area: EditorArea; 
   const hide = new Set<BoxBlock>(['notHeld', 'dashboardsOnly']);
   const noteId = note ? `${id}-note` : analyst ? ANALYST_NOTE_ID : undefined;
   return (
-    <section aria-labelledby={`${id}-title`} className="grid gap-3 rounded-lg border p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <section aria-labelledby={`${id}-title`} className="grid overflow-hidden rounded-xl border bg-card shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-muted/50 px-3.5 py-2.5 sm:px-4">
         <span className="flex flex-wrap items-baseline gap-x-2">
           <h3 id={`${id}-title`} className="text-sm font-semibold">
             {areaName}
@@ -203,7 +205,7 @@ function AreaBlock({ area, role, grants, state, onChange }: { area: EditorArea; 
         {all && (
           <span className="flex items-center gap-2">
             <BlockNote block={all.block} hide={hide} />
-            <label htmlFor={`${id}-all`} className={cn('text-xs', all.disabled && 'text-muted-foreground')}>
+            <label htmlFor={`${id}-all`} className={cn('text-xs font-medium', all.disabled && 'text-muted-foreground')}>
               {t('roles.area.all')}
             </label>
             <Switch
@@ -216,7 +218,7 @@ function AreaBlock({ area, role, grants, state, onChange }: { area: EditorArea; 
           </span>
         )}
       </div>
-      <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      <ul className="grid gap-x-4 gap-y-0.5 p-2 sm:grid-cols-2 sm:p-2.5">
         {area.permissions.map((permission) => (
           <PermissionBox key={permission} permission={permission} role={role} grants={grants} state={state} hide={hide} noteId={noteId} onChange={onChange} />
         ))}
@@ -248,7 +250,7 @@ function PermissionBox({
   const note = box.block && box.block !== 'area' && !hide.has(box.block) ? box.block : null;
   return (
     <li>
-      <label className={cn('flex items-start gap-2.5 text-sm', box.disabled ? 'cursor-default' : 'cursor-pointer')}>
+      <label className={cn('flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors', box.disabled ? 'cursor-default' : 'cursor-pointer hover:bg-muted/70', box.checked && !box.disabled && 'bg-primary-soft/60')}>
         <input
           type="checkbox"
           className="mt-0.5 size-4 shrink-0 accent-primary disabled:opacity-60"
@@ -264,7 +266,7 @@ function PermissionBox({
           {(isRestrictedPermission(permission) || note) && (
             <span className="flex flex-wrap items-center gap-1.5">
               {isRestrictedPermission(permission) && (
-                <Badge variant="outline" className="px-1.5 py-0 text-[0.65rem]">
+                <Badge variant="warning" className="min-h-0 px-1.5 py-0 text-[0.6875rem]">
                   {t('permission.restricted')}
                 </Badge>
               )}

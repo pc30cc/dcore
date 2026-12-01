@@ -23,7 +23,7 @@ export function CodeInput({
       spellCheck={false}
       value={value}
       onChange={(event) => onValueChange(normalizeCode(event.target.value))}
-      className={cn('h-12 text-center font-mono text-2xl tracking-[0.5em] md:text-2xl', className)}
+      className={cn('h-14 rounded-xl pl-[calc(0.75rem+0.5em)] text-center font-mono text-[1.625rem] font-semibold tracking-[0.5em] md:text-[1.625rem]', className)}
       {...props}
     />
   );

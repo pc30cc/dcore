@@ -2,13 +2,13 @@ import type { AdminConfigItem, AdminConfigKey } from '@app/shared';
 import { Info, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { useAppConfig } from '@/lib/appSettings';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
+import { PendingPage } from './PendingPage';
 import { CallsCard, CountriesCard, LegalCard, LimitsCard, MaintenanceCard, RetentionCard, SignupCard, VersionsCard, type CardNotice } from './ConfigCards';
 
 type CardId = 'versions' | 'maintenance' | 'signup' | 'calls' | 'countries' | 'limits' | 'legal' | 'retention';
@@ -26,8 +26,7 @@ export function AppConfigPage() {
   const config = useAppConfig();
   const [notices, setNotices] = useState<Partial<Record<CardId, Wording | null>>>({});
 
-  if (config.isPending) return <TableSkeleton rows={8} />;
-  if (config.isError) return <LoadError error={config.error} onRetry={() => void config.refetch()} />;
+  if (config.isPending || config.isError) return <PendingPage title={t('appConfig.title')} description={t('appConfig.intro')} width="max-w-6xl" query={config} rows={8} />;
 
   const items = Object.fromEntries(config.data.items.map((item) => [item.key, item])) as Partial<Record<AdminConfigKey, AdminConfigItem>>;
   const notice = (card: CardId): CardNotice => ({
@@ -39,8 +38,8 @@ export function AppConfigPage() {
   const retention = config.data.items.filter((item) => item.key.startsWith('retention.'));
 
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6">
-      <PageHeader icon={SlidersHorizontal} title={t('appConfig.title')} />
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader icon={SlidersHorizontal} title={t('appConfig.title')} description={t('appConfig.intro')} />
       {!writesAny && (
         <Alert>
           <Info aria-hidden="true" />

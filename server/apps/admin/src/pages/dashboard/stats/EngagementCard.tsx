@@ -1,4 +1,5 @@
 import type { StatsSeriesMetric } from '@app/shared';
+import { HeartHandshake } from 'lucide-react';
 import { Figures, StatsCard } from '@/components/charts/StatsCard';
 import { ChartLegend, TimeChart, type ChartSeries } from '@/components/charts/TimeChart';
 import { useI18n } from '@/i18n/useI18n';
@@ -46,6 +47,7 @@ export function EngagementCard({ range, className }: { range: StatsRange; classN
   return (
     <StatsCard
       title={title}
+      icon={HeartHandshake}
       className={className}
       state={cardState(social, calls)}
       empty={empty}
@@ -73,6 +75,7 @@ export function EngagementCard({ range, className }: { range: StatsRange; classN
       />
       <ChartLegend series={chart} />
       <TimeChart
+        area
         days={days}
         series={chart}
         label={t('stats.chart.label', { title, from: formatStatsDay(range.from, locale), to: formatStatsDay(range.to, locale) })}

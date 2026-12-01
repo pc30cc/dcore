@@ -11,6 +11,8 @@ export const tr = {
   'dashboard.updated': 'Güncellendi {time}',
   'dashboard.stale': 'Güncellenemedi; yeniden deneniyor',
   'dashboard.waiting': 'Arka plan hizmeti bekleniyor',
+  'dashboard.statsLink': 'Tüm istatistikler',
+  'dashboard.hero.callsNow': 'Süren aramalar',
   'dashboard.tile.online': 'Şu an çevrimiçi',
   'dashboard.tile.active': 'Bugün aktif',
   'dashboard.tile.signups': 'Kayıtlar',

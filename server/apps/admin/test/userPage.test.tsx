@@ -208,6 +208,9 @@ describe('the user page: review fixes', () => {
     await user.click(screen.getByRole('tab', { name: 'Purchases' }));
     expect(await screen.findByText('Plus')).toBeTruthy();
     expect(screen.getByText('plus')).toBeTruthy();
+    // The subscription's state is the same soft pill with its dot as a purchase's.
+    const state = screen.getByText('Renewing').closest('[data-slot="badge"]');
+    expect(state?.querySelector('span[aria-hidden="true"]')).not.toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Devices' }));
     expect(await screen.findByText('120')).toBeTruthy();
     expect(screen.getAllByText('Turkish (Germany)').length).toBeGreaterThan(0);

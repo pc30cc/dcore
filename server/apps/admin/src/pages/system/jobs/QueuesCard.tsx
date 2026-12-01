@@ -1,6 +1,6 @@
 import { SYSTEM_JOB_ACTION_MAX, type AdminQueue, type AdminSystemQueues } from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { ChevronDown, RotateCcw, Trash2 } from 'lucide-react';
+import { ChevronDown, Layers, RotateCcw, Trash2 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +14,7 @@ import { queryClient } from '@/lib/queries';
 import { actOnFailedJobs, failedJobLabel, groupAction, queueLabel, systemKeys } from '@/lib/system';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { CardQuery, Shown, SystemCard } from './parts';
+import { CardQuery, Figure, Shown, SystemCard } from './parts';
 
 type Group = AdminQueue['failed']['groups'][number];
 
@@ -35,11 +35,11 @@ export function QueuesCard({ query, canWrite }: { query: UseQueryResult<AdminSys
       return next;
     });
   return (
-    <SystemCard title={t('jobs.queues.title')}>
+    <SystemCard title={t('jobs.queues.title')} icon={Layers}>
       <CardQuery query={query} rows={6}>
         {(data) => (
           <>
-            <div className="-mx-4 min-w-0 sm:-mx-5">
+            <div className="min-w-0">
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
@@ -60,7 +60,12 @@ export function QueuesCard({ query, canWrite }: { query: UseQueryResult<AdminSys
                 </TableBody>
               </Table>
             </div>
-            {data.queues.every((queue) => queue.counts.failed === 0) && <p className="text-sm text-muted-foreground">{t('jobs.failed.empty')}</p>}
+            {data.queues.every((queue) => queue.counts.failed === 0) && (
+              <p className="flex items-center gap-2 border-t px-5 py-3 text-sm text-muted-foreground">
+                <span aria-hidden="true" className="size-2 rounded-full bg-success-dot" />
+                {t('jobs.failed.empty')}
+              </p>
+            )}
           </>
         )}
       </CardQuery>
@@ -75,12 +80,16 @@ function QueueRows({ queue, open, onToggle, canWrite }: { queue: AdminQueue; ope
   const groupsId = `failed-${queue.name}`;
   return (
     <Fragment>
-      <TableRow>
+      <TableRow className={cn(open && 'border-b-0 bg-muted/50 hover:bg-muted/50')}>
         <TableCell>
           <span className="grid gap-0.5">
             <span className="flex flex-wrap items-center gap-2">
-              <Shown value={label} className="font-medium" />
-              {queue.paused && <Badge variant="warning">{t('jobs.queue.paused')}</Badge>}
+              <Shown value={label} className="font-semibold" />
+              {queue.paused && (
+                <Badge variant="warning" dot>
+                  {t('jobs.queue.paused')}
+                </Badge>
+              )}
             </span>
             {/* On a phone the other counts sit here (their columns are hidden). */}
             <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground sm:hidden">
@@ -99,18 +108,20 @@ function QueueRows({ queue, open, onToggle, canWrite }: { queue: AdminQueue; ope
         <TableCell className="hidden text-end tabular-nums sm:table-cell">{n(queue.counts.waiting)}</TableCell>
         <TableCell className="hidden text-end tabular-nums sm:table-cell">{n(queue.counts.active)}</TableCell>
         <TableCell className="hidden text-end tabular-nums sm:table-cell">{n(queue.counts.delayed)}</TableCell>
-        <TableCell className={cn('text-end tabular-nums', queue.counts.failed > 0 && 'font-medium text-destructive')}>{n(queue.counts.failed)}</TableCell>
+        <TableCell className={cn('text-end tabular-nums', queue.counts.failed === 0 && 'text-muted-foreground')}>
+          <Figure tone={queue.counts.failed > 0 ? 'red' : 'green'}>{n(queue.counts.failed)}</Figure>
+        </TableCell>
         <TableCell className="text-end">
           {queue.failed.groups.length > 0 && (
-            <Button variant="ghost" size="icon" className="-my-2 size-8" aria-expanded={open} aria-controls={groupsId} aria-label={t('jobs.queue.expand', { queue: label.name })} onClick={onToggle}>
+            <Button variant="outline" size="icon" className="-my-1.5 size-8 rounded-full" aria-expanded={open} aria-controls={groupsId} aria-label={t('jobs.queue.expand', { queue: label.name })} onClick={onToggle}>
               <ChevronDown className={cn('transition-transform', open && 'rotate-180')} aria-hidden="true" />
             </Button>
           )}
         </TableCell>
       </TableRow>
       {open && queue.failed.groups.length > 0 && (
-        <TableRow id={groupsId} className="bg-muted/30 hover:bg-muted/30">
-          <TableCell colSpan={6} className="py-3">
+        <TableRow id={groupsId} className="bg-muted/50 hover:bg-muted/50">
+          <TableCell colSpan={6} className="px-3 pt-0 pb-3.5 sm:px-5">
             <FailedGroups queue={queue} canWrite={canWrite} />
           </TableCell>
         </TableRow>
@@ -152,35 +163,39 @@ function FailedGroups({ queue, canWrite }: { queue: AdminQueue; canWrite: boolea
   }
 
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2 rounded-xl border bg-card px-3.5 py-2 shadow-card">
       {/* Fixed columns: every opened queue lines its counts and times up with the others. */}
       <table className="w-full table-fixed text-sm">
         <thead>
           <tr className="text-xs text-muted-foreground">
-            <th className="py-1 pe-3 text-start font-normal">{t('jobs.failed.col.job')}</th>
-            <th className="w-16 py-1 pe-3 text-end font-normal sm:w-20">{t('jobs.failed.col.count')}</th>
-            <th className="hidden w-48 py-1 ps-6 pe-3 text-start font-normal sm:table-cell">{t('jobs.failed.col.newest')}</th>
-            <th className="w-32 py-1 md:w-56">
+            <th className="py-2 pe-3 text-start font-medium">{t('jobs.failed.col.job')}</th>
+            <th className="w-16 py-2 pe-3 text-end font-medium sm:w-20">{t('jobs.failed.col.count')}</th>
+            <th className="hidden w-48 py-2 ps-6 pe-3 text-start font-medium sm:table-cell">{t('jobs.failed.col.newest')}</th>
+            <th className="w-32 py-2 md:w-56">
               <span className="sr-only">{t('common.actions')}</span>
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className="divide-y border-t">
           {queue.failed.groups.map((group) => {
             const name = jobName(group);
             return (
               <tr key={group.name}>
-                <td className="py-2 pe-3 align-middle">
+                <td className="py-2.5 pe-3 align-middle">
                   <span className="grid justify-items-start gap-0.5">
-                    <Shown value={name} />
+                    <Shown value={name} className="font-medium" />
                     <span className="text-xs text-muted-foreground sm:hidden">{formatDateTime(group.newestAt, locale)}</span>
                   </span>
                 </td>
-                <td className="py-2 pe-3 text-end align-middle font-medium tabular-nums">{formatNumber(group.count, locale)}</td>
-                <td className="hidden py-2 ps-6 pe-3 align-middle whitespace-nowrap text-muted-foreground sm:table-cell">{formatDateTime(group.newestAt, locale)}</td>
-                <td className="py-2 align-middle">
+                <td className="py-2.5 pe-3 text-end align-middle font-semibold tabular-nums">{formatNumber(group.count, locale)}</td>
+                <td className="hidden py-2.5 ps-6 pe-3 align-middle whitespace-nowrap text-secondary-foreground tabular-nums sm:table-cell">{formatDateTime(group.newestAt, locale)}</td>
+                <td className="py-2.5 align-middle">
                   <span className="flex flex-wrap items-center justify-end gap-1">
-                    {!group.retryable && <span className="text-xs text-muted-foreground">{t('jobs.failed.noRetry')}</span>}
+                    {!group.retryable && (
+                      <Badge variant="muted" className="whitespace-normal">
+                        {t('jobs.failed.noRetry')}
+                      </Badge>
+                    )}
                     {canWrite && group.retryable && (
                       <Button variant="ghost" size="sm" onClick={() => setActing({ group, action: 'retry' })} aria-label={t('jobs.failed.retryOf', { job: name.name })} title={t('jobs.failed.retryOf', { job: name.name })}>
                         <RotateCcw aria-hidden="true" />
@@ -200,7 +215,7 @@ function FailedGroups({ queue, canWrite }: { queue: AdminQueue; canWrite: boolea
           })}
         </tbody>
       </table>
-      {queue.failed.more && <p className="text-xs text-muted-foreground">{t('jobs.failed.more', { count: queue.failed.scanned })}</p>}
+      {queue.failed.more && <p className="border-t pt-2 text-xs text-muted-foreground">{t('jobs.failed.more', { count: queue.failed.scanned })}</p>}
       <ConfirmDialog
         open={acting !== null}
         onOpenChange={(open) => !open && !busy && setActing(null)}

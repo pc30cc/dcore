@@ -1,10 +1,11 @@
-import { Lock, Pencil, ShieldCheck } from 'lucide-react';
+import { Crown, Lock, Pencil, ShieldCheck, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { RolePermissions } from '@/components/RolePermissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
 import { roleName } from '@/lib/admins';
@@ -32,7 +33,13 @@ export function RolesPage() {
     return (
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
         {header}
-        {roles.isPending ? <TableSkeleton rows={7} /> : <LoadError error={roles.error} onRetry={() => void roles.refetch()} />}
+        {roles.isPending ? (
+          <Card className="py-0">
+            <TableSkeleton rows={7} />
+          </Card>
+        ) : (
+          <LoadError error={roles.error} onRetry={() => void roles.refetch()} />
+        )}
       </div>
     );
   }
@@ -43,14 +50,23 @@ export function RolesPage() {
   // Undefined while the counts are not known (loading or failed): the editor then warns without a number.
   const holdersOf = (key: string) => (holders.data ? (holders.data.items.find((item) => item.key === key)?.admins ?? 0) : undefined);
 
+  // Two columns, each its own stack (no shared rows, so a short card beside a tall one leaves no hole, and opening a
+  // card's permissions grows only its own column, never moving cards across). The first half fills the first column, so
+  // reading down one column then the next keeps the list's order, as one column does on a small screen.
+  const half = Math.ceil(roles.data.items.length / 2);
+  const columns = [roles.data.items.slice(0, half), roles.data.items.slice(half)].filter((column) => column.length > 0);
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       {header}
-      <ul className="grid items-start gap-4 md:grid-cols-2">
-        {roles.data.items.map((item) => (
-          <RoleCard key={item.key} role={item} grants={grants} manage={manage} holders={holders.data ? holdersOf(item.key) : holders.isPending ? undefined : null} onEdit={() => setEditing(item.key)} />
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
+        {columns.map((column, index) => (
+          <ul key={index} data-roles-column="" className="grid min-w-0 gap-5">
+            {column.map((item) => (
+              <RoleCard key={item.key} role={item} grants={grants} manage={manage} holders={holders.data ? holdersOf(item.key) : holders.isPending ? undefined : null} onEdit={() => setEditing(item.key)} />
+            ))}
+          </ul>
         ))}
-      </ul>
+      </div>
       {role && <RoleEditorDialog key={role.key} role={role} grants={grants} holders={holdersOf(role.key)} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -63,30 +79,51 @@ function RoleCard({ role, grants, manage, holders, onEdit }: { role: AdminRole; 
   const name = roleName(role, role.key, locale, t);
   const editable = manage && !standing.owner && !standing.yours && !standing.beyond;
   return (
-    <li className="grid min-w-0 content-start gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-1">
-          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
-            <span className="min-w-0 break-words">{name}</span>
-            {standing.owner && (
-              <Badge variant="muted">
-                <Lock aria-hidden="true" />
-                {t('roles.locked')}
-              </Badge>
-            )}
-            {standing.yours && <Badge variant="secondary">{t('roles.yours')}</Badge>}
-            {standing.beyond && <Badge variant="warning">{t('roles.beyond')}</Badge>}
-          </h2>
-          {holders === undefined ? <Skeleton aria-hidden="true" className="h-5 w-20" /> : holders !== null && <div className="text-sm text-muted-foreground">{t('roles.holders', { count: holders })}</div>}
-        </div>
-        {editable && (
-          <Button variant="outline" size="sm" onClick={onEdit} aria-label={t('roles.edit.of', { role: name })}>
-            <Pencil aria-hidden="true" />
-            {t('roles.edit')}
-          </Button>
-        )}
-      </div>
-      {standing.owner ? <p className="text-sm text-muted-foreground">{t('admins.role.owner')}</p> : <RolePermissions permissions={role.permissions} grouped />}
+    <li className="min-w-0">
+      <Card className="gap-0 py-0">
+        <CardHead
+          icon={standing.owner ? Crown : ShieldCheck}
+          tone={standing.owner ? 'violet' : 'neutral'}
+          title={
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="min-w-0 break-words">{name}</span>
+              {standing.owner && (
+                <Badge variant="muted">
+                  <Lock aria-hidden="true" />
+                  {t('roles.locked')}
+                </Badge>
+              )}
+              {standing.yours && (
+                <Badge variant="default">
+                  <UserRound aria-hidden="true" />
+                  {t('roles.yours')}
+                </Badge>
+              )}
+              {standing.beyond && (
+                <Badge variant="warning" dot>
+                  {t('roles.beyond')}
+                </Badge>
+              )}
+            </span>
+          }
+          actions={
+            editable && (
+              <Button variant="outline" size="sm" onClick={onEdit} aria-label={t('roles.edit.of', { role: name })}>
+                <Pencil aria-hidden="true" />
+                {t('roles.edit')}
+              </Button>
+            )
+          }
+        />
+        <CardBody className="grid gap-3">
+          {holders === undefined ? (
+            <Skeleton aria-hidden="true" className="h-5 w-24" />
+          ) : (
+            holders !== null && <div className="text-sm font-medium text-secondary-foreground tabular-nums">{holders === 0 ? t('roles.holders.none') : t('roles.holders', { count: holders })}</div>
+          )}
+          {standing.owner ? <p className="text-sm leading-relaxed text-muted-foreground">{t('admins.role.owner')}</p> : <RolePermissions permissions={role.permissions} grouped />}
+        </CardBody>
+      </Card>
     </li>
   );
 }

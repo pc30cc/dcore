@@ -160,7 +160,7 @@ export function WalletAdjustDialog({ person, onClose }: { person: AdminUserRef |
             </div>
           )}
           {now !== null && (
-            <p className={cn('-mt-2 text-sm tabular-nums', short ? 'text-destructive' : 'text-muted-foreground')}>
+            <p className={cn('-mt-1 rounded-lg px-3 py-2 text-sm font-medium tabular-nums', short ? 'bg-destructive-soft text-destructive' : 'bg-muted text-secondary-foreground')}>
               {after !== null ? t('walletAdjust.preview', { now: formatNumber(now, locale), after: formatNumber(after, locale) }) : t('walletAdjust.current', { now: formatNumber(now, locale) })}
             </p>
           )}

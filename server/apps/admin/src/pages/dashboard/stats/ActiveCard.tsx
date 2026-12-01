@@ -1,4 +1,5 @@
-import { ChartLegend, TimeChart, type ChartSeries } from '@/components/charts/TimeChart';
+import { Users } from 'lucide-react';
+import { TimeChart, type ChartSeries } from '@/components/charts/TimeChart';
 import { Figures, StatsCard } from '@/components/charts/StatsCard';
 import { useI18n } from '@/i18n/useI18n';
 import { ACTIVE_METRICS, cardState, csvName, daysOf, formatCount, formatStatsDay, lastOf, seriesValues, useStatsSeries, type StatsRange } from '@/lib/stats';
@@ -23,6 +24,7 @@ export function ActiveCard({ range, className }: { range: StatsRange; className?
   return (
     <StatsCard
       title={title}
+      icon={Users}
       className={className}
       state={cardState(query)}
       empty={empty}
@@ -32,9 +34,10 @@ export function ActiveCard({ range, className }: { range: StatsRange; className?
         rows: days.map((day, i) => [day, ...series.map((s) => s.values[i] ?? null)]),
       }}
     >
-      <Figures items={series.map((s) => ({ key: s.key, label: s.label, value: count(lastOf(s.values)) }))} />
-      <ChartLegend series={series} />
+      {/* The figures name the lines (each with its colour), so they are the chart's key. */}
+      <Figures items={series.map((s) => ({ key: s.key, label: s.label, value: count(lastOf(s.values)), slot: s.slot }))} />
       <TimeChart
+        area
         days={days}
         series={series}
         label={t('stats.chart.label', { title, from: formatStatsDay(range.from, locale), to: formatStatsDay(range.to, locale) })}

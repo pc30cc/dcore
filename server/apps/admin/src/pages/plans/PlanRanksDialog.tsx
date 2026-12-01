@@ -15,6 +15,7 @@ import { moveInOrder, rankOrder } from '@/lib/plans';
 import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys, type PlanList } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 
 /**
  * The upgrade order of every plan but free (the baseline), best on top:
@@ -59,10 +60,17 @@ export function PlanRanksDialog({ open, onOpenChange, plans }: { open: boolean; 
             const plan = byKey.get(key);
             const name = plan ? localized(plan.names, locale, key) : key;
             return (
-              <li key={key} className="flex items-center gap-3 rounded-lg border px-3 py-2">
-                <span className="w-6 text-center text-sm text-muted-foreground tabular-nums">{formatPlain(index + 1, locale)}</span>
+              <li key={key} className={cn('flex items-center gap-3 rounded-xl border px-3 py-2.5 shadow-xs', plan?.archivedAt ? 'bg-muted/50' : 'bg-card')}>
+                <span
+                  className={cn(
+                    'inline-grid h-7 min-w-7 shrink-0 place-items-center rounded-md px-1.5 text-xs font-semibold tabular-nums',
+                    position === 0 ? 'bg-primary-soft text-primary' : 'bg-muted text-secondary-foreground ring-1 ring-border ring-inset',
+                  )}
+                >
+                  {formatPlain(index + 1, locale)}
+                </span>
                 <span className="grid min-w-0 flex-1 justify-items-start">
-                  <span className="truncate font-medium">{name}</span>
+                  <span className="truncate font-semibold">{name}</span>
                   <code className="text-xs text-muted-foreground" dir="ltr">
                     {key}
                   </code>
@@ -84,7 +92,7 @@ export function PlanRanksDialog({ open, onOpenChange, plans }: { open: boolean; 
             );
           })}
         </ol>
-        <p className="text-xs text-muted-foreground">{t('plans.reorder.hint')}</p>
+        <p className="-mt-1 text-xs leading-relaxed text-muted-foreground">{t('plans.reorder.hint')}</p>
         {problem && (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />

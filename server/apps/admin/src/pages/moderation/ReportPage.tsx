@@ -1,5 +1,32 @@
 import type { AdminEvidence, AdminPenaltyKind, AdminReportDetail, AdminReportFiling, AdminReportHistoryEntry, AdminReportSummary, ReportResolution } from '@app/shared';
-import { ArrowLeft, ArrowRight, Eye, Gavel, ImageOff, Lock, MessageSquare, Plus, ShieldAlert, ShieldOff, TriangleAlert, UserCheck, UserMinus, UserX, XCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Files,
+  Flag,
+  Gavel,
+  History,
+  ImageOff,
+  Lock,
+  MessageSquare,
+  MessagesSquare,
+  Plus,
+  Quote,
+  ShieldAlert,
+  ShieldOff,
+  TriangleAlert,
+  UserCheck,
+  UserMinus,
+  UserRound,
+  UserX,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useFromList } from '@/lib/listState';
@@ -10,6 +37,8 @@ import { ActionDialog } from '@/components/moderation/ActionDialog';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
@@ -19,7 +48,7 @@ import { apiRequest } from '@/lib/api';
 import { auditActionLabel } from '@/lib/audit';
 import { formatDate, formatDateTime, formatDuration, formatNumber, localized } from '@/lib/format';
 import { asApiError } from '@/lib/http';
-import { holdKindTone, openReport, reportStatusTone, resolutionOfPenalty } from '@/lib/moderation';
+import { holdKindTone, openReport, priorityTone, reportStatusTone, resolutionOfPenalty } from '@/lib/moderation';
 import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys, storeUser, useReport, useUser } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -31,6 +60,36 @@ import { SectionCard } from '../users/SectionCard';
 import { CaseNumber, NewHoldDialog } from './HoldsPage';
 import { CloseDialog, HoldAndFileDialog, type CloseMode } from './ReportDialogs';
 import { PriorityCell, ReasonBadge } from './ReportsPage';
+
+/** A report's state and priority as the pills of its head. */
+const STATUS_BADGE = {
+  amber: 'warning',
+  blue: 'info',
+  green: 'success',
+  gray: 'muted',
+} as const;
+const PRIORITY_BADGE = {
+  red: 'destructive',
+  amber: 'warning',
+  gray: 'secondary',
+} as const;
+
+/** A fact of the page's head: an optional quiet icon and its words. */
+function Fact({ icon: Icon, children }: { icon?: LucideIcon; children: ReactNode }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      {Icon && <Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+      {children}
+    </span>
+  );
+}
+
+/** An arrow toward the line's end (left in Persian): a row that opens something. */
+function Forward({ className }: { className?: string }) {
+  const { dir } = useI18n();
+  const Icon = dir === 'rtl' ? ChevronLeft : ChevronRight;
+  return <Icon className={className} aria-hidden="true" />;
+}
 
 type Open = { kind: 'close'; mode: CloseMode; initial?: ReportResolution } | { kind: 'file' } | { kind: 'hold' } | { kind: 'penalty'; penalty: AdminPenaltyKind } | null;
 
@@ -65,7 +124,10 @@ function BackToReports() {
 
 /** Puts the report as a write answered it into the cache, reads it again behind it (its history), and drops the lists it moved in. */
 function storeReport(report: AdminReportDetail, summary: AdminReportSummary): void {
-  queryClient.setQueryData(queryKeys.report(report.id), { ...report, ...summary });
+  queryClient.setQueryData(queryKeys.report(report.id), {
+    ...report,
+    ...summary,
+  });
   void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
   void queryClient.invalidateQueries({ queryKey: ['reports'] });
 }
@@ -111,7 +173,10 @@ function ReportView({ report }: { report: AdminReportDetail }) {
     } catch (error) {
       const failure = asApiError(error);
       showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
-      if (failure.code === 'conflict') void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
+      if (failure.code === 'conflict')
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.report(report.id),
+        });
     } finally {
       setBusy(false);
     }
@@ -121,28 +186,40 @@ function ReportView({ report }: { report: AdminReportDetail }) {
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         eyebrow={<BackToReports />}
+        crumb={t('report.title')}
         title={t(`reportReason.${report.reason}` as MessageKey)}
         meta={
           <>
-            <StatusDot tone={reportStatusTone[report.status]}>{t(`reportStatus.${report.status}` as MessageKey)}</StatusDot>
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <Badge variant={STATUS_BADGE[reportStatusTone[report.status]]} dot>
+              {t(`reportStatus.${report.status}` as MessageKey)}
+            </Badge>
+            <Badge variant={PRIORITY_BADGE[priorityTone(report.priority)]} className="tabular-nums">
               {t('reports.col.priority')}
-              <PriorityCell priority={report.priority} />
-            </span>
-            <span className="text-muted-foreground">{t(`reportContext.${report.context}` as MessageKey)}</span>
-            <span className="text-muted-foreground">{formatDateTime(report.filedAt, locale)}</span>
-            {report.assignee && <span className="text-muted-foreground">{t('report.assignedTo', { name: report.assignee.displayName })}</span>}
+              <span className="font-semibold">{formatNumber(report.priority, locale)}</span>
+            </Badge>
+            <Badge variant="secondary">{t(`reportContext.${report.context}` as MessageKey)}</Badge>
             {report.resolution && <Badge variant="outline">{t(`resolution.${report.resolution}` as MessageKey)}</Badge>}
-            {report.filed && <Badge variant="destructive">{t('report.filed')}</Badge>}
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            {report.filed && (
+              <Badge variant="destructive">
+                <Lock aria-hidden="true" />
+                {t('report.filed')}
+              </Badge>
+            )}
+            <Fact icon={CalendarDays}>
+              <time dateTime={report.filedAt} className="tabular-nums">
+                {formatDateTime(report.filedAt, locale)}
+              </time>
+            </Fact>
+            {report.assignee && <Fact icon={UserRound}>{t('report.assignedTo', { name: report.assignee.displayName })}</Fact>}
+            <Fact>
               {t('holds.col.report')}
               <CopyId value={report.id} />
-            </span>
+            </Fact>
             {report.conversationId && (
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Fact>
                 {t('holds.conversationWord')}
                 <CopyId value={report.conversationId} />
-              </span>
+              </Fact>
             )}
           </>
         }
@@ -162,7 +239,8 @@ function ReportView({ report }: { report: AdminReportDetail }) {
               ))}
             {allow.resolve && (
               <>
-                <Button onClick={() => setOpen({ kind: 'close', mode: 'resolve' })}>
+                {/* The screen's one gradient action, unless the strong red Hold and report is offered (child safety, a threat). */}
+                <Button gradient={!(urgent && allow.file)} onClick={() => setOpen({ kind: 'close', mode: 'resolve' })}>
                   <Gavel aria-hidden="true" />
                   {t('report.resolve')}
                 </Button>
@@ -186,23 +264,32 @@ function ReportView({ report }: { report: AdminReportDetail }) {
         <div className="grid min-w-0 content-start gap-6">
           {/* The reporter's words once: a filing that carries them shows them already. */}
           {report.details && !report.filings.some((filing) => filing.details === report.details) && (
-            <SectionCard title={t('report.details')}>
-              <p className="rounded-md bg-muted/50 px-3 py-2 text-sm whitespace-pre-wrap bidi-plain">{report.details}</p>
+            <SectionCard icon={Quote} title={t('report.details')}>
+              <p className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap bidi-plain">{report.details}</p>
             </SectionCard>
           )}
-          <SectionCard title={t('report.filings')}>
-            {report.filings.length === 0 ? <p className="text-sm text-muted-foreground">{t('report.noFilings')}</p> : <FilingList filings={report.filings} veiled={report.reason === 'child_safety'} />}
+          <SectionCard icon={Files} title={t('report.filings')} hint={report.filings.length > 1 ? formatNumber(report.filings.length, locale) : undefined}>
+            {report.filings.length === 0 ? <EmptyState compact icon={Files} title={t('report.noFilings')} /> : <FilingList filings={report.filings} veiled={report.reason === 'child_safety'} />}
           </SectionCard>
           {/* Only a report about a conversation has a chat to show. */}
           {(report.context === 'chat' || report.conversationId !== null || report.filings.some((filing) => filing.conversationId !== undefined)) && <ChatCard report={report} />}
         </div>
         <div className="contents lg:grid lg:content-start lg:gap-6">
           <PersonCard report={report} onPenalty={(penalty) => setOpen({ kind: 'penalty', penalty })} />
-          <SectionCard title={t('reports.col.reporter')}>
-            {report.reporter ? <UserRef user={report.reporter} wrap /> : <p className="text-sm text-muted-foreground">{t('common.automatic')}</p>}
+          <SectionCard icon={UserRound} title={t('reports.col.reporter')}>
+            {report.reporter ? (
+              <UserRef user={report.reporter} size={40} wrap />
+            ) : (
+              <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                <IconChip icon={Bot} />
+                {t('common.automatic')}
+              </p>
+            )}
           </SectionCard>
           {(report.holds.length > 0 || report.filing !== null || allow.hold) && (
             <SectionCard
+              icon={Lock}
+              tone={report.holds.length > 0 || report.filing !== null ? 'amber' : 'neutral'}
               title={t('report.holdsAndFiling')}
               actions={
                 allow.hold && (
@@ -215,15 +302,15 @@ function ReportView({ report }: { report: AdminReportDetail }) {
             >
               <div className="grid gap-3 text-sm">
                 {report.filing && (
-                  <div className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2">
-                    <span className="font-medium">{t(`authority.${report.filing.authority}` as MessageKey)}</span>
+                  <div className="grid gap-1 rounded-lg border bg-muted px-3.5 py-2.5">
+                    <span className="font-semibold">{t(`authority.${report.filing.authority}` as MessageKey)}</span>
                     {report.filing.externalRef && (
-                      <span className="text-xs">
+                      <span className="text-[0.8125rem] text-secondary-foreground">
                         <CaseNumber value={report.filing.externalRef} />
                       </span>
                     )}
-                    <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                      <span>{formatDate(report.filing.filedAt, locale)}</span>
+                    <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                      <span className="tabular-nums">{formatDate(report.filing.filedAt, locale)}</span>
                       {report.filing.filedBy && <bdi>{report.filing.filedBy.displayName}</bdi>}
                     </span>
                   </div>
@@ -233,30 +320,38 @@ function ReportView({ report }: { report: AdminReportDetail }) {
                     {report.holds.map((hold) => (
                       <li key={hold.id} className="flex flex-wrap items-center gap-2">
                         <Badge variant={holdKindTone[hold.kind]}>{t(`holdKind.${hold.kind}` as MessageKey)}</Badge>
-                        <span className="text-muted-foreground">{hold.user ? t('holds.account') : t('holds.conversation', { id: hold.conversationId ?? '' })}</span>
+                        <span className="text-muted-foreground">
+                          {hold.user
+                            ? t('holds.account')
+                            : t('holds.conversation', {
+                                id: hold.conversationId ?? '',
+                              })}
+                        </span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {!report.filing && report.holds.length === 0 && <p className="text-muted-foreground">{t('holds.empty')}</p>}
                 {allow.hold && (report.holds.length > 0 || report.filing !== null) && (
-                  <Link to="/moderation/holds" className="text-sm text-primary hover:underline">
+                  <Link to="/moderation/holds" className="inline-flex w-fit items-center gap-1 rounded-sm text-[0.8125rem] font-medium text-primary hover:underline">
                     {t('holds.title')}
+                    <Forward className="size-3.5" aria-hidden="true" />
                   </Link>
                 )}
               </div>
             </SectionCard>
           )}
           {report.otherOpen.length > 0 && (
-            <SectionCard title={t('report.otherOpen')}>
-              <ul className="grid gap-2 text-sm">
+            <SectionCard icon={Flag} tone="red" title={t('report.otherOpen')} hint={formatNumber(report.otherOpen.length, locale)} flush>
+              <ul className="grid divide-y">
                 {report.otherOpen.map((other) => (
                   <li key={other.id}>
-                    <Link to={`/moderation/reports/${other.id}`} className="flex flex-wrap items-center gap-2 rounded-md px-1 py-0.5 hover:bg-muted/60">
+                    <Link to={`/moderation/reports/${other.id}`} className="flex flex-wrap items-center gap-2.5 px-5 py-3 text-sm transition-colors hover:bg-muted/70">
                       <ReasonBadge reason={other.reason} />
-                      <span className="text-muted-foreground">{formatDate(other.filedAt, locale)}</span>
-                      <span className="ms-auto">
+                      <span className="text-muted-foreground tabular-nums">{formatDate(other.filedAt, locale)}</span>
+                      <span className="ms-auto flex items-center gap-1.5">
                         <PriorityCell priority={other.priority} />
+                        <Forward className="size-4 text-muted-foreground" aria-hidden="true" />
                       </span>
                     </Link>
                   </li>
@@ -265,11 +360,15 @@ function ReportView({ report }: { report: AdminReportDetail }) {
             </SectionCard>
           )}
           {report.history.length > 0 && (
-            <SectionCard title={t('report.history')}>
-              <ul className="grid gap-2 text-sm">
-                {historyLines(report.history).map(({ entry, count }) => (
-                  <li key={entry.id} className="grid gap-0.5">
-                    <span>
+            <SectionCard icon={History} title={t('report.history')}>
+              <ol className="relative grid gap-4 ps-6 before:absolute before:inset-y-2 before:start-[5px] before:w-px before:bg-border-strong">
+                {historyLines(report.history).map(({ entry, count }, i) => (
+                  <li key={entry.id} className="relative grid gap-0.5 text-sm">
+                    <span
+                      aria-hidden="true"
+                      className={cn('absolute -start-6 top-1.5 size-[11px] rounded-full border-2 border-card', i === 0 ? 'bg-primary ring-1 ring-primary-line' : 'bg-border-strong')}
+                    />
+                    <span className="font-medium">
                       {HISTORY_ACTIONS.has(entry.action) ? (
                         t(`report.event.${entry.action.slice('report.'.length)}` as MessageKey)
                       ) : hasMessage(`auditAction.${entry.action}`) ? (
@@ -279,15 +378,15 @@ function ReportView({ report }: { report: AdminReportDetail }) {
                           {entry.action}
                         </bdi>
                       )}
-                      {count > 1 && <span className="text-muted-foreground"> ×{formatNumber(count, locale)}</span>}
+                      {count > 1 && <span className="font-normal text-muted-foreground"> ×{formatNumber(count, locale)}</span>}
                     </span>
-                    <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                      <span>{formatDateTime(entry.at, locale)}</span>
+                    <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                      <span className="tabular-nums">{formatDateTime(entry.at, locale)}</span>
                       {entry.admin ? <bdi>{entry.admin.displayName}</bdi> : <span>{t('audit.system')}</span>}
                     </span>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </SectionCard>
           )}
         </div>
@@ -304,8 +403,12 @@ function ReportView({ report }: { report: AdminReportDetail }) {
           onDone={(items) => {
             const own = items.find((item) => item.id === report.id);
             if (own) storeReport(report, own);
-            for (const item of items) if (item.id !== report.id) void queryClient.invalidateQueries({ queryKey: queryKeys.report(item.id) });
-            showToast((t) => items.length > 1 ? t('report.closedMany', { count: items.length }) : t('report.closed'));
+            for (const item of items)
+              if (item.id !== report.id)
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.report(item.id),
+                });
+            showToast((t) => (items.length > 1 ? t('report.closedMany', { count: items.length }) : t('report.closed')));
             setOpen(null);
             // Back to the list view the report was opened from, for the next one.
             void navigate(`/moderation/reports${from}`);
@@ -317,8 +420,15 @@ function ReportView({ report }: { report: AdminReportDetail }) {
           report={report}
           onClose={() => setOpen(null)}
           onDone={(result) => {
-            queryClient.setQueryData(queryKeys.report(report.id), { ...report, filing: result.filing, holds: result.holds, filed: true });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
+            queryClient.setQueryData(queryKeys.report(report.id), {
+              ...report,
+              filing: result.filing,
+              holds: result.holds,
+              filed: true,
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.report(report.id),
+            });
             void queryClient.invalidateQueries({ queryKey: ['holds'] });
             showToast((t) => t('report.filedToast'));
             setOpen(null);
@@ -335,14 +445,18 @@ function ReportView({ report }: { report: AdminReportDetail }) {
           }}
           onClose={() => setOpen(null)}
           onDone={() => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.report(report.id),
+            });
             void queryClient.invalidateQueries({ queryKey: ['holds'] });
             showToast((t) => t('common.saved'));
             setOpen(null);
           }}
         />
       )}
-      {open?.kind === 'penalty' && <PenaltyFromReport report={report} penalty={open.penalty} onClose={() => setOpen(null)} onCloseReport={(initial) => setOpen({ kind: 'close', mode: 'resolve', initial })} />}
+      {open?.kind === 'penalty' && (
+        <PenaltyFromReport report={report} penalty={open.penalty} onClose={() => setOpen(null)} onCloseReport={(initial) => setOpen({ kind: 'close', mode: 'resolve', initial })} />
+      )}
     </div>
   );
 }
@@ -377,7 +491,9 @@ function PenaltyFromReport({
       onClose={onClose}
       onDone={(result) => {
         storeUser(result.user, ['moderation', 'audit']);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.report(report.id),
+        });
         savedToast(result.sideEffects);
         // The report the penalty was taken on is closed next, with the matching resolution.
         if (openReport(report) && can(me, 'reports.resolve')) onCloseReport(resolutionOfPenalty[penalty]);
@@ -392,21 +508,48 @@ function PersonCard({ report, onPenalty }: { report: AdminReportDetail; onPenalt
   const { me } = useSession();
   const canRead = can(me, 'users.read');
   const live = report.reported.status !== 'deleted' && report.reported.status !== 'purged';
-  const penalties: { kind: AdminPenaltyKind; label: MessageKey; icon: typeof ShieldAlert; shown: boolean }[] = [
-    { kind: 'warn', label: 'action.menu.warn', icon: TriangleAlert, shown: can(me, 'users.warn') },
-    { kind: 'suspend', label: 'action.menu.suspend', icon: ShieldAlert, shown: can(me, 'users.suspend') },
-    { kind: 'ban', label: 'action.menu.ban', icon: ShieldOff, shown: can(me, 'users.ban') },
-    { kind: 'shadowban', label: 'action.menu.shadowban', icon: UserX, shown: can(me, 'users.shadowban') },
+  const penalties: {
+    kind: AdminPenaltyKind;
+    label: MessageKey;
+    icon: typeof ShieldAlert;
+    shown: boolean;
+  }[] = [
+    {
+      kind: 'warn',
+      label: 'action.menu.warn',
+      icon: TriangleAlert,
+      shown: can(me, 'users.warn'),
+    },
+    {
+      kind: 'suspend',
+      label: 'action.menu.suspend',
+      icon: ShieldAlert,
+      shown: can(me, 'users.suspend'),
+    },
+    {
+      kind: 'ban',
+      label: 'action.menu.ban',
+      icon: ShieldOff,
+      shown: can(me, 'users.ban'),
+    },
+    {
+      kind: 'shadowban',
+      label: 'action.menu.shadowban',
+      icon: UserX,
+      shown: can(me, 'users.shadowban'),
+    },
   ];
   const shown = canRead && live ? penalties.filter((p) => p.shown) : [];
   return (
-    <SectionCard title={t('reports.col.reported')}>
-      <UserRef user={report.reported} link={canRead} wrap />
+    <SectionCard icon={UserX} tone="red" title={t('reports.col.reported')}>
+      <UserRef user={report.reported} link={canRead} size={40} wrap />
       {report.actions.length > 0 && (
-        <ul className="grid gap-1.5 text-sm">
+        <ul className="grid gap-2 border-t pt-3.5 text-sm">
           {report.actions.map((action) => (
             <li key={action.id} className="flex flex-wrap items-center gap-2">
-              <Badge variant={action.kind === 'ban' ? 'destructive' : action.kind === 'lift' ? 'secondary' : 'warning'}>{t(`kind.action.${action.kind}` as MessageKey)}</Badge>
+              <Badge variant={action.kind === 'ban' ? 'destructive' : action.kind === 'lift' ? 'secondary' : 'warning'} dot>
+                {t(`kind.action.${action.kind}` as MessageKey)}
+              </Badge>
               <span className="text-xs text-muted-foreground">{action.admin?.displayName ?? t('common.automatic')}</span>
             </li>
           ))}
@@ -415,7 +558,7 @@ function PersonCard({ report, onPenalty }: { report: AdminReportDetail; onPenalt
       {shown.length > 0 && (
         <div className="grid grid-cols-2 gap-2">
           {shown.map(({ kind, label, icon: Icon }) => (
-            <Button key={kind} variant="outline" size="sm" onClick={() => onPenalty(kind)} className={cn(kind === 'ban' && 'text-destructive')}>
+            <Button key={kind} variant="outline" size="sm" onClick={() => onPenalty(kind)} className={cn(kind === 'ban' && 'text-destructive hover:text-destructive')}>
               <Icon aria-hidden="true" />
               {t(label)}
             </Button>
@@ -431,36 +574,49 @@ function FilingList({ filings, veiled }: { filings: readonly AdminReportFiling[]
   return (
     <ul className="grid gap-4">
       {filings.map((filing) => (
-        <li key={filing.id} className="grid gap-3 rounded-lg border p-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
+        <li key={filing.id} className="overflow-hidden rounded-lg border text-sm">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b bg-muted px-3.5 py-2.5">
             <ReasonBadge reason={filing.reason} />
-            <span className="text-muted-foreground">{t(`reportContext.${filing.context}` as MessageKey)}</span>
-            {filing.messages > 0 && <span className="text-muted-foreground">{t('report.messagesNamed', { count: filing.messages })}</span>}
-            <span className="ms-auto text-xs text-muted-foreground">{formatDateTime(filing.at, locale)}</span>
+            <span className="text-secondary-foreground">{t(`reportContext.${filing.context}` as MessageKey)}</span>
+            {filing.messages > 0 && (
+              <Badge variant="warning" className="tabular-nums">
+                <MessageSquare aria-hidden="true" />
+                {t('report.messagesNamed', { count: filing.messages })}
+              </Badge>
+            )}
+            <span className="ms-auto text-xs text-muted-foreground tabular-nums">{formatDateTime(filing.at, locale)}</span>
           </div>
-          {filing.details && <p className="rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap bidi-plain">{filing.details}</p>}
-          {filing.photo && <Thumb url={filing.photo.url} status={filing.photo.status} large veiled={veiled} />}
-          {filing.profile && (
-            <div className="grid gap-2">
-              <span className="text-xs font-medium text-muted-foreground">{t('report.profileThen')}</span>
-              <dl className="grid gap-2">
-                {filing.profile.name && <Snapshot label={t('action.rename.name')}>{filing.profile.name}</Snapshot>}
-                {filing.profile.about && <Snapshot label={t('user.field.about')}>{filing.profile.about}</Snapshot>}
-                {filing.profile.job && <Snapshot label={t('user.field.job')}>{filing.profile.job}</Snapshot>}
-                {filing.profile.prompts.map((p, i) => (
-                  <Snapshot key={`${p.promptId}-${i}`} label={localized(p.question, locale, t('texts.part.prompt', { n: i + 1 }))}>
-                    {p.answer ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
-                  </Snapshot>
-                ))}
-              </dl>
-              {filing.profile.photos.length > 0 && (
-                <ul className="flex flex-wrap gap-2">
-                  {filing.profile.photos.map((photo) => (
-                    <li key={photo.id}>
-                      <Thumb url={photo.thumbUrl} status={photo.status} veiled={veiled} />
-                    </li>
-                  ))}
-                </ul>
+          {(filing.details || filing.photo || filing.profile) && (
+            <div className="grid gap-3.5 px-3.5 py-3.5">
+              {filing.details && <p className="border-s-2 border-primary-line ps-3 leading-relaxed whitespace-pre-wrap bidi-plain">{filing.details}</p>}
+              {filing.photo && <Thumb url={filing.photo.url} status={filing.photo.status} large veiled={veiled} />}
+              {filing.profile && (
+                <div className="grid gap-2.5">
+                  <span className="text-xs font-semibold text-muted-foreground">{t('report.profileThen')}</span>
+                  <dl className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                    {filing.profile.name && <Snapshot label={t('action.rename.name')}>{filing.profile.name}</Snapshot>}
+                    {filing.profile.job && <Snapshot label={t('user.field.job')}>{filing.profile.job}</Snapshot>}
+                    {filing.profile.about && (
+                      <Snapshot label={t('user.field.about')} wide>
+                        {filing.profile.about}
+                      </Snapshot>
+                    )}
+                    {filing.profile.prompts.map((p, i) => (
+                      <Snapshot key={`${p.promptId}-${i}`} label={localized(p.question, locale, t('texts.part.prompt', { n: i + 1 }))} wide>
+                        {p.answer ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
+                      </Snapshot>
+                    ))}
+                  </dl>
+                  {filing.profile.photos.length > 0 && (
+                    <ul className="flex flex-wrap gap-2">
+                      {filing.profile.photos.map((photo) => (
+                        <li key={photo.id}>
+                          <Thumb url={photo.thumbUrl} status={photo.status} veiled={veiled} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -471,11 +627,11 @@ function FilingList({ filings, veiled }: { filings: readonly AdminReportFiling[]
 }
 
 /** A field of the profile as it was: the person's text in its own script, aligned with its label. */
-function Snapshot({ label, children }: { label: string; children: ReactNode }) {
+function Snapshot({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="grid gap-0.5">
+    <div className={cn('grid content-start gap-0.5', wide && 'sm:col-span-2')}>
       <dt className="text-xs text-muted-foreground bidi-plain">{label}</dt>
-      <dd className="whitespace-pre-wrap bidi-plain">{children}</dd>
+      <dd className="leading-relaxed whitespace-pre-wrap bidi-plain">{children}</dd>
     </div>
   );
 }
@@ -487,7 +643,7 @@ function Thumb({ url, status, large = false, veiled = false }: { url?: string | 
   const label = status ? t(`photoStatus.${status}` as MessageKey) : t('report.photoGone');
   const hidden = veiled && !shown && url !== undefined;
   return (
-    <span className={cn('relative block overflow-hidden rounded-md border bg-muted', large ? 'aspect-[4/5] w-40' : 'size-16')} title={label}>
+    <span className={cn('relative block overflow-hidden bg-muted ring-1 ring-border', large ? 'aspect-[4/5] w-40 rounded-lg' : 'size-16 rounded-lg')} title={label}>
       {url ? (
         <img src={url} alt="" loading="lazy" className={cn('size-full object-cover', hidden && 'scale-110 blur-xl')} />
       ) : (
@@ -498,9 +654,9 @@ function Thumb({ url, status, large = false, veiled = false }: { url?: string | 
       {hidden && (
         <Button
           type="button"
-          variant="secondary"
+          variant="outline"
           size={large ? 'sm' : 'icon'}
-          className={cn('absolute inset-0 m-auto shadow-md', !large && 'size-8')}
+          className={cn('absolute inset-0 m-auto w-fit shadow-raised', !large && 'size-8')}
           onClick={() => setShown(true)}
           aria-label={large ? undefined : t('photos.show')}
         >
@@ -528,7 +684,9 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
     try {
       setEvidence(await apiRequest<AdminEvidence>(`/v1/admin/reports/${report.id}/evidence`, { method: 'POST', body: {} }));
       // The view is audited: the history shows it on the next read.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.report(report.id) });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.report(report.id),
+      });
     } catch (error) {
       showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
     } finally {
@@ -539,6 +697,7 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
   const snapshots = evidence?.chat ?? [];
   return (
     <SectionCard
+      icon={MessagesSquare}
       title={t('report.chat')}
       actions={
         canView &&
@@ -554,19 +713,27 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
         collecting ? (
           <StatusDot tone="amber">{t('report.collecting')}</StatusDot>
         ) : !canView ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <MessageSquare className="size-4" aria-hidden="true" />
+          <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
+            <IconChip icon={MessageSquare} />
             {t('report.chatNoAccess')}
           </p>
         ) : null
       ) : snapshots.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{collecting ? t('report.collecting') : t('report.noChat')}</p>
+        <EmptyState compact icon={MessagesSquare} title={collecting ? t('report.collecting') : t('report.noChat')} />
       ) : (
         <div className="grid gap-5">
           {snapshots.map((snapshot) => (
-            <div key={snapshot.filingId} className="grid gap-2">
-              <span className="text-xs text-muted-foreground">{t('report.takenAt', { date: formatDateTime(snapshot.takenAt, locale) })}</span>
-              <ol className="grid gap-2">
+            <div key={snapshot.filingId} className="grid gap-3">
+              <div className="flex items-center gap-3 text-xs text-muted-foreground" role="presentation">
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                <span className="tabular-nums">
+                  {t('report.takenAt', {
+                    date: formatDateTime(snapshot.takenAt, locale),
+                  })}
+                </span>
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+              </div>
+              <ol className="grid gap-2.5">
                 {snapshot.messages.map((m) => (
                   <EvidenceBubble key={m.id} from={m.from} at={m.at} kind={m.kind} flags={m.flags} late={m.late} named={m.named}>
                     {m.call ? (

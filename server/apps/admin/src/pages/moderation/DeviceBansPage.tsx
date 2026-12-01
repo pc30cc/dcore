@@ -5,9 +5,11 @@ import {
   type DeviceBanKind,
 } from "@app/shared";
 import {
+  ChevronDown,
   MoreHorizontal,
   Plus,
   Search,
+  SearchX,
   Smartphone,
   Trash2,
   X,
@@ -19,9 +21,10 @@ import { Field } from "@/components/form/Field";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { LoadError, TableSkeleton } from "@/components/QueryState";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
-import { StatusDot } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -51,7 +54,7 @@ import { UserRef } from "@/components/UserRef";
 import type { MessageKey } from "@/i18n/messages";
 import { useI18n } from "@/i18n/useI18n";
 import { apiRequest } from "@/lib/api";
-import { asciiDigits, formatDate, todayDay } from "@/lib/format";
+import { asciiDigits, factSeparator, formatDate, todayDay } from "@/lib/format";
 import {
   banExpiry,
   banReasonText,
@@ -68,7 +71,6 @@ import { showToast } from "@/lib/toast";
 import { useSession } from "@/lib/useSession";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyLine } from "./QueueParts";
 
 const changed = () =>
   void queryClient.invalidateQueries({ queryKey: ["deviceBans"] });
@@ -128,12 +130,16 @@ export function DeviceBansPage() {
           (t) =>
             t("deviceBans.error.lookupLimit", {
               count: ADMIN_PHONE_LOOKUPS_PER_HOUR,
-              minutes: Math.max(1, Math.ceil((problem.retryAfterSeconds ?? 60) / 60)),
+              minutes: Math.max(
+                1,
+                Math.ceil((problem.retryAfterSeconds ?? 60) / 60),
+              ),
             }),
           "error",
           6_000,
         );
-      else showToast((t, lang) => problemText(problem, t, lang), "error", 6_000);
+      else
+        showToast((t, lang) => problemText(problem, t, lang), "error", 6_000);
     } finally {
       setSearching(false);
     }
@@ -160,7 +166,11 @@ export function DeviceBansPage() {
       showToast((t) => t("deviceBans.removed"));
       setRemoving(null);
     } catch (failure) {
-      showToast((t, lang) => problemText(asApiError(failure), t, lang), "error", 6_000);
+      showToast(
+        (t, lang) => problemText(asApiError(failure), t, lang),
+        "error",
+        6_000,
+      );
     } finally {
       setBusy(false);
     }
@@ -173,7 +183,7 @@ export function DeviceBansPage() {
         title={t("deviceBans.title")}
         actions={
           writer && (
-            <Button onClick={() => setCreating(true)}>
+            <Button gradient onClick={() => setCreating(true)}>
               <Plus aria-hidden="true" />
               {t("deviceBans.new")}
             </Button>
@@ -181,56 +191,65 @@ export function DeviceBansPage() {
         }
       />
       <Card className="gap-0 overflow-hidden py-0">
-        <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-start">
+        <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-start">
           <form
             role="search"
-            className="grid min-w-0 flex-1 gap-1"
+            className="grid min-w-0 flex-1 gap-1.5 sm:max-w-md"
             onSubmit={(event) => void lookup(event)}
             noValidate
           >
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="relative min-w-0 flex-1">
-                {/* The number reads left to right in every language: the icon sits on its side. */}
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  type="tel"
-                  dir="ltr"
-                  inputMode="tel"
-                  enterKeyHint="search"
-                  value={phone}
-                  onChange={(event) => {
-                    setPhone(event.target.value);
-                    setPhoneError(undefined);
-                  }}
-                  placeholder={t("deviceBans.lookup")}
-                  aria-label={t("deviceBans.lookup")}
-                  aria-invalid={Boolean(phoneError)}
-                  aria-describedby={phoneError ? lookupErrorId : undefined}
-                  autoComplete="off"
-                  className="pl-9 text-left"
-                />
-              </div>
-              {found !== null && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={clearLookup}
-                  aria-label={t("deviceBans.lookupClear")}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              )}
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={searching || !phone.trim()}
+            <div className="relative min-w-0">
+              {/* The number reads left to right in every language: the icon sits on its side, the buttons on the other. */}
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                type="tel"
+                dir="ltr"
+                inputMode="tel"
+                enterKeyHint="search"
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneError(undefined);
+                }}
+                placeholder={t("deviceBans.lookup")}
+                aria-label={t("deviceBans.lookup")}
+                aria-invalid={Boolean(phoneError)}
+                aria-describedby={phoneError ? lookupErrorId : undefined}
+                autoComplete="off"
+                className={cn(
+                  "h-10 pl-9 text-left",
+                  found !== null ? "pr-32" : "pr-24",
+                )}
+              />
+              <span
+                dir="ltr"
+                className="absolute inset-y-1 right-1 flex items-center gap-1"
               >
-                {t("common.search")}
-              </Button>
+                {found !== null && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    onClick={clearLookup}
+                    aria-label={t("deviceBans.lookupClear")}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="sm"
+                  className="h-8"
+                  disabled={searching || !phone.trim()}
+                >
+                  {t("common.search")}
+                </Button>
+              </span>
             </div>
             {phoneError && (
               <p id={lookupErrorId} className="text-sm text-destructive">
@@ -238,7 +257,7 @@ export function DeviceBansPage() {
               </p>
             )}
           </form>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground sm:w-56">
+          <label className="flex items-center gap-2.5 text-sm text-muted-foreground sm:ms-auto sm:w-60">
             <span className="shrink-0" aria-hidden="true">
               {t("deviceBans.col.kind")}
             </span>
@@ -263,14 +282,15 @@ export function DeviceBansPage() {
           </label>
         </div>
         {found === null && bans.isPending ? (
-          <TableSkeleton />
+          <TableSkeleton rows={6} />
         ) : found === null && bans.isError && items.length === 0 ? (
           <div className="p-4">
             <LoadError error={bans.error} onRetry={() => void bans.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyLine
-            text={
+          <EmptyState
+            icon={found !== null ? SearchX : Smartphone}
+            title={
               found !== null ? t("deviceBans.noMatch") : t("deviceBans.empty")
             }
           />
@@ -286,13 +306,14 @@ export function DeviceBansPage() {
           />
         )}
         {found === null && bans.hasNextPage && (
-          <div className="border-t p-3 text-center">
+          <div className="flex justify-center border-t px-4 py-3">
             <Button
               variant="outline"
               size="sm"
               onClick={() => void bans.fetchNextPage()}
               disabled={bans.isFetchingNextPage}
             >
+              <ChevronDown aria-hidden="true" />
               {t("common.loadMore")}
             </Button>
           </div>
@@ -340,20 +361,22 @@ export function DeviceBansPage() {
 }
 
 function BanSummary({ ban }: { ban: AdminDeviceBan }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
-    <span className="grid gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-foreground">
-      <span className="font-medium">
+    <span className="grid gap-2.5 rounded-lg border bg-muted px-3.5 py-3 text-foreground">
+      <span className="font-semibold">
         {t(`banKind.${ban.kind}` as MessageKey)}
         {ban.store && (
           <span className="font-normal text-muted-foreground">
-            {" "}
-            · {t(`store.${ban.store}` as MessageKey)}
+            {factSeparator(locale)}
+            {t(`store.${ban.store}` as MessageKey)}
           </span>
         )}
       </span>
       {ban.user && <UserRef user={ban.user} link={false} wrap />}
-      <span className="bidi-plain text-muted-foreground">{banReasonText(ban, t)}</span>
+      <span className="bidi-plain text-muted-foreground">
+        {banReasonText(ban, t)}
+      </span>
     </span>
   );
 }
@@ -436,7 +459,10 @@ function BanTable({
               )}
             </TableCell>
             <TableCell className="hidden max-w-64 text-sm lg:table-cell">
-              <span className="bidi-plain line-clamp-2" title={banReasonText(ban, t)}>
+              <span
+                className="bidi-plain line-clamp-2"
+                title={banReasonText(ban, t)}
+              >
                 {banReasonText(ban, t)}
               </span>
             </TableCell>
@@ -451,12 +477,12 @@ function BanTable({
               </span>
             </TableCell>
             <TableCell className="text-sm">
-              <span className="grid gap-0.5">
-                <StatusDot tone={ban.active ? "red" : "gray"}>
+              <span className="grid justify-items-start gap-1">
+                <Badge variant={ban.active ? "destructive" : "muted"} dot>
                   {ban.active
                     ? t("deviceBans.active")
                     : t("deviceBans.expired")}
-                </StatusDot>
+                </Badge>
                 <span className="text-xs whitespace-nowrap text-muted-foreground">
                   {ban.expiresAt
                     ? formatDate(ban.expiresAt, locale)
@@ -520,9 +546,12 @@ function NewBanDialog({
   const [reason, setReason] = useState("");
   const [problems, setProblems] = useState<
     // Keys, worded when drawn (a language switch words them again).
-    Partial<Record<"user" | "kinds" | "phone" | "expiry" | "reason", MessageKey>>
+    Partial<
+      Record<"user" | "kinds" | "phone" | "expiry" | "reason", MessageKey>
+    >
   >({});
-  const say = (key: MessageKey) => t(key, { years: Math.floor(PENALTY_MAX_DAYS / 365) });
+  const say = (key: MessageKey) =>
+    t(key, { years: Math.floor(PENALTY_MAX_DAYS / 365) });
   const [busy, setBusy] = useState(false);
   // The person a public id names, shown before their devices are banned (for a role that may read people).
   // Digits 2-7 typed on a Persian keyboard count.
@@ -579,7 +608,8 @@ function NewBanDialog({
         setProblems({ expiry: "action.error.untilPast" });
       else if (code === "ends_too_far")
         setProblems({ expiry: "action.error.untilFar" });
-      else showToast((t, lang) => problemText(problem, t, lang), "error", 6_000);
+      else
+        showToast((t, lang) => problemText(problem, t, lang), "error", 6_000);
     } finally {
       setBusy(false);
     }
@@ -718,7 +748,11 @@ function NewBanDialog({
             <Field
               id={`${id}-expiry`}
               label={t("deviceBans.field.expires")}
-              error={expiry === "date" ? undefined : problems.expiry && say(problems.expiry)}
+              error={
+                expiry === "date"
+                  ? undefined
+                  : problems.expiry && say(problems.expiry)
+              }
             >
               {(control) => (
                 <NativeSelect

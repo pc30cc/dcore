@@ -46,6 +46,7 @@ export const tr = {
 
   // App settings
   'appConfig.title': 'Uygulama ayarları',
+  'appConfig.intro': 'Uygulamanın çalışırken okuduğu ayarlar. Her kart ayrı kaydedilir.',
   'appConfig.readOnly': 'Rolünüz bu ayarları görebilir ama değiştiremez.',
   'appConfig.range': '{min}–{max}',
   'appConfig.unit.days': 'gün',
@@ -132,6 +133,7 @@ export const tr = {
 
   // Brand
   'brand.title': 'Marka',
+  'brand.intro': 'Uygulamanın gösterdiği ad, iletişim, bağlantılar ve görseller; yeni sürüm gerekmeden değişir.',
   'brand.readOnly': 'Rolünüz markayı görebilir ama değiştiremez.',
   'brand.name.title': 'Ad ve iletişim',
   'brand.appName': 'Uygulama adı',
@@ -169,6 +171,7 @@ export const tr = {
 
   // Providers
   'providers.title': 'Sağlayıcılar',
+  'providers.intro': 'Her hizmetin anahtarlarının nereden geldiği; bir gizli anahtar yalnızca parmak iziyle gösterilir.',
   'providers.section.sms': 'Giriş mesajları',
   'providers.section.stores': 'Mağazalar',
   'providers.section.push': 'Bildirim',

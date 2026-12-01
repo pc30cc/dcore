@@ -1,5 +1,5 @@
 import { FREE_PLAN_KEY, PLAN_DESCRIPTION_MAX, PLAN_NAME_MAX, planQuotaKeys, type AdminPlan, type PlanFlag, type PlanQuota } from '@app/shared';
-import { Archive, ArchiveRestore, ArrowLeft, Infinity as InfinityIcon, Info, Layers, Plus, Save, TriangleAlert } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Gauge, Infinity as InfinityIcon, Info, KeyRound, Languages, Layers, Plus, Save, Sparkles, Tag, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -7,9 +7,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -42,6 +41,7 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { Block, BlockHead, StatePill } from '../revenue/parts';
 import { badgeText, flagGroups, flagText, quotaText, statusText } from './planText';
 
 /** `/revenue/plans/new` and `/revenue/plans/:key`: everything a plan is, in one form. */
@@ -56,7 +56,7 @@ export function PlanEditorPage({ mode }: { mode: 'create' | 'edit' }) {
   if (!plan) {
     return (
       <div className="mx-auto grid max-w-xl gap-4 py-10">
-        <Alert>
+        <Alert variant="info">
           <Info aria-hidden="true" />
           <AlertTitle>{t('plan.notFound')}</AlertTitle>
           <AlertDescription>
@@ -172,29 +172,30 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
   const copySources = list.items.filter((item) => item.key !== plan?.key);
 
   return (
-    <form className="mx-auto grid max-w-5xl gap-6 pb-24" onSubmit={(event) => void submit(event)} noValidate>
+    <form className="mx-auto grid max-w-6xl gap-6 pb-24" onSubmit={(event) => void submit(event)} noValidate>
       <PageHeader
         icon={Layers}
         eyebrow={
-          <Link to="/revenue/plans" className="inline-flex items-center gap-1 hover:text-foreground">
+          <Link to="/revenue/plans" className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground">
             <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
             {t('plans.title')}
           </Link>
         }
         title={title}
+        crumb={title}
         description={plan ? t('plan.editIntro') : t('plan.newIntro')}
-        actions={
+        meta={
           status && (
-            <div className="flex items-center gap-3">
-              {plan?.hasLiveSubscriptions && <Badge variant="secondary">{t('plan.hasHolders')}</Badge>}
-              <StatusDot tone={status.tone}>{t(status.label)}</StatusDot>
-            </div>
+            <>
+              <StatePill tone={status.tone}>{t(status.label)}</StatePill>
+              {plan?.hasLiveSubscriptions && <Badge variant="info">{t('plan.hasHolders')}</Badge>}
+            </>
           )
         }
       />
 
       {!canWrite && (
-        <Alert>
+        <Alert variant="info">
           <Info aria-hidden="true" />
           <AlertDescription>{t('plan.readOnly')}</AlertDescription>
         </Alert>
@@ -208,12 +209,12 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
       )}
 
       <fieldset disabled={!canWrite || saving} className="grid min-w-0 gap-6">
-        <Section title={t('plan.section.identity')} description={plan ? t('plan.section.identity.edit') : t('plan.section.identity.new')}>
+        <Section icon={KeyRound} title={t('plan.section.identity')} description={plan ? t('plan.section.identity.edit') : t('plan.section.identity.new')}>
           <div className="grid gap-5 md:grid-cols-2">
             {plan ? (
               <div className="grid gap-2">
                 <span className="text-sm font-medium">{t('plan.key')}</span>
-                <code dir="ltr" className="flex h-9 items-center rounded-md border bg-muted/50 px-3 font-mono text-sm">
+                <code dir="ltr" className="flex h-9 items-center rounded-lg border bg-muted px-3 font-mono text-sm font-medium">
                   {plan.key}
                 </code>
                 <p className="text-xs text-muted-foreground">{t('plan.key.fixed')}</p>
@@ -258,13 +259,13 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
             {plan && (
               <div className="grid content-start gap-2 text-sm">
                 <span className="font-medium">{t('plan.lastChange')}</span>
-                <span className="flex h-9 items-center text-muted-foreground">{formatDateTime(plan.updatedAt, locale)}</span>
+                <span className="flex h-9 items-center text-secondary-foreground tabular-nums">{formatDateTime(plan.updatedAt, locale)}</span>
               </div>
             )}
           </div>
         </Section>
 
-        <Section title={t('plan.section.texts')} description={t('plan.section.texts.body')}>
+        <Section icon={Languages} title={t('plan.section.texts')} description={t('plan.section.texts.body')}>
           {errors.names && (
             <p className="text-sm text-destructive" role="alert">
               {t(errors.names)}
@@ -272,10 +273,10 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
           )}
           <div className="grid gap-6 md:grid-cols-3">
             {planLocales.map((code) => (
-              <div key={code} lang={code} className="grid content-start gap-4 rounded-lg border bg-muted/20 p-4">
-                <div className="flex items-center justify-between text-sm font-medium">
+              <div key={code} lang={code} className="grid content-start gap-4 rounded-xl border bg-muted/40 p-4">
+                <div className="flex min-h-6 items-center justify-between gap-2 text-sm font-semibold">
                   {localeNames[code]}
-                  {(code === 'fa' || code === 'en') && <span className="text-xs font-normal text-muted-foreground">{t('plan.names.fallback')}</span>}
+                  {(code === 'fa' || code === 'en') && <Badge variant="outline">{t('plan.names.fallback')}</Badge>}
                 </div>
                 <Field id={`${baseId}-name-${code}`} label={t('plan.name')} error={err(`names.${code}`)}>
                   {(control) => (
@@ -310,7 +311,7 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
           </div>
         </Section>
 
-        <Section title={t('plan.section.sale')} description={t('plan.section.sale.body')}>
+        <Section icon={Tag} title={t('plan.section.sale')} description={t('plan.section.sale.body')}>
           <div className="grid gap-5 md:grid-cols-3">
             <Field
               id={`${baseId}-rank`}
@@ -348,6 +349,7 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
             </Field>
           </div>
           <SwitchRow
+            className="rounded-xl border bg-muted/40 px-4"
             id={`${baseId}-active`}
             label={t('plan.active')}
             help={isFree ? t('plan.active.free') : archived ? t('plan.active.archived') : t('plan.active.help')}
@@ -357,12 +359,12 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
           />
         </Section>
 
-        <Section title={t('plan.section.features')} description={t('plan.section.features.body')}>
+        <Section icon={Sparkles} title={t('plan.section.features')} description={t('plan.section.features.body')}>
           <div className="grid gap-6 lg:grid-cols-2">
             {flagGroups.map((group) => (
-              <div key={group.label} className="grid content-start gap-1">
-                <h3 className="pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t(group.label)}</h3>
-                <div className="divide-y rounded-lg border">
+              <div key={group.label} className="grid content-start gap-2">
+                <h3 className="text-xs font-semibold text-muted-foreground">{t(group.label)}</h3>
+                <div className="divide-y rounded-xl border">
                   {group.flags.map((flag: PlanFlag) => (
                     <SwitchRow
                       key={flag}
@@ -380,8 +382,8 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
           </div>
         </Section>
 
-        <Section title={t('plan.section.quotas')} description={t('plan.section.quotas.body')}>
-          <div className="divide-y rounded-lg border">
+        <Section icon={Gauge} title={t('plan.section.quotas')} description={t('plan.section.quotas.body')}>
+          <div className="divide-y rounded-xl border">
             {planQuotaKeys.map((quota: PlanQuota) => (
               <QuotaRow
                 key={quota}
@@ -398,23 +400,26 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
       </fieldset>
 
       {plan && !isFree && canWrite && (
-        <Card className="border-destructive/30">
-          <CardHeader>
-            <CardTitle>{archived ? t('plan.unarchive.title') : t('plan.archive.title')}</CardTitle>
-            <CardDescription>{archived ? t('plan.unarchive.body') : t('plan.archive.body')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button type="button" variant={archived ? 'outline' : 'destructive'} disabled={saving} onClick={() => setConfirm(archived ? 'unarchive' : 'archive')}>
-              {archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
-              {archived ? t('plan.unarchive.action') : t('plan.archive.action')}
-            </Button>
-          </CardContent>
-        </Card>
+        <Block className={cn(!archived && 'border-destructive/30')}>
+          <BlockHead
+            icon={archived ? ArchiveRestore : Archive}
+            tone={archived ? 'neutral' : 'red'}
+            title={archived ? t('plan.unarchive.title') : t('plan.archive.title')}
+            description={archived ? t('plan.unarchive.body') : t('plan.archive.body')}
+            className="border-b-0"
+            actions={
+              <Button type="button" variant={archived ? 'outline' : 'destructive'} disabled={saving} onClick={() => setConfirm(archived ? 'unarchive' : 'archive')}>
+                {archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
+                {archived ? t('plan.unarchive.action') : t('plan.archive.action')}
+              </Button>
+            }
+          />
+        </Block>
       )}
 
       {canWrite && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
+        <div className="sticky bottom-4 z-20 rounded-xl border bg-card/95 px-4 py-3 shadow-float backdrop-blur supports-[backdrop-filter]:bg-card/85">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 text-sm" aria-live="polite">
               {notice ? (
                 <span className="flex items-center gap-2 text-destructive">
@@ -422,7 +427,10 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
                   <Worded text={notice} />
                 </span>
               ) : (
-                <span className="hidden text-muted-foreground sm:inline">{dirty ? t('form.unsaved') : plan ? t('form.noChanges') : t('plan.newHint')}</span>
+                <span className={cn('hidden items-center gap-2 sm:inline-flex', dirty ? 'font-medium text-warning' : 'text-muted-foreground')}>
+                  {dirty && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warning-dot" />}
+                  {dirty ? t('form.unsaved') : plan ? t('form.noChanges') : t('plan.newHint')}
+                </span>
               )}
             </div>
             {plan && (
@@ -440,7 +448,7 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
                 {t('form.discard')}
               </Button>
             )}
-            <Button type="submit" disabled={saving || (plan !== undefined && !dirty)}>
+            <Button type="submit" gradient disabled={saving || (plan !== undefined && !dirty)}>
               {plan ? <Save aria-hidden="true" /> : <Plus aria-hidden="true" />}
               {saving ? t('common.saving') : plan ? t('form.save') : t('plan.create')}
             </Button>
@@ -473,15 +481,13 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+/** One block of the form: a card with its icon, title and sentence over a hairline, then its fields. */
+function Section({ icon, title, description, children }: { icon: LucideIcon; title: string; description?: string; children: ReactNode }) {
   return (
-    <Card className="gap-5">
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="grid gap-5">{children}</CardContent>
-    </Card>
+    <Block>
+      <BlockHead icon={icon} title={title} description={description} />
+      <div className="grid gap-5 px-5 pt-5 pb-6">{children}</div>
+    </Block>
   );
 }
 

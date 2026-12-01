@@ -1,11 +1,13 @@
 import type { AdminReportSummary, AdminReportView } from '@app/shared';
-import { Flag } from 'lucide-react';
+import { Bot, CheckCheck, ChevronDown, Flag } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listState } from '@/lib/listState';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from '@/components/ui/tabs';
 import { UserRef } from '@/components/UserRef';
@@ -14,7 +16,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatNumber } from '@/lib/format';
 import { isReportView, priorityTone, reportViews } from '@/lib/moderation';
 import { useReports } from '@/lib/queries';
-import { EmptyLine, RefreshButton } from './QueueParts';
+import { RefreshButton } from './QueueParts';
 
 /** `/moderation/reports`: the queue (most urgent first), the admin's own, the unassigned ones and the closed ones (`?view=`). */
 export function ReportsPage() {
@@ -28,38 +30,41 @@ export function ReportsPage() {
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader icon={Flag} title={t('reports.title')} actions={<RefreshButton onClick={() => void reports.refetch()} busy={reports.isFetching} />} />
-      <Tabs value={view} onValueChange={(value) => setParams(value === 'queue' ? {} : { view: value }, { replace: true })} dir={dir} className="gap-4">
-        <TabsScroller value={view} className="sm:mx-0 sm:px-0">
-          <TabsList aria-label={t('reports.title')}>
-            {reportViews.map((v) => (
-              <TabsTrigger key={v} value={v}>
-                {t(`reports.view.${v}` as MessageKey)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </TabsScroller>
-        <TabsContent value={view}>
-      <section className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs">
-        {reports.isPending ? (
-          <TableSkeleton />
-        ) : reports.isError && items.length === 0 ? (
-          <div className="p-4">
-            <LoadError error={reports.error} onRetry={() => void reports.refetch()} />
+      <Tabs value={view} onValueChange={(value) => setParams(value === 'queue' ? {} : { view: value }, { replace: true })} dir={dir} className="min-w-0 gap-0">
+        <Card className="gap-0 overflow-hidden py-0">
+          <div className="flex items-center gap-3 border-b px-4 py-3">
+            <TabsScroller value={view} className="min-w-0 flex-1 sm:-mx-1 sm:px-1">
+              <TabsList aria-label={t('reports.title')}>
+                {reportViews.map((v) => (
+                  <TabsTrigger key={v} value={v}>
+                    {t(`reports.view.${v}` as MessageKey)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </TabsScroller>
           </div>
-        ) : items.length === 0 ? (
-          <EmptyLine text={view === 'resolved' ? t('reports.emptyClosed') : t('queue.empty')} />
-        ) : (
-          <ReportTable rows={items} closed={view === 'resolved'} />
-        )}
-        {reports.hasNextPage && (
-          <div className="border-t p-3 text-center">
-            <Button variant="outline" size="sm" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
-              {t('common.loadMore')}
-            </Button>
-          </div>
-        )}
-      </section>
-        </TabsContent>
+          <TabsContent value={view} className="flex flex-col">
+            {reports.isPending ? (
+              <TableSkeleton rows={6} />
+            ) : reports.isError && items.length === 0 ? (
+              <div className="p-4">
+                <LoadError error={reports.error} onRetry={() => void reports.refetch()} />
+              </div>
+            ) : items.length === 0 ? (
+              <EmptyState icon={view === 'resolved' ? CheckCheck : Flag} tone={view === 'resolved' ? 'neutral' : 'green'} title={view === 'resolved' ? t('reports.emptyClosed') : t('queue.empty')} />
+            ) : (
+              <ReportTable rows={items} closed={view === 'resolved'} />
+            )}
+            {reports.hasNextPage && (
+              <div className="flex justify-center border-t px-4 py-3">
+                <Button variant="outline" size="sm" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
+                  <ChevronDown aria-hidden="true" />
+                  {t('common.loadMore')}
+                </Button>
+              </div>
+            )}
+          </TabsContent>
+        </Card>
       </Tabs>
     </div>
   );
@@ -76,7 +81,24 @@ export function PriorityCell({ priority }: { priority: number }) {
 
 export function ReasonBadge({ reason, className }: { reason: AdminReportSummary['reason']; className?: string }) {
   const { t } = useI18n();
-  return <Badge variant={reason === 'child_safety' ? 'destructive' : 'secondary'} className={className}>{t(`reportReason.${reason}` as MessageKey)}</Badge>;
+  return (
+    <Badge variant={reason === 'child_safety' ? 'destructive' : 'secondary'} className={className}>
+      {t(`reportReason.${reason}` as MessageKey)}
+    </Badge>
+  );
+}
+
+/** A report the server filed by itself: a quiet round mark where a reporter's face would be, and the word. */
+function Automatic() {
+  const { t } = useI18n();
+  return (
+    <span className="flex items-center gap-3 text-sm text-muted-foreground">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent" aria-hidden="true">
+        <Bot className="size-[18px]" strokeWidth={1.75} />
+      </span>
+      {t('common.automatic')}
+    </span>
+  );
 }
 
 function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; closed: boolean }) {
@@ -122,8 +144,11 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
               <Link
                 to={`/moderation/reports/${report.id}`}
                 state={state}
-                aria-label={t('reports.openReport', { reason: t(`reportReason.${report.reason}` as MessageKey), name: report.reported.name ?? report.reported.id })}
-                className="inline-flex rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                aria-label={t('reports.openReport', {
+                  reason: t(`reportReason.${report.reason}` as MessageKey),
+                  name: report.reported.name ?? report.reported.id,
+                })}
+                className="inline-flex rounded-full"
               >
                 <ReasonBadge reason={report.reason} className="whitespace-normal sm:whitespace-nowrap" />
               </Link>
@@ -131,7 +156,9 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
             <TableCell className="max-w-56">
               <UserRef user={report.reported} />
             </TableCell>
-            <TableCell className="hidden max-w-56 md:table-cell">{report.reporter ? <UserRef user={report.reporter} /> : <span className="text-sm text-muted-foreground">{t('common.automatic')}</span>}</TableCell>
+            <TableCell className="hidden max-w-56 md:table-cell">
+              {report.reporter ? <UserRef user={report.reporter} /> : <Automatic />}
+            </TableCell>
             <TableCell className="hidden text-sm lg:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
             <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>
             {closed ? (
@@ -142,9 +169,7 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
             ) : (
               <>
                 <TableCell className="hidden text-sm md:table-cell">{report.assignee?.displayName ?? t('common.none')}</TableCell>
-                <TableCell className="hidden text-sm lg:table-cell">
-                  {report.evidence === 'collecting' && <StatusDot tone="amber">{t('report.collecting')}</StatusDot>}
-                </TableCell>
+                <TableCell className="hidden text-sm lg:table-cell">{report.evidence === 'collecting' && <StatusDot tone="amber">{t('report.collecting')}</StatusDot>}</TableCell>
               </>
             )}
           </TableRow>

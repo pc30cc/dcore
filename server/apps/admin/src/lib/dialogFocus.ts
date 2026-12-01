@@ -1,3 +1,5 @@
+import { useMemo, useRef } from 'react';
+
 /**
  * A dialog's first focus (`onOpenAutoFocus`) on its first text input that
  * takes focus, the cursor after its text and nothing selected: Radix's own
@@ -17,4 +19,29 @@ export function focusFirstInput(event: Event): void {
   } catch {
     // An input type without a text selection keeps the focus alone.
   }
+}
+
+/**
+ * For a dialog opened without its own trigger (the drawer, the jump-to
+ * palette, opened by a shortcut or from a button outside its Root): the
+ * element that had focus when it opened gets it back when it closes, as a
+ * trigger would. Spread on the dialog's Content.
+ */
+export function useReturnFocus(): { onOpenAutoFocus: () => void; onCloseAutoFocus: (event: Event) => void } {
+  const before = useRef<Element | null>(null);
+  return useMemo(
+    () => ({
+      onOpenAutoFocus: () => {
+        before.current = document.activeElement;
+      },
+      onCloseAutoFocus: (event: Event) => {
+        const element = before.current;
+        before.current = null;
+        if (!(element instanceof HTMLElement) || !element.isConnected) return;
+        event.preventDefault();
+        element.focus();
+      },
+    }),
+    [],
+  );
 }

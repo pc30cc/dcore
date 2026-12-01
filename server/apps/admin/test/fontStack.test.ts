@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import { compile } from 'tailwindcss';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -142,6 +143,141 @@ describe('the font stack of the panel', () => {
       const text = readFileSync(file, 'utf8');
       for (const name of names) expect(text, `${path.relative(SRC, file)} sets ${name}`).not.toContain(`setProperty('${name}'`);
     }
+  });
+});
+
+/** The code points a WOFF2 file maps to a glyph (its cmap, format 4 or 12), read without a font library. */
+function woff2CodePoints(file: Buffer): Set<number> {
+  const KNOWN = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT', 'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE', 'GDEF', 'GPOS', 'GSUB', 'EBSC', 'JSTF', 'MATH', 'CBDT', 'CBLC', 'COLR', 'CPAL', 'SVG ', 'sbix', 'acnt', 'avar', 'bdat', 'bloc', 'bsln', 'cvar', 'fdsc', 'feat', 'fmtx', 'fvar', 'gvar', 'hsty', 'just', 'lcar', 'mort', 'morx', 'opbd', 'prop', 'trak', 'Zapf', 'Silf', 'Glat', 'Gloc', 'Feat', 'Sill'];
+  let at = 12;
+  const count = file.readUInt16BE(at);
+  at = 48;
+  const base128 = () => {
+    let value = 0;
+    for (let i = 0; i < 5; i++) {
+      const byte = file[at++]!;
+      value = value * 128 + (byte & 0x7f);
+      if ((byte & 0x80) === 0) return value;
+    }
+    throw new Error('bad UIntBase128');
+  };
+  const tables: { tag: string; length: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const flags = file[at++]!;
+    const tag = (flags & 0x3f) === 0x3f ? file.toString('latin1', at, (at += 4)) : KNOWN[flags & 0x3f]!;
+    const version = flags >> 6;
+    const original = base128();
+    // glyf and loca are transformed at version 0; every other table at any version but 0.
+    const transformed = tag === 'glyf' || tag === 'loca' ? version === 0 : version !== 0;
+    tables.push({ tag, length: transformed ? base128() : original });
+  }
+  const stream = brotliDecompressSync(file.subarray(at));
+  let offset = 0;
+  for (const table of tables) {
+    if (table.tag !== 'cmap') {
+      offset += table.length;
+      continue;
+    }
+    const cmap = stream.subarray(offset, offset + table.length);
+    const records = cmap.readUInt16BE(2);
+    const codes = new Set<number>();
+    for (let r = 0; r < records; r++) {
+      const sub = cmap.subarray(cmap.readUInt32BE(4 + r * 8 + 4));
+      const format = sub.readUInt16BE(0);
+      if (format === 12) {
+        for (let g = 0, groups = sub.readUInt32BE(12); g < groups; g++) {
+          for (let c = sub.readUInt32BE(16 + g * 12); c <= sub.readUInt32BE(20 + g * 12); c++) codes.add(c);
+        }
+      } else if (format === 4) {
+        const segments = sub.readUInt16BE(6) / 2;
+        for (let s = 0; s < segments; s++) {
+          const end = sub.readUInt16BE(14 + s * 2);
+          const start = sub.readUInt16BE(16 + segments * 2 + s * 2);
+          const delta = sub.readInt16BE(16 + segments * 4 + s * 2);
+          const rangeAt = 16 + segments * 6 + s * 2;
+          const range = sub.readUInt16BE(rangeAt);
+          for (let c = start; c <= end && c !== 0xffff; c++) {
+            const glyph = range === 0 ? (c + delta) & 0xffff : sub.readUInt16BE(rangeAt + range + (c - start) * 2);
+            if (glyph !== 0) codes.add(c);
+          }
+        }
+      }
+    }
+    return codes;
+  }
+  throw new Error('no cmap');
+}
+
+describe('the bundled Persian face', () => {
+  let css = '';
+  beforeAll(async () => {
+    css = await compiled();
+  });
+
+  it('is declared once, from a woff2 in the build, every weight, swapped in when it arrives, for Persian text only (its letters, digits and punctuation, as the file has them)', async () => {
+    const { BUNDLED_PERSIAN } = await import('../src/lib/brandStyle');
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+    expect(faces).toHaveLength(1);
+    const face = faces[0]!;
+    expect(declarations(face, 'font-family')[0]).toBe(`"${BUNDLED_PERSIAN}"`);
+    expect(declarations(face, 'src')[0]).toMatch(/^url\("\.\/assets\/fonts\/vazirmatn-fa\.woff2"\) format\("woff2"\)$/);
+    expect(declarations(face, 'font-weight')[0]).toBe('100 900');
+    expect(declarations(face, 'font-display')[0]).toBe('swap');
+    const ranges = (declarations(face, 'unicode-range')[0] ?? '').split(',').map((range) => range.trim());
+    const covers = (code: number) =>
+      ranges.some((range) => {
+        const [from, to = from] = range.replace(/^U\+/i, '').split('-').map((hex) => parseInt(hex, 16)) as [number, number?];
+        return code >= from && code <= (to ?? from);
+      });
+    // Persian letters, ی and ک, Persian digits, the half-space and the punctuation Persian text uses; never a Latin letter or digit.
+    const persian = ['ا', 'پ', 'چ', 'ژ', 'گ', 'ک', 'ی', 'ۀ', '۰', '۹', '،', '؛', '؟', '\u200c', '\u200f', '«', '»', '…', ':', '.', '/', '(', ')', '-', '!', '_', '×', '–', '—', '\u2212'];
+    for (const char of persian) expect(covers(char.codePointAt(0)!), char).toBe(true);
+    for (const char of ['A', 'z', '0', '9', '@', 'ş', 'ı', 'İ']) expect(covers(char.codePointAt(0)!), char).toBe(false);
+    const file = path.join(SRC, 'assets/fonts/vazirmatn-fa.woff2');
+    expect(statSync(file).size).toBeLessThan(40_000);
+    expect(readFileSync(file).subarray(0, 4).toString('latin1')).toBe('wOF2');
+    // The file draws every character the range sends to it, and the range sends it every character it has.
+    const codes = woff2CodePoints(readFileSync(file));
+    for (const char of persian) expect(codes.has(char.codePointAt(0)!), `the file has ${char}`).toBe(true);
+    const declared = new Set<number>();
+    for (const range of ranges) {
+      const [from, to = from] = range.replace(/^U\+/i, '').split('-').map((hex) => parseInt(hex, 16)) as [number, number?];
+      for (let code = from; code <= (to ?? from); code++) declared.add(code);
+    }
+    expect([...declared].filter((code) => !codes.has(code)).map((code) => code.toString(16)), 'declared, not in the file').toEqual([]);
+    expect([...codes].filter((code) => !declared.has(code)).map((code) => code.toString(16)), 'in the file, not declared').toEqual([]);
+    // The licence travels with the font (SIL Open Font License).
+    expect(readFileSync(path.join(SRC, 'assets/fonts/OFL.txt'), 'utf8')).toContain('SIL OPEN FONT LICENSE Version 1.1');
+  });
+});
+
+describe('the focus ring', () => {
+  let all: ReturnType<typeof rules> = [];
+  beforeAll(async () => {
+    all = rules(await compiled());
+  });
+
+  it('is two rings outside every control (the surface, then the accent), outside any layer so no control’s own classes undo it', () => {
+    const ring = all.filter((rule) => rule.selector.includes(':focus-visible') && declarations(rule.body, 'box-shadow').length > 0 && rule.within.length === 0);
+    expect(ring).toHaveLength(1);
+    const [rule] = ring;
+    for (const control of ['a[href]', 'button', 'input', 'select', 'textarea', '[role="tab"]', '[role="radio"]', '[role="switch"]']) expect(rule!.selector, control).toContain(control);
+    expect(declarations(rule!.body, 'box-shadow')[0]!.replace(/\s+/g, ' ')).toBe('0 0 0 2px var(--focus-gap), 0 0 0 4px var(--ring)');
+    // Forced-colours mode draws the transparent outline instead.
+    expect(declarations(rule!.body, 'outline')[0]).toBe('2px solid transparent');
+    expect(declarations(rule!.body, 'outline-offset')[0]).toBe('2px');
+  });
+
+  it('uses the lighter accent in the dark theme and the card as its gap', () => {
+    const light = /:root\s*\{([^}]*)\}/.exec(source)![1]!;
+    const dark = /\.dark\s*\{([^}]*)\}/.exec(source)![1]!;
+    expect(declarations(light, '--ring')[0]).toBe('var(--brand-light, oklch(0.504 0.27 288.1))');
+    expect(declarations(dark, '--ring')[0]).toBe('var(--brand-dark, oklch(0.725 0.165 298.2))');
+    expect(declarations(light, '--focus-gap')[0]).toBe('var(--card)');
+  });
+
+  it('stops motion for those who ask for less', () => {
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\{[^}]*animation-duration: 0\.01ms !important;[^}]*transition-duration: 0\.01ms !important;/);
   });
 });
 

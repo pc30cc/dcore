@@ -1,11 +1,12 @@
 import type { AdminTextItem, SideEffects, TextState } from '@app/shared';
-import { Check, Type, X } from 'lucide-react';
+import { Check, ChevronDown, Type, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TextDecisionDialog, type TextDecision } from '@/components/moderation/TextDecisionDialog';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -20,7 +21,7 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { EmptyQueue, Kbd, QueuePosition, QueueProgress, RefreshButton } from './QueueParts';
+import { EmptyQueue, Kbd, QUEUE_CARD, QUEUE_CARD_CURRENT, QueueKeysHint, QueuePosition, QueueProgress, RefreshButton } from './QueueParts';
 
 const stateVariant: Readonly<Record<TextState, 'success' | 'warning' | 'destructive'>> = { checking: 'warning', approved: 'success', rejected: 'destructive' };
 
@@ -113,25 +114,31 @@ export function TextQueuePage() {
 
   const promptLabel = (prompt: AdminTextItem['prompts'][number]) => localized(prompt.question, locale, t('texts.part.prompt', { n: prompt.position + 1 }));
 
+  const position = positionText(t, t('queue.kind.person'), index + 1, items.length, hasNextPage);
   return (
-    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         icon={Type}
         title={t('texts.title')}
-        meta={current ? <QueueProgress text={positionText(t, t('queue.kind.person'), index + 1, items.length, hasNextPage)} /> : undefined}
+        meta={
+          current ? (
+            <>
+              <QueueProgress text={position} />
+              <QueueKeysHint approve={canDecide} reject={canDecide} className="hidden md:flex" />
+            </>
+          ) : undefined
+        }
         actions={<RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
-      {current ? (
-        <QueuePosition text={positionText(t, t('queue.kind.person'), index + 1, items.length, hasNextPage)} done={done && t(done)} />
-      ) : (
-        done && <QueuePosition text="" done={t(done)} />
-      )}
+      {current ? <QueuePosition text={position} done={done && t(done)} /> : done && <QueuePosition text="" done={t(done)} />}
       {queue.isPending ? (
-        <TableSkeleton rows={4} />
+        <Card className="py-0">
+          <TableSkeleton rows={4} />
+        </Card>
       ) : queue.isError && items.length === 0 ? (
         <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyQueue />
+        <EmptyQueue icon={Type} />
       ) : (
         <ul className="grid gap-4">
           {items.map((item, i) => (
@@ -142,13 +149,10 @@ export function TextQueuePage() {
                 }}
                 onClick={() => setFocus(i)}
                 aria-current={i === index ? 'true' : undefined}
-                className={cn(
-                  'grid gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5',
-                  i === index && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
-                )}
+                className={cn(QUEUE_CARD, i === index && QUEUE_CARD_CURRENT)}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <UserRef user={item.user} />
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
+                  <UserRef user={item.user} size={40} />
                   {canDecide && (
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -156,13 +160,15 @@ export function TextQueuePage() {
                           approveButtons.current[i] = node;
                         }}
                         size="sm"
+                        gradient={i === index}
+                        variant={i === index ? 'default' : 'outline'}
                         onClick={() => void approve(item)}
                         disabled={busy}
                         aria-keyshortcuts={i === index ? 'A' : undefined}
                       >
                         <Check aria-hidden="true" />
                         {t('queue.approve')}
-                        {i === index && <Kbd>A</Kbd>}
+                        {i === index && <Kbd inline>A</Kbd>}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setRejecting(item)} disabled={busy} aria-keyshortcuts={i === index ? 'R' : undefined}>
                         <X aria-hidden="true" />
@@ -172,7 +178,7 @@ export function TextQueuePage() {
                     </div>
                   )}
                 </div>
-                <dl className="grid gap-3">
+                <dl className="grid gap-4 px-5 pt-4 pb-5">
                   {item.about && (
                     <Part label={t('user.field.about')} state={item.about.state} reason={item.textRejectReason}>
                       {item.about.text}
@@ -197,6 +203,7 @@ export function TextQueuePage() {
       {queue.hasNextPage && items.length > 0 && (
         <div className="text-center">
           <Button variant="outline" size="sm" onClick={() => void queue.fetchNextPage()} disabled={queue.isFetchingNextPage}>
+            <ChevronDown aria-hidden="true" />
             {t('common.loadMore')}
           </Button>
         </div>
@@ -223,7 +230,9 @@ export function TextQueuePage() {
           onClose={() => setRejecting(null)}
           onStale={() => {
             setRejecting(null);
-            void queryClient.invalidateQueries({ queryKey: queryKeys.textQueue });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.textQueue,
+            });
           }}
           onDone={(result) => {
             const item = rejecting;
@@ -239,13 +248,15 @@ export function TextQueuePage() {
 function Part({ label, state, reason, children }: { label: string; state: TextState; reason?: string | undefined; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-1.5">
-      <dt className="flex flex-wrap items-center gap-2 text-sm font-medium">
+    <div className="grid gap-2">
+      <dt className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-semibold text-secondary-foreground">
         <span dir="auto">{label}</span>
-        <Badge variant={stateVariant[state]}>{t(`textState.${state}` as MessageKey)}</Badge>
-        {state === 'rejected' && reason && <span className="text-xs text-destructive">{t(`reason.text.${reason}` as MessageKey)}</span>}
+        <Badge variant={stateVariant[state]} dot>
+          {t(`textState.${state}` as MessageKey)}
+        </Badge>
+        {state === 'rejected' && reason && <span className="text-xs font-medium text-destructive">{t(`reason.text.${reason}` as MessageKey)}</span>}
       </dt>
-      <dd dir="auto" className="rounded-md bg-muted/50 px-3 py-2 text-sm whitespace-pre-wrap text-foreground/90">
+      <dd dir="auto" className="rounded-lg bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
         {children}
       </dd>
     </div>

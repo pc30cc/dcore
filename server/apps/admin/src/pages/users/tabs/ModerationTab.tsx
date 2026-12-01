@@ -1,8 +1,11 @@
 import type { AdminAction, AdminUserDetail } from '@app/shared';
+import { BadgeX, EyeOff, Gavel, ImageOff, LogOut, ShieldAlert, ShieldOff, Smartphone, StickyNote, TriangleAlert, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { CopyId } from '@/components/CopyId';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -16,10 +19,15 @@ export function ModerationTab({ user }: { user: AdminUserDetail }) {
   if (pages.isPending) return <TableSkeleton rows={3} />;
   if (pages.isError) return <LoadError error={pages.error} onRetry={() => void pages.refetch()} />;
   const items = pages.data.pages.flatMap((page) => page.items);
-  if (items.length === 0) return <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t('moderation.empty')}</p>;
+  if (items.length === 0)
+    return (
+      <div className="rounded-xl border bg-card shadow-card">
+        <EmptyState icon={Gavel} title={t('moderation.empty')} />
+      </div>
+    );
   return (
-    <div className="grid gap-3">
-      <ul className="grid divide-y rounded-xl border bg-card">
+    <div className="grid gap-4">
+      <ul className="grid divide-y rounded-xl border bg-card shadow-card">
         {items.map((action) => (
           <ActionRow key={action.id} action={action} />
         ))}
@@ -49,82 +57,106 @@ export function ActionRow({ action }: { action: AdminAction }) {
   // A photo rejection's note is the server's own ("photo <id>"): the photo, not a note.
   const photoId = action.kind === 'photo_rejected' ? photoNoteId(action.note) : null;
   const note = parts || photoId ? null : action.kind === 'lift' ? (action.reasonText && action.reasonText !== LIFT_DEFAULT_TEXT ? action.reasonText : null) : action.note;
+  const [Icon, tone, mirror = false] = KIND_LOOK[action.kind] ?? [StickyNote, 'neutral'];
   return (
-    <li className="grid gap-2 p-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={actionTone[action.kind] ?? 'secondary'}>{t(`kind.action.${action.kind}` as MessageKey)}</Badge>
-        {!reasonlessKinds.has(action.kind) && <span className="font-medium">{t(reasonLabel(action))}</span>}
-        {action.standing && <Badge variant="outline">{t('moderation.standing')}</Badge>}
-        <span className="ms-auto text-xs text-muted-foreground">{formatDateTime(action.startsAt, locale)}</span>
-      </div>
-      {(action.kind === 'warning' || action.kind === 'suspension' || action.kind === 'ban') && (
-        <p dir="auto" className="rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap">
-          {action.reasonText}
-        </p>
-      )}
-      {parts && (
-        <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-          <span className="font-medium">{t('texts.parts')}:</span>
-          {parts.map((part) => (
-            <Badge key={part} variant="outline">
-              {part}
+    <li className="flex gap-3.5 px-5 py-4 text-sm">
+      <IconChip icon={Icon} tone={tone} mirror={mirror} className="mt-0.5" />
+      <div className="grid min-w-0 flex-1 gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={actionTone[action.kind] ?? 'secondary'}>{t(`kind.action.${action.kind}` as MessageKey)}</Badge>
+          {!reasonlessKinds.has(action.kind) && <span className="font-semibold">{t(reasonLabel(action))}</span>}
+          {action.standing && (
+            <Badge variant="outline" dot>
+              {t('moderation.standing')}
             </Badge>
-          ))}
+          )}
+          <span className="ms-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(action.startsAt, locale)}</span>
         </div>
-      )}
-      {photoId && (
-        <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-          <span>{t('moderation.photo')}</span>
-          <CopyId value={photoId} />
-        </p>
-      )}
-      {note && (
-        <p className="whitespace-pre-wrap text-muted-foreground">
-          <span className="font-medium">{t('moderation.note')}: </span>
-          <bdi>{note}</bdi>
-        </p>
-      )}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>{by}</span>
-        {(action.kind === 'suspension' || action.kind === 'ban' || action.kind === 'shadowban') && (
-          <span>
-            {action.endsAt
-              ? t('moderation.until', {
-                  date: formatDate(action.endsAt, locale),
-                })
-              : t('common.permanent')}
-          </span>
-        )}
-        {action.revokedAt && (
-          <span>
-            {action.revokedBy
-              ? t('moderation.liftedBy', {
-                  date: formatDate(action.revokedAt, locale),
-                  name: action.revokedBy.displayName,
-                })
-              : t('moderation.lifted', {
-                  date: formatDate(action.revokedAt, locale),
-                })}
-          </span>
-        )}
-      </div>
-      {action.appeal && (
-        <div className="grid gap-1 rounded-lg border-s-2 border-primary/40 bg-muted/40 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-            {t('moderation.appeal')}
-            <Badge variant={action.appeal.status === 'open' ? 'warning' : action.appeal.status === 'overturned' ? 'success' : 'muted'}>{t(`appealStatus.${action.appeal.status}` as MessageKey)}</Badge>
-          </div>
-          <p dir="auto" className="whitespace-pre-wrap">
-            {action.appeal.body}
+        {(action.kind === 'warning' || action.kind === 'suspension' || action.kind === 'ban') && (
+          <p dir="auto" className="rounded-lg border bg-muted/60 px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap">
+            {action.reasonText}
           </p>
-          {action.appeal.decisionText && (
-            <p className="whitespace-pre-wrap text-muted-foreground">
-              <span className="font-medium">{t('moderation.decision')}: </span>
-              <bdi>{action.appeal.decisionText}</bdi>
-            </p>
+        )}
+        {parts && (
+          <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+            <span className="font-medium">{t('texts.parts')}:</span>
+            {parts.map((part) => (
+              <Badge key={part} variant="outline">
+                {part}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {photoId && (
+          <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+            <span>{t('moderation.photo')}</span>
+            <CopyId value={photoId} />
+          </p>
+        )}
+        {note && (
+          <p className="whitespace-pre-wrap text-muted-foreground">
+            <span className="font-medium text-secondary-foreground">{t('moderation.note')}: </span>
+            <bdi>{note}</bdi>
+          </p>
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>{by}</span>
+          {(action.kind === 'suspension' || action.kind === 'ban' || action.kind === 'shadowban') && (
+            <span>
+              {action.endsAt
+                ? t('moderation.until', {
+                    date: formatDate(action.endsAt, locale),
+                  })
+                : t('common.permanent')}
+            </span>
+          )}
+          {action.revokedAt && (
+            <span>
+              {action.revokedBy
+                ? t('moderation.liftedBy', {
+                    date: formatDate(action.revokedAt, locale),
+                    name: action.revokedBy.displayName,
+                  })
+                : t('moderation.lifted', {
+                    date: formatDate(action.revokedAt, locale),
+                  })}
+            </span>
           )}
         </div>
-      )}
+        {action.appeal && (
+          <div className="grid gap-1.5 rounded-lg border border-primary-line bg-primary-soft px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              {t('moderation.appeal')}
+              <Badge variant={action.appeal.status === 'open' ? 'warning' : action.appeal.status === 'overturned' ? 'success' : 'muted'} dot>
+                {t(`appealStatus.${action.appeal.status}` as MessageKey)}
+              </Badge>
+            </div>
+            <p dir="auto" className="leading-relaxed whitespace-pre-wrap">
+              {action.appeal.body}
+            </p>
+            {action.appeal.decisionText && (
+              <p className="whitespace-pre-wrap text-muted-foreground">
+                <span className="font-medium text-secondary-foreground">{t('moderation.decision')}: </span>
+                <bdi>{action.appeal.decisionText}</bdi>
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </li>
   );
 }
+
+/** A record's icon and its chip's tone: penalties in their state's colour, a lift in green, the rest quiet; `true` mirrors a direction-bearing icon in Persian. */
+const KIND_LOOK: Partial<Record<AdminAction['kind'], readonly [LucideIcon, Tone, boolean?]>> = {
+  warning: [TriangleAlert, 'amber'],
+  suspension: [ShieldAlert, 'amber'],
+  ban: [ShieldOff, 'red'],
+  shadowban: [EyeOff, 'amber'],
+  lift: [Undo2, 'green', true],
+  photo_rejected: [ImageOff, 'neutral'],
+  text_rejected: [Type, 'neutral'],
+  verification_revoked: [BadgeX, 'neutral'],
+  device_ban: [Smartphone, 'red'],
+  sessions_revoked: [LogOut, 'neutral', true],
+};

@@ -1,5 +1,5 @@
 import type { AdminPurchaseDetail } from '@app/shared';
-import { ArrowLeft, ArrowRight, CircleSlash, FileX, PlugZap, Receipt, RefreshCw, Undo2, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleSlash, FileX, PlugZap, Receipt, RefreshCw, Undo2, Wallet, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { CopyId } from '@/components/CopyId';
@@ -15,8 +15,9 @@ import { formatDateTime, formatNumber, regionName } from '@/lib/format';
 import { ApiError } from '@/lib/http';
 import { useFromList } from '@/lib/listState';
 import { actionLabel, offeredButtons, usePurchase, walletUse, type PurchaseButton } from '@/lib/purchases';
+import { cn } from '@/lib/utils';
 import { SectionCard } from '../users/SectionCard';
-import { PersonCell, PlanName, PurchaseStateDot } from './parts';
+import { PersonCell, PlanName, PurchaseStateDot, WalletItemChip } from './parts';
 import { PurchaseActionDialog } from './PurchaseActionDialog';
 import { PurchaseHistory, PurchaseTimeline } from './PurchaseTimeline';
 
@@ -39,7 +40,7 @@ export function PurchasePage() {
       <PageHeader
         eyebrow={<BackToPurchases store={null} />}
         icon={Receipt}
-        title={missing ? t('purchase.notFound') : purchase.isPending ? <Skeleton className="h-7 w-48" aria-hidden="true" /> : t('purchases.title')}
+        title={missing ? t('purchase.notFound') : purchase.isPending ? <Skeleton className="h-8 w-56" aria-hidden="true" /> : t('purchases.title')}
       />
       {purchase.isPending && <TableSkeleton rows={6} />}
       {purchase.isError && !missing && <LoadError error={purchase.error} onRetry={() => void purchase.refetch()} />}
@@ -54,7 +55,7 @@ function BackToPurchases({ store }: { store: AdminPurchaseDetail['store'] | null
   // Opened directly: back to the purchase's own store.
   const search = from || (store === 'bazaar' ? '?store=bazaar' : '');
   return (
-    <Link to={`/revenue/purchases${search}`} className="inline-flex items-center gap-1 hover:text-foreground">
+    <Link to={`/revenue/purchases${search}`} className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground">
       <Back className="size-4" aria-hidden="true" />
       {t('purchases.title')}
     </Link>
@@ -70,8 +71,9 @@ function PurchaseView({ purchase }: { purchase: AdminPurchaseDetail }) {
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         eyebrow={<BackToPurchases store={purchase.store} />}
+        crumb={purchase.productId}
         title={
-          <span dir="ltr" className="font-mono text-xl" title={purchase.productId}>
+          <span dir="ltr" className="font-mono text-[1.375rem] font-semibold tracking-tight sm:text-2xl" title={purchase.productId}>
             {purchase.productId}
           </span>
         }
@@ -90,7 +92,7 @@ function PurchaseView({ purchase }: { purchase: AdminPurchaseDetail }) {
                 const Icon = buttonIcon[button];
                 return (
                   <Button key={button} variant={button === 'refund' ? 'destructive' : 'outline'} onClick={() => setActing(button)}>
-                    <Icon aria-hidden="true" />
+                    <Icon aria-hidden="true" className={button === 'refund' ? 'rtl:-scale-x-100' : undefined} />
                     {t(actionLabel[button])}
                   </Button>
                 );
@@ -100,18 +102,20 @@ function PurchaseView({ purchase }: { purchase: AdminPurchaseDetail }) {
         }
       />
       {!purchase.connected && (
-        <Alert>
+        <Alert variant="warning">
           <PlugZap aria-hidden="true" />
           <AlertDescription>{t('purchases.storeOff')}</AlertDescription>
         </Alert>
       )}
-      <Summary purchase={purchase} />
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <PurchaseTimeline purchase={purchase} />
-        <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22.5rem)]">
+        <div className="grid min-w-0 grid-cols-1 gap-6">
+          <Summary purchase={purchase} />
+          <PurchaseTimeline purchase={purchase} />
+        </div>
+        <div className="grid min-w-0 grid-cols-1 gap-6">
           {wallet && (
-            <SectionCard title={t('purchase.section.wallet')}>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <SectionCard title={t('purchase.section.wallet')} icon={Wallet} tone={purchase.item === 'superlike' ? 'pink' : 'violet'}>
+              <dl className="grid grid-cols-3 gap-2.5">
                 <Figure label={t('purchase.wallet.credited')} value={wallet.credited} />
                 <Figure label={t('purchase.wallet.takenBack')} value={wallet.takenBack} />
                 {wallet.used !== null && <Figure label={t('purchase.wallet.used')} value={wallet.used} tone="warning" />}
@@ -129,9 +133,9 @@ function PurchaseView({ purchase }: { purchase: AdminPurchaseDetail }) {
 function Figure({ label, value, tone }: { label: string; value: number; tone?: 'warning' }) {
   const { locale } = useI18n();
   return (
-    <div className="grid gap-0.5 rounded-lg border px-3 py-2">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={tone === 'warning' ? 'text-xl font-semibold text-amber-700 tabular-nums dark:text-amber-300' : 'text-xl font-semibold tabular-nums'}>{formatNumber(value, locale)}</dd>
+    <div className={cn('grid content-between gap-1 rounded-lg px-3 py-2.5', tone === 'warning' ? 'bg-warning-soft' : 'bg-muted')}>
+      <dt className={cn('text-xs leading-snug', tone === 'warning' ? 'text-warning' : 'text-muted-foreground')}>{label}</dt>
+      <dd className={cn('text-xl leading-7 font-semibold tabular-nums', tone === 'warning' && 'text-warning')}>{formatNumber(value, locale)}</dd>
     </div>
   );
 }
@@ -142,7 +146,6 @@ function Summary({ purchase }: { purchase: AdminPurchaseDetail }) {
   const day = (iso: string | null) => (iso ? formatDateTime(iso, locale) : none);
   const yesNo = (value: boolean | null) => (value === null ? none : value ? t('common.yes') : t('common.no'));
   const rows: [MessageKey, ReactNode][] = [
-    ['purchases.col.person', <PersonCell key="person" user={purchase.user} wrap />],
     [
       purchase.kind === 'subscription' ? 'purchases.col.plan' : 'wallet.col.item',
       purchase.kind === 'subscription' ? (
@@ -152,9 +155,12 @@ function Summary({ purchase }: { purchase: AdminPurchaseDetail }) {
           none
         )
       ) : purchase.item ? (
-        <span key="item">
-          {t(`walletItem.${purchase.item}`)}
-          {purchase.grantQuantity !== null && <span className="text-muted-foreground"> {t('purchases.quantity', { count: purchase.grantQuantity * purchase.quantity })}</span>}
+        <span key="item" className="inline-flex items-center gap-2">
+          <WalletItemChip item={purchase.item} size="sm" />
+          <span>
+            {t(`walletItem.${purchase.item}`)}
+            {purchase.grantQuantity !== null && <span className="text-muted-foreground"> {t('purchases.quantity', { count: purchase.grantQuantity * purchase.quantity })}</span>}
+          </span>
         </span>
       ) : (
         none
@@ -186,12 +192,17 @@ function Summary({ purchase }: { purchase: AdminPurchaseDetail }) {
     ['purchase.field.updated', day(purchase.updatedAt)],
   ];
   return (
-    <SectionCard title={t('purchase.section.summary')}>
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+    <SectionCard title={t('purchase.section.summary')} icon={Receipt}>
+      {/* Whose purchase it is, first: the person (their page), a deleted account, or no account yet. */}
+      <div className="grid gap-1.5 border-b pb-4">
+        <span className="text-xs font-medium text-muted-foreground">{t('purchases.col.person')}</span>
+        <PersonCell user={purchase.user} wrap size={40} />
+      </div>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
         {rows.map(([label, value]) => (
-          <div key={label} className="grid min-w-0 content-start gap-0.5">
-            <dt className="text-xs text-muted-foreground">{t(label)}</dt>
-            <dd className="min-w-0 text-sm break-words">{value}</dd>
+          <div key={label} className="grid min-w-0 content-start gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">{t(label)}</dt>
+            <dd className="min-w-0 text-sm break-words text-foreground">{value}</dd>
           </div>
         ))}
       </dl>
@@ -202,7 +213,7 @@ function Summary({ purchase }: { purchase: AdminPurchaseDetail }) {
 function ProductLine({ purchase }: { purchase: AdminPurchaseDetail }) {
   return (
     <span className="grid justify-items-start font-mono text-xs">
-      <span dir="ltr" className="break-all">
+      <span dir="ltr" className="font-medium break-all text-foreground">
         {purchase.productId}
       </span>
       {purchase.basePlanId && (
@@ -216,7 +227,7 @@ function ProductLine({ purchase }: { purchase: AdminPurchaseDetail }) {
 
 function PurchaseLink({ id }: { id: string }) {
   return (
-    <Link to={`/revenue/purchases/${id}`} dir="ltr" className="font-mono text-xs text-primary hover:underline">
+    <Link to={`/revenue/purchases/${id}`} dir="ltr" className="rounded-sm font-mono text-xs font-medium text-primary hover:underline">
       {id}
     </Link>
   );

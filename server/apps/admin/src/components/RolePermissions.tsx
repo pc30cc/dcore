@@ -1,4 +1,5 @@
 import { isPermission } from '@app/shared';
+import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useI18n } from '@/i18n/useI18n';
 import { permissionHint, permissionLabel, permissionRestricted } from '@/lib/admins';
@@ -8,7 +9,7 @@ import { cn } from '@/lib/utils';
 function RestrictedBadge() {
   const { t } = useI18n();
   return (
-    <Badge variant="outline" className="px-1.5 py-0 text-[0.65rem]">
+    <Badge variant="warning" className="min-h-0 px-1.5 py-0 text-[0.6875rem]">
       {t('permission.restricted')}
     </Badge>
   );
@@ -21,7 +22,12 @@ function RestrictedBadge() {
  */
 export function RolePermissions({ permissions, grouped = false, className }: { permissions: readonly string[]; grouped?: boolean; className?: string }) {
   const { t } = useI18n();
-  const summary = <summary className="cursor-pointer select-none">{t('admins.role.permissions', { count: permissions.length })}</summary>;
+  const summary = (
+    <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm font-medium text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+      {t('admins.role.permissions', { count: permissions.length })}
+    </summary>
+  );
   if (grouped) {
     const held = new Set(permissions);
     const areas = editorAreas()
@@ -30,16 +36,16 @@ export function RolePermissions({ permissions, grouped = false, className }: { p
     // A permission this build has no area for (a newer server's) is shown by its code.
     const other = permissions.filter((permission) => !isPermission(permission));
     return (
-      <details className={cn('text-xs text-muted-foreground', className)}>
+      <details className={cn('group text-xs text-muted-foreground', className)}>
         {summary}
-        <div className="mt-3 grid gap-3">
+        <div className="mt-3 grid gap-3.5 border-t pt-3.5">
           {areas.map(({ area, list }) => (
             <div key={area} className="grid gap-1.5">
-              <span className="font-medium text-foreground">{areaLabel(area, t)}</span>
+              <span className="font-semibold text-foreground">{areaLabel(area, t)}</span>
               <ul className="flex flex-wrap gap-1.5">
                 {list.map((permission) => (
                   <li key={permission}>
-                    <span title={permissionHint(permission, t) ?? undefined} className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-foreground">
+                    <span title={permissionHint(permission, t) ?? undefined} className="inline-flex min-h-6 items-center gap-1.5 rounded-md border bg-muted/60 px-2 py-0.5 text-foreground">
                       {permissionLabel(permission, t)}
                       {permissionRestricted(permission) && <RestrictedBadge />}
                     </span>
@@ -62,12 +68,12 @@ export function RolePermissions({ permissions, grouped = false, className }: { p
     );
   }
   return (
-    <details className={cn('ps-7 text-xs text-muted-foreground', className)}>
+    <details className={cn('group ps-7 text-xs text-muted-foreground', className)}>
       {summary}
-      <ul className="mt-2 grid gap-1.5">
+      <ul className="mt-2 grid gap-2">
         {permissions.map((permission) => (
           <li key={permission} className="grid gap-0.5">
-            <span className="flex flex-wrap items-center gap-1.5 text-foreground">
+            <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
               {permissionLabel(permission, t)}
               {permissionRestricted(permission) && <RestrictedBadge />}
             </span>

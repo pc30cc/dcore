@@ -6,11 +6,13 @@ import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Label } from '@/components/ui/label';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { verifyCode } from '@/lib/auth';
 import { pendingSignIn } from '@/lib/signIn';
+import { AUTH_BODY, AUTH_CARD, AUTH_HEAD, AUTH_TITLE } from './parts';
 import { useCodeStep } from './useCodeStep';
 
 /** Sign-in, second step: the 6-digit code of the admin's authenticator app. */
@@ -26,17 +28,17 @@ function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSig
   const step = useCodeStep(ticket, verifyCode);
   return (
     <AuthLayout step={2} total={2}>
-      <Card className="gap-5 shadow-md">
-        <CardHeader>
-          <div className="mb-2 flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <KeyRound className="size-5" aria-hidden="true" />
-          </div>
-          <CardTitle className="text-xl" role="heading" aria-level={1}>{t('totp.title')}</CardTitle>
-          <CardDescription>
+      <Card className={AUTH_CARD}>
+        <CardHeader className={AUTH_HEAD}>
+          <IconChip icon={KeyRound} tone="violet" size="lg" className="mb-2" />
+          <CardTitle className={AUTH_TITLE} role="heading" aria-level={1}>
+            {t('totp.title')}
+          </CardTitle>
+          <CardDescription className="leading-relaxed">
             <Worded text={(say) => say('totp.subtitle', { email: ticket.email })} />
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className={AUTH_BODY}>
           <form
             className="grid gap-4"
             noValidate
@@ -57,10 +59,10 @@ function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSig
                 </AlertDescription>
               </Alert>
             )}
-            <Button type="submit" size="lg" className="w-full" disabled={step.busy}>
+            <Button type="submit" size="lg" gradient className="w-full" disabled={step.busy}>
               {step.busy ? t('totp.checking') : t('totp.submit')}
             </Button>
-            <p className="text-xs leading-relaxed text-muted-foreground">{t('totp.lostDevice')}</p>
+            <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">{t('totp.lostDevice')}</p>
             <Button asChild variant="link" className="h-auto justify-self-center p-0">
               <Link to="/login" replace>
                 {t('totp.otherAccount')}

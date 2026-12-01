@@ -1,4 +1,3 @@
-import { ChartLine } from 'lucide-react';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -42,9 +41,8 @@ export function StatsPage() {
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
-        icon={ChartLine}
         title={t('nav.stats')}
-        meta={<span className="text-muted-foreground">{lastDay ? t('stats.utc', { day: formatStatsDay(lastDay, locale) }) : t('stats.utcNone')}</span>}
+        meta={<span>{lastDay ? t('stats.utc', { day: formatStatsDay(lastDay, locale) }) : t('stats.utcNone')}</span>}
         actions={
           <Segmented
             label={t('stats.range')}
@@ -57,7 +55,7 @@ export function StatsPage() {
         }
       />
       {failure && <LoadError error={failure.error} onRetry={failure.retry} />}
-      <div className={cn('grid grid-cols-1 gap-4 lg:grid-cols-2', failure && 'hidden')}>
+      <div className={cn('grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5', failure && 'hidden')}>
         <ActiveCard range={range} className="lg:col-span-2" />
         <EngagementCard range={range} className="lg:col-span-2" />
         <FunnelCard range={range} />

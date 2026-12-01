@@ -26,9 +26,14 @@ afterEach(() => {
 
 const liveApi = (answer: () => unknown = () => live()) => fakeApi({ 'GET /v1/admin/stats/live': answer });
 
-/** The figure of the tile named `label`. */
+/** The tile named `label`: a stat tile, or the online-now hero (whose second figures are terms of a list). */
 function tile(label: string): HTMLElement {
-  return screen.getByText(label, { selector: 'div' }).parentElement!;
+  return screen.getByText(label, { selector: 'div, dt' }).closest<HTMLElement>('[data-slot="stat-tile"], [data-slot="hero-tile"]')!;
+}
+
+/** The card whose heading is `name`. */
+async function cardOf(name: string): Promise<HTMLElement> {
+  return (await screen.findByRole('heading', { name })).closest<HTMLElement>('[data-slot="card"]')!;
 }
 
 describe('the dashboard', () => {
@@ -49,6 +54,41 @@ describe('the dashboard', () => {
     expect(new Set(api.calls.map((call) => call.path))).toEqual(new Set(['/v1/admin/stats/live']));
   });
 
+  it('puts people online now, active today and calls now on the one gradient tile', async () => {
+    renderPanel('/', liveApi());
+    expect(await screen.findByText('1,384')).toBeTruthy();
+    const hero = tile('Online now');
+    expect(hero.dataset['slot']).toBe('hero-tile');
+    expect(hero.className).toContain('bg-brand-gradient');
+    expect(tile('Active today')).toBe(hero);
+    expect(within(hero).getByText('2,954')).toBeTruthy();
+    expect(within(hero).getByText('Calls now').nextElementSibling?.textContent).toBe('5');
+    expect(within(hero).getByText(`Updated ${new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(new Date('2026-11-27T09:59:30.000Z'))}`)).toBeTruthy();
+    // The only gradient surface of the screen.
+    expect(document.querySelectorAll('.bg-brand-gradient')).toHaveLength(1);
+  });
+
+  it('tints the tiles by what they count: people violet, likes and matches pink, reports red', async () => {
+    renderPanel('/', liveApi());
+    expect(await screen.findByText('1,384')).toBeTruthy();
+    const chip = (label: string) => tile(label).querySelector('[data-slot="icon-chip"]')!.className;
+    expect(chip('Sign-ups')).toContain('bg-tint-violet-soft');
+    expect(chip('Matches')).toContain('bg-tint-pink-soft');
+    expect(chip('Likes')).toContain('bg-tint-pink-soft');
+    expect(chip('Reports filed')).toContain('bg-destructive-soft');
+    // Each tinted tile has its very light wash; the chips and washes are decorative.
+    for (const label of ['Sign-ups', 'Matches', 'Likes', 'Messages', 'Calls', 'Reports filed']) {
+      expect(tile(label).querySelector('[data-slot="wash"]')).toBeTruthy();
+      expect(tile(label).querySelector('[data-slot="icon-chip"]')!.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('opens the full statistics from the head of the page', async () => {
+    renderPanel('/', liveApi());
+    expect(await screen.findByText('1,384')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Full statistics' }).getAttribute('href')).toBe('/stats');
+  });
+
   it('writes Persian digits in Persian', async () => {
     renderPanel('/', liveApi(), { locale: 'fa' });
     expect(await screen.findByRole('heading', { name: messages.fa['nav.dashboard'] })).toBeTruthy();
@@ -60,7 +100,7 @@ describe('the dashboard', () => {
 
   it('shows today’s revenue per currency, with the estimate marked, only with dashboard.revenue', async () => {
     renderPanel('/', liveApi());
-    const card = (await screen.findByRole('heading', { name: 'Revenue today' })).closest('section')!;
+    const card = await cardOf('Revenue today');
     expect(within(card).getByText('$312.47')).toBeTruthy();
     expect(within(card).getByText(/41,720,000/)).toBeTruthy();
     expect(within(card).getAllByText('Estimate')).toHaveLength(1);
@@ -74,7 +114,7 @@ describe('the dashboard', () => {
       { currency: 'USD', amountMicros: '312470000', estimated: false },
     ];
     renderPanel('/', liveApi(() => live({ revenueToday })));
-    const card = (await screen.findByRole('heading', { name: 'Revenue today' })).closest('section')!;
+    const card = await cardOf('Revenue today');
     const lines = within(card).getAllByRole('listitem');
     expect(lines).toHaveLength(4);
     expect(within(card).getByText('$312.47')).toBeTruthy();
@@ -95,7 +135,7 @@ describe('the dashboard', () => {
   it('links each review queue to its page only for an admin who may open it', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read', 'support.read']));
     renderPanel('/', liveApi());
-    const card = (await screen.findByRole('heading', { name: 'Waiting for review' })).closest('section')!;
+    const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ }).getAttribute('href')).toBe('/moderation/photos');
     expect(within(card).getByRole('link', { name: /Texts/ }).getAttribute('href')).toBe('/moderation/texts');
     // No reports.read, no appeals.read: plain rows.
@@ -107,12 +147,12 @@ describe('the dashboard', () => {
     expect(within(card).getByText('10,000+')).toBeTruthy();
     // A row without a link keeps the chevron's place, so its count lines up with the linked rows'.
     const rows = within(card).getAllByRole('listitem');
-    for (const row of rows) expect(row.querySelectorAll('svg[aria-hidden="true"], span[aria-hidden="true"].size-4')).toHaveLength(1);
+    for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
   });
 
   it('shows the background service, the saving queues and the busy job queues, failures in red', async () => {
     renderPanel('/', liveApi());
-    const card = (await screen.findByRole('heading', { name: 'System health' })).closest('section')!;
+    const card = await cardOf('System health');
     expect(within(card).getByText('Running, seen ' + new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(new Date('2026-11-27T09:59:10.000Z')))).toBeTruthy();
     const streams = within(card).getByRole('table', { name: 'Saving queues' });
     const msg = within(streams).getByRole('row', { name: /Messages/ });
@@ -142,7 +182,7 @@ describe('the dashboard', () => {
         }),
       ),
     );
-    const card = (await screen.findByRole('heading', { name: 'System health' })).closest('section')!;
+    const card = await cardOf('System health');
     const streams = within(card).getByRole('table', { name: 'Saving queues' });
     const waiting = (name: RegExp) => within(within(streams).getByRole('row', { name })).getAllByRole('cell')[0]!.textContent;
     expect(waiting(/Likes/)).toBe('5');
@@ -153,7 +193,7 @@ describe('the dashboard', () => {
   it('links the health card to the jobs page only for an admin who may read it', async () => {
     signInAs(adminWith(['dashboard.read']));
     renderPanel('/', liveApi());
-    const card = (await screen.findByRole('heading', { name: 'System health' })).closest('section')!;
+    const card = await cardOf('System health');
     expect(within(card).queryByRole('link')).toBeNull();
   });
 
@@ -167,7 +207,7 @@ describe('the dashboard', () => {
     } as const;
     for (const locale of ['en', 'fa', 'tr'] as const) {
       const view = renderPanel('/', liveApi(answer), { locale });
-      const card = (await screen.findByRole('heading', { name: messages[locale]['dashboard.health.title'] })).closest('section')!;
+      const card = await cardOf(messages[locale]['dashboard.health.title']);
       const jobs = within(card).getByRole('table', { name: messages[locale]['dashboard.health.jobs'] });
       const names = within(jobs).getAllByRole('rowheader');
       expect(names.map((name) => name.textContent)).toEqual([...expected[locale], 'reels']);
@@ -186,12 +226,28 @@ describe('the dashboard', () => {
 
   it('shows the providers’ calls today with their failure rate', async () => {
     renderPanel('/', liveApi());
-    const card = (await screen.findByRole('heading', { name: 'Providers today' })).closest('section')!;
+    const card = await cardOf('Providers today');
     const sms = within(card).getByRole('row', { name: /SMS codes/ });
     expect(within(sms).getByText('271')).toBeTruthy();
     expect(within(sms).getByText('2.2%')).toBeTruthy();
     const store = within(card).getByRole('row', { name: /Store checks/ });
     expect(within(store).getByText('—')).toBeTruthy();
+    // Under each provider, its successes and failures as a bar (hidden from screen readers: the figures say it).
+    const bars = card.querySelectorAll('[data-slot="split-bar"]');
+    expect(bars).toHaveLength(3);
+    for (const bar of bars) expect(bar.closest('[aria-hidden="true"]')).toBeTruthy();
+    expect(bars[0]!.querySelectorAll('span')).toHaveLength(2);
+    // Nothing called yet: an empty track.
+    expect(bars[2]!.querySelectorAll('span')).toHaveLength(0);
+  });
+
+  it('marks a failure rate worth a look in a red pill', async () => {
+    renderPanel('/', liveApi(() => live({ providers: [{ name: 'sms', ok: 90, failed: 10 }, { name: 'push', ok: 10, failed: 0 }, { name: 'store', ok: 0, failed: 0 }] })));
+    const card = await cardOf('Providers today');
+    const sms = within(card).getByRole('row', { name: /SMS codes/ });
+    expect(within(sms).getByText('10%').className).toContain('text-destructive');
+    expect(within(sms).getByText('10').className).toContain('bg-destructive-soft');
+    expect(within(within(card).getByRole('row', { name: /Push/ })).getByText('0%').className).not.toContain('text-destructive');
   });
 
   it('says it waits for the background service when there is no snapshot, and that the service is not running', async () => {
@@ -203,7 +259,7 @@ describe('the dashboard', () => {
     expect(within(tile('Sign-ups')).getByText('Waiting for the background service')).toBeTruthy();
     // The counters of the API itself are still shown.
     expect(within(tile('Likes')).getByText('21,837')).toBeTruthy();
-    const review = screen.getByRole('heading', { name: 'Waiting for review' }).closest('section')!;
+    const review = screen.getByRole('heading', { name: 'Waiting for review' }).closest<HTMLElement>('[data-slot="card"]')!;
     expect(within(review).getByText('Waiting for the background service')).toBeTruthy();
   });
 

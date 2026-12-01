@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { singleKeysOn } from '@/lib/singleKeys';
 
 /**
  * The review queues' keys: A approves the focused item, R rejects it (opens
@@ -10,7 +11,9 @@ import { useEffect, useRef } from 'react';
  * A key does nothing while typing (a text field, a select, an editable
  * region), with Ctrl, Meta or Alt held, when something else handled it
  * already, while a dialog or menu is open (those keep their own keys), or
- * when it repeats from being held down: one press decides one item.
+ * when it repeats from being held down: one press decides one item. None
+ * act while the admin has turned the single-key shortcuts off (account
+ * menu, `singleKeys`).
  */
 
 export interface QueueKeyHandlers {
@@ -42,7 +45,7 @@ export function useQueueKeys(handlers: QueueKeyHandlers): void {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const current = latest.current;
-      if (current.enabled === false || queueKeyIgnored(event)) return;
+      if (current.enabled === false || !singleKeysOn() || queueKeyIgnored(event)) return;
       const action = { KeyA: current.onApprove, KeyR: current.onReject, KeyJ: current.onNext, KeyK: current.onPrevious }[event.code];
       if (!action) return;
       event.preventDefault();

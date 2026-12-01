@@ -44,6 +44,7 @@ export const en = {
 
   // App settings
   'appConfig.title': 'App settings',
+  'appConfig.intro': 'What the app reads while it runs. Each card is saved on its own.',
   'appConfig.readOnly': 'Your role can see these settings but not change them.',
   'appConfig.range': '{min}–{max}',
   'appConfig.unit.days': 'days',
@@ -130,6 +131,7 @@ export const en = {
 
   // Brand
   'brand.title': 'Brand',
+  'brand.intro': 'The name, contact, links and pictures the app shows, changed without a new version.',
   'brand.readOnly': 'Your role can see the brand but not change it.',
   'brand.name.title': 'Name and contact',
   'brand.appName': 'App name',
@@ -167,6 +169,7 @@ export const en = {
 
   // Providers
   'providers.title': 'Providers',
+  'providers.intro': 'Where each service’s keys come from; a secret is shown only by its fingerprint.',
   'providers.section.sms': 'Sign-in messages',
   'providers.section.stores': 'Stores',
   'providers.section.push': 'Push',

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useQueueKeys } from '../src/lib/queueKeys';
+import { setSingleKeys } from '../src/lib/singleKeys';
 
 /** The queues' keys on their own: what they do, and when they leave a key alone. */
 
@@ -42,6 +43,24 @@ describe('the queue keys', () => {
     expect(h.onReject).toHaveBeenCalledTimes(1);
     expect(h.onNext).toHaveBeenCalledTimes(1);
     expect(h.onPrevious).toHaveBeenCalledTimes(1);
+  });
+
+  it('do nothing while the single-key shortcuts are turned off (account menu), and act again once on', () => {
+    const h = handlers();
+    render(<Harness handlers={h} />);
+    try {
+      setSingleKeys(false);
+      fireEvent.keyDown(window, { code: 'KeyA', key: 'a' });
+      fireEvent.keyDown(window, { code: 'KeyR', key: 'r' });
+      fireEvent.keyDown(window, { code: 'KeyJ', key: 'j' });
+      expect(h.onApprove).not.toHaveBeenCalled();
+      expect(h.onReject).not.toHaveBeenCalled();
+      expect(h.onNext).not.toHaveBeenCalled();
+    } finally {
+      setSingleKeys(true);
+    }
+    fireEvent.keyDown(window, { code: 'KeyA', key: 'a' });
+    expect(h.onApprove).toHaveBeenCalledTimes(1);
   });
 
   it('read the key’s place, so a Persian layout works the same', () => {

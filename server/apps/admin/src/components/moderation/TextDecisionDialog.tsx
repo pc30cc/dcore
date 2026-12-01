@@ -40,9 +40,23 @@ export interface TextParts {
  */
 function Outcome({ id, checked, waiting, state }: { id: string; checked: boolean; waiting: boolean; state: TextState }) {
   const { t } = useI18n();
-  if (checked) return <Badge id={id} variant="destructive">{t('textState.rejected')}</Badge>;
-  if (waiting) return <Badge id={id} variant="success">{t('textState.approved')}</Badge>;
-  return <Badge id={id} variant="muted">{t(`textState.${state}` as MessageKey)}</Badge>;
+  if (checked)
+    return (
+      <Badge id={id} variant="destructive" dot>
+        {t('textState.rejected')}
+      </Badge>
+    );
+  if (waiting)
+    return (
+      <Badge id={id} variant="success" dot>
+        {t('textState.approved')}
+      </Badge>
+    );
+  return (
+    <Badge id={id} variant="muted" dot>
+      {t(`textState.${state}` as MessageKey)}
+    </Badge>
+  );
 }
 
 /** Enter on a part does not send the form (some browsers submit implicitly from a checkbox). */
@@ -117,45 +131,45 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
           <ReasonPicker label={t('texts.reason')} options={options} value={reason} onChange={setReason} onConfirm={() => void submit()} />
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">{t('texts.parts')}</legend>
-            {parts.profile.present && (
-              <div className="flex items-center gap-3 text-sm">
-                <label className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={profile}
-                    onChange={(event) => setProfile(event.target.checked)}
-                    onKeyDown={noEnterSubmit}
-                    aria-describedby={`${id}-outcome-profile`}
-                    className="size-4 accent-primary"
-                  />
-                  {t('texts.part.profile')}
-                </label>
-                <span className="ms-auto">
-                  <Outcome id={`${id}-outcome-profile`} checked={profile} waiting={parts.profile.waiting} state={parts.profile.state} />
-                </span>
-              </div>
-            )}
-            {parts.prompts
-              .filter((p) => p.hasText)
-              .map((p) => (
-                <div key={p.position} className="flex items-center gap-3 text-sm">
-                  <label className="flex items-center gap-3">
+            <ul className="grid divide-y overflow-hidden rounded-lg border">
+              {parts.profile.present && (
+                <li className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                     <input
                       type="checkbox"
-                      id={`${id}-prompt-${p.position}`}
-                      checked={prompts.includes(p.position)}
-                      onChange={(event) => setPrompts(event.target.checked ? [...prompts, p.position] : prompts.filter((x) => x !== p.position))}
+                      checked={profile}
+                      onChange={(event) => setProfile(event.target.checked)}
                       onKeyDown={noEnterSubmit}
-                      aria-describedby={`${id}-outcome-${p.position}`}
-                      className="size-4 accent-primary"
+                      aria-describedby={`${id}-outcome-profile`}
+                      className="size-4 shrink-0 accent-primary"
                     />
-                    <span dir="auto">{p.label}</span>
+                    {t('texts.part.profile')}
                   </label>
-                  <span className="ms-auto">
+                  <Outcome id={`${id}-outcome-profile`} checked={profile} waiting={parts.profile.waiting} state={parts.profile.state} />
+                </li>
+              )}
+              {parts.prompts
+                .filter((p) => p.hasText)
+                .map((p) => (
+                  <li key={p.position} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                      <input
+                        type="checkbox"
+                        id={`${id}-prompt-${p.position}`}
+                        checked={prompts.includes(p.position)}
+                        onChange={(event) => setPrompts(event.target.checked ? [...prompts, p.position] : prompts.filter((x) => x !== p.position))}
+                        onKeyDown={noEnterSubmit}
+                        aria-describedby={`${id}-outcome-${p.position}`}
+                        className="size-4 shrink-0 accent-primary"
+                      />
+                      <span dir="auto" className="min-w-0">
+                        {p.label}
+                      </span>
+                    </label>
                     <Outcome id={`${id}-outcome-${p.position}`} checked={prompts.includes(p.position)} waiting={p.waiting} state={p.state} />
-                  </span>
-                </div>
-              ))}
+                  </li>
+                ))}
+            </ul>
           </fieldset>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>

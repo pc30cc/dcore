@@ -4,75 +4,157 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * shadcn/ui tokens. The primary colour is the brand's (injected into
- * index.html at build time as --brand-*); everything else is neutral.
+ * The panel's Persian face: Vazirmatn (SIL Open Font License 1.1, its
+ * licence beside the file), cut to the Persian letters, digits and marks
+ * and the punctuation Persian text uses (« » … : . / ( ) and the like, so
+ * none of it is drawn by another face), every weight in one variable file.
+ * Fetched only for a character in these ranges that the stack reaches it
+ * for (a Latin page's system font has the punctuation itself) and named in
+ * --font-persian after the brand's own family (vite.config.ts), so a brand
+ * font supplied at run time still comes first.
+ */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/fonts/vazirmatn-fa.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-002F, U+003A-003F, U+005F, U+00A0, U+00AB, U+00BB, U+00D7, U+060C, U+061B, U+061F, U+0621-063A, U+0640-0648, U+064A-0655, U+066A-066C, U+0670, U+067E, U+0686, U+0698, U+06A9, U+06AF, U+06C0, U+06CC, U+06F0-06F9, U+200C-200F, U+2013-2014, U+2026, U+2212;
+}
+
+/*
+ * Tokens. The primary colour is the brand's (injected into index.html at
+ * build time as --brand-*, with the brand's gradient as --grad-*); the
+ * neutrals carry a faint cool tint: white cards on a light canvas, ink cards
+ * on a violet-black one. Every pair of text and surface is checked for
+ * WCAG AA by test/contrast.test.ts.
  */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.977 0.003 286.4);
+  --foreground: oklch(0.179 0.006 285.8);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.179 0.006 285.8);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: var(--brand-light, oklch(0.205 0 0));
-  --primary-foreground: var(--on-brand-light, oklch(0.985 0 0));
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: var(--brand-light, oklch(0.708 0 0));
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.179 0.006 285.8);
+  --primary: var(--brand-light, oklch(0.504 0.27 288.1));
+  --primary-foreground: var(--on-brand-light, oklch(1 0 0));
+  /* The brand at a whisper: the selected item, the staff's own bubble, a highlighted row. */
+  --primary-soft: color-mix(in oklab, var(--primary) 9%, var(--card));
+  --primary-line: color-mix(in oklab, var(--primary) 22%, var(--card));
+  --secondary: oklch(0.959 0.004 286.3);
+  --secondary-foreground: oklch(0.412 0.015 285.7);
+  --muted: oklch(0.971 0.003 286.4);
+  --muted-foreground: oklch(0.531 0.014 285.9);
+  --accent: oklch(0.953 0.005 286.3);
+  --accent-foreground: oklch(0.179 0.006 285.8);
+  --destructive: oklch(0.499 0.181 22.3);
+  --destructive-soft: oklch(0.957 0.019 9.3);
+  --destructive-dot: oklch(0.626 0.193 23);
+  --success: oklch(0.506 0.115 157.3);
+  --success-soft: oklch(0.961 0.018 161.1);
+  --success-dot: oklch(0.635 0.146 155.6);
+  --warning: oklch(0.486 0.111 63.4);
+  --warning-soft: oklch(0.968 0.029 80.7);
+  --warning-dot: oklch(0.661 0.14 69);
+  --info: oklch(0.501 0.17 259.4);
+  --info-soft: oklch(0.959 0.018 261.3);
+  --info-dot: oklch(0.623 0.188 259.8);
+  /* Category tints of icon chips and tile washes (people, likes and matches); reports use the destructive pair. */
+  --tint-violet: oklch(0.504 0.27 288.1);
+  --tint-violet-soft: oklch(0.951 0.027 299.6);
+  --tint-pink: oklch(0.519 0.204 0.8);
+  --tint-pink-soft: oklch(0.948 0.027 348.3);
+  /* Hairlines; --input is a field's edge (3:1 against the card, WCAG 1.4.11). */
+  --border: oklch(0.941 0.005 286.3);
+  --border-strong: oklch(0.896 0.008 286.2);
+  --input: oklch(0.65 0.013 286);
+  --ring: var(--brand-light, oklch(0.504 0.27 288.1));
+  /* The gap between a focused control and its ring. */
+  --focus-gap: var(--card);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.412 0.015 285.7);
+  --sidebar-border: oklch(0.941 0.005 286.3);
+  --sidebar-accent: var(--primary-soft);
+  --sidebar-accent-foreground: var(--primary);
+  /*
+   * The brand's gradient, the one gradient surface (the live hero tile and
+   * the one primary action of a screen): its stops from brand.json when the
+   * brand has them and white text reads on each (vite.config.ts), else the
+   * solid primary.
+   */
+  --gradient-start: var(--grad-start-light, var(--primary));
+  --gradient-mid: var(--grad-mid-light, var(--primary));
+  --gradient-end: var(--grad-end-light, var(--primary));
+  --on-gradient: var(--on-grad-light, var(--primary-foreground));
   /*
    * Chart series, in a fixed order (a series keeps its slot whatever else is
    * shown). Slots 1-3 stay apart for every colour vision when drawn together;
-   * each is at least 3:1 against the card.
+   * each is at least 3:1 against the card. Slot 1 is the brand's violet.
    */
-  --chart-1: oklch(0.592 0.171 254.8);
+  --chart-1: oklch(0.504 0.27 288.1);
   --chart-2: oklch(0.576 0.157 42.4);
   --chart-3: oklch(0.564 0.11 171.8);
-  --chart-4: oklch(0.537 0.216 285.8);
+  --chart-4: oklch(0.592 0.171 254.8);
   --chart-5: oklch(0.54 0.171 0.3);
+  /* Elevation: a hairline and a breath of shadow; more only for menus and dialogs. */
+  --elevation-card: 0 1px 2px rgb(17 17 20 / 0.04), 0 1px 3px rgb(17 17 20 / 0.025);
+  --elevation-raised: 0 1px 2px rgb(17 17 20 / 0.05), 0 10px 28px -14px rgb(17 17 20 / 0.18);
+  --elevation-float: 0 2px 4px rgb(17 17 20 / 0.06), 0 18px 40px -18px rgb(17 17 20 / 0.3);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: var(--brand-dark, oklch(0.922 0 0));
-  --primary-foreground: var(--on-brand-dark, oklch(0.205 0 0));
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: var(--brand-dark, oklch(0.556 0 0));
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --chart-1: oklch(0.636 0.168 253.6);
+  --background: oklch(0.153 0.011 294.3);
+  --foreground: oklch(0.966 0.005 297.7);
+  --card: oklch(0.191 0.012 292.9);
+  --card-foreground: oklch(0.966 0.005 297.7);
+  --popover: oklch(0.218 0.014 291.8);
+  --popover-foreground: oklch(0.966 0.005 297.7);
+  --primary: var(--brand-dark, oklch(0.725 0.165 298.2));
+  --primary-foreground: var(--on-brand-dark, oklch(0.205 0.109 301));
+  --primary-soft: color-mix(in oklab, var(--primary) 14%, var(--card));
+  --primary-line: color-mix(in oklab, var(--primary) 26%, var(--card));
+  --secondary: oklch(0.244 0.015 291);
+  --secondary-foreground: oklch(0.811 0.018 296.6);
+  --muted: oklch(0.218 0.014 291.8);
+  --muted-foreground: oklch(0.66 0.021 295.6);
+  --accent: oklch(0.257 0.017 290.3);
+  --accent-foreground: oklch(0.966 0.005 297.7);
+  --destructive: oklch(0.769 0.138 16.4);
+  --destructive-soft: oklch(0.229 0.041 10.6);
+  --destructive-dot: oklch(0.663 0.192 21.2);
+  --success: oklch(0.783 0.137 160.2);
+  --success-soft: oklch(0.244 0.033 160.9);
+  --success-dot: oklch(0.737 0.161 156.6);
+  --warning: oklch(0.821 0.134 78.1);
+  --warning-soft: oklch(0.248 0.034 78.4);
+  --warning-dot: oklch(0.771 0.152 71.4);
+  --info: oklch(0.779 0.112 260.2);
+  --info-soft: oklch(0.246 0.053 261.8);
+  --info-dot: oklch(0.693 0.162 259);
+  --tint-violet: oklch(0.725 0.165 298.2);
+  --tint-violet-soft: oklch(0.255 0.066 294);
+  --tint-pink: oklch(0.779 0.15 352.6);
+  --tint-pink-soft: oklch(0.249 0.058 339.9);
+  --border: oklch(0.263 0.019 294.2);
+  --border-strong: oklch(0.328 0.021 292.8);
+  --input: oklch(0.539 0.023 294.8);
+  --ring: var(--brand-dark, oklch(0.725 0.165 298.2));
+  --sidebar: oklch(0.191 0.012 292.9);
+  --sidebar-foreground: oklch(0.811 0.018 296.6);
+  --sidebar-border: oklch(0.263 0.019 294.2);
+  --gradient-start: var(--grad-start-dark, var(--primary));
+  --gradient-mid: var(--grad-mid-dark, var(--primary));
+  --gradient-end: var(--grad-end-dark, var(--primary));
+  --on-gradient: var(--on-grad-dark, var(--primary-foreground));
+  --chart-1: oklch(0.725 0.165 298.2);
   --chart-2: oklch(0.661 0.177 43.7);
   --chart-3: oklch(0.652 0.126 172.7);
-  --chart-4: oklch(0.683 0.15 289.3);
+  --chart-4: oklch(0.636 0.168 253.6);
   --chart-5: oklch(0.641 0.192 358.4);
+  --elevation-card: inset 0 1px 0 rgb(255 255 255 / 0.025);
+  --elevation-raised: 0 10px 30px -14px rgb(0 0 0 / 0.7);
+  --elevation-float: 0 18px 44px -18px rgb(0 0 0 / 0.8);
 }
 
 @theme inline {
@@ -80,6 +162,7 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -88,6 +171,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-line: var(--primary-line);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -95,9 +180,26 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-dot: var(--destructive-dot);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-dot: var(--success-dot);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-dot: var(--warning-dot);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-dot: var(--info-dot);
+  --color-tint-violet: var(--tint-violet);
+  --color-tint-violet-soft: var(--tint-violet-soft);
+  --color-tint-pink: var(--tint-pink);
+  --color-tint-pink-soft: var(--tint-pink-soft);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-on-gradient: var(--on-gradient);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-border: var(--sidebar-border);
@@ -108,6 +210,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --shadow-card: var(--elevation-card);
+  --shadow-raised: var(--elevation-raised);
+  --shadow-float: var(--elevation-float);
   /*
    * A reference, not the stack: inline theme values are copied into every rule
    * that uses them, so a literal here could not follow the lang rules below,
@@ -129,12 +234,64 @@
   text-align: match-parent;
 }
 
+/* The brand's gradient with its own text colour: the live hero tile and the one primary action of a screen. */
+@utility bg-brand-gradient {
+  background-color: var(--gradient-start);
+  background-image: linear-gradient(250deg, var(--gradient-start) 0%, var(--gradient-mid) 62%, var(--gradient-end) 112%);
+  color: var(--on-gradient);
+}
+
+/* A page's title: large and clear; Latin a little tighter, Persian never letter-spaced. */
+@utility text-page-title {
+  font-size: 1.75rem;
+  line-height: 1.5;
+  font-weight: 700;
+  &:not(:lang(fa)) {
+    font-size: 1.6875rem;
+    line-height: 1.34;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  @media (width < 40rem) {
+    font-size: 1.5rem;
+  }
+}
+
+/* A headline figure (a tile's count): tabular digits. */
+@utility text-kpi {
+  font-size: 1.875rem;
+  line-height: 1.27;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  &:not(:lang(fa)) {
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* A card's title (its weight is font-semibold, so a page that sizes a title differently keeps it). */
+@utility text-card-title {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   html {
     color-scheme: light;
+    /* A control that focus scrolls to stays clear of the sticky top bar (60 px), and of the warning bar under it while it shows. */
+    scroll-padding-top: 4.5rem;
+  }
+  html:has([data-shell-warning]) {
+    scroll-padding-top: 7.5rem;
+  }
+  @media (width < 40rem) {
+    /* The warning takes two lines on a phone. */
+    html:has([data-shell-warning]) {
+      scroll-padding-top: 9rem;
+    }
   }
   html.dark {
     color-scheme: dark;
@@ -158,11 +315,50 @@
   }
   [lang|="fa"] {
     --font-ui: var(--font-persian), Tahoma, ui-sans-serif, system-ui, sans-serif;
+    /* Persian needs taller lines than Latin at the same size (no letter spacing). */
+    --text-xs--line-height: 1.5;
+    --text-sm--line-height: 1.7;
+    --text-base--line-height: 1.75;
+    --text-lg--line-height: 1.6;
   }
   [lang]:not(html) {
     font-family: var(--font-ui);
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    text-rendering: optimizeLegibility;
   }
+  /* A row J and K move to stays clear of the sticky top bar and table header. */
+  [data-list-row] {
+    scroll-margin-block: 7rem 1.5rem;
+  }
+  /* Motion only for those who want it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/*
+ * Every control's keyboard focus: two rings, the surface and then the
+ * accent (lighter in the dark theme), outside the control. Unlayered, so it
+ * holds over any control's own focus classes; the transparent outline is
+ * what forced-colours mode draws instead. A menu's item takes the rings too
+ * (the menu makes its current item the tab stop) on top of its highlight, the
+ * accent's ink on its soft fill; a listbox option (the palette's, reached by
+ * aria-activedescendant) shows the highlight alone; a field that is the whole
+ * of its dialog (the jump-to palette's) opts out with data-quiet-focus.
+ */
+:is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="radio"], [role="switch"], [role="checkbox"]):not([data-quiet-focus]):focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px var(--focus-gap),
+    0 0 0 4px var(--ring);
 }

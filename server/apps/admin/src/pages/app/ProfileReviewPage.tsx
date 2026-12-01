@@ -1,5 +1,5 @@
 import { PROFILE_REVIEW_NOTE_MAX, PROFILE_REVIEW_TEXT_MAX, type AdminProfileDecision, type AdminProfileReviewItem, type ProfileReviewState } from '@app/shared';
-import { Check, ImageOff, MessageSquareWarning, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Check, ChevronDown, ImageOff, MessageSquareWarning, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -7,7 +7,9 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
 import { UserRef } from '@/components/UserRef';
@@ -25,7 +27,7 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { EmptyQueue, Kbd, QueuePosition, QueueProgress, RefreshButton } from '@/pages/moderation/QueueParts';
+import { EmptyQueue, Kbd, QUEUE_CARD, QUEUE_CARD_CURRENT, QueueKeysHint, QueuePosition, QueueProgress, RefreshButton } from '@/pages/moderation/QueueParts';
 
 const DONE: Readonly<Record<ReviewDecision, MessageKey>> = {
   approve: 'profiles.approved',
@@ -115,12 +117,22 @@ export function ProfileReviewPage() {
   });
 
   const position = positionText(t, t('queue.kind.person'), index + 1, items.length, hasNextPage);
+  // The approve key is shown only where approving is offered (not on the refused list).
+  const canApprove = canDecide && offered.includes('approve');
+  const canRefuse = canDecide && offered.includes('reject');
   return (
-    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         icon={UserCheck}
         title={t('profiles.title')}
-        meta={current ? <QueueProgress text={position} /> : undefined}
+        meta={
+          current ? (
+            <>
+              <QueueProgress text={position} />
+              <QueueKeysHint approve={canApprove} reject={canRefuse} className="hidden md:flex" />
+            </>
+          ) : undefined
+        }
         actions={<RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
       <Segmented
@@ -139,11 +151,14 @@ export function ProfileReviewPage() {
       />
       <QueuePosition text={current ? position : ''} done={done && t(done)} />
       {queue.isPending ? (
-        <TableSkeleton rows={4} />
+        <Card className="py-0">
+          <TableSkeleton rows={4} />
+        </Card>
       ) : queue.isError && items.length === 0 ? (
         <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
       ) : items.length === 0 ? (
         <EmptyQueue
+          icon={UserCheck}
           {...(state === 'waiting'
             ? {}
             : {
@@ -160,12 +175,12 @@ export function ProfileReviewPage() {
                 }}
                 onClick={() => setFocus(i)}
                 aria-current={i === index ? 'true' : undefined}
-                className={cn('grid gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5', i === index && 'ring-2 ring-primary ring-offset-2 ring-offset-background')}
+                className={cn(QUEUE_CARD, i === index && QUEUE_CARD_CURRENT)}
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-3.5">
                   <div className="grid min-w-0 gap-1.5">
-                    <UserRef user={item.user} />
-                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                    <UserRef user={item.user} size={40} />
+                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground">
                       {item.user.age !== null && (
                         <span>
                           {t('photos.age', {
@@ -193,10 +208,17 @@ export function ProfileReviewPage() {
                   {canDecide && (
                     <div className="flex flex-wrap gap-2">
                       {offered.includes('approve') && (
-                        <Button size="sm" onClick={() => void approve(item)} disabled={busy} aria-keyshortcuts={i === index ? 'A' : undefined}>
+                        <Button
+                          size="sm"
+                          gradient={i === index}
+                          variant={i === index ? 'default' : 'outline'}
+                          onClick={() => void approve(item)}
+                          disabled={busy}
+                          aria-keyshortcuts={i === index ? 'A' : undefined}
+                        >
                           <Check aria-hidden="true" />
                           {t('queue.approve')}
-                          {i === index && <Kbd>A</Kbd>}
+                          {i === index && <Kbd inline>A</Kbd>}
                         </Button>
                       )}
                       {offered.includes('needs-changes') && (
@@ -215,25 +237,27 @@ export function ProfileReviewPage() {
                     </div>
                   )}
                 </div>
-                <Photos item={item} />
-                <ProfileText item={item} />
-                {item.decision && (
-                  <div className="grid gap-1 rounded-md border border-dashed px-3 py-2 text-sm">
-                    <span className="text-xs text-muted-foreground">
-                      {item.decision.decidedBy
-                        ? t(item.decision.kind === 'rejected' ? 'profiles.lastDecision.rejectedBy' : 'profiles.lastDecision.needsChangesBy', {
-                            name: item.decision.decidedBy.displayName,
-                            time: formatDateTime(item.decision.decidedAt, locale),
-                          })
-                        : t(item.decision.kind === 'rejected' ? 'profiles.lastDecision.rejected' : 'profiles.lastDecision.needsChanges', {
-                            time: formatDateTime(item.decision.decidedAt, locale),
-                          })}
-                    </span>
-                    <p dir="auto" lang={item.locale} className="whitespace-pre-wrap">
-                      {item.decision.reasonText}
-                    </p>
-                  </div>
-                )}
+                <div className="grid gap-4 px-5 pt-4 pb-5">
+                  <Photos item={item} />
+                  <ProfileText item={item} />
+                  {item.decision && (
+                    <div className="grid gap-1.5 rounded-lg border border-dashed border-warning-dot/60 bg-warning-soft px-3.5 py-2.5 text-sm">
+                      <span className="text-xs font-medium text-warning">
+                        {item.decision.decidedBy
+                          ? t(item.decision.kind === 'rejected' ? 'profiles.lastDecision.rejectedBy' : 'profiles.lastDecision.needsChangesBy', {
+                              name: item.decision.decidedBy.displayName,
+                              time: formatDateTime(item.decision.decidedAt, locale),
+                            })
+                          : t(item.decision.kind === 'rejected' ? 'profiles.lastDecision.rejected' : 'profiles.lastDecision.needsChanges', {
+                              time: formatDateTime(item.decision.decidedAt, locale),
+                            })}
+                      </span>
+                      <p dir="auto" lang={item.locale} className="leading-relaxed whitespace-pre-wrap">
+                        {item.decision.reasonText}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </article>
             </li>
           ))}
@@ -242,6 +266,7 @@ export function ProfileReviewPage() {
       {queue.hasNextPage && items.length > 0 && (
         <div className="text-center">
           <Button variant="outline" size="sm" onClick={() => void queue.fetchNextPage()} disabled={queue.isFetchingNextPage}>
+            <ChevronDown aria-hidden="true" />
             {t('common.loadMore')}
           </Button>
         </div>
@@ -269,13 +294,19 @@ export function ProfileReviewPage() {
 
 function Photos({ item }: { item: AdminProfileReviewItem }) {
   const { t } = useI18n();
-  if (item.photos.length === 0) return <p className="text-sm text-muted-foreground">{t('profiles.noPhotos')}</p>;
+  if (item.photos.length === 0)
+    return (
+      <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <IconChip icon={ImageOff} />
+        {t('profiles.noPhotos')}
+      </p>
+    );
   return (
     <ul className="flex flex-wrap gap-2">
       {[...item.photos]
         .sort((a, b) => a.position - b.position)
         .map((photo) => (
-          <li key={photo.id} className="relative size-24 overflow-hidden rounded-lg border bg-muted sm:size-28" title={t(`photoStatus.${photo.status}` as MessageKey)}>
+          <li key={photo.id} className="relative aspect-[4/5] w-24 overflow-hidden rounded-lg bg-muted ring-1 ring-border sm:w-28" title={t(`photoStatus.${photo.status}` as MessageKey)}>
             {photo.thumbUrl ? (
               <img src={photo.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
             ) : (
@@ -285,7 +316,7 @@ function Photos({ item }: { item: AdminProfileReviewItem }) {
             )}
             <span className="sr-only">{t(`photoStatus.${photo.status}` as MessageKey)}</span>
             {photo.status !== 'approved' && (
-              <Badge variant={photo.status === 'rejected' ? 'destructive' : 'warning'} className="absolute start-1 top-1">
+              <Badge variant={photo.status === 'rejected' ? 'destructive' : 'warning'} dot className="absolute start-1.5 top-1.5 shadow-card">
                 {t(`photoStatus.${photo.status}` as MessageKey)}
               </Badge>
             )}
@@ -324,13 +355,13 @@ function ProfileText({ item }: { item: AdminProfileReviewItem }) {
   ];
   if (parts.length === 0) return null;
   return (
-    <dl className="grid gap-3">
+    <dl className="grid gap-4">
       {parts.map((part) => (
-        <div key={part.key} className="grid gap-1">
-          <dt dir="auto" className="text-sm font-medium">
+        <div key={part.key} className="grid gap-2">
+          <dt dir="auto" className="text-[0.8125rem] font-semibold text-secondary-foreground">
             {part.label}
           </dt>
-          <dd dir="auto" className="rounded-md bg-muted/50 px-3 py-2 text-sm whitespace-pre-wrap text-foreground/90">
+          <dd dir="auto" className="rounded-lg bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
             {part.text ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
           </dd>
         </div>

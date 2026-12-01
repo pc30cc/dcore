@@ -467,9 +467,10 @@ const KEY_CALLS = new Set(['t', 'translate', 'say', 'cn', 'err', 'formatDate', '
 /**
  * Literals that are not words of a language: codes typed as they are (a
  * plan key, a product id, a currency), symbols, the names of the languages
- * in their own language, and the key caps of the queues' shortcuts.
+ * in their own language, and the key caps of the shortcuts (the queues',
+ * the jump-to palette's and the lists').
  */
-const ALLOWED_LITERALS = new Set(['gold', 'sub.gold', 'cons.boost.5', 'm1', 'USD', '∞', 'A', 'R', '—', '·', '×', 'English', 'فارسی', 'Türkçe']);
+const ALLOWED_LITERALS = new Set(['gold', 'sub.gold', 'cons.boost.5', 'm1', 'USD', '∞', 'A', 'R', 'J', 'K', 'Esc', '—', '·', '×', 'English', 'فارسی', 'Türkçe']);
 
 interface Literal {
   where: string;

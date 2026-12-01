@@ -1,16 +1,20 @@
 import { SUPPORT_BODY_MAX, type AdminSupportReply, type AdminTicketDetail, type Locale } from '@app/shared';
-import { MessageSquareText, RotateCcw, Search, Send, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, CornerDownLeft, MessageSquareText, RotateCcw, Search, SearchX, Send, StickyNote, TriangleAlert } from 'lucide-react';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/i18n/useI18n';
 import { languageName } from '@/lib/format';
+import { isApple } from '@/lib/palette';
 import { asApiError } from '@/lib/http';
 import { useFromList } from '@/lib/listState';
 import { problemText } from '@/lib/problemText';
@@ -20,11 +24,18 @@ import { fillName, newClientId, replyMatches, repliesFor, replyText, sendTicketM
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
+import { cn } from '@/lib/utils';
 
 type Kind = 'message' | 'note';
 
 /** The counter shows in the last 400 characters of what a message may hold. */
 const COUNTER_FROM = SUPPORT_BODY_MAX - 400;
+
+/** The key that sends with Enter on this computer: ⌘ on a Mac, Ctrl elsewhere. */
+const MOD = isApple() ? '⌘' : 'Ctrl';
+
+/** The shortcut that sends, as `aria-keyshortcuts` names keys. */
+const SEND_KEYS = 'Control+Enter Meta+Enter';
 
 /**
  * A reply to the person or an internal note. Each kind keeps its own draft
@@ -42,8 +53,14 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
   const from = useFromList();
   const area = useRef<HTMLTextAreaElement>(null);
   const [kind, setKind] = useState<Kind>(ticket.canReply ? 'message' : 'note');
-  const [drafts, setDrafts] = useState<Record<Kind, string>>({ message: '', note: '' });
-  const [clientIds, setClientIds] = useState<Record<Kind, string>>(() => ({ message: newClientId(), note: newClientId() }));
+  const [drafts, setDrafts] = useState<Record<Kind, string>>({
+    message: '',
+    note: '',
+  });
+  const [clientIds, setClientIds] = useState<Record<Kind, string>>(() => ({
+    message: newClientId(),
+    note: newClientId(),
+  }));
   // The messages the thread held when a draft was first sent, by its client id: a reply found later that is not among them is that draft's.
   const heldAtFirstSend = useRef(new Map<string, ReadonlySet<string>>());
   const [busy, setBusy] = useState(false);
@@ -96,7 +113,9 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
         return;
       }
       // It moved, closed or the account went meanwhile: the page shows it as it is now, read before the next send (which then carries its rev).
-      await queryClient.invalidateQueries({ queryKey: supportKeys.ticket(ticket.id) });
+      await queryClient.invalidateQueries({
+        queryKey: supportKeys.ticket(ticket.id),
+      });
       const now = queryClient.getQueryData<AdminTicketDetail>(supportKeys.ticket(ticket.id));
       if (close && me && sentAlready(now, kind, body, me.id, heldAtFirstSend.current.get(clientId) ?? new Set())) {
         // An earlier send of this draft wrote it (its answer was lost): the draft goes, and the next send is a new message.
@@ -141,25 +160,35 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
 
   return (
     // The reply/note switch heads the card (a title beside it would repeat its word).
-    <section aria-label={reply ? t('ticket.composer.reply') : t('ticket.composer.note')} className="grid gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5">
+    <section aria-label={reply ? t('ticket.composer.reply') : t('ticket.composer.note')} className="grid gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-card sm:p-5">
       {ticket.user.status === 'deleted' && ticket.canReply && (
-        <Alert>
+        <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>{t('ticket.deletedNotice')}</AlertDescription>
         </Alert>
       )}
       {ticket.canReply ? (
-        <Segmented label={t('ticket.composer.kind')} value={kind} options={['message', 'note'] as const} text={(option) => (option === 'message' ? t('ticket.composer.reply') : t('ticket.composer.note'))} onChange={setKind} className="sm:max-w-80" />
+        <Segmented
+          label={t('ticket.composer.kind')}
+          value={kind}
+          options={['message', 'note'] as const}
+          text={(option) => (option === 'message' ? t('ticket.composer.reply') : t('ticket.composer.note'))}
+          onChange={setKind}
+          className="w-full sm:w-fit sm:min-w-72"
+        />
       ) : (
-        <Alert>
+        <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>{t('ticket.purgedNotice')}</AlertDescription>
         </Alert>
       )}
       {/* The one Reopen of a closed request: shown whichever kind is chosen (a note may still be added below it). */}
       {closed && ticket.canReply && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/60 px-3 py-2.5 text-sm">
-          <span>{t('ticket.closedNotice')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-3.5 py-3 text-sm">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <CheckCircle2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {t('ticket.closedNotice')}
+          </span>
           <Button size="sm" variant="outline" onClick={onReopen} disabled={reopening}>
             <RotateCcw aria-hidden="true" />
             {t('ticket.reopen')}
@@ -188,37 +217,62 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
               maxLength={SUPPORT_BODY_MAX}
               value={text}
               disabled={busy}
+              aria-keyshortcuts={SEND_KEYS}
               placeholder={reply ? (language ? t('ticket.composer.placeholder', { language }) : undefined) : t('ticket.composer.notePlaceholder')}
               onChange={(event) => {
                 setText(event.target.value);
                 setFallback(null);
               }}
               onKeyDown={onKeyDown}
-              className={reply ? 'max-h-96' : 'max-h-96 border-dashed'}
+              // A note is written on the amber of the notes in the thread, behind a dashed edge.
+              className={cn('max-h-96 min-h-28 leading-relaxed', !reply && 'border-dashed border-warning-dot bg-warning-soft')}
             />
-            {text.length > COUNTER_FROM && <span className="text-end text-xs text-muted-foreground tabular-nums">{t('form.counter', { count: text.length, max: SUPPORT_BODY_MAX })}</span>}
+            {text.length > COUNTER_FROM && (
+              <span className="text-end text-xs text-muted-foreground tabular-nums">
+                {t('form.counter', {
+                  count: text.length,
+                  max: SUPPORT_BODY_MAX,
+                })}
+              </span>
+            )}
           </div>
           {reply && fallback && language && (
             <Alert variant="warning">
               <TriangleAlert aria-hidden="true" />
-              <AlertDescription>{t('ticket.savedReplies.fallback', { language, inserted: languageName(fallback, locale) })}</AlertDescription>
+              <AlertDescription>
+                {t('ticket.savedReplies.fallback', {
+                  language,
+                  inserted: languageName(fallback, locale),
+                })}
+              </AlertDescription>
             </Alert>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {reply && (
               <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(true)} disabled={busy}>
                 <MessageSquareText aria-hidden="true" />
                 {t('ticket.savedReplies')}
               </Button>
             )}
+            {/* The shortcut as key caps (the field names it to a screen reader). */}
+            <span aria-hidden="true" className="hidden items-center gap-1 text-xs text-muted-foreground md:inline-flex">
+              {/* The pair reads left to right in every language, as the top bar's does. */}
+              <span dir="ltr" className="inline-flex items-center gap-1">
+                <Kbd>{MOD}</Kbd>
+                <Kbd>
+                  <CornerDownLeft className="size-3" />
+                </Kbd>
+              </span>
+              <span className="ms-0.5">{reply ? t('ticket.send') : t('ticket.addNote')}</span>
+            </span>
             <div className="ms-auto flex flex-wrap gap-2">
               {reply && (
                 <Button type="button" variant="outline" onClick={() => void send(true)} disabled={busy || !text.trim()}>
                   {t('ticket.sendClose')}
                 </Button>
               )}
-              <Button type="submit" disabled={busy || !text.trim()}>
-                <Send aria-hidden="true" className="rtl:-scale-x-100" />
+              <Button type="submit" gradient disabled={busy || !text.trim()}>
+                {reply ? <Send aria-hidden="true" className="rtl:-scale-x-100" /> : <StickyNote aria-hidden="true" />}
                 {reply ? t('ticket.send') : t('ticket.addNote')}
               </Button>
             </div>
@@ -247,38 +301,54 @@ function SavedRepliesPicker({ ticket, onPick, onClose }: { ticket: AdminTicketDe
         </DialogHeader>
         <div className="relative">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input type="text" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t('ticket.savedReplies.search')} placeholder={t('ticket.savedReplies.search')} autoComplete="off" className="ps-9" />
+          <Input
+            type="text"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={t('ticket.savedReplies.search')}
+            placeholder={t('ticket.savedReplies.search')}
+            autoComplete="off"
+            className="h-10 ps-9"
+          />
         </div>
         {replies.isPending ? (
-          <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
+          <div className="grid gap-3 py-1" aria-busy="true">
+            <span className="sr-only">{t('common.loading')}</span>
+            {[0, 1, 2].map((row) => (
+              <div key={row} aria-hidden="true" className="grid gap-2 px-1">
+                <Skeleton className="h-3.5 w-2/5" />
+                <Skeleton className="h-3 w-3/4" />
+              </div>
+            ))}
+          </div>
         ) : replies.isError ? (
           <p className="text-sm text-destructive">{t('common.error.load')}</p>
         ) : offered.length === 0 ? (
-          <div className="grid justify-items-start gap-2 text-sm text-muted-foreground">
-            <p>{t('ticket.savedReplies.empty')}</p>
-            {can(me, 'support.manage') && (
-              <Link to="/support/settings" className="text-primary hover:underline">
-                {t('supportSettings.title')}
-              </Link>
-            )}
-          </div>
+          <EmptyState
+            compact
+            icon={MessageSquareText}
+            title={t('ticket.savedReplies.empty')}
+            action={
+              can(me, 'support.manage') && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/support/settings">{t('supportSettings.title')}</Link>
+                </Button>
+              )
+            }
+          />
         ) : shown.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('ticket.savedReplies.none')}</p>
+          <EmptyState compact icon={SearchX} title={t('ticket.savedReplies.none')} />
         ) : (
-          <ul className="-mx-2 grid max-h-[60dvh] gap-1 overflow-y-auto max-sm:max-h-none">
+          <ul className="-mx-2 grid max-h-[60dvh] gap-0.5 overflow-y-auto p-0.5 max-sm:max-h-none">
             {shown.map((reply) => {
               const chosen = replyText(reply, ticket.locale);
               return (
                 <li key={reply.id}>
-                  <button
-                    type="button"
-                    onClick={() => onPick(reply)}
-                    className="grid w-full gap-0.5 rounded-lg px-2 py-2 text-start outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      <bdi>{reply.title}</bdi>
+                  <button type="button" onClick={() => onPick(reply)} className="grid w-full gap-1 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-muted">
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                      <bdi className="me-0.5">{reply.title}</bdi>
                       {reply.category && (
-                        <Badge variant="muted" className="font-normal">
+                        <Badge variant="secondary" className="font-normal">
                           {t(`supportCategory.${reply.category}`)}
                         </Badge>
                       )}
@@ -290,7 +360,7 @@ function SavedRepliesPicker({ ticket, onPick, onClose }: { ticket: AdminTicketDe
                       )}
                     </span>
                     {chosen && (
-                      <span dir="auto" className="line-clamp-1 text-xs text-muted-foreground">
+                      <span dir="auto" className="line-clamp-2 text-[0.8125rem] leading-relaxed text-muted-foreground">
                         {chosen.text}
                       </span>
                     )}

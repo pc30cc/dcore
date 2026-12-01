@@ -1,5 +1,5 @@
 import { ADMIN_PASSWORD_MAX, ADMIN_PASSWORD_MIN } from '@app/shared';
-import { LogOut, Monitor, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { KeyRound, LockKeyhole, LogOut, Monitor, MonitorSmartphone, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -8,7 +8,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardBody, CardHead } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -48,7 +49,7 @@ export function SecurityPage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader icon={ShieldCheck} title={t('account.security')} description={me ? <Worded text={(say) => say('security.intro', { email: me.email })} /> : undefined} />
 
       {me?.totpRequired === false && (
@@ -59,21 +60,19 @@ export function SecurityPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('security.sessions.title')}</CardTitle>
-          <CardDescription>{t('security.sessions.body')}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
+      <Card className="gap-0 py-0">
+        <CardHead icon={MonitorSmartphone} title={t('security.sessions.title')} />
+        <CardBody className="grid gap-4">
+          <p className="text-sm leading-relaxed text-muted-foreground">{t('security.sessions.body')}</p>
           {sessions.isPending && <TableSkeleton rows={2} />}
           {sessions.isError && <LoadError error={sessions.error} onRetry={() => void sessions.refetch()} />}
           {sessions.data && (
-            <ul className="divide-y rounded-lg border">
+            <ul className="divide-y rounded-xl border">
               {sessions.data.items.map((session) => (
-                <li key={session.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <Monitor className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <div className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="flex items-center gap-2 text-sm font-medium">
+                <li key={session.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5">
+                  <IconChip icon={Monitor} tone={session.current ? 'violet' : 'neutral'} />
+                  <div className="grid min-w-0 flex-1 gap-1">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                       {session.userAgent ? (
                         <span className="truncate" dir="ltr">
                           {summarizeAgent(session.userAgent)}
@@ -81,10 +80,14 @@ export function SecurityPage() {
                       ) : (
                         <span className="truncate">{t('security.sessions.unknownDevice')}</span>
                       )}
-                      {session.current && <Badge variant="success">{t('security.sessions.current')}</Badge>}
+                      {session.current && (
+                        <Badge variant="success" dot>
+                          {t('security.sessions.current')}
+                        </Badge>
+                      )}
                       {session.mfa === false && <Badge variant="warning">{t('security.sessions.noMfa')}</Badge>}
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground tabular-nums">
                       <Worded
                         text={(say) => say('security.sessions.meta', { ip: session.ip ?? '—', seen: formatDateTime(session.refreshedAt, locale), since: formatDateTime(session.createdAt, locale) })}
                       />
@@ -101,11 +104,11 @@ export function SecurityPage() {
           )}
           <div>
             <Button variant="outline" onClick={() => setConfirmAll(true)}>
-              <LogOut aria-hidden="true" />
+              <LogOut aria-hidden="true" className="rtl:-scale-x-100" />
               {t('security.sessions.all')}
             </Button>
           </div>
-        </CardContent>
+        </CardBody>
       </Card>
 
       <PasswordCard email={me?.email ?? ''} />
@@ -170,12 +173,10 @@ function PasswordCard({ email }: { email: string }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('security.password.title')}</CardTitle>
-        <CardDescription>{t('security.password.body')}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <Card className="gap-0 py-0">
+      <CardHead icon={LockKeyhole} title={t('security.password.title')} />
+      <CardBody className="grid gap-4">
+        <p className="text-sm leading-relaxed text-muted-foreground">{t('security.password.body')}</p>
         <form className="grid max-w-md gap-4" noValidate onSubmit={(event) => void submit(event)}>
           <fieldset disabled={saving} className="grid gap-4">
             <Field
@@ -201,12 +202,13 @@ function PasswordCard({ email }: { email: string }) {
             </Alert>
           )}
           <div>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" gradient disabled={saving}>
+              <KeyRound aria-hidden="true" />
               {saving ? t('common.saving') : t('security.password.save')}
             </Button>
           </div>
         </form>
-      </CardContent>
+      </CardBody>
     </Card>
   );
 }

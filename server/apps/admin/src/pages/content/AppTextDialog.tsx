@@ -1,8 +1,9 @@
 import type { AdminAppText, AppStore, Locale } from '@app/shared';
-import { ChevronDown, Lock, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Eye, Lock, TriangleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -137,11 +138,11 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
       <DialogContent wide className="max-h-[90dvh]">
         <DialogHeader>
           <DialogTitle className="min-w-0 truncate">
-            <code dir="ltr" className="font-mono text-base">
+            <code dir="ltr" className="font-mono text-base font-semibold">
               {text.key}
             </code>
           </DialogTitle>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
             <span>{joinFacts([localeNames[textLocale], t(`textGroup.${text.group}` as MessageKey)], locale)}</span>
             <TextBadges text={text} />
           </div>
@@ -156,22 +157,22 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
 
         {variants.length > 1 && (
           <div className="grid gap-2">
-            <span className="text-sm font-medium">{t('content.texts.variant')}</span>
+            <span className={PART}>{t('content.texts.variant')}</span>
             <Segmented<TextVariant> label={t('content.texts.variant')} value={variant} options={variants} text={variantName} onChange={choose} />
           </div>
         )}
 
         {fallback !== null && (
           <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{t('content.texts.default')}</span>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <span className={PART}>{t('content.texts.default')}</span>
               {canWrite && (
                 <Button type="button" variant="ghost" size="sm" onClick={() => setValue(fallback)} disabled={busy}>
                   {t('content.texts.useDefault')}
                 </Button>
               )}
             </div>
-            <p lang={textLocale} dir={dir} className="rounded-md border bg-muted/40 px-3 py-2 text-sm whitespace-pre-wrap">
+            <p lang={textLocale} dir={dir} className="rounded-lg border bg-muted/60 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-secondary-foreground">
               <TextValue value={fallback} kind={textKindOf(text)} />
             </p>
           </div>
@@ -179,7 +180,9 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
 
         {canWrite ? (
           <div className="grid gap-2">
-            <Label htmlFor={`${id}-value`}>{t('content.texts.value')}</Label>
+            <Label htmlFor={`${id}-value`} className={PART}>
+              {t('content.texts.value')}
+            </Label>
             <Textarea
               id={`${id}-value`}
               lang={textLocale}
@@ -213,8 +216,8 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
         ) : (
           current && (
             <div className="grid gap-2">
-              <span className="text-sm font-medium">{t('content.texts.col.text')}</span>
-              <p lang={textLocale} dir={dir} className="rounded-md border px-3 py-2 text-sm whitespace-pre-wrap">
+              <span className={PART}>{t('content.texts.col.text')}</span>
+              <p lang={textLocale} dir={dir} className="rounded-lg border border-primary-line bg-primary-soft px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
                 <TextValue value={current.value} kind={textKindOf(text)} />
               </p>
             </div>
@@ -223,10 +226,10 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
 
         {text.placeholders.length > 0 && (
           <div className="grid gap-2">
-            <span className="text-sm font-medium">{t('content.texts.keep')}</span>
+            <span className={PART}>{t('content.texts.keep')}</span>
             <span className="flex flex-wrap gap-1.5">
               {text.placeholders.map((part) => (
-                <code key={part} dir="ltr" className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                <code key={part} dir="ltr" className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-secondary-foreground ring-1 ring-border ring-inset">
                   {part}
                 </code>
               ))}
@@ -245,8 +248,8 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
           </Alert>
         )}
 
-        <div className="grid gap-2 border-t pt-3">
-          <Button type="button" variant="ghost" size="sm" className="w-fit gap-1.5 px-1" aria-expanded={history} aria-controls={`${id}-history`} onClick={() => setHistory((open) => !open)}>
+        <div className="grid gap-3 border-t pt-3">
+          <Button type="button" variant="ghost" size="sm" className="-ms-1 w-fit gap-1.5 px-1.5" aria-expanded={history} aria-controls={`${id}-history`} onClick={() => setHistory((open) => !open)}>
             <ChevronDown aria-hidden="true" className={cn('transition-transform', history && 'rotate-180')} />
             {t('content.texts.history')}
           </Button>
@@ -286,6 +289,9 @@ export function AppTextDialog({ text: initial, textLocale, writer, onClose }: { 
   );
 }
 
+/** A part's label in the dialog (default, new text, preview, history): small, semibold, in the secondary ink. */
+const PART = 'text-[0.8125rem] font-semibold text-secondary-foreground';
+
 /** The text as the app shows it: the app's name filled in; what the app fills (a name, a count) as chips. */
 function Preview({ value, kind, textLocale }: { value: string; kind: 'android' | 'template'; textLocale: Locale }) {
   const { t } = useI18n();
@@ -294,8 +300,11 @@ function Preview({ value, kind, textLocale }: { value: string; kind: 'android' |
   if (!value.trim() || !fills) return null;
   return (
     <div className="grid gap-2">
-      <span className="text-sm font-medium">{t('content.texts.preview')}</span>
-      <p lang={textLocale} dir={dirOf(textLocale)} className="rounded-md border border-dashed px-3 py-2 text-sm whitespace-pre-wrap">
+      <span className={`flex items-center gap-1.5 ${PART}`}>
+        <Eye className="size-3.5" aria-hidden="true" />
+        {t('content.texts.preview')}
+      </span>
+      <p lang={textLocale} dir={dirOf(textLocale)} className="rounded-lg border border-dashed border-primary-line px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
         <TextValue value={value} kind={kind} appName={brand.appName} />
       </p>
     </div>
@@ -346,18 +355,22 @@ function HistoryRow({ row, textLocale, locale, kind }: { row: TextChange; textLo
       </p>
     );
   return (
-    <li className="grid gap-2 rounded-lg border p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span>{formatDateTime(row.at, locale)}</span>
-        {row.admin && <bdi>{row.admin.displayName}</bdi>}
-        {row.action === 'app_text.reset' && <span className="font-medium text-foreground">{t('content.texts.history.reset')}</span>}
+    <li className="overflow-hidden rounded-xl border">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/60 px-3.5 py-2 text-xs text-muted-foreground">
+        <span className="tabular-nums">{formatDateTime(row.at, locale)}</span>
+        {row.admin && <bdi className="font-medium text-secondary-foreground">{row.admin.displayName}</bdi>}
+        {row.action === 'app_text.reset' && (
+          <Badge variant="secondary" className="ms-auto">
+            {t('content.texts.history.reset')}
+          </Badge>
+        )}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2 sm:gap-0">
+      <div className="grid gap-2 px-3.5 py-3 sm:grid-cols-2 sm:gap-0">
         <div className="grid content-start gap-1 sm:pe-3">
           <span className="text-xs text-muted-foreground">{t('content.texts.history.before')}</span>
           {value(row.before)}
         </div>
-        <div className="grid content-start gap-1 border-t pt-2 sm:border-t-0 sm:border-s sm:ps-3 sm:pt-0">
+        <div className="grid content-start gap-1 border-t pt-2 sm:border-s sm:border-t-0 sm:ps-3 sm:pt-0">
           <span className="text-xs text-muted-foreground">{t('content.texts.history.after')}</span>
           {value(row.after)}
         </div>

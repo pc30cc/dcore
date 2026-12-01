@@ -6,6 +6,7 @@ export const fa = {
   'nav.grants': 'هدیه‌ها و اصلاح‌ها',
 
   'purchases.title': 'خریدها',
+  'purchases.intro': 'خریدهای هر فروشگاه، جدیدترین در بالا.',
   'purchases.state.all': 'همه‌ی وضعیت‌ها',
   'purchases.search.label': 'پیدا کردن خرید',
   'purchases.search.placeholder': 'سفارش، توکن، شناسه‌ی خرید یا کاربر',
@@ -100,6 +101,7 @@ export const fa = {
   'storeEventSource.bazaar': 'بررسی کافه‌بازار',
 
   'grants.title': 'هدیه‌ها و اصلاح‌ها',
+  'grants.intro': 'روزهای پلنی که مدیران داده‌اند و هدیه‌ها و اصلاح‌های کیف پول.',
   'grants.tab.plans': 'روزهای پلن',
   'grants.filter.label': 'نمایش',
   'grants.filter.all': 'همه',

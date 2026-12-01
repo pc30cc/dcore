@@ -1,10 +1,14 @@
 import type { OriginsAdminView } from '@app/shared';
-import { Globe, TriangleAlert } from 'lucide-react';
+import { CircleCheck, FileKey2, Globe, KeyRound, Save, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { TableSkeleton } from '@/components/QueryState';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import type { MessageKey } from '@/i18n/messages';
@@ -96,14 +100,15 @@ export function HostsPage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
-      <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
-        <Globe className="size-6 text-primary" aria-hidden="true" />
-        {t('nav.hosts')}
-      </h1>
-      <p className="text-sm text-muted-foreground">{t('hosts.intro')}</p>
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader icon={Globe} title={t('nav.hosts')} description={t('hosts.intro')} />
 
-      {load.state === 'loading' && <p className="text-sm text-muted-foreground">{t('hosts.loading')}</p>}
+      {load.state === 'loading' && (
+        <Card className="gap-0 py-0" aria-busy="true">
+          <p className="sr-only">{t('hosts.loading')}</p>
+          <TableSkeleton rows={3} />
+        </Card>
+      )}
 
       {load.state === 'failed' && (
         <Alert variant={load.error.status === 401 ? 'default' : 'destructive'}>
@@ -115,14 +120,25 @@ export function HostsPage() {
 
       {load.state === 'ready' && form && (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('hosts.status.title')}</CardTitle>
-              <CardDescription>{load.view.saved ? t('hosts.status.saved', { version: load.view.version }) : t('hosts.status.defaults')}</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 text-sm">
+          <Card className="gap-0 py-0">
+            <CardHead
+              icon={FileKey2}
+              title={t('hosts.status.title')}
+              actions={
+                load.view.document ? (
+                  <Badge variant="success" dot>
+                    {t('hosts.status.versionShort', { version: load.view.document.version })}
+                  </Badge>
+                ) : undefined
+              }
+            />
+            <CardBody className="grid gap-4 text-sm">
+              <p className="text-secondary-foreground">{load.view.saved ? t('hosts.status.saved', { version: load.view.version }) : t('hosts.status.defaults')}</p>
               {load.view.document ? (
-                <p>{t('hosts.status.document', { version: load.view.document.version, issued: date(load.view.document.issuedAt), expires: date(load.view.document.expiresAt) })}</p>
+                <p className="flex items-start gap-2.5 rounded-lg border bg-muted/50 px-3.5 py-2.5 leading-relaxed">
+                  <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                  <span>{t('hosts.status.document', { version: load.view.document.version, issued: date(load.view.document.issuedAt), expires: date(load.view.document.expiresAt) })}</span>
+                </p>
               ) : (
                 <Alert variant="warning">
                   <TriangleAlert aria-hidden="true" />
@@ -130,9 +146,15 @@ export function HostsPage() {
                 </Alert>
               )}
               {load.view.signing.configured && (
-                <p className="break-all">
-                  {t('hosts.status.key', { kid: load.view.signing.kid ?? '' })} <code dir="ltr">{load.view.signing.publicKey}</code>
-                </p>
+                <div className="grid gap-1.5">
+                  <p className="flex items-center gap-2 text-muted-foreground">
+                    <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
+                    {t('hosts.status.key', { kid: load.view.signing.kid ?? '' })}
+                  </p>
+                  <code dir="ltr" className="block rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all text-secondary-foreground ring-1 ring-border ring-inset">
+                    {load.view.signing.publicKey}
+                  </code>
+                </div>
               )}
               {load.view.signing.trusted === false && (
                 <Alert variant="destructive">
@@ -140,22 +162,20 @@ export function HostsPage() {
                   <AlertDescription>{t('hosts.status.untrusted')}</AlertDescription>
                 </Alert>
               )}
-            </CardContent>
+            </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('hosts.form.title')}</CardTitle>
-              <CardDescription>{t('hosts.form.help')}</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-5">
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHead icon={Globe} title={t('hosts.form.title')} />
+            <CardBody className="grid gap-5">
+              <p className="text-sm leading-relaxed text-muted-foreground">{t('hosts.form.help')}</p>
               {hostsFields.map((field) => {
                 const id = `${baseId}-${field}`;
                 const own = problems.filter((problem) => problem.field === field);
                 return (
                   <div key={field} className="grid gap-2">
                     <Label htmlFor={id}>{t(FIELD_LABEL[field])}</Label>
-                    <textarea
+                    <Textarea
                       id={id}
                       dir="ltr"
                       rows={field === 'api' || field === 'bootstrap' ? 3 : 2}
@@ -164,11 +184,7 @@ export function HostsPage() {
                       aria-describedby={own.length > 0 ? `${id}-problems` : undefined}
                       value={form.lines[field]}
                       onChange={(event) => setForm({ ...form, lines: { ...form.lines, [field]: event.target.value } })}
-                      className={cn(
-                        'w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none dark:bg-input/30',
-                        'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                        'aria-invalid:border-destructive',
-                      )}
+                      className="font-mono text-[0.8125rem] leading-relaxed"
                     />
                     {own.length > 0 && (
                       <ul id={`${id}-problems`} className="grid gap-1 text-sm text-destructive">
@@ -187,20 +203,27 @@ export function HostsPage() {
                   </div>
                 );
               })}
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.allowIpHosts} onChange={(event) => setForm({ ...form, allowIpHosts: event.target.checked })} />
+              <label
+                className={cn(
+                  'flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 text-sm font-medium transition-colors',
+                  form.allowIpHosts ? 'border-primary-line bg-primary-soft' : 'bg-card hover:border-border-strong',
+                )}
+              >
+                <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={form.allowIpHosts} onChange={(event) => setForm({ ...form, allowIpHosts: event.target.checked })} />
                 {t('hosts.form.allowIp')}
               </label>
               {notice && (
-                <Alert variant={notice.kind === 'saved' ? 'default' : 'destructive'}>
+                <Alert variant={notice.kind === 'saved' ? 'success' : 'destructive'}>
+                  {notice.kind === 'saved' ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
                   <AlertDescription>
                     <Worded text={notice.text} />
                   </AlertDescription>
                 </Alert>
               )}
-            </CardContent>
-            <CardFooter className="flex flex-wrap gap-3">
-              <Button onClick={() => void save()} disabled={saving}>
+            </CardBody>
+            <div data-slot="card-footer" className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-5 py-3">
+              <Button gradient onClick={() => void save()} disabled={saving}>
+                <Save aria-hidden="true" />
                 {saving ? t('hosts.form.saving') : t('hosts.form.save')}
               </Button>
               <Button
@@ -210,7 +233,7 @@ export function HostsPage() {
               >
                 {t('hosts.form.defaults')}
               </Button>
-            </CardFooter>
+            </div>
           </Card>
         </>
       )}

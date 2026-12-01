@@ -91,3 +91,175 @@ describe('the chart colours', () => {
     }
   });
 });
+
+// ─── The calm design's tokens (direction A) ─────────────────────────────────
+
+const brandJson = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../brands/_template/brand.json'), 'utf8')) as {
+  colors: Record<string, { light: string; dark: string }>;
+};
+
+type Rgb = [number, number, number];
+const contrastOf = (a: Rgb, b: Rgb) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+const hexLinear = (hex: string): Rgb => [0, 1, 2].map((i) => decode(parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255)) as Rgb;
+
+/** Linear sRGB to OKLab, and back through OKLCH (the test's own `linear`). */
+function oklab([r, g, b]: Rgb): Rgb {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+const fromLab = ([l, a, b]: Rgb): Rgb => linear([l, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI]);
+/** color-mix(in oklab, a p, b): how index.css tints the primary into a surface. */
+const mixLab = (a: Rgb, p: number, b: Rgb): Rgb => {
+  const [x, y] = [oklab(a), oklab(b)];
+  return fromLab(x.map((v, i) => p * v + (1 - p) * y[i]!) as Rgb);
+};
+/** The percentage of `--name: color-mix(in oklab, var(--primary) N%, var(--card))` in a block. */
+function mixShare(block: ':root' | '.dark', name: string): number {
+  const body = new RegExp(`${block.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const share = new RegExp(`--${name}:\\s*color-mix\\(in oklab, var\\(--primary\\) (\\d+)%, var\\(--card\\)\\)`).exec(body)?.[1];
+  if (!share) throw new Error(`no ${block} --${name} mix`);
+  return Number(share) / 100;
+}
+
+const THEMES = [
+  [':root', 'light'],
+  ['.dark', 'dark'],
+] as const;
+const at = (block: ':root' | '.dark', name: string) => linear(token(block, name));
+
+describe('the calm design’s colours (WCAG AA in both themes)', () => {
+  const TEXT: readonly [string, string][] = [
+    ['foreground', 'background'],
+    ['foreground', 'card'],
+    ['popover-foreground', 'popover'],
+    ['card-foreground', 'card'],
+    ['muted-foreground', 'background'],
+    ['muted-foreground', 'card'],
+    ['muted-foreground', 'popover'],
+    ['muted-foreground', 'muted'],
+    ['muted-foreground', 'secondary'],
+    ['muted-foreground', 'accent'],
+    ['secondary-foreground', 'secondary'],
+    ['secondary-foreground', 'muted'],
+    ['secondary-foreground', 'card'],
+    ['accent-foreground', 'accent'],
+    ['sidebar-foreground', 'sidebar'],
+    ['destructive', 'card'],
+    ['destructive', 'destructive-soft'],
+    ['success', 'card'],
+    ['success', 'success-soft'],
+    ['warning', 'card'],
+    ['warning', 'warning-soft'],
+    // A team note's bubble (components/chat/ChatBubble `note`): its sender and time.
+    ['muted-foreground', 'warning-soft'],
+    ['foreground', 'warning-soft'],
+    ['info', 'card'],
+    ['info', 'info-soft'],
+    ['tint-violet', 'tint-violet-soft'],
+    ['tint-violet', 'card'],
+    ['tint-pink', 'tint-pink-soft'],
+    ['tint-pink', 'card'],
+  ];
+
+  it('keeps every text colour 4.5:1 on the surfaces it is drawn on', () => {
+    const low = THEMES.flatMap(([block, theme]) =>
+      TEXT.filter(([fg, bg]) => contrastOf(at(block, fg), at(block, bg)) < 4.5).map(([fg, bg]) => `${theme}: --${fg} on --${bg} ${contrastOf(at(block, fg), at(block, bg)).toFixed(2)}`),
+    );
+    expect(low).toEqual([]);
+  });
+
+  it('draws a field’s edge, the state dots and the focus ring at 3:1 at least (WCAG 1.4.11)', () => {
+    for (const [block, theme] of THEMES) {
+      for (const surface of ['card', 'background', 'popover']) expect(contrastOf(at(block, 'input'), at(block, surface)), `${theme} input on ${surface}`).toBeGreaterThanOrEqual(3);
+      for (const dot of ['success-dot', 'destructive-dot', 'info-dot', 'warning-dot']) expect(contrastOf(at(block, dot), at(block, 'card')), `${theme} ${dot}`).toBeGreaterThanOrEqual(3);
+      const ring = hexLinear(brandJson.colors.brand![theme]);
+      // The ring sits on the gap (the card) and on the page.
+      expect(contrastOf(ring, at(block, 'card')), `${theme} ring`).toBeGreaterThanOrEqual(3);
+      expect(contrastOf(ring, at(block, 'background')), `${theme} ring on the page`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('keeps the brand’s accent readable as text, as a fill, and on its own soft tint (the selected item, a default badge)', () => {
+    for (const [block, theme] of THEMES) {
+      const primary = hexLinear(brandJson.colors.brand![theme]);
+      const onPrimary = hexLinear(brandJson.colors.onBrand![theme]);
+      const card = at(block, 'card');
+      expect(contrastOf(primary, card), `${theme} accent on the card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastOf(primary, at(block, 'background')), `${theme} accent on the page`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastOf(onPrimary, primary), `${theme} text on the accent`).toBeGreaterThanOrEqual(4.5);
+      for (const tint of ['primary-soft', 'primary-line']) {
+        const soft = mixLab(primary, mixShare(block, tint), card);
+        expect(contrastOf(primary, soft), `${theme} accent on --${tint}`).toBeGreaterThanOrEqual(tint === 'primary-soft' ? 4.5 : 3);
+      }
+      // A table row reached by J/K is tinted at half strength: its muted text still reads.
+      expect(contrastOf(at(block, 'muted-foreground'), mixLab(primary, mixShare(block, 'primary-soft'), card)), `${theme} muted on --primary-soft`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('puts white text only on gradient stops it reads on (4.5:1)', async () => {
+    const { gradientVars } = await import('../src/lib/brandStyle');
+    const vars = gradientVars(brandJson.colors);
+    expect(vars.filter((v) => v.startsWith('--grad-'))).toHaveLength(6);
+    for (const v of vars.filter((each) => each.startsWith('--grad-'))) {
+      const hex = v.split(':')[1]!;
+      expect(contrastWithWhite(hexLinear(hex)), v).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps white text 4.5:1 on a hovered gradient button and where the hero’s rings pass behind a label', async () => {
+    const { gradientVars } = await import('../src/lib/brandStyle');
+    const { HERO_RING } = await import('../src/components/ui/tile');
+    const stops = gradientVars(brandJson.colors)
+      .filter((v) => v.startsWith('--grad-'))
+      .map((v) => hexLinear(v.split(':')[1]!));
+    // Hover changes the brightness: only a darkening one keeps white text at its resting contrast or above.
+    const hover = buttonVariants({ gradient: true }).split(/\s+/).find((c) => c.startsWith('hover:brightness-'));
+    const factor = Number(/\[([\d.]+)\]/.exec(hover ?? '')?.[1]);
+    expect(factor, hover).toBeLessThanOrEqual(1);
+    // The ring's veil: a black one deepens the stops; a white one would lighten them.
+    const veil = /border-(black|white)\/\[?([\d.]+)\]?/.exec(HERO_RING);
+    expect(veil?.[1], HERO_RING).toBe('black');
+    const alpha = Number(veil![2]) > 1 ? Number(veil![2]) / 100 : Number(veil![2]);
+    for (const stop of stops) {
+      const hovered = stop.map((x) => x * factor) as [number, number, number];
+      expect(contrastWithWhite(hovered)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastWithWhite(over([0, 0, 0], alpha, stop))).toBeGreaterThanOrEqual(contrastWithWhite(stop));
+    }
+  });
+
+  it('keeps muted text readable over a tile’s wash at its strongest (the soft tint at 75% over the card)', async () => {
+    const { WASH_STRENGTH } = await import('../src/components/ui/tile');
+    for (const [block, theme] of THEMES) {
+      for (const soft of ['tint-violet-soft', 'tint-pink-soft', 'destructive-soft', 'success-soft', 'warning-soft', 'info-soft']) {
+        const washed = over(at(block, soft), WASH_STRENGTH, at(block, 'card'));
+        expect(contrastOf(at(block, 'muted-foreground'), washed), `${theme} muted over --${soft}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastOf(at(block, 'foreground'), washed), `${theme} text over --${soft}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
+describe('the revenue pages’ quiet insets and floating bar', () => {
+  it('keeps body, secondary and muted text 4.5:1 on a muted inset over the card, and on the save bar over the page', () => {
+    for (const [block, theme] of THEMES) {
+      const card = at(block, 'card');
+      // The insets (`bg-muted/40`, `bg-muted/50`, `bg-muted/60`): the muted fill over the card.
+      for (const alpha of [0.4, 0.5, 0.6]) {
+        const inset = over(at(block, 'muted'), alpha, card);
+        for (const fg of ['foreground', 'secondary-foreground', 'muted-foreground']) {
+          expect(contrastOf(at(block, fg), inset), `${theme} --${fg} on muted at ${alpha} over the card`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      // The plan editor's save bar (`bg-card/85`) over the page.
+      const bar = over(card, 0.85, at(block, 'background'));
+      for (const fg of ['muted-foreground', 'warning', 'destructive']) {
+        expect(contrastOf(at(block, fg), bar), `${theme} --${fg} on the save bar`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

@@ -1,12 +1,14 @@
 import type { AdminReportSummary, AdminUserConsent, AdminUserDetail, AdminUserDevice, AdminUserPurchases, AdminUserSession, AdminUserWallet, AuditEntry } from '@app/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, Gift, Smartphone, Wallet } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronUp, Flag, Gift, History, KeyRound, Receipt, ScrollText, Smartphone, Sparkles, Star, Wallet, Zap, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { DetailJson } from '@/components/DetailJson';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { UserRef } from '@/components/UserRef';
@@ -14,7 +16,7 @@ import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { auditActionLabel } from '@/lib/audit';
 import { apiRequest } from '@/lib/api';
-import { formatDate, formatDateTime, formatNumber, formatPlain, languageName } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, formatPlain, joinFacts, languageName } from '@/lib/format';
 import { mayCorrect, mayGift, useGrants } from '@/lib/grants';
 import { queryKeys, useUserPages, useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -22,7 +24,7 @@ import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { GrantDialog } from '@/pages/revenue/GrantDialog';
 import { GrantTable } from '@/pages/revenue/GrantTable';
-import { PlanName, PurchaseStateDot } from '@/pages/revenue/parts';
+import { PlanName, PurchaseStateDot, StatePill, type StateTone } from '@/pages/revenue/parts';
 import { WalletAdjustDialog } from '@/pages/revenue/WalletAdjustDialog';
 import { SectionCard } from '../SectionCard';
 
@@ -34,40 +36,49 @@ const reportTone: Readonly<Record<AdminReportSummary['status'], 'green' | 'amber
   duplicate: 'gray',
 };
 
+/** A subscription's state as its pill: renewing green, running out or in its grace period amber, granted by an admin blue. */
+const subscriptionTone: Readonly<Record<AdminUserPurchases['subscriptions'][number]['status'], StateTone>> = {
+  renewing: 'green',
+  until_expiry: 'amber',
+  grace: 'amber',
+  granted: 'blue',
+};
+
 /**
  * The read-only tabs of a person's page; each reads once, when it is first
  * opened. Every table sits in the same bordered panel, full width, under its
  * title when it has one.
  */
 
-export function Empty({ text }: { text: string }) {
-  return <p className="px-4 py-8 text-center text-sm text-muted-foreground">{text}</p>;
+/** Nothing in a list: a quiet line with its icon, inside the list's card. */
+export function Empty({ text, icon }: { text: string; icon?: LucideIcon }) {
+  return <EmptyState compact icon={icon} title={text} />;
 }
 
+/** The next page of a list, under it. */
 export function More({ show, busy, onMore }: { show: boolean; busy: boolean; onMore: () => void }) {
   const { t } = useI18n();
   if (!show) return null;
   return (
-    <div className="border-t p-3 text-center">
+    <div className="flex justify-center border-t px-4 py-3">
       <Button variant="outline" size="sm" onClick={onMore} disabled={busy}>
+        <ChevronDown aria-hidden="true" />
         {t('common.loadMore')}
       </Button>
     </div>
   );
 }
 
-export function Panel({ title, actions, children, className }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={cn('overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs', className)}>
-      {title && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
-          <h2 className="py-0.5 text-base font-semibold">{title}</h2>
-          {actions}
-        </div>
-      )}
-      {children}
-    </section>
-  );
+/** A list's card: edge-to-edge content under an optional subtle header (icon, title, actions). */
+export function Panel({ title, icon, actions, children, className }: { title?: string; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; className?: string }) {
+  if (title) {
+    return (
+      <SectionCard title={title} icon={icon} actions={actions} flush className={className}>
+        {children}
+      </SectionCard>
+    );
+  }
+  return <section className={cn('min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card', className)}>{children}</section>;
 }
 
 const when = (iso: string | null, locale: Parameters<typeof formatDate>[1], none: string) => (iso ? formatDateTime(iso, locale) : none);
@@ -102,7 +113,7 @@ function ReportList({ user, side }: { user: AdminUserDetail; side: 'received' | 
           <LoadError error={pages.error} onRetry={() => void pages.refetch()} />
         </div>
       ) : items.length === 0 ? (
-        <Empty text={t('reports.empty')} />
+        <Empty icon={Flag} text={t('reports.empty')} />
       ) : (
         <Table>
           <TableHeader>
@@ -126,15 +137,15 @@ function ReportList({ user, side }: { user: AdminUserDetail; side: 'received' | 
                         {t(`reportReason.${report.reason}` as MessageKey)}
                       </Badge>
                       {/* On a phone the status sits under the reason (its column is hidden). */}
-                      <StatusDot tone={reportTone[report.status]} className="text-xs sm:hidden">
+                      <StatePill tone={reportTone[report.status]} className="sm:hidden">
                         {t(`reportStatus.${report.status}` as MessageKey)}
-                      </StatusDot>
+                      </StatePill>
                     </span>
                   </TableCell>
                   <TableCell className="max-w-56">{other ? <UserRef user={other} /> : <span className="text-sm text-muted-foreground">{t('common.automatic')}</span>}</TableCell>
                   <TableCell className="hidden text-sm sm:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
                   <TableCell className="hidden text-sm whitespace-nowrap sm:table-cell">
-                    <StatusDot tone={reportTone[report.status]}>{t(`reportStatus.${report.status}` as MessageKey)}</StatusDot>
+                    <StatePill tone={reportTone[report.status]}>{t(`reportStatus.${report.status}` as MessageKey)}</StatePill>
                   </TableCell>
                   <TableCell className="hidden text-sm tabular-nums md:table-cell">{formatNumber(report.priority, locale)}</TableCell>
                   <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>
@@ -163,9 +174,9 @@ export function PurchasesTab({ user }: { user: AdminUserDetail }) {
   const { subscriptions, items } = tab.data;
   return (
     <div className="grid gap-6">
-      <Panel title={t('purchases.subscriptions')}>
+      <Panel title={t('purchases.subscriptions')} icon={CalendarClock}>
         {subscriptions.length === 0 ? (
-          <Empty text={t('purchases.noSubscription')} />
+          <Empty icon={CalendarClock} text={t('purchases.noSubscription')} />
         ) : (
           <Table>
             <TableHeader>
@@ -184,7 +195,9 @@ export function PurchasesTab({ user }: { user: AdminUserDetail }) {
                     <PlanName planKey={s.plan} />
                   </TableCell>
                   <TableCell className="text-sm">{t(sourceKey(s.store))}</TableCell>
-                  <TableCell className="text-sm">{t(`subscriptionStatus.${s.status}` as MessageKey)}</TableCell>
+                  <TableCell>
+                    <StatePill tone={subscriptionTone[s.status]}>{t(`subscriptionStatus.${s.status}` as MessageKey)}</StatePill>
+                  </TableCell>
                   <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(s.startedAt, locale)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground sm:whitespace-nowrap">{formatDate(s.expiresAt, locale)}</TableCell>
                 </TableRow>
@@ -193,9 +206,9 @@ export function PurchasesTab({ user }: { user: AdminUserDetail }) {
           </Table>
         )}
       </Panel>
-      <Panel title={t('purchases.items')}>
+      <Panel title={t('purchases.items')} icon={Receipt}>
         {items.length === 0 ? (
-          <Empty text={t('purchases.empty')} />
+          <Empty icon={Receipt} text={t('purchases.empty')} />
         ) : (
           <Table>
             <TableHeader>
@@ -213,7 +226,7 @@ export function PurchasesTab({ user }: { user: AdminUserDetail }) {
                   <TableCell>
                     <span className="grid justify-items-start gap-0.5">
                       {billing ? (
-                        <Link to={`/revenue/purchases/${p.id}`} dir="ltr" className="rounded-sm font-mono text-xs text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                        <Link to={`/revenue/purchases/${p.id}`} dir="ltr" className="rounded-sm font-mono text-xs font-medium text-primary hover:underline">
                           {p.productId}
                           {p.quantity > 1 && <span> {t('purchases.quantity', { count: p.quantity })}</span>}
                         </Link>
@@ -260,6 +273,7 @@ function GivenPlanDays({ user }: { user: AdminUserDetail }) {
   return (
     <Panel
       title={t('user.purchases.grants')}
+      icon={Gift}
       actions={
         mayGift(me) &&
         user.status !== 'purged' && (
@@ -277,7 +291,7 @@ function GivenPlanDays({ user }: { user: AdminUserDetail }) {
           <LoadError error={grants.error} onRetry={() => void grants.refetch()} />
         </div>
       ) : rows.length === 0 ? (
-        <Empty text={t('grants.empty')} />
+        <Empty icon={Gift} text={t('grants.empty')} />
       ) : (
         <GrantTable rows={rows} showPerson={false} canEnd={mayCorrect(me)} />
       )}
@@ -306,6 +320,7 @@ export function WalletTab({ user }: { user: AdminUserDetail }) {
   return (
     <div className="grid gap-6">
       <SectionCard
+        icon={Wallet}
         title={t('wallet.balances')}
         actions={
           mayGift(me) &&
@@ -318,23 +333,26 @@ export function WalletTab({ user }: { user: AdminUserDetail }) {
         }
       >
         {balances.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('wallet.noBalance')}</p>
+          <EmptyState compact icon={Wallet} title={t('wallet.noBalance')} className="py-2" />
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {balances.map((b) => (
-              <li key={`${b.item}-${b.store ?? 'admin'}`} className="grid gap-0.5 rounded-lg border px-3 py-2">
-                <span className="text-xs text-muted-foreground">
-                  {t(`walletItem.${b.item}` as MessageKey)} · {t(sourceKey(b.store))}
+              <li key={`${b.item}-${b.store ?? 'admin'}`} className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3.5">
+                <IconChip icon={ITEM_ICON[b.item] ?? Sparkles} tone={b.item === 'superlike' ? 'pink' : 'violet'} />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="truncate text-xs text-muted-foreground">
+                    {joinFacts([t(`walletItem.${b.item}` as MessageKey), t(sourceKey(b.store))], locale)}
+                  </span>
+                  <span className="text-xl leading-7 font-semibold tabular-nums">{formatNumber(b.balance, locale)}</span>
                 </span>
-                <span className="text-xl font-semibold tabular-nums">{formatNumber(b.balance, locale)}</span>
               </li>
             ))}
           </ul>
         )}
       </SectionCard>
-      <Panel title={t('wallet.ledger')}>
+      <Panel title={t('wallet.ledger')} icon={History}>
         {ledger.length === 0 ? (
-          <Empty text={t('wallet.empty')} />
+          <Empty icon={History} text={t('wallet.empty')} />
         ) : (
           <Table>
             <TableHeader>
@@ -351,7 +369,7 @@ export function WalletTab({ user }: { user: AdminUserDetail }) {
                 <TableRow key={l.id}>
                   <TableCell className="text-sm text-muted-foreground sm:whitespace-nowrap">{formatDateTime(l.at, locale)}</TableCell>
                   <TableCell className="text-sm">{t(`walletItem.${l.item}` as MessageKey)}</TableCell>
-                  <TableCell className={cn('text-sm tabular-nums', l.delta > 0 ? 'text-emerald-700 dark:text-emerald-300' : '')}>
+                  <TableCell className={cn('text-sm font-medium tabular-nums', l.delta > 0 && 'text-success')}>
                     <span dir="ltr">{l.delta > 0 ? `+${formatNumber(l.delta, locale)}` : formatNumber(l.delta, locale)}</span>
                   </TableCell>
                   <TableCell className="hidden text-sm tabular-nums sm:table-cell">{formatNumber(l.balanceAfter, locale)}</TableCell>
@@ -385,33 +403,30 @@ export function DevicesTab({ user }: { user: AdminUserDetail }) {
   const tab = useUserTab<{ items: AdminUserDevice[] }>(user.id, 'devices', `/v1/admin/users/${user.id}/devices`);
   if (tab.isPending) return <TableSkeleton rows={3} />;
   if (tab.isError) return <LoadError error={tab.error} onRetry={() => void tab.refetch()} />;
-  if (tab.data.items.length === 0) return <Empty text={t('devices.empty')} />;
+  if (tab.data.items.length === 0) return <Panel><Empty icon={Smartphone} text={t('devices.empty')} /></Panel>;
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {tab.data.items.map((device) => (
-        <li key={device.id} className="grid content-start gap-3 rounded-xl border bg-card p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Smartphone className="size-4 text-muted-foreground" aria-hidden="true" />
-            <span className="font-medium">{t(`devices.${device.platform}` as MessageKey)}</span>
+        <li key={device.id} className="flex min-w-0 flex-col rounded-xl border bg-card shadow-card">
+          <div className="flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-2 border-b px-5 py-3">
+            <IconChip icon={Smartphone} size="sm" />
+            <span className="text-card-title font-semibold">{t(`devices.${device.platform}` as MessageKey)}</span>
             <Badge variant="outline">{t(sourceKey(device.store))}</Badge>
             {device.disabledAt && <Badge variant="muted">{t('devices.disabled')}</Badge>}
           </div>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-            <dt className="text-muted-foreground">{t('devices.appVersion')}</dt>
-            <dd className="tabular-nums">{formatPlain(device.appVersion, locale)}</dd>
-            <dt className="text-muted-foreground">{t('devices.integrity')}</dt>
-            <dd>{t(`integrity.${device.integrity}` as MessageKey)}</dd>
-            <dt className="text-muted-foreground">{t('user.field.locale')}</dt>
-            <dd>{device.locale ? languageName(device.locale, locale) : t('common.none')}</dd>
-            <dt className="text-muted-foreground">{t('devices.push')}</dt>
-            <dd>{device.push ? t('common.yes') : t('common.no')}</dd>
-            <dt className="text-muted-foreground">{t('devices.updated')}</dt>
-            <dd>{formatDateTime(device.updatedAt, locale)}</dd>
+          <dl className="grid px-5 py-2 text-sm">
+            <Fact label={t('devices.appVersion')}>
+              <span className="tabular-nums">{formatPlain(device.appVersion, locale)}</span>
+            </Fact>
+            <Fact label={t('devices.integrity')}>{t(`integrity.${device.integrity}` as MessageKey)}</Fact>
+            <Fact label={t('user.field.locale')}>{device.locale ? languageName(device.locale, locale) : t('common.none')}</Fact>
+            <Fact label={t('devices.push')}>{device.push ? t('common.yes') : t('common.no')}</Fact>
+            <Fact label={t('devices.updated')}>{formatDateTime(device.updatedAt, locale)}</Fact>
           </dl>
           {device.linked.length > 0 && (
-            <div className="grid gap-2 border-t pt-3">
-              <span className="text-xs font-medium text-muted-foreground">{t('devices.linked')}</span>
-              <ul className="grid gap-2">
+            <div className="grid gap-2.5 border-t px-5 pt-3.5 pb-4">
+              <span className="text-xs font-semibold text-muted-foreground">{t('devices.linked')}</span>
+              <ul className="grid gap-2.5">
                 {device.linked.map((linked) => (
                   <li key={linked.id}>
                     <UserRef user={linked} />
@@ -433,7 +448,7 @@ export function SessionsTab({ user }: { user: AdminUserDetail }) {
   const tab = useUserTab<{ items: AdminUserSession[] }>(user.id, 'sessions', `/v1/admin/users/${user.id}/sessions`);
   if (tab.isPending) return <TableSkeleton rows={3} />;
   if (tab.isError) return <LoadError error={tab.error} onRetry={() => void tab.refetch()} />;
-  if (tab.data.items.length === 0) return <Empty text={t('sessions.empty')} />;
+  if (tab.data.items.length === 0) return <Panel><Empty icon={KeyRound} text={t('sessions.empty')} /></Panel>;
   return (
     <Panel>
       <Table>
@@ -455,14 +470,12 @@ export function SessionsTab({ user }: { user: AdminUserDetail }) {
               <TableCell className="hidden text-sm tabular-nums md:table-cell">{s.appVersion !== null ? formatPlain(s.appVersion, locale) : t('common.none')}</TableCell>
               <TableCell>
                 {s.revokedAt ? (
-                  <StatusDot tone="gray">
-                    <span className="flex flex-wrap gap-x-2">
-                      <span>{s.revokeReason ? t(`revokeReason.${s.revokeReason}` as MessageKey) : t('common.none')}</span>
-                      <span>{formatDate(s.revokedAt, locale)}</span>
-                    </span>
-                  </StatusDot>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <StatePill tone="gray">{s.revokeReason ? t(`revokeReason.${s.revokeReason}` as MessageKey) : t('common.none')}</StatePill>
+                    <span className="text-xs whitespace-nowrap text-muted-foreground">{formatDate(s.revokedAt, locale)}</span>
+                  </span>
                 ) : (
-                  <StatusDot tone="green">{t('sessions.active')}</StatusDot>
+                  <StatePill tone="green">{t('sessions.active')}</StatePill>
                 )}
               </TableCell>
             </TableRow>
@@ -480,7 +493,7 @@ export function ConsentsTab({ user }: { user: AdminUserDetail }) {
   const tab = useUserTab<{ items: AdminUserConsent[] }>(user.id, 'consents', `/v1/admin/users/${user.id}/consents`);
   if (tab.isPending) return <TableSkeleton rows={3} />;
   if (tab.isError) return <LoadError error={tab.error} onRetry={() => void tab.refetch()} />;
-  if (tab.data.items.length === 0) return <Empty text={t('consents.empty')} />;
+  if (tab.data.items.length === 0) return <Panel><Empty icon={ScrollText} text={t('consents.empty')} /></Panel>;
   return (
     <Panel>
       <Table>
@@ -516,16 +529,16 @@ export function AuditTab({ user }: { user: AdminUserDetail }) {
   if (pages.isPending) return <TableSkeleton rows={3} />;
   if (pages.isError) return <LoadError error={pages.error} onRetry={() => void pages.refetch()} />;
   const items = pages.data.pages.flatMap((page) => page.items);
-  if (items.length === 0) return <Empty text={t('audit.empty')} />;
+  if (items.length === 0) return <Panel><Empty icon={ScrollText} text={t('audit.empty')} /></Panel>;
   return (
     <Panel>
       <ul className="divide-y">
         {items.map((entry) => (
-          <li key={entry.id} className="grid gap-2 px-4 py-3 text-sm">
+          <li key={entry.id} className="grid gap-2 px-5 py-3.5 text-sm">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="whitespace-nowrap text-muted-foreground">{when(entry.at, locale, '')}</span>
-              <span className="grid">
-                <span>{auditActionLabel(entry.action, t)}</span>
+              <span className="whitespace-nowrap text-muted-foreground tabular-nums">{when(entry.at, locale, '')}</span>
+              <span className="grid gap-0.5">
+                <span className="font-medium">{auditActionLabel(entry.action, t)}</span>
                 <span dir="ltr" className="font-mono text-xs text-muted-foreground">
                   {entry.action}
                 </span>
@@ -552,3 +565,15 @@ export function AuditTab({ user }: { user: AdminUserDetail }) {
   );
 }
 
+
+/** One fact of a card: its name at the start, the value at the end, a hairline between rows. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-4 border-b py-2 last:border-b-0">
+      <dt className="shrink-0 text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-end font-medium">{children}</dd>
+    </div>
+  );
+}
+
+const ITEM_ICON: Readonly<Partial<Record<string, LucideIcon>>> = { superlike: Star, boost: Zap, spotlight: Sparkles };

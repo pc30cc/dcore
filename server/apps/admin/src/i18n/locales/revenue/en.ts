@@ -6,6 +6,7 @@ export const en = {
 
   // Purchases list and search
   'purchases.title': 'Purchases',
+  'purchases.intro': 'Each store’s purchases, newest first.',
   'purchases.state.all': 'All states',
   'purchases.search.label': 'Find a purchase',
   'purchases.search.placeholder': 'Order, token, purchase or person ID',
@@ -104,6 +105,7 @@ export const en = {
 
   // Plan days given
   'grants.title': 'Gifts and corrections',
+  'grants.intro': 'Plan days that admins gave, and gifts and corrections to wallets.',
   'grants.tab.plans': 'Plan days',
   'grants.filter.label': 'Show',
   'grants.filter.all': 'All',

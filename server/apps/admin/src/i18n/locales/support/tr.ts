@@ -85,6 +85,7 @@ export const tr = {
 
   // A request
   'ticket.title': 'Destek talebi',
+  'ticket.crumb': 'Talep',
   'ticket.notFound': 'Talep bulunamadı',
   'ticket.number': 'Talep',
   'ticket.createdAt': 'Açıldı: {time}',

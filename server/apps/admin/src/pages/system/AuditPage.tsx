@@ -1,5 +1,5 @@
 import { AUDIT_EXPORTS_PER_HOUR, isAdminConfigKey, type AuditAction, type AuditEntry, type AuditTarget } from '@app/shared';
-import { ChevronDown, ChevronUp, Download, ScrollText } from 'lucide-react';
+import { ChevronDown, Download, ScrollText, SearchX } from 'lucide-react';
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DetailJson } from '@/components/DetailJson';
@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select';
@@ -19,7 +20,7 @@ import { roleName } from '@/lib/admins';
 import { auditActionGroups, auditActionLabel, auditFiltered, auditTargetLabel, auditFiltersOf, auditParamsOf, auditQueryOf, auditRequestOf, auditTargetChoices, auditTargetValid, emptyAuditFilters, exportName, type AuditFilterState } from '@/lib/audit';
 import { auditedTextName, contentAuditLink } from '@/lib/content';
 import { apiDownload, saveBlob } from '@/lib/download';
-import { asciiDigits, factSeparator, formatDateTime, joinFacts } from '@/lib/format';
+import { asciiDigits, factSeparator, formatDate, formatDateTime, formatTime, joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { useAudit, useAuditAdmins, useRoles } from '@/lib/queries';
@@ -27,7 +28,7 @@ import { can, isOwner, sessionState } from '@/lib/session';
 import { systemAuditSubject } from '@/lib/system';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
-import { EmptyLine } from '../moderation/QueueParts';
+import { cn } from '@/lib/utils';
 import { Shown } from './jobs/parts';
 
 /**
@@ -82,17 +83,18 @@ export function AuditPage() {
         {audit.isPending ? (
           <TableSkeleton />
         ) : audit.isError && items.length === 0 ? (
-          <div className="p-4">
+          <div className="p-5">
             <LoadError error={audit.error} onRetry={() => void audit.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyLine text={auditFiltered(filters) ? t('audit.noMatch') : t('audit.empty')} />
+          auditFiltered(filters) ? <EmptyState icon={SearchX} title={t('audit.noMatch')} /> : <EmptyState icon={ScrollText} title={t('audit.empty')} />
         ) : (
           <AuditTable rows={items} />
         )}
         {audit.hasNextPage && (
-          <div className="border-t p-3 text-center">
+          <div className="flex justify-center border-t px-5 py-3">
             <Button variant="outline" size="sm" onClick={() => void audit.fetchNextPage()} disabled={audit.isFetchingNextPage}>
+              <ChevronDown aria-hidden="true" />
               {t('common.loadMore')}
             </Button>
           </div>
@@ -137,9 +139,9 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
   }
 
   return (
-    <form className="grid gap-3 border-b p-3 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]" onSubmit={apply} aria-label={t('audit.filters')}>
+    <form className="grid items-start gap-x-3 gap-y-3.5 border-b bg-muted/30 px-4 py-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]" onSubmit={apply} aria-label={t('audit.filters')}>
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-admin`} className="text-xs text-muted-foreground">
+        <Label htmlFor={`${id}-admin`} className="text-xs font-medium text-muted-foreground">
           {t('audit.col.admin')}
         </Label>
         <NativeSelect id={`${id}-admin`} value={draft.admin} onChange={(event) => set({ admin: event.target.value })}>
@@ -152,7 +154,7 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
         </NativeSelect>
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-action`} className="text-xs text-muted-foreground">
+        <Label htmlFor={`${id}-action`} className="text-xs font-medium text-muted-foreground">
           {t('audit.col.action')}
         </Label>
         <NativeSelect id={`${id}-action`} value={draft.action} onChange={(event) => set({ action: event.target.value as AuditAction | '' })}>
@@ -168,9 +170,9 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
           ))}
         </NativeSelect>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 items-start gap-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-type`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-type`} className="text-xs font-medium text-muted-foreground">
             {t('audit.targetType')}
           </Label>
           <NativeSelect
@@ -190,7 +192,7 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
           </NativeSelect>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-target`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-target`} className="text-xs font-medium text-muted-foreground">
             {t('audit.target')}
           </Label>
           <Input
@@ -216,15 +218,15 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
           )}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
+      <div className="grid grid-cols-2 items-start gap-2 sm:col-span-2 lg:col-span-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-from`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-from`} className="text-xs font-medium text-muted-foreground">
             {t('audit.from')}
           </Label>
           <DayField id={`${id}-from`} value={draft.from} max={draft.to || undefined} onChange={(from) => set({ from })} />
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-to`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-to`} className="text-xs font-medium text-muted-foreground">
             {t('audit.to')}
           </Label>
           <DayField
@@ -242,13 +244,11 @@ function FilterBar({ initial, onApply }: { initial: AuditFilterState; onApply: (
           )}
         </div>
       </div>
-      <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-2 lg:justify-end">
+      <div className="flex items-end gap-2 self-end sm:col-span-2 lg:col-span-2 lg:justify-end">
         <Button type="button" variant="ghost" onClick={() => onApply(emptyAuditFilters)}>
           {t('audit.clear')}
         </Button>
-        <Button type="submit" variant="secondary">
-          {t('audit.apply')}
-        </Button>
+        <Button type="submit">{t('audit.apply')}</Button>
       </div>
     </form>
   );
@@ -410,7 +410,7 @@ function TargetCell({ entry }: { entry: AuditEntry }) {
     return (
       <span className="grid min-w-0">
         <span className="text-sm">{type}</span>
-        <span dir="auto" className="truncate text-xs text-muted-foreground" title={[adminName, entry.targetRef].filter(Boolean).join(' · ')}>
+        <span dir="auto" className="truncate text-xs text-muted-foreground" title={[adminName, entry.targetRef].filter(Boolean).join(factSeparator(locale))}>
           {adminName}
         </span>
       </span>
@@ -458,7 +458,7 @@ function AuditTable({ rows }: { rows: readonly AuditEntry[] }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Table>
+    <Table className="[&_td]:align-top">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead>{t('audit.col.time')}</TableHead>
@@ -477,16 +477,22 @@ function AuditTable({ rows }: { rows: readonly AuditEntry[] }) {
           const hasDetail = entry.detail !== null && Object.keys(entry.detail).length > 0;
           return (
             <Fragment key={entry.id}>
-              <TableRow className={expanded ? 'border-b-0' : undefined}>
-                <TableCell className="text-sm sm:whitespace-nowrap">{formatDateTime(entry.at, locale)}</TableCell>
-                <TableCell className="hidden max-w-48 truncate text-sm sm:table-cell lg:max-w-72" title={entry.admin?.displayName}>
-                  {entry.admin?.displayName ?? <span className="text-muted-foreground">{t('audit.system')}</span>}
+              <TableRow className={cn(expanded && 'border-b-0 bg-muted/50 hover:bg-muted/50')}>
+                <TableCell className="text-sm whitespace-nowrap text-secondary-foreground">
+                  <span className="hidden sm:inline">{formatDateTime(entry.at, locale)}</span>
+                  <span className="grid gap-0.5 sm:hidden">
+                    <span>{formatDate(entry.at, locale)}</span>
+                    <span className="text-xs text-muted-foreground">{formatTime(entry.at, locale)}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="hidden max-w-48 truncate text-sm font-medium sm:table-cell lg:max-w-72" title={entry.admin?.displayName}>
+                  {entry.admin?.displayName ?? <span className="font-normal text-muted-foreground">{t('audit.system')}</span>}
                 </TableCell>
                 <TableCell>
-                  <span className="grid">
-                    <span className="text-sm">{auditActionLabel(entry.action, t)}</span>
+                  <span className="grid gap-0.5">
+                    <span className="text-sm font-semibold">{auditActionLabel(entry.action, t)}</span>
                     <SubjectLine entry={entry} />
-                    <span dir="ltr" className="font-mono text-xs text-muted-foreground">
+                    <span dir="ltr" className="w-fit max-w-full font-mono text-xs break-all text-muted-foreground">
                       {entry.action}
                     </span>
                   </span>
@@ -505,36 +511,39 @@ function AuditTable({ rows }: { rows: readonly AuditEntry[] }) {
                 </TableCell>
                 <TableCell className="text-end">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="icon"
+                    className="-my-1 size-8 rounded-full"
                     aria-expanded={expanded}
                     aria-label={expanded ? t('audit.hideDetail') : t('audit.showDetail')}
                     onClick={() => setOpen(expanded ? null : entry.id)}
                   >
-                    {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+                    <ChevronDown className={cn('transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
                   </Button>
                 </TableCell>
               </TableRow>
               {expanded && (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="pt-0">
-                    <dl className="mb-3 grid gap-x-6 gap-y-1 text-sm sm:hidden">
-                      <div className="flex gap-2">
-                        <dt className="text-muted-foreground">{t('audit.col.admin')}</dt>
-                        <dd>{entry.admin?.displayName ?? t('audit.system')}</dd>
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableCell colSpan={6} className="pt-0 pb-4">
+                    <div className="grid gap-3 rounded-xl border bg-card p-3.5 shadow-card">
+                      <dl className="grid gap-x-6 gap-y-1 text-sm sm:hidden">
+                        <div className="flex gap-2">
+                          <dt className="text-muted-foreground">{t('audit.col.admin')}</dt>
+                          <dd className="font-medium">{entry.admin?.displayName ?? t('audit.system')}</dd>
+                        </div>
+                      </dl>
+                      <div className="md:hidden">
+                        <TargetCell entry={entry} />
                       </div>
-                    </dl>
-                    <div className="mb-3 md:hidden">
-                      <TargetCell entry={entry} />
+                      {hasDetail ? (
+                        <div className="grid gap-1.5">
+                          <p className="text-xs font-medium text-muted-foreground">{t('audit.detailRaw')}</p>
+                          <DetailJson value={entry.detail} />
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">{t('audit.noDetail')}</p>
+                      )}
                     </div>
-                    {hasDetail ? (
-                      <div className="grid gap-1">
-                        <p className="text-xs text-muted-foreground">{t('audit.detailRaw')}</p>
-                        <DetailJson value={entry.detail} />
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">{t('audit.noDetail')}</p>
-                    )}
                   </TableCell>
                 </TableRow>
               )}

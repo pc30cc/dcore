@@ -22,7 +22,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
-import { formatNumber, unbreakable } from './format';
+import { formatDateTime, formatNumber, unbreakable } from './format';
 import { queryClient } from './queries';
 import { formatSpan } from './stats';
 
@@ -349,6 +349,8 @@ export function runFigures(run: Pick<AdminRun, 'summary'>): [string, number | bo
 
 /** The figures a task reports as milliseconds (`<queue>/<name>` → its keys): shown as a length of time. */
 const RUN_SPAN_FIGURES: Readonly<Record<string, readonly string[]>> = { 'maint/fields-resync': ['again'] };
+/** The figures a task reports as a moment (Unix milliseconds): shown as a date and time. */
+const RUN_TIME_FIGURES: Readonly<Record<string, readonly string[]>> = { 'iap/voided': ['fromMs', 'toMs'] };
 
 /** A run figure's words (`jobs.summary.<queue>.<name>.<key>`); one without keeps the key as the job names it. */
 export function runFigureLabel(queue: string, name: string, key: string, t: Translate): ShownName {
@@ -356,10 +358,14 @@ export function runFigureLabel(queue: string, name: string, key: string, t: Tran
   return hasMessage(message) ? { name: t(message), mono: false } : { name: key, mono: true };
 }
 
-/** A run figure's value in the panel's digits: a length of time later for a span ("2 min later"), yes or no, else a number. */
+/** A run figure's value in the panel's digits: a length of time later for a span ("2 min later"), a date and time for a moment, yes or no, else a number. */
 export function runFigureValue(queue: string, name: string, key: string, value: number | boolean, t: Translate, locale: Locale): string {
   if (typeof value === 'boolean') return t(value ? 'common.yes' : 'common.no');
   if (RUN_SPAN_FIGURES[`${queue}/${name}`]?.includes(key)) return t('jobs.summary.later', { duration: unbreakable(formatShortSpan(value, locale)) });
+  if (RUN_TIME_FIGURES[`${queue}/${name}`]?.includes(key)) {
+    const at = new Date(value);
+    if (!Number.isNaN(at.getTime())) return formatDateTime(at.toISOString(), locale);
+  }
   return formatNumber(value, locale);
 }
 

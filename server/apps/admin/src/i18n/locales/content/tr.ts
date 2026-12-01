@@ -70,6 +70,7 @@ export const tr = {
   'content.order.saved': 'Sıra kaydedildi.',
 
   'content.fields.title': 'Profil alanları',
+  'content.fields.intro': 'Kişilerin profilinde doldurduğu alanlar, uygulamanın sorduğu sırayla.',
   'content.fields.new': 'Yeni alan',
   'content.fields.more': 'Diğer işlemler',
   'content.fields.resync': 'Filtreleri yeniden oluştur',
@@ -145,6 +146,7 @@ export const tr = {
   'content.fields.both.confirm': 'Gizli ve hassas yap',
 
   'content.prompts.title': 'Sorular',
+  'content.prompts.intro': 'Kişilerin profilinde yanıtladığı sorular, uygulamanın sırasıyla.',
   'content.prompts.new': 'Yeni soru',
   'content.prompts.empty': 'Henüz soru yok.',
   'content.prompts.col.prompt': 'Soru',
@@ -163,6 +165,7 @@ export const tr = {
   'content.prompts.off.confirm': 'Kapat',
 
   'content.texts.title': 'Uygulama metinleri',
+  'content.texts.intro': 'Uygulamanın tüm metinleri ve sunucunun iletileri; bir değişiklik birkaç dakika içinde uygulamalara ulaşır.',
   'content.texts.language': 'Dil',
   'content.texts.search': 'Metinlerde ara',
   'content.texts.searchClear': 'Aramayı temizle',

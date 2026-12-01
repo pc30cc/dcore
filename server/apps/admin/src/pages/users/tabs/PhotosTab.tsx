@@ -6,6 +6,7 @@ import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -18,14 +19,13 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
-import { cn } from '@/lib/utils';
 
-// Over a photo the tinted badges lose their contrast (dark mode most): solid fills in both themes.
-const overlayTone: Readonly<Record<AdminUserPhoto['status'], string>> = {
-  processing: 'bg-zinc-800 text-white',
-  review: 'bg-amber-400 text-amber-950',
-  approved: 'bg-emerald-600 text-white',
-  rejected: 'bg-red-600 text-white',
+// Over a photo the pill keeps its own opaque soft fill (AA on it in both themes), lifted off the picture by a shadow.
+const overlayVariant: Readonly<Record<AdminUserPhoto['status'], 'muted' | 'warning' | 'success' | 'destructive'>> = {
+  processing: 'muted',
+  review: 'warning',
+  approved: 'success',
+  rejected: 'destructive',
 };
 
 /**
@@ -68,13 +68,13 @@ export function PhotosTab({ user }: { user: AdminUserDetail }) {
 
   if (photos.isPending) return <TableSkeleton rows={2} />;
   if (photos.isError) return <LoadError error={photos.error} onRetry={() => void photos.refetch()} />;
-  if (photos.data.items.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t('user.noPhotos')}</p>;
+  if (photos.data.items.length === 0) return <EmptyState compact icon={ImageOff} title={t('user.noPhotos')} />;
   return (
     <>
-      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-6">
         {photos.data.items.map((photo) => (
-          <li key={photo.id} className="grid content-start gap-1.5">
-            <div className="relative aspect-[4/5] overflow-hidden rounded-lg border bg-muted">
+          <li key={photo.id} className="grid content-start gap-2">
+            <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-muted ring-1 ring-border">
               {photo.thumbUrl ? (
                 <img src={photo.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
               ) : (
@@ -82,11 +82,13 @@ export function PhotosTab({ user }: { user: AdminUserDetail }) {
                   <ImageOff className="size-6" />
                 </span>
               )}
-              <Badge className={cn('absolute start-1.5 top-1.5 shadow-sm ring-1 ring-black/10', overlayTone[photo.status])}>{t(`photoStatus.${photo.status}` as MessageKey)}</Badge>
+              <Badge variant={overlayVariant[photo.status]} dot className="absolute start-2 top-2 shadow-raised">
+                {t(`photoStatus.${photo.status}` as MessageKey)}
+              </Badge>
               {canDecide && photo.status !== 'processing' && (
                 <DropdownMenu dir={dir}>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="secondary" size="icon" className="absolute end-1.5 bottom-1.5 size-7 shadow-sm" aria-label={t('photos.menu')} disabled={busy}>
+                    <Button variant="outline" size="icon" className="absolute end-2 bottom-2 size-8 rounded-full bg-card shadow-raised" aria-label={t('photos.menu')} disabled={busy}>
                       <MoreHorizontal aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -111,7 +113,7 @@ export function PhotosTab({ user }: { user: AdminUserDetail }) {
                 </DropdownMenu>
               )}
             </div>
-            {photo.rejectReason && <span className="text-xs text-destructive">{t(`reason.photo.${photo.rejectReason}` as MessageKey)}</span>}
+            {photo.rejectReason && <span className="text-xs font-medium text-destructive">{t(`reason.photo.${photo.rejectReason}` as MessageKey)}</span>}
             {photo.modFlags.length > 0 && (
               <span className="flex flex-wrap gap-1">
                 {photo.modFlags.map((flag) => (

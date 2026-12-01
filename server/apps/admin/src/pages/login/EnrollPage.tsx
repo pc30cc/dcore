@@ -8,6 +8,7 @@ import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Wording } from '@/i18n/translate';
@@ -17,7 +18,10 @@ import { confirmCode, enroll } from '@/lib/auth';
 import { asApiError, isAbort } from '@/lib/http';
 import { groupSecret, pendingSignIn, type PendingSignIn } from '@/lib/signIn';
 import { signInProblem } from './authErrors';
+import { AUTH_BODY, AUTH_CARD, AUTH_HEAD, AUTH_TITLE } from './parts';
 import { useCodeStep } from './useCodeStep';
+
+const STEPS = ['enroll.step1', 'enroll.step2', 'enroll.step3'] as const;
 
 /**
  * First sign-in: sets up the authenticator app. The API makes a secret for
@@ -72,24 +76,25 @@ function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
 
   return (
     <AuthLayout step={2} total={2}>
-      <Card className="gap-5 shadow-md">
-        <CardHeader>
-          <div className="mb-2 flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Smartphone className="size-5" aria-hidden="true" />
-          </div>
-          <CardTitle className="text-xl" role="heading" aria-level={1}>{t('enroll.title')}</CardTitle>
-          <CardDescription>{t('enroll.subtitle')}</CardDescription>
+      <Card className={AUTH_CARD}>
+        <CardHeader className={AUTH_HEAD}>
+          <IconChip icon={Smartphone} tone="violet" size="lg" className="mb-2" />
+          <CardTitle className={AUTH_TITLE} role="heading" aria-level={1}>
+            {t('enroll.title')}
+          </CardTitle>
+          <CardDescription className="leading-relaxed">{t('enroll.subtitle')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-5">
-          <ol className="grid gap-1.5 text-sm text-muted-foreground">
-            <li>{t('enroll.step1')}</li>
-            <li>{t('enroll.step2')}</li>
-            <li>{t('enroll.step3')}</li>
+        <CardContent className={AUTH_BODY}>
+          {/* Each step's words carry its number. */}
+          <ol className="grid gap-2 rounded-xl border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-secondary-foreground">
+            {STEPS.map((step) => (
+              <li key={step}>{t(step)}</li>
+            ))}
           </ol>
 
           {secret.state === 'loading' && (
             <div className="flex flex-col items-center gap-3">
-              <Skeleton className="size-52 rounded-xl" />
+              <Skeleton className="size-56 rounded-2xl" />
               <Skeleton className="h-5 w-64" />
             </div>
           )}
@@ -107,7 +112,7 @@ function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
           {secret.state === 'ready' && (
             <div className="grid gap-4">
               <figure className="mx-auto grid justify-items-center gap-3">
-                <div className="rounded-xl border bg-white p-3 shadow-sm">
+                <div className="rounded-2xl border bg-white p-3 shadow-raised">
                   <QRCodeSVG
                     value={secret.enrollment.otpauthUri}
                     size={192}
@@ -125,7 +130,7 @@ function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
               <div className="grid gap-2">
                 <Label htmlFor="secret">{t('enroll.manual')}</Label>
                 <div className="flex gap-2">
-                  <code id="secret" dir="ltr" className="flex min-h-9 flex-1 items-center rounded-md border bg-muted/50 px-3 py-1.5 font-mono text-sm tracking-wide break-normal select-all">
+                  <code id="secret" dir="ltr" className="flex min-h-9 flex-1 items-center rounded-lg border border-border-strong bg-muted/50 px-3 py-1.5 font-mono text-sm font-medium tracking-wide break-normal select-all">
                     {groupSecret(secret.enrollment.secret)}
                   </code>
                   <Button type="button" variant="outline" size="icon" onClick={() => void copy(secret.enrollment.secret)} aria-label={copied ? t('common.copied') : t('enroll.copy')}>
@@ -156,7 +161,7 @@ function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
                 </AlertDescription>
               </Alert>
             )}
-            <Button type="submit" size="lg" className="w-full" disabled={step.busy || secret.state !== 'ready'}>
+            <Button type="submit" size="lg" gradient className="w-full" disabled={step.busy || secret.state !== 'ready'}>
               {step.busy ? t('totp.checking') : t('enroll.submit')}
             </Button>
           </form>

@@ -1,8 +1,9 @@
-import { LayoutGrid, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useI18n } from '@/i18n/useI18n';
 import { brand } from '@/lib/brand';
 import { cn } from '@/lib/utils';
+import { BrandMark } from './BrandMark';
 import { Preferences } from './Preferences';
 
 /**
@@ -21,8 +22,8 @@ export function AuthLayout({ step, total, children }: { step: number; total: num
         />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -start-24 size-[26rem] rounded-full bg-black/10 blur-3xl" />
         <div className="relative flex items-center gap-3 text-lg font-semibold">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary-foreground/15">
-            <LayoutGrid className="size-5" aria-hidden="true" />
+          <span className="flex size-11 items-center justify-center rounded-xl bg-card shadow-card">
+            <BrandMark className="size-8" />
           </span>
           {brand.shortName}
         </div>
@@ -36,9 +37,12 @@ export function AuthLayout({ step, total, children }: { step: number; total: num
         </p>
       </aside>
 
-      <main className="flex flex-col bg-muted/30">
+      <main className="flex flex-col bg-background">
         <div className="flex items-center justify-between gap-4 p-4 lg:p-6">
-          <span className="font-semibold lg:invisible">{brand.shortName}</span>
+          <span className="flex items-center gap-2 font-semibold lg:invisible">
+            <BrandMark className="size-6" />
+            {brand.shortName}
+          </span>
           <Preferences />
         </div>
         <div className="flex flex-1 items-center justify-center p-4 pb-16">

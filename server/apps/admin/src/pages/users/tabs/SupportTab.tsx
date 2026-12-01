@@ -1,4 +1,5 @@
 import type { AdminUserDetail } from '@app/shared';
+import { LifeBuoy } from 'lucide-react';
 import { Link } from 'react-router';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -22,7 +23,7 @@ export function SupportTab({ user }: { user: AdminUserDetail }) {
           <LoadError error={pages.error} onRetry={() => void pages.refetch()} />
         </div>
       ) : items.length === 0 ? (
-        <Empty text={t('user.support.empty')} />
+        <Empty icon={LifeBuoy} text={t('user.support.empty')} />
       ) : (
         <Table>
           <TableHeader>
@@ -38,7 +39,7 @@ export function SupportTab({ user }: { user: AdminUserDetail }) {
             {items.map((ticket) => (
               <TableRow key={ticket.id}>
                 <TableCell className="max-w-0 min-w-40 whitespace-normal">
-                  <Link to={`/support/${ticket.id}`} className="block rounded-md font-medium break-words outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <Link to={`/support/${ticket.id}`} className="block rounded-md font-semibold break-words hover:underline">
                     <bdi>{ticketTitle(ticket, t)}</bdi>
                   </Link>
                   {/* On a phone the status sits under the title (its column is hidden). */}
@@ -51,7 +52,7 @@ export function SupportTab({ user }: { user: AdminUserDetail }) {
                   <CategoryBadge category={ticket.category} />
                 </TableCell>
                 <TableCell className="hidden text-sm md:table-cell">{ticket.assignee ? <bdi>{ticket.assignee.displayName}</bdi> : <span className="text-muted-foreground">{t('common.none')}</span>}</TableCell>
-                <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDateTime(ticket.lastMessageAt, locale)}</TableCell>
+                <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">{formatDateTime(ticket.lastMessageAt, locale)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

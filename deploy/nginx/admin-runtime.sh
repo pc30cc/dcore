@@ -8,7 +8,9 @@
 #   /tmp/runtime/config.json  the same object, for readers that fetch it
 #   /tmp/runtime/index.html   the build's page of the default language
 #                             (index.<locale>.html: its <html lang dir> and
-#                             <title>), which nginx serves for every route
+#                             <title>), which nginx serves for every route;
+#                             without the bundled font's preload when a
+#                             run-time Persian font is set
 #   /tmp/runtime/csp.conf     the Content-Security-Policy header, from the
 #                             build's template with the origins filled in
 #
@@ -85,7 +87,13 @@ umask 022
 json=$(printf '{"apiOrigin":"%s","cdnOrigin":"%s","persianFontCss":"%s","persianFontFamily":"%s","defaultLocale":"%s"}' "$api_origin" "$cdn_origin" "$font_css" "$font_family" "$locale")
 printf '%s\n' "$json" > "$out/config.json.tmp"
 printf 'window.__APP_CONFIG__ = Object.freeze(%s);\n' "$json" > "$out/config.js.tmp"
-cp "$html_dir/index.$locale.html" "$out/index.html.tmp"
+if [ -n "$font_css" ]; then
+  # A run-time Persian font comes first; the bundled face is only its
+  # fallback, fetched when a glyph needs it, so the page stops preloading it.
+  sed '/<link rel="preload" [^>]*as="font"/d' "$html_dir/index.$locale.html" > "$out/index.html.tmp"
+else
+  cp "$html_dir/index.$locale.html" "$out/index.html.tmp"
+fi
 # The origins were checked to be scheme://host with [a-z0-9.-] only, so no
 # character that sed or nginx would read specially reaches the template.
 sed -e "s#@API_ORIGIN@#$api_origin#g" -e "s#@CDN_ORIGIN@#$cdn_origin#g" -e "s#@FONT_ORIGIN@#$font_origin#g" "$template" > "$out/csp.conf.tmp"

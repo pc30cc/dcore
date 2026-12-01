@@ -1,3 +1,4 @@
+import { UserPlus } from 'lucide-react';
 import { HBars } from '@/components/charts/HBars';
 import { Figures, StatsCard } from '@/components/charts/StatsCard';
 import { useI18n } from '@/i18n/useI18n';
@@ -19,6 +20,7 @@ export function FunnelCard({ range, className }: { range: StatsRange; className?
   return (
     <StatsCard
       title={t('stats.funnel.title')}
+      icon={UserPlus}
       className={className}
       state={cardState(query)}
       empty={empty}

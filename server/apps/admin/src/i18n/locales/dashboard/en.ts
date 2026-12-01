@@ -10,6 +10,8 @@ export const en = {
   'dashboard.updated': 'Updated {time}',
   'dashboard.stale': 'Not updated; trying again',
   'dashboard.waiting': 'Waiting for the background service',
+  'dashboard.statsLink': 'Full statistics',
+  'dashboard.hero.callsNow': 'Calls now',
   'dashboard.tile.online': 'Online now',
   'dashboard.tile.active': 'Active today',
   'dashboard.tile.signups': 'Sign-ups',

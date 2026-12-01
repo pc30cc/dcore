@@ -12,14 +12,14 @@ export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrim
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
-      className={cn('inline-flex h-10 w-fit items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground', className)}
+      className={cn('inline-flex w-fit items-center justify-center gap-1 text-muted-foreground', className)}
       {...props}
     />
   );
 }
 
 /**
- * A tab list that may be wider than its column: scrolls sideways (edge to
+ * Tabs as quiet pills: the chosen one in the accent's soft fill. A tab list that may be wider than its column: scrolls sideways (edge to
  * edge below the breakpoint the page undoes in className) and keeps the
  * selected tab in view.
  */
@@ -28,7 +28,7 @@ export function TabsScroller({ value, className, children }: { value: string; cl
   const ref = useRef<HTMLDivElement>(null);
   useSelectedInView(ref, value, locale);
   return (
-    <div ref={ref} data-slot="tabs-scroller" className={cn('-mx-4 overflow-x-auto px-4', className)}>
+    <div ref={ref} data-slot="tabs-scroller" className={cn('-mx-4 -my-1 overflow-x-auto px-4 py-1', className)}>
       {children}
     </div>
   );
@@ -39,9 +39,9 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'inline-flex h-full flex-1 items-center justify-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-[color,box-shadow] outline-none',
-        'hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
-        'data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30',
+        'inline-flex h-8 flex-1 items-center max-sm:h-10 justify-center gap-1.5 rounded-md px-3 text-[0.8125rem] font-medium whitespace-nowrap transition-colors',
+        'hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
+        'data-[state=active]:bg-primary-soft data-[state=active]:font-semibold data-[state=active]:text-primary',
         '[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4',
         className,
       )}

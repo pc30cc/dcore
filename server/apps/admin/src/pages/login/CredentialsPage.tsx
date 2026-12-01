@@ -1,10 +1,11 @@
-import { Eye, EyeOff, Info, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, Info, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useI18n } from '@/i18n/useI18n';
@@ -15,6 +16,7 @@ import { asApiError } from '@/lib/http';
 import { safeReturnPath, startPendingSignIn } from '@/lib/signIn';
 import { useSession } from '@/lib/useSession';
 import { signInProblem } from './authErrors';
+import { AUTH_BODY, AUTH_CARD, AUTH_HEAD, AUTH_TITLE } from './parts';
 
 interface LoginState {
   from?: unknown;
@@ -86,12 +88,15 @@ export function CredentialsPage() {
 
   return (
     <AuthLayout step={1} total={2}>
-      <Card className="gap-5 shadow-md">
-        <CardHeader>
-          <CardTitle className="text-xl" role="heading" aria-level={1}>{t('login.title')}</CardTitle>
-          <CardDescription>{t('login.subtitle')}</CardDescription>
+      <Card className={AUTH_CARD}>
+        <CardHeader className={AUTH_HEAD}>
+          <IconChip icon={LockKeyhole} tone="violet" size="lg" className="mb-2" />
+          <CardTitle className={AUTH_TITLE} role="heading" aria-level={1}>
+            {t('login.title')}
+          </CardTitle>
+          <CardDescription className="leading-relaxed">{t('login.subtitle')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4">
+        <CardContent className={AUTH_BODY}>
           {state.expired === true && (
             <Alert variant="warning">
               <Info aria-hidden="true" />
@@ -105,7 +110,7 @@ export function CredentialsPage() {
               <AlertDescription>{notice}</AlertDescription>
             </Alert>
           )}
-          <form className="grid gap-4" onSubmit={(event) => void submit(event)} noValidate>
+          <form className="grid gap-4.5" onSubmit={(event) => void submit(event)} noValidate>
             <div className="grid gap-2">
               <Label htmlFor="email">{t('login.email')}</Label>
               <Input id="email" type="email" autoComplete="username" dir="ltr" value={email} onChange={(event) => setEmail(event.target.value)} autoFocus required />
@@ -129,7 +134,7 @@ export function CredentialsPage() {
                   onClick={() => setReveal(!reveal)}
                   aria-pressed={reveal}
                   aria-label={reveal ? t('login.password.hide') : t('login.password.show')}
-                  className="absolute end-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="absolute end-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
                   {reveal ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                 </button>
@@ -143,11 +148,14 @@ export function CredentialsPage() {
                 </AlertDescription>
               </Alert>
             )}
-            <Button type="submit" size="lg" className="w-full" disabled={busy}>
+            <Button type="submit" size="lg" gradient className="mt-1 w-full" disabled={busy}>
               {busy ? t('login.submitting') : t('login.next')}
             </Button>
           </form>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t('login.lockHint')}</p>
+          <p className="flex items-start gap-2 border-t pt-4 text-xs leading-relaxed text-muted-foreground">
+            <ShieldCheck className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {t('login.lockHint')}
+          </p>
         </CardContent>
       </Card>
     </AuthLayout>

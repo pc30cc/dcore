@@ -1,9 +1,9 @@
 import type { AdminSystemHealth, AdminSystemQueues, AdminTask } from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Play } from 'lucide-react';
+import { CalendarClock, Hand, Play } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
@@ -11,13 +11,16 @@ import { formatDateTime, joinFacts, unbreakable } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
-import { formatShortSpan, runFigureLabel, runFigures, runFigureValue, runState, runTask, runTone, runWords, scheduleOf, scheduleText, scheduleUtc, systemKeys, taskLabel } from '@/lib/system';
+import { formatShortSpan, runFigureLabel, runFigures, runFigureValue, runState, runTask, runWords, scheduleOf, scheduleText, scheduleUtc, systemKeys, taskLabel, type RunState } from '@/lib/system';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { CardQuery, Shown, SystemCard } from './parts';
 
 /** After "Run now", the page reads the queues again this much later (the run takes a moment to start). */
 const RUN_REFRESH_MS = 5_000;
+
+/** A run's state as a pill with its dot. */
+const RUN_BADGE: Readonly<Record<RunState, 'success' | 'muted' | 'warning' | 'destructive'>> = { ok: 'success', skipped: 'muted', retrying: 'warning', failed: 'destructive' };
 
 /**
  * Every scheduled task (and every task started by hand only): when it runs,
@@ -51,12 +54,12 @@ export function TasksCard({ query, health, canWrite }: { query: UseQueryResult<A
   }
 
   return (
-    <SystemCard title={t('jobs.tasks.title')}>
+    <SystemCard title={t('jobs.tasks.title')} icon={CalendarClock}>
       <CardQuery query={query} rows={6}>
         {(data) => {
           const actions = canWrite && data.tasks.some((task) => task.runnable);
           return (
-            <div className="-mx-4 min-w-0 sm:-mx-5">
+            <div className="min-w-0">
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
@@ -121,14 +124,19 @@ function LastRun({ task, compact = false }: { task: AdminTask; compact?: boolean
     ...(state === 'failed' || state === 'retrying' ? [t('jobs.task.attempt', { attempt: run.attempt, attempts: run.attempts })] : []),
   ];
   return (
-    <span className="grid justify-items-start gap-0.5">
-      <span className="flex flex-wrap items-center gap-2">
-        <StatusDot tone={runTone[state]} className={cn(state === 'failed' && 'font-medium text-destructive')}>
+    <span className="grid justify-items-start gap-1">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <Badge variant={RUN_BADGE[state]} dot>
           {t(runWords[state])}
-        </StatusDot>
-        {run.manual && <Badge variant="muted">{t('jobs.task.manual')}</Badge>}
+        </Badge>
+        {run.manual && (
+          <Badge variant="outline">
+            <Hand aria-hidden="true" />
+            {t('jobs.task.manual')}
+          </Badge>
+        )}
       </span>
-      <span className="text-xs text-muted-foreground">{joinFacts(facts, locale)}</span>
+      <span className="text-xs text-muted-foreground tabular-nums">{joinFacts(facts, locale)}</span>
       {run.error && (
         <span dir="ltr" className="font-mono text-xs break-all text-destructive">
           {run.error}
@@ -145,11 +153,11 @@ function RunFigures({ task, run }: { task: AdminTask; run: NonNullable<AdminTask
   const figures = runFigures(run);
   if (figures.length === 0) return null;
   return (
-    <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+    <span className="flex max-w-md flex-wrap gap-1 pt-0.5 text-xs text-muted-foreground">
       {figures.map(([key, value]) => {
         const label = runFigureLabel(task.queue, task.name, key, t);
         return (
-          <span key={key} className="inline-flex items-baseline gap-1">
+          <span key={key} className="inline-flex min-w-0 items-baseline gap-1.5 rounded-md bg-muted px-2 py-0.5">
             {label.mono ? (
               <span dir="ltr" className="font-mono">
                 {label.name}
@@ -157,7 +165,7 @@ function RunFigures({ task, run }: { task: AdminTask; run: NonNullable<AdminTask
             ) : (
               <span>{label.name}</span>
             )}
-            <span className="tabular-nums text-foreground">{runFigureValue(task.queue, task.name, key, value, t, locale)}</span>
+            <span className="font-semibold text-foreground tabular-nums">{runFigureValue(task.queue, task.name, key, value, t, locale)}</span>
           </span>
         );
       })}
@@ -173,7 +181,7 @@ function TaskRow({ task, actions, blocked, onRun }: { task: AdminTask; actions: 
     <TableRow>
       <TableCell className="max-w-72">
         <span className="grid justify-items-start gap-1">
-          <Shown value={label} className="font-medium" />
+          <Shown value={label} className="font-semibold" />
           {/* Below md the schedule sits here, below sm the last run, below lg the next run, below xl the last success (their columns are hidden). */}
           <span className="text-xs text-muted-foreground md:hidden">
             <Schedule task={task} />
@@ -203,11 +211,13 @@ function TaskRow({ task, actions, blocked, onRun }: { task: AdminTask; actions: 
       <TableCell className="hidden text-sm md:table-cell">
         <Schedule task={task} />
       </TableCell>
-      <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground lg:table-cell">{task.nextAt ? formatDateTime(task.nextAt, locale) : t('common.none')}</TableCell>
+      <TableCell className="hidden text-sm whitespace-nowrap text-secondary-foreground lg:table-cell">{task.nextAt ? formatDateTime(task.nextAt, locale) : t('common.none')}</TableCell>
       <TableCell className="hidden sm:table-cell">
         <LastRun task={task} />
       </TableCell>
-      <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground xl:table-cell">{task.lastOkAt ? formatDateTime(task.lastOkAt, locale) : t('jobs.task.never')}</TableCell>
+      <TableCell className={cn('hidden text-sm whitespace-nowrap xl:table-cell', task.lastOkAt ? 'text-secondary-foreground' : 'text-muted-foreground')}>
+        {task.lastOkAt ? formatDateTime(task.lastOkAt, locale) : t('jobs.task.never')}
+      </TableCell>
       {actions && (
         <TableCell className="text-end">
           {task.runnable && (

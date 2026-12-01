@@ -1,4 +1,5 @@
 import { GRANT_DAYS_MAX, GRANT_START_AHEAD_DAYS_MAX, REVENUE_NOTE_MAX, type AdminGrantResult, type AdminUserPurchases, type AdminUserRef } from '@app/shared';
+import { CalendarCheck2, CalendarClock } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
@@ -35,6 +36,7 @@ import { usePlans, useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { cn } from '@/lib/utils';
 import { PersonField } from './PersonField';
 
 const DAY_MS = 86_400_000;
@@ -137,9 +139,10 @@ export function GrantDialog({ person, onClose }: { person: AdminUserRef | null; 
           <PersonField id={`${id}-person`} fixed={person} value={form.person} onChange={(value) => set('person', value, 'person')} error={problems.person} />
           {serverText.person && <p className="-mt-3 text-sm text-destructive">{serverText.person}</p>}
           {live.length > 0 && (
-            <ul className="-mt-2 grid gap-1 text-xs text-muted-foreground">
+            <ul className="-mt-2 grid gap-1.5 rounded-lg bg-info-soft px-3 py-2.5 text-[0.8125rem] text-info">
               {live.map((s) => (
-                <li key={`${s.store ?? 'admin'}-${s.plan}`}>
+                <li key={`${s.store ?? 'admin'}-${s.plan}`} className="flex items-start gap-2">
+                  <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <Worded text={(t) => t('grantDialog.current', { plan: planName(s.plan), date: formatDate(s.expiresAt, locale) })} />
                 </li>
               ))}
@@ -162,7 +165,15 @@ export function GrantDialog({ person, onClose }: { person: AdminUserRef | null; 
               <div className="flex flex-wrap items-center gap-2">
                 <Input {...control} inputMode="numeric" className="w-20 tabular-nums sm:w-28" value={form.days} onChange={(event) => set('days', event.target.value, 'days')} />
                 {GRANT_QUICK_DAYS.map((count) => (
-                  <Button key={count} type="button" variant={days === count ? 'secondary' : 'outline'} size="sm" onClick={() => set('days', formatPlain(count, locale), 'days')}>
+                  <Button
+                    key={count}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-pressed={days === count}
+                    className={cn('tabular-nums', days === count && 'border-primary-line bg-primary-soft text-primary hover:bg-primary-soft dark:bg-primary-soft')}
+                    onClick={() => set('days', formatPlain(count, locale), 'days')}
+                  >
                     {t('grantDialog.daysQuick', { count })}
                   </Button>
                 ))}
@@ -184,7 +195,12 @@ export function GrantDialog({ person, onClose }: { person: AdminUserRef | null; 
               </Field>
             )}
             {start !== 'day' && errors.start && <p className="text-sm text-destructive">{errors.start}</p>}
-            {endsAt && <p className="text-xs text-muted-foreground">{t('grantDialog.ends', { date: formatDate(endsAt, locale) })}</p>}
+            {endsAt && (
+              <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-secondary-foreground">
+                <CalendarCheck2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {t('grantDialog.ends', { date: formatDate(endsAt, locale) })}
+              </p>
+            )}
           </div>
           <Field
             id={`${id}-reason`}

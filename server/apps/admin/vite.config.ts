@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { findBrandsDir, loadBrand } from '@app/config';
 import { toPublicBrand } from '@app/shared';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
-import { brandIndexHtml, indexHtmlFor, panelLocaleOf } from './src/i18n/indexHtml';
+import { brandIndexHtml, fontLicenceName, indexHtmlFor, panelLocaleOf, withFontPreload } from './src/i18n/indexHtml';
+import { gradientVars, persianFamilies } from './src/lib/brandStyle';
 
 /**
  * The brand is read at build time (BRAND=<id>, default the neutral template)
@@ -13,7 +15,8 @@ import { brandIndexHtml, indexHtmlFor, panelLocaleOf } from './src/i18n/indexHtm
  * address at run time from /config.js, which the container writes when it
  * starts (src/lib/runtimeConfig.ts).
  */
-const publicBrand = toPublicBrand(loadBrand({ brandsDir: findBrandsDir(import.meta.dirname) }));
+const loadedBrand = loadBrand({ brandsDir: findBrandsDir(import.meta.dirname) });
+const publicBrand = toPublicBrand(loadedBrand);
 const brand = {
   id: publicBrand.id,
   appName: publicBrand.appName,
@@ -34,10 +37,12 @@ const brand = {
 const panelLocale = panelLocaleOf(process.env['ADMIN_DEFAULT_LOCALE'], brand);
 
 /**
- * Puts the brand's title and colour variables and the panel's language into
- * index.html, so the first paint is already branded and in that language,
- * and writes one copy per language of the brand (index.<locale>.html), which
- * the container serves for its ADMIN_DEFAULT_LOCALE.
+ * Puts the brand's title and colour variables (its gradient too, when white
+ * text reads on it) and the panel's language into index.html, so the first
+ * paint is already branded and in that language, and writes one copy per
+ * language of the brand (index.<locale>.html), which the container serves
+ * for its ADMIN_DEFAULT_LOCALE. The Persian family is the brand's, then the
+ * bundled face (index.css).
  */
 function brandHtml(): Plugin {
   const vars = [
@@ -46,7 +51,8 @@ function brandHtml(): Plugin {
     `--on-brand-light:${brand.colors.onBrand.light}`,
     `--on-brand-dark:${brand.colors.onBrand.dark}`,
     `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
-    `--font-persian:${JSON.stringify(brand.fonts.persian)}`,
+    `--font-persian:${persianFamilies(brand.fonts.persian)}`,
+    ...gradientVars(loadedBrand.colors),
   ].join(';');
   const page = { appName: brand.appName, defaultLocale: brand.defaultLocale, locales: brand.locales, style: `<style>:root{${vars}}</style>` };
   return {
@@ -57,19 +63,36 @@ function brandHtml(): Plugin {
   };
 }
 
-/** index.<locale>.html beside the built index.html, for every language of the brand. */
+/** The Persian face's file as the build names it (src/assets/fonts). */
+const PERSIAN_FONT_FILE = /(^|\/)vazirmatn-fa-[\w-]+\.woff2$/;
+
+/**
+ * index.<locale>.html beside the built index.html, for every language of
+ * the brand; the Persian pages ask for the Persian face early. The face's
+ * licence (OFL) is written beside it, under the font's own hashed name.
+ */
 function localePages(): Plugin {
+  let base = '/';
   return {
     name: 'locale-pages',
     apply: 'build',
     enforce: 'post',
+    configResolved(config) {
+      base = config.base;
+    },
     generateBundle(_options, bundle) {
       const index = bundle['index.html'];
       if (index?.type !== 'asset') throw new Error('the build wrote no index.html');
       const html = typeof index.source === 'string' ? index.source : new TextDecoder().decode(index.source);
+      const font = Object.keys(bundle).find((name) => PERSIAN_FONT_FILE.test(name));
+      if (!font) throw new Error('the build wrote no Persian font file');
+      // Named after the font's hashed file: /assets/ is cached for a year as immutable, so a new cut brings its own licence file.
+      this.emitFile({ type: 'asset', fileName: fontLicenceName(font), source: readFileSync(path.resolve(import.meta.dirname, 'src/assets/fonts/OFL.txt'), 'utf8') });
+      const preload = (locale: string) => (locale === 'fa' ? `${base}${font}` : null);
       for (const locale of brand.locales) {
-        this.emitFile({ type: 'asset', fileName: `index.${locale}.html`, source: indexHtmlFor(html, locale, brand.appName) });
+        this.emitFile({ type: 'asset', fileName: `index.${locale}.html`, source: withFontPreload(indexHtmlFor(html, locale, brand.appName), preload(locale)) });
       }
+      index.source = withFontPreload(html, preload(panelLocale));
     },
   };
 }

@@ -1,15 +1,16 @@
 import type { AdminBannedTerm, BannedTermMatch, BannedTermScope, BannedTermSeverity, Locale, SideEffects } from '@app/shared';
-import { Ban, MoreHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Ban, ChevronDown, MoreHorizontal, Pencil, Plus, Search, SearchX, Trash2, X } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -29,7 +30,6 @@ import { showToast } from '@/lib/toast';
 import { savedToast } from '@/lib/users';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { EmptyLine } from './QueueParts';
 
 interface TermResult {
   term: AdminBannedTerm;
@@ -62,7 +62,9 @@ export function TermsPage() {
     if (busy) return;
     setBusy(true);
     try {
-      await apiRequest(`/v1/admin/banned-terms/${term.id}`, { method: 'DELETE' });
+      await apiRequest(`/v1/admin/banned-terms/${term.id}`, {
+        method: 'DELETE',
+      });
       changed();
       showToast((t) => t('terms.removed'));
       setRemoving(null);
@@ -80,7 +82,7 @@ export function TermsPage() {
         title={t('terms.title')}
         actions={
           writer && (
-            <Button onClick={() => setEditing('new')}>
+            <Button gradient onClick={() => setEditing('new')}>
               <Plus aria-hidden="true" />
               {t('terms.new')}
             </Button>
@@ -88,54 +90,56 @@ export function TermsPage() {
         }
       />
       <Card className="gap-0 overflow-hidden py-0">
-        <div className="border-b p-3">
-          <form role="search" className="flex min-w-0 items-center gap-2" onSubmit={search}>
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                type="text"
-                enterKeyHint="search"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={t('terms.search')}
-                aria-label={t('terms.search')}
-                autoComplete="off"
-                className="ps-9"
-              />
-            </div>
-            {q && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t('terms.searchClear')}
-                onClick={() => {
-                  setDraft('');
-                  setParams({}, { replace: true });
-                }}
-              >
-                <X aria-hidden="true" />
+        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+          <form role="search" className="relative min-w-0 flex-1 sm:max-w-md" onSubmit={search}>
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="text"
+              enterKeyHint="search"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={t('terms.search')}
+              aria-label={t('terms.search')}
+              autoComplete="off"
+              className={cn('h-10 ps-9', q ? 'pe-32' : 'pe-24')}
+            />
+            <span className="absolute inset-y-1 end-1 flex items-center gap-1">
+              {q && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label={t('terms.searchClear')}
+                  onClick={() => {
+                    setDraft('');
+                    setParams({}, { replace: true });
+                  }}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              )}
+              <Button type="submit" variant="secondary" size="sm" className="h-8">
+                {t('common.search')}
               </Button>
-            )}
-            <Button type="submit" variant="secondary">
-              {t('common.search')}
-            </Button>
+            </span>
           </form>
         </div>
         {terms.isPending ? (
-          <TableSkeleton />
+          <TableSkeleton rows={6} />
         ) : terms.isError && items.length === 0 ? (
           <div className="p-4">
             <LoadError error={terms.error} onRetry={() => void terms.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyLine text={q ? t('terms.noMatch') : t('terms.empty')} />
+          <EmptyState icon={q ? SearchX : Ban} title={q ? t('terms.noMatch') : t('terms.empty')} />
         ) : (
           <TermTable rows={items} writer={writer} onEdit={setEditing} onRemove={setRemoving} />
         )}
         {terms.hasNextPage && (
-          <div className="border-t p-3 text-center">
+          <div className="flex justify-center border-t px-4 py-3">
             <Button variant="outline" size="sm" onClick={() => void terms.fetchNextPage()} disabled={terms.isFetchingNextPage}>
+              <ChevronDown aria-hidden="true" />
               {t('common.loadMore')}
             </Button>
           </div>
@@ -158,7 +162,7 @@ export function TermsPage() {
         title={t('terms.remove.title')}
         description={
           removing && (
-            <span className="text-foreground">
+            <span className="block rounded-lg border bg-muted px-3.5 py-2.5 text-foreground">
               <TermText term={removing} />
             </span>
           )
@@ -172,11 +176,21 @@ export function TermsPage() {
   );
 }
 
+/** A term as typed: words wrap whole (a word longer than the line breaks only then); a pattern, which has no words, breaks anywhere. */
 function TermText({ term }: { term: AdminBannedTerm }) {
   return (
-    <bdi dir={term.match === 'regex' ? 'ltr' : 'auto'} className={cn('text-sm wrap-anywhere', term.match === 'regex' && 'font-mono')}>
+    <bdi dir={term.match === 'regex' ? 'ltr' : 'auto'} className={cn('text-sm', term.match === 'regex' ? 'font-mono wrap-anywhere' : 'break-words')}>
       {term.term}
     </bdi>
+  );
+}
+
+function SeverityBadge({ severity }: { severity: AdminBannedTerm['severity'] }) {
+  const { t } = useI18n();
+  return (
+    <Badge variant={severityTone[severity]} dot>
+      {t(`termSeverity.${severity}` as MessageKey)}
+    </Badge>
   );
 }
 
@@ -203,7 +217,7 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
         <TableRow className="hover:bg-transparent">
           <TableHead>{t('terms.col.term')}</TableHead>
           <TableHead className="hidden sm:table-cell">{t('terms.col.match')}</TableHead>
-          <TableHead>{t('terms.col.severity')}</TableHead>
+          <TableHead className="hidden sm:table-cell">{t('terms.col.severity')}</TableHead>
           <TableHead className="hidden md:table-cell">{t('terms.col.where')}</TableHead>
           <TableHead className="hidden lg:table-cell">{t('terms.col.language')}</TableHead>
           <TableHead>{t('terms.col.active')}</TableHead>
@@ -217,22 +231,26 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
       <TableBody>
         {rows.map((term) => (
           <TableRow key={term.id} className={cn(!term.active && 'text-muted-foreground')}>
-            <TableCell className="max-w-72">
+            {/* On a phone the severity sits under the term (its column is hidden), so the term keeps the row's width. */}
+            <TableCell className="max-w-72 min-w-36 font-medium whitespace-normal">
               <TermText term={term} />
+              <span className="mt-1.5 flex sm:hidden">
+                <SeverityBadge severity={term.severity} />
+              </span>
             </TableCell>
             <TableCell className="hidden text-sm sm:table-cell">{t(`termMatch.${term.match}` as MessageKey)}</TableCell>
-            <TableCell>
-              <Badge variant={severityTone[term.severity]}>{t(`termSeverity.${term.severity}` as MessageKey)}</Badge>
+            <TableCell className="hidden sm:table-cell">
+              <SeverityBadge severity={term.severity} />
             </TableCell>
             <TableCell className="hidden md:table-cell">
               <span className="flex max-w-64 flex-wrap gap-1 lg:max-w-none">
                 {term.scope.length === termScopes.length ? (
-                  <Badge variant="muted" className="font-normal">
+                  <Badge variant="outline" className="font-normal">
                     {t('terms.scope.all')}
                   </Badge>
                 ) : (
                   term.scope.map((scope) => (
-                    <Badge key={scope} variant="muted" className="font-normal">
+                    <Badge key={scope} variant="outline" className="font-normal">
                       {t(`termScope.${scope}` as MessageKey)}
                     </Badge>
                   ))
@@ -251,9 +269,9 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
                 />
               ) : (
                 // A reader sees the state as words, not as a switch they cannot use.
-                <StatusDot tone={term.active ? 'green' : 'gray'}>
+                <Badge variant={term.active ? 'success' : 'muted'} dot>
                   {term.active ? t('terms.state.on') : t('terms.state.off')}
-                </StatusDot>
+                </Badge>
               )}
             </TableCell>
             {writer && (
@@ -289,7 +307,10 @@ function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; o
   const id = useId();
   const [form, setForm] = useState<TermForm>(() => termFormOf(term));
   // Keys, worded when drawn: a language switch with the dialog open words them again.
-  const [problems, setProblems] = useState<{ term?: MessageKey | undefined; scope?: MessageKey | undefined }>({});
+  const [problems, setProblems] = useState<{
+    term?: MessageKey | undefined;
+    scope?: MessageKey | undefined;
+  }>({});
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<TermForm>) => setForm((current) => ({ ...current, ...patch }));
 
@@ -308,8 +329,14 @@ function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; o
     setBusy(true);
     try {
       const result = term
-        ? await apiRequest<TermResult>(`/v1/admin/banned-terms/${term.id}`, { method: 'PATCH', body })
-        : await apiRequest<TermResult>('/v1/admin/banned-terms', { method: 'POST', body });
+        ? await apiRequest<TermResult>(`/v1/admin/banned-terms/${term.id}`, {
+            method: 'PATCH',
+            body,
+          })
+        : await apiRequest<TermResult>('/v1/admin/banned-terms', {
+            method: 'POST',
+            body,
+          });
       onDone(result);
     } catch (failure) {
       const problem = asApiError(failure);
@@ -372,7 +399,10 @@ function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; o
                     onChange={(event) => {
                       const next: BannedTermScope[] = event.target.checked ? [...form.scope, scope] : form.scope.filter((s) => s !== scope);
                       set({ scope: next });
-                      setProblems((current) => ({ ...current, scope: undefined }));
+                      setProblems((current) => ({
+                        ...current,
+                        scope: undefined,
+                      }));
                     }}
                   />
                   {t(`termScope.${scope}` as MessageKey)}

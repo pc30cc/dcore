@@ -1,13 +1,14 @@
 import { SUPPORT_SETTINGS_BOUNDS, type AdminSupportReply, type AdminSupportSettings, type AdminSupportTag, type Locale, type SupportCategory } from '@app/shared';
-import { ArrowLeft, ArrowRight, Pencil, Plus, Settings } from 'lucide-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Info, MessageSquareText, Pencil, Plus, Tag, Tags } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardHead } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -41,9 +42,9 @@ export function SupportSettingsPage() {
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
-        icon={Settings}
+        crumb={t('support.settings')}
         eyebrow={
-          <Link to="/support" className="inline-flex items-center gap-1 hover:text-foreground">
+          <Link to="/support" className="inline-flex items-center gap-1.5 rounded-sm transition-colors hover:text-foreground">
             <Back className="size-4" aria-hidden="true" />
             {t('support.title')}
           </Link>
@@ -205,8 +206,9 @@ function TimesCard({ settings, manager }: { settings: AdminSupportSettings; mana
           <Fragment key={field}>{number(field, t(label))}</Fragment>
         ))}
       </div>
-      <fieldset className="grid gap-3">
-        <legend className="mb-3 text-sm font-medium">{t('supportSettings.categoryHours')}</legend>
+      {/* The hours per category in a quiet inset: each falls back to the default (its placeholder) when left empty. */}
+      <fieldset className="grid gap-3 rounded-lg border bg-muted/50 px-4 pt-3 pb-4">
+        <legend className="float-start mb-1 w-full text-sm font-semibold">{t('supportSettings.categoryHours')}</legend>
         {/* Labels share a two-line height, so the inputs stay on one line and a range error hangs below its own input. */}
         <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3 sm:grid-cols-4 xl:grid-cols-7 [&_label]:min-h-10 [&_label]:items-end">
           {supportCategories.map((code) => (
@@ -226,22 +228,15 @@ function TimesCard({ settings, manager }: { settings: AdminSupportSettings; mana
           ))}
         </div>
       </fieldset>
-      <p className="text-sm text-muted-foreground">{t('supportSettings.retention', { days: formatNumber(settings.retentionDays, locale) })}</p>
+      <p className="flex items-start gap-2 text-[0.8125rem] text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {t('supportSettings.retention', { days: formatNumber(settings.retentionDays, locale) })}
+      </p>
     </SettingsCard>
   );
 }
 
 // ─── Saved replies ──────────────────────────────────────────────────────────
-
-/** A list card's title bar, with its action at the end. */
-function CardBar({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
-      <h2 className="py-0.5 text-base font-semibold">{title}</h2>
-      {children}
-    </div>
-  );
-}
 
 function RepliesCard({ manager }: { manager: boolean }) {
   const { t, locale } = useI18n();
@@ -250,14 +245,18 @@ function RepliesCard({ manager }: { manager: boolean }) {
   const [open, setOpen] = useState<AdminSupportReply | 'new' | null>(null);
   return (
     <Card className="gap-0 overflow-hidden py-0">
-      <CardBar title={t('supportReplies.title')}>
-        {manager && (
-          <Button size="sm" variant="outline" onClick={() => setOpen('new')}>
-            <Plus aria-hidden="true" />
-            {t('supportReplies.add')}
-          </Button>
-        )}
-      </CardBar>
+      <CardHead
+        icon={MessageSquareText}
+        title={t('supportReplies.title')}
+        actions={
+          manager && (
+            <Button size="sm" variant="outline" onClick={() => setOpen('new')}>
+              <Plus aria-hidden="true" />
+              {t('supportReplies.add')}
+            </Button>
+          )
+        }
+      />
       {replies.isPending ? (
         <TableSkeleton rows={3} />
       ) : replies.isError ? (
@@ -265,7 +264,7 @@ function RepliesCard({ manager }: { manager: boolean }) {
           <LoadError error={replies.error} onRetry={() => void replies.refetch()} />
         </div>
       ) : items.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t('ticket.savedReplies.empty')}</p>
+        <EmptyState compact icon={MessageSquareText} title={t('ticket.savedReplies.empty')} />
       ) : (
         <Table>
           <TableHeader>
@@ -283,7 +282,7 @@ function RepliesCard({ manager }: { manager: boolean }) {
             {items.map((reply) => (
               <TableRow key={reply.id}>
                 <TableCell className="max-w-0 min-w-36 whitespace-normal">
-                  <button type="button" onClick={() => setOpen(reply)} className="block rounded-md text-start font-medium break-words outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <button type="button" onClick={() => setOpen(reply)} className="block rounded-sm text-start font-semibold break-words hover:underline">
                     <bdi>{reply.title}</bdi>
                   </button>
                   <span className="mt-1 block text-xs text-muted-foreground md:hidden">{reply.category ? t(`supportCategory.${reply.category}`) : t('supportReplies.anyCategory')}</span>
@@ -300,7 +299,7 @@ function RepliesCard({ manager }: { manager: boolean }) {
                 <TableCell>
                   <LanguageChips texts={reply.body} />
                 </TableCell>
-                <TableCell className="hidden text-sm text-muted-foreground tabular-nums sm:table-cell">{formatPlain(reply.sort, locale)}</TableCell>
+                <TableCell className="hidden text-sm text-secondary-foreground tabular-nums sm:table-cell">{formatPlain(reply.sort, locale)}</TableCell>
                 <TableCell className="text-end">
                   {manager && (
                     <Button variant="ghost" size="icon" onClick={() => setOpen(reply)} aria-label={t('supportReplies.editFor', { title: reply.title })} title={t('common.edit')}>
@@ -342,14 +341,18 @@ function TagsCard({ manager }: { manager: boolean }) {
 
   return (
     <Card className="gap-0 overflow-hidden py-0">
-      <CardBar title={t('supportTags.title')}>
-        {manager && (
-          <Button size="sm" variant="outline" onClick={() => setOpen('new')}>
-            <Plus aria-hidden="true" />
-            {t('supportTags.add')}
-          </Button>
-        )}
-      </CardBar>
+      <CardHead
+        icon={Tags}
+        title={t('supportTags.title')}
+        actions={
+          manager && (
+            <Button size="sm" variant="outline" onClick={() => setOpen('new')}>
+              <Plus aria-hidden="true" />
+              {t('supportTags.add')}
+            </Button>
+          )
+        }
+      />
       <div>
         {tags.isPending ? (
           <TableSkeleton rows={2} />
@@ -358,23 +361,32 @@ function TagsCard({ manager }: { manager: boolean }) {
             <LoadError error={tags.error} onRetry={() => void tags.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t('supportTags.empty')}</p>
+          <EmptyState compact icon={Tags} title={t('supportTags.empty')} />
         ) : (
           <ul className="grid sm:grid-cols-2">
             {items.map((tag) => (
-              <li key={tag.id} className="flex min-w-0 items-center gap-3 border-b px-4 py-2.5 sm:odd:border-e">
+              <li key={tag.id} className="flex min-h-14 min-w-0 items-center gap-3 border-b px-5 py-2.5 last:border-b-0 sm:odd:border-e sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0">
+                <Tag className={cn('size-4 shrink-0', tag.active ? 'text-secondary-foreground' : 'text-muted-foreground')} strokeWidth={1.75} aria-hidden="true" />
                 <span className={cn('min-w-0 flex-1 truncate text-sm font-medium', !tag.active && 'text-muted-foreground')} title={tag.name}>
                   <bdi>{tag.name}</bdi>
                 </span>
                 {manager ? (
                   <>
-                    <Switch checked={tag.active} disabled={switching === tag.id} onCheckedChange={(active) => void setActive(tag, active)} aria-label={t('supportTags.activeFor', { name: tag.name })} dir={dir} />
+                    <Switch
+                      checked={tag.active}
+                      disabled={switching === tag.id}
+                      onCheckedChange={(active) => void setActive(tag, active)}
+                      aria-label={t('supportTags.activeFor', { name: tag.name })}
+                      dir={dir}
+                    />
                     <Button variant="ghost" size="icon" className="size-8" onClick={() => setOpen(tag)} aria-label={t('supportTags.renameFor', { name: tag.name })} title={t('supportTags.rename')}>
                       <Pencil aria-hidden="true" />
                     </Button>
                   </>
                 ) : (
-                  <StatusDot tone={tag.active ? 'green' : 'gray'}>{tag.active ? t('supportTags.active') : t('supportTags.inactive')}</StatusDot>
+                  <Badge variant={tag.active ? 'success' : 'muted'} dot>
+                    {tag.active ? t('supportTags.active') : t('supportTags.inactive')}
+                  </Badge>
                 )}
               </li>
             ))}

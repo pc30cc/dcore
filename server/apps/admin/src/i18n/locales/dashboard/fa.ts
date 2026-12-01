@@ -11,6 +11,8 @@ export const fa = {
   'dashboard.updated': 'به‌روزرسانی {time}',
   'dashboard.stale': 'به‌روز نشد؛ دوباره تلاش می‌شود',
   'dashboard.waiting': 'در انتظار سرویس پس‌زمینه',
+  'dashboard.statsLink': 'آمار کامل',
+  'dashboard.hero.callsNow': 'تماس در جریان',
   'dashboard.tile.online': 'هم‌اکنون آنلاین',
   'dashboard.tile.active': 'فعال امروز',
   'dashboard.tile.signups': 'ثبت‌نام‌ها',
@@ -67,7 +69,7 @@ export const fa = {
   'stats.provider.col.failed': 'ناموفق',
   'stats.provider.col.rate': 'نرخ خطا',
 
-  'stats.utc': 'روزها به وقت UTC · آخرین روز کامل {day}',
+  'stats.utc': 'روزها به وقت UTC، آخرین روز کامل {day}',
   'stats.utcNone': 'روزها به وقت UTC',
   'stats.range': 'بازه',
   'stats.range.days': '{n} روز',

@@ -1,4 +1,5 @@
 import type { AdminAppText } from '@app/shared';
+import { Lock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -9,17 +10,19 @@ import { cn } from '@/lib/utils';
 export function TextBadges({ text }: { text: AdminAppText }) {
   const { t } = useI18n();
   const stores = storesChanged(text);
-  const badges: { key: string; label: string; tone: 'muted' | 'secondary' | 'warning' | 'outline' }[] = [];
-  if (text.override) badges.push({ key: 'changed', label: t('content.texts.changed'), tone: 'secondary' });
-  for (const store of stores) badges.push({ key: `changed-${store}`, label: t('content.texts.changedFor', { store: t(`store.${store}` as MessageKey) }), tone: 'secondary' });
-  if (text.locked) badges.push({ key: 'locked', label: t('content.texts.locked'), tone: 'outline' });
+  // Changed here: the brand's pill with its dot; locked: an outline with a lock; one build's only: quiet; unknown to this version: amber.
+  const badges: { key: string; label: string; tone: 'default' | 'muted' | 'warning' | 'outline'; dot?: boolean; lock?: boolean }[] = [];
+  if (text.override) badges.push({ key: 'changed', label: t('content.texts.changed'), tone: 'default', dot: true });
+  for (const store of stores) badges.push({ key: `changed-${store}`, label: t('content.texts.changedFor', { store: t(`store.${store}` as MessageKey) }), tone: 'default', dot: true });
+  if (text.locked) badges.push({ key: 'locked', label: t('content.texts.locked'), tone: 'outline', lock: true });
   if (text.flavor) badges.push({ key: 'flavor', label: t('content.texts.only', { store: t(`store.${text.flavor}` as MessageKey) }), tone: 'muted' });
-  if (text.default === null) badges.push({ key: 'unknown', label: t('content.texts.unknown'), tone: 'warning' });
+  if (text.default === null) badges.push({ key: 'unknown', label: t('content.texts.unknown'), tone: 'warning', dot: true });
   if (badges.length === 0) return null;
   return (
     <span className="flex flex-wrap gap-1">
       {badges.map((badge) => (
-        <Badge key={badge.key} variant={badge.tone} className="font-normal">
+        <Badge key={badge.key} variant={badge.tone} dot={badge.dot ?? false}>
+          {badge.lock && <Lock aria-hidden="true" />}
           {badge.label}
         </Badge>
       ))}
@@ -39,7 +42,7 @@ export function TextValue({ value, kind, appName = null, className }: { value: s
         part.kind === 'text' ? (
           <span key={index}>{part.text}</span>
         ) : (
-          <code key={index} dir="ltr" className={cn('mx-0.5 inline-block rounded bg-muted px-1 font-mono text-[0.75em] leading-normal text-muted-foreground')}>
+          <code key={index} dir="ltr" className={cn('mx-0.5 inline-block rounded-md bg-muted px-1.5 font-mono text-[0.75em] leading-normal text-secondary-foreground ring-1 ring-border ring-inset')}>
             {part.text}
           </code>
         ),

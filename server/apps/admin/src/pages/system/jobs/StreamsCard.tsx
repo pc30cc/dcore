@@ -1,6 +1,6 @@
 import type { AdminSystemStreams, StreamName } from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Eye, TriangleAlert } from 'lucide-react';
+import { Database, Eye, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -10,11 +10,9 @@ import { formatSpan } from '@/lib/stats';
 import { lagTone, streamDelayMs } from '@/lib/system';
 import { cn } from '@/lib/utils';
 import { DeadLettersDialog } from './DeadLettersDialog';
-import { CardQuery, SystemCard } from './parts';
+import { CardQuery, Figure, SystemCard, TONE_TEXT } from './parts';
 
 type Stream = AdminSystemStreams['streams'][number];
-
-const TONE_TEXT = { green: '', amber: 'font-medium text-amber-700 dark:text-amber-300', red: 'font-medium text-destructive' } as const;
 
 /**
  * The write-behind streams of likes, matches and messages: what waits to be
@@ -27,10 +25,10 @@ export function StreamsCard({ query, canWrite }: { query: UseQueryResult<AdminSy
   const { t } = useI18n();
   const [open, setOpen] = useState<StreamName | null>(null);
   return (
-    <SystemCard title={t('jobs.streams.title')}>
+    <SystemCard title={t('jobs.streams.title')} icon={Database}>
       <CardQuery query={query}>
         {(data) => (
-          <div className="-mx-4 min-w-0 sm:-mx-5">
+          <div className="min-w-0">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -73,9 +71,9 @@ function StreamRow({ stream, onView }: { stream: Stream; onView: () => void }) {
     <TableRow>
       <TableCell className="max-w-56">
         <span className="grid gap-1">
-          <span className="font-medium">{name}</span>
+          <span className="font-semibold">{name}</span>
           {!stream.group && (
-            <span className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-warning">
               <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
               {t('jobs.stream.noGroup')}
             </span>
@@ -96,10 +94,14 @@ function StreamRow({ stream, onView }: { stream: Stream; onView: () => void }) {
       </TableCell>
       <TableCell className="hidden text-end tabular-nums sm:table-cell">{waiting}</TableCell>
       <TableCell className="hidden text-end tabular-nums sm:table-cell">{formatNumber(stream.pending, locale)}</TableCell>
-      <TableCell className={cn('hidden text-end tabular-nums sm:table-cell', TONE_TEXT[tone])}>{delayText}</TableCell>
+      <TableCell className="hidden text-end tabular-nums sm:table-cell">
+        <Figure tone={tone}>{delayText}</Figure>
+      </TableCell>
       <TableCell className="hidden text-end tabular-nums md:table-cell">{formatNumber(stream.consumers, locale)}</TableCell>
       <TableCell className="hidden text-end tabular-nums text-muted-foreground xl:table-cell">{formatNumber(stream.length, locale)}</TableCell>
-      <TableCell className={cn('text-end tabular-nums', stream.dead > 0 && 'font-medium text-destructive')}>{formatNumber(stream.dead, locale)}</TableCell>
+      <TableCell className={cn('text-end tabular-nums', stream.dead === 0 && 'text-muted-foreground')}>
+        <Figure tone={stream.dead > 0 ? 'red' : 'green'}>{formatNumber(stream.dead, locale)}</Figure>
+      </TableCell>
       <TableCell className="text-end">
         <Button variant="ghost" size="sm" disabled={stream.dead === 0} onClick={onView} aria-label={t('jobs.dead.viewOf', { stream: name })} title={t('jobs.dead.viewOf', { stream: name })}>
           <Eye aria-hidden="true" />

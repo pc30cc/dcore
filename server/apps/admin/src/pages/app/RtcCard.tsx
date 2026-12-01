@@ -1,4 +1,5 @@
 import type { Locale, RtcSettingsView } from '@app/shared';
+import { ArrowLeft, ArrowRight, RadioTower } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -75,10 +76,11 @@ export function RtcCard() {
 }
 
 function RtcEditor({ view }: { view: RtcSettingsView }) {
-  const { t, locale } = useI18n();
+  const { t, locale, dir } = useI18n();
   const { me } = useSession();
   const id = useId();
   const plain = (n: number) => formatPlain(n, locale);
+  const Onward = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const [initial, setInitial] = useState<RtcForm>(() => ({
     wsUrl: view.wsUrl ?? '',
     turnUrls: view.turnUrls.join('\n'),
@@ -179,6 +181,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
 
   return (
     <SettingsCard
+      icon={RadioTower}
       title={t('providers.rtc.title')}
       writable
       dirty={dirty}
@@ -199,19 +202,17 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
           error={errors['wsUrl']}
           hint={
             !form.wsUrl.trim() && view.effectiveWsUrl ? (
-              <>
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
                 <bdi dir="ltr" className="font-mono">
                   {view.effectiveWsUrl}
                 </bdi>
                 {isOwner(me) && (
-                  <>
-                    {' · '}
-                    <Link to="/hosts" className="text-primary hover:underline">
-                      {t('nav.hosts')}
-                    </Link>
-                  </>
+                  <Link to="/hosts" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                    {t('nav.hosts')}
+                    <Onward className="size-3" aria-hidden="true" />
+                  </Link>
                 )}
-              </>
+              </span>
             ) : undefined
           }
         >
@@ -284,7 +285,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
               {view.sharedSecret.stored && (
                 <Button
                   type="button"
-                  variant={form.removeSecret ? 'secondary' : 'ghost'}
+                  variant={form.removeSecret ? 'secondary' : 'outline'}
                   size="sm"
                   aria-pressed={form.removeSecret}
                   onClick={() =>

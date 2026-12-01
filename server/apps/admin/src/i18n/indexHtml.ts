@@ -64,6 +64,29 @@ export function brandIndexHtml(html: string, brand: IndexBrand, locale: Locale):
 
 const HTML_TAG = /<html\b[^>]*>/i;
 const TITLE = /<title>[^<]*<\/title>/i;
+const PRELOAD = /\s*<link rel="preload" href="[^"]*" as="font" type="font\/woff2" crossorigin>/g;
+
+/**
+ * A page with the Persian face asked for early (`href`, the built font
+ * file), so Persian text is drawn in it from the first paint; null takes
+ * that request out (a page in another language never fetches the file).
+ */
+export function withFontPreload(html: string, href: string | null): string {
+  const bare = html.replace(PRELOAD, '');
+  if (href === null) return bare;
+  if (!/<\/head>/i.test(bare)) throw new Error('index.html has no </head>');
+  return bare.replace(/<\/head>/i, `  <link rel="preload" href="${escapeHtml(href)}" as="font" type="font/woff2" crossorigin>\n  </head>`);
+}
+
+/**
+ * The name of the font's licence file in the build: the font's own hashed
+ * name with `.OFL.txt`, so a re-cut font (a new hash) brings a new licence
+ * file instead of one a year-long immutable cache would keep serving.
+ */
+export function fontLicenceName(font: string): string {
+  if (!font.endsWith('.woff2')) throw new Error(`not a woff2 file: ${font}`);
+  return font.replace(/\.woff2$/, '.OFL.txt');
+}
 
 /** A built index.html as the page of `locale`: only `<html lang dir>` and `<title>` change. */
 export function indexHtmlFor(html: string, locale: Locale, appName: string): string {

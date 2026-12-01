@@ -63,7 +63,7 @@ describe('the admins page', () => {
     renderPanel('/system/admins', api);
     await screen.findByText('Admin 2');
     expect(screen.getAllByText('Moderator').length).toBeGreaterThan(0);
-    expect(screen.getByText('Disabled')).toBeTruthy();
+    expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0);
     expect(screen.getByText('You')).toBeTruthy();
     expect(screen.queryByRole('button', { name: `Actions for ${owner.displayName}` })).toBeNull();
     expect(screen.getByRole('button', { name: 'Actions for Admin 2' })).toBeTruthy();
@@ -105,7 +105,7 @@ describe('the admins page', () => {
     const confirm = await screen.findByRole('alertdialog');
     expect(api.of('POST /v1/admin/admins/2/reset-totp')).toHaveLength(0);
     await user.click(within(confirm).getByRole('button', { name: 'Reset authenticator' }));
-    await screen.findByText('Authenticator not set up yet');
+    expect((await screen.findAllByText('Authenticator not set up yet')).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: 'Actions for Admin 2' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Change name and roles' }));

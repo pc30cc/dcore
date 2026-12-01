@@ -124,3 +124,47 @@ describe('the text queue', () => {
     expect(document.getElementById(about.getAttribute('aria-describedby')!)?.textContent).toBe('Approved');
   });
 });
+
+describe('the text queue’s look', () => {
+  /** The cards of the queue, in order. */
+  const cards = () => screen.getAllByRole('article');
+  const gradients = () => [...document.querySelectorAll('main .bg-brand-gradient')];
+
+  it('marks the person J and K move to: their Approve is the screen’s one gradient action, with the A cap', async () => {
+    renderPanel('/moderation/texts', queueApi());
+    await screen.findByText('Person 1 of 2', LIVE);
+    expect(cards()[0]!.getAttribute('aria-current')).toBe('true');
+    expect(gradients()).toHaveLength(1);
+    expect(cards()[0]!.contains(gradients()[0]!)).toBe(true);
+    expect(gradients()[0]!.getAttribute('aria-keyshortcuts')).toBe('A');
+    key('KeyJ', 'j');
+    await screen.findByText('Person 2 of 2', LIVE);
+    expect(cards()[1]!.getAttribute('aria-current')).toBe('true');
+    expect(cards()[0]!.getAttribute('aria-current')).toBeNull();
+    expect(gradients()).toHaveLength(1);
+    expect(cards()[1]!.contains(gradients()[0]!)).toBe(true);
+    // The other person's Approve is a quiet outline button without a key.
+    const other = within(cards()[0]!).getByRole('button', { name: /^Approve/ });
+    expect(other.className).not.toContain('bg-brand-gradient');
+    expect(other.getAttribute('aria-keyshortcuts')).toBeNull();
+    key('KeyK', 'k');
+    await screen.findByText('Person 1 of 2', LIVE);
+    expect(cards()[0]!.contains(gradients()[0]!)).toBe(true);
+  });
+
+  it('shows the queue’s keys as caps, and the whole sentence to a screen reader', async () => {
+    renderPanel('/moderation/texts', queueApi());
+    await screen.findByText('About text 1');
+    const hint = screen.getByText('Keys work by position: A approve, R reject, J next, K previous.').closest('p')!;
+    expect([...hint.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['J', 'K', 'A', 'R']);
+  });
+
+  it('shows a reader only the keys that move', async () => {
+    signInAs(reader);
+    renderPanel('/moderation/texts', queueApi());
+    await screen.findByText('About text 1');
+    const hint = screen.getByText('Keys work by position: A approve, R reject, J next, K previous.').closest('p')!;
+    expect([...hint.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['J', 'K']);
+    expect(gradients()).toHaveLength(0);
+  });
+});

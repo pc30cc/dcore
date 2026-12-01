@@ -159,6 +159,8 @@ describe('the report page', () => {
   it('makes Hold and report the strong action on a threat', async () => {
     renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reason: 'threat' }));
     expect((await screen.findByRole('button', { name: 'Hold and report' })).className).toContain('bg-destructive');
+    // Then it is the one loud action: Close with action stays a plain button, without the gradient.
+    expect(screen.getByRole('button', { name: 'Close with action' }).className).not.toContain('bg-brand-gradient');
   });
 
   it('shows the whole name of the people in it, and the same hold colours as the holds page', async () => {
@@ -298,5 +300,33 @@ describe('the report page', () => {
     await user.click(within(again).getByRole('button', { name: 'Close with action' }));
     await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/resolve`)[0]?.body).toEqual({ resolution: 'ban' }));
     await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/moderation/reports?view=mine'));
+  });
+});
+
+describe('the report page’s look', () => {
+  it('ends the top bar’s trail with the report, and makes Close with action the one gradient action', async () => {
+    renderPanel(`/moderation/reports/${ID}`, reportApi());
+    await screen.findByRole('button', { name: 'Close with action' });
+    const trail = screen.getByRole('navigation', { name: 'Where you are' });
+    expect(trail.textContent).toContain('Reports');
+    expect(trail.textContent).toContain('Report');
+    const gradients = [...document.querySelectorAll('main .bg-brand-gradient')];
+    expect(gradients).toHaveLength(1);
+    expect(gradients[0]!.textContent).toBe('Close with action');
+  });
+
+  it('draws the history as a timeline, the newest line marked', async () => {
+    const at = '2026-11-25T12:00:00.000Z';
+    const history = [
+      { id: '96', at, admin: { id: '3', displayName: 'Mina' }, action: 'report.resolve' },
+      { id: '95', at, admin: null, action: 'report.assign' },
+    ];
+    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { history }));
+    const card = (await screen.findByRole('heading', { name: 'History' })).closest('section')!;
+    const items = within(card).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const dots = items.map((li) => li.querySelector('span[aria-hidden="true"]')!.className);
+    expect(dots[0]).toContain('bg-primary');
+    expect(dots[1]).not.toContain('bg-primary');
   });
 });

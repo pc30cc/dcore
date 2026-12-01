@@ -152,6 +152,64 @@ describe('the inbox', () => {
   });
 });
 
+describe('the inbox by keyboard', () => {
+  const three = () =>
+    page([summaryOf('31', { subject: 'First one' }), summaryOf('32', { subject: 'Second one' }), summaryOf('33', { subject: 'Third one', user: { id: NIKA, name: null, status: 'active' } })]);
+  const titleLink = (title: string) => screen.getByRole('link', { name: new RegExp(`^Open “${title}”`) });
+  const rowOf = (title: string) => titleLink(title).closest('tr')!;
+
+  it('moves through the requests with J and K, marks the row reached and opens it with Enter, keeping the view for the way back', async () => {
+    const api = inboxApi({ 'GET /v1/admin/tickets': three, 'GET /v1/admin/tickets/32': () => detailOf('32', { subject: 'Second one' }) });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/support?view=waiting', api);
+    await screen.findByText('Third one');
+    // The keys are named for a screen reader as one sentence.
+    expect(screen.getByText('J and K move through the list, Enter opens')).toBeTruthy();
+    await user.keyboard('j');
+    // Focus lands on the request's own link (not the person's), and the row is marked.
+    expect(document.activeElement).toBe(titleLink('First one'));
+    expect(rowOf('First one').getAttribute('data-active')).toBe('true');
+    await user.keyboard('jj');
+    expect(document.activeElement).toBe(titleLink('Third one'));
+    // The last row stays the last.
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(titleLink('Third one'));
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(titleLink('Second one'));
+    expect(rowOf('Second one').getAttribute('data-active')).toBe('true');
+    expect(rowOf('Third one').hasAttribute('data-active')).toBe(false);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/support/32'));
+    expect(router.state.location.state).toEqual({ from: '?view=waiting' });
+  });
+
+  it('starts from the last request with K, and leaves the keys to the search box and to a modifier', async () => {
+    const user = userEvent.setup();
+    renderPanel('/support', inboxApi({ 'GET /v1/admin/tickets': three }));
+    await screen.findByText('Third one');
+    const box = screen.getByRole('textbox', { name: 'Find a request' });
+    await user.click(box);
+    await user.keyboard('jk');
+    expect((box as HTMLInputElement).value).toBe('jk');
+    expect(document.activeElement).toBe(box);
+    expect(document.querySelector('[data-active]')).toBeNull();
+    await user.click(document.body);
+    await user.keyboard('{Control>}j{/Control}');
+    expect(document.querySelector('[data-active]')).toBeNull();
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(titleLink('Third one'));
+  });
+
+  it('leaves the keys alone while a filter is chosen', async () => {
+    const user = userEvent.setup();
+    renderPanel('/support', inboxApi({ 'GET /v1/admin/tickets': three }));
+    await screen.findByText('Third one');
+    screen.getByRole('combobox', { name: 'Category' }).focus();
+    await user.keyboard('j');
+    expect(document.querySelector('[data-active]')).toBeNull();
+  });
+});
+
 function ticketApi(handlers: Record<string, Handler> = {}, detail = detailOf('12')) {
   return fakeApi({
     'GET /v1/admin/tickets/12': () => detail,
@@ -187,9 +245,31 @@ describe('a request', () => {
     expect(screen.getByText('Assigned to Mina Karimi', { selector: 'li span' })).toBeTruthy();
     expect(screen.getByText('System replied')).toBeTruthy();
     expect(screen.getByText('Other requests')).toBeTruthy();
-    // The meta line: the build and the language replies are written in.
+    // The meta line: the build and the language replies are written in, each value in the stronger ink after its words.
     expect(screen.getByText('Cafe Bazaar')).toBeTruthy();
-    expect(screen.getByText('Language: Persian')).toBeTruthy();
+    expect(screen.getByText('Persian', { selector: '.font-semibold' }).parentElement?.textContent).toBe('Language: Persian');
+  });
+
+  it('reads the thread by day, with the time alone in each bubble, and draws the note in amber with its own mark', async () => {
+    renderPanel('/support/12', ticketApi());
+    await screen.findByRole('heading', { level: 1, name: 'Charged twice' });
+    const thread = screen.getByRole('heading', { name: 'Conversation' }).closest('section')!;
+    // The three messages were written on one day: one divider names it, each bubble shows its time of day only.
+    expect(within(thread).getAllByRole('heading', { level: 3 })).toHaveLength(1);
+    const items = within(thread).getAllByRole('listitem');
+    expect(items[0]!.querySelector('time')?.textContent).not.toMatch(/2026/);
+    // The note: amber, dashed, a lock on its badge, and its own mark beside it (decorative).
+    const note = items[2]!.querySelector('.border-dashed')!;
+    expect(note.className).toContain('bg-warning-soft');
+    expect(within(items[2]!).getByText('Internal note').closest('[data-slot="badge"]')?.querySelector('svg')).not.toBeNull();
+    expect(items[2]!.querySelector('[aria-hidden="true"].bg-warning-soft')).not.toBeNull();
+    // The person's side carries their face (or its stand-in), the team's the accent's mark.
+    expect(items[1]!.querySelector('[aria-hidden="true"].bg-primary-soft')).not.toBeNull();
+    // The page's one gradient action is Send.
+    expect(document.querySelectorAll('.bg-brand-gradient')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Send' }).className).toContain('bg-brand-gradient');
+    // The top bar's trail ends with the page's short name.
+    expect(within(screen.getByRole('navigation', { name: 'Where you are' })).getByText('Request')).toBeTruthy();
   });
 
   it('sends a reply with a client id and no rev, clears the draft, and keeps the id for a retry after a failure', async () => {

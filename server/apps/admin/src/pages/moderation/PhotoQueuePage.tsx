@@ -1,5 +1,5 @@
 import type { AdminPhotoDecision, AdminQueuePhoto, PhotoRejectReason } from '@app/shared';
-import { Check, Eye, ImageIcon, ImageOff, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronDown, Eye, EyeOff, ImageIcon, ImageOff, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ReasonPicker } from '@/components/moderation/ReasonPicker';
@@ -23,9 +23,15 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { EmptyQueue, Kbd, QueuePosition, QueueProgress, RefreshButton } from './QueueParts';
+import { EmptyQueue, Kbd, QueueKeysHint, QueuePosition, QueueProgress, RefreshButton } from './QueueParts';
 
-const flagTone = (flag: string) => (flag === 'nudity' || flag === 'possible_minor' ? 'destructive' : 'outline');
+const flagTone = (flag: string) => (flag === 'nudity' || flag === 'possible_minor' ? 'destructive' : 'warning');
+
+/** A thumbnail's state as the bar under it (the words are beside it for a screen reader). */
+const OTHER_STATUS: Readonly<Record<string, string>> = {
+  approved: 'bg-success-dot',
+  rejected: 'bg-destructive-dot',
+};
 
 /** Below lg the decision pane sits above the grid: a tap on a thumbnail brings it into view. */
 const WIDE = '(min-width: 64rem)';
@@ -86,7 +92,14 @@ export function PhotoQueuePage() {
     const columns = Math.max(1, getComputedStyle(event.currentTarget).gridTemplateColumns.split(' ').filter(Boolean).length);
     const forward = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
     const back = dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
-    const moves: Record<string, number> = { [forward]: index + 1, [back]: index - 1, ArrowDown: index + columns, ArrowUp: index - columns, Home: 0, End: items.length - 1 };
+    const moves: Record<string, number> = {
+      [forward]: index + 1,
+      [back]: index - 1,
+      ArrowDown: index + columns,
+      ArrowUp: index - columns,
+      Home: 0,
+      End: items.length - 1,
+    };
     const to = moves[event.key];
     if (to === undefined) return;
     event.preventDefault();
@@ -95,7 +108,11 @@ export function PhotoQueuePage() {
 
   function tap(i: number) {
     select(i);
-    if (!window.matchMedia?.(WIDE).matches) pane.current?.scrollIntoView?.({ block: 'start', behavior: motionBehavior() });
+    if (!window.matchMedia?.(WIDE).matches)
+      pane.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: motionBehavior(),
+      });
   }
 
   function leave(photo: AdminQueuePhoto) {
@@ -111,7 +128,10 @@ export function PhotoQueuePage() {
     try {
       const path = `/v1/admin/moderation/photos/${photo.id}/${rejectWith ? 'reject' : 'approve'}`;
       // `from`: decided by someone else since this queue was read is a 409 that keeps their decision.
-      const result = await apiRequest<AdminPhotoDecision>(path, { method: 'POST', body: rejectWith ? { reason: rejectWith, from: 'review' } : { from: 'review' } });
+      const result = await apiRequest<AdminPhotoDecision>(path, {
+        method: 'POST',
+        body: rejectWith ? { reason: rejectWith, from: 'review' } : { from: 'review' },
+      });
       leave(photo);
       setRejecting(null);
       // The photo leaving the list and the live region are the answer: a toast would cover the pane's buttons.
@@ -152,14 +172,28 @@ export function PhotoQueuePage() {
     onPrevious: () => select(index - 1),
   });
 
-  const options = useMemo(() => photoReasons.map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t]);
+  const options = useMemo(
+    () =>
+      photoReasons.map((name) => ({
+        value: name,
+        label: t(`reason.photo.${name}` as MessageKey),
+      })),
+    [t],
+  );
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
         icon={ImageIcon}
         title={t('photos.title')}
-        meta={current ? <QueueProgress text={position(index + 1)} /> : undefined}
+        meta={
+          current ? (
+            <>
+              <QueueProgress text={position(index + 1)} />
+              <QueueKeysHint approve={canDecide} reject={canDecide} className="hidden md:flex" />
+            </>
+          ) : undefined
+        }
         actions={<RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
       {current && <QueuePosition text={position(index + 1)} done={done && t(done)} />}
@@ -170,12 +204,12 @@ export function PhotoQueuePage() {
       ) : !current ? (
         <>
           {done && <QueuePosition text="" done={t(done)} />}
-          <EmptyQueue />
+          <EmptyQueue icon={ImageIcon} />
         </>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <div className="grid gap-4">
-            <ul ref={grid} className="grid grid-cols-3 gap-3 sm:grid-cols-4" aria-label={t('photos.title')} onKeyDown={onGridKey}>
+            <ul ref={grid} className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3" aria-label={t('photos.title')} onKeyDown={onGridKey}>
               {items.map((photo, i) => (
                 <li key={photo.id}>
                   <button
@@ -189,7 +223,7 @@ export function PhotoQueuePage() {
                     aria-current={i === index ? 'true' : undefined}
                     aria-label={factsOf([photo.user.name ?? photo.user.id, position(i + 1), ...photo.modFlags.map((flag) => t(`modFlag.${flag}` as MessageKey))], locale)}
                     className={cn(
-                      'relative block aspect-[4/5] w-full overflow-hidden rounded-lg border bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                      'group relative block aspect-[4/5] w-full overflow-hidden rounded-xl bg-muted shadow-card ring-1 ring-border transition-shadow hover:shadow-raised',
                       i === index && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
                     )}
                   >
@@ -197,10 +231,15 @@ export function PhotoQueuePage() {
                       <img src={photo.thumbUrl} alt="" loading="lazy" className={cn('size-full object-cover', hidden(photo) && 'scale-110 blur-xl')} />
                     ) : (
                       <span className="grid size-full place-items-center text-muted-foreground" aria-hidden="true">
-                        <ImageOff className="size-6" />
+                        <ImageOff className="size-6" strokeWidth={1.75} />
                       </span>
                     )}
-                    {isSensitive(photo.modFlags) && <span className="absolute end-1.5 top-1.5 size-2.5 rounded-full bg-red-600 ring-2 ring-background" aria-hidden="true" />}
+                    {photo.thumbUrl && hidden(photo) && (
+                      <span className="absolute inset-0 m-auto grid size-9 place-items-center rounded-full bg-black/40 text-white" aria-hidden="true">
+                        <EyeOff className="size-4" strokeWidth={1.75} />
+                      </span>
+                    )}
+                    {isSensitive(photo.modFlags) && <span className="absolute end-2 top-2 size-2.5 rounded-full bg-destructive-dot ring-2 ring-card" aria-hidden="true" />}
                   </button>
                 </li>
               ))}
@@ -208,6 +247,7 @@ export function PhotoQueuePage() {
             {queue.hasNextPage && (
               <div className="text-center">
                 <Button variant="outline" size="sm" onClick={() => void queue.fetchNextPage()} disabled={queue.isFetchingNextPage}>
+                  <ChevronDown aria-hidden="true" />
                   {t('common.loadMore')}
                 </Button>
               </div>
@@ -215,79 +255,81 @@ export function PhotoQueuePage() {
           </div>
           <section
             ref={pane}
-            className="order-first grid scroll-mt-20 gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5 lg:sticky lg:top-20 lg:order-none"
+            className="order-first grid scroll-mt-20 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card lg:sticky lg:top-20 lg:order-none"
             aria-label={t('photos.focused')}
           >
-            <div className="relative grid max-h-[70vh] place-items-center overflow-hidden rounded-lg bg-muted">
+            <div className="relative m-3 mb-0 grid max-h-[64vh] place-items-center overflow-hidden rounded-lg bg-muted">
               {current.url ? (
-                <img src={current.url} alt="" className={cn('max-h-[70vh] w-full object-contain', hidden(current) && 'scale-110 blur-2xl')} />
+                <img src={current.url} alt="" className={cn('max-h-[64vh] w-full object-contain', hidden(current) && 'scale-110 blur-2xl')} />
               ) : (
                 <span className="grid aspect-[4/5] w-full place-items-center text-muted-foreground" aria-hidden="true">
-                  <ImageOff className="size-10" />
+                  <ImageOff className="size-10" strokeWidth={1.5} />
                 </span>
               )}
               {current.url && hidden(current) && (
-                <Button variant="secondary" className="absolute shadow-md" onClick={() => setRevealed((set) => new Set(set).add(current.id))}>
+                <Button variant="outline" className="absolute shadow-raised" onClick={() => setRevealed((set) => new Set(set).add(current.id))}>
                   <Eye aria-hidden="true" />
                   {t('photos.show')}
                 </Button>
               )}
             </div>
-            {current.modFlags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {current.modFlags.map((flag) => (
-                  <Badge key={flag} variant={flagTone(flag)}>
-                    {t(`modFlag.${flag}` as MessageKey)}
-                  </Badge>
-                ))}
-              </div>
-            )}
-            <div className="grid gap-2">
-              <UserRef user={current.user} />
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                {current.user.age !== null && <span>{t('photos.age', { age: formatNumber(current.user.age, locale) })}</span>}
-                {current.user.gender && <span>{t(`gender.${current.user.gender}` as MessageKey)}</span>}
-                {current.user.country && <span>{regionName(current.user.country, locale)}</span>}
-                {current.user.verified && (
-                  <Badge variant="success">
-                    <ShieldCheck aria-hidden="true" />
-                    {t('user.badge.verified')}
-                  </Badge>
-                )}
-              </p>
-            </div>
-            {current.others.length > 0 && (
-              <div className="grid gap-2">
-                <h2 className="text-sm font-medium">{t('photos.others')}</h2>
-                <ul className="flex flex-wrap gap-2">
-                  {current.others.map((other) => (
-                    <li key={other.id} className="relative size-14 overflow-hidden rounded-md border bg-muted" title={t(`photoStatus.${other.status}` as MessageKey)}>
-                      {other.thumbUrl ? (
-                        <img src={other.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
-                      ) : (
-                        <span className="grid size-full place-items-center text-muted-foreground" aria-hidden="true">
-                          <ImageOff className="size-4" />
-                        </span>
-                      )}
-                      <span className="sr-only">{t(`photoStatus.${other.status}` as MessageKey)}</span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'absolute inset-x-0 bottom-0 h-1',
-                          other.status === 'approved' ? 'bg-emerald-600' : other.status === 'rejected' ? 'bg-red-600' : 'bg-amber-400',
-                        )}
-                      />
-                    </li>
+            <div className="grid gap-4 px-5 pt-4 pb-5">
+              {current.modFlags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {current.modFlags.map((flag) => (
+                    <Badge key={flag} variant={flagTone(flag)} dot>
+                      {t(`modFlag.${flag}` as MessageKey)}
+                    </Badge>
                   ))}
-                </ul>
+                </div>
+              )}
+              <div className="grid gap-2">
+                <UserRef user={current.user} size={40} />
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground">
+                  {current.user.age !== null && (
+                    <span>
+                      {t('photos.age', {
+                        age: formatNumber(current.user.age, locale),
+                      })}
+                    </span>
+                  )}
+                  {current.user.gender && <span>{t(`gender.${current.user.gender}` as MessageKey)}</span>}
+                  {current.user.country && <span>{regionName(current.user.country, locale)}</span>}
+                  {current.user.verified && (
+                    <Badge variant="success">
+                      <ShieldCheck aria-hidden="true" />
+                      {t('user.badge.verified')}
+                    </Badge>
+                  )}
+                </p>
               </div>
-            )}
+              {current.others.length > 0 && (
+                <div className="grid gap-2">
+                  <h2 className="text-xs font-semibold text-muted-foreground">{t('photos.others')}</h2>
+                  <ul className="flex flex-wrap gap-2">
+                    {current.others.map((other) => (
+                      <li key={other.id} className="relative size-14 overflow-hidden rounded-lg bg-muted ring-1 ring-border" title={t(`photoStatus.${other.status}` as MessageKey)}>
+                        {other.thumbUrl ? (
+                          <img src={other.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
+                        ) : (
+                          <span className="grid size-full place-items-center text-muted-foreground" aria-hidden="true">
+                            <ImageOff className="size-4" />
+                          </span>
+                        )}
+                        <span className="sr-only">{t(`photoStatus.${other.status}` as MessageKey)}</span>
+                        <span aria-hidden="true" className={cn('absolute inset-x-0 bottom-0 h-1', OTHER_STATUS[other.status] ?? 'bg-warning-dot')} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
             {canDecide && (
-              <div className="grid grid-cols-2 gap-2">
-                <Button onClick={() => void decide(current, null)} disabled={busy || hidden(current)} aria-keyshortcuts="A">
+              <div className="grid grid-cols-2 gap-2 border-t px-5 py-4">
+                <Button gradient onClick={() => void decide(current, null)} disabled={busy || hidden(current)} aria-keyshortcuts="A">
                   <Check aria-hidden="true" />
                   {t('queue.approve')}
-                  <Kbd>A</Kbd>
+                  <Kbd inline>A</Kbd>
                 </Button>
                 <Button variant="outline" onClick={() => openReject(current)} disabled={busy} aria-keyshortcuts="R">
                   <X aria-hidden="true" />
@@ -302,7 +344,9 @@ export function PhotoQueuePage() {
       <ConfirmDialog
         open={rejecting !== null}
         onOpenChange={(open) => !open && !busy && setRejecting(null)}
-        title={t('photos.reject.title', { name: rejecting?.user.name ?? rejecting?.user.id ?? '' })}
+        title={t('photos.reject.title', {
+          name: rejecting?.user.name ?? rejecting?.user.id ?? '',
+        })}
         description={null}
         confirmLabel={t('queue.reject')}
         destructive
@@ -320,9 +364,9 @@ export function PhotoQueuePage() {
 function QueueSkeleton() {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]" aria-hidden="true">
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3">
         {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="aspect-[4/5] w-full rounded-lg" />
+          <Skeleton key={i} className="aspect-[4/5] w-full rounded-xl" />
         ))}
       </div>
       <Skeleton className="order-first aspect-[4/5] w-full rounded-xl lg:order-none" />

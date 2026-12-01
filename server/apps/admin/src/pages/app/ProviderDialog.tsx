@@ -1,4 +1,5 @@
 import type { AdminProvider } from '@app/shared';
+import { TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
@@ -34,6 +35,7 @@ import {
 } from '@/lib/providerForm';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 
 /**
  * Sets a provider's credentials: on or off, its settings, and its secrets.
@@ -116,7 +118,7 @@ export function ProviderDialog({ provider, onClose }: { provider: AdminProvider;
           <DialogTitle>{t('providers.edit.title', { name })}</DialogTitle>
         </DialogHeader>
         <form className="grid gap-5" onSubmit={submit} noValidate autoComplete="off">
-          <div className="flex items-center gap-3">
+          <div className={cn('flex min-h-12 items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors', form.enabled ? 'border-primary-line bg-primary-soft' : 'bg-card')}>
             <label htmlFor={`${id}-enabled`} className="min-w-0 flex-1 text-sm font-medium">
               {t('providers.enabled')}
             </label>
@@ -238,7 +240,8 @@ export function ProviderDialog({ provider, onClose }: { provider: AdminProvider;
             );
           })}
           {notice && (
-            <p className="text-sm text-destructive" aria-live="polite">
+            <p className="flex items-start gap-2 rounded-lg bg-destructive-soft px-3.5 py-2.5 text-sm text-destructive" aria-live="polite">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <Worded text={notice} />
             </p>
           )}
