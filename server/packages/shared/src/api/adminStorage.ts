@@ -333,22 +333,39 @@ export const storageTestSteps = [
   'list',
   'delete',
   'gone',
+  'images',
   'rmd',
   'rate',
 ] as const;
 export type StorageTestStep = (typeof storageTestSteps)[number];
 
+/**
+ * The code of the S3 Test's `images` step when calls on photo-named keys are refused (403) while the same calls on
+ * plain names are answered: something between the deployment and the bucket (a CDN, a proxy, a public bucket domain)
+ * changes signed requests for image files, so every copy would fail.
+ */
+export const STORAGE_REQUEST_ALTERED = 'request_altered';
+
 export const storageListModes = ['mlsd', 'list-a', 'list'] as const;
 
-/** storage_member_state.last_test: `settingsVersion` is the version the Test ran under. */
+const storageStoredTestStepSchema = z.object({ step: z.enum(storageTestSteps), ok: z.boolean(), ms: count, code: storageCodeSchema.optional().catch(undefined) });
+
+/**
+ * storage_member_state.last_test: `settingsVersion` is the version the Test ran under. Its steps are read one by one:
+ * a step this build does not know (written by a newer worker during a deploy) is left out, the others are kept.
+ */
 export const storageStoredTestSchema = z.object({
   at: epochMs,
   ok: z.boolean(),
   settingsVersion: z.string().max(64),
   steps: z
-    .array(z.object({ step: z.enum(storageTestSteps), ok: z.boolean(), ms: count, code: storageCodeSchema.optional().catch(undefined) }))
+    .array(z.unknown())
     .max(40)
-    .catch([]),
+    .catch([])
+    .transform((items) => items.flatMap((item) => {
+      const step = storageStoredTestStepSchema.safeParse(item);
+      return step.success ? [step.data] : [];
+    })),
   listMode: z.enum(storageListModes).optional().catch(undefined),
   rateCodes: z.array(storageCodeSchema).max(10).optional().catch(undefined),
   /** false: the listing found keys outside our grammar (turning on needs the acknowledgement). */

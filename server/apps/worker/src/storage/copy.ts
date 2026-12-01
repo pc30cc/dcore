@@ -18,6 +18,7 @@ import {
 import type { Job } from 'bullmq';
 import type { JobContext } from '../queues/types.js';
 import { NO_VIEW_RETRY_MS, VARIANT_MAX_BYTES, failureCode, later, storageOf } from './common.js';
+import { copyFailureFacts, copyStep } from './failures.js';
 import { enterLane } from './lanes.js';
 import { memberGate } from './members.js';
 import type { StoragePool } from './pool.js';
@@ -34,6 +35,9 @@ import type { StoragePool } from './pool.js';
  * (bounded) when the breaker is open, no permit is free, the member is slow
  * or needs a Test; the last failed attempt goes there too. Walks, the check
  * and the repair copy inline through `copyVersion`, never one job per key.
+ * A failed attempt is logged (`CopyFailureLog`: the member's first at once,
+ * then at most once a minute with the failures counted since, those held
+ * inside a minute at its end).
  */
 
 export type CopyOutcome = 'copied' | 'present' | 'source_missing';
@@ -54,31 +58,36 @@ export function storedBody(view: StorageView, member: StorageViewMember, photoId
   return sealObject(member.dataKey, sealedObjectAad(view.deploymentId, member.id, photoVariantKey(photoId, blobVer, size)), bytes);
 }
 
-/** Copies one photo version from the primary to a member (each size it keeps). Throws on a failed call. */
+/** The headers a copy's PUT carries (a sealed copy is opaque bytes, and no cache may keep it); the Test sends the same. */
+export function variantPutOptions(member: Pick<StorageViewMember, 'encrypt'>): { contentType: string; cacheControl: string | undefined } {
+  return member.encrypt ? { contentType: 'application/octet-stream', cacheControl: undefined } : { contentType: PHOTO_VARIANT_MIME, cacheControl: PHOTO_VARIANT_CACHE_CONTROL };
+}
+
+/** Copies one photo version from the primary to a member (each size it keeps). Throws on a failed call (its call named, `copyStageOf`). */
 export async function copyVersion(view: StorageView, member: StorageViewMember, photoId: string, blobVer: number, signal: AbortSignal, options: { force?: boolean } = {}): Promise<CopyOutcome> {
   const primary = view.members.get(view.primaryId);
   if (!primary?.driver || !member.driver) throw Object.assign(new Error('no driver'), { code: 'no_driver' });
+  const to = member.driver;
+  const from = primary.driver;
   let copied = false;
   for (const size of storedSizes(member.copies)) {
     const source = photoVariantKey(photoId, blobVer, size);
     const target = variantLocation(member.kind, photoId, blobVer, size);
     // `force`: the check found a copy whose bytes differ (same size): it is written again.
-    const there = options.force ? null : await member.driver.head(target.bucket, target.name, { signal });
+    const there = options.force ? null : await copyStep('target_head', () => to.head(target.bucket, target.name, { signal }));
     if (there) {
-      const original = await primary.driver.head('media', source, { signal });
+      const original = await copyStep('source_head', () => from.head('media', source, { signal }));
       // The source is gone while the copy is there: the copy stays (the primary's check reports lost sources).
       if (original === null || there.size === (member.encrypt ? sealedSize(original.size) : original.size)) continue;
     }
-    const bytes = await primary.driver.get('media', source, { signal, maxBytes: VARIANT_MAX_BYTES });
+    const bytes = await copyStep('source_get', () => from.get('media', source, { signal, maxBytes: VARIANT_MAX_BYTES }));
     if (bytes === null) return 'source_missing';
-    const body = storedBody(view, member, photoId, blobVer, size, bytes);
-    await member.driver.put(target.bucket, target.name, body, {
-      signal,
-      contentType: member.encrypt ? 'application/octet-stream' : PHOTO_VARIANT_MIME,
-      cacheControl: member.encrypt ? undefined : PHOTO_VARIANT_CACHE_CONTROL,
+    const body = await copyStep('seal', () => storedBody(view, member, photoId, blobVer, size, bytes));
+    await copyStep('target_put', () => to.put(target.bucket, target.name, body, { signal, ...variantPutOptions(member) }));
+    await copyStep('target_check', async () => {
+      const stored = await to.head(target.bucket, target.name, { signal });
+      if (stored?.size !== body.length) throw new CopyCheckError();
     });
-    const stored = await member.driver.head(target.bucket, target.name, { signal });
-    if (stored?.size !== body.length) throw new CopyCheckError();
     copied = true;
   }
   return copied ? 'copied' : 'present';
@@ -145,9 +154,10 @@ export async function copyJob(job: Job, context: JobContext): Promise<CopyJobRes
   } catch (error) {
     const code = failureCode(member.type, error);
     const attempts = job.opts?.attempts ?? 1;
-    if (job.attemptsMade + 1 >= attempts) {
+    const forGood = job.attemptsMade + 1 >= attempts;
+    pool.copyFailures.failed(member.id, copyFailureFacts(member.type, error), forGood);
+    if (forGood) {
       await pool.lanes.count(member.id, { copyFailed: 1 }, code);
-      context.log.warn({ memberId: member.id, code }, 'storage: a copy failed for good; the repair set has it');
       return defer('failed');
     }
     await pool.lanes.count(member.id, {}, code);

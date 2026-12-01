@@ -68,6 +68,14 @@ export class ControlledStorage implements ObjectStorage {
   readonly ghosts = new Set<string>();
   /** Deletes of these keys answer but keep the object (a bucket that keeps versions, a recycle bin). */
   readonly sticky = new Set<string>();
+  /**
+   * A CDN or proxy in front of the bucket that breaks signed HEADs of image names (`.webp`): `missing` refuses
+   * (403, no body) the HEAD of such a key while it is absent, `all` every HEAD of one. Other names answer as usual.
+   * `once`: the next HEAD of an image name is refused, then they answer (a momentary refusal, as a rate limit's).
+   */
+  alterImages: 'missing' | 'all' | 'once' | null = null;
+  /** The headers of the last PUT of each key (`bucket/key`). */
+  readonly putHeaders = new Map<string, { contentType: string; cacheControl: string | undefined }>();
 
   private async gate(op: string, signal?: AbortSignal): Promise<void> {
     this.calls[op] = (this.calls[op] ?? 0) + 1;
@@ -113,6 +121,10 @@ export class ControlledStorage implements ObjectStorage {
 
   async headObject(bucket: string, key: string, options?: StorageCallOptions): Promise<StoredObjectInfo | null> {
     await this.gate('head', options?.signal);
+    if (this.alterImages && key.endsWith('.webp') && (this.alterImages !== 'missing' || !this.has(bucket, key))) {
+      if (this.alterImages === 'once') this.alterImages = null;
+      throw new ProviderError('s3', 'HEAD 403', { status: 403, retryable: false, code: null });
+    }
     if (this.ghosts.has(`${bucket}/${key}`)) return null;
     return this.inner.headObject(bucket, key);
   }
@@ -124,6 +136,7 @@ export class ControlledStorage implements ObjectStorage {
 
   async putObject(bucket: string, key: string, body: Uint8Array, options: PutObjectOptions): Promise<void> {
     await this.gate('put', options.signal);
+    this.putHeaders.set(`${bucket}/${key}`, { contentType: options.contentType, cacheControl: options.cacheControl });
     await this.inner.putObject(bucket, key, body, options);
   }
 
@@ -212,6 +225,8 @@ export async function bench(
     ftpVerifyCa?: readonly string[];
     /** Real stores on this machine (the storage integration suite): addresses and ports the guard also admits, `localhost` resolved, http allowed. */
     local?: { admit: (address: string, port: number) => boolean } | undefined;
+    /** The jobs' and the pool's logger (silent by default). */
+    log?: pino.Logger;
   } = {},
 ): Promise<Bench> {
   const db = await migratedDatabase();
@@ -257,7 +272,7 @@ export async function bench(
     photoModerator: new FakePhotoModerator({ autoApprove: true }),
     storagePool: null,
   };
-  const log = pino({ level: 'silent' });
+  const log = options.log ?? pino({ level: 'silent' });
   const poolOptions: ConstructorParameters<typeof StoragePool>[0] = {
     pg,
     redis,
@@ -268,12 +283,13 @@ export async function bench(
     media,
     env: config.storage!,
     sealer,
-    // Names under example.com resolve to one private test address that the test rule admits; nothing is dialled.
-    // The scripted FTP servers answer as ftp.example.com on 127.0.0.1, at their own ports only.
+    // Names under example.com (and ArvanCloud's derived S3 addresses) resolve to one private test address that the
+    // test rule admits; nothing is dialled. The scripted FTP servers answer as ftp.example.com on 127.0.0.1, at their
+    // own ports only.
     guard: new OutboundGuard({
       lookup: async (host) => {
         if (host === FTP_HOST || (options.local && host === 'localhost')) return [{ address: '127.0.0.1', family: 4 }];
-        if (!host.endsWith('.example.com')) throw new Error('no such name');
+        if (!host.endsWith('.example.com') && !host.endsWith('.arvanstorage.ir')) throw new Error('no such name');
         return [{ address: '10.77.0.7', family: 4 }];
       },
       rule: (address, port) => address === '10.77.0.7' || (address === '127.0.0.1' && ftpPorts.has(port)) || options.local?.admit(address, port) === true,
@@ -345,7 +361,7 @@ export async function addMember(
   const [privateBucket, mediaBucket] = input.buckets ?? [`priv${id}`, `med${id}`];
   const location =
     type === 'arvan'
-      ? { region: 'ir-central1', privateBucket, mediaBucket, ...(input.copies ? { copies: input.copies } : {}) }
+      ? { region: 'ir-central1', privateBucket, mediaBucket, ...(input.endpoint ? { endpoint: input.endpoint } : {}), ...(input.copies ? { copies: input.copies } : {}) }
       : { endpoint: input.endpoint ?? ENDPOINT, region: 'us-east-1', privateBucket, mediaBucket, ...(input.encrypt !== undefined ? { encrypt: input.encrypt } : {}), ...(input.copies ? { copies: input.copies } : {}) };
   const prepared = prepareMemberCreate(
     id,

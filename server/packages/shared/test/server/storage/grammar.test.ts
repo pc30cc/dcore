@@ -10,6 +10,9 @@ import {
   parseMarkKey,
   parseVariantName,
   storageMarkKey,
+  STORAGE_GRAMMAR,
+  photoVariantKey,
+  storageImageProbeKey,
   storageNameTime,
   storageProbeKey,
 } from '../../../src/server/index.js';
@@ -110,5 +113,36 @@ describe('the key grammar', () => {
     expect(storageNameTime(`tmp/${id18}.1.1080.${at.toString(36)}-AbCd1234.part`)).toBe(at);
     expect(storageNameTime(`tmp/${at.toString(36)}-AbCd1234.probe`)).toBe(at);
     expect(storageNameTime('p/1/1/320.webp')).toBeNull();
+  });
+
+  it('takes a photo-named probe for a probe of ours (deleted, swept by its time), never for a photo variant', () => {
+    const at = Date.parse('2026-12-01T09:00:00Z');
+    const image = storageImageProbeKey(at, 'AbCdEfGh12345678');
+    expect(image).toBe(`st-probe/${at.toString(36)}-AbCdEfGh12345678.webp`);
+    // The extension the copies write: a variant key ends with it too.
+    expect(photoVariantKey(id18, 1, 1080).endsWith(image.slice(image.lastIndexOf('.')))).toBe(true);
+    expect(STORAGE_GRAMMAR.probe.test(image)).toBe(true);
+    expect(isOurs(s3, image)).toBe(true);
+    expect(isOurs(primary, image)).toBe(true);
+    expect(isOurs(ftp, image)).toBe(true);
+    expect(() => assertOurs(s3, image)).not.toThrow();
+    expect(storageNameTime(image)).toBe(at);
+    // Never a photo: not a variant in either layout, not an upload, not a probe folder an RMD may remove.
+    expect(STORAGE_GRAMMAR.s3Variant.test(image)).toBe(false);
+    expect(parseVariantName('s3', image)).toBeNull();
+    expect(parseVariantName('ftp', image)).toBeNull();
+    expect(STORAGE_GRAMMAR.upload.test(image)).toBe(false);
+    expect(isOurs(ftp, image, 'rmd')).toBe(false);
+    // Only that one extension, after a whole probe name.
+    for (const name of [
+      `st-probe/${at.toString(36)}-AbCdEfGh12345678.jpg`,
+      `st-probe/${at.toString(36)}-AbCdEfGh12345678.webp.webp`,
+      `st-probe/${at.toString(36)}-AbCdEfGh1234567.webp`,
+      `st-probe/${at.toString(36)}-AbCdEfGh12345678/x.webp`,
+      `st-probe/x.webp`,
+    ]) {
+      expect(isOurs(s3, name), name).toBe(false);
+    }
+    expect(() => storageImageProbeKey(at, 'short')).toThrow(TypeError);
   });
 });

@@ -1,5 +1,5 @@
 import { idTime } from '../../ids.js';
-import { PHOTO_VARIANT_SIZES, type PhotoVariantSize } from '../media/layout.js';
+import { PHOTO_VARIANT_EXTENSION, PHOTO_VARIANT_SIZES, type PhotoVariantSize } from '../media/layout.js';
 
 /**
  * The exact names this deployment writes into a pool member, and the only
@@ -10,9 +10,10 @@ import { PHOTO_VARIANT_SIZES, type PhotoVariantSize } from '../media/layout.js';
  * prefix) is ever removed.
  *
  * S3 keys (in the media bucket, marks and probes in both):
- *   `p/<photoId>/<blobVer>/<320|640|1080>.webp`, `st-probe/<ms36>-<rand16>`,
- *   `st-id/<deployment>.<mark>` (the member's own mark only), and on the
- *   primary also `u/<photoId>` (uploads, in the private bucket).
+ *   `p/<photoId>/<blobVer>/<320|640|1080>.webp`, `st-probe/<ms36>-<rand16>`
+ *   and its photo-named form `st-probe/<ms36>-<rand16>.webp` (a probe, never
+ *   a variant), `st-id/<deployment>.<mark>` (the member's own mark only), and
+ *   on the primary also `u/<photoId>` (uploads, in the private bucket).
  * FTP paths (relative to the member's folder):
  *   `p/<yyyymmdd>/<hh><m>/<photoId>.<blobVer>.<size>.webp`, where the day,
  *   hour and tens of minutes are the UTC time the photo id carries (one leaf
@@ -26,7 +27,7 @@ import { PHOTO_VARIANT_SIZES, type PhotoVariantSize } from '../media/layout.js';
 export const STORAGE_GRAMMAR = {
   s3Variant: /^p\/([0-9]{1,19})\/([0-9]{1,5})\/(320|640|1080)\.webp$/,
   upload: /^u\/([0-9]{1,19})$/,
-  probe: /^st-probe\/[0-9a-z]{1,11}-[A-Za-z0-9]{16}$/,
+  probe: /^st-probe\/[0-9a-z]{1,11}-[A-Za-z0-9]{16}(?:\.webp)?$/,
   mark: /^st-id\/([0-9a-f]{32})\.([0-9a-f]{32})$/,
   ftpVariant: /^p\/([0-9]{8})\/([0-9]{3})\/([0-9]{1,19})\.([0-9]{1,5})\.(320|640|1080)\.webp$/,
   ftpTemp: /^tmp\/([0-9]{1,19})\.([0-9]{1,5})\.(320|640|1080)\.[0-9a-z]{1,11}-[A-Za-z0-9]{8}\.part$/,
@@ -150,9 +151,19 @@ export function storageProbeKey(ms: number, rand16: string): string {
   return key;
 }
 
+/**
+ * A Test probe named like a photo variant (`st-probe/<ms36>-<rand16>.webp`): the extension every copy's key ends
+ * with, under the probe prefix, so it is swept and proven like any probe and never read as a photo.
+ */
+export function storageImageProbeKey(ms: number, rand16: string): string {
+  const key = `${storageProbeKey(ms, rand16)}${PHOTO_VARIANT_EXTENSION}`;
+  if (!STORAGE_GRAMMAR.probe.test(key)) throw new TypeError('not a probe name');
+  return key;
+}
+
 /** The time a probe or temporary name carries (its base-36 milliseconds), for the sweep's "older than an hour". */
 export function storageNameTime(name: string): number | null {
-  const m = /(?:^st-probe\/|^tmp\/(?:[0-9]{1,19}\.[0-9]{1,5}\.(?:320|640|1080)\.)?)([0-9a-z]{1,11})-[A-Za-z0-9]{8,16}(?:\.part|\.probe)?$/.exec(name);
+  const m = /(?:^st-probe\/|^tmp\/(?:[0-9]{1,19}\.[0-9]{1,5}\.(?:320|640|1080)\.)?)([0-9a-z]{1,11})-[A-Za-z0-9]{8,16}(?:\.part|\.probe|\.webp)?$/.exec(name);
   if (!m) return null;
   const ms = Number.parseInt(m[1]!, 36);
   return Number.isSafeInteger(ms) ? ms : null;

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { adminStoragePoolSchema, adminStorageWriteSchema, adminStatsLiveSchema } from '@app/shared';
+import { STORAGE_REQUEST_ALTERED, adminStoragePoolSchema, adminStorageWriteSchema, adminStatsLiveSchema } from '@app/shared';
 import { envMemberPlaces, storageJobIds } from '@app/shared/server';
 import { storageHeldRestored } from '@app/db';
 import type { LightMyRequestResponse } from 'fastify';
@@ -296,6 +296,26 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     const primary = await put('/v1/admin/storage/members/0/state', { baseVersion: zero.version, enabled: false });
     expect(primary.statusCode).toBe(409);
     expect(reason(primary)).toBe('primary_locked');
+  });
+
+  it('refuses to turn on a store whose Test was refused on photo-named keys (request_altered), and shows that step and its code', async () => {
+    const member = await createStorage(h, owner.accessToken);
+    const state = (body: Record<string, unknown>) => put(`/v1/admin/storage/members/${member.id}/state`, body);
+    const steps = [
+      ...['connect', 'versioning', 'objectLock', 'marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone'].map((step) => ({ step, ok: true, ms: 12 })),
+      { step: 'images', ok: false, ms: 9, code: STORAGE_REQUEST_ALTERED },
+      { step: 'rate', ok: true, ms: 0 },
+    ];
+    await recordTest(h, member.id, { ok: false, tested: false, steps });
+    const view = await storageMember(h, owner.accessToken, member.id);
+    expect(view.lastTest).toMatchObject({ ok: false, current: true });
+    expect(view.lastTest!.steps.map((s) => s.step)).toEqual(steps.map((s) => s.step));
+    expect(view.lastTest!.steps.find((s) => s.step === 'images')).toEqual({ step: 'images', ok: false, ms: 9, code: STORAGE_REQUEST_ALTERED });
+    expect(field(await state({ baseVersion: view.version, enabled: true, confirmName: member.name }))).toMatchObject({ pointer: '/enabled', code: 'test_required' });
+    // Even with the tested version recorded by some other path, a failed last Test keeps it off.
+    await recordTest(h, member.id, { ok: false, tested: true, steps });
+    expect(field(await state({ baseVersion: (await storageMember(h, owner.accessToken, member.id)).version, enabled: true, confirmName: member.name }))).toMatchObject({ code: 'test_required' });
+    expect((await row<{ status: number }>(db, `SELECT status FROM storage_members WHERE id = $1`, [member.id])).status).toBe(1);
   });
 
   it('queues a Test (one statement), a resync of a member that is on (refused while a walk runs), and refuses a retired store\'s Test', async () => {

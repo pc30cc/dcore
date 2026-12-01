@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { storageMarkPending, storageTestRecorded } from '@app/db';
-import type { StorageTestStep, StorageType, StoredStorageLocation } from '@app/shared';
+import { STORAGE_REQUEST_ALTERED, type StorageTestStep, type StorageType, type StoredStorageLocation } from '@app/shared';
 import {
   SEMAPHORE_TEST_WAIT_MS,
   STORAGE_DEADLINES,
@@ -10,17 +10,20 @@ import {
   pwdNamesFolder,
   runDeadline,
   s3EndpointOf,
+  storageImageProbeKey,
   storageMarkKey,
   storageProbeKey,
   storageTestDataSchema,
   type StorageBucket,
   type StorageCallOutcome,
+  type StorageDriver,
   type StorageView,
   type StorageViewMember,
 } from '@app/shared/server';
 import type { Job } from 'bullmq';
 import type { JobContext } from '../queues/types.js';
 import { failureCode } from './common.js';
+import { variantPutOptions } from './copy.js';
 import { FtpBatch, FtpError, FtpMemberDriver, ftpMarkAnswers, ftpProveFolder, ftpWrite, type FtpPhaseReport } from './ftp.js';
 import { storedVerdict, type StoragePool } from './pool.js';
 
@@ -35,7 +38,11 @@ import { storedVerdict, type StoragePool } from './pool.js';
  * looked for through every other member: seen → `location_taken`),
  * dedicated (keys outside our grammar; before the first turn-on, keys of our
  * photo grammar → `foreign_data`), write, read, list, delete, gone (HEAD 404
- * while the bucket's mark answers), rate (403 and 429 codes met). A passing
+ * while the bucket's mark answers), images (the copy's own calls on a
+ * photo-named probe; at a typed address, a refusal that repeats while the
+ * same call on a plain name is answered → `request_altered`), rate (403 and
+ * 429 codes met; those of an `images` step that read `request_altered` are
+ * not a rate limit and are dropped). A passing
  * Test records the member's settings version as tested (the pool's rev and
  * `cfg:v` move) and closes its breaker. FTP members are tested by their own
  * driver's steps.
@@ -87,6 +94,26 @@ class StepError extends Error {
   }
 }
 
+/** The 403 and 429 codes a Test hears (the `rate` line); those heard while a step runs can be held, then kept or dropped. */
+class HeardCodes {
+  readonly codes = new Set<string>();
+  private held: Set<string> | null = null;
+
+  add(code: string): void {
+    (this.held ?? this.codes).add(code);
+  }
+
+  /** Holds the codes heard from now on until the returned function says whether they are kept. */
+  hold(): (keep: boolean) => void {
+    const held = new Set<string>();
+    this.held = held;
+    return (keep) => {
+      if (this.held === held) this.held = null;
+      if (keep) for (const code of held) this.codes.add(code);
+    };
+  }
+}
+
 function endpointOf(pool: StoragePool, member: StorageViewMember): URL | null {
   const details = pool.detailsOf(member.id);
   if (!details) return null;
@@ -121,7 +148,7 @@ function oursInBucket(name: string): boolean {
   return STORAGE_GRAMMAR.s3Variant.test(name) || STORAGE_GRAMMAR.probe.test(name) || parseMarkKey(name) !== null || STORAGE_GRAMMAR.upload.test(name);
 }
 
-async function s3Steps(pool: StoragePool, view: StorageView, member: StorageViewMember, recorder: StepRecorder, signal: AbortSignal): Promise<{ newMark: string | null; markSeen: boolean; verdict: Record<string, unknown> | null; dedicated: boolean | undefined }> {
+async function s3Steps(pool: StoragePool, view: StorageView, member: StorageViewMember, recorder: StepRecorder, heard: HeardCodes, signal: AbortSignal): Promise<{ newMark: string | null; markSeen: boolean; verdict: Record<string, unknown> | null; dedicated: boolean | undefined }> {
   const driver = member.driver!;
   const isPrimary = member.id === view.primaryId;
   const ctx = { signal };
@@ -181,7 +208,7 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
   });
   const markKey = newMark ? storageMarkKey(view.deploymentId, newMark) : member.mark ? storageMarkKey(view.deploymentId, member.mark) : null;
 
-  const probe = storageProbeKey(Date.now(), randomBytes(12).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x').slice(0, 16));
+  const probe = probeName();
   const body = randomBytes(64);
   await recorder.run('places', async () => {
     await driver.put('media', probe, body, { ...ctx, contentType: 'application/octet-stream' });
@@ -238,7 +265,98 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
     }
     return true;
   });
+  // The 403s of a step that reads `request_altered` came from the altered requests, not a rate limit: dropped.
+  const release = heard.hold();
+  await recorder.run('images', () => imageSteps(driver, member, Boolean(pool.detailsOf(member.id)?.endpoint), signal));
+  release(recorder.steps.at(-1)?.code !== STORAGE_REQUEST_ALTERED);
   return { newMark, markSeen, verdict: verdictRecord, dedicated };
+}
+
+/** A 1×1 lossless WebP: the body of the photo-named probe of a plain member (a sealed member's copies are opaque bytes). */
+const PROBE_WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
+
+function rand16(): string {
+  return randomBytes(12).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x').slice(0, 16);
+}
+
+/** The calls of the `images` step, by kind (a refused one is checked by the same kind of call on a plain name). */
+type ImageCall = 'head' | 'put' | 'get' | 'delete';
+
+/**
+ * The copy's own calls on a photo-named probe (`st-probe/<ms36>-<rand16>.webp`), in the media bucket, the only
+ * one copies write to, with the copy's headers: HEAD while it is missing (404: the copy's first call), PUT, HEAD (its
+ * size), GET (its bytes), DELETE, HEAD (404). A CDN or proxy in front of a bucket may treat image names apart (a
+ * signed HEAD forwarded as a GET, a rewritten header), which breaks the signature: plain probes pass and every copy
+ * is refused. A refusal (auth class) of one of these calls is `request_altered` only when all of this holds:
+ * - the address was typed (`typedAddress`: the deployment's own, or one entered for the member): a derived one (R2,
+ *   ArvanCloud's own) is the provider's S3 API itself;
+ * - the same kind of call on a plain name is answered at once (HEAD and GET of a missing one: 404, DELETE of a
+ *   missing one, PUT of one with the same headers, deleted after): a key refused that action keeps `auth`;
+ * - the refused call, sent once more, is refused again: a refusal that does not repeat is a rate limit (ArvanCloud
+ *   answers its rate limit with 403) and the step goes on with the second answer.
+ * Any other failure keeps its own code. Six calls; a refusal adds two or three.
+ */
+async function imageSteps(driver: StorageDriver, member: StorageViewMember, typedAddress: boolean, signal: AbortSignal): Promise<true> {
+  const ctx = { signal };
+  const key = storageImageProbeKey(Date.now(), rand16());
+  const body = member.encrypt ? randomBytes(64) : PROBE_WEBP;
+  const putOptions = { ...ctx, ...variantPutOptions(member) };
+  const refused = (error: unknown): boolean => {
+    const cls = failureCode(member.type, error);
+    return cls === 'auth' || cls === 'rate_or_auth';
+  };
+  /** The same kind of call on a plain name: whether it is answered. */
+  const plainAnswers = async (kind: ImageCall): Promise<boolean> => {
+    const plain = probeName();
+    try {
+      switch (kind) {
+        case 'head':
+          return (await driver.head('media', plain, ctx)) === null;
+        case 'get':
+          return (await driver.get('media', plain, { ...ctx, maxBytes: 4_096 })) === null;
+        case 'delete':
+          await driver.delete('media', plain, ctx);
+          return true;
+        case 'put':
+          await driver.put('media', plain, body, putOptions);
+          // A probe this misses is taken by the sweep.
+          await driver.delete('media', plain, ctx).catch(() => undefined);
+          return true;
+      }
+    } catch {
+      return false;
+    }
+  };
+  const call = async <T>(kind: ImageCall, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!typedAddress || !refused(error) || !(await plainAnswers(kind))) throw error;
+      try {
+        return await fn();
+      } catch (again) {
+        if (refused(again)) throw new StepError(STORAGE_REQUEST_ALTERED);
+        throw again;
+      }
+    }
+  };
+  let left = false;
+  try {
+    if ((await call('head', () => driver.head('media', key, ctx))) !== null) throw new StepError('not_proven');
+    // From the PUT on, a failure leaves the probe to delete (the sweep takes one this misses).
+    left = true;
+    await call('put', () => driver.put('media', key, body, putOptions));
+    const stored = await call('head', () => driver.head('media', key, ctx));
+    if (stored?.size !== body.length) throw new StepError('copy_size');
+    const back = await call('get', () => driver.get('media', key, { ...ctx, maxBytes: 4_096 }));
+    if (!back || Buffer.compare(Buffer.from(back), body) !== 0) throw new StepError('read_mismatch');
+    await call('delete', () => driver.delete('media', key, ctx));
+    if ((await call('head', () => driver.head('media', key, ctx))) !== null) throw new StepError('not_proven');
+    left = false;
+    return true;
+  } finally {
+    if (left) await driver.delete('media', key, ctx).catch(() => undefined);
+  }
 }
 
 /**
@@ -271,7 +389,7 @@ interface StepsResult {
 const FTP_OWN_FOLDERS = new Set(['p', 'tmp', 'st-probe', 'st-id']);
 
 function probeName(): string {
-  return storageProbeKey(Date.now(), randomBytes(12).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x').slice(0, 16));
+  return storageProbeKey(Date.now(), rand16());
 }
 
 function tempProbeName(): string {
@@ -471,11 +589,11 @@ export async function testJob(job: Job, context: JobContext): Promise<TestResult
   const member = view?.members.get(data.memberId);
   if (!view || !member || member.source === 'retired') return { outcome: 'skipped' };
   const recorder = new StepRecorder();
-  const rateCodes = new Set<string>();
+  const heard = new HeardCodes();
   let answered = false;
   const stop = pool.lanes.listen(member.id, (outcome: StorageCallOutcome) => {
     if (outcome.cls === 'ok') answered = true;
-    if ((outcome.status === 403 || outcome.status === 429) && outcome.code && /^[A-Za-z]{1,64}$/.test(outcome.code)) rateCodes.add(outcome.code.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 48));
+    if ((outcome.status === 403 || outcome.status === 429) && outcome.code && /^[A-Za-z]{1,64}$/.test(outcome.code)) heard.add(outcome.code.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 48));
   });
   const holder = pool.lanes.holder();
   const deadline = runDeadline(STORAGE_DEADLINES.testMs, pool.shutdownSignal);
@@ -487,7 +605,7 @@ export async function testJob(job: Job, context: JobContext): Promise<TestResult
     else {
       held = await pool.lanes.acquirePermitWait(member.id, holder, member.concurrency, { timeoutMs: SEMAPHORE_TEST_WAIT_MS, signal: deadline.signal });
       if (!held) recorder.fail('connect', 'member_busy');
-      else if (member.kind === 's3') extra = await s3Steps(pool, view, member, recorder, deadline.signal);
+      else if (member.kind === 's3') extra = await s3Steps(pool, view, member, recorder, heard, deadline.signal);
       else extra = await ftpSteps(pool, view, member, recorder, deadline.signal);
     }
   } finally {
@@ -497,6 +615,7 @@ export async function testJob(job: Job, context: JobContext): Promise<TestResult
   }
   recorder.steps.push({ step: 'rate', ok: true, ms: 0 });
   const passed = recorder.ok;
+  const rateCodes = heard.codes;
   const lastTest = {
     at: Date.now(),
     ok: passed,

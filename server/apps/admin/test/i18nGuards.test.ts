@@ -82,6 +82,7 @@ import {
   storageTypes,
   storageWalkModes,
   storageWalkReason,
+  STORAGE_REQUEST_ALTERED,
   type Locale,
 } from '@app/shared';
 import ts from 'typescript';
@@ -294,6 +295,7 @@ describe('server values the panel shows have words in every language', () => {
       ['storage.remove.block.', storageRemoveBlocks],
       ['storage.recent.', storageRecentActions],
       ['storage.code.', storageDeleteError.names],
+      ['storage.code.', [STORAGE_REQUEST_ALTERED]],
 
       // support
       ['ticketStatus.', supportTicketStatus.names],

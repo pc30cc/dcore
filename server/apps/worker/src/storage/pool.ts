@@ -40,6 +40,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { DeleteProver } from './deletes.js';
 import { releaseLease, takeLease } from '../lease.js';
+import { CopyFailureLog } from './failures.js';
 import { FtpMemberDriver } from './ftp.js';
 import { StorageLanes } from './lanes.js';
 
@@ -158,6 +159,8 @@ export function storedVerdict(verdict: MemberBucketVerdict, atMs: number): Recor
 
 export class StoragePool {
   readonly lanes: StorageLanes;
+  /** The copy jobs' warn lines (at most one per member per minute in this process). */
+  readonly copyFailures: CopyFailureLog;
   readonly guard: OutboundGuard;
   readonly flags: StoragePoolFlags;
   private readonly options: StoragePoolOptions;
@@ -198,6 +201,7 @@ export class StoragePool {
       slots: options.flags.concurrency,
       repairCap: options.flags.repairCap,
     });
+    this.copyFailures = new CopyFailureLog(options.log);
   }
 
   get pg(): Pool {
@@ -559,6 +563,8 @@ export class StoragePool {
 
   async close(): Promise<void> {
     this.stopping();
+    // The copy failures counted since the last line are written before the process goes.
+    this.copyFailures.flush();
     const view = this.current;
     if (!view) return;
     await Promise.allSettled([...view.members.values()].filter((m) => m.source === 'panel' && m.driver).map((m) => m.driver!.close()));

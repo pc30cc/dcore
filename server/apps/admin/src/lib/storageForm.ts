@@ -41,6 +41,8 @@ export interface StorageField {
 }
 
 const bucket = (name: 'privateBucket' | 'mediaBucket'): StorageField => ({ name, label: `storage.field.${name}`, input: 'text' });
+/** The S3 address the owner types: the provider's own API address (a CDN or a public bucket domain changes signed requests). */
+const s3Endpoint: StorageField = { name: 'endpoint', label: 'storage.field.endpoint', input: 'text', hint: 'storage.hint.endpoint' };
 
 /** The fields fixed at creation, per type. */
 export const locationFields: Readonly<Record<StorageType, readonly StorageField[]>> = {
@@ -53,12 +55,12 @@ export const locationFields: Readonly<Record<StorageType, readonly StorageField[
   arvan: [
     { name: 'region', label: 'storage.field.region', input: 'select', options: ['ir-central1', 'ir-northwest1'] },
     // A tier or region the build does not know; the derived address is shown under it.
-    { name: 'endpoint', label: 'storage.field.customEndpoint', input: 'text', optional: true },
+    { name: 'endpoint', label: 'storage.field.customEndpoint', input: 'text', optional: true, hint: 'storage.hint.endpoint' },
     bucket('privateBucket'),
     bucket('mediaBucket'),
   ],
-  minio: [{ name: 'endpoint', label: 'storage.field.endpoint', input: 'text' }, { name: 'region', label: 'storage.field.region', input: 'text', optional: true }, bucket('privateBucket'), bucket('mediaBucket')],
-  generic: [{ name: 'endpoint', label: 'storage.field.endpoint', input: 'text' }, { name: 'region', label: 'storage.field.region', input: 'text', optional: true }, bucket('privateBucket'), bucket('mediaBucket')],
+  minio: [s3Endpoint, { name: 'region', label: 'storage.field.region', input: 'text', optional: true }, bucket('privateBucket'), bucket('mediaBucket')],
+  generic: [s3Endpoint, { name: 'region', label: 'storage.field.region', input: 'text', optional: true }, bucket('privateBucket'), bucket('mediaBucket')],
   ftp: [
     { name: 'host', label: 'storage.field.host', input: 'text' },
     { name: 'port', label: 'storage.field.port', input: 'number', min: 1, max: 65_535 },

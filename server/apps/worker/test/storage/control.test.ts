@@ -168,7 +168,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the Test, marks, the tick, the sweep
     const cfg = Number((await b.redis.get(b.keys.configVersion())) ?? 0);
     const test = await runTest(b, m.id);
     expect(test.ok).toBe(true);
-    expect(test.steps!.map((s) => s.step)).toEqual(['connect', 'versioning', 'objectLock', 'marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone', 'rate']);
+    expect(test.steps!.map((s) => s.step)).toEqual(['connect', 'versioning', 'objectLock', 'marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone', 'images', 'rate']);
     const state = await stateOf(b, m.id);
     const view = b.pool.view()!;
     expect(state['tested_version']).toBe(view.members.get(m.id)!.settingsVersion);

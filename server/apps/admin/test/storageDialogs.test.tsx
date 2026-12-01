@@ -1,7 +1,8 @@
-import { expandGrants, type AdminStorageMember } from '@app/shared';
+import { STORAGE_REQUEST_ALTERED, expandGrants, type AdminStorageMember } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
 import { firstCopyRange } from '../src/lib/storageForm';
 import { fakeApi, owner, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { at, ftpBackup, member, pool, primary } from './storageFixtures';
@@ -582,5 +583,164 @@ describe('review round 1', () => {
     expect(region.getAttribute('data-member')).toBe('2');
     expect(within(region).getByText('Waiting for 1 held photo')).toBeTruthy();
     expect(within(region).getByText('1 temporary file could not be removed')).toBeTruthy();
+  });
+});
+
+describe('an address that changes signed requests for image files (st-fix1)', () => {
+  /** A Test whose plain steps passed and whose photo-named step was refused as altered. */
+  const altered = (when: string) => ({
+    at: when,
+    ok: false,
+    current: true,
+    steps: [
+      { step: 'connect' as const, ok: true, ms: 30 },
+      { step: 'write' as const, ok: true, ms: 200 },
+      { step: 'read' as const, ok: true, ms: 100 },
+      { step: 'gone' as const, ok: true, ms: 20 },
+      { step: 'images' as const, ok: false, ms: 25, code: STORAGE_REQUEST_ALTERED },
+      { step: 'rate' as const, ok: true, ms: 0 },
+    ],
+    listMode: null,
+    rateCodes: [],
+    dedicated: true,
+  });
+
+  /**
+   * The words each language must say (the step, the code, the way out). A store's address is fixed once it is added
+   * (the dialog greys it out, the API refuses it), so the way out is a new store with the direct address, then
+   * removing this one; the deployment store's address is set in the deployment.
+   */
+  const WORDS = {
+    en: {
+      step: 'Photo files',
+      code: 'Request changed on the way by a CDN or proxy',
+      says: [/CDN or proxy/, /signed requests for image files/, /cannot be changed once it is added/, /add a new storage with the provider's direct S3 API address \(not a CDN or a public bucket domain\), then remove this one/],
+      deployment: [/CDN or proxy/, /deployment store's address is not changed here/, /in the deployment's settings, use the provider's direct S3 API address/],
+    },
+    fa: {
+      step: 'فایل‌های عکس',
+      code: 'درخواست در مسیر با CDN یا پراکسی تغییر کرد',
+      says: [/CDN یا پراکسی/, /فایل‌های تصویری/, /بعد از افزودن تغییر نمی‌کند/, /فضای ذخیره‌ی تازه‌ای با آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده اضافه کنید/, /نه آدرس CDN یا دامنه‌ی عمومی باکت/, /این یکی را حذف کنید/],
+      deployment: [/CDN یا پراکسی/, /آدرس فضای استقرار از اینجا تغییر نمی‌کند/, /در تنظیم استقرار، آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده را بگذارید/],
+    },
+    tr: {
+      step: 'Fotoğraf dosyaları',
+      code: 'İstek yolda bir CDN ya da proxy tarafından değiştirildi',
+      says: [/CDN ya da proxy/, /görsel dosyalarına/, /eklendikten sonra değiştirilemez/, /doğrudan ⁦S3⁩ adresiyle/, /herkese açık alan adıyla değil/, /yeni bir depolama ekleyin, sonra bunu kaldırın/],
+      deployment: [/CDN ya da proxy/, /Dağıtım deposunun adresi burada değiştirilmez/, /dağıtımın ayarlarında/, /doğrudan ⁦S3⁩ adresini girin/],
+    },
+  } as const;
+
+  for (const locale of ['en', 'fa', 'tr'] as const) {
+    it(`names the photo-files step, its code and the address to enter instead, and offers no Turn on (${locale})`, async () => {
+      const user = userEvent.setup();
+      const words = WORDS[locale];
+      expect(messages[locale]['storage.test.step.images']).toBe(words.step);
+      expect(messages[locale]['storage.code.request_altered']).toBe(words.code);
+      for (const said of words.says) expect(messages[locale]['storage.test.requestAltered']).toMatch(said);
+      for (const said of words.deployment) expect(messages[locale]['storage.test.requestAlteredDeployment']).toMatch(said);
+      // Never "enter another address" for a store whose address is greyed out: the way out matches the lock's words.
+      expect(messages[locale]['storage.test.requestAltered']).not.toMatch(/Enter the provider|را وارد کنید|adresini girin/);
+
+      const minio = member({ type: 'minio', name: 'Office MinIO', status: 'off', role: 'off', state: null, lastTest: null });
+      const fake = stateful([primary(), minio], {
+        'POST /v1/admin/storage/members/1/test': (_call, set) => {
+          set({ ...minio, lastTest: altered(new Date(Date.now() + 1_000).toISOString()) });
+          return [202, { memberId: 1, queuedAt: new Date().toISOString(), sideEffects: 'done' }];
+        },
+      });
+      renderPanel('/app/providers/storage', fake, { locale });
+      await user.click(within(await card('Office MinIO')).getByRole('button', { name: new RegExp(`^${messages[locale]['storage.action.test']}`) }));
+      const dialog = await screen.findByRole('dialog', { name: messages[locale]['storage.test.title'].replace('{name}', 'Office MinIO') });
+      expect(await within(dialog).findByText(messages[locale]['storage.test.failed'], {}, { timeout: 6_000 })).toBeTruthy();
+      const step = dialog.querySelector<HTMLElement>('[data-step="images"]')!;
+      expect(step.getAttribute('data-ok')).toBe('false');
+      expect(within(step).getByText(words.step)).toBeTruthy();
+      expect(within(step).getByText(words.code)).toBeTruthy();
+      // The way out, once, in a red line under the steps.
+      const line = within(dialog).getByText(messages[locale]['storage.test.requestAltered']);
+      expect(line.closest('[data-tone]')?.getAttribute('data-tone')).toBe('red');
+      expect(within(dialog).queryByText(messages[locale]['storage.test.requestAlteredDeployment'])).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: messages[locale]['storage.action.on'] })).toBeNull();
+      // The card names the failed step and its code too.
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const view = await card('Office MinIO');
+      expect(await within(view).findByText(`${words.step}${locale === 'fa' ? '، ' : ': '}${words.code}`)).toBeTruthy();
+      expect(within(view).queryByRole('button', { name: new RegExp(`^${messages[locale]['storage.action.on']}`) })).toBeNull();
+    });
+  }
+
+  it('tells the owner of the deployment store that its address is set in the deployment, not added again', async () => {
+    const user = userEvent.setup();
+    const deployment = primary();
+    const fake = stateful([deployment], {
+      'POST /v1/admin/storage/members/0/test': (_call, set) => {
+        set({ ...deployment, lastTest: altered(new Date(Date.now() + 1_000).toISOString()) });
+        return [202, { memberId: 0, queuedAt: new Date().toISOString(), sideEffects: 'done' }];
+      },
+    });
+    renderPanel('/app/providers/storage', fake);
+    const name = messages.en['storage.name.deployment'];
+    await user.click(within(await card(name)).getByRole('button', { name: /^Test/ }));
+    const dialog = await screen.findByRole('dialog', { name: `Test ${name}` });
+    expect(await within(dialog).findByText('The Test failed.', {}, { timeout: 6_000 })).toBeTruthy();
+    const line = within(dialog).getByText(messages.en['storage.test.requestAlteredDeployment']);
+    expect(line.closest('[data-tone]')?.getAttribute('data-tone')).toBe('red');
+    expect(within(dialog).queryByText(messages.en['storage.test.requestAltered'])).toBeNull();
+  });
+
+  it('adds no such line for a step refused for another reason', async () => {
+    const user = userEvent.setup();
+    const r2 = member({ status: 'off', role: 'off', state: null, lastTest: null });
+    const plain = altered(new Date(Date.now() + 1_000).toISOString());
+    const fake = stateful([primary(), r2], {
+      'POST /v1/admin/storage/members/1/test': (_call, set) => {
+        set({ ...r2, lastTest: { ...plain, steps: plain.steps.map((s) => (s.step === 'images' ? { ...s, code: 'auth' } : s)) } });
+        return [202, { memberId: 1, queuedAt: new Date().toISOString(), sideEffects: 'done' }];
+      },
+    });
+    renderPanel('/app/providers/storage', fake);
+    await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Test/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Test R2 mirror' });
+    expect(await within(dialog).findByText('The Test failed.', {}, { timeout: 6_000 })).toBeTruthy();
+    expect(within(dialog.querySelector<HTMLElement>('[data-step="images"]')!).getByText('Keys refused')).toBeTruthy();
+    expect(within(dialog).queryByText(messages.en['storage.test.requestAltered'])).toBeNull();
+  });
+
+  it('says under each S3 address the owner types to use the provider\'s S3 API address, not a CDN or a public bucket domain', async () => {
+    const user = userEvent.setup();
+    const hintOf = (input: HTMLElement) => (input.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+    renderPanel('/app/providers/storage', stateful([primary()]));
+    await user.click((await screen.findAllByRole('button', { name: 'Add storage' }))[0]!);
+    const dialog = await screen.findByRole('dialog');
+    const hint = messages.en['storage.hint.endpoint'];
+    expect(hint).toBe("The provider's S3 API address, not a CDN or a public bucket domain.");
+    for (const kind of ['MinIO', 'Other S3']) {
+      await user.click(within(dialog).getByRole('radio', { name: kind }));
+      expect(hintOf(within(dialog).getByLabelText(/^Endpoint/)), kind).toContain(hint);
+    }
+    await user.click(within(dialog).getByRole('radio', { name: 'ArvanCloud' }));
+    expect(hintOf(within(dialog).getByLabelText(/^Custom endpoint/))).toContain(hint);
+    // R2's address is derived from the account (nothing typed), and FTP has no S3 address.
+    await user.click(within(dialog).getByRole('radio', { name: 'Cloudflare R2' }));
+    expect(within(dialog).queryByText(hint)).toBeNull();
+    await user.click(within(dialog).getByRole('radio', { name: 'FTP' }));
+    expect(within(dialog).queryByText(hint)).toBeNull();
+  });
+
+  it('says it in Persian and Turkish too', async () => {
+    for (const locale of ['fa', 'tr'] as const) {
+      resetPanel();
+      signInAs(theOwner);
+      const user = userEvent.setup();
+      const view = renderPanel('/app/providers/storage', stateful([primary()]), { locale });
+      await user.click((await screen.findAllByRole('button', { name: messages[locale]['storage.add'] }))[0]!);
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('radio', { name: messages[locale]['storage.preset.minio'] }));
+      expect(within(dialog).getByText(messages[locale]['storage.hint.endpoint'])).toBeTruthy();
+      expect(messages[locale]['storage.hint.endpoint']).toMatch(/CDN/);
+      view.unmount();
+    }
   });
 });

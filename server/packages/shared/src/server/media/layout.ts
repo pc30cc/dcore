@@ -12,6 +12,8 @@ export const PHOTO_VARIANT_SIZES = [320, 640, 1080] as const;
 export type PhotoVariantSize = (typeof PHOTO_VARIANT_SIZES)[number];
 
 export const PHOTO_VARIANT_MIME = 'image/webp';
+/** The extension every variant key ends with (a storage Test's photo-named probe ends with it too). */
+export const PHOTO_VARIANT_EXTENSION = '.webp';
 /** Variants never change under their name (a new blobVer is a new name). */
 export const PHOTO_VARIANT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
@@ -35,7 +37,7 @@ export function photoUploadKey(photoId: string): string {
 /** One variant in the media bucket. */
 export function photoVariantKey(photoId: string, blobVer: number, size: PhotoVariantSize): string {
   if (!PHOTO_VARIANT_SIZES.includes(size)) throw new RangeError('not a variant size');
-  return `p/${checkId(photoId)}/${checkVersion(blobVer)}/${size}.webp`;
+  return `p/${checkId(photoId)}/${checkVersion(blobVer)}/${size}${PHOTO_VARIANT_EXTENSION}`;
 }
 
 /** Every variant of every version up to `blobVer` (what deleting a photo removes). */

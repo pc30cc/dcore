@@ -26,6 +26,7 @@ import { idTime } from '@app/shared';
 import type { Job } from 'bullmq';
 import type { JobContext } from '../queues/types.js';
 import { NO_VIEW_RETRY_MS, addStorageJob, appliedRevs, failureCode, later, storageOf } from './common.js';
+import { copyFailureFacts, walkCopyTally, warnWalkCopies, type WalkCopyTally } from './failures.js';
 import { FtpBatch, FtpMemberDriver, folderOf, ftpFolderAbsent, ftpMarkAnswers, ftpPhotoPage, ftpProveFolder, ftpProveTemps, ftpTreeFolders, type FolderListing } from './ftp.js';
 import { copyVersion, toRepairSet } from './copy.js';
 import { enterLane, type LaneTicket } from './lanes.js';
@@ -187,6 +188,8 @@ interface RunState {
   /** The last read of the "a delete chain is waiting" flag. */
   yieldCheckedAt: number;
   yielding: boolean;
+  /** This run's inline copies (one warn line at its end when any failed). */
+  copies: WalkCopyTally;
 }
 
 interface RunOutcome {
@@ -251,13 +254,19 @@ async function copyInline(run: RunState, entries: readonly RepairEntry[], served
           if (!served.get(entry.photoId)?.served) continue;
           // The monthly walk runs at half the member's rate: one more token per copy.
           if (halfRate) await pool.lanes.rate.take(member.id, member.maxRps, run.signal);
+          run.copies.tried += 1;
           try {
             const outcome = await copyVersion(view, member, entry.photoId, entry.blobVer, run.signal);
             if (outcome === 'source_missing') out.missing.push(entry);
-            else if (outcome === 'copied') out.copied.push(entry);
+            else if (outcome === 'copied') {
+              out.copied.push(entry);
+              run.copies.copied += 1;
+            }
           } catch (error) {
             out.failed.push(entry);
             out.firstError ??= failureCode(member.type, error);
+            run.copies.failed += 1;
+            run.copies.first ??= copyFailureFacts(member.type, error);
           }
         }
       }),
@@ -1031,7 +1040,7 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
     // This run comes back in a moment (a slow member holds at most half of the slots; permits are the member's).
     return later(job, context, 30_000);
   }
-  const run: RunState = { job, pool, view, member, carry, signal: deadline.signal, deadline, ticket: ticketOrRefusal, data, context, leafListings: new Map(), yieldCheckedAt: 0, yielding: false };
+  const run: RunState = { job, pool, view, member, carry, signal: deadline.signal, deadline, ticket: ticketOrRefusal, data, context, leafListings: new Map(), yieldCheckedAt: 0, yielding: false, copies: walkCopyTally() };
   let outcome: RunOutcome;
   try {
     switch (data.mode) {
@@ -1061,6 +1070,7 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
     deadline.dispose();
     await run.ticket.release();
   }
+  warnWalkCopies(context.log, member.id, data.mode, run.copies);
   if (outcome.removed) {
     await dropWalkLease(pool, member.id, data.walkId);
     return { outcome: 'ran', done: true, scanned: carry.scanned, copied: carry.copied, deleted: carry.deleted, failed: carry.failed };

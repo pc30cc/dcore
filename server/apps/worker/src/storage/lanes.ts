@@ -8,6 +8,8 @@ import {
   breakerOutcomeOf,
   storageDriverLane,
   utcDay,
+  type BreakerOutcome,
+  type BreakerState,
   type KeyBuilder,
   type RepairEntry,
   type StorageCallOutcome,
@@ -24,6 +26,46 @@ import type { Logger } from 'pino';
  * success and the settings version it was made under, the first failure
  * after it). Every write here is to kv-core; nothing reaches PostgreSQL.
  */
+
+export const BREAKER_OPENED_MESSAGE = 'storage: a store\'s breaker opened; its copies wait in its repair set and its deletes wait until it answers';
+
+/**
+ * The member breakers of this process, every report through one place (a driver call's outcome, a lost mark, a
+ * place conflict): the report that opens a breaker writes one warn line (its member, why it opened, what it heard
+ * and the word it named), since from then on copies go to the repair set without a call and deletes wait. A breaker
+ * opened at this report's time is logged once per opening in this process.
+ */
+class LoggedBreaker extends StorageBreaker {
+  /** The opening time of each member's breaker this process last logged. */
+  private readonly openedLogged = new Map<number, number>();
+
+  constructor(
+    redis: Redis,
+    keys: KeyBuilder,
+    private readonly log: Logger,
+    private readonly clock: () => number,
+  ) {
+    super(redis, keys);
+  }
+
+  override async report(memberId: number, outcome: BreakerOutcome, code: string | null = null, now = this.clock()): Promise<BreakerState> {
+    const state = await super.report(memberId, outcome, code, now);
+    if (state.state === 'open' && state.openedAt === Math.floor(now) && this.openedLogged.get(memberId) !== state.openedAt) {
+      this.openedLogged.set(memberId, state.openedAt);
+      // What the report named besides (a provider's error word, `location_conflict`), when it is a plain word.
+      const reported = code !== null && code !== state.code && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(code) ? { reported: code } : {};
+      this.log.warn({ memberId, code: state.code, heard: outcome, ...reported }, BREAKER_OPENED_MESSAGE);
+    }
+    return state;
+  }
+
+  /** A breaker closed here opens anew: its next opening is logged even within the same millisecond. */
+  override async close(memberId: number, now = this.clock()): Promise<BreakerState> {
+    const state = await super.close(memberId, now);
+    this.openedLogged.delete(memberId);
+    return state;
+  }
+}
 
 /** Day counters of a member, kept 8 days. */
 export type StorageCounter = 'copied' | 'copyFailed' | 'deleted' | 'deleteFailed' | 'skipped' | 'sourceMissing';
@@ -73,7 +115,7 @@ export class StorageLanes {
     this.log = options.log;
     this.processId = options.processId;
     this.now = options.now ?? Date.now;
-    this.breaker = new StorageBreaker(options.redis, options.keys);
+    this.breaker = new LoggedBreaker(options.redis, options.keys, options.log, this.now);
     this.semaphore = new StorageSemaphore(options.redis, options.keys);
     this.rate = new StorageRateLimiter(options.redis, options.keys);
     this.repair = new StorageRepairSet(options.redis, options.keys, options.repairCap);

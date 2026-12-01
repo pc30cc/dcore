@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { deletePhoto } from '@app/db';
 import {
@@ -52,7 +54,9 @@ import {
  * versioning on is refused and a DELETE there leaves a version a plain HEAD
  * misses (D14), object lock is refused, a sync walk and proven deletes, an
  * encrypted copy round trip, and the same buckets under another host name
- * found by the marks and the probe (D4). pure-ftpd: a self-signed certificate
+ * found by the marks and the probe (D4), and the same MinIO behind a local
+ * stand-in for a CDN that forwards a signed HEAD of an image name as a GET
+ * (the Test's `images` step reads `request_altered`). pure-ftpd: a self-signed certificate
  * refused unless pinned, then the Test over MLSD, a sealed copy, a proven
  * delete, a listing cut at the server's limit never taken as complete, other
  * credentials reaching another home (V26) and an empty walk.
@@ -181,10 +185,12 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
   const run = randomBytes(3).toString('hex');
   const buckets: string[] = [];
   const s3Port = Number(new URL(S3_URL || 'http://127.0.0.1:1').port);
+  /** Ports of local stand-ins in front of the MinIO the guard also admits. */
+  const frontPorts = new Set<number>();
 
   beforeAll(async () => {
     minio = new Minio(S3_URL, { accessKeyId: S3_KEY, secretAccessKey: S3_SECRET });
-    b = await bench({ local: { admit: (address, port) => address === '127.0.0.1' && (port === s3Port || (hasFtp && port === FTP_PORT)) } });
+    b = await bench({ local: { admit: (address, port) => address === '127.0.0.1' && (port === s3Port || frontPorts.has(port) || (hasFtp && port === FTP_PORT)) } });
     expect(await b.pool.startPrimary()).toBe('ready');
   }, 120_000);
 
@@ -263,6 +269,8 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
     expect(result.ok).toBe(true);
     expect(step(result, 'versioning')).toMatchObject({ ok: true });
     expect(step(result, 'objectLock')).toMatchObject({ ok: true });
+    // The copy's own calls on a photo-named probe: MinIO reached directly answers them like any other.
+    expect(step(result, 'images')).toMatchObject({ ok: true });
     const state = await stateOf(b, id);
     expect(state['bucket_verdict']).toMatchObject({ verdict: 'off', hint: null });
     const mark = storageMarkKey(b.pool.view()!.deploymentId, state['mark'] as string);
@@ -283,9 +291,62 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
     expect(result.ok).toBe(false);
     expect(step(result, 'versioning')).toMatchObject({ ok: false, code: 'versioning_unknown' });
     expect(result.steps!.filter((s) => s.code === 'auth' || s.code === 'rate_or_auth')).toEqual([]);
-    for (const name of ['marks', 'places', 'write', 'read', 'list', 'delete', 'gone']) expect(step(result, name)).toMatchObject({ ok: true });
+    for (const name of ['marks', 'places', 'write', 'read', 'list', 'delete', 'gone', 'images']) expect(step(result, name)).toMatchObject({ ok: true });
     expect((await stateOf(b, id))['bucket_verdict']).toMatchObject({ verdict: 'versioning_unknown', hint: 'bucket_read_actions' });
     expect(await b.pool.lanes.breaker.read(id)).toMatchObject({ state: 'closed', fails: 0, raFails: 0 });
+  });
+
+  /**
+   * A stand-in for a CDN in front of the MinIO: it forwards every request unchanged (the Host header too, which the
+   * signature covers) except a HEAD of a name ending `.webp`, sent on as a GET with the HEAD's signature, as a CDN
+   * that caches image files does. MinIO refuses those (403 SignatureDoesNotMatch).
+   */
+  async function imageCdn(): Promise<{ url: string; altered: { status: number }[]; close: () => Promise<void> }> {
+    const origin = new URL(S3_URL);
+    const altered: { status: number }[] = [];
+    const server: Server = createServer((req, res) => {
+      const image = req.method === 'HEAD' && /\.webp(?:\?|$)/.test(req.url ?? '');
+      const upstream = httpRequest(
+        { host: '127.0.0.1', port: Number(origin.port), method: image ? 'GET' : req.method, path: req.url, headers: req.headers },
+        (answer) => {
+          if (image) altered.push({ status: answer.statusCode ?? 0 });
+          res.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(res);
+        },
+      );
+      upstream.on('error', () => res.destroy());
+      req.pipe(upstream);
+    });
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+    frontPorts.add(port);
+    const url = new URL(S3_URL);
+    url.port = String(port);
+    return {
+      url: url.toString().replace(/\/$/, ''),
+      altered,
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+
+  it('the same MinIO behind a CDN that turns a signed HEAD of an image name into a GET fails the Test with request_altered while every plain step passes', async () => {
+    const cdn = await imageCdn();
+    try {
+      const names = await pair('cdn');
+      const id = await s3Member(names, { endpoint: cdn.url });
+      const result = await runTest(b, id);
+      expect(result.ok).toBe(false);
+      expect(step(result, 'images')).toMatchObject({ ok: false, code: 'request_altered' });
+      for (const name of ['marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone']) expect(step(result, name), name).toMatchObject({ ok: true });
+      // The stand-in did turn the copy's first call (a HEAD of a missing photo-named key) into a GET MinIO refused.
+      expect(cdn.altered[0]).toEqual({ status: 403 });
+      // Refused again after a plain name's HEAD answered 404, so not a momentary refusal; its 403s are no rate limit.
+      expect(cdn.altered.length).toBeGreaterThanOrEqual(2);
+      expect((await stateOf(b, id))['tested_version']).toBeNull();
+      expect((await stateOf(b, id))['last_test']).not.toHaveProperty('rateCodes');
+      for (const bucket of names) expect((await minio.keys(bucket, 'st-probe/')).filter((key) => key.endsWith('.webp'))).toEqual([]);
+    } finally {
+      await cdn.close();
+    }
   });
 
   it('a bucket with versioning on is refused (versioning_on), and a DELETE there leaves a version a plain HEAD misses (D14)', async () => {
