@@ -525,7 +525,8 @@ export const adminStorageStateSchema = z.strictObject({
 });
 export type AdminStorageState = z.infer<typeof adminStorageStateSchema>;
 
-export const storageRemoveModes = ['empty', 'abandon', 'wiped', 'same_store'] as const;
+/** `never_on`: a store never turned on and owing no delete is removed at once, reachable or not (its Test's mark and probes may stay there). */
+export const storageRemoveModes = ['empty', 'abandon', 'wiped', 'same_store', 'never_on'] as const;
 export type StorageRemoveMode = (typeof storageRemoveModes)[number];
 
 /** `POST /v1/admin/storage/members/{id}/remove`. */
@@ -619,6 +620,11 @@ export const adminStorageMemberSchema = z.object({
   /** The keyed fingerprint of the location (what audit rows show). */
   locationFingerprint: z.string().nullable(),
   state: z.enum(storageStates).nullable(),
+  /**
+   * On, and not every live process has loaded the settings that turned it on yet (readiness waits for them): shown
+   * instead of `copying`, `behind` or `never` until they have. Absent from answers before this field existed.
+   */
+  starting: z.boolean().optional(),
   inSync: z.boolean(),
   needsTest: z.boolean(),
   markMissing: z.boolean(),

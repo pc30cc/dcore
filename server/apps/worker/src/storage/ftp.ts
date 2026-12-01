@@ -1128,15 +1128,31 @@ export async function ftpMarkAnswers(s: FtpSession, ownMark: string | null, sign
 
 /**
  * Deletes names of our grammar with the FTP proof, the mark answering at both ends; temporary files by the `tmp/`
- * probe. `stop` ends the work between folders (a run near its deadline). Returns the names proven gone and the names
- * handled (the others were not reached).
+ * probe. `stop` ends the work between folders (a run near its deadline); `allowed` is asked before the first folder
+ * and again before a folder once `allowedEvery` names were handled since its last answer, and a no ends the work
+ * there (`held`). Returns the names proven gone and the names handled (the others were not reached).
  */
 export async function ftpDeleteWithProof(
   s: FtpSession,
-  input: { ownMark: string | null; names: readonly string[]; signal?: AbortSignal | undefined; stop?: (() => boolean) | undefined },
-): Promise<{ proven: Set<string>; handled: Set<string>; markLost: boolean }> {
-  const out = { proven: new Set<string>(), handled: new Set<string>(), markLost: false };
+  input: {
+    ownMark: string | null;
+    names: readonly string[];
+    signal?: AbortSignal | undefined;
+    stop?: (() => boolean) | undefined;
+    allowed?: (() => Promise<boolean>) | undefined;
+    allowedEvery?: number | undefined;
+  },
+): Promise<{ proven: Set<string>; handled: Set<string>; markLost: boolean; held: boolean }> {
+  const out = { proven: new Set<string>(), handled: new Set<string>(), markLost: false, held: false };
   if (input.names.length === 0) return out;
+  let sinceAsked = Number.POSITIVE_INFINITY;
+  const allowedNow = async (): Promise<boolean> => {
+    if (!input.allowed || sinceAsked < (input.allowedEvery ?? 0)) return true;
+    sinceAsked = 0;
+    if (await input.allowed()) return true;
+    out.held = true;
+    return false;
+  };
   for (const name of input.names) assertOurs({ kind: 'ftp', primary: false, ownMark: input.ownMark }, name);
   if (!(await ftpMarkAnswers(s, input.ownMark, input.signal))) {
     out.markLost = true;
@@ -1145,7 +1161,8 @@ export async function ftpDeleteWithProof(
   }
   const batch = new FtpBatch(s, input.signal);
   const temps = input.names.filter((n) => folderOf(n) === 'tmp');
-  if (temps.length > 0) {
+  if (temps.length > 0 && (await allowedNow())) {
+    sinceAsked += temps.length;
     const wanted = new Set(temps.map(leafOf));
     const result = await ftpProveTemps(batch, (leaf) => wanted.has(leaf));
     for (const name of temps) {
@@ -1160,9 +1177,10 @@ export async function ftpDeleteWithProof(
     byFolder.set(folder, [...(byFolder.get(folder) ?? []), name]);
   }
   for (const [folder, names] of byFolder) {
-    if (input.stop?.()) break;
+    if (out.held || input.stop?.() || !(await allowedNow())) break;
     for (const name of await ftpProveFolder(batch, folder, names)) out.proven.add(name);
     for (const name of names) out.handled.add(name);
+    sinceAsked += names.length;
   }
   if (!(await ftpMarkAnswers(s, input.ownMark, input.signal))) {
     out.markLost = true;

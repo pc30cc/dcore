@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { storageTestRecorded } from '@app/db';
+import { storageMarkPending, storageTestRecorded } from '@app/db';
 import type { StorageTestStep, StorageType, StoredStorageLocation } from '@app/shared';
 import {
   SEMAPHORE_TEST_WAIT_MS,
@@ -100,6 +100,22 @@ function endpointOf(pool: StoragePool, member: StorageViewMember): URL | null {
   }
 }
 
+/** A mark this member's earlier Test began to write but did not record (only while it has none). */
+function pendingMarkOf(pool: StoragePool, member: StorageViewMember): string | null {
+  return member.mark === null ? (pool.detailsOf(member.id)?.pendingMark ?? null) : null;
+}
+
+/**
+ * The mark a Test writes into a member that has none: the one an earlier Test began to write, or a new one, kept
+ * first (`storageMarkPending`) so that a write stopping half way stays this member's (its next Test, its removal).
+ */
+async function markToWrite(pool: StoragePool, member: StorageViewMember, pending: string | null): Promise<string> {
+  if (pending) return pending;
+  const mark = randomBytes(16).toString('hex');
+  await storageMarkPending(pool.pg, member.id, mark);
+  return mark;
+}
+
 /** Whether a key is one of this deployment's names in a bucket (variant, probe, mark). */
 function oursInBucket(name: string): boolean {
   return STORAGE_GRAMMAR.s3Variant.test(name) || STORAGE_GRAMMAR.probe.test(name) || parseMarkKey(name) !== null || STORAGE_GRAMMAR.upload.test(name);
@@ -141,7 +157,10 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
   }
 
   await recorder.run('marks', async () => {
-    const listed = await driver.marks(ctx);
+    const pending = pendingMarkOf(pool, member);
+    const all = pool.liveMarks(view, await driver.marks(ctx));
+    // A mark an earlier Test of this member wrote but did not record is its own (written again below).
+    const listed = { ...all, marks: all.marks.filter((m) => !(m.deploymentId === view.deploymentId && m.mark === pending)) };
     // The member's `location_conflict` notice follows this listing: set while another mark is there, cleared once clean.
     await pool.recordPlaceConflict(view, member, listed, Date.now()).catch(() => undefined);
     if (listed.marks.some((m) => m.deploymentId !== view.deploymentId)) throw new StepError('foreign_deployment');
@@ -149,7 +168,7 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
     if (others.length > 0) throw new StepError('location_taken');
     if (member.mark === null) {
       if (isPrimary) throw new StepError('mark_missing');
-      const mark = randomBytes(16).toString('hex');
+      const mark = await markToWrite(pool, member, pending);
       const key = storageMarkKey(view.deploymentId, mark);
       for (const bucket of driver.buckets) await driver.put(bucket, key, new TextEncoder().encode(JSON.stringify({ v: 1 })), { ...ctx, contentType: 'application/json' });
       newMark = mark;
@@ -319,13 +338,18 @@ async function ftpSteps(pool: StoragePool, view: StorageView, member: StorageVie
         if (!ok) return;
 
         await recorder.run('marks', async () => {
+          const pending = pendingMarkOf(pool, member);
           const listing = await session.list('st-id', signal);
-          const marks = listing.entries.map((e) => (e.dir ? null : parseMarkKey(`st-id/${e.name}`))).filter((m): m is { deploymentId: string; mark: string } => m !== null);
+          const marks = listing.entries
+            .map((e) => (e.dir ? null : parseMarkKey(`st-id/${e.name}`)))
+            .filter((m): m is { deploymentId: string; mark: string } => m !== null && !pool.releasedMark(view, m))
+            // A mark an earlier Test of this member wrote but did not record is its own (written again below).
+            .filter((m) => !(m.deploymentId === view.deploymentId && m.mark === pending));
           await pool.recordPlaceConflict(view, member, { marks: marks.map((m) => ({ bucket: 'folder' as const, ...m })), others: 0 }, Date.now()).catch(() => undefined);
           if (marks.some((m) => m.deploymentId !== view.deploymentId)) throw new StepError('foreign_deployment');
           if (marks.some((m) => m.mark !== member.mark)) throw new StepError('location_taken');
           if (member.mark === null) {
-            const mark = randomBytes(16).toString('hex');
+            const mark = await markToWrite(pool, member, pending);
             await ftpWrite(session, storageMarkKey(view.deploymentId, mark), new TextEncoder().encode(JSON.stringify({ v: 1 })), signal);
             out.newMark = mark;
             return true;

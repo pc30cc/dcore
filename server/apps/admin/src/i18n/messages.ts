@@ -1,4 +1,8 @@
 import type { Locale } from '@app/shared';
+import { en } from './catalog/en';
+import { fa } from './catalog/fa';
+import { tr } from './catalog/tr';
+import type { Messages } from './keys';
 import { en as appEn } from './locales/app/en';
 import { fa as appFa } from './locales/app/fa';
 import { tr as appTr } from './locales/app/tr';
@@ -24,13 +28,20 @@ import { fa as systemFa } from './locales/system/fa';
 import { tr as systemTr } from './locales/system/tr';
 import { tr as coreTr } from './locales/tr';
 
+export type { MessageKey, Messages } from './keys';
+export { localeNames } from './localeNames';
+
 /**
- * The panel's strings, per language: the core module (`locales/{en,fa,tr}.ts`)
- * and one module per area (`locales/<area>/`), composed into one table per
- * language. A key lives in exactly one module (a test holds it: a spread
- * would let a second definition win silently). English is the reference:
- * every other language has the same keys and placeholders (the i18n test
- * holds them).
+ * The panel's strings of every language at once: the core module
+ * (`locales/{en,fa,tr}.ts`) and one module per area (`locales/<area>/`),
+ * composed per language in `catalog/<locale>.ts`. A key lives in exactly
+ * one module (a test holds it: a spread would let a second definition win
+ * silently). English is the reference: every other language has the same
+ * keys and placeholders (the i18n test holds them).
+ *
+ * Only the build (index.<locale>.html) and the tests read this module. The
+ * panel itself loads the one language it shows (`loaded.ts`), so a page
+ * never downloads the other two.
  */
 
 /** Every module, by name: `core`, then the areas in the order the composition spreads them. */
@@ -45,15 +56,4 @@ export const messageModules = {
   system: { en: systemEn, fa: systemFa, tr: systemTr },
 } as const satisfies Readonly<Record<string, Readonly<Record<Locale, Readonly<Record<string, string>>>>>>;
 
-const en = { ...coreEn, ...dashboardEn, ...contentEn, ...revenueEn, ...growthEn, ...appEn, ...supportEn, ...systemEn };
-
-export type MessageKey = keyof typeof en;
-export type Messages = Readonly<Record<MessageKey, string>>;
-
-export const messages: Readonly<Record<Locale, Messages>> = {
-  en,
-  fa: { ...coreFa, ...dashboardFa, ...contentFa, ...revenueFa, ...growthFa, ...appFa, ...supportFa, ...systemFa },
-  tr: { ...coreTr, ...dashboardTr, ...contentTr, ...revenueTr, ...growthTr, ...appTr, ...supportTr, ...systemTr },
-};
-
-export const localeNames: Readonly<Record<Locale, string>> = { en: 'English', fa: 'فارسی', tr: 'Türkçe' };
+export const messages: Readonly<Record<Locale, Messages>> = { en, fa, tr };

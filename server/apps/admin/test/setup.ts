@@ -1,5 +1,11 @@
+import { locales } from '@app/shared';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { provideMessages } from '../src/i18n/loaded';
+import { messages } from '../src/i18n/messages';
+
+// Every language's strings at once (the panel loads the one it shows; the tests switch freely).
+for (const locale of locales) provideMessages(locale, messages[locale]);
 
 // Pages load lazily: the first import of a page can take a moment in the test runner.
 configure({ asyncUtilTimeout: 5_000 });

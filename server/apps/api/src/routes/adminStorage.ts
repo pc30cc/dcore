@@ -57,6 +57,7 @@ import {
 } from '@app/shared';
 import {
   StorageLocationError,
+  StorageSemaphore,
   envMemberPlaces,
   forgetStorageMember,
   ftpPlacesNested,
@@ -107,7 +108,7 @@ import {
  *   POST /v1/admin/storage/members/{id}/test        202: the worker runs the Test
  *   PUT  /v1/admin/storage/members/{id}/state       on (typed name, a fresh passing Test) or off
  *   POST /v1/admin/storage/members/{id}/resync      202: a sync walk
- *   POST /v1/admin/storage/members/{id}/remove      empty and remove, abandon, the old place wiped, the same store
+ *   POST /v1/admin/storage/members/{id}/remove      empty and remove, abandon, the old place wiped, the same store, never on
  *   POST /v1/admin/storage/members/{id}/mark        a new identity mark (only after a Test found it missing)
  *
  * Secrets are write-only: sealed per field under PROVIDER_KEYS, shown as
@@ -678,6 +679,17 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
       reply.header('cache-control', 'no-store');
       const id = memberId(request.params);
       const body = request.body;
+      // A store never turned on goes without a walk: refused while a walk or a Test still works on it (lease, permits).
+      if (body.mode === 'never_on') {
+        let busy: boolean;
+        try {
+          const [lease, permits] = await Promise.all([app.redis.exists(app.keys.storageWalkLease(id)), new StorageSemaphore(app.redis, app.keys).inUse(id)]);
+          busy = lease > 0 || permits > 0;
+        } catch (error) {
+          throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '5' }, cause: error });
+        }
+        if (busy) throw adminConflict('walk_running', 'A walk or a Test of this store is running.');
+      }
       const ticket = await takeAdminLimit(app, request, 'provider_write', PROVIDER_WRITES_PER_HOUR);
       const nowMs = Date.now();
       const outcome = await adminWrite(app, request, async (tx, trail) => {
@@ -725,6 +737,15 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
             trail.record({ action: 'storage.remove', target: 'storage', targetId: id, detail: { ...audit, copiesMayStay: true, ...(row.encrypt ? { shredded: write.closed } : {}) } });
             return { changed: true, ...bumped(row, write, facts.pool, { status: storageMemberStatus.code('abandoned'), hasDataKey: row.encrypt ? false : row.hasDataKey }) };
           }
+          case 'never_on': {
+            if (retired) throw fieldInvalid('/mode', 'invalid', 'An old deployment store is confirmed wiped or the same store.');
+            // Nothing was ever copied there (no target is ever owed to a store never turned on): it is removed at once,
+            // reachable or not, and its places are freed. Its Test's mark and probes may stay; the mark is released.
+            if (row.everOn || facts.open > 0) throw adminConflict('storage_changed', 'The store was turned on: empty and remove it instead.');
+            const write = await adminStorageRemove(tx, { id, mode: 'removed', adminId: actorOf(request).adminId });
+            trail.record({ action: 'storage.remove', target: 'storage', targetId: id, detail: audit });
+            return { changed: true, ...bumped(row, write, facts.pool, { status: storageMemberStatus.code('removed') }) };
+          }
           case 'wiped':
           case 'same_store': {
             if (!retired) throw fieldInvalid('/mode', 'invalid', 'Only an old deployment store is confirmed wiped or the same store.');
@@ -762,8 +783,8 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
             },
             { memberId: id },
           );
-        } else if (body.mode === 'wiped') {
-          sideEffects = await afterCommit(request, 'storage wiped', () => forgetStorageMember(app.redis, app.keys, id, 'removed'), { memberId: id });
+        } else if (body.mode === 'wiped' || body.mode === 'never_on') {
+          sideEffects = await afterCommit(request, `storage ${body.mode}`, () => forgetStorageMember(app.redis, app.keys, id, 'removed'), { memberId: id });
         } else if (body.mode === 'same_store') {
           // The deployment store's mark body names its current places again (the old spelling's mark goes with it).
           const data: StorageMarkData = { memberId: outcome.pool.primaryId, reason: 'same_store', requestedAtMs: nowMs };

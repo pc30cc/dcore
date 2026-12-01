@@ -26,7 +26,8 @@ import {
   type TextIssueCode,
 } from '@app/shared';
 import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
-import { localeNames, type MessageKey } from '@/i18n/messages';
+import { localeNames } from '@/i18n/localeNames';
+import type { MessageKey } from '@/i18n/messages';
 import { apiRequest } from './api';
 import { inDigitsOf } from './appConfigForm';
 import type { Translate } from '@/i18n/translate';

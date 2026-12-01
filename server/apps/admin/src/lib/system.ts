@@ -205,7 +205,7 @@ export function systemAuditSubject(entry: Pick<AuditEntry, 'action' | 'detail'>,
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
   };
   const words = (name: string): ShownName => ({ name, mono: false });
-  const counted = (count: number, one: MessageKey, many: MessageKey): ShownName => words(unbreakable(t(count === 1 ? one : many, { count })));
+  const counted = (count: number, key: MessageKey): ShownName => words(unbreakable(t(key, { count })));
   const queue = text('queue');
   const name = text('name');
   switch (entry.action) {
@@ -215,7 +215,7 @@ export function systemAuditSubject(entry: Pick<AuditEntry, 'action' | 'detail'>,
     case 'system.jobs_remove': {
       if (!queue || !name) return null;
       const count = whole('count');
-      return { kind: t('jobs.col.queue'), parts: [queueLabel(queue, t), failedJobLabel(queue, name, t), ...(count !== null ? [counted(count, 'jobs.audit.jobsOne', 'jobs.audit.jobs')] : [])] };
+      return { kind: t('jobs.col.queue'), parts: [queueLabel(queue, t), failedJobLabel(queue, name, t), ...(count !== null ? [counted(count, 'jobs.audit.jobs')] : [])] };
     }
     case 'system.dead_letters_delete': {
       const stream = text('stream');
@@ -224,7 +224,7 @@ export function systemAuditSubject(entry: Pick<AuditEntry, 'action' | 'detail'>,
       const count = Array.isArray(ids) ? ids.length : whole('count');
       const key = `dashboard.stream.${stream}`;
       const label = hasMessage(key) ? words(t(key)) : { name: stream, mono: true };
-      return { kind: t('jobs.col.stream'), parts: [label, ...(count !== null ? [counted(count, 'jobs.audit.entriesOne', 'jobs.audit.entries')] : [])] };
+      return { kind: t('jobs.col.stream'), parts: [label, ...(count !== null ? [counted(count, 'jobs.audit.entries')] : [])] };
     }
     default:
       return null;

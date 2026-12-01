@@ -10,6 +10,7 @@ export const en = {
   'purchases.state.all': 'All states',
   'purchases.search.label': 'Find a purchase',
   'purchases.search.placeholder': 'Order, token, purchase or person ID',
+  'purchases.search.placeholderShort': 'Order, token or ID',
   'purchases.search.clear': 'Back to the list',
   'purchases.matched.id': 'Found by purchase ID',
   'purchases.matched.person': 'Purchases of this person',

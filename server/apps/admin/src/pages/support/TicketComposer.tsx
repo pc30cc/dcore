@@ -19,6 +19,7 @@ import { asApiError } from '@/lib/http';
 import { useFromList } from '@/lib/listState';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
+import { useSearchHint } from '@/lib/searchHints';
 import { can } from '@/lib/session';
 import { fillName, newClientId, replyMatches, repliesFor, replyText, sendTicketMessage, sentAlready, storeTicket, supportKeys, useSupportReplies } from '@/lib/support';
 import { showToast } from '@/lib/toast';
@@ -287,6 +288,7 @@ export function TicketComposer({ ticket, onReopen, reopening }: { ticket: AdminT
 /** The saved replies offered on this request (its category and the general ones), searched in place; a phone shows them full screen. */
 function SavedRepliesPicker({ ticket, onPick, onClose }: { ticket: AdminTicketDetail; onPick: (reply: AdminSupportReply) => void; onClose: () => void }) {
   const { t, locale } = useI18n();
+  const hint = useSearchHint('savedReplies');
   const { me } = useSession();
   const replies = useSupportReplies();
   const [query, setQuery] = useState('');
@@ -305,8 +307,8 @@ function SavedRepliesPicker({ ticket, onPick, onClose }: { ticket: AdminTicketDe
             type="text"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            aria-label={t('ticket.savedReplies.search')}
-            placeholder={t('ticket.savedReplies.search')}
+            aria-label={hint.full}
+            placeholder={hint.placeholder}
             autoComplete="off"
             className="h-10 ps-9"
           />

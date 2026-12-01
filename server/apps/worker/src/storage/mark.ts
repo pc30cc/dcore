@@ -55,7 +55,7 @@ export async function markJob(job: Job, context: JobContext): Promise<{ outcome:
   const details = pool.detailsOf(member.id);
   if (member.id === view.primaryId || member.source !== 'panel') throw new StorageMarkRefused('not_found');
   if (data.settingsVersion !== member.settingsVersion || details?.markSeenVersion !== member.settingsVersion) throw new StorageMarkRefused('credentials_changed');
-  const listed = await driver.marks();
+  const listed = pool.liveMarks(view, await driver.marks());
   if (listed.marks.some((m) => m.deploymentId !== view.deploymentId)) throw new StorageMarkRefused('foreign_deployment');
   if (listed.marks.some((m) => m.mark !== member.mark)) throw new StorageMarkRefused('location_taken');
   const mark = randomBytes(16).toString('hex');

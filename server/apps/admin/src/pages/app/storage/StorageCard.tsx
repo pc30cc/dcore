@@ -14,7 +14,7 @@ import { useStoragePool } from '@/lib/storagePool';
 import { useNow } from '@/lib/support';
 import { NoticeText } from './MemberCard';
 import { Line } from './parts';
-import { memberName, noticeTone } from './words';
+import { memberName, noticeTone, shownState } from './words';
 
 const DAY_MS = 86_400_000;
 const BEHIND: readonly StorageState[] = ['behind', 'copying', 'never', 'walkNeeded', 'heldWait'];
@@ -23,17 +23,22 @@ const ATTENTION: readonly StorageState[] = ['needsTest', 'unreadable', 'unreacha
 const needsAttention = (m: AdminStoragePool['members'][number]) => m.state !== null && ATTENTION.includes(m.state);
 
 /**
- * The pool in a few words: the primary, how many stores are in sync, behind,
- * off or need the owner (each counted once: one that needs the owner is not
- * also counted as off), and the deletes pending.
+ * The pool in a few words: the primary, how many stores are in sync,
+ * starting, behind, off or need the owner (each counted once: one that
+ * needs the owner is not also counted as off), and the deletes pending.
  */
 function poolSummary(pool: AdminStoragePool) {
   const others = pool.members.filter((m) => m.id !== pool.primaryId && m.role !== 'retired');
   const primary = pool.members.find((m) => m.id === pool.primaryId);
   return {
     primary,
-    synced: others.filter((m) => m.state === 'synced').length,
-    behind: others.filter((m) => m.state !== null && BEHIND.includes(m.state)).length,
+    synced: others.filter((m) => shownState(m) === 'synced').length,
+    // A store that is on and starting is counted apart (its processes have not loaded the turn-on yet).
+    starting: others.filter((m) => shownState(m) === 'starting').length,
+    behind: others.filter((m) => {
+      const state = shownState(m);
+      return state !== null && state !== 'starting' && BEHIND.includes(state);
+    }).length,
     attention: pool.members.filter((m) => needsAttention(m)).length,
     off: others.filter((m) => m.role === 'off' && !needsAttention(m)).length,
     pending: pool.members.reduce((sum, m) => sum + (m.pendingDeletes?.count ?? 0), 0),
@@ -104,6 +109,11 @@ function StorageSummary({ pool, nowMs }: { pool: AdminStoragePool; nowMs: number
             {t('storage.summary.synced', { count: s.synced })}
           </Badge>
         )}
+        {s.starting > 0 && (
+          <Badge variant="info" dot>
+            {t('storage.summary.starting', { count: s.starting })}
+          </Badge>
+        )}
         {s.behind > 0 && (
           <Badge variant="warning" dot>
             {t('storage.summary.behind', { count: s.behind })}
@@ -111,11 +121,11 @@ function StorageSummary({ pool, nowMs }: { pool: AdminStoragePool; nowMs: number
         )}
         {s.attention > 0 && (
           <Badge variant="destructive" dot>
-            {s.attention === 1 ? t('storage.summary.attentionOne') : t('storage.summary.attention', { count: s.attention })}
+            {t('storage.summary.attention', { count: s.attention })}
           </Badge>
         )}
         {s.off > 0 && <Badge variant="muted">{t('storage.summary.off', { count: s.off })}</Badge>}
-        {s.pending > 0 && <Badge variant="outline">{s.pending === 1 ? t('storage.summary.pendingOne') : t('storage.summary.pending', { count: s.pending })}</Badge>}
+        {s.pending > 0 && <Badge variant="outline">{t('storage.summary.pending', { count: s.pending })}</Badge>}
       </div>
       <AlertLine alert={pool.alert} nowMs={nowMs} />
       {pool.flags.mfaOff && (

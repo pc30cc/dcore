@@ -4,7 +4,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runMigrations, type MigrationLog } from '../src/index.js';
+import {
+  adminAppealList,
+  adminPhotoQueue,
+  adminReportList,
+  adminTextQueue,
+  adminTicketList,
+  createPool,
+  runMigrations,
+  statsLive,
+  type MigrationLog,
+  type Pool,
+} from '../src/index.js';
 import { createTempDatabase, hasDatabase, requireSetup, type TempDatabase } from './support.js';
 
 /**
@@ -596,6 +607,48 @@ describe.skipIf(!hasDatabase)('migration 0035: statistics', () => {
     expect(live).toMatchObject({ day: dayBack(0), signups: 2, photos: 2, reportsOpen: 2, reportsUrgent: 2, reports: 1, tickets: 1, revenue: [] });
     const roomy = await json<Record<string, unknown>>(client, `SELECT stats_live(10000) AS v`);
     expect(roomy).toMatchObject({ photos: 2, tickets: 1 });
+  });
+
+  it('counts each review queue as its queue lists it: a deleted or purged owner\'s items are in neither (0043)', async (ctx) => {
+    if (!ready) ctx.skip();
+    const pool: Pool = createPool({ connectionString: db.url, applicationName: 'db-test', max: 2 });
+    try {
+      const now = new Date().toISOString();
+      // Whatever the earlier cases left waiting is counted as well: the queues and the counts must agree on all of it.
+      const live = await user(f, now);
+      const other = await user(f, now);
+      const deleted = await user(f, now, { status: 7 });
+      const purged = await user(f, now, { status: 8 });
+      const prompt = (await client.query<{ id: number }>(`INSERT INTO prompt_defs (i18n) VALUES ('{"en": "Q"}') RETURNING id`)).rows[0]!.id;
+      for (const owner of [live, deleted, purged]) {
+        await client.query(`INSERT INTO photos (id, user_id, position, status) VALUES (id_next(), $1, 1, 2)`, [owner]);
+        await client.query(`INSERT INTO profiles (user_id, display_name, about, text_state) VALUES ($1, 'Person', 'about', 1) ON CONFLICT (user_id) DO UPDATE SET about = 'about', text_state = 1`, [owner]);
+        await client.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, answer, status) VALUES ($1, 0, $2, 'answer', 1)`, [owner, prompt]);
+        await client.query(`INSERT INTO reports (id, reporter_id, target_id, context, reason) VALUES ($1, $2, $3, 1, 6)`, [await idAt(f, now), other, owner]);
+        await client.query(`INSERT INTO support_tickets (id, user_id, status) VALUES (id_next(), $1, 1)`, [owner]);
+      }
+      const counts = await statsLive(pool, 10_000);
+      const photos = await adminPhotoQueue(pool, { limit: 1_000 });
+      const texts = await adminTextQueue(pool, { limit: 1_000 });
+      const reports = await adminReportList(pool, { view: 'queue', adminId: 0, limit: 1_000 });
+      const urgent = reports.filter((r) => [6, 8].includes(r.report.reason));
+      const appeals = await adminAppealList(pool, { status: 'open', limit: 1_000, withShadowbans: true });
+      const tickets = await adminTicketList(pool, { view: 'queue', adminId: 0, limit: 1_000 });
+      expect(photos.some((p) => p.user.id === live)).toBe(true);
+      expect(photos.some((p) => [deleted, purged].includes(p.user.id))).toBe(false);
+      expect(texts.map((t) => t.userId)).toContain(live);
+      expect(texts.map((t) => t.userId)).not.toContain(deleted);
+      expect(counts).toMatchObject({
+        photos: photos.length,
+        texts: texts.length,
+        reportsOpen: reports.length,
+        reportsUrgent: urgent.length,
+        appeals: appeals.length,
+        tickets: tickets.length,
+      });
+    } finally {
+      await pool.end();
+    }
   });
 
   it('leaves out a match or a call when either side is a test account, live and in the rollup (0037)', async (ctx) => {

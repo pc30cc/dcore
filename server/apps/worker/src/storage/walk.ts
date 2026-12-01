@@ -1,4 +1,4 @@
-import { storageEmptied, storagePhotoStates, storageWalkBegin, storageWalkWrite, type StoragePhotoState, type StorageWalkEnd } from '@app/db';
+import { storageEmptied, storagePhotoStates, storagePrimaryConflict, storageWalkBegin, storageWalkWrite, type StoragePhotoState, type StorageWalkEnd } from '@app/db';
 import {
   STORAGE_DEADLINES,
   STORAGE_GRAMMAR,
@@ -196,6 +196,8 @@ interface RunOutcome {
   end?: StorageWalkEnd;
   /** The member was removed (the empty walk's last step wrote its own record). */
   removed?: boolean;
+  /** False: a walk that ended with an error holds the member's other walks back for no time (no back-off). */
+  backoff?: false;
 }
 
 /** A run that gave its permit to a waiting delete chain comes back this much later. */
@@ -553,11 +555,13 @@ async function orphansRun(run: RunState): Promise<RunOutcome> {
             const go = !state.present ? !onPrimary : !state.userHeld || onPrimary;
             if (go) names.push(key.name);
           }
-          const proof = await deleteWithProof(pool, run.view, run.member, photoBucket(member), names, run.signal, () => run.deadline.remaining());
+          const guard = primaryGuard(run);
+          const proof = await deleteWithProof(pool, run.view, run.member, photoBucket(member), names, run.signal, () => run.deadline.remaining(), guard.allowed);
           carry.deleted += proof.proven.size;
           carry.orphans += second.length;
           const doneIds = [...new Set([...proof.proven].map((n) => parseVariantName(member.kind, n)!.photoId))];
           if (doneIds.length > 0) await pool.redis.hdel(orphKey, ...doneIds);
+          if (guard.outcome) return guard.outcome;
           if (proof.markLost) {
             carry.error = 'mark_missing';
             return { done: false, delayMs: WALK_BACKOFF_MS };
@@ -585,7 +589,7 @@ async function orphansRun(run: RunState): Promise<RunOutcome> {
 /** Whether a listing of `st-id/` shows no foreign deployment's mark and no other member's mark (true: safe to go on). */
 async function marksClean(run: RunState): Promise<boolean> {
   const { view, member } = run;
-  const listed = await member.driver!.marks({ signal: run.signal });
+  const listed = run.pool.liveMarks(view, await member.driver!.marks({ signal: run.signal }));
   const foreign = listed.marks.some((m) => m.deploymentId !== view.deploymentId);
   const other = listed.marks.some((m) => m.deploymentId === view.deploymentId && m.mark !== member.mark);
   if (foreign || other) {
@@ -598,9 +602,43 @@ async function marksClean(run: RunState): Promise<boolean> {
 }
 
 /**
+ * D5: whether the deployment store's open `location_conflict` notice holds this member back: its last start, daily
+ * check or Test found this member's mark at the deployment store's place (the same place under another spelling,
+ * which a listing of the member's own place cannot show), or a mark it could not attribute. Then nothing more is
+ * deleted through the member. Null: go on; else the run's outcome. A member the notice names gets its own notice and
+ * its walk waits (it goes on only once the deployment store's notice no longer holds it); a notice that names no
+ * member holds an empty walk the same way, but ends an orphan walk for this week without a back-off or a notice on
+ * this member (its places may well be clean; its repair and sync walks go on). Read at the start of every orphan and
+ * empty run and, through {@link primaryGuard}, before every chunk of names a page deletes.
+ */
+async function primaryHold(run: RunState): Promise<RunOutcome | null> {
+  const { pool, view, member, carry } = run;
+  if (member.id === view.primaryId) return null;
+  const hold = await storagePrimaryConflict(pool.pg, member.id);
+  if (hold === null) return null;
+  carry.error = 'location_conflict';
+  if (hold === 'unnamed' && run.data.mode === 'orphans') return { done: true, backoff: false };
+  await pool.notice(member.id, { set: { code: 'location_conflict', atMs: Date.now() } });
+  return { done: false, delayMs: WALK_BACKOFF_MS };
+}
+
+/** {@link primaryHold} as {@link deleteWithProof}'s `allowed`: the outcome of the answer that stopped the page. */
+function primaryGuard(run: RunState): { allowed: () => Promise<boolean>; outcome: RunOutcome | null } {
+  const guard = {
+    outcome: null as RunOutcome | null,
+    allowed: async () => {
+      guard.outcome = await primaryHold(run);
+      return guard.outcome === null;
+    },
+  };
+  return guard;
+}
+
+/**
  * What every orphan and empty run checks before it deletes anything (D4.4, D5, D14): the member's own mark answers
  * in each of its buckets, a listing of `st-id/` shows no foreign or other member's mark, the member holds none of the
- * deployment store's places, and versioning and object lock are still off. Null: go on; else the run's outcome.
+ * deployment store's places and the deployment store's notice does not name it, and versioning and object lock are
+ * still off. Null: go on; else the run's outcome.
  */
 async function destructivePrecondition(run: RunState): Promise<RunOutcome | null> {
   const { pool, view, member, carry } = run;
@@ -609,6 +647,8 @@ async function destructivePrecondition(run: RunState): Promise<RunOutcome | null
     await pool.notice(member.id, { set: { code: 'location_conflict', atMs: Date.now() } });
     return { done: false, delayMs: WALK_BACKOFF_MS };
   }
+  const held = await primaryHold(run);
+  if (held) return held;
   for (const bucket of member.driver!.buckets) {
     if (!(await markAnswers(view, member, bucket, run.signal))) {
       carry.error = 'mark_missing';
@@ -672,10 +712,13 @@ async function emptyRun(run: RunState): Promise<RunOutcome> {
         }
         names.push(key.name);
       }
-      const proof = await deleteWithProof(pool, run.view, run.member, photoBucket(member), names, run.signal, () => run.deadline.remaining());
+      // The deployment store may find this member at its place while the run deletes: asked before every chunk.
+      const guard = primaryGuard(run);
+      const proof = await deleteWithProof(pool, run.view, run.member, photoBucket(member), names, run.signal, () => run.deadline.remaining(), guard.allowed);
       carry.deleted += proof.proven.size;
       carry.passDeleted += proof.proven.size;
       carry.failed += proof.attempted - proof.proven.size;
+      if (guard.outcome) return guard.outcome;
       carry.scanned += keys.length;
       if (proof.markLost) {
         carry.error = 'mark_missing';
@@ -721,6 +764,17 @@ async function beginFinishing(run: RunState): Promise<boolean> {
   return true;
 }
 
+/** Whether a listing of `st-id` holds nothing but this deployment's released marks (never the member's own). */
+async function onlyReleasedMarks(batch: FtpBatch, pool: StoragePool, view: StorageView, ownMark: string): Promise<boolean> {
+  const listing = await batch.list('st-id');
+  if (listing.missing || listing.entries.length === 0) return false;
+  return listing.entries.every((entry) => {
+    const name = `st-id/${entry.name}`;
+    const mark = entry.dir || name === ownMark ? null : parseMarkKey(name);
+    return mark !== null && pool.releasedMark(view, mark);
+  });
+}
+
 /**
  * The last step of an FTP empty walk (D18): nothing of ours left under `p/` (else another pass), every temporary
  * file and probe gone by its proof, then RMD of every leaf and day folder, `p`, `tmp` and `st-probe` (RMD removes an
@@ -764,8 +818,12 @@ async function finishEmptyFtp(run: RunState, driver: FtpMemberDriver): Promise<R
         await session.dele(ownMark, signal);
         if ((await session.size(ownMark, signal)).reply !== 550) return 'not_proven';
       }
-      // `st-id` held only the mark: its RMD proves the mark gone (already removed by an earlier run: absent).
-      if ((await session.rmd('st-id', signal)) !== 250 && !(await ftpFolderAbsent(new FtpBatch(session, signal), 'st-id'))) return 'not_proven';
+      // `st-id` held only the mark: its RMD proves the mark gone (already removed by an earlier run: absent). A removed
+      // member's mark left there (released) keeps the folder: a listing of nothing but released marks proves ours gone.
+      if ((await session.rmd('st-id', signal)) !== 250) {
+        const batch = new FtpBatch(session, signal);
+        if (!(await ftpFolderAbsent(batch, 'st-id')) && !(await onlyReleasedMarks(batch, pool, view, ownMark))) return 'not_proven';
+      }
       return 'done';
     },
     'delete',
@@ -794,6 +852,10 @@ async function finishEmptyFtp(run: RunState, driver: FtpMemberDriver): Promise<R
  */
 async function finishEmpty(run: RunState): Promise<RunOutcome> {
   const { pool, view, member, carry } = run;
+  if (!carry.finishing) {
+    const held = await primaryHold(run);
+    if (held) return held;
+  }
   if (member.driver instanceof FtpMemberDriver) return finishEmptyFtp(run, member.driver);
   const ownMark = ownMarkOf(view, member)!;
   for (const bucket of member.driver!.buckets) {
@@ -807,7 +869,9 @@ async function finishEmpty(run: RunState): Promise<RunOutcome> {
           probes.push(item.name);
           continue;
         }
-        const ours = STORAGE_GRAMMAR.s3Variant.test(item.name) || parseMarkKey(item.name) !== null;
+        // A removed member's mark left here (released) is ours but no member's: it stays, as after its removal.
+        const mark = parseMarkKey(item.name);
+        const ours = STORAGE_GRAMMAR.s3Variant.test(item.name) || (mark !== null && !pool.releasedMark(view, mark));
         if (ours && item.name !== ownMark) {
           if (carry.finishing) {
             // Something of ours after the marks' deletion began: nothing more is removed here.
@@ -1008,7 +1072,7 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
   }
   if (outcome.done) {
     await dropWalkLease(pool, member.id, data.walkId);
-    if (carry.error && carry.error !== 'no_progress') await pool.lanes.walkBackoff(member.id, Date.now() + WALK_BACKOFF_MS);
+    if (carry.error && carry.error !== 'no_progress' && outcome.backoff !== false) await pool.lanes.walkBackoff(member.id, Date.now() + WALK_BACKOFF_MS);
   } else {
     if (outcome.delayMs !== undefined && outcome.delayMs >= WALK_BACKOFF_MS) await pool.lanes.walkBackoff(member.id, Date.now() + outcome.delayMs);
     await nextRun(context, data, { ...carry, error: carry.error }, data.run + 1, outcome.delayMs ?? 0);

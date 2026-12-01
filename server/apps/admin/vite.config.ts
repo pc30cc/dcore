@@ -5,7 +5,7 @@ import { toPublicBrand } from '@app/shared';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
-import { brandIndexHtml, fontLicenceName, indexHtmlFor, panelLocaleOf, withFontPreload } from './src/i18n/indexHtml';
+import { brandIndexHtml, fontLicenceName, indexHtmlFor, panelLocaleOf, withFontPreload, withMessagesPreload } from './src/i18n/indexHtml';
 import { gradientVars, persianFamilies } from './src/lib/brandStyle';
 
 /**
@@ -66,10 +66,14 @@ function brandHtml(): Plugin {
 /** The Persian face's file as the build names it (src/assets/fonts). */
 const PERSIAN_FONT_FILE = /(^|\/)vazirmatn-fa-[\w-]+\.woff2$/;
 
+/** A language's strings as the build names their chunk (src/i18n/catalog/<locale>.ts). */
+const MESSAGES_CHUNK = /(^|\/)src\/i18n\/catalog\/([a-z]{2})\.ts$/;
+
 /**
  * index.<locale>.html beside the built index.html, for every language of
- * the brand; the Persian pages ask for the Persian face early. The face's
- * licence (OFL) is written beside it, under the font's own hashed name.
+ * the brand; each page asks for its language's strings early, and the
+ * Persian pages for the Persian face. The face's licence (OFL) is written
+ * beside it, under the font's own hashed name.
  */
 function localePages(): Plugin {
   let base = '/';
@@ -89,10 +93,20 @@ function localePages(): Plugin {
       // Named after the font's hashed file: /assets/ is cached for a year as immutable, so a new cut brings its own licence file.
       this.emitFile({ type: 'asset', fileName: fontLicenceName(font), source: readFileSync(path.resolve(import.meta.dirname, 'src/assets/fonts/OFL.txt'), 'utf8') });
       const preload = (locale: string) => (locale === 'fa' ? `${base}${font}` : null);
-      for (const locale of brand.locales) {
-        this.emitFile({ type: 'asset', fileName: `index.${locale}.html`, source: withFontPreload(indexHtmlFor(html, locale, brand.appName), preload(locale)) });
+      const strings = new Map<string, string>();
+      for (const chunk of Object.values(bundle)) {
+        const locale = chunk.type === 'chunk' && chunk.facadeModuleId ? MESSAGES_CHUNK.exec(chunk.facadeModuleId)?.[2] : undefined;
+        if (locale) strings.set(locale, `${base}${chunk.fileName}`);
       }
-      index.source = withFontPreload(html, preload(panelLocale));
+      const page = (source: string, locale: string) => {
+        const href = strings.get(locale);
+        if (!href) throw new Error(`the build wrote no strings chunk for ${locale}`);
+        return withFontPreload(withMessagesPreload(source, href), preload(locale));
+      };
+      for (const locale of brand.locales) {
+        this.emitFile({ type: 'asset', fileName: `index.${locale}.html`, source: page(indexHtmlFor(html, locale, brand.appName), locale) });
+      }
+      index.source = page(html, panelLocale);
     },
   };
 }

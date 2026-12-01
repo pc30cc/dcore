@@ -19,8 +19,6 @@ export const fa = {
   'audit.subject.role': 'نقش',
   'jobs.audit.jobs': '{count} کار',
   'jobs.audit.entries': '{count} ورودی',
-  'jobs.audit.jobsOne': '۱ کار',
-  'jobs.audit.entriesOne': '۱ ورودی',
 
   // Refusals of the role editor and the jobs page
   'roles.error.changed': 'کسی در این فاصله این نقش را تغییر داده است. نسخه‌ی تازه نمایش داده شد.',

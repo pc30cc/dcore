@@ -528,6 +528,17 @@ describe('the storage section', () => {
     expect(within(card).getByText('1 off')).toBeTruthy();
   });
 
+  it('counts a store that is starting apart, not as behind (review r1)', async () => {
+    const fake = api({
+      'GET /v1/admin/storage': () =>
+        storagePool([storagePrimary(), storageMember({ id: 4, name: 'Fresh', state: 'behind', behindSince: new Date().toISOString(), inSync: false, starting: true })]),
+    });
+    renderPanel('/app/providers', fake);
+    const card = (await screen.findByRole('link', { name: 'Manage storage' })).closest<HTMLElement>('[data-slot="storage-card"]')!;
+    expect(await within(card).findByText('1 starting')).toBeTruthy();
+    expect(within(card).queryByText('1 behind')).toBeNull();
+  });
+
   it('keeps the read-only row for a role granted the providers, and never reads the pool for it', async () => {
     resetPanel();
     signInAs(adminWith(['config.providers', 'config.read'], ['admin']));

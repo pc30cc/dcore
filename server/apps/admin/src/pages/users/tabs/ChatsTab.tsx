@@ -278,7 +278,7 @@ function messageCount(chat: AdminChatSummary, t: Translate): string {
   if (chat.messages.more) return t('chats.countMore', { count: chat.messages.count });
   // The read of the messages not saved yet stopped before them all: at least this many.
   if (!chat.countComplete) return t('chats.countAtLeast', { count: chat.messages.count });
-  return chat.messages.count === 1 ? t('chats.countOne') : t('chats.count', { count: chat.messages.count });
+  return t('chats.count', { count: chat.messages.count });
 }
 
 /** The conversation's state, its hold, whom it is hidden from (while open) and where it came from. */

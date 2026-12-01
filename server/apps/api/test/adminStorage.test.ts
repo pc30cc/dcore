@@ -367,6 +367,90 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     expect((await post('/v1/admin/storage/members/0/remove', { baseVersion: zero.version, confirmName: zero.name, mode: 'empty' })).json()).toMatchObject({ reason: 'primary_locked' });
   });
 
+  it('removes a store never turned on at once, reachable or not, frees its place for a new store, and refuses one that was ever on or is busy (fu-dec1 St-a)', async () => {
+    const body = s3Member();
+    const member = await createStorage(h, owner.accessToken, body);
+    const url = `/v1/admin/storage/members/${member.id}/remove`;
+    const remove = async (extra: Record<string, unknown> = {}) =>
+      post(url, { baseVersion: (await storageMember(h, owner.accessToken, member.id)).version, confirmName: member.name, mode: 'never_on', ...extra });
+    expect(field(await remove({ confirmName: 'nope' }))).toMatchObject({ pointer: '/confirmName', code: 'confirm_mismatch' });
+    expect(reason(await post(url, { baseVersion: 'A'.repeat(22), confirmName: member.name, mode: 'never_on' }))).toBe('storage_changed');
+    // A walk's lease or a Test's permit on it: refused before anything is read or written.
+    const lease = h.app.keys.storageWalkLease(member.id);
+    const permits = h.app.keys.storageSemaphore(member.id);
+    await h.redis.set(lease, 'walk', 'PX', 60_000);
+    const leased = await remove();
+    expect(leased.statusCode).toBe(409);
+    expect(reason(leased)).toBe('walk_running');
+    expect(statements(leased)).toBe(0);
+    await h.redis.del(lease);
+    await h.redis.zadd(permits, String(Date.now() + 60_000), 'test-holder');
+    expect(reason(await remove())).toBe('walk_running');
+    await h.redis.del(permits);
+    // A store that was ever on is emptied, never removed this way; the primary and an old deployment store neither.
+    const used = await createStorage(h, owner.accessToken);
+    await db.sql.query(`UPDATE storage_members SET ever_on = true, copies_until = now() WHERE id = $1`, [used.id]);
+    const usedView = await storageMember(h, owner.accessToken, used.id);
+    expect(reason(await post(`/v1/admin/storage/members/${used.id}/remove`, { baseVersion: usedView.version, confirmName: used.name, mode: 'never_on' }))).toBe('storage_changed');
+    const zero = await storageMember(h, owner.accessToken, 0);
+    expect(reason(await post('/v1/admin/storage/members/0/remove', { baseVersion: zero.version, confirmName: zero.name, mode: 'never_on' }))).toBe('primary_locked');
+    const retired = await seedRetired();
+    const retiredView = await storageMember(h, owner.accessToken, retired);
+    expect(field(await post(`/v1/admin/storage/members/${retired}/remove`, { baseVersion: retiredView.version, confirmName: retiredView.name, mode: 'never_on' }))).toMatchObject({ pointer: '/mode', code: 'invalid' });
+
+    const queuedBefore = jobs.jobs.length;
+    const removed = await remove();
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(statements(removed)).toBeLessThanOrEqual(3);
+    expect(adminStorageWriteSchema.parse(removed.json()).member).toMatchObject({ id: member.id, status: 'removed' });
+    expect(jobs.jobs.length).toBe(queuedBefore);
+    const left = await row<{ status: number; secrets: Buffer | null; places: string }>(
+      db,
+      `SELECT m.status, m.secrets, (SELECT count(p.place) FROM storage_places p WHERE p.member_id = m.id)::text AS places FROM storage_members m WHERE m.id = $1`,
+      [member.id],
+    );
+    expect(left).toEqual({ status: 4, secrets: null, places: '0' });
+    expect((await lastAudit(db, { action: 'storage.remove', targetType: AUDIT_TARGET_STORAGE, targetId: member.id }))?.detail).toMatchObject({ mode: 'never_on', name: member.name });
+    expect((await storagePage(h, owner.accessToken)).pool!.members.map((m) => m.id)).not.toContain(member.id);
+    // The same place can be added again (its old mark, if the Test left one there, is released: the worker's tests).
+    const again = await createStorage(h, owner.accessToken, { ...s3Member(), location: body['location'] });
+    expect(again.id).not.toBe(member.id);
+
+    // A never-on store stuck emptying (unreachable) is removed the same way once no walk holds it.
+    const stuck = await createStorage(h, owner.accessToken);
+    const stuckView = await storageMember(h, owner.accessToken, stuck.id);
+    expect((await post(`/v1/admin/storage/members/${stuck.id}/remove`, { baseVersion: stuckView.version, confirmName: stuck.name, mode: 'empty' })).statusCode).toBe(200);
+    const emptying = await storageMember(h, owner.accessToken, stuck.id);
+    expect(emptying.status).toBe('emptying');
+    const direct = await post(`/v1/admin/storage/members/${stuck.id}/remove`, { baseVersion: emptying.version, confirmName: stuck.name, mode: 'never_on' });
+    expect(direct.statusCode, direct.body).toBe(200);
+    expect(adminStorageWriteSchema.parse(direct.json()).member.status).toBe('removed');
+  });
+
+  it('says a store that is on is starting until every live process has loaded the settings that turned it on (fu-dec1 St-b)', async () => {
+    const member = await createStorage(h, owner.accessToken);
+    await recordTest(h, member.id);
+    const onRev = Number((await row<{ rev: string }>(db, `SELECT rev::text AS rev FROM storage_pool WHERE id = 1`)).rev);
+    await db.sql.query(`UPDATE storage_members SET status = 2, ever_on = true, copies_until = NULL WHERE id = $1`, [member.id]);
+    await setState(h, member.id, { on_rev: onRev, synced_at: new Date(), walk_started_at: new Date(), synced_from: 0 });
+    const reported = async (rev: number) => {
+      const key = h.app.keys.providersApplied();
+      await h.redis.del(key);
+      await h.redis.hset(key, 'worker:w1', JSON.stringify({ atMs: Date.now(), storage: { rev } }), 'api:a1', JSON.stringify({ atMs: Date.now(), storage: { rev: rev + 1 } }));
+    };
+    // Its first walk is done, but a process still runs on the settings before it was turned on.
+    await reported(onRev - 1);
+    expect(await storageMember(h, owner.accessToken, member.id)).toMatchObject({ state: 'never', starting: true, inSync: false });
+    // Every process has loaded them: the normal states.
+    await reported(onRev);
+    expect(await storageMember(h, owner.accessToken, member.id)).toMatchObject({ state: 'synced', starting: false, inSync: true });
+    // Off: no state, never starting.
+    await db.sql.query(`UPDATE storage_members SET status = 1, copies_until = now() WHERE id = $1`, [member.id]);
+    await reported(onRev - 1);
+    expect(await storageMember(h, owner.accessToken, member.id)).toMatchObject({ state: null, starting: false });
+    await h.redis.del(h.app.keys.providersApplied());
+  });
+
   describe('abandon', () => {
     /** A member off and failing for `days`, its last Test failed under its current settings, its last success under them too. */
     async function failing(days: number, body: Record<string, unknown> = s3Member()): Promise<{ id: number; name: string; version: string }> {

@@ -32,9 +32,11 @@ export const TEST_POLL_MS = 2_000;
 /** A Test that has not answered after this long is reported as waiting (the worker may be down). */
 export const TEST_WAIT_MS = 90_000;
 
-/** Whether something on the page moves by itself (a walk running, a store being emptied). */
+/** Whether something on the page moves by itself (a walk running, a store being emptied, one starting). */
 export function poolBusy(pool: AdminStoragePool | undefined): boolean {
-  return (pool?.members ?? []).some((member) => member.status === 'emptying' || member.walk?.running === true || (member.walk !== null && !member.walk.done && member.walk.endedAt === null));
+  return (pool?.members ?? []).some(
+    (member) => member.status === 'emptying' || member.starting === true || member.walk?.running === true || (member.walk !== null && !member.walk.done && member.walk.endedAt === null),
+  );
 }
 
 /** The pool; `poll` overrides the page's own refresh (a Test dialog waits for its result). */

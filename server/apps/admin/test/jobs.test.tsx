@@ -180,7 +180,7 @@ describe('the jobs page', () => {
     await user.click(boxes[1]!);
     await user.click(dialog.getByRole('button', { name: 'Delete selected (1)' }));
     const confirm = within(await screen.findByRole('alertdialog'));
-    expect(confirm.getByText('Delete 1 failed entries?')).toBeTruthy();
+    expect(confirm.getByText('Delete 1 failed entry?')).toBeTruthy();
     await user.click(confirm.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(fake.of('POST /v1/admin/system/dead-letters/delete')).toHaveLength(1));
     expect(fake.of('POST /v1/admin/system/dead-letters/delete')[0]!.body).toEqual({ stream: 'like', ids: ['1764322000000-1'] });

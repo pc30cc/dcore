@@ -3,7 +3,8 @@ import { createContext, useCallback, useEffect, useMemo, useState, type ReactNod
 import { brand } from '@/lib/brand';
 import { writePreference } from '@/lib/storage';
 import { initialLocale, LOCALE_STORAGE_KEY } from './defaultLocale';
-import type { MessageKey } from './messages';
+import type { MessageKey } from './keys';
+import { latestSwitch } from './loaded';
 import { translate, type TranslateValues } from './translate';
 
 export interface I18nValue {
@@ -30,7 +31,12 @@ function applyDocumentLocale(locale: Locale): void {
   if (root.dir !== dir) root.dir = dir;
 }
 
-/** Holds the panel's language; sets `lang` and `dir` on <html>, so the whole layout mirrors for Persian. */
+/**
+ * Holds the panel's language; sets `lang` and `dir` on <html>, so the whole
+ * layout mirrors for Persian. The first language's strings are loaded
+ * before the first render (main.tsx); a new one is shown once its strings
+ * are in, so no key is ever drawn in their place.
+ */
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(() => {
     const first = initialLocale();
@@ -44,11 +50,20 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.title = translate(locale, 'app.title', {}, brand.appName);
   }, [locale]);
 
-  const setLocale = useCallback((next: Locale) => {
-    applyDocumentLocale(next);
-    setLocaleState(next);
-    writePreference(LOCALE_STORAGE_KEY, next);
-  }, []);
+  // Not loaded yet: the page stays in its language until the new one's strings are in, and shows only the latest choice.
+  const [switchTo] = useState(() =>
+    latestSwitch((next) => {
+      applyDocumentLocale(next);
+      setLocaleState(next);
+    }),
+  );
+  const setLocale = useCallback(
+    (next: Locale) => {
+      writePreference(LOCALE_STORAGE_KEY, next);
+      switchTo(next);
+    },
+    [switchTo],
+  );
 
   const value = useMemo<I18nValue>(
     () => ({

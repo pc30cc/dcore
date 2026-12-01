@@ -19,8 +19,6 @@ export const tr = {
   'audit.subject.role': 'Rol',
   'jobs.audit.jobs': '{count} iş',
   'jobs.audit.entries': '{count} kayıt',
-  'jobs.audit.jobsOne': '1 iş',
-  'jobs.audit.entriesOne': '1 kayıt',
 
   // Refusals of the role editor and the jobs page
   'roles.error.changed': 'Bu rol bu arada değiştirildi. En son hâli gösteriliyor.',

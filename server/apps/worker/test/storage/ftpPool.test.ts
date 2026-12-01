@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { deletePhoto } from '@app/db';
+import { adminStorageRemove, deletePhoto } from '@app/db';
 import {
   ftpVariantPath,
   newStorageWalkId,
@@ -417,6 +417,33 @@ describe.skipIf(!hasDatabase || !hasRedis || !hasOpenssl)('FTP members in the st
     expect(s.under(m.folder)).toEqual([`${m.folder}/notes.txt`]);
     for (const folder of ['p', 'tmp', 'st-probe', 'st-id']) expect(s.dirs.has(`${m.folder}/${folder}`)).toBe(false);
     const { rows } = await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [m.id]);
+    expect(rows[0]!.status).toBe(4);
+  });
+
+  it('adds the same folder again after an FTP store never turned on was removed: its released mark stays, the new store passes its Test and empties (fu-dec1 St-a)', async () => {
+    const s = await ftpServer();
+    const first = await addFtpMember(b, { port: s.port, folder: '/again' });
+    await b.pool.refresh(true);
+    expect((await runTest(b, first.id)).ok).toBe(true);
+    const deploymentId = b.pool.view()!.deploymentId;
+    const oldMark = `${ROOT}/again/${storageMarkKey(deploymentId, (await stateOf(b, first.id))['mark'] as string)}`;
+    expect(s.has(oldMark)).toBe(true);
+    // Removed without a walk (never turned on): its place is freed, its mark stays in st-id.
+    await adminStorageRemove(b.db.admin, { id: first.id, mode: 'removed', adminId: null });
+    await b.pool.refresh(true);
+    const second = await addFtpMember(b, { port: s.port, folder: '/again' });
+    await b.pool.refresh(true);
+    const test = await runTest(b, second.id);
+    expect(test.ok, JSON.stringify(test.steps)).toBe(true);
+    expect(s.has(oldMark)).toBe(true);
+    // Emptied: our folders go by RMD; st-id keeps the released mark, and a listing of only that proves ours gone.
+    await b.db.admin.query(`UPDATE storage_members SET status = 3, copies_until = now() WHERE id = $1`, [second.id]);
+    await b.db.admin.query(`UPDATE storage_pool SET rev = rev + 1 WHERE id = 1`);
+    await b.pool.refresh(true);
+    const run = await walk(second.id, 'empty');
+    expect(run.last).toMatchObject({ outcome: 'ran', done: true });
+    expect(s.under(`${ROOT}/again`)).toEqual([oldMark]);
+    const { rows } = await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [second.id]);
     expect(rows[0]!.status).toBe(4);
   });
 

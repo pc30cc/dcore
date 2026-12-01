@@ -11,10 +11,12 @@ import { Segmented } from '@/components/ui/segmented';
 import { NativeSelect } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { localeNames, type MessageKey } from '@/i18n/messages';
+import { localeNames } from '@/i18n/localeNames';
+import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { contentLocales, dirOf, lastChange, storeValues, textInUse, textKindOf, useAppTexts, type TextFilter } from '@/lib/content';
 import { formatDateTime } from '@/lib/format';
+import { useSearchHint } from '@/lib/searchHints';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,7 @@ const isGroup = (value: string | null): value is AppTextGroup => value !== null 
  */
 export function AppTextsPage() {
   const { t, locale, dir } = useI18n();
+  const hint = useSearchHint('appTexts');
   const id = useId();
   const { me } = useSession();
   const writer = can(me, 'content.write');
@@ -90,9 +93,13 @@ export function AppTextsPage() {
               type="text"
               enterKeyHint="search"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={t('content.texts.search')}
-              aria-label={t('content.texts.search')}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                // An emptied box ends the search: the hint has the whole box again (no clear button).
+                if (event.target.value === '' && filter.q) setFilter({ q: '' });
+              }}
+              placeholder={hint.placeholder}
+              aria-label={hint.full}
               autoComplete="off"
               maxLength={100}
               className={cn('ps-9', filter.q ? 'pe-28' : 'pe-20')}

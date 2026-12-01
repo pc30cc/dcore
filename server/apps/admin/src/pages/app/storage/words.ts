@@ -1,28 +1,13 @@
 import type { AdminStorageMember, Locale, StorageNoticeCode, StorageState } from '@app/shared';
 import { CircleSlash, Cloud, Database, Eraser, FlaskConical, HardDrive, Pencil, Power, PowerOff, RefreshCw, Server, Stamp, Trash2, type LucideIcon } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
 import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate, type Wording } from '@/i18n/translate';
 import { formatDateTime } from '@/lib/format';
 
 /** Words and small rules the storage page, its cards and its dialogs share. */
 
-const WIDE = '(min-width: 40rem)';
-
-function subscribeWide(change: () => void): () => void {
-  const media = window.matchMedia?.(WIDE);
-  media?.addEventListener('change', change);
-  return () => media?.removeEventListener('change', change);
-}
-
 /** Whether the window is wider than a phone (a card's actions are buttons; on a phone, a menu). */
-export function useWide(): boolean {
-  return useSyncExternalStore(
-    subscribeWide,
-    () => window.matchMedia?.(WIDE).matches ?? true,
-    () => true,
-  );
-}
+export { useWide } from '@/lib/useWide';
 
 /** A code the worker or the server wrote, in words where the panel has them (else the code itself, in mono). */
 export function codeText(code: string, t: Translate): { text: string; mono: boolean } {
@@ -38,7 +23,15 @@ export function memberIcon(member: Pick<AdminStorageMember, 'type' | 'source' | 
   return Database;
 }
 
-export const STATE_VARIANT: Readonly<Record<StorageState, 'success' | 'info' | 'warning' | 'destructive' | 'muted'>> = {
+/** A card's state as shown: the wire's, or `starting` while the processes have not loaded the settings that turned it on. */
+export type ShownState = StorageState | 'starting';
+
+export function shownState(member: Pick<AdminStorageMember, 'state' | 'starting'>): ShownState | null {
+  return member.starting === true ? 'starting' : member.state;
+}
+
+export const STATE_VARIANT: Readonly<Record<ShownState, 'success' | 'info' | 'warning' | 'destructive' | 'muted'>> = {
+  starting: 'info',
   synced: 'success',
   copying: 'info',
   behind: 'warning',
@@ -52,7 +45,7 @@ export const STATE_VARIANT: Readonly<Record<StorageState, 'success' | 'info' | '
 
 /** The words of a member's state (a time, a share or a count where the state names one). */
 export function stateWording(member: AdminStorageMember, photoEstimate: number): Wording | null {
-  const state = member.state;
+  const state = shownState(member);
   if (state === null) return null;
   switch (state) {
     case 'copying': {
@@ -71,7 +64,7 @@ export function stateWording(member: AdminStorageMember, photoEstimate: number):
     }
     case 'heldWait': {
       const held = member.pendingDeletes?.held ?? 0;
-      return (t) => (held === 1 ? t('storage.state.heldWaitOne') : t('storage.state.heldWait', { n: held }));
+      return (t) => t('storage.state.heldWait', { n: held });
     }
     default:
       return (t) => t(`storage.state.${state}`);
@@ -98,6 +91,18 @@ export function formatLongSpan(seconds: number, locale: Locale): string {
   return unit(Math.round((seconds / (7 * 86_400)) * 2) / 2, 'week', 1);
 }
 
+/** The statuses a store never turned on can be removed at once from (an "Empty and remove" stuck on it included). */
+const AT_ONCE: ReadonlySet<AdminStorageMember['status']> = new Set(['off', 'emptying', 'abandoned']);
+
+/**
+ * A store never turned on and owing no delete: its Remove takes it out at
+ * once (`never_on`), reachable or not, instead of emptying it first, also
+ * when an "Empty and remove" waits on it or it was abandoned.
+ */
+export function removesAtOnce(member: AdminStorageMember): boolean {
+  return AT_ONCE.has(member.status) && !member.everOn && member.role !== 'retired' && member.source !== 'env' && (member.pendingDeletes?.count ?? 0) === 0;
+}
+
 /** What a card's buttons ask the page to open. */
 export type MemberAction = 'test' | 'edit' | 'on' | 'off' | 'resync' | 'remove' | 'mark' | 'wiped' | 'sameStore';
 
@@ -116,13 +121,15 @@ export const ACTION: Readonly<Record<MemberAction, { label: MessageKey; icon: Lu
 /**
  * What can be done to a member now: the primary only tests; an old
  * deployment store is confirmed wiped or the same store; an abandoned one
- * can still be emptied once it answers; one being emptied waits.
+ * can still be emptied once it answers; one being emptied waits (one never
+ * turned on is removed at once instead).
  */
 export function memberActions(member: AdminStorageMember): MemberAction[] {
   if (member.role === 'primary' || member.source === 'env') return ['test'];
   if (member.role === 'retired') return ['wiped', 'sameStore'];
   if (member.status === 'abandoned') return ['remove'];
-  if (member.status === 'emptying') return [];
+  // Being emptied: it waits, unless it was never turned on (then it can be removed at once).
+  if (member.status === 'emptying') return removesAtOnce(member) ? ['remove'] : [];
   const out: MemberAction[] = ['test', 'edit'];
   // Turned on only after a passing Test of its current keys and settings (else its Test hands over to Turn on).
   if (member.status === 'off' && member.lastTest?.ok === true && member.lastTest.current && !member.needsTest) out.push('on');

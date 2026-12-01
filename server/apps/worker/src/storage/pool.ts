@@ -97,6 +97,8 @@ export interface StorageMemberDetails {
   /** The places it holds (hashes, roles). */
   places: { place: string; role: number }[];
   markSeenVersion: string | null;
+  /** A mark its Test began to write but did not record (the member has none yet): its own, written again by its next Test. */
+  pendingMark: string | null;
   placesHash: string | null;
   certPem: string | null;
   /** Why a member has no driver (`unreadable`: its seals do not open; `retired`; `no_driver`: a kind this build has no driver for). */
@@ -163,6 +165,8 @@ export class StoragePool {
   private hash: string | null = null;
   private readonly details = new Map<number, StorageMemberDetails>();
   private unreadableIds: number[] = [];
+  /** Marks recorded for removed members: ours, but no member's any more (never a conflict). */
+  private releasedMarks: ReadonlySet<string> = new Set();
   private loading: Promise<StorageView | null> | null = null;
   /** The last read of the pool failed (the view in hand is older than the database's). */
   private lastReadFailed = false;
@@ -256,8 +260,9 @@ export class StoragePool {
    * deployment's mark, or a mark no member carries) the conflict holds every member back.
    */
   placeConflict(view: StorageView, member: StorageViewMember, listed: StorageMarks): { conflict: boolean; members?: number[] } {
-    const foreign = listed.marks.some((m) => m.deploymentId !== view.deploymentId);
-    const others = listed.marks.filter((m) => m.deploymentId === view.deploymentId && m.mark !== member.mark);
+    const marks = this.liveMarks(view, listed).marks;
+    const foreign = marks.some((m) => m.deploymentId !== view.deploymentId);
+    const others = marks.filter((m) => m.deploymentId === view.deploymentId && m.mark !== member.mark);
     if (member.id !== view.primaryId) return { conflict: foreign || others.length > 0 || this.holdsPrimaryPlace(member.id) };
     const holders = this.primaryPlaceHolders(member.id);
     if (!foreign && others.length === 0 && holders.length === 0) return { conflict: false };
@@ -266,6 +271,20 @@ export class StoragePool {
     const named = others.map((m) => byMark.get(m.mark));
     if (named.some((id) => id === undefined)) return { conflict: true };
     return { conflict: true, members: [...new Set([...(named as number[]), ...holders])].sort((a, b) => a - b) };
+  }
+
+  /**
+   * Whether a listed mark is one of this deployment's released marks: the mark of a member that was removed (a store
+   * removed without being emptied, or never turned on, may still hold its Test's mark). The same place can then be
+   * added again: such a mark is neither another member's nor deleted.
+   */
+  releasedMark(view: StorageView, mark: { deploymentId: string; mark: string }): boolean {
+    return mark.deploymentId === view.deploymentId && this.releasedMarks.has(mark.mark);
+  }
+
+  /** A `st-id/` listing without this deployment's released marks (what every place check reads). */
+  liveMarks(view: StorageView, listed: StorageMarks): StorageMarks {
+    return { ...listed, marks: listed.marks.filter((m) => !this.releasedMark(view, m)) };
   }
 
   /** Sets or clears a member's `location_conflict` notice from a listing of its `st-id/` (a Test, the deployment store's start). */
@@ -322,6 +341,7 @@ export class StoragePool {
     const previous = this.current;
     const view = createStorageView({ rev: rows.rev, deploymentId: rows.deploymentId, primaryId: rows.primaryId, members });
     this.current = view;
+    this.releasedMarks = new Set(rows.releasedMarks);
     this.hash = hash;
     this.details.clear();
     for (const [id, detail] of details) this.details.set(id, detail);
@@ -352,6 +372,7 @@ export class StoragePool {
       everOn: row.everOn,
       places: row.places,
       markSeenVersion: row.markSeenVersion,
+      pendingMark: row.pendingMark,
       placesHash: row.placesHash,
       certPem: row.certPem,
     };
@@ -654,7 +675,7 @@ export class StoragePool {
       const now = Date.now();
       const driver = probe(self.mark);
       const verdict = memberBucketVerdict('generic', await driver.bucketStates(ctx));
-      const listed = await driver.marks(ctx);
+      const listed = this.liveMarks(view, await driver.marks(ctx));
       const foreign = listed.marks.filter((m) => m.deploymentId !== view.deploymentId);
       const others = listed.marks.filter((m) => m.deploymentId === view.deploymentId && m.mark !== self.mark);
       const stored = storedVerdict(verdict, now);

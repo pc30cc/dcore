@@ -240,7 +240,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       await settled(standIn(messagePush(ben, conv.id, { senderName: 'Ava', preview: 'call me 0912 345 6789' })));
       const shown = fcm.requests.map((r) => (r.body.message.android as { notification: Record<string, unknown> }).notification['body']);
       expect(shown.sort()).toEqual(['Sana bir mesaj gönderdi.', 'برایتان پیام فرستاد.'].sort());
-      expect(JSON.stringify(fcm.requests)).not.toContain('0912');
+      // The number as written or as digits only (a bare '0912' can be part of a snowflake id in the payload).
+      expect(JSON.stringify(fcm.requests)).not.toMatch(/0912 345 6789|09123456789/);
     });
 
     it('waits until its message has settled, then skips a conversation on screen and gives the collapse window back', async () => {

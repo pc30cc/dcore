@@ -362,6 +362,32 @@ describe.skipIf(!hasInfrastructure)('admin sign-in', () => {
     expect((await admin(h, '/v1/admin/auth/refresh', {}, { cookie: rotated.value, ip })).statusCode).toBe(401);
   });
 
+  it('clears the refresh cookie only when the refresh carried one, so a refresh racing a sign-in keeps its cookie', async () => {
+    const ip = freshIp();
+    const none = await admin(h, '/v1/admin/auth/refresh', {}, { ip });
+    expect(none.statusCode).toBe(401);
+    expect(none.json()).toMatchObject({ code: 'refresh_invalid' });
+    expect(none.headers['set-cookie']).toBeUndefined();
+    expect(statements(none)).toBe(0);
+
+    for (const bad of ['not-a-token', 'rt1.123.not-a-token']) {
+      const refused = await admin(h, '/v1/admin/auth/refresh', {}, { cookie: bad, ip });
+      expect(refused.statusCode).toBe(401);
+      expect(refused.json()).toMatchObject({ code: 'refresh_invalid' });
+      const cleared = setCookie(refused);
+      expect(cleared?.value).toBe('');
+      expect(cleared?.attributes).toEqual(expect.arrayContaining(['Max-Age=0', 'Path=/v1/admin/auth']));
+    }
+
+    // The start-up refresh without a cookie answers after the sign-in: nothing it sends touches the new cookie.
+    const account = await seedAdmin(h);
+    const session = await signIn(h, account, ip);
+    const late = await admin(h, '/v1/admin/auth/refresh', {}, { ip });
+    expect(late.statusCode).toBe(401);
+    expect(late.headers['set-cookie']).toBeUndefined();
+    expect((await admin(h, '/v1/admin/auth/refresh', {}, { cookie: session.cookie, ip })).statusCode).toBe(200);
+  });
+
   it('stops a revoked session: its access token at once (deny list), its cookie at the next refresh', async () => {
     const ip = freshIp();
     const account = await seedAdmin(h);

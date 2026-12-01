@@ -19,6 +19,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatDateTime, formatTime } from '@/lib/format';
 import { useListKeys } from '@/lib/listKeys';
 import { listState } from '@/lib/listState';
+import { useSearchHint } from '@/lib/searchHints';
 import { categoryFilters, dueView, isSupportCategory, isTicketView, searchTarget, supportCategories, tagParam, ticketTitle, ticketViews, useNow, useSupportTags, useTickets } from '@/lib/support';
 import { cn } from '@/lib/utils';
 import { RefreshButton } from '../moderation/QueueParts';
@@ -140,6 +141,7 @@ const EMPTY: Readonly<Record<AdminTicketView, { icon: LucideIcon; tone: Tone }>>
 /** The box that opens a request by number or a person by public id; what it takes is said under it when the text is neither. */
 function SearchBox({ className }: { className?: string }) {
   const { t } = useI18n();
+  const hint = useSearchHint('support');
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -166,8 +168,9 @@ function SearchBox({ className }: { className?: string }) {
             setQuery(event.target.value);
             setInvalid(false);
           }}
-          placeholder={t('support.search.placeholder')}
+          placeholder={hint.placeholder}
           aria-label={t('support.search.label')}
+          {...hint.description}
           aria-invalid={invalid}
           aria-describedby={invalid ? 'support-search-invalid' : undefined}
           autoComplete="off"

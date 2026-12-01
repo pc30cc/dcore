@@ -11,8 +11,9 @@ import { Label } from '@/components/ui/label';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
-import { finishSignIn, login, startSession } from '@/lib/auth';
+import { finishSignIn, login, refreshSettled, startSession } from '@/lib/auth';
 import { asApiError } from '@/lib/http';
+import { sessionState } from '@/lib/session';
 import { safeReturnPath, startPendingSignIn } from '@/lib/signIn';
 import { useSession } from '@/lib/useSession';
 import { signInProblem } from './authErrors';
@@ -62,6 +63,9 @@ export function CredentialsPage() {
     setBusy(true);
     setProblem(null);
     try {
+      // The start-up refresh answers first (the button stays busy): a cookie from an earlier visit may sign in by itself, and the page then opens.
+      await refreshSettled();
+      if (sessionState().status === 'signedIn') return;
       const result = await login(email, password);
       if (result.session) {
         await finishSignIn(result.session);

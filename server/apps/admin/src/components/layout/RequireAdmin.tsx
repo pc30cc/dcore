@@ -41,7 +41,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     // A spent refresh limit is not an outage: it says so, and when to try again.
     const limited = failure.code === 'rate_limited';
     const text: Wording = (say, lang) =>
-      failure.code === 'not_configured' ? say('common.error.notConfigured') : limited ? problemText(failure, say, lang) : say('common.error.unreachable');
+      failure.code === 'not_configured' ? say('common.error.notConfigured') : limited ? problemText(failure, say, lang) : say('session.unreachable.body');
     return (
       <div className="flex min-h-dvh items-center justify-center p-4">
         <Card className="w-full max-w-md">

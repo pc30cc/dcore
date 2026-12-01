@@ -1,6 +1,6 @@
 import type { AdminPurchaseListItem, AdminPurchaseSearchResult, AdminPurchaseSummary, AppStore, PurchaseMatch } from '@app/shared';
 import { ChevronDown, ChevronLeft, ChevronRight, ListFilter, PlugZap, Receipt, Search, SearchX, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
@@ -20,6 +20,7 @@ import { asApiError } from '@/lib/http';
 import { listState } from '@/lib/listState';
 import { problemText } from '@/lib/problemText';
 import { isPurchaseState, matchText, purchaseStates, purchaseStores, usePurchases, type PurchaseState } from '@/lib/purchases';
+import { useSearchHint } from '@/lib/searchHints';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { PersonCell, PurchaseStateDot } from './parts';
@@ -38,6 +39,7 @@ interface Results {
  */
 export function PurchasesPage() {
   const { t, dir } = useI18n();
+  const hint = useSearchHint('purchases');
   const [params, setParams] = useSearchParams();
   const store: AppStore = params.get('store') === 'bazaar' ? 'bazaar' : 'play';
   const rawState = params.get('state');
@@ -46,6 +48,8 @@ export function PurchasesPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Results | null>(null);
   const [searching, setSearching] = useState(false);
+  /** Moves when a search ends (cleared, or its box emptied): an answer that arrives after that is dropped. */
+  const searchEpoch = useRef(0);
 
   function view(next: { store?: AppStore; state?: PurchaseState | null }) {
     const nextStore = next.store ?? store;
@@ -62,8 +66,10 @@ export function PurchasesPage() {
     const q = asciiDigits(query.trim());
     if (!q || searching) return;
     setSearching(true);
+    const epoch = searchEpoch.current;
     try {
-      setResults(await apiRequest<AdminPurchaseSearchResult>('/v1/admin/purchases/search', { method: 'POST', body: { q } }));
+      const found = await apiRequest<AdminPurchaseSearchResult>('/v1/admin/purchases/search', { method: 'POST', body: { q } });
+      if (epoch === searchEpoch.current) setResults(found);
     } catch (error) {
       const failure = asApiError(error);
       showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
@@ -73,8 +79,16 @@ export function PurchasesPage() {
   }
 
   function clear() {
+    searchEpoch.current += 1;
     setQuery('');
     setResults(null);
+  }
+
+  /** An emptied box ends the search: the list comes back, and its hint has the whole box (no clear button). */
+  function typed(value: string) {
+    setQuery(value);
+    // Also while a search is in flight: its late answer must not bring the clear button back.
+    if (value === '') clear();
   }
 
   const first = purchases.data?.pages[0];
@@ -101,7 +115,8 @@ export function PurchasesPage() {
       >
         <Card className="gap-0 overflow-hidden py-0">
           <div className="flex flex-col gap-3 border-b px-4 py-3.5 lg:flex-row lg:items-center lg:gap-4">
-            <div className="flex min-w-0 items-center justify-between gap-2 sm:gap-3 lg:flex-1">
+            {/* On a phone the state filter takes its own row when the store tabs leave it too little room for its words. */}
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3 lg:flex-1">
               <TabsList aria-label={t('purchases.col.store')}>
                 {purchaseStores.map((code) => (
                   <TabsTrigger key={code} value={code}>
@@ -109,7 +124,7 @@ export function PurchasesPage() {
                   </TabsTrigger>
                 ))}
               </TabsList>
-              <span className="relative block max-w-56 min-w-0 flex-1 sm:w-56 sm:flex-none">
+              <span className="relative block max-w-56 min-w-44 flex-1 sm:w-56 sm:flex-none">
                 <ListFilter className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <NativeSelect
                   aria-label={t('purchases.col.state')}
@@ -139,9 +154,10 @@ export function PurchasesPage() {
                 type="text"
                 enterKeyHint="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t('purchases.search.placeholder')}
+                onChange={(event) => typed(event.target.value)}
+                placeholder={hint.placeholder}
                 aria-label={t('purchases.search.label')}
+                {...hint.description}
                 autoComplete="off"
                 spellCheck={false}
                 className={cn('h-10 ps-9', results !== null ? 'pe-32' : 'pe-24')}

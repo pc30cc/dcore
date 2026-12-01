@@ -16,12 +16,33 @@ import { heldToken, sessionState, setAccessToken, signedIn, signedOut } from './
  * A deployment without the second factor (ADMIN_TOTP_REQUIRED=false) ends
  * the sign-in at step 1: the login answer carries `session` (the access
  * token; the cookie came with it), which `finishSignIn` takes.
+ *
+ * No sign-in step is sent while a refresh is out (`refreshSettled`): a
+ * refused refresh clears the cookie, and that answer arriving after the
+ * sign-in's own would wipe the new cookie. A refresh that answers after a
+ * sign-in or a sign-out completed changes nothing (`generation`).
  */
 
 const AUTH = '/v1/admin/auth';
 
+/** Moves on every completed sign-in and every sign-out: a refresh sent before it speaks for a session that is gone. */
+let generation = 0;
+
+let refreshing: Promise<boolean> | null = null;
+
+/** Resolves once no refresh is out, whatever it answered (the sign-in steps wait for it). */
+export async function refreshSettled(): Promise<void> {
+  while (refreshing) {
+    await refreshing.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+}
+
 /** Step 1. With credentials: the answer sets the refresh cookie when it completes the sign-in (`session`). */
-export function login(email: string, password: string): Promise<AdminLoginResult> {
+export async function login(email: string, password: string): Promise<AdminLoginResult> {
+  await refreshSettled();
   return send<AdminLoginResult>(`${AUTH}/login`, { method: 'POST', body: { email: email.trim(), password }, withCookie: true });
 }
 
@@ -35,7 +56,7 @@ const enrollments = new Map<string, Promise<AdminTotpEnrollment>>();
 export function enroll(mfaToken: string): Promise<AdminTotpEnrollment> {
   let pending = enrollments.get(mfaToken);
   if (!pending) {
-    pending = send<AdminTotpEnrollment>(`${AUTH}/totp/enroll`, { method: 'POST', body: { mfaToken } });
+    pending = refreshSettled().then(() => send<AdminTotpEnrollment>(`${AUTH}/totp/enroll`, { method: 'POST', body: { mfaToken } }));
     enrollments.set(mfaToken, pending);
     pending.catch(() => enrollments.delete(mfaToken));
   }
@@ -43,6 +64,7 @@ export function enroll(mfaToken: string): Promise<AdminTotpEnrollment> {
 }
 
 async function finish(result: AdminAccessToken): Promise<AdminMe> {
+  generation++;
   setAccessToken(result.accessToken, result.expiresAt);
   const me = await loadMe(result.accessToken);
   signedIn(me);
@@ -56,12 +78,14 @@ export function finishSignIn(session: AdminAccessToken): Promise<AdminMe> {
 
 /** The first code of a new secret: turns it on and signs in. */
 export async function confirmCode(mfaToken: string, code: string): Promise<AdminMe> {
+  await refreshSettled();
   const result = await send<AdminAccessToken>(`${AUTH}/totp/confirm`, { method: 'POST', body: { mfaToken, code }, withCookie: true });
   enrollments.delete(mfaToken);
   return finish(result);
 }
 
 export async function verifyCode(mfaToken: string, code: string): Promise<AdminMe> {
+  await refreshSettled();
   return finish(await send<AdminAccessToken>(`${AUTH}/totp`, { method: 'POST', body: { mfaToken, code }, withCookie: true }));
 }
 
@@ -69,23 +93,29 @@ export function loadMe(accessToken: string): Promise<AdminMe> {
   return send<AdminMe>('/v1/admin/me', { token: accessToken });
 }
 
-let refreshing: Promise<boolean> | null = null;
-
 /**
  * A new access token from the refresh cookie. True when it worked; false
  * when the cookie was refused (the session is over: `expired` if someone was
  * signed in, else `signedOut`). A network failure throws and changes nothing.
+ * An answer that comes after a sign-in or a sign-out completed changes
+ * nothing either: that one's state stands (true while signed in).
  */
 export function refreshSession(): Promise<boolean> {
   refreshing ??= (async () => {
+    const sentAt = generation;
+    const overtaken = () => sentAt !== generation;
     try {
       const result = await send<AdminAccessToken>(`${AUTH}/refresh`, { method: 'POST', withCookie: true });
+      if (overtaken()) return sessionState().status === 'signedIn';
       setAccessToken(result.accessToken, result.expiresAt);
       // The roles may have changed since the last look; one read keeps the menus right.
-      signedIn(await loadMe(result.accessToken));
+      const me = await loadMe(result.accessToken);
+      if (overtaken()) return sessionState().status === 'signedIn';
+      signedIn(me);
       return true;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        if (overtaken()) return sessionState().status === 'signedIn';
         const before = sessionState().status;
         signedOut(before === 'signedIn' || before === 'expired' ? 'expired' : 'signedOut');
         return false;
@@ -115,6 +145,7 @@ export function startSession(): Promise<void> {
 
 /** Signs out this session (or every session of this admin) and forgets it here, whatever the API answers. */
 export async function logout(all = false): Promise<void> {
+  generation++;
   try {
     await send<undefined>(`${AUTH}/logout`, { method: 'POST', body: all ? { all: true } : {}, token: heldToken(), withCookie: true });
   } catch {
@@ -128,4 +159,5 @@ export function resetAuthForTests(): void {
   enrollments.clear();
   refreshing = null;
   started = null;
+  generation = 0;
 }

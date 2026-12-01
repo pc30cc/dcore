@@ -49,6 +49,7 @@ import {
   storageJobAttempts,
   storageJobIds,
   utcDay,
+  walkGrantsReadiness,
   type StorageCopyData,
   type StorageDeleteWakeData,
 } from '@app/shared/server';
@@ -461,6 +462,9 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
     else if (row.state.dirtyAtMs !== null || ctx.kv.repairCount > 0) state = 'behind';
     else state = 'never';
   }
+  // Every live process must load the settings that turned it on before readiness can be granted: until then the card
+  // says so instead of copying, behind or never synced.
+  const starting = (state === 'copying' || state === 'behind' || state === 'never') && !walkGrantsReadiness(row.state.onRev, ctx.appliedRevs);
   const pending = ctx.pending;
   return {
     id: row.id,
@@ -479,6 +483,7 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
     secrets: secretsView(app, row, type, source === 'unreadable'),
     locationFingerprint: typeof (row.fingerprints['location'] as { fp?: unknown } | undefined)?.fp === 'string' ? ((row.fingerprints['location'] as { fp: string }).fp) : null,
     state,
+    starting,
     inSync: sync.inSync,
     needsTest: testPending,
     markMissing,

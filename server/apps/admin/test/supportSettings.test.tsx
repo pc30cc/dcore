@@ -62,6 +62,45 @@ describe('the response times', () => {
     expect(fake.of('PUT /v1/admin/support/settings')).toHaveLength(0);
   });
 
+  it('says the server’s out-of-range refusal at its field, with its range, and keeps the form', async () => {
+    const fake = api({
+      'PUT /v1/admin/support/settings': () =>
+        problem(422, 'field_invalid', {
+          errors: [
+            { pointer: '/categoryHours/safety', code: 'out_of_range', message: 'Use a number from 1 to 168.' },
+            { pointer: '/maxOpen', code: 'out_of_range', message: 'Use a number from 1 to 10.' },
+          ],
+        }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/support/settings', fake);
+    const safety = await screen.findByRole('textbox', { name: 'Safety' });
+    await user.clear(safety);
+    await user.type(safety, '6');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/support/settings')).toHaveLength(1));
+    // Each field names its own range, under it; no other notice (every issue has its field).
+    const safetyError = await screen.findByText('Between 1 and 168.');
+    expect(safety.getAttribute('aria-invalid')).toBe('true');
+    expect(safety.getAttribute('aria-describedby')).toContain(safetyError.id);
+    const max = screen.getByRole('textbox', { name: 'Max open requests per person' });
+    expect(max.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Between 1 and 10.')).toBeTruthy();
+    expect(screen.queryByText(/Use a number from/)).toBeNull();
+    expect((safety as HTMLInputElement).value).toBe('6');
+  });
+
+  it('says a refusal of a field this card does not hold as a notice', async () => {
+    const fake = api({ 'PUT /v1/admin/support/settings': () => problem(422, 'field_invalid', { errors: [{ pointer: '/somethingNew', code: 'out_of_range', message: 'x' }] }) });
+    const user = userEvent.setup();
+    renderPanel('/support/settings', fake);
+    const max = await screen.findByRole('textbox', { name: 'Max open requests per person' });
+    await user.clear(max);
+    await user.type(max, '4');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Check this value.')).toBeTruthy();
+  });
+
   it('reloads settings changed meanwhile and says so', async () => {
     let version = 'v1-aaaaaaaaaaaaaaaaaaaa';
     const fake = api({

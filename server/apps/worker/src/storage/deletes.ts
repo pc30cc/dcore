@@ -1,4 +1,4 @@
-import { storageDeleteClaim, storageDeleteHeads, storageDeleteSettle, type StorageClaimedTarget } from '@app/db';
+import { storageDeleteClaim, storageDeleteHeads, storageDeleteSettle, storagePrimaryConflict, type StorageClaimedTarget } from '@app/db';
 import {
   PHOTO_VARIANT_SIZES,
   STORAGE_DEADLINES,
@@ -43,7 +43,11 @@ import type { StoragePool } from './pool.js';
  * stores (else a day later, and `held_missing` is raised). Members without a
  * usable driver (retired, unreadable, needing a Test) are not attempted:
  * their targets wait. An abandoned member is attempted on its weekly retry
- * only.
+ * only. A member the deployment store's `location_conflict` notice names (its
+ * place under another spelling), or that holds one of its places, deletes
+ * nothing: its targets stay open and the chain comes back in an hour (one
+ * statement per run; a kind-2 target there would delete what the deployment
+ * store keeps).
  */
 
 export const DELETE_BATCH = 200;
@@ -56,9 +60,14 @@ const DEADLINE_MARGIN_MS = 20_000;
 const DELETE_PERMIT_WAIT_MS = 20_000;
 /** The "a chain is waiting" flag outlives the wait a little (a chain that died leaves it for this long at most). */
 const DELETE_WAIT_FLAG_MS = 60_000;
+/** A chain held back by the deployment store's place comes back after this long. */
+const PRIMARY_HOLD_MS = 60 * 60_000;
 
 export type DeleteResult =
-  | { outcome: 'skipped'; reason: 'no_member' | 'running' | 'abandoned' | 'retired' | 'unreadable' | 'no_driver' | 'needs_test' | 'breaker' | 'no_prover' }
+  | {
+      outcome: 'skipped';
+      reason: 'no_member' | 'running' | 'abandoned' | 'retired' | 'unreadable' | 'no_driver' | 'needs_test' | 'breaker' | 'no_prover' | 'location_conflict';
+    }
   | { outcome: 'busy' }
   | { outcome: 'done'; batches: number; proven: number; failed: number; held: number; dropped: number; deferred: number };
 
@@ -306,6 +315,10 @@ export async function deleteJob(job: Job, context: JobContext): Promise<DeleteRe
   if (gate !== null) return { outcome: 'skipped', reason: gate };
   const prover = proverFor(pool, member);
   if (!prover) return { outcome: 'skipped', reason: 'no_prover' };
+  if (member.id !== view.primaryId && (pool.holdsPrimaryPlace(member.id) || (await storagePrimaryConflict(pool.pg, member.id)) === 'named')) {
+    await wakeDeletes(context, member.id, Date.now() + PRIMARY_HOLD_MS, { weekly: data.weekly });
+    return { outcome: 'skipped', reason: 'location_conflict' };
+  }
   const { redis, keys } = pool;
   const leaseKey = keys.storageDeleteLease(member.id);
   const holder = pool.lanes.holder();

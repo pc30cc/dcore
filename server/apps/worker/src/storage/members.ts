@@ -75,6 +75,8 @@ export interface ProofResult {
   attempted: number;
   /** The member's own mark did not answer at a chunk's start or end (the breaker has heard it). */
   markLost: boolean;
+  /** `allowed` said no before a chunk: the names after it were not tried. */
+  held: boolean;
 }
 
 /**
@@ -82,7 +84,9 @@ export interface ProofResult {
  * chunk the member's own mark in that bucket answers first (none answering: no DELETE is sent at all), each name is
  * deleted and then HEADs 404, and the mark answers again. A chunk whose end control fails proves none of its names.
  * A missing mark is reported to the breaker. No chunk starts with less than 15 s left of `remaining`, so a page cut
- * short by its run's deadline keeps the proofs of the chunks it finished and says how far it got.
+ * short by its run's deadline keeps the proofs of the chunks it finished and says how far it got. `allowed`, when
+ * given, is asked before each chunk (S3) or before each folder once {@link PROOF_CHUNK} names were handled since its
+ * last answer (FTP); a no stops the work there (`held`).
  */
 export async function deleteWithProof(
   pool: StoragePool,
@@ -92,22 +96,28 @@ export async function deleteWithProof(
   names: readonly string[],
   signal?: AbortSignal,
   remaining?: () => number,
+  allowed?: () => Promise<boolean>,
 ): Promise<ProofResult> {
-  const out: ProofResult = { proven: new Set(), attempted: 0, markLost: false };
+  const out: ProofResult = { proven: new Set(), attempted: 0, markLost: false, held: false };
   if (names.length === 0 || !member.driver) return out;
   const stop = () => (remaining ? remaining() < PROOF_MARGIN_MS : false) || signal?.aborted === true;
   if (member.driver instanceof FtpMemberDriver) {
     // FTP: listings that read their folders, SIZE 550, the mark at both ends (D14), in one connection.
     const ownMark = ownMarkOf(view, member);
-    const result = await member.driver.withSession({ signal }, (session) => ftpDeleteWithProof(session, { ownMark, names, signal, stop }), 'delete');
+    const result = await member.driver.withSession({ signal }, (session) => ftpDeleteWithProof(session, { ownMark, names, signal, stop, allowed, allowedEvery: PROOF_CHUNK }), 'delete');
     out.proven = result.proven;
     out.markLost = result.markLost && !signal?.aborted;
+    out.held = result.held;
     while (out.attempted < names.length && result.handled.has(names[out.attempted]!)) out.attempted += 1;
     if (out.markLost) await pool.lanes.breaker.report(member.id, 'mark_missing', 'mark_missing').catch(() => undefined);
     return out;
   }
   for (let at = 0; at < names.length; at += PROOF_CHUNK) {
     if (at > 0 && stop()) break;
+    if (allowed && !(await allowed())) {
+      out.held = true;
+      break;
+    }
     const chunk = names.slice(at, at + PROOF_CHUNK);
     if (!(await markAnswers(view, member, bucket, signal))) {
       // The positive control failed before anything was sent: no DELETE in this bucket.

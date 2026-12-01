@@ -15,6 +15,7 @@ import {
 } from '@app/db';
 import {
   SUPPORT_REPLIES_MAX,
+  SUPPORT_SETTINGS_BOUNDS,
   SUPPORT_TAGS_MAX,
   adminSupportAgentsSchema,
   adminSupportReplyCreateSchema,
@@ -33,6 +34,7 @@ import {
   supportCategory,
   wireTime,
   type AdminSupportSettings,
+  type AdminSupportSettingsUpdate,
   type AppConfig,
   type SupportCategory,
 } from '@app/shared';
@@ -84,6 +86,20 @@ function settingsOf(row: ConfigValueRow | undefined, retention: unknown, fallbac
   };
 }
 
+/** Every number of a save within its bounds, else 422 `out_of_range` at its field (as the app settings' bounds answer). */
+function checkSettingsBounds(body: AdminSupportSettingsUpdate): void {
+  const bound = (pointer: string, value: number, range: { min: number; max: number }) => {
+    if (value < range.min || value > range.max) throw fieldInvalid(pointer, 'out_of_range', `Use a number from ${range.min} to ${range.max}.`);
+  };
+  bound('/defaultHours', body.defaultHours, SUPPORT_SETTINGS_BOUNDS.hours);
+  for (const name of supportCategory.names) {
+    const hours = body.categoryHours[name];
+    if (hours !== undefined) bound(`/categoryHours/${name}`, hours, SUPPORT_SETTINGS_BOUNDS.hours);
+  }
+  bound('/autoCloseDays', body.autoCloseDays, SUPPORT_SETTINGS_BOUNDS.autoCloseDays);
+  bound('/maxOpen', body.maxOpen, SUPPORT_SETTINGS_BOUNDS.maxOpen);
+}
+
 /** A saved reply as its audit row keeps it (its texts are staff templates, capped). */
 function replyAudit(row: AdminSupportReplyRow) {
   return { title: row.title, category: row.category === null ? null : (supportCategory.nameOrUndefined(row.category) ?? null), sort: row.sort, body: row.body };
@@ -124,6 +140,7 @@ export const adminSupportSettingsRoutes: FastifyPluginAsyncZod = async (app) => 
     },
     async (request) => {
       const body = request.body;
+      checkSettingsBounds(body);
       const categoryHours: Partial<Record<SupportCategory, number>> = {};
       // In code order, so the same choice always stores the same text.
       for (const name of supportCategory.names) {

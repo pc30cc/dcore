@@ -24,6 +24,7 @@ import { languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient, useTerms } from '@/lib/queries';
+import { useSearchHint } from '@/lib/searchHints';
 import { can } from '@/lib/session';
 import { severityTone, termBody, termFormOf, termLocales, termMatches, termProblemOf, termScopes, termSeverities, type TermForm } from '@/lib/terms';
 import { showToast } from '@/lib/toast';
@@ -41,6 +42,7 @@ const changed = () => void queryClient.invalidateQueries({ queryKey: ['terms'] }
 /** `/moderation/terms`: banned terms (`?q=` a part of one), added, changed, switched off and removed. */
 export function TermsPage() {
   const { t } = useI18n();
+  const hint = useSearchHint('terms');
   const { me } = useSession();
   const writer = can(me, 'moderation.terms');
   const [params, setParams] = useSearchParams();
@@ -97,9 +99,13 @@ export function TermsPage() {
               type="text"
               enterKeyHint="search"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={t('terms.search')}
-              aria-label={t('terms.search')}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                // An emptied box ends the search: every term again, and the hint has the whole box (no clear button).
+                if (event.target.value === '' && q) setParams({}, { replace: true });
+              }}
+              placeholder={hint.placeholder}
+              aria-label={hint.full}
               autoComplete="off"
               className={cn('h-10 ps-9', q ? 'pe-32' : 'pe-24')}
             />

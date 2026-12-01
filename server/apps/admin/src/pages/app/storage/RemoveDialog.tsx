@@ -12,7 +12,7 @@ import { refreshStoragePool, removeStorageMember, storageChanged } from '@/lib/s
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Line, Problem, TypedName } from './parts';
-import { memberName } from './words';
+import { memberName, removesAtOnce } from './words';
 
 type Option = { mode: StorageRemoveMode; label: MessageKey; block: StorageRemoveBlock | null };
 
@@ -23,7 +23,9 @@ type Option = { mode: StorageRemoveMode; label: MessageKey; block: StorageRemove
  * with the copies it may keep said plainly (an encrypted store's key is
  * destroyed; a plain one's copies stay readable). An old deployment store is
  * confirmed wiped, or the same store under another spelling, once the held
- * check passed. Every way takes the typed name.
+ * check passed. A store never turned on (and owing no delete) is removed at
+ * once, reachable or not: nothing was ever copied there, only its Test's
+ * mark and probes may be left. Every way takes the typed name.
  */
 export function RemoveDialog({
   member,
@@ -41,7 +43,10 @@ export function RemoveDialog({
   const { t } = useI18n();
   const id = useId();
   const retired = member.role === 'retired';
-  const options: Option[] = retired
+  const direct = initialMode === undefined && removesAtOnce(member);
+  const options: Option[] = direct
+    ? [{ mode: 'never_on', label: 'storage.action.remove', block: null }]
+    : retired
     ? [
         { mode: 'wiped', label: 'storage.remove.wiped', block: member.remove.wiped },
         { mode: 'same_store', label: 'storage.remove.sameStore', block: member.remove.sameStore },
@@ -92,7 +97,10 @@ export function RemoveDialog({
         onClose();
         return;
       }
-      setNotice((t, lang) => problemText(asApiError(error), t, lang));
+      const problem = asApiError(error);
+      // A store never turned on is held by a Test or a check here more often than by a sync.
+      if (direct && problem.code === 'conflict' && problem.reason === 'walk_running') setNotice((t) => t('storage.remove.neverOnBusy'));
+      else setNotice((t, lang) => problemText(problem, t, lang));
     } finally {
       setBusy(false);
     }
@@ -105,25 +113,32 @@ export function RemoveDialog({
           <DialogTitle>{t('storage.remove.title', { name })}</DialogTitle>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={(event) => void submit(event)} noValidate autoComplete="off">
-          <fieldset className="grid gap-2">
-            <legend className="sr-only">{t('storage.remove.title', { name })}</legend>
-            {options.map((option) => (
-              <label
-                key={option.mode}
-                className={cn(
-                  'grid gap-1 rounded-lg border px-3.5 py-3 text-sm has-[:focus-visible]:shadow-[0_0_0_2px_var(--focus-gap),0_0_0_4px_var(--ring)]',
-                  option.block !== null ? 'cursor-not-allowed bg-muted/50 text-muted-foreground' : mode === option.mode ? 'cursor-pointer border-primary-line bg-primary-soft' : 'cursor-pointer bg-card',
-                )}
-              >
-                <span className="flex items-center gap-2.5 font-medium">
-                  <input type="radio" name={`${id}-mode`} value={option.mode} checked={mode === option.mode} disabled={option.block !== null} onChange={() => setMode(option.mode)} className="size-4 accent-[var(--primary)]" />
-                  {t(option.label)}
-                </span>
-                {option.block !== null && <span className="ps-6.5 text-xs" data-block={option.block}>{t(`storage.remove.block.${option.block}`)}</span>}
-                {option.block === null && option.mode === 'empty' && <span className="ps-6.5 text-xs text-muted-foreground">{t('storage.remove.emptyHeld')}</span>}
-              </label>
-            ))}
-          </fieldset>
+          {direct ? (
+            <div className="grid gap-2" data-slot="remove-at-once">
+              <p className="text-sm">{t('storage.remove.neverOn')}</p>
+              <Line>{t('storage.remove.neverOnMark')}</Line>
+            </div>
+          ) : (
+            <fieldset className="grid gap-2">
+              <legend className="sr-only">{t('storage.remove.title', { name })}</legend>
+              {options.map((option) => (
+                <label
+                  key={option.mode}
+                  className={cn(
+                    'grid gap-1 rounded-lg border px-3.5 py-3 text-sm has-[:focus-visible]:shadow-[0_0_0_2px_var(--focus-gap),0_0_0_4px_var(--ring)]',
+                    option.block !== null ? 'cursor-not-allowed bg-muted/50 text-muted-foreground' : mode === option.mode ? 'cursor-pointer border-primary-line bg-primary-soft' : 'cursor-pointer bg-card',
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 font-medium">
+                    <input type="radio" name={`${id}-mode`} value={option.mode} checked={mode === option.mode} disabled={option.block !== null} onChange={() => setMode(option.mode)} className="size-4 accent-[var(--primary)]" />
+                    {t(option.label)}
+                  </span>
+                  {option.block !== null && <span className="ps-6.5 text-xs" data-block={option.block}>{t(`storage.remove.block.${option.block}`)}</span>}
+                  {option.block === null && option.mode === 'empty' && <span className="ps-6.5 text-xs text-muted-foreground">{t('storage.remove.emptyHeld')}</span>}
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {mode === 'abandon' && chosen.block === null && (
             <>
@@ -139,7 +154,7 @@ export function RemoveDialog({
 
           {retired && held > 0 && (
             <>
-              <Line tone="amber">{held === 1 ? t('storage.remove.heldWaitOne') : t('storage.remove.heldWait', { n: held })}</Line>
+              <Line tone="amber">{t('storage.remove.heldWait', { n: held })}</Line>
               <label htmlFor={`${id}-held`} className="flex items-start gap-3 text-sm">
                 <input id={`${id}-held`} type="checkbox" className="mt-0.5 size-4" checked={heldChecked} onChange={(event) => setHeldChecked(event.target.checked)} />
                 <span>{t('storage.remove.heldChecked')}</span>

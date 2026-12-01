@@ -264,7 +264,7 @@ function FieldShape({ field }: { field: AdminField }) {
   const { t, locale } = useI18n();
   if (isChoice(field.kind)) {
     const offered = field.options.filter((option) => option.active).length;
-    return <>{offered === 1 ? t('content.fields.optionOne') : t('content.fields.optionCount', { count: formatNumber(offered, locale) })}</>;
+    return <>{t('content.fields.optionCount', { count: formatNumber(offered, locale) })}</>;
   }
   if (field.kind === 'number' && field.min !== null && field.max !== null) {
     return <span className="whitespace-nowrap">{rangeText(field.min, field.max, field.unit, locale)}</span>;

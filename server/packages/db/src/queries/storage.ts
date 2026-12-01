@@ -50,6 +50,8 @@ export interface StorageMemberRow {
   placesHash: string | null;
   certPem: string | null;
   testedVersion: string | null;
+  /** A mark a Test began to write but has not recorded (`last_test.pendingMark`, while `mark` is NULL): its own. */
+  pendingMark: string | null;
   places: z.infer<typeof placeRow>[];
 }
 
@@ -58,6 +60,8 @@ export interface StoragePoolRows {
   primaryId: number;
   rev: number;
   members: StorageMemberRow[];
+  /** The marks recorded for removed members: ours, but no member's any more (a store removed without being emptied may still hold one). */
+  releasedMarks: string[];
 }
 
 interface MemberDbRow {
@@ -81,7 +85,9 @@ interface MemberDbRow {
   places_hash: string | null;
   cert_pem: string | null;
   tested_version: string | null;
+  pending_mark: string | null;
   places: unknown;
+  released_marks: unknown;
   deployment_id: string;
   primary_id: number;
   rev: string;
@@ -100,8 +106,13 @@ export const storageConfig = defineQuery({ name: 'storage.config', statements: 1
 SELECT m.id, m.kind, m.preset, m.status, m.ever_on, m.name, m.location, m.encrypt, m.copies, m.settings, m.fingerprints,
        m.secrets, m.data_key, ${msOf(sql`m.copies_until`)} AS copies_until_ms, ${msOf(sql`m.updated_at`)} AS updated_at_ms,
        s.mark, s.mark_seen_version, s.places_hash, s.cert_pem, s.tested_version,
+       CASE WHEN s.mark IS NULL THEN s.last_test->>'pendingMark' END AS pending_mark,
        (SELECT coalesce(jsonb_agg(jsonb_build_object('place', pl.place, 'role', pl.role) ORDER BY pl.role, pl.place), '[]'::jsonb)
           FROM storage_places pl WHERE pl.member_id = m.id) AS places,
+       (SELECT coalesce(jsonb_agg(DISTINCT k.mark ORDER BY k.mark), '[]'::jsonb)
+          FROM storage_members r JOIN storage_member_state x ON x.member_id = r.id,
+               LATERAL (VALUES (x.mark), (x.last_test->>'pendingMark')) k(mark)
+         WHERE r.status = 4 AND k.mark ~ '^[0-9a-f]{32}$') AS released_marks,
        p.deployment_id, p.primary_id, p.rev
   FROM storage_pool p
   JOIN storage_members m ON m.status <> 4
@@ -115,6 +126,7 @@ SELECT m.id, m.kind, m.preset, m.status, m.ever_on, m.name, m.location, m.encryp
     deploymentId: first.deployment_id,
     primaryId: first.primary_id,
     rev: Number(first.rev),
+    releasedMarks: z.array(z.string()).parse(first.released_marks),
     members: rows.map((row) => ({
       id: row.id,
       kind: row.kind,
@@ -136,6 +148,7 @@ SELECT m.id, m.kind, m.preset, m.status, m.ever_on, m.name, m.location, m.encryp
       placesHash: row.places_hash,
       certPem: row.cert_pem,
       testedVersion: row.tested_version,
+      pendingMark: row.pending_mark !== null && /^[0-9a-f]{32}$/.test(row.pending_mark) ? row.pending_mark : null,
       places: z.array(placeRow).parse(row.places),
     })),
   };
@@ -811,6 +824,34 @@ export interface StorageNoticeSet {
 }
 
 /**
+ * Whether the deployment store's open `location_conflict` notice holds this
+ * member back (D5): `named` when it names the member (its mark was found at
+ * the deployment store's place: an alias under another spelling), `unnamed`
+ * when it names none (a mark no member carries, or another deployment's),
+ * null when it does not hold it. The API refuses to turn such a member on or
+ * empty it; a walk deleting through it stops on this. One statement, by
+ * primary keys.
+ */
+export type StoragePrimaryHold = 'named' | 'unnamed';
+
+export const storagePrimaryConflict = defineQuery(
+  { name: 'storage.primaryConflict', statements: 1 },
+  async (db, memberId: number): Promise<StoragePrimaryHold | null> => {
+    const row = await one<{ hold: StoragePrimaryHold | null }>(
+      db,
+      sql`
+SELECT CASE WHEN bool_or(jsonb_typeof(n->'members') = 'array') THEN 'named' WHEN bool_or(true) THEN 'unnamed' END AS hold
+  FROM storage_pool p
+  JOIN storage_member_state x ON x.member_id = p.primary_id,
+       jsonb_array_elements(CASE jsonb_typeof(x.notice) WHEN 'array' THEN x.notice WHEN 'object' THEN jsonb_build_array(x.notice) ELSE '[]'::jsonb END) n
+ WHERE p.id = 1 AND p.primary_id <> ${memberId}::smallint AND n->>'code' = 'location_conflict'
+   AND (jsonb_typeof(n->'members') IS DISTINCT FROM 'array' OR n->'members' @> to_jsonb(${memberId}::integer))`,
+    );
+    return row.hold === 'named' || row.hold === 'unnamed' ? row.hold : null;
+  },
+);
+
+/**
  * A member's notices (`storage_member_state.notice`, one object or a list):
  * `set` adds or replaces a notice of that code, `clear` drops codes. One
  * statement; nothing happens without a state row.
@@ -986,6 +1027,26 @@ SELECT (SELECT id FROM m) AS retired_id, (SELECT count(photo_id) FROM owed) AS t
   },
 );
 
+/**
+ * A Test is about to write a new mark into the member's buckets: the mark is
+ * kept first (`last_test.pendingMark`, while the member has none), so a write
+ * that stops half way (a bucket refused it, the process stopped) stays the
+ * member's own: its next Test writes the same mark, and a removal releases
+ * it. One statement, by primary key; never announced.
+ */
+export const storageMarkPending = defineQuery({ name: 'storage.markPending', statements: 1 }, async (db, memberId: number, mark: string): Promise<boolean> => {
+  if (!/^[0-9a-f]{32}$/.test(mark)) throw new Error('storage.markPending: not a mark');
+  const rows = await many<{ member_id: number }>(
+    db,
+    sql`
+UPDATE storage_member_state
+   SET last_test = coalesce(last_test, '{}'::jsonb) || jsonb_build_object('pendingMark', ${mark}::text), updated_at = now()
+ WHERE member_id = ${memberId}::smallint AND mark IS NULL
+RETURNING member_id`,
+  );
+  return rows.length === 1;
+});
+
 export interface StorageTestWrite {
   memberId: number;
   /** storage_member_state.last_test (`{at, ok, settingsVersion, steps, ...}`). */
@@ -1020,7 +1081,9 @@ WITH old AS (
   SELECT s.tested_version, s.mark, s.cert_pem FROM storage_member_state s WHERE s.member_id = ${input.memberId}::smallint FOR UPDATE
 ), st AS (
   UPDATE storage_member_state
-     SET last_test = ${JSON.stringify(input.lastTest)}::jsonb,
+     SET last_test = ${JSON.stringify(input.lastTest)}::jsonb
+                     || CASE WHEN coalesce(${input.newMark ?? null}::text, mark) IS NULL AND last_test ? 'pendingMark'
+                             THEN jsonb_build_object('pendingMark', last_test->'pendingMark') ELSE '{}'::jsonb END,
          tested_version = CASE WHEN ${input.passed} THEN ${input.settingsVersion} ELSE tested_version END,
          mark = coalesce(${input.newMark ?? null}::text, mark),
          mark_seen_version = CASE WHEN ${input.markSeen === true || (input.newMark ?? null) !== null} THEN ${input.settingsVersion} ELSE mark_seen_version END,

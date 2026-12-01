@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { DayField } from "@/components/form/DayField";
 import { Field } from "@/components/form/Field";
@@ -66,6 +66,7 @@ import {
 import { asApiError } from "@/lib/http";
 import { problemText } from "@/lib/problemText";
 import { queryClient, useDeviceBans, useUser } from "@/lib/queries";
+import { useSearchHint } from "@/lib/searchHints";
 import { can } from "@/lib/session";
 import { showToast } from "@/lib/toast";
 import { useSession } from "@/lib/useSession";
@@ -82,6 +83,7 @@ const changed = () =>
  */
 export function DeviceBansPage() {
   const { t } = useI18n();
+  const hint = useSearchHint("deviceBans");
   const lookupErrorId = useId();
   const { me } = useSession();
   const writer = can(me, "moderation.device_bans");
@@ -91,6 +93,8 @@ export function DeviceBansPage() {
   const bans = useDeviceBans(kind);
   const [phone, setPhone] = useState("");
   const [found, setFound] = useState<AdminDeviceBan[] | null>(null);
+  // Bumped when the box is emptied, so a lookup answer that arrives later is dropped.
+  const lookupEpoch = useRef(0);
   const [phoneError, setPhoneError] = useState<MessageKey | undefined>();
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -115,12 +119,13 @@ export function DeviceBansPage() {
     }
     setSearching(true);
     setPhoneError(undefined);
+    const epoch = lookupEpoch.current;
     try {
       const result = await apiRequest<{ items: AdminDeviceBan[] }>(
         "/v1/admin/device-bans/search",
         { method: "POST", body: { phone: phone.trim() } },
       );
-      setFound(result.items);
+      if (epoch === lookupEpoch.current) setFound(result.items);
     } catch (failure) {
       const problem = asApiError(failure);
       if (problem.errors[0]?.code === "phone_invalid")
@@ -146,6 +151,7 @@ export function DeviceBansPage() {
   }
 
   function clearLookup() {
+    lookupEpoch.current += 1;
     setPhone("");
     setFound(null);
     setPhoneError(undefined);
@@ -211,11 +217,13 @@ export function DeviceBansPage() {
                 enterKeyHint="search"
                 value={phone}
                 onChange={(event) => {
-                  setPhone(event.target.value);
+                  // An emptied box ends the lookup: the hint has the whole box again (no clear button).
+                  if (event.target.value === "") clearLookup();
+                  else setPhone(event.target.value);
                   setPhoneError(undefined);
                 }}
-                placeholder={t("deviceBans.lookup")}
-                aria-label={t("deviceBans.lookup")}
+                placeholder={hint.placeholder}
+                aria-label={hint.full}
                 aria-invalid={Boolean(phoneError)}
                 aria-describedby={phoneError ? lookupErrorId : undefined}
                 autoComplete="off"

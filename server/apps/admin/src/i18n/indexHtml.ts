@@ -1,5 +1,6 @@
 import { isLocale, isRtl, type Locale } from '@app/shared';
-import { translate } from './translate';
+import { messages } from './messages';
+import { formatMessage } from './translate';
 
 /**
  * index.html of the panel, written at build time (vite.config.ts): one page
@@ -41,7 +42,7 @@ export function escapeHtml(value: string): string {
 
 /** The document title in `locale`, as the panel sets it. */
 export function panelTitle(locale: Locale, appName: string): string {
-  return translate(locale, 'app.title', {}, appName);
+  return formatMessage(messages[locale]['app.title'], locale, {}, appName);
 }
 
 /** JSON for an inline script: no `<` can close the script element. */
@@ -76,6 +77,19 @@ export function withFontPreload(html: string, href: string | null): string {
   if (href === null) return bare;
   if (!/<\/head>/i.test(bare)) throw new Error('index.html has no </head>');
   return bare.replace(/<\/head>/i, `  <link rel="preload" href="${escapeHtml(href)}" as="font" type="font/woff2" crossorigin>\n  </head>`);
+}
+
+const MESSAGES_PRELOAD = /\s*<link rel="modulepreload" crossorigin href="[^"]*" data-messages>/g;
+
+/**
+ * A page with its language's strings asked for early (`href`, the built
+ * chunk of `catalog/<locale>.ts`): the panel's first render waits for them,
+ * so they load beside the entry instead of after it.
+ */
+export function withMessagesPreload(html: string, href: string): string {
+  const bare = html.replace(MESSAGES_PRELOAD, '');
+  if (!/<\/head>/i.test(bare)) throw new Error('index.html has no </head>');
+  return bare.replace(/<\/head>/i, `  <link rel="modulepreload" crossorigin href="${escapeHtml(href)}" data-messages>\n  </head>`);
 }
 
 /**

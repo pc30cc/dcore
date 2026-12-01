@@ -455,7 +455,10 @@ function refreshRefused(reply: FastifyReply, code: 'refresh_invalid' | 'refresh_
  */
 export async function adminRefreshSession(app: FastifyInstance, request: FastifyRequest, reply: FastifyReply): Promise<AdminAccessToken> {
   const raw = cookieToken(request);
-  const parsed = raw === null ? null : parseAdminRefreshToken(raw);
+  // No cookie, nothing to clear: a clearing Set-Cookie here could land after a
+  // sign-in that runs at the same time and wipe the cookie it just set.
+  if (raw === null || raw === '') throw new HttpProblem('refresh_invalid', { detail: 'Sign in again.' });
+  const parsed = parseAdminRefreshToken(raw);
   if (!parsed) throw refreshRefused(reply);
   await takeIpLimit(app, request, 'admin_refresh', REFRESH_IP_LIMIT);
   const { sessionId } = parsed;

@@ -2,7 +2,9 @@ import { expandGrants, type AdminStorageMember } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { toneChip } from '../src/components/ui/icon-chip';
 import { messages } from '../src/i18n/messages';
+import { poolBusy } from '../src/lib/storagePool';
 import { adminWith, fakeApi, owner, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
 import { at, ftpBackup, member, pool, primary } from './storageFixtures';
 
@@ -109,6 +111,33 @@ describe('the storage page', () => {
     expect(within(keys).getByText('This server cannot open its keys. Type them again.')).toBeTruthy();
     // 6,000 of 20,000 photos' three sizes listed.
     expect(badges(await card('Copying'))).toContain('Copying 10%');
+  });
+
+  it('shows a store that is on but not yet loaded by every process as starting, then by its state', async () => {
+    const fresh = member({ id: 3, name: 'Fresh', state: 'never', inSync: false, syncedAt: null, starting: true });
+    const waiting = member({ id: 4, name: 'Waiting', state: 'never', inSync: false, syncedAt: null });
+    const { unmount } = renderPanel('/app/providers/storage', api(() => pool([primary(), fresh, waiting])));
+    const card3 = await card('Fresh');
+    expect(badges(card3)).toContain('Starting');
+    expect(badges(card3)).not.toContain('Never synced');
+    expect(card3.querySelector('[data-state]')?.getAttribute('data-state')).toBe('starting');
+    expect(badges(await card('Waiting'))).toContain('Never synced');
+    unmount();
+    resetPanel();
+    signInAs(theOwner);
+    renderPanel('/app/providers/storage', api(() => pool([primary(), fresh])), { locale: 'fa' });
+    expect(badges(await card('Fresh'))).toContain(messages.fa['storage.state.starting']);
+  });
+
+  it('neither tones nor counts a starting store as behind, and reads the pool again while one starts (review r1)', async () => {
+    const fresh = member({ id: 3, name: 'Fresh', state: 'behind', behindSince: at(1), inSync: false, starting: true });
+    const late = member({ id: 4, name: 'Late', state: 'behind', behindSince: at(1), inSync: false });
+    renderPanel('/app/providers/storage', api(() => pool([primary(), fresh, late])));
+    const chip = (el: HTMLElement) => el.querySelector('[data-slot="icon-chip"]')!.className;
+    expect(chip(await card('Fresh'))).not.toContain(toneChip.amber);
+    expect(chip(await card('Late'))).toContain(toneChip.amber);
+    expect(poolBusy(pool([primary(), fresh]))).toBe(true);
+    expect(poolBusy(pool([primary(), { ...fresh, starting: false }]))).toBe(false);
   });
 
   it('keeps an amber line for an abandoned plain store, a quiet one for an encrypted one', async () => {

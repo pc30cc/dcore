@@ -13,11 +13,11 @@ import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { useNow } from '@/lib/support';
 import { cn } from '@/lib/utils';
 import { CodeWord, Fact, Fingerprints, Line, StateBadge } from './parts';
-import { ACTION, memberActions, memberIcon, memberName, NOTICE, noticeTone, useWide, type MemberAction } from './words';
+import { ACTION, memberActions, memberIcon, memberName, NOTICE, noticeTone, shownState, useWide, type MemberAction } from './words';
 
 /** A notice's words (a move names the photos the old place may hold, when the worker counted them). */
 export function NoticeText({ code, count }: { code: StorageNoticeCode; count: number | null }) {
-  if (code === 'moved') return <Worded text={(t) => (count === null ? t('storage.notice.movedAll') : count === 1 ? t('storage.notice.movedOne') : t('storage.notice.moved', { n: count }))} />;
+  if (code === 'moved') return <Worded text={(t) => (count === null ? t('storage.notice.movedAll') : t('storage.notice.moved', { n: count }))} />;
   return <Worded text={(t) => t(NOTICE[code].key)} />;
 }
 
@@ -41,7 +41,8 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
   /** Copies go to it (not the primary they go out from, nor a store that was left or abandoned). */
   const receives = !primary && member.role !== 'retired' && member.role !== 'abandoned';
   const actions = memberActions(member);
-  const tone: Tone = member.state === 'unreadable' || member.state === 'unreachable' ? 'red' : member.state === 'needsTest' || member.state === 'walkNeeded' || member.state === 'behind' ? 'amber' : primary ? 'violet' : 'neutral';
+  const state = shownState(member);
+  const tone: Tone = state === 'unreadable' || state === 'unreachable' ? 'red' : state === 'needsTest' || state === 'walkNeeded' || state === 'behind' ? 'amber' : primary ? 'violet' : 'neutral';
   const pending = member.pendingDeletes;
   const oldestMs = pending?.oldestAt ? Date.parse(pending.oldestAt) : null;
   const time = (iso: string) => formatDateTime(iso, locale);
@@ -56,7 +57,7 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
         {pending && pending.count > 0 && (
           <>
             {' '}
-            <Worded text={(t) => (pending.count === 1 ? t('storage.abandoned.pendingOne') : t('storage.abandoned.pending', { n: pending.count }))} />
+            <Worded text={(t) => t('storage.abandoned.pending', { n: pending.count })} />
           </>
         )}
       </Line>,
@@ -69,7 +70,7 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
         {pending && pending.count > 0 && (
           <>
             {' '}
-            <Worded text={(t) => (pending.count === 1 ? t('storage.abandoned.pendingOne') : t('storage.abandoned.pending', { n: pending.count }))} />
+            <Worded text={(t) => t('storage.abandoned.pending', { n: pending.count })} />
           </>
         )}
       </Line>,
@@ -104,7 +105,7 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
     const stuck = member.lastSweep.tmpStuck;
     lines.push(
       <Line key="tmp" tone="amber">
-        <Worded text={(t) => (stuck === 1 ? t('storage.sweep.tmpStuckOne') : t('storage.sweep.tmpStuck', { n: stuck }))} />
+        <Worded text={(t) => t('storage.sweep.tmpStuck', { n: stuck })} />
       </Line>,
     );
   }

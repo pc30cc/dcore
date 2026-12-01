@@ -1,6 +1,6 @@
 import type { AdminUserFilter, AdminUserSearchResult, AdminUserSummary } from '@app/shared';
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Search, SearchX, Users, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listState } from '@/lib/listState';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -20,6 +20,7 @@ import { asApiError } from '@/lib/http';
 import { useListKeys } from '@/lib/listKeys';
 import { problemText } from '@/lib/problemText';
 import { useUsers } from '@/lib/queries';
+import { useSearchHint } from '@/lib/searchHints';
 import { showToast } from '@/lib/toast';
 import { can } from '@/lib/session';
 import { isUserFilter, userFilters } from '@/lib/users';
@@ -38,6 +39,7 @@ type Row = AdminUserSummary & {
  */
 export function UsersPage() {
   const { t, dir } = useI18n();
+  const hint = useSearchHint('users');
   const { me } = useSession();
   // Shadowbans are shown to the roles that may see them only (the API refuses the filter to the others).
   const seesShadowbans = can(me, 'users.shadowban') || can(me, 'moderation.read');
@@ -49,6 +51,8 @@ export function UsersPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Row[] | null>(null);
   const [searching, setSearching] = useState(false);
+  /** Moves when a search ends (cleared, or its box emptied): an answer that arrives after that is dropped. */
+  const searchEpoch = useRef(0);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -56,9 +60,10 @@ export function UsersPage() {
     const q = asciiDigits(query.trim());
     if (!q || searching) return;
     setSearching(true);
+    const epoch = searchEpoch.current;
     try {
       const found = await apiRequest<AdminUserSearchResult>('/v1/admin/users/search', { method: 'POST', body: { q } });
-      setResults(found.items);
+      if (epoch === searchEpoch.current) setResults(found.items);
     } catch (error) {
       showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
     } finally {
@@ -67,8 +72,16 @@ export function UsersPage() {
   }
 
   function clear() {
+    searchEpoch.current += 1;
     setQuery('');
     setResults(null);
+  }
+
+  /** An emptied box ends the search: the list comes back, and its hint has the whole box (no clear button). */
+  function typed(value: string) {
+    setQuery(value);
+    // Also while a search is in flight: its late answer must not bring the clear button back.
+    if (value === '') clear();
   }
 
   const rows: Row[] = results ?? users.data?.pages.flatMap((page) => page.items) ?? [];
@@ -104,9 +117,10 @@ export function UsersPage() {
                 type="text"
                 enterKeyHint="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t('users.search.placeholder')}
+                onChange={(event) => typed(event.target.value)}
+                placeholder={hint.placeholder}
                 aria-label={t('common.search')}
+                {...hint.description}
                 autoComplete="off"
                 className={cn('h-10 text-ellipsis ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
               />

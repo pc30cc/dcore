@@ -10,6 +10,7 @@ export const tr = {
   'purchases.state.all': 'Tüm durumlar',
   'purchases.search.label': 'Satın alma bul',
   'purchases.search.placeholder': 'Sipariş, jeton, satın alma veya kişi no',
+  'purchases.search.placeholderShort': 'Sipariş, jeton, kimlik',
   'purchases.search.clear': 'Listeye dön',
   'purchases.matched.id': 'Satın alma numarasıyla bulundu',
   'purchases.matched.person': 'Bu kişinin satın almaları',

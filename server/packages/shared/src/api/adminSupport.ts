@@ -198,8 +198,6 @@ export const SUPPORT_SETTINGS_BOUNDS = {
   maxOpen: { min: 1, max: 10 },
 } as const;
 
-const hours = z.number().int().min(SUPPORT_SETTINGS_BOUNDS.hours.min).max(SUPPORT_SETTINGS_BOUNDS.hours.max);
-
 export const adminSupportSettingsSchema = z.object({
   /** The version of what is stored; a save names it (`baseVersion`). */
   version: settingsVersionSchema,
@@ -215,12 +213,16 @@ export const adminSupportSettingsSchema = z.object({
 });
 export type AdminSupportSettings = z.infer<typeof adminSupportSettingsSchema>;
 
+/** A whole number of any size (`.int()` also stops at the safe-integer range, a 400 before the route's bounds). */
+const wholeNumber = z.number().refine((value) => Number.isInteger(value), 'must be a whole number');
+
+/** Whole numbers; the route holds them to {@link SUPPORT_SETTINGS_BOUNDS} (422 `out_of_range` at the field). */
 export const adminSupportSettingsUpdateSchema = z.strictObject({
   baseVersion: settingsVersionSchema,
-  defaultHours: hours,
-  categoryHours: z.partialRecord(supportCategory.schema, hours),
-  autoCloseDays: z.number().int().min(SUPPORT_SETTINGS_BOUNDS.autoCloseDays.min).max(SUPPORT_SETTINGS_BOUNDS.autoCloseDays.max),
-  maxOpen: z.number().int().min(SUPPORT_SETTINGS_BOUNDS.maxOpen.min).max(SUPPORT_SETTINGS_BOUNDS.maxOpen.max),
+  defaultHours: wholeNumber,
+  categoryHours: z.partialRecord(supportCategory.schema, wholeNumber),
+  autoCloseDays: wholeNumber,
+  maxOpen: wholeNumber,
 });
 export type AdminSupportSettingsUpdate = z.infer<typeof adminSupportSettingsUpdateSchema>;
 

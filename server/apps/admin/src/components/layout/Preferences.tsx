@@ -2,7 +2,7 @@ import type { Locale } from '@app/shared';
 import { ChevronDown, Languages, Monitor, Moon, Sun } from 'lucide-react';
 import { useId } from 'react';
 import { Segmented } from '@/components/ui/segmented';
-import { localeNames } from '@/i18n/messages';
+import { localeNames } from '@/i18n/localeNames';
 import { useI18n } from '@/i18n/useI18n';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
 import { cn } from '@/lib/utils';

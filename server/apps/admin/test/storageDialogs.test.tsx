@@ -326,6 +326,77 @@ describe('removing a store', () => {
     expect(within(dialog).queryByText(/encryption key is destroyed/)).toBeNull();
   });
 
+  it('removes a store never turned on at once: no emptying, a line about the Test\'s mark, the typed name', async () => {
+    const user = userEvent.setup();
+    const lab = member({ id: 9, name: 'Lab bucket', status: 'off', role: 'off', everOn: false, state: null, inSync: false, remove: { empty: null, abandon: 'not_failing_long_enough', wiped: 'not_retired', sameStore: 'not_retired' } });
+    const fake = stateful([primary(), lab], { 'POST /v1/admin/storage/members/9/remove': () => ({ member: { ...lab, status: 'removed' }, sideEffects: 'done' }) });
+    renderPanel('/app/providers/storage', fake);
+    await user.click(within(await card('Lab bucket')).getByRole('button', { name: /^Remove/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Lab bucket' });
+    expect(within(dialog).queryAllByRole('radio')).toHaveLength(0);
+    expect(within(dialog).getByText('It was never turned on, so it is removed now, without emptying it.')).toBeTruthy();
+    expect(within(dialog).getByText('Its Test may have left our identity mark and a few test files there.')).toBeTruthy();
+    const submit = within(dialog).getByRole('button', { name: 'Remove' });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    await user.type(within(dialog).getByLabelText('Type Lab bucket to confirm'), 'Lab bucket');
+    await user.click(submit);
+    await waitFor(() => expect(fake.of('POST /v1/admin/storage/members/9/remove')).toHaveLength(1));
+    expect(fake.of('POST /v1/admin/storage/members/9/remove')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA', confirmName: 'Lab bucket', mode: 'never_on' });
+  });
+
+  it('removes at once a store never turned on that an "Empty and remove" is stuck on, or that was abandoned (review r1)', async () => {
+    const user = userEvent.setup();
+    const blocked = { empty: 'not_off', abandon: 'not_off', wiped: 'not_retired', sameStore: 'not_retired' } as const;
+    const stuck = member({ id: 9, name: 'Stuck', status: 'emptying', role: 'emptying', everOn: false, state: null, inSync: false, remove: blocked });
+    const left = member({ id: 10, name: 'Left', status: 'abandoned', role: 'abandoned', everOn: false, state: null, inSync: false, remove: blocked });
+    const waits = member({ id: 11, name: 'Waits', status: 'emptying', role: 'emptying', everOn: true, state: 'heldWait', pendingDeletes: { count: 2, capped: false, oldestAt: at(2), held: 2 }, remove: blocked });
+    const fake = stateful([primary(), stuck, left, waits], {
+      'POST /v1/admin/storage/members/9/remove': () => ({ member: { ...stuck, status: 'removed' }, sideEffects: 'done' }),
+      'POST /v1/admin/storage/members/10/remove': () => ({ member: { ...left, status: 'removed' }, sideEffects: 'done' }),
+    });
+    renderPanel('/app/providers/storage', fake);
+    // A store that was on and is being emptied still only waits.
+    expect(within(await card('Waits')).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    for (const [name, id] of [['Stuck', 9], ['Left', 10]] as const) {
+      await user.click(within(await card(name)).getByRole('button', { name: /^Remove/ }));
+      const dialog = await screen.findByRole('dialog', { name: `Remove ${name}` });
+      expect(within(dialog).queryAllByRole('radio')).toHaveLength(0);
+      expect(within(dialog).getByText('It was never turned on, so it is removed now, without emptying it.')).toBeTruthy();
+      await user.type(within(dialog).getByLabelText(`Type ${name} to confirm`), name);
+      await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(fake.of(`POST /v1/admin/storage/members/${id}/remove`)).toHaveLength(1));
+      expect(fake.of(`POST /v1/admin/storage/members/${id}/remove`)[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA', confirmName: name, mode: 'never_on' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('keeps the usual ways for a store that was on once, or that owes a delete', async () => {
+    const user = userEvent.setup();
+    const once = member({ id: 9, name: 'Lab bucket', status: 'off', role: 'off', everOn: true, state: null, remove: { empty: null, abandon: 'not_failing_long_enough', wiped: 'not_retired', sameStore: 'not_retired' } });
+    const owing = member({ id: 10, name: 'Owing', status: 'off', role: 'off', everOn: false, state: null, pendingDeletes: { count: 1, capped: false, oldestAt: at(30), held: 0 }, remove: { empty: null, abandon: 'not_failing_long_enough', wiped: 'not_retired', sameStore: 'not_retired' } });
+    renderPanel('/app/providers/storage', stateful([primary(), once, owing]));
+    for (const name of ['Lab bucket', 'Owing']) {
+      await user.click(within(await card(name)).getByRole('button', { name: /^Remove/ }));
+      const dialog = await screen.findByRole('dialog', { name: `Remove ${name}` });
+      expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: /^Empty and remove/ }).checked).toBe(true);
+      expect(within(dialog).queryByText(/never turned on/)).toBeNull();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('says why a direct removal was refused (a walk or a Test still holds the store)', async () => {
+    const user = userEvent.setup();
+    const lab = member({ id: 9, name: 'Lab bucket', status: 'off', role: 'off', everOn: false, state: null, remove: { empty: null, abandon: 'not_failing_long_enough', wiped: 'not_retired', sameStore: 'not_retired' } });
+    const fake = stateful([primary(), lab], { 'POST /v1/admin/storage/members/9/remove': () => problem(409, 'conflict', { reason: 'walk_running' }) });
+    renderPanel('/app/providers/storage', fake);
+    await user.click(within(await card('Lab bucket')).getByRole('button', { name: /^Remove/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Lab bucket' });
+    await user.type(within(dialog).getByLabelText('Type Lab bucket to confirm'), 'Lab bucket');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await within(dialog).findByText('A Test or another task is using this storage. Try again in a moment.')).toBeTruthy();
+  });
+
   it('confirms an old deployment store wiped only with the held check line and its checkbox', async () => {
     const user = userEvent.setup();
     const retired = member({ id: 9, name: 'deployment-old-9', role: 'retired', status: 'abandoned', source: 'retired', location: null, secrets: {}, locationFingerprint: null, state: null, pendingDeletes: { count: 40, capped: false, oldestAt: at(30), held: 3 }, remove: { empty: 'retired', abandon: 'retired', wiped: null, sameStore: null } });

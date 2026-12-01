@@ -7,7 +7,7 @@ import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { cn } from '@/lib/utils';
-import { codeText, secretLabel, STATE_VARIANT, stateWording } from './words';
+import { codeText, secretLabel, shownState, STATE_VARIANT, stateWording } from './words';
 
 /** Pieces the storage page, its cards and its dialogs share. */
 
@@ -25,9 +25,10 @@ export function CodeWord({ code }: { code: string }) {
 
 export function StateBadge({ member, photoEstimate }: { member: AdminStorageMember; photoEstimate: number }) {
   const wording = stateWording(member, photoEstimate);
-  if (!wording || member.state === null) return null;
+  const state = shownState(member);
+  if (!wording || state === null) return null;
   return (
-    <Badge variant={STATE_VARIANT[member.state]} dot data-state={member.state} className="whitespace-normal">
+    <Badge variant={STATE_VARIANT[state]} dot data-state={state} className="whitespace-normal">
       <Worded text={wording} />
     </Badge>
   );

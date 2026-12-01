@@ -422,7 +422,28 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     expect(settings).toMatchObject({ defaultHours: 24, categoryHours: { safety: 4 }, autoCloseDays: 7, maxOpen: 3, retentionDays: 730 });
     const before = (await auditRows(db, { action: 'config.update' })).length;
     const body = { baseVersion: settings.version, defaultHours: 12, categoryHours: { safety: 2 }, autoCloseDays: 5, maxOpen: 2 };
-    expect((await as(agent, 'PUT', '/v1/admin/support/settings', { ...body, defaultHours: 0 })).statusCode).toBe(400);
+    // A number outside its bounds answers out_of_range at its field (as the app settings do), and nothing is written.
+    for (const [change, pointer] of [
+      [{ defaultHours: 0 }, '/defaultHours'],
+      [{ defaultHours: 169 }, '/defaultHours'],
+      [{ categoryHours: { bug: 12, safety: 200 } }, '/categoryHours/safety'],
+      [{ autoCloseDays: 61 }, '/autoCloseDays'],
+      [{ maxOpen: 0 }, '/maxOpen'],
+      [{ maxOpen: 11 }, '/maxOpen'],
+      // Beyond the safe-integer range too (a plain `.int()` schema would answer 400 there).
+      [{ defaultHours: 1e20 }, '/defaultHours'],
+      [{ categoryHours: { safety: 2 ** 60 } }, '/categoryHours/safety'],
+      [{ autoCloseDays: -1e18 }, '/autoCloseDays'],
+    ] as const) {
+      const refused = await as(agent, 'PUT', '/v1/admin/support/settings', { ...body, ...change });
+      expect(refused.statusCode, pointer).toBe(422);
+      expect(code(refused)).toMatchObject({ code: 'field_invalid', errors: [{ pointer, code: 'out_of_range' }] });
+      expect(statements(refused)).toBe(0);
+    }
+    // Not a whole number: the request's schema (400).
+    expect((await as(agent, 'PUT', '/v1/admin/support/settings', { ...body, maxOpen: 2.5 })).statusCode).toBe(400);
+    expect((await auditRows(db, { action: 'config.update' })).length).toBe(before);
+    expect(adminSupportSettingsSchema.parse((await as(agent, 'GET', '/v1/admin/support/settings')).json()).version).toBe(settings.version);
     // The support role holds support.*: it may change the settings.
     const saved = await as(agent, 'PUT', '/v1/admin/support/settings', body);
     expect(saved.statusCode, saved.body).toBe(200);

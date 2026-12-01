@@ -1,6 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
+import { finishSignIn, logout, refreshSession } from '../src/lib/auth';
+import { setFetchForTests } from '../src/lib/http';
+import { accessToken, sessionState } from '../src/lib/session';
 import { groupSecret, normalizeCode, safeReturnPath } from '../src/lib/signIn';
 import { fakeApi, owner, problem, renderPanel, resetPanel } from './panel';
 
@@ -198,6 +202,85 @@ describe('sign-in', () => {
   });
 });
 
+/** An answer the test gives when it chooses: `answer` resolves the request still waiting. */
+function deferred() {
+  let answer!: (value: unknown) => void;
+  const promise = new Promise<unknown>((resolve) => {
+    answer = resolve;
+  });
+  return { promise, answer };
+}
+
+describe('sign-in while the start-up refresh is out', () => {
+  it('sends the password only once the start-up refresh has answered, the button busy meanwhile', async () => {
+    const refresh = deferred();
+    const api = fakeApi({
+      'POST /v1/admin/auth/refresh': () => refresh.promise,
+      'POST /v1/admin/auth/login': () => ({ mfaToken: MFA, enrollRequired: false, expiresAt: later() }),
+      'POST /v1/admin/auth/totp': () => token(),
+      'GET /v1/admin/me': () => owner,
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/login', api);
+    await enterCredentials(user);
+    // Submitted while the refresh is out: busy, and nothing sent after the refresh yet.
+    const busy = await screen.findByRole('button', { name: 'Checking…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(api.of('POST /v1/admin/auth/login')).toHaveLength(0);
+    // The refresh is refused (no session): the password goes now, after it.
+    refresh.answer(problem(401, 'refresh_invalid'));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    const order = api.calls.map((call) => call.path);
+    expect(order.indexOf('/v1/admin/auth/login')).toBeGreaterThan(order.indexOf('/v1/admin/auth/refresh'));
+    expect(api.of('POST /v1/admin/auth/login')).toHaveLength(1);
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(sessionState().status).toBe('signedIn');
+  });
+
+  it('opens the panel without the password when the start-up refresh signs in after all', async () => {
+    const refresh = deferred();
+    const api = fakeApi({
+      'POST /v1/admin/auth/refresh': () => refresh.promise,
+      'GET /v1/admin/me': () => owner,
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/login', api);
+    await enterCredentials(user);
+    refresh.answer(token('access-7'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(api.of('POST /v1/admin/auth/login')).toHaveLength(0);
+    expect(accessToken()).toBe('access-7');
+  });
+
+  it('keeps a sign-in when a refresh sent before it is refused afterwards', async () => {
+    const refresh = deferred();
+    const api = fakeApi({ 'POST /v1/admin/auth/refresh': () => refresh.promise, 'GET /v1/admin/me': () => owner });
+    setFetchForTests(api.fetchFn);
+    const out = refreshSession();
+    // The sign-in completes (a deployment without the second factor) while the refresh is still out.
+    await finishSignIn(token('access-8'));
+    expect(sessionState().status).toBe('signedIn');
+    refresh.answer(problem(401, 'refresh_invalid'));
+    expect(await out).toBe(true);
+    expect(sessionState().status).toBe('signedIn');
+    expect(accessToken()).toBe('access-8');
+  });
+
+  it('stays signed out when a refresh sent before the sign-out succeeds afterwards', async () => {
+    const refresh = deferred();
+    const api = fakeApi({ 'POST /v1/admin/auth/refresh': () => refresh.promise, 'GET /v1/admin/me': () => owner, 'POST /v1/admin/auth/logout': () => undefined });
+    setFetchForTests(api.fetchFn);
+    await finishSignIn(token('access-9'));
+    const out = refreshSession();
+    await logout();
+    refresh.answer(token('access-10'));
+    expect(await out).toBe(false);
+    expect(sessionState().status).toBe('signedOut');
+    expect(accessToken()).toBeNull();
+  });
+});
+
 describe('sign-in helpers', () => {
   it('reads codes typed in any digits and keeps 6', () => {
     expect(normalizeCode('۱۲۳ ۴۵۶')).toBe('123456');
@@ -215,6 +298,24 @@ describe('sign-in helpers', () => {
 
   it('groups the secret by four for typing', () => {
     expect(groupSecret('ABCDEFGHIJ')).toBe('ABCD EFGH IJ');
+  });
+
+  it('says what to do when the API cannot be reached, in other words than its title', async () => {
+    const api = fakeApi({
+      'POST /v1/admin/auth/refresh': () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      resetPanel();
+      const view = renderPanel('/revenue/plans', api, { locale });
+      const title = messages[locale]['session.unreachable.title'];
+      const body = messages[locale]['session.unreachable.body'];
+      expect(await screen.findByText(title)).toBeTruthy();
+      expect(screen.getByText(body)).toBeTruthy();
+      expect(body.includes(title), locale).toBe(false);
+      view.unmount();
+    }
   });
 
   it('says a spent refresh limit is a limit, not an outage, with when to try again', async () => {

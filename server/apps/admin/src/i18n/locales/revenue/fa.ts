@@ -10,6 +10,7 @@ export const fa = {
   'purchases.state.all': 'همه‌ی وضعیت‌ها',
   'purchases.search.label': 'پیدا کردن خرید',
   'purchases.search.placeholder': 'سفارش، توکن، شناسه‌ی خرید یا کاربر',
+  'purchases.search.placeholderShort': 'سفارش، توکن یا شناسه',
   'purchases.search.clear': 'بازگشت به فهرست',
   'purchases.matched.id': 'پیداشده با شناسه‌ی خرید',
   'purchases.matched.person': 'خریدهای این کاربر',

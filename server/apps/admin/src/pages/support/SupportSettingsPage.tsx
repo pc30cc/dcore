@@ -90,6 +90,28 @@ const sameForm = (a: TimesForm, b: TimesForm): boolean => JSON.stringify(redigit
 
 type TimesProblems = Partial<Record<'defaultHours' | 'autoCloseDays' | 'maxOpen' | SupportCategory, { min: number; max: number }>>;
 
+/** A field's bounds by the pointer a refusal names (`/defaultHours`, `/categoryHours/safety`, …); null for any other pointer. */
+function boundsAt(pointer: string): [keyof TimesProblems, { min: number; max: number }] | null {
+  const [top, sub] = pointer.split('/').slice(1);
+  if (top === 'defaultHours') return ['defaultHours', SUPPORT_SETTINGS_BOUNDS.hours];
+  if (top === 'autoCloseDays') return ['autoCloseDays', SUPPORT_SETTINGS_BOUNDS.autoCloseDays];
+  if (top === 'maxOpen') return ['maxOpen', SUPPORT_SETTINGS_BOUNDS.maxOpen];
+  const category = supportCategories.find((code) => code === sub);
+  return top === 'categoryHours' && category ? [category, SUPPORT_SETTINGS_BOUNDS.hours] : null;
+}
+
+/** A refusal's field issues at their fields (each says its range), and whether any issue had no field here. */
+function timesServerProblems(issues: readonly { pointer: string }[]): { problems: TimesProblems; unplaced: boolean } {
+  const problems: TimesProblems = {};
+  let unplaced = issues.length === 0;
+  for (const issue of issues) {
+    const at = boundsAt(issue.pointer);
+    if (at) problems[at[0]] = at[1];
+    else unplaced = true;
+  }
+  return { problems, unplaced };
+}
+
 /** The body of a save, or the fields out of range (a category left empty uses the default). */
 function timesBody(form: TimesForm, baseVersion: string): { body: Record<string, unknown> } | { problems: TimesProblems } {
   const problems: TimesProblems = {};
@@ -165,6 +187,11 @@ function TimesCard({ settings, manager }: { settings: AdminSupportSettings; mana
         // Changed meanwhile: the card starts again from what is stored now (its form is keyed by the version).
         showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
         void queryClient.invalidateQueries({ queryKey: supportKeys.settings });
+      } else if (failure.code === 'field_invalid' || failure.code === 'validation_failed') {
+        // A number the server holds out of its range (its bounds may be newer than this page's): said at that field.
+        const placed = timesServerProblems(failure.errors);
+        setProblems(placed.problems);
+        if (placed.unplaced) setNotice((t, lang) => problemText(failure, t, lang));
       } else setNotice((t, lang) => problemText(failure, t, lang));
     } finally {
       setSaving(false);
