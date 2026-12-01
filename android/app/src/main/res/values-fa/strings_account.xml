@@ -23,6 +23,7 @@
 
     <string name="settings_title">تنظیمات</string>
     <string name="settings_notifications">اعلان‌ها</string>
+    <string name="settings_notifications_offers">پیشنهادها</string>
     <string name="settings_privacy">حریم خصوصی و ایمنی</string>
     <string name="settings_account">حساب</string>
     <string name="settings_help">کمک و پشتیبانی</string>

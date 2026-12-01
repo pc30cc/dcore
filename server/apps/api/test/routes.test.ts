@@ -255,6 +255,24 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/wallet-adjustments', '200', true],
 
   // growth
+  ['GET', '/v1/admin/campaigns', '200', true],
+  ['GET', '/v1/admin/campaigns/{id}', '200', true],
+  ['POST', '/v1/admin/campaigns', '201', true],
+  ['PATCH', '/v1/admin/campaigns/{id}', '200', true],
+  ['GET', '/v1/admin/campaigns/{id}/audience', '200', true],
+  ['POST', '/v1/admin/campaigns/{id}/schedule', '200', true],
+  ['POST', '/v1/admin/campaigns/{id}/cancel', '200', true],
+  ['POST', '/v1/admin/campaigns/{id}/test', '202', true],
+  ['GET', '/v1/admin/campaign-settings', '200', true],
+  ['PUT', '/v1/admin/campaign-settings', '200', true],
+  ['GET', '/v1/admin/flags', '200', true],
+  ['PUT', '/v1/admin/flags/{key}', '200', true],
+  ['DELETE', '/v1/admin/flags/{key}', '204', false],
+  ['GET', '/v1/admin/deck', '200', true],
+  ['PUT', '/v1/admin/deck', '200', true],
+  ['POST', '/v1/admin/deck/preview', '202', true],
+  ['GET', '/v1/admin/deck/preview/{previewId}', '200', true],
+  ['POST', '/v1/campaigns/{id}/opened', '204', false],
 
   // app
   ['GET', '/v1/admin/config', '200', true],

@@ -29,8 +29,9 @@ import {
   type StorageMemberStatus,
   type StorageType,
   type UiSettings,
+  isServerFlag,
 } from '@app/shared';
-import { appTextDefault, appTexts, mergeStrings, type KeyBuilder } from '@app/shared/server';
+import { appTextDefault, appTexts, flagNeedsPlan, mergeStrings, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { FastifyBaseLogger } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
@@ -144,6 +145,8 @@ export interface ConfigSnapshot {
   plans: readonly PlanDefinition[];
   bannedTerms: BannedTerms;
   flags: readonly FeatureFlagDefinition[];
+  /** An app flag (not one the server reads) is on with a plans rule: `GET /v1/me` reads the session's plan. */
+  flagsNeedPlan: boolean;
   /** store_products, inactive rows included (the store catalogue is built from them). */
   storeProducts: ConfigSnapshotRows['storeProducts'];
   /** The visual templates offered and the default (app_config `ui.templates`, ids this build knows). */
@@ -476,6 +479,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
     plans,
     bannedTerms,
     flags: rows.flags,
+    flagsNeedPlan: rows.flags.some((flag) => !isServerFlag(flag.key) && flagNeedsPlan(flag)),
     storeProducts: rows.storeProducts,
     ui,
     documents,

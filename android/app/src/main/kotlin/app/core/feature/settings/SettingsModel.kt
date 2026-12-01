@@ -65,6 +65,8 @@ class SettingsModel(
     private val gate: AuthGate,
     private val clock: Clock,
     private val signedInAs: suspend () -> String? = { null },
+    /** Where the Offers writes run: the app's holder, so they outlive this screen (a model of its own without one). */
+    offers: OffersConsent? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUi())
     val state: StateFlow<SettingsUi> = _state.asStateFlow()
@@ -72,6 +74,11 @@ class SettingsModel(
     val events: Flow<SettingsEvent> = _events.receiveAsFlow()
 
     private var reading: Job? = null
+
+    // The Offers switch: its writes, and the value the server last said (the account's read, or a consent
+    // write's answer). Declared before `init`, which reads the account.
+    private val offersConsent = offers ?: OffersConsent(api, viewModelScope)
+    private var offersSaved = false
 
     init {
         viewModelScope.launch {
@@ -85,6 +92,7 @@ class SettingsModel(
         if (reading?.isActive == true) return
         reading = viewModelScope.launch {
             runCatchingUnlessCancelled { api.me().value }.onSuccess { me ->
+                me.notifications?.let { offersSaved = it.offers }
                 _state.update {
                     it.copy(
                         me = me,
@@ -118,10 +126,49 @@ class SettingsModel(
         }
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.updateNotifications(patch) }
-                .onSuccess { saved -> _state.update { it.copy(notifications = saved) } }
+                // Offers is not this write's: it keeps what the switch shows now (a consent write may have answered since).
+                .onSuccess { saved -> _state.update { it.copy(notifications = saved.copy(offers = it.notifications?.offers ?: saved.offers)) } }
                 .onFailure { e ->
-                    _state.update { it.copy(notifications = before) }
+                    // Only the groups this write moved go back; the rest keep what they show now.
+                    _state.update {
+                        val now = it.notifications ?: before
+                        it.copy(
+                            notifications = now.copy(
+                                matches = if (matches != null) before.matches else now.matches,
+                                likes = if (matches != null) before.likes else now.likes,
+                                messages = if (messages != null) before.messages else now.messages,
+                                calls = if (messages != null) before.calls else now.calls,
+                            ),
+                        )
+                    }
                     _events.send(SettingsEvent.Notice(failureText(e)))
+                }
+        }
+    }
+
+    /**
+     * «پیشنهادها»: the marketing consent (`PUT /v1/me/consents/marketing_push`,
+     * version [MARKETING_CONSENT_VERSION]), which the server keeps the offers
+     * notifications in step with; no notifications PATCH is sent for it. The
+     * switch moves at once and then shows what the server recorded; a refusal
+     * puts it back and says why. Writes go out one at a time, in the order of
+     * the taps, and only the last tap's answer is shown. They run in
+     * [OffersConsent], so closing Settings does not stop one that is out.
+     */
+    fun setOffers(on: Boolean) {
+        _state.update { it.copy(notifications = (it.notifications ?: NotificationPrefs()).copy(offers = on)) }
+        offersConsent.set(on) { result, last ->
+            result
+                .onSuccess { recorded ->
+                    offersSaved = recorded
+                    if (last) _state.update { it.copy(notifications = (it.notifications ?: NotificationPrefs()).copy(offers = recorded)) }
+                }
+                .onFailure { e ->
+                    if (!last) return@onFailure
+                    val saved = offersSaved
+                    _state.update { it.copy(notifications = (it.notifications ?: NotificationPrefs()).copy(offers = saved)) }
+                    // Never waits: this runs in OffersConsent's lock, possibly after the screen (and its reader) is gone.
+                    _events.trySend(SettingsEvent.Notice(failureText(e)))
                 }
         }
     }
@@ -192,3 +239,6 @@ class SettingsModel(
     @StringRes
     private fun failureText(e: Throwable): Int = if (e is ApiError.Network) R.string.error_offline else R.string.settings_save_failed
 }
+
+/** The version of the Offers switch's words that `marketing_push` is recorded under (the server's `MARKETING_CONSENT_VERSION`). */
+const val MARKETING_CONSENT_VERSION: Int = 1

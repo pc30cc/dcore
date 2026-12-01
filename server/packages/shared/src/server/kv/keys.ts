@@ -191,6 +191,34 @@ export function createKeys(prefix: string) {
     adminOnce: (adminId: string | number, requestId: string) => k('adm', 'once', adminId, requestId),
 
     // growth
+    /** Campaigns the tick looks at, by the time of the next look (kv-core zset, ms; no TTL). */
+    campaignDue: () => k('cmp', 'due'),
+    /** Campaigns sending now (kv-core set; rebuilt by the hourly sweep). */
+    campaignRunning: () => k('cmp', 'running'),
+    /** Why a due campaign waits (kv-core hash, id → busy | daily_limit | memory). */
+    campaignHold: () => k('cmp', 'hold'),
+    /** Campaigns started in a UTC day (kv-core counter, 2 days). */
+    campaignStarts: (day: string) => k('cmp', 'starts', day),
+    /** A campaign's recipients by the time their push is due (kv-core zset uid → ms, 4 days). */
+    campaignQueue: (id: string | number) => k('cmp', id, 'q'),
+    /** The last user id the campaign's prepare read (kv-core, 4 days). */
+    campaignCursor: (id: string | number) => k('cmp', id, 'pc'),
+    /** Set once the whole audience is queued (kv-core, 4 days). */
+    campaignPrepared: (id: string | number) => k('cmp', id, 'pd'),
+    /** A campaign's counters (kv-core hash, 30 days): its results until they are kept in the row. */
+    campaignCounters: (id: string | number) => k('cmp', id, 'n'),
+    /** Who opened the app from a campaign (kv-core HyperLogLog, 30 days). */
+    campaignOpens: (id: string | number) => k('cmp', id, 'op'),
+    /** A sample of at most 20,000 recipients not active on their send day (kv-core zset uid → hash, 4 days), to count who came back. */
+    campaignTracked: (id: string | number) => k('cmp', id, 'r'),
+    /** The campaign was cancelled: nothing more is sent (kv-core, 4 days). */
+    campaignCancelled: (id: string | number) => k('cmp', id, 'x'),
+    /** Campaign pushes a person got on a local day (kv-core counter, 2 days). */
+    campaignPersonDay: (uid: string | bigint, day: string) => k('cmp', 'u', uid, day),
+    /** An audience estimate of a draft's revision (JSON, kv-cache, 10 min). */
+    campaignEstimate: (id: string | number, rev: number) => k('cmp', 'est', id, rev),
+    /** A deck preview's state and result (JSON, kv-cache, 10 min), read by the admin who asked only. */
+    deckPreview: (previewId: string) => k('deckpv', previewId),
 
     // app
     /**

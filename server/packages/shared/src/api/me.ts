@@ -153,7 +153,12 @@ export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>;
 export const settingsPatchSchema = settingsSchema.partial();
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
 
-export const notificationPrefsPatchSchema = notificationPrefsSchema.partial();
+/**
+ * `PATCH /v1/me/notifications`. Never `offers`: that switch is the marketing
+ * consent's (`PUT /v1/me/consents/marketing_push` writes both in one
+ * statement), so the body is strict and a key it does not name is a 400.
+ */
+export const notificationPrefsPatchSchema = notificationPrefsSchema.omit({ offers: true }).partial().strict();
 
 /**
  * `PUT /v1/me/location`. The position becomes an H3 r7 cell in memory and

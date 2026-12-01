@@ -164,8 +164,12 @@ interface ServerApi {
     /** `GET /v1/me/consents`. */
     suspend fun consents(): List<ConsentRecord>
 
-    /** `PUT /v1/me/consents/:kind`: accepts (or withdraws) [version] of a text or an explicit consent. */
-    suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean)
+    /**
+     * `PUT /v1/me/consents/:kind`: accepts (or withdraws) [version] of a text
+     * or an explicit consent; answers every consent as it now stands. The
+     * marketing consent turns the offers notifications on or off with it.
+     */
+    suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord>
 
     /** `PATCH /v1/me/profile`. */
     suspend fun updateProfile(patch: ProfilePatch): OwnProfile
@@ -405,6 +409,12 @@ interface ServerApi {
     // content
 
     // growth
+    /**
+     * `POST /v1/campaigns/:id/opened`: the app was opened from campaign
+     * [campaignId]'s push (204 whatever the id). Sent once, never retried
+     * here: [app.core.push.CampaignOpens] decides about one more try.
+     */
+    suspend fun campaignOpened(campaignId: Id)
 
     // app
     /**

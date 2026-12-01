@@ -91,7 +91,7 @@ private enum class SettingsSheet { Language, Notifications, Privacy, Account, He
 fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val model: SettingsModel = viewModel(
-        factory = viewModelFactory { initializer { SettingsModel(graph.api, graph.auth, graph.clock, graph.preferences::signedInAs) } },
+        factory = viewModelFactory { initializer { SettingsModel(graph.api, graph.auth, graph.clock, graph.preferences::signedInAs, graph.offersConsent) } },
     )
     val state by model.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
@@ -208,14 +208,26 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
             sheet = null
             activity?.let { AppLocales.choose(it, choice) }
         }
-        SettingsSheet.Notifications -> NotificationsSheet(state.notifications, loaded = state.loaded, onDismiss = close) { matches, messages ->
-            val turningOn = matches == true || messages == true
-            if (turningOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        SettingsSheet.Notifications -> {
+            val askIfBlocked = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
-            model.setNotifications(matches, messages)
+            NotificationsSheet(
+                state.notifications,
+                loaded = state.loaded,
+                onDismiss = close,
+                onOffers = { on ->
+                    if (on) askIfBlocked()
+                    model.setOffers(on)
+                },
+            ) { matches, messages ->
+                if (matches == true || messages == true) askIfBlocked()
+                model.setNotifications(matches, messages)
+            }
         }
         SettingsSheet.Privacy -> PrivacySheet(state.settings, loaded = state.loaded, incognitoIncluded = entitlements?.features?.incognito == true, onDismiss = close) { patch ->
             if (patch.incognito == true && entitlements?.features?.incognito != true) {

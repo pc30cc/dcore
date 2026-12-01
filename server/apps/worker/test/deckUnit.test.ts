@@ -1,9 +1,10 @@
 import { cellCentre, haversineKm, homeCell, parentCell } from '@app/shared/server';
 import { describe, expect, it } from 'vitest';
 import { compileFilters, passesFilters } from '../src/deck/filters.js';
-import { diversify, inboundLoad, intentOverlap, jaccard, proximity, recency, scoreOf, type ScoreInput } from '../src/deck/score.js';
+import { previewList, previewPartsOf, weightsFor, type PreviewCandidate, type PreviewEntry } from '../src/deck/refill.js';
+import { DIVERSITY_PENALTY, diversify, inboundLoad, intentOverlap, jaccard, proximity, recency, scoreOf, scoreParts, type ScoreInput } from '../src/deck/score.js';
 import { decodePoolCursor, deckArea, deckSeed, diskRings, encodePoolCursor, searchFingerprint } from '../src/deck/search.js';
-import { DEFAULT_WEIGHTS, planHas, type DeckSettings, type FilterField } from '../src/deck/settings.js';
+import { DEFAULT_WEIGHTS, planHas, type DeckSettings, type DeckWeights, type FilterField } from '../src/deck/settings.js';
 
 /** Pure parts of the deck worker: the search cells, filters, the score and the diversity pass. */
 
@@ -209,5 +210,205 @@ describe('plans', () => {
     expect(planHas(settings, [], 'see_likes')).toBe(false);
     expect(planHas(settings, [2], 'see_likes')).toBe(false);
     expect(planHas(settings, [2, 3], 'see_likes')).toBe(true);
+  });
+
+  it('use the trial weights only for the viewers deck.trial is on for (country, store, plan)', () => {
+    const trialWeights = { ...DEFAULT_WEIGHTS, recip: 3 };
+    const withTrial = (rules: Record<string, unknown>, pct = 100) =>
+      ({ ...settings, weights: DEFAULT_WEIGHTS, trialWeights, trialFlag: { key: 'deck.trial', enabled: true, rolloutPct: pct, rules } }) as unknown as DeckSettings;
+    const viewer = { userId: '1287390234923410099', country: 'IR', store: 2, plans: [] as number[] };
+    expect(weightsFor(withTrial({}), viewer)).toEqual({ weights: trialWeights, trial: true });
+    expect(weightsFor(withTrial({ countries: ['TR'] }), viewer).trial).toBe(false);
+    expect(weightsFor(withTrial({ stores: [1] }), viewer).trial).toBe(false);
+    expect(weightsFor(withTrial({ plans: ['premium'] }), viewer).trial).toBe(false);
+    expect(weightsFor(withTrial({ plans: ['premium'] }), { ...viewer, plans: [3] }).trial).toBe(true);
+    expect(weightsFor(withTrial({}, 0), viewer).trial).toBe(false);
+    expect(weightsFor({ ...withTrial({}), trialWeights: null }, viewer)).toEqual({ weights: DEFAULT_WEIGHTS, trial: false });
+  });
+});
+
+describe('score parts', () => {
+  it('add up to the score, the load term counting against it', () => {
+    const input: ScoreInput = {
+      userId: '1',
+      distanceKm: 3,
+      idleDays: 2,
+      completeness: 80,
+      verified: true,
+      newcomer: false,
+      liker: false,
+      boosted: true,
+      pendingLikes: 40,
+      attrs: [257, 513],
+      intents: 6,
+      ageBand: 6,
+      cityId: 1,
+    };
+    const ctx = { weights: DEFAULT_WEIGHTS, radiusKm: 30, viewerAttrs: [257], viewerIntents: 2 };
+    const parts = scoreParts(input, ctx);
+    expect(parts.load).toBeLessThan(0);
+    expect(parts.shuffle).toBe(0);
+    expect(Object.values(parts).reduce((a, b) => a + b, 0)).toBeCloseTo(scoreOf(input, ctx), 12);
+  });
+
+  it('in a preview, the distance term follows the band and a hidden distance has none', () => {
+    const base: ScoreInput = { userId: '1', distanceKm: 0, idleDays: 0, completeness: 80, verified: false, newcomer: false, liker: false, boosted: false, pendingLikes: 0, attrs: [], intents: 0, ageBand: 6, cityId: 1 };
+    const weights = { ...DEFAULT_WEIGHTS, dist: 1 };
+    for (const radiusKm of [50, null]) {
+      const ctx = { weights, radiusKm, viewerAttrs: [], viewerIntents: 0 };
+      const shown = (km: number, hidesDistance = false) => previewPartsOf(scoreParts({ ...base, distanceKm: km }, ctx), { distanceKm: km, hidesDistance }, weights, radiusKm);
+      // Every distance inside a band shows the same term and score: the band's near edge.
+      const inBand = [10, 12.3, 17.8, 24.99].map((km) => shown(km));
+      for (const one of inBand) {
+        expect(one.distance).toBe('25');
+        expect(one.parts.dist).toBe(weights.dist * proximity(10, radiusKm));
+        expect(one.score).toBe(inBand[0]!.score);
+      }
+      expect(shown(30).parts.dist).toBe(weights.dist * proximity(25, radiusKm));
+      expect(shown(4).parts.dist).toBe(weights.dist);
+      expect(shown(150).distance).toBe('far');
+      expect(shown(150).parts.dist).toBe(weights.dist * proximity(100, radiusKm));
+      // The score is the sum of the parts shown: minus the other parts it gives the band's term back.
+      for (const one of [shown(3), shown(17.8), shown(42)]) {
+        let others = 0;
+        for (const [key, value] of Object.entries(one.parts)) if (key !== 'dist') others += value ?? 0;
+        expect(one.score - others).toBeCloseTo(one.parts.dist!, 12);
+      }
+      // A hidden distance: no term, no band, and the same score whatever the distance.
+      const hidden = [0.4, 7, 23.6, 48].map((km) => shown(km, true));
+      for (const one of hidden) {
+        expect(one.parts.dist).toBeNull();
+        expect(one.distance).toBeNull();
+        expect(one.score).toBe(hidden[0]!.score);
+      }
+    }
+  });
+});
+
+describe('a preview list', () => {
+  const radiusKm = 30;
+  const NEARBY_ONLY: DeckWeights = { dist: 10, active: 0, comp: 0, recip: 0, pref: 0, new: 0, verif: 0, load: 0, boost: 0, shuffle: 0 };
+
+  /**
+   * A candidate scored as the refill scores it. By default each one has an age band and a city
+   * of its own and no answers, so the diversity pass has no likeness to act on.
+   */
+  function candidate(
+    id: number,
+    km: number | null,
+    weights: DeckWeights,
+    options: { hides?: boolean; tie?: bigint; input?: Partial<ScoreInput> } = {},
+  ): PreviewCandidate {
+    const input: ScoreInput = {
+      userId: String(id),
+      distanceKm: km,
+      idleDays: 0,
+      completeness: 80,
+      verified: false,
+      newcomer: false,
+      liker: false,
+      boosted: false,
+      pendingLikes: 0,
+      attrs: [],
+      intents: 0,
+      ageBand: id,
+      cityId: id,
+      ...options.input,
+    };
+    const parts = scoreParts(input, { weights, radiusKm, viewerAttrs: [], viewerIntents: 0 });
+    return { input, parts, hidesDistance: options.hides ?? false, boosted: false, tie: String(options.tie ?? BigInt(id) * 7919n - 50_000n) };
+  }
+
+  const ids = (list: readonly PreviewEntry[]) => list.map((e) => e.userId);
+  const rankOf = (list: readonly PreviewEntry[], id: number) => list.findIndex((e) => e.userId === String(id));
+
+  /** A small deterministic generator. */
+  function random(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1_664_525) + 1_013_904_223) >>> 0;
+      return s / 2 ** 32;
+    };
+  }
+
+  it('gives a hidden distance the same place at any distance, under weights that keep only Nearby', () => {
+    // Bands 5, 10, 25 and 50 km (shown 10, 8.33, 6.67, 1.67) and an unknown distance (0).
+    const visible = [candidate(1, 0.5, NEARBY_ONLY), candidate(2, 7, NEARBY_ONLY), candidate(3, 12, NEARBY_ONLY), candidate(4, 26, NEARBY_ONLY), candidate(5, null, NEARBY_ONLY)];
+    const lists = [0.2, 1, 7.3, 14, 25, 29.9].map((km) => previewList([...visible, candidate(9, km, NEARBY_ONLY, { hides: true })], NEARBY_ONLY, radiusKm, 30));
+    for (const list of lists) {
+      expect(ids(list)).toEqual(ids(lists[0]!));
+      const hidden = list.find((e) => e.userId === '9')!;
+      expect(hidden.score).toBe(0);
+      expect(hidden.parts.dist).toBeNull();
+      // Below every visible person whose shown score is above 0, even the one 26 km away.
+      for (const id of [1, 2, 3, 4]) expect(rankOf(list, 9)).toBeGreaterThan(rankOf(list, id));
+    }
+    // Equal shown scores (the unknown distance and the hidden one, both 0) follow the seeded hash.
+    expect(ids(lists[0]!)).toEqual(['1', '2', '3', '4', '5', '9']);
+    const swapped = previewList([...visible.slice(0, 4), candidate(5, null, NEARBY_ONLY, { tie: 10n ** 9n }), candidate(9, 1, NEARBY_ONLY, { hides: true, tie: -(10n ** 9n) })], NEARBY_ONLY, radiusKm, 30);
+    expect(ids(swapped)).toEqual(['1', '2', '3', '4', '9', '5']);
+    // Within a band the exact distance does not order people either: 5.1 km and 9.9 km show the same.
+    const band = previewList([candidate(21, 9.9, NEARBY_ONLY, { tie: 1n }), candidate(22, 5.1, NEARBY_ONLY, { tie: 2n })], NEARBY_ONLY, radiusKm, 30);
+    expect(ids(band)).toEqual(['21', '22']);
+    expect(band[0]!.score).toBe(band[1]!.score);
+  });
+
+  it('puts two otherwise identical hidden people at 1 km and 25 km on the same side of every visible one', () => {
+    const next = random(7);
+    const weights = { ...DEFAULT_WEIGHTS, dist: 3 };
+    const others = Array.from({ length: 40 }, (_, i) =>
+      candidate(100 + i, next() * 29, weights, { hides: next() < 0.2, input: { completeness: Math.round(next() * 100), idleDays: Math.floor(next() * 10), verified: next() < 0.3 } }),
+    );
+    const twin = { completeness: 70, idleDays: 2, verified: true };
+    const near = candidate(1, 1, weights, { hides: true, input: twin });
+    const far = candidate(2, 25, weights, { hides: true, input: twin });
+    const list = previewList([...others, near, far], weights, radiusKm, 60);
+    expect(list.find((e) => e.userId === '1')!.score).toBe(list.find((e) => e.userId === '2')!.score);
+    for (const other of others) {
+      const at = rankOf(list, Number(other.input.userId));
+      expect(rankOf(list, 1) < at, other.input.userId).toBe(rankOf(list, 2) < at);
+    }
+  });
+
+  it('orders and cuts on the shown scores, whatever the input order', () => {
+    const next = random(11);
+    const weights = { ...DEFAULT_WEIGHTS, dist: 4 };
+    const all = Array.from({ length: 80 }, (_, i) =>
+      candidate(200 + i, next() < 0.1 ? null : next() * 30, weights, {
+        hides: next() < 0.25,
+        input: { completeness: Math.round(next() * 100), idleDays: Math.floor(next() * 14), newcomer: next() < 0.2, pendingLikes: Math.floor(next() * 50) },
+      }),
+    );
+    const list = previewList(all, weights, radiusKm, 30);
+    expect(list).toHaveLength(30);
+    for (let i = 1; i < list.length; i += 1) expect(list[i]!.score).toBeLessThanOrEqual(list[i - 1]!.score);
+    // The top 30 are the 30 best shown scores: the head of the whole list, which goes down too.
+    const whole = previewList(all, weights, radiusKm, all.length);
+    expect(list).toEqual(whole.slice(0, 30));
+    for (let i = 1; i < whole.length; i += 1) expect(whole[i]!.score).toBeLessThanOrEqual(whole[i - 1]!.score);
+    // Each shown score is the sum of its parts at 0.01 (the wire's figures).
+    for (const e of whole) {
+      let sum = 0;
+      for (const value of Object.values(e.parts)) {
+        if (value !== null) expect(Math.round(value * 100)).toBeCloseTo(value * 100, 9);
+        sum += value ?? 0;
+      }
+      expect(e.score).toBeCloseTo(sum, 9);
+    }
+    // The input order changes nothing.
+    const reversed = previewList([...all].reverse(), weights, radiusKm, 30);
+    expect(reversed).toEqual(list);
+  });
+
+  it('lets the diversity pass move a person by no more than its penalty', () => {
+    const next = random(5);
+    const weights = { ...DEFAULT_WEIGHTS, dist: 4 };
+    // Everyone alike (one age band, one city, the same answer): the penalty applies at every step.
+    const all = Array.from({ length: 60 }, (_, i) =>
+      candidate(300 + i, next() * 30, weights, { hides: next() < 0.3, input: { ageBand: 6, cityId: 1, attrs: [257], completeness: Math.round(next() * 100), idleDays: Math.floor(next() * 5) } }),
+    );
+    const list = previewList(all, weights, radiusKm, 30);
+    const penalty = DIVERSITY_PENALTY[0] + DIVERSITY_PENALTY[1];
+    for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) expect(list[j]!.score).toBeLessThanOrEqual(list[i]!.score + penalty + 1e-9);
   });
 });

@@ -24,6 +24,7 @@ export * from './texts.js';
 // revenue
 
 // growth
+export * from './growth.js';
 
 // app
 

@@ -6,6 +6,10 @@ import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
 import app.core.feature.auth.Root
+import app.core.model.ConsentKind
+import app.core.model.ConsentRecord
+import app.core.model.NotificationPrefs
+import app.core.model.NotificationPrefsPatch
 import app.core.model.SettingsPatch
 import app.core.i18n.AppLanguage
 import app.core.model.Me
@@ -18,6 +22,7 @@ import app.core.store.SmsCodeReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -189,6 +194,161 @@ class SettingsModelTest {
         assertEquals("\u2066۰۹۱۲ ۳۴۵ ۶۷۸۹\u2069", signInLabel("+989123456789", AppLanguage.FA))
         assertEquals("\u20660912 345 6789\u2069", signInLabel("+989123456789", AppLanguage.EN))
         assertEquals("\u2066sam@example.com\u2069", signInLabel("sam@example.com", AppLanguage.FA))
+        model.viewModelScope.cancel()
+    }
+
+    // MARK: - Offers (the marketing consent)
+
+    /** The sample server, with every consent write it was sent ([kind]:[accepted]) and what the next one does. */
+    private class ConsentWrites(val sample: SampleApi) : ServerApi by sample {
+        val sent = mutableListOf<String>()
+        var failure: Throwable? = null
+        var answer: ((List<ConsentRecord>) -> List<ConsentRecord>)? = null
+
+        override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord> {
+            sent += "${kind.wire}:$version:$accepted"
+            failure?.let { failure = null; throw it }
+            val saved = sample.setConsent(kind, version, accepted)
+            return answer?.invoke(saved) ?: saved
+        }
+    }
+
+    @Test
+    fun offersIsOffUntilTurnedOnAndRecordsTheMarketingConsent() = runTest(dispatcher) {
+        val api = ConsentWrites(SampleApi(clock = clock))
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock)
+        runCurrent()
+        assertFalse(model.state.value.notifications!!.offers)
+        model.setOffers(true)
+        // The switch moves at once.
+        assertTrue(model.state.value.notifications!!.offers)
+        runCurrent()
+        assertEquals(listOf("marketing_push:1:true"), api.sent)
+        assertEquals(1, api.sample.marketingConsent)
+        assertTrue(model.state.value.notifications!!.offers)
+        // The server keeps the offers notifications in step: no notifications PATCH is sent for it.
+        assertTrue(api.sample.me().value.notifications!!.offers)
+        assertFalse(api.sample.requestLog.contains("me.notifications"))
+        // Off withdraws it.
+        model.setOffers(false)
+        runCurrent()
+        assertEquals(listOf("marketing_push:1:true", "marketing_push:1:false"), api.sent)
+        assertEquals(null, api.sample.marketingConsent)
+        assertFalse(model.state.value.notifications!!.offers)
+        assertFalse(api.sample.me().value.notifications!!.offers)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun offersThatTheServerCouldNotTakeGoBackAndSaySo() = runTest(dispatcher) {
+        val api = ConsentWrites(SampleApi(clock = clock))
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock)
+        runCurrent()
+        api.failure = ApiError.Network(java.io.IOException("down"))
+        model.setOffers(true)
+        runCurrent()
+        assertFalse(model.state.value.notifications!!.offers)
+        assertEquals(SettingsEvent.Notice(R.string.error_offline), model.events.first())
+        assertEquals(null, api.sample.marketingConsent)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun offersShowsWhatTheServerRecorded() = runTest(dispatcher) {
+        val api = ConsentWrites(SampleApi(clock = clock))
+        // A server that answers with the consent withdrawn: the switch shows that, not the tap.
+        api.answer = { saved -> saved.map { if (it.kind == ConsentKind.MarketingPush) it.copy(withdrawnAt = clock.now()) else it } }
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock)
+        runCurrent()
+        model.setOffers(true)
+        runCurrent()
+        assertFalse(model.state.value.notifications!!.offers)
+        model.viewModelScope.cancel()
+    }
+
+    /** The sample server with a slow consent write: it is still out when Settings closes. */
+    private class SlowConsent(val sample: SampleApi) : ServerApi by sample {
+        val sent = mutableListOf<Boolean>()
+
+        override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord> {
+            sent += accepted
+            delay(1_500)
+            return sample.setConsent(kind, version, accepted)
+        }
+    }
+
+    @Test
+    fun turningOffersOffReachesTheServerAfterSettingsCloses() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        sample.setConsent(ConsentKind.MarketingPush, MARKETING_CONSENT_VERSION, accepted = true)
+        val api = SlowConsent(sample)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        // As in the app: the writes run in a scope that outlives the screen.
+        val model = SettingsModel(api, gate, clock, offers = OffersConsent(api, backgroundScope))
+        runCurrent()
+        assertTrue(model.state.value.notifications!!.offers)
+        model.setOffers(false)
+        runCurrent()
+        assertEquals(listOf(false), api.sent)
+        // Settings closes (Back, or a notification tap) while the write is out: its model is cleared.
+        model.viewModelScope.cancel()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(null, sample.marketingConsent)
+        assertFalse(sample.me().value.notifications!!.offers)
+        assertTrue(sample.consents().single { it.kind == ConsentKind.MarketingPush }.withdrawnAt != null)
+    }
+
+    /** The sample server whose notifications PATCH answers late, with what it had when it ran, or fails. */
+    private class LateGroups(val sample: SampleApi, val fails: Boolean) : ServerApi by sample {
+        override suspend fun updateNotifications(patch: NotificationPrefsPatch): NotificationPrefs {
+            val saved = if (fails) null else sample.updateNotifications(patch)
+            delay(1_000)
+            return saved ?: throw ApiError.Network(java.io.IOException("down"))
+        }
+    }
+
+    @Test
+    fun aGroupsWriteNeverMovesTheOffersSwitch() = runTest(dispatcher) {
+        for (fails in listOf(true, false)) {
+            val api = LateGroups(SampleApi(clock = clock), fails)
+            val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+            val model = SettingsModel(api, gate, clock)
+            runCurrent()
+            model.setNotifications(matches = false)
+            runCurrent()
+            // Offers goes on while the groups write is out, and the consent is recorded.
+            model.setOffers(true)
+            runCurrent()
+            assertTrue(model.state.value.notifications!!.offers)
+            assertEquals(1, api.sample.marketingConsent)
+            advanceTimeBy(1_500)
+            runCurrent()
+            val prefs = model.state.value.notifications!!
+            assertTrue("offers after a groups write that ${if (fails) "failed" else "answered late"}", prefs.offers)
+            // The groups write's own switch: back on a failure, as saved otherwise.
+            assertEquals(fails, prefs.matches)
+            assertEquals(fails, prefs.likes)
+            assertTrue(prefs.messages)
+            model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun quickTapsSendTheLastOneOnly() = runTest(dispatcher) {
+        val api = ConsentWrites(SampleApi(clock = clock))
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock)
+        runCurrent()
+        model.setOffers(true)
+        model.setOffers(false)
+        model.setOffers(true)
+        runCurrent()
+        assertEquals(listOf("marketing_push:1:true"), api.sent)
+        assertTrue(model.state.value.notifications!!.offers)
         model.viewModelScope.cancel()
     }
 }

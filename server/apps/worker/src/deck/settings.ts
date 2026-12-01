@@ -1,6 +1,6 @@
 import { configSnapshot, type Pool } from '@app/db';
-import { fieldType, locales, parseAppConfig, type AppConfig, type Locale } from '@app/shared';
-import { mergeStrings, usablePushOverrides, type KeyBuilder } from '@app/shared/server';
+import { DECK_TRIAL_FLAG, DECK_WEIGHT_DEFAULTS, FREE_PLAN_KEY, deckWeightsOf, fieldType, locales, parseAppConfig, type AppConfig, type Locale } from '@app/shared';
+import { mergeStrings, usablePushOverrides, type FlagRow, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { WorkerServices } from '../services.js';
@@ -38,7 +38,7 @@ export interface DeckWeights {
   shuffle: number;
 }
 
-export const DEFAULT_WEIGHTS: DeckWeights = { dist: 1, active: 1, comp: 0.5, recip: 1, pref: 0.5, new: 0.3, verif: 0.3, load: 0.5, boost: 2, shuffle: 0.6 };
+export const DEFAULT_WEIGHTS: DeckWeights = { ...DECK_WEIGHT_DEFAULTS };
 
 /** A field preferences.filters may name, as the deck can apply it; `premium`: it needs the advanced filters feature. */
 export type FilterField = ({ kind: 'choice'; slot: number } | { kind: 'height' }) & { premium: boolean };
@@ -65,14 +65,19 @@ export interface DeckSettings {
   purgeFields: readonly number[];
   /** The panel's push texts per language (checked; a missing key takes the default). */
   pushTexts: ReadonlyMap<Locale, Readonly<Record<string, string>>>;
+  /** The trial weights (`deck.weights_trial`), used for the viewers `deck.trial` is on for; null: no trial. */
+  trialWeights: DeckWeights | null;
+  /** The `deck.trial` flag as stored (null: not created). */
+  trialFlag: FlagRow | null;
+  /** Campaign sending rules (`campaigns.settings`). */
+  campaigns: AppConfig['campaigns.settings'];
 }
 
 export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
   const { config } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
-  const weights = { ...DEFAULT_WEIGHTS };
-  for (const [key, value] of Object.entries(config['deck.weights'])) {
-    if (key in weights) weights[key as keyof DeckWeights] = value;
-  }
+  const weights: DeckWeights = deckWeightsOf(config['deck.weights']);
+  const trial = config['deck.weights_trial'];
+  const trialFlag = rows.flags.find((f) => f.key === DECK_TRIAL_FLAG) ?? null;
   const filterFields = new Map<string, FilterField>();
   for (const f of rows.fields) {
     if (!f.active || !f.filterable) continue;
@@ -93,12 +98,21 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     plans: rows.plans.map((p) => ({ id: p.id, key: p.key, rank: p.rank, features: p.features })),
     purgeFields: rows.fields.filter((f) => f.purge && f.sensitive).map((f) => f.id),
     pushTexts: pushTextsOf(rows),
+    trialWeights: trial === null ? null : deckWeightsOf(trial),
+    trialFlag,
+    campaigns: config['campaigns.settings'],
   };
 }
 
 function pushTextsOf(rows: Awaited<ReturnType<typeof configSnapshot>>): Map<Locale, Record<string, string>> {
   const merged = mergeStrings(rows.strings, rows.brand?.id);
   return new Map(locales.map((locale) => [locale, usablePushOverrides(merged.get(locale) ?? {})]));
+}
+
+/** The key of the best plan held (`free` when none), as the API names it. */
+export function bestPlanKey(settings: DeckSettings, planIds: readonly number[]): string {
+  const held = settings.plans.filter((plan) => planIds.includes(plan.id) || plan.key === FREE_PLAN_KEY);
+  return [...held].sort((a, b) => b.rank - a.rank)[0]?.key ?? FREE_PLAN_KEY;
 }
 
 /** Whether the best plan held (or the free plan) has a feature, as the API decides it. */

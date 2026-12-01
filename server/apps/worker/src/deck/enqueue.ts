@@ -34,7 +34,7 @@ export async function addJob<Q extends ActiveQueueName>(
   name: JobName<Q>,
   id: string,
   data: Record<string, unknown>,
-  options: { attempts?: number; backoffMs?: number } = {},
+  options: { attempts?: number; backoffMs?: number; delayMs?: number } = {},
 ): Promise<void> {
   const retention = queueRetention(queue);
   await queueOf(redis, prefix, queue).add(name, data, {
@@ -43,6 +43,7 @@ export async function addJob<Q extends ActiveQueueName>(
     removeOnFail: retention.removeOnFail,
     ...(options.attempts ? { attempts: options.attempts } : {}),
     ...(options.backoffMs ? { backoff: { type: 'exponential', delay: options.backoffMs } } : {}),
+    ...(options.delayMs ? { delay: options.delayMs } : {}),
   });
 }
 

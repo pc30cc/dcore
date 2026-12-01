@@ -1,8 +1,9 @@
 import { deckCandidates, deckViewer, profileCards, type DeckCandidate, type DeckSearch, type DeckViewer } from '@app/db';
-import { idTime, preferenceFlags } from '@app/shared';
+import { deckPreviewBandNearKm, deckPreviewDistanceOf, idTime, preferenceFlags, type DeckPreviewDistance } from '@app/shared';
 import {
   DeckFlag,
   SeenFilter,
+  flagApplies,
   jobId,
   likeWeeks,
   loadCards,
@@ -16,9 +17,9 @@ import {
 import type { JobContext } from '../queues/types.js';
 import { addJob } from './enqueue.js';
 import { compileFilters, passesFilters } from './filters.js';
-import { diversify, scoreOf, type ScoreInput } from './score.js';
+import { diversify, proximity, scoreOf, scoreParts, type ScoreInput } from './score.js';
 import { decodePoolCursor, deckArea, deckSeed, encodePoolCursor, searchFingerprint, type PoolCursor } from './search.js';
-import { deckSettingsOf, planHas } from './settings.js';
+import { bestPlanKey, deckSettingsOf, planHas, type DeckSettings, type DeckWeights } from './settings.js';
 
 /**
  * The deck refill (queue `deck`, job `refill`), run when a person's queue
@@ -55,8 +56,112 @@ export interface RefillData {
   store?: number | undefined;
 }
 
+/**
+ * Each weighted term of a previewed score. `dist` is computed at the near
+ * edge of the distance band, and is null for someone who hides their
+ * distance.
+ */
+export type PreviewParts = Omit<Record<keyof DeckWeights, number>, 'dist'> & { dist: number | null };
+
+/** One entry of a preview list (`previewList`), with each weighted term of the score shown (at 0.01). */
+export interface PreviewEntry {
+  userId: string;
+  /** The sum of `parts` (a hidden distance counts nothing). */
+  score: number;
+  parts: PreviewParts;
+  /** The distance band; null when unknown or hidden by the candidate. */
+  distance: DeckPreviewDistance | null;
+  boosted: boolean;
+}
+
+/** A preview's parts and score: the distance term follows the band, so neither tells more than the band. */
+export function previewPartsOf(
+  parts: Record<keyof DeckWeights, number>,
+  candidate: { distanceKm: number | null; hidesDistance: boolean },
+  weights: DeckWeights,
+  radiusKm: number | null,
+): { parts: PreviewParts; score: number; distance: DeckPreviewDistance | null } {
+  const distance = candidate.hidesDistance ? null : deckPreviewDistanceOf(candidate.distanceKm);
+  const dist = candidate.hidesDistance ? null : weights.dist * proximity(distance === null ? null : deckPreviewBandNearKm(distance), radiusKm);
+  const shown: PreviewParts = { ...parts, dist };
+  let score = 0;
+  for (const value of Object.values(shown)) if (value !== null) score += value;
+  return { parts: shown, score, distance };
+}
+
+/** A candidate of a preview list. */
+export interface PreviewCandidate {
+  input: ScoreInput;
+  /** Each weighted term of the deck's score, the shuffle's included. */
+  parts: Record<keyof DeckWeights, number>;
+  hidesDistance: boolean;
+  boosted: boolean;
+  /** The per-viewer seeded hash (`deck_candidates().tie`): the order of equal shown scores. */
+  tie: string;
+}
+
+/** A previewed figure at the wire's precision. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function byTie(a: PreviewCandidate, b: PreviewCandidate): number {
+  const x = BigInt(a.tie);
+  const y = BigInt(b.tie);
+  if (x !== y) return x < y ? -1 : 1;
+  return a.input.userId < b.input.userId ? -1 : a.input.userId > b.input.userId ? 1 : 0;
+}
+
+/**
+ * One list of a preview, ordered and cut on the figures it shows: each
+ * candidate's parts (the band's distance term, none for a hidden distance)
+ * at 0.01, the score their sum; the diversity pass and the top run on that
+ * score, and equal scores follow the seeded hash, never the input order. A
+ * rank therefore follows from the rows shown (and the diversity pass's
+ * likeness penalty), not from an exact distance; within a band the order may
+ * differ from the deck's.
+ */
+export function previewList(candidates: readonly PreviewCandidate[], weights: DeckWeights, radiusKm: number | null, top: number): PreviewEntry[] {
+  const shown = [...candidates].sort(byTie).map((c) => {
+    const { parts, distance } = previewPartsOf(c.parts, { distanceKm: c.input.distanceKm, hidesDistance: c.hidesDistance }, weights, radiusKm);
+    // At the wire's precision, so the order follows the very figures the panel shows.
+    const rounded = Object.fromEntries(Object.entries(parts).map(([key, value]) => [key, value === null ? null : round2(value)])) as PreviewParts;
+    let score = 0;
+    for (const value of Object.values(rounded)) if (value !== null) score += value;
+    return { c, parts: rounded, score: round2(score), distance };
+  });
+  const byId = new Map(shown.map((s) => [s.c.input.userId, s]));
+  return diversify(shown.map((s) => ({ input: s.c.input, score: s.score })))
+    .slice(0, top)
+    .map((input) => {
+      const s = byId.get(input.userId)!;
+      return { userId: input.userId, score: s.score, parts: s.parts, distance: s.distance, boosted: s.c.boosted };
+    });
+}
+
+export interface RefillOptions {
+  now?: number;
+  /**
+   * A dry run for the panel's preview: no lock, the person's prepared deck
+   * read as empty (a fresh deck from the top), no job queued, no card built,
+   * nothing written; the lists under the person's weights and, when given,
+   * the proposed ones, with the parts of each score.
+   */
+  preview?: { weights: DeckWeights | null; top: number };
+}
+
+/** The weights a viewer's deck uses: the trial weights while `deck.trial` is on for them. */
+export function weightsFor(settings: DeckSettings, viewer: { userId: string; country: string | null | undefined; store: number | undefined; plans: readonly number[] }): { weights: DeckWeights; trial: boolean } {
+  if (settings.trialWeights && settings.trialFlag) {
+    const on = flagApplies(settings.trialFlag, { userId: viewer.userId, country: viewer.country, storeCode: viewer.store, planKey: bestPlanKey(settings, viewer.plans) });
+    if (on) return { weights: settings.trialWeights, trial: true };
+  }
+  return { weights: settings.weights, trial: false };
+}
+
 export type RefillResult =
   | { outcome: 'locked' }
+  | { outcome: 'preview'; trial: boolean; pool: number; seenDropped: number; filteredOut: number; likersHidden: number; current: PreviewEntry[]; proposed: PreviewEntry[] | null }
   | { outcome: 'not_eligible'; reason: string }
   | {
       outcome: 'refilled';
@@ -79,6 +184,8 @@ export const INJECT_LIKERS = 300;
 /** Boosted people injected per refill. */
 export const INJECT_BOOSTED = 300;
 const NEWCOMER_MS = 7 * 86_400_000;
+/** `discovery.flags` bit of a person who hides their distance. */
+const DISCOVERY_HIDE_DISTANCE = 4;
 const DAY_MS = 86_400_000;
 const LK_REBUILD_SLOT_MS = 10 * 60_000;
 
@@ -114,12 +221,13 @@ function eligible(viewer: DeckViewer | null): string | null {
   return null;
 }
 
-export async function refillDeck(context: JobContext, data: RefillData, options: { now?: number } = {}): Promise<RefillResult> {
+export async function refillDeck(context: JobContext, data: RefillData, options: RefillOptions = {}): Promise<RefillResult> {
   const { services, redis, log } = context;
   const { cache, keys, pg } = services;
   const userId = data.userId;
-  const token = await takeDeckLock(cache, keys, userId);
-  if (!token) return { outcome: 'locked' };
+  const preview = options.preview;
+  const token = preview ? null : await takeDeckLock(cache, keys, userId);
+  if (!preview && !token) return { outcome: 'locked' };
   try {
     const settings = await deckSettingsOf(services, redis, log).get();
     const now = options.now ?? Date.now();
@@ -133,7 +241,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     for (const w of weeks) core.smembers(keys.likesInSuper(userId, w));
     const [coreReplies, existing, seen] = await Promise.all([
       core.exec(),
-      readDeck(cache, keys, userId),
+      preview ? { ids: [] as string[], meta: new Map<string, never>(), cursor: null } : readDeck(cache, keys, userId),
       SeenFilter.load(cache, keys, userId, { returnDays: settings.passReturnDays, now }).catch((error: unknown) => {
         log.warn({ err: error }, 'deck refill: seen filter unreadable; nobody is hidden by it this time');
         return SeenFilter.empty();
@@ -151,7 +259,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       for (const id of coreReplies[2 + i]![1] as string[]) bucketLikers.add(id);
       for (const id of coreReplies[2 + weeks.length + i]![1] as string[]) bucketSuper.add(id);
     });
-    if (!lkReady) {
+    if (!lkReady && !preview) {
       // The buckets are incomplete (Valkey lost them): rebuild them; meanwhile the likers come from PostgreSQL.
       await addJob(redis, context.config.queuePrefix, 'maint', 'lk-rebuild', jobId('lk-rebuild', Math.floor(now / LK_REBUILD_SLOT_MS)), {}).catch(
         (error: unknown) => log.warn({ err: error }, 'deck refill: the like-bucket rebuild could not be queued'),
@@ -330,10 +438,43 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       ageBand: Math.floor(ageOn(row.birthDate, nowDate) / 5),
       cityId: row.cityId,
     });
-    const ctx = { weights: settings.weights, radiusKm: area.radiusM === null ? null : area.radiusM / 1_000, viewerAttrs: v.attrs ?? [], viewerIntents: v.intents ?? prefs.intents };
+    const chosen = weightsFor(settings, { userId, country: v.country, store: data.store, plans: v.plans ?? [] });
+    const ctxOf = (weights: DeckWeights) => ({ weights, radiusKm: area.radiusM === null ? null : area.radiusM / 1_000, viewerAttrs: v.attrs ?? [], viewerIntents: v.intents ?? prefs.intents });
+    const ctx = ctxOf(chosen.weights);
+    if (preview) {
+      // People who liked the viewer (super likers, who are likers too, and incognito ones included)
+      // are left out of both lists before they are ordered, and only counted. The others are
+      // ordered and cut on the figures shown (`previewList`): the distance term follows the band
+      // and a hidden distance has none, so a rank gives no more of a distance than its row does.
+      const listed = fresh.filter((row) => !likers.has(row.userId));
+      const listOf = (weights: DeckWeights): PreviewEntry[] => {
+        const c = ctxOf(weights);
+        const candidates = listed.map((row): PreviewCandidate => {
+          const input = inputOf(row);
+          return {
+            input,
+            parts: { ...scoreParts(input, c), shuffle: weights.shuffle * shuffleOf(row.tie) },
+            hidesDistance: (row.flags & DISCOVERY_HIDE_DISTANCE) !== 0,
+            boosted: boosted.has(row.userId),
+            tie: row.tie,
+          };
+        });
+        return previewList(candidates, weights, c.radiusKm, preview.top);
+      };
+      return {
+        outcome: 'preview',
+        trial: chosen.trial,
+        pool: pool.length + injected.length,
+        seenDropped,
+        filteredOut,
+        likersHidden: fresh.filter((row) => likers.has(row.userId)).length,
+        current: listOf(chosen.weights),
+        proposed: preview.weights ? listOf(preview.weights) : null,
+      };
+    }
     const scored = fresh.map((row) => {
       const input = inputOf(row);
-      return { row, input, score: scoreOf(input, ctx) + settings.weights.shuffle * shuffleOf(row.tie) };
+      return { row, input, score: scoreOf(input, ctx) + chosen.weights.shuffle * shuffleOf(row.tie) };
     });
     const rowOf = new Map(fresh.map((row) => [row.userId, row]));
     const front = scored
@@ -403,6 +544,6 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       lkReady,
     };
   } finally {
-    await releaseDeckLock(cache, keys, userId, token).catch(() => undefined);
+    if (token) await releaseDeckLock(cache, keys, userId, token).catch(() => undefined);
   }
 }

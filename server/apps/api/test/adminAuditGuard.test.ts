@@ -125,6 +125,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     });
   }
 
+  async function campaign(): Promise<{ id: string; rev: number }> {
+    const res = await send('POST', '/v1/admin/campaigns', {
+      name: unique('Guard campaign '),
+      message: { en: { title: 'Hello', body: 'Come back' } },
+      timing: { mode: 'now' },
+    })();
+    if (res.statusCode !== 201) throw new Error(`campaign ${res.statusCode}: ${res.body}`);
+    return res.json<{ campaign: { id: string; rev: number } }>().campaign;
+  }
   async function appeal(): Promise<string> {
     const user = await person();
     const ban = await seedAction(h, user.id, 3);
@@ -454,6 +463,85 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     },
 
     // growth
+    'POST /v1/admin/campaigns': {
+      actions: ['campaign.create'],
+      prepare: async () => send('POST', '/v1/admin/campaigns', { name: unique('Guard campaign ') }),
+    },
+    'PATCH /v1/admin/campaigns/{id}': {
+      actions: ['campaign.update'],
+      prepare: async () => {
+        const c = await campaign();
+        return send('PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: c.rev, name: unique('Guard renamed ') });
+      },
+    },
+    'POST /v1/admin/campaigns/{id}/schedule': {
+      actions: ['campaign.schedule'],
+      prepare: async () => {
+        const c = await campaign();
+        return send('POST', `/v1/admin/campaigns/${c.id}/schedule`, { baseRev: c.rev });
+      },
+      unchanged: () => h.redis.zrange(`${h.prefix}cmp:due`, '0', '-1'),
+    },
+    'POST /v1/admin/campaigns/{id}/cancel': {
+      actions: ['campaign.cancel'],
+      prepare: async () => {
+        const c = await campaign();
+        const res = await send('POST', `/v1/admin/campaigns/${c.id}/schedule`, { baseRev: c.rev })();
+        const scheduled = res.json<{ campaign: { id: string; rev: number } }>().campaign;
+        return send('POST', `/v1/admin/campaigns/${c.id}/cancel`, { baseRev: scheduled.rev });
+      },
+      unchanged: async () => ({ due: await h.redis.zrange(`${h.prefix}cmp:due`, '0', '-1', 'WITHSCORES'), cancelled: await h.redis.keys(`${h.prefix}cmp:*:x`) }),
+    },
+    'POST /v1/admin/campaigns/{id}/test': {
+      actions: ['campaign.test'],
+      prepare: async () => {
+        const c = await campaign();
+        const tester = await person();
+        await db.sql.query('UPDATE users SET flags = 1 WHERE id = $1', [tester.id]);
+        return send('POST', `/v1/admin/campaigns/${c.id}/test`, { user: tester.publicUid });
+      },
+    },
+    'PUT /v1/admin/campaign-settings': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/campaign-settings', undefined, { token: superadmin.accessToken })).json<{ version: string; quietHours: unknown; ratePerMinute: number; maxPerDay: number }>();
+        return send('PUT', '/v1/admin/campaign-settings', { baseVersion: read.version, quietHours: read.quietHours, ratePerMinute: read.ratePerMinute, maxPerDay: read.maxPerDay === 3 ? 4 : 3 });
+      },
+    },
+    'PUT /v1/admin/flags/{key}': {
+      actions: ['flag.create'],
+      prepare: async () => send('PUT', `/v1/admin/flags/${unique('guard.flag')}`, { description: 'Guard', enabled: true, percent: 50, rules: {} }),
+    },
+    'DELETE /v1/admin/flags/{key}': {
+      actions: ['flag.delete'],
+      prepare: async () => {
+        const key = unique('guard.gone');
+        const res = await send('PUT', `/v1/admin/flags/${key}`, { description: '', enabled: false, percent: 0, rules: {} })();
+        const rev = res.json<{ flag: { rev: number } }>().flag.rev;
+        return send('DELETE', `/v1/admin/flags/${key}`, { baseRev: rev });
+      },
+    },
+    'PUT /v1/admin/deck': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/deck', undefined, { token: superadmin.accessToken })).json<{
+          version: string;
+          weights: Record<string, number>;
+          trialWeights: Record<string, number> | null;
+          refill: Record<string, unknown>;
+          passReturnDays: number;
+        }>();
+        return send('PUT', '/v1/admin/deck', { baseVersion: read.version, weights: read.weights, trialWeights: read.trialWeights, refill: read.refill, passReturnDays: read.passReturnDays === 30 ? 31 : 30 });
+      },
+    },
+    'POST /v1/admin/deck/preview': {
+      actions: ['deck.preview'],
+      prepare: async () => {
+        const viewer = await person();
+        return send('POST', '/v1/admin/deck/preview', { user: viewer.publicUid });
+      },
+      unchanged: () => h.app.cache.keys(`${h.prefix}deckpv:*`),
+    },
 
     // app
     'PUT /v1/admin/config/{key}': {
@@ -753,5 +841,64 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     expect(done.statusCode, done.body).toBeLessThan(300);
     const written = await row<{ actions: string[] | null }>(db, `SELECT array_agg(DISTINCT action ORDER BY action) AS actions FROM audit_log WHERE id > $1::bigint`, [since]);
     expect(written.actions ?? []).toEqual(expect.arrayContaining([entry.actions[0]]));
+  });
+
+  /**
+   * Second branches of routes the map above runs once: a flag's update (the
+   * locked read, the new rev, the announcement) and a deck save that changes
+   * several keys (one row per key). Refused, nothing moves and nothing is
+   * announced; allowed, every row is written.
+   */
+  const BRANCHES: Record<string, { action: AuditAction; rows: number; prepare: () => Promise<Send> }> = {
+    'PUT /v1/admin/flags/{key}, an update': {
+      action: 'flag.update',
+      rows: 1,
+      prepare: async () => {
+        const key = unique('guard.update');
+        const res = await send('PUT', `/v1/admin/flags/${key}`, { description: 'Guard', enabled: false, percent: 10, rules: {} })();
+        const rev = res.json<{ flag: { rev: number } }>().flag.rev;
+        return send('PUT', `/v1/admin/flags/${key}`, { baseRev: rev, description: 'Guard, changed', enabled: true, percent: 60, rules: { stores: ['play'] } });
+      },
+    },
+    'PUT /v1/admin/deck, several keys': {
+      action: 'config.update',
+      rows: 3,
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/deck', undefined, { token: superadmin.accessToken })).json<{
+          version: string;
+          weights: Record<string, number>;
+          trialWeights: Record<string, number> | null;
+          refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[] };
+          passReturnDays: number;
+        }>();
+        return send('PUT', '/v1/admin/deck', {
+          baseVersion: read.version,
+          weights: { ...read.weights, dist: read.weights['dist'] === 2 ? 3 : 2 },
+          trialWeights: read.trialWeights,
+          refill: { ...read.refill, refillBelow: read.refill.refillBelow === 30 ? 31 : 30 },
+          passReturnDays: read.passReturnDays === 30 ? 32 : 30,
+        });
+      },
+    },
+  };
+
+  it.each(Object.keys(BRANCHES))('%s: a refused audit row leaves everything as it was, the announcement included', async (name) => {
+    const branch = BRANCHES[name]!;
+    const call = await branch.prepare();
+    await refuseAudit(db, branch.action);
+    const before = await digest();
+    const announced = await h.redis.get(h.app.keys.configVersion());
+    const refused = await call();
+    expect(refused.statusCode, refused.body).toBe(500);
+    expect(await digest()).toEqual(before);
+    expect(await h.redis.get(h.app.keys.configVersion())).toBe(announced);
+
+    await refuseAudit(db);
+    const since = (await row<{ id: string | null }>(db, 'SELECT max(id)::text AS id FROM audit_log')).id ?? '0';
+    const done = await call();
+    expect(done.statusCode, done.body).toBe(200);
+    const written = await row<{ n: number }>(db, `SELECT count(*)::int AS n FROM audit_log WHERE id > $1::bigint AND action = $2`, [since, branch.action]);
+    expect(written.n).toBe(branch.rows);
+    expect(Number(await h.redis.get(h.app.keys.configVersion()))).toBeGreaterThan(Number(announced ?? 0));
   });
 });

@@ -716,6 +716,7 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   settings_legal: {"g":"account","main":{"en":"Terms and privacy","fa":"قوانین و حریم خصوصی","tr":"Koşullar ve gizlilik"}},
   settings_licences: {"g":"general","main":{"en":"Open-source licences","fa":"مجوزهای متن‌باز","tr":"Açık kaynak lisansları"}},
   settings_notifications: {"g":"account","main":{"en":"Notifications","fa":"اعلان‌ها","tr":"Bildirimler"}},
+  settings_notifications_offers: {"g":"account","main":{"en":"Offers","fa":"پیشنهادها","tr":"Teklifler"}},
   settings_privacy: {"g":"account","main":{"en":"Privacy and safety","fa":"حریم خصوصی و ایمنی","tr":"Gizlilik ve güvenlik"}},
   settings_privacy_policy: {"g":"account","main":{"en":"Privacy policy","fa":"حریم خصوصی","tr":"Gizlilik politikası"}},
   settings_rate: {"g":"general","main":{"en":"Rate us","fa":"به ما امتیاز بده","tr":"Bizi değerlendir"}},

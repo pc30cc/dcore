@@ -757,6 +757,24 @@ export const NOTIFY_FLAGS_DEFAULT = 15;
 // revenue
 
 // growth
+/** push_campaigns.status: a campaign's life (only a draft changes; scheduled and sending ones can be cancelled). */
+export const campaignStatus = codes('push_campaigns', 'status', {
+  draft: [1, 'draft'],
+  scheduled: [2, 'scheduled'],
+  sending: [3, 'sending'],
+  done: [4, 'done'],
+  cancelled: [5, 'cancelled'],
+  failed: [6, 'failed'],
+});
+export type CampaignStatus = (typeof campaignStatus.names)[number];
+
+/** push_campaigns.send_mode: when the pushes go. */
+export const campaignSendMode = codes('push_campaigns', 'send_mode', {
+  now: [1, 'now'],
+  at: [2, 'at'],
+  local: [3, 'local'],
+});
+export type CampaignSendMode = (typeof campaignSendMode.names)[number];
 
 // app
 /** A new profile's review while the account waits (`pending_review`, 0038). */
@@ -951,6 +969,8 @@ export const codeTables: readonly CodeTable<string>[] = [
   // revenue
 
   // growth
+  campaignStatus,
+  campaignSendMode,
 
   // app
   profileReviewState,

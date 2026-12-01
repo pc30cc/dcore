@@ -637,4 +637,31 @@ class SampleApiTest {
         assertNull(next.nextCursor)
         assertEquals(27, (first.items + next.items).map { it.id }.toSet().size)
     }
+
+    /** As the server: the marketing consent moves the offers notifications with it; a campaign open needs a full account. */
+    @Test
+    fun theMarketingConsentMovesOffersAndOpensAreRecorded() = runTest {
+        val api = SampleApi(clock = clock)
+        assertFalse(api.me().value.notifications!!.offers)
+        val on = api.setConsent(app.core.model.ConsentKind.MarketingPush, 1, accepted = true)
+        assertTrue(on.any { it.kind == app.core.model.ConsentKind.MarketingPush && it.withdrawnAt == null })
+        assertTrue(api.me().value.notifications!!.offers)
+        val off = api.setConsent(app.core.model.ConsentKind.MarketingPush, 1, accepted = false)
+        // As the server: the withdrawn row stays, with the time it was withdrawn, in the answer and in the list.
+        val withdrawn = off.single { it.kind == app.core.model.ConsentKind.MarketingPush }
+        assertEquals(1, withdrawn.version)
+        assertNotNull(withdrawn.withdrawnAt)
+        assertEquals(withdrawn, api.consents().single { it.kind == app.core.model.ConsentKind.MarketingPush })
+        assertFalse(api.me().value.notifications!!.offers)
+        // Turned on again, the same row is in effect once more.
+        val again = api.setConsent(app.core.model.ConsentKind.MarketingPush, 1, accepted = true)
+        assertNull(again.single { it.kind == app.core.model.ConsentKind.MarketingPush }.withdrawnAt)
+        api.setConsent(app.core.model.ConsentKind.MarketingPush, 1, accepted = false)
+
+        api.campaignOpened("42")
+        assertEquals(listOf("42"), api.campaignOpens)
+        api.setAccountStatus(AccountStatus.Suspended, "Spam reports.")
+        expectProblem(403, ProblemCodes.ACCOUNT_SUSPENDED) { api.campaignOpened("43") }
+        assertEquals(listOf("42"), api.campaignOpens)
+    }
 }

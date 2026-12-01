@@ -110,6 +110,9 @@ class PushRouterTest {
         assertEquals(OpenTarget.Requests, OpenTargets.of(PushData.NewRequest("5")))
         assertEquals(OpenTarget.Likes, OpenTargets.of(PushData.NewLike(3)))
         assertEquals(null, OpenTargets.of(PushData.CallCancel("9", "ended")))
+        // A campaign push carries the id its open is reported under, and its in-app path.
+        assertEquals(OpenTarget.Offer("42", "/store?plan=plus"), OpenTargets.of(PushData.Offer("42", "/store?plan=plus")))
+        assertEquals(mapOf("type" to "offer", "campaignId" to "42", "deeplink" to "/likes"), OpenTargets.extras(PushData.Offer("42", "/likes")))
         assertEquals("c:12", NotificationTags.of(PushData.NewMessage("12", "13")))
         assertEquals("m:12", NotificationTags.of(PushData.NewMatch("12")))
         assertEquals("likes", NotificationTags.of(PushData.NewLike(3)))

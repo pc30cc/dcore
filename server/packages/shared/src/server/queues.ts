@@ -41,7 +41,7 @@ export type QueueName = (typeof queueNames)[number];
  */
 export const queueJobs = {
   system: ['heartbeat', 'origins-publish'],
-  deck: ['refill'],
+  deck: ['refill', 'preview'],
   photo: ['process', 'delete'],
   account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep'],
   safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
@@ -59,6 +59,7 @@ export const queueJobs = {
   // revenue
 
   // growth
+  campaigns: ['tick', 'prepare', 'send', 'results', 'test', 'sweep'],
 
   // app
   storage: ['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep'],

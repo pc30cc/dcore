@@ -116,6 +116,22 @@ export const appConfigSchemas = {
   // revenue
 
   // growth
+  /** The deck's trial weights, used for the people the `deck.trial` flag is on for; null: no trial. */
+  'deck.weights_trial': z.record(z.string().regex(/^[a-z]+$/), z.number().min(0).max(10)).nullable(),
+  /**
+   * Campaign sending rules: local quiet hours (minutes after midnight, start
+   * inclusive, end exclusive, both null: none), pushes a minute across
+   * sending campaigns, and campaigns started in one UTC day.
+   */
+  'campaigns.settings': z
+    .strictObject({
+      quiet_start: z.number().int().min(0).max(1_439).nullable(),
+      quiet_end: z.number().int().min(0).max(1_439).nullable(),
+      rate_per_minute: z.number().int().min(600).max(20_000),
+      max_per_day: z.number().int().min(1).max(20),
+    })
+    .refine((s) => (s.quiet_start === null) === (s.quiet_end === null), 'quiet_start and quiet_end are set together')
+    .refine((s) => s.quiet_start === null || s.quiet_start !== s.quiet_end, 'quiet hours need a length'),
 
   // app
   /**
@@ -171,6 +187,23 @@ export const appConfigSchemas = {
 } as const;
 
 export type AppConfigKey = keyof typeof appConfigSchemas;
+
+/**
+ * Keys a dedicated panel page owns, with its own checks and audit shape;
+ * the generic settings route never writes them.
+ */
+export const dedicatedConfigKeys = [
+  'ui.templates',
+  'origins.hosts',
+  'brand.welcome',
+  'support.settings',
+  // growth
+  'deck.weights',
+  'deck.weights_trial',
+  'deck.refill',
+  'deck.pass_return_days',
+  'campaigns.settings',
+] as const satisfies readonly AppConfigKey[];
 export type AppConfigValue<K extends AppConfigKey> = z.output<(typeof appConfigSchemas)[K]>;
 export type AppConfig = { [K in AppConfigKey]: AppConfigValue<K> };
 export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];

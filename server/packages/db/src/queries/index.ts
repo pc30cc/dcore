@@ -37,6 +37,7 @@ export * from './content.js';
 export * from './adminRevenue.js';
 
 // growth
+export * from './growth.js';
 
 // app
 export * from './settings.js';

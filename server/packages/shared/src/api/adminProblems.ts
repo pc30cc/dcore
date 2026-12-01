@@ -65,6 +65,10 @@ export const adminConflictReasons = [
   'duplicate_request',
 
   // growth
+  /** The campaign is not a draft (only a draft changes), or it ended (nothing to cancel). */
+  'campaign_locked',
+  /** A flag of this key exists (a create without `baseRev`). */
+  'flag_exists',
 
   // app
   /** The setting (or provider entry) was saved by someone else since it was read (`baseVersion`). */
@@ -269,6 +273,38 @@ export const adminFieldCodes = [
   'insufficient_balance',
 
   // growth
+  /** A campaign is scheduled with a title and text in at least one language. */
+  'text_required',
+  /** A language with a title and no text, or a text and no title. */
+  'text_pair',
+  /** "At least" inactive days above "at most". */
+  'inactive_range',
+  /** A send time in the past (for a local time: already past in every zone). */
+  'time_past',
+  /** A send time more than 30 days ahead. */
+  'time_far',
+  /** A local send time inside the quiet hours. */
+  'in_quiet_hours',
+  /** Test pushes go to test accounts only. */
+  'not_test_account',
+  /** The lowest version above the highest. */
+  'version_range',
+  /** A rule the server cannot apply to a flag it reads (the app version). */
+  'rule_unsupported',
+  /** The flag table holds its most rows. */
+  'too_many_flags',
+  /** A flag the server reads is turned off, never deleted. */
+  'flag_known',
+  /** A flag key reaches every app: it may not name a store. */
+  'flag_key_named',
+  /** Refill below must stay under the cards kept ready. */
+  'refill_below',
+  /** Candidates read per refill at least the cards kept ready. */
+  'fetch_limit',
+  /** Widening steps go up and stay below "active within". */
+  'steps_order',
+  /** Quiet hours that start and end at the same minute. */
+  'quiet_empty',
 
   // app
   /** A number outside the panel's bounds (`ADMIN_CONFIG_BOUNDS`). */

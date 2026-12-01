@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { AccountView, AccountViewResult } from '@app/db';
 import {
   accountStatus,
@@ -18,6 +17,7 @@ import {
   store as storeCodes,
   textState,
   uiTemplateChoice,
+  isServerFlag,
   wireTime,
   type AppStore,
   type LegalConsentKind,
@@ -29,6 +29,7 @@ import {
   type Preferences,
   type Settings,
 } from '@app/shared';
+import { flagApplies } from '@app/shared/server';
 import type { ConfigSnapshot } from './cfg.js';
 import type { CityIndex } from './cities.js';
 import { label, photoRejectLabels, textRejectLabels } from './labels.js';
@@ -55,6 +56,8 @@ export interface MeContext {
   cities: CityIndex;
   photoUrl: OwnPhotoUrl;
   now?: Date | undefined;
+  /** The session's best plan key (`free` when none): read only while an app flag has a plans rule. */
+  planKey?: string | undefined;
 }
 
 const GENDER_CODES = gender.codes;
@@ -227,31 +230,20 @@ export function moderationActionOf(action: AccountView['moderation'][number]): M
   };
 }
 
-function rolloutBucket(flagKey: string, userId: string): number {
-  return createHash('sha256').update(`${flagKey}:${userId}`).digest().readUInt32BE(0) % 100;
-}
-
 /**
  * Feature flags for this person: on when enabled, inside the rollout
  * (`hash(flag, user) mod 100 < rollout_pct`) and matching every rule the flag
- * names (countries, stores, platforms, min_version). A rule on plans keeps
- * the flag off until entitlements are part of this view.
+ * names (countries, stores, lowest and highest version, plans). Flags the
+ * server reads itself (`deck.trial`) never reach the app. A plans rule needs
+ * the session's plan (`planKey`); without it the flag is off.
  */
-export function featureFlagsOf(view: AccountView, userId: string, ctx: Pick<MeContext, 'cfg' | 'store' | 'versionCode'>): Record<string, boolean> {
+export function featureFlagsOf(view: AccountView, userId: string, ctx: Pick<MeContext, 'cfg' | 'store' | 'versionCode' | 'planKey'>): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   const storeCode = ctx.store ? storeCodes.code(ctx.store) : undefined;
+  const country = view.country ?? view.location?.country;
   for (const flag of ctx.cfg.flags) {
-    let on = flag.enabled && rolloutBucket(flag.key, userId) < flag.rolloutPct;
-    const rules = flag.rules;
-    if (on && Array.isArray(rules['countries'])) {
-      const country = view.country ?? view.location?.country;
-      on = country !== undefined && (rules['countries'] as unknown[]).includes(country);
-    }
-    if (on && Array.isArray(rules['stores'])) on = storeCode !== undefined && (rules['stores'] as unknown[]).includes(storeCode);
-    if (on && Array.isArray(rules['platforms'])) on = (rules['platforms'] as unknown[]).includes(1);
-    if (on && typeof rules['min_version'] === 'number') on = ctx.versionCode !== undefined && ctx.versionCode >= rules['min_version'];
-    if (on && rules['plans'] !== undefined) on = false;
-    out[flag.key] = on;
+    if (isServerFlag(flag.key)) continue;
+    out[flag.key] = flagApplies(flag, { userId, country, storeCode, versionCode: ctx.versionCode, planKey: ctx.planKey });
   }
   return out;
 }
@@ -306,6 +298,8 @@ export function reviewOf(view: Pick<AccountView, 'review'>): ProfileReview {
 }
 
 /** The ETag of `GET /v1/me`: the account version, the configuration and what the session adds. */
-export function meEtag(version: number, ctx: Pick<MeContext, 'cfg' | 'store' | 'versionCode' | 'locale'>): string {
-  return `"m${version}-${ctx.cfg.fingerprint}-${ctx.store ?? 'x'}-${ctx.versionCode ?? 0}-${ctx.locale}"`;
+export function meEtag(version: number, ctx: Pick<MeContext, 'cfg' | 'store' | 'versionCode' | 'locale' | 'planKey'>): string {
+  // The plan is part of the answer only while a flag has a plans rule (then a purchase moves the tag).
+  const plan = ctx.planKey === undefined ? '' : `-p${ctx.planKey}`;
+  return `"m${version}-${ctx.cfg.fingerprint}-${ctx.store ?? 'x'}-${ctx.versionCode ?? 0}-${ctx.locale}${plan}"`;
 }

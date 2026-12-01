@@ -2,8 +2,19 @@
 
 package app.core.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.UseSerializers
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.time.Instant
 import java.time.LocalDate
 
@@ -58,6 +69,8 @@ data class Me(
     val preferences: DiscoveryPreferences? = null,
     val location: AccountLocation? = null,
     val notifications: NotificationPrefs? = null,
+    /** The panel's app flags that are on or off for this account ([flag]); none of the app's features reads one yet. */
+    @Serializable(with = FeatureFlagsSerializer::class)
     val flags: Map<String, Boolean> = emptyMap(),
     /** The suspensions and bans in force now (never a warning or a lifted one); the history is a separate read. */
     val moderation: List<ModerationAction> = emptyList(),
@@ -68,7 +81,35 @@ data class Me(
     val review: ProfileReview? = null,
     /** The unit distances are shown in (the account's country's); kilometres from a server that does not send it. */
     val distanceUnit: DistanceUnit = DistanceUnit.Km,
-)
+) {
+    /** Whether the app flag [key] is on for this account: a flag the server did not send is off. */
+    fun flag(key: String): Boolean = flags[key] == true
+}
+
+/**
+ * `flags` of `GET /v1/me`: key to on or off. Lenient on purpose: a value
+ * that is not a boolean drops its key (read as off), and anything but an
+ * object is no flags, so a newer server's flags can never fail the read of
+ * the account.
+ */
+internal object FeatureFlagsSerializer : KSerializer<Map<String, Boolean>> {
+    private val delegate = MapSerializer(String.serializer(), Boolean.serializer())
+
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): Map<String, Boolean> {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("flags are JSON only")
+        val body = input.decodeJsonElement() as? JsonObject ?: return emptyMap()
+        return buildMap {
+            for ((key, value) in body) {
+                val on = (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: continue
+                put(key, on)
+            }
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Map<String, Boolean>) = delegate.serialize(encoder, value)
+}
 
 @Serializable
 data class BasicsRequest(
@@ -139,13 +180,13 @@ data class SettingsPatch(
     val template: String? = null,
 )
 
+/** `PATCH /v1/me/notifications`. Offers is not here: it moves only with the marketing consent (`PUT /v1/me/consents/marketing_push`). */
 @Serializable
 data class NotificationPrefsPatch(
     val messages: Boolean? = null,
     val matches: Boolean? = null,
     val likes: Boolean? = null,
     val calls: Boolean? = null,
-    val offers: Boolean? = null,
     val previews: Boolean? = null,
 )
 

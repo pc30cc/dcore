@@ -27,6 +27,7 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_offers">Offers</string>
     <string name="settings_privacy">Privacy and safety</string>
     <string name="settings_account">Account</string>
     <string name="settings_help">Help</string>

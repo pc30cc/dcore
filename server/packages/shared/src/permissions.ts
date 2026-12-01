@@ -71,6 +71,8 @@ export const permissionCatalog = {
 
   'campaigns.read': {},
   'campaigns.write': {},
+  /** Scheduling and cancelling campaigns and their sending rules (`campaigns.*` covers it). */
+  'campaigns.send': {},
 
   'config.read': {},
   'config.write': {},

@@ -51,6 +51,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -1105,6 +1108,81 @@ class ScreenTourTest {
         val grabber = hasContentDescription(str(R.string.action_close)) and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
         compose.onAllNodes(grabber)[0].performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitForIdle()
+    }
+
+    // MARK: - Offers (growth)
+
+    @Test @Config(qualifiers = "+fa") fun offersPersianLight() = offers()
+    @Test @Config(qualifiers = "+en-night") fun offersEnglishDark() = offers()
+
+    /**
+     * The Offers switch in Settings → Notifications: off until turned on,
+     * which records the marketing consent; then campaign pushes opening
+     * their destinations (Likes, the plans with the push's plan first, the
+     * profile editor, the Profile tab, Discover for a path the app does not
+     * know), each tap reported once.
+     */
+    private fun offers() {
+        flow = "g"
+        TourPhotos.photoAliases = ownPhotos
+        lateinit var server: SampleApi
+        start(signedIn = true) { sample ->
+            server = sample
+            runBlocking { sample.stageOwnProfile() }
+        }
+        // Allowed already: turning Offers on asks the phone only when it does not allow notifications.
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val like = hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog())
+        waitFor(like, timeoutMs = 20_000)
+        tab(R.string.tab_profile)
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        openSheet(list, str(R.string.settings_notifications))
+        val offersSwitch = hasText(str(R.string.settings_notifications_offers)) and isToggleable() and hasAnyAncestor(isDialog())
+        waitFor(offersSwitch and isEnabled(), unmerged = false)
+        compose.onNode(offersSwitch).assertIsOff()
+        captureWithSheet("offers-off")
+        compose.onNode(offersSwitch).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { server.marketingConsent == 1 }
+        compose.waitForIdle()
+        compose.onNode(offersSwitch).assertIsOn()
+        captureWithSheet("offers-on")
+        dismissSheet()
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+
+        fun push(id: String, deeplink: String) {
+            compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Offer(id, deeplink)) }
+            compose.waitUntil(10_000) { server.campaignOpens.lastOrNull() == id }
+        }
+
+        push("41", "/likes")
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("offer-likes")
+
+        push("42", "/store?plan=plus")
+        waitFor(payButton, timeoutMs = 20_000, unmerged = false)
+        assertEquals(PaywallRequest.Plans(PaywallEntry.GENERAL, plan = "plus"), app.graph.paywall.request.value)
+        compose.waitForIdle()
+        capture("offer-plans", compose.onNode(isDialog()))
+        compose.runOnUiThread { app.graph.paywall.close() }
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+
+        push("43", "/profile/edit")
+        waitFor(hasText(str(R.string.edit_photos)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("offer-edit-profile")
+
+        push("44", "/profile")
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+
+        push("45", "/somewhere-new")
+        waitFor(like, timeoutMs = 20_000)
+        // One report per tap, none for the Settings visit.
+        assertEquals(listOf("41", "42", "43", "44", "45"), server.campaignOpens)
     }
 
     // MARK: - Match, thread, chats, requests

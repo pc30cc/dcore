@@ -207,6 +207,15 @@ export const auditActions = [
   'wallet.correct',
 
   // growth
+  'campaign.create',
+  'campaign.update',
+  'campaign.schedule',
+  'campaign.cancel',
+  'campaign.test',
+  'flag.create',
+  'flag.update',
+  'flag.delete',
+  'deck.preview',
 
   // app
   'profile.approve',

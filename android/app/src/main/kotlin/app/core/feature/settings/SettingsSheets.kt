@@ -61,11 +61,19 @@ internal fun LanguageSheet(chosen: AppLanguage?, onDismiss: () -> Unit, onChoose
 
 /**
  * «اعلان‌ها»: the two groups sign-up asked about, each a switch («مچ‌ها و
- * لایک‌ها»، «پیام‌ها و تماس‌ها»). Until the account's own values are read
- * ([loaded]) the switches cannot be moved.
+ * لایک‌ها»، «پیام‌ها و تماس‌ها»), then «پیشنهادها» with its line: the
+ * marketing consent, off until the person turns it on here (sign-up never
+ * asks it). Until the account's own values are read ([loaded]) the switches
+ * cannot be moved.
  */
 @Composable
-internal fun NotificationsSheet(prefs: NotificationPrefs?, loaded: Boolean, onDismiss: () -> Unit, onChange: (matches: Boolean?, messages: Boolean?) -> Unit) {
+internal fun NotificationsSheet(
+    prefs: NotificationPrefs?,
+    loaded: Boolean,
+    onDismiss: () -> Unit,
+    onOffers: (Boolean) -> Unit = {},
+    onChange: (matches: Boolean?, messages: Boolean?) -> Unit,
+) {
     val p = prefs ?: NotificationPrefs()
     val matches = p.matches && p.likes
     val messages = p.messages && p.calls
@@ -73,6 +81,14 @@ internal fun NotificationsSheet(prefs: NotificationPrefs?, loaded: Boolean, onDi
         SheetBody(title = brandString(R.string.settings_notifications)) {
             SettingsRow(brandString(R.string.onboarding_notifications_matches), end = RowEnd.Switch(matches) { onChange(it, null) }, minHeight = SettingsLayout.row, enabled = loaded)
             SettingsRow(brandString(R.string.onboarding_notifications_messages), end = RowEnd.Switch(messages) { onChange(null, it) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
+            SettingsRow(
+                brandString(R.string.settings_notifications_offers),
+                subtitle = brandString(R.string.push_channel_offers_about),
+                end = RowEnd.Switch(p.offers, onOffers),
+                divider = true,
+                minHeight = SettingsLayout.row,
+                enabled = loaded,
+            )
         }
     }
 }

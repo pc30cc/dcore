@@ -44,6 +44,8 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   'purchase',
 
   // growth
+  'campaign',
+  'feature_flag',
 
   // app
   'storage',
@@ -88,6 +90,9 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     wallet: 'audit.area.wallet',
 
     // growth
+    campaign: 'audit.area.campaign',
+    flag: 'audit.area.flag',
+    deck: 'audit.area.deck',
 
     // app
     profile: 'audit.area.profile',

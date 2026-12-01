@@ -1,4 +1,5 @@
 import { callsQueue } from '../calls/queue.js';
+import { campaignsQueue } from './campaigns.js';
 import type { WorkerConfig } from '../config.js';
 import { storageCtlQueue, storageQueue } from '../storage/queue.js';
 import { accountQueue } from './account.js';
@@ -39,6 +40,7 @@ export function defaultQueues(config: WorkerConfig): QueueDefinition[] {
     // revenue
 
     // growth
+    campaignsQueue,
 
     // app
     storageQueue(config.storagePool.concurrency),
@@ -79,6 +81,10 @@ export * from '../stats/rollup.js';
 // revenue
 
 // growth
+export * from './campaigns.js';
+export * from '../campaigns/jobs.js';
+export * from '../campaigns/zones.js';
+export * from '../deck/preview.js';
 
 // app
 export * from '../storage/queue.js';

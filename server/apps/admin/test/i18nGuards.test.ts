@@ -84,6 +84,8 @@ import {
   storageWalkReason,
   STORAGE_REQUEST_ALTERED,
   type Locale,
+  campaignSendMode,
+  campaignStatus,
 } from '@app/shared';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -282,6 +284,8 @@ describe('server values the panel shows have words in every language', () => {
       ['purchase.done.', purchaseOutcomeSchema.options],
 
       // growth
+      ['campaignStatus.', campaignStatus.names],
+      ['campaignSendMode.', campaignSendMode.names],
 
       // app
       ['review.state.', profileReviewState.names],

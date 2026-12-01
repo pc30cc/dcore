@@ -71,9 +71,8 @@ export const serverTextPrefixes = ['push.', 'catalog.', 'photo.reject.', 'text.r
  * and restore screens, the subscription terms, renewal lines and the price
  * on a buy button, the guidelines a person agrees to). They are shown
  * locked, a write is refused (422 `text_locked`) and an override found in
- * the database is never served. Matched on the resource name. (The offers
- * opt-in is a notification channel, `push_channel_*`, which the panel never
- * offers at all.)
+ * the database is never served. Matched on the resource name. The Offers
+ * switch and its line are the marketing consent's words: locked too.
  */
 export const lockedTextKeys = {
   prefixes: ['privacy_', 'auth_legal_', 'legal_', 'delete_', 'restore_', 'paywall_renew_', 'onboarding_rule', 'onboarding_birthday_confirm_'],
@@ -89,6 +88,9 @@ export const lockedTextKeys = {
     'settings_privacy_policy',
     'settings_delete',
     'manage_subscription',
+    // The marketing consent switch in the notification settings. Its supporting
+    // line is a notification channel text, which the catalogue never offers.
+    'settings_notifications_offers',
   ],
 } as const;
 

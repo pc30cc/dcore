@@ -564,4 +564,43 @@ class SharedFixturesTest {
         assertEquals("codes the server sends that this build does not name", emptySet<String>(), server - ours)
         assertEquals("codes this build names that the server never sends", emptySet<String>(), ours - server)
     }
+
+    /**
+     * Growth: the flags of `GET /v1/me` read as on or off (a missing one is
+     * off; no feature of the app reads one yet); the marketing consent as
+     * the consent route answers it (withdrawn reads as off); the offer push
+     * opens its campaign's in-app destination and carries the id the open is
+     * reported under.
+     */
+    @Test
+    fun theGrowthShapesAreReadAsTheServerWritesThem() {
+        val me = Wire.json.decodeFromString(Me.serializer(), text("v1", "me"))
+        assertTrue(me.flags.isNotEmpty())
+        for ((key, on) in me.flags) assertEquals(key, on, me.flag(key))
+        assertFalse("a flag the server did not send is off", me.flag("no.such_flag"))
+        assertFalse("offers are off unless turned on", me.notifications!!.offers)
+
+        val consents = Wire.json.decodeFromString(ConsentList.serializer(), text("v1", "consents")).consents
+        val marketing = consents.single { it.kind == ConsentKind.MarketingPush }
+        assertEquals(1, marketing.version)
+        assertNotNull("withdrawn: the switch reads off", marketing.withdrawnAt)
+
+        val data = Wire.json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), text("push", "offer"))
+        val target = app.core.push.OpenTargets.of(PushData.parse(data)!!) as app.core.push.OpenTarget.Offer
+        assertEquals(data["campaignId"], target.campaignId)
+        assertTrue("a destination of the closed set", app.core.push.CampaignLink.of(target.deeplink) != app.core.push.CampaignDestination.Discover)
+    }
+
+    /** Flags the server may add later never fail the read of the account: a value that is not a boolean drops its key. */
+    @Test
+    fun flagsAreReadLeniently() {
+        val me = Wire.json.decodeFromString(
+            Me.serializer(),
+            """{"id":"bnegar2kq7xm4","flags":{"a.on":true,"b.off":false,"c.text":"true","d.num":1,"e.null":null,"f.obj":{}}}""",
+        )
+        assertEquals(mapOf("a.on" to true, "b.off" to false), me.flags)
+        assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4","flags":[]}""").flags)
+        assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4","flags":null}""").flags)
+        assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4"}""").flags)
+    }
 }

@@ -61,7 +61,7 @@ sealed interface PushData {
         override val type: String get() = PushTypes.SUPPORT
     }
 
-    /** A campaign; [deeplink] is an in-app path (`/store?offer=…`), never a web address. */
+    /** A campaign; [deeplink] is an in-app path (`/likes`, `/store?plan=…`; `push/CampaignLink`), never a web address. */
     data class Offer(val campaignId: String, val deeplink: String) : PushData {
         override val type: String get() = PushTypes.OFFER
     }

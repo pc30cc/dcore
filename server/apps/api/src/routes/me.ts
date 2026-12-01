@@ -47,6 +47,7 @@ import {
   type FieldIssue,
   type LegalConsentKind,
   type ProfilePatch,
+  FREE_PLAN_KEY,
 } from '@app/shared';
 import { dropMatchState, utcDay } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -56,6 +57,7 @@ import { dbErrorInfo, scrubbed, withoutRowData } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
 import { PHOTOS_MIN, type ConfigSnapshot, type FieldDefinition } from '../services/cfg.js';
 import { planHasFeature } from '../services/entitlements.js';
+import { sessionPlan } from '../services/plans.js';
 import {
   ageOn,
   completenessOf,
@@ -208,6 +210,11 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const session = sessionOf(app, request);
       const ctx = meContextOf(app, request, session);
+      if (ctx.cfg.flagsNeedPlan) {
+        // A flag with a plans rule: the session's plan (Valkey warm; one statement on a miss, the budget raised for it).
+        const { plan } = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: request.log }, request, ctx.cfg, session.userId, session.storeCode);
+        ctx.planKey = plan?.key ?? FREE_PLAN_KEY;
+      }
       const version = await app.account.version(session.userId);
       reply.header('cache-control', 'private, no-cache');
       if (version !== null) {
@@ -600,6 +607,8 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       let clear = 0;
       let set = 0;
       for (const name of notifyFlags.names) {
+        // The offers bit moves only with the marketing consent (PUT /v1/me/consents/marketing_push).
+        if (name === 'offers') continue;
         const value = request.body[name];
         if (value === undefined) continue;
         clear |= notifyFlags.code(name);

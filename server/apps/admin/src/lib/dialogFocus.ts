@@ -7,9 +7,16 @@ import { useMemo, useRef } from 'react';
  * without one (a read-only view's inputs are disabled) keeps Radix's focus.
  */
 export function focusFirstInput(event: Event): void {
-  const input = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-    'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled)',
-  );
+  focusFirstOf(event, 'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled)');
+}
+
+/** As {@link focusFirstInput}, past read-only inputs (a key fixed once saved): the first field that takes typing. */
+export function focusFirstTypingInput(event: Event): void {
+  focusFirstOf(event, 'input:not([type="hidden"]):not([readonly]):not(:disabled), textarea:not([readonly]):not(:disabled)');
+}
+
+function focusFirstOf(event: Event, selector: string): void {
+  const input = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
   if (!input) return;
   event.preventDefault();
   input.focus();

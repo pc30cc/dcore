@@ -49,6 +49,10 @@ import app.core.feature.profile.EditProfileRoute
 import app.core.feature.settings.SettingsRoute
 import app.core.feature.support.SupportRoute
 import app.core.feature.support.SupportThreadRoute
+import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.PaywallRequest
+import app.core.push.CampaignDestination
+import app.core.push.CampaignLink
 import app.core.push.OpenTarget
 import androidx.compose.runtime.remember
 import app.core.feature.onboarding.OnboardingRoute
@@ -153,7 +157,8 @@ fun AppNavHost(config: Config?) {
 
     // A notification tap, once the app is in: the thread or the requests
     // over the tabs, or a tab.
-    val links = LocalAppGraph.current.push.links
+    val graph = LocalAppGraph.current
+    val links = graph.push.links
     // A tab asked for before the tabs are on screen (the root just moved to them) waits here until they take it.
     val tabs = remember { kotlinx.coroutines.channels.Channel<MainTab>(kotlinx.coroutines.channels.Channel.CONFLATED) }
     val tabRequests = remember(tabs) { tabs.receiveAsFlow() }
@@ -179,6 +184,21 @@ fun AppNavHost(config: Config?) {
                 // content
 
                 // growth
+                is OpenTarget.Offer -> {
+                    // Reported in the background, once per tap; the destination opens at once.
+                    graph.campaignOpens.opened(target.campaignId)
+                    when (val destination = CampaignLink.of(target.deeplink)) {
+                        CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
+                        CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
+                        CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
+                        CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
+                        CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
+                        is CampaignDestination.Plans -> {
+                            backStack.backToMain()
+                            graph.paywall.open(PaywallRequest.Plans(PaywallEntry.GENERAL, plan = destination.plan))
+                        }
+                    }
+                }
 
                 // app
 

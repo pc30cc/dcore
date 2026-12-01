@@ -138,6 +138,12 @@ describe('runs and tones', () => {
     // The words are the task's own: a key no task of this build reports keeps its code.
     expect(runFigureLabel('maint', 'sessions-cleanup', 'later', t('en'))).toEqual({ name: 'later', mono: true });
     expect(runFigureLabel('maint', 'partitions', 'again', t('en'))).toEqual({ name: 'again', mono: true });
+    // The campaign tick and sweep (scheduled, so always on the jobs page) have words for every figure they report.
+    for (const lang of ['en', 'fa', 'tr'] as const) {
+      for (const key of ['started', 'finished', 'sends', 'held']) expect(runFigureLabel('campaigns', 'tick', key, t(lang)).mono, `${lang} tick ${key}`).toBe(false);
+      for (const key of ['armed', 'failed', 'running']) expect(runFigureLabel('campaigns', 'sweep', key, t(lang)).mono, `${lang} sweep ${key}`).toBe(false);
+    }
+    expect(runFigureLabel('campaigns', 'tick', 'held', t('fa')).name).toBe('در انتظار');
     expect(runFigureValue('maint', 'fields-resync', 'again', 120_000, t('en'), 'en')).toBe(`${unbreakable('2 min')} later`);
     expect(runFigureValue('maint', 'fields-resync', 'again', 45_000, t('fa'), 'fa')).toBe(`${unbreakable('۴۵ ثانیه')} بعد`);
     expect(runFigureValue('maint', 'fields-resync', 'again', 1_500, t('tr'), 'tr')).toBe(`${unbreakable(formatShortSpan(1_500, 'tr'))} sonra`);

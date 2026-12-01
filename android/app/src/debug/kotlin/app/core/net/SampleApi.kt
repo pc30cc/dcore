@@ -274,6 +274,12 @@ class SampleApi(
     private val consents = mutableMapOf(
         ConsentKind.Terms to 1, ConsentKind.Privacy to 1, ConsentKind.Guidelines to 1,
     )
+
+    /** When each accepted consent was given (none for the seeded ones: they read as now). */
+    private val consentAcceptedAt = mutableMapOf<ConsentKind, Instant>()
+
+    /** Withdrawn consents: as the server, the row stays and carries its withdrawal time. */
+    private val withdrawnConsents = mutableMapOf<ConsentKind, ConsentRecord>()
     private var reviewSince: Long? = null
 
     /** The new profile's review while the account waits for one (`pending_review`). */
@@ -894,6 +900,8 @@ class SampleApi(
         location = AccountLocation()
         lastLocationAt = null
         consents.clear()
+        consentAcceptedAt.clear()
+        withdrawnConsents.clear()
         uploads.clear()
         processingSince.clear()
         toReject.clear()
@@ -1054,14 +1062,31 @@ class SampleApi(
 
     override suspend fun consents(): List<ConsentRecord> = route("me.consents") {
         user()
-        consents.map { (kind, version) -> ConsentRecord(kind, version, acceptedAt = now()) }
+        consentRecords()
     }
 
-    override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean) = route("me.consents.set") {
+    /** Every consent row, as the server lists them: the ones in effect and the withdrawn ones (with `withdrawnAt`). */
+    private fun consentRecords(): List<ConsentRecord> =
+        consents.map { (kind, version) -> ConsentRecord(kind, version, acceptedAt = consentAcceptedAt[kind] ?: now()) } +
+            withdrawnConsents.values.filter { it.kind !in consents }
+
+    override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord> = route("me.consents.set") {
         user()
         if (kind == ConsentKind.Unknown || version < 1) fail(422, ProblemCodes.FIELD_INVALID)
-        if (accepted) consents[kind] = version else consents.remove(kind)
+        if (accepted) {
+            if (consents[kind] != version) consentAcceptedAt[kind] = now()
+            consents[kind] = version
+            withdrawnConsents.remove(kind)
+        } else {
+            // As the server: only a consent in effect is withdrawn, and its row stays with the time.
+            consents.remove(kind)?.let { was ->
+                withdrawnConsents[kind] = ConsentRecord(kind, was, acceptedAt = consentAcceptedAt.remove(kind) ?: now(), withdrawnAt = now())
+            }
+        }
+        // As the server: the marketing consent turns the offers notifications on or off in the same write.
+        if (kind == ConsentKind.MarketingPush) notifications = notifications.copy(offers = accepted)
         bumpMe()
+        consentRecords()
     }
 
     /**
@@ -1184,7 +1209,7 @@ class SampleApi(
             matches = patch.matches ?: notifications.matches,
             likes = patch.likes ?: notifications.likes,
             calls = patch.calls ?: notifications.calls,
-            offers = patch.offers ?: notifications.offers,
+            offers = notifications.offers,
             previews = patch.previews ?: notifications.previews,
         )
         bumpMe()
@@ -2295,6 +2320,18 @@ class SampleApi(
     // content
 
     // growth
+    override suspend fun campaignOpened(campaignId: Id) = route("campaigns.opened") {
+        full()
+        synchronized(_campaignOpens) { _campaignOpens += campaignId }
+    }
+
+    private val _campaignOpens = mutableListOf<Id>()
+
+    /** The campaign opens reported, in order, for tests. */
+    val campaignOpens: List<Id> get() = synchronized(_campaignOpens) { _campaignOpens.toList() }
+
+    /** The marketing consent's version while accepted, for tests. */
+    val marketingConsent: Int? get() = consents[ConsentKind.MarketingPush]
 
     // app
     override suspend fun resubmitReview(): ProfileReview = route("me.review.resubmit") {

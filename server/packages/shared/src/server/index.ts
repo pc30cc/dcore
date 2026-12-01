@@ -63,6 +63,7 @@ export * from './texts/strings.js';
 // revenue
 
 // growth
+export * from './growth/index.js';
 
 // app
 export * from './storage/index.js';

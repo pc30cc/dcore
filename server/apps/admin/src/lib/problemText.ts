@@ -64,6 +64,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   duplicate_request: 'revenue.error.duplicate',
 
   // growth
+  campaign_locked: 'campaign.error.locked',
+  flag_exists: 'flags.error.keyTaken',
 
   // app
   settings_changed: 'settings.conflict',
@@ -223,6 +225,22 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   insufficient_balance: 'walletAdjust.insufficient',
 
   // growth
+  text_required: 'campaign.error.textRequired',
+  text_pair: 'campaign.error.textPair',
+  inactive_range: 'campaign.error.inactiveRange',
+  time_past: 'campaign.error.timePast',
+  time_far: 'campaign.error.timeFar',
+  in_quiet_hours: 'campaign.error.quietHours',
+  not_test_account: 'campaign.error.notTestAccount',
+  version_range: 'flags.error.versionRange',
+  rule_unsupported: 'flags.error.unsupported',
+  too_many_flags: 'flags.error.tooMany',
+  flag_known: 'flags.error.known',
+  flag_key_named: 'flags.error.keyNamed',
+  refill_below: 'deck.error.refillBelow',
+  fetch_limit: 'deck.error.fetchLimit',
+  steps_order: 'deck.error.steps',
+  quiet_empty: 'campaignRules.error.empty',
 
   // app
   out_of_range: 'appConfig.error.invalid',

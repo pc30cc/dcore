@@ -133,7 +133,7 @@ class HttpServerApiTest {
         Case("me", HttpMethod.Get, "/v1/me", "me") { me() },
         Case("setBasics", HttpMethod.Put, "/v1/me/basics", "own-profile") { setBasics(LocalDate.of(1995, 4, 2), Gender.Woman, ConsentVersions(1, 1)) },
         Case("consents", HttpMethod.Get, "/v1/me/consents", "consents") { consents() },
-        Case("setConsent", HttpMethod.Put, "/v1/me/consents/guidelines", null) { setConsent(ConsentKind.Guidelines, 2, accepted = true) },
+        Case("setConsent", HttpMethod.Put, "/v1/me/consents/marketing_push", "consents") { setConsent(ConsentKind.MarketingPush, 1, accepted = true) },
         Case("updateProfile", HttpMethod.Patch, "/v1/me/profile", "own-profile") { updateProfile(ProfilePatch(about = "Hi")) },
         Case("updatePreferences", HttpMethod.Patch, "/v1/me/preferences", "preferences") { updatePreferences(PreferencesPatch(ageMax = 40)) },
         Case("updateSettings", HttpMethod.Patch, "/v1/me/settings", "settings") { updateSettings(SettingsPatch(hideAge = true)) },
@@ -231,6 +231,7 @@ class HttpServerApiTest {
         Case("sendEvents", HttpMethod.Post, "/v1/events", null, HttpStatusCode.NoContent) {
             sendEvents(listOf(AppEvent("app_open", Instant.parse("2026-11-06T09:14:03.120Z"))))
         },
+        Case("campaignOpened", HttpMethod.Post, "/v1/campaigns/42/opened", null, HttpStatusCode.NoContent) { campaignOpened("42") },
     )
 
     /** Sign-in and sign-out change the session, so they have tests of their own below. */
@@ -420,6 +421,40 @@ class HttpServerApiTest {
         } catch (expected: ApiError.Network) {
         }
         assertTrue(api.hasSession())
+    }
+
+    /**
+     * The marketing consent's answer is every consent as it stands (the
+     * switch shows it); a campaign open goes out once, with no body and its
+     * id in the path only, and the funnel never sends it again: one more try
+     * is [app.core.push.CampaignOpens]'s to make.
+     */
+    @Test
+    fun theConsentAnswerIsReadAndACampaignOpenIsSentOnce() = runTest {
+        signIn()
+        answer = Triple(HttpStatusCode.OK, Fixtures.text("consents"), emptyMap())
+        val consents = api.setConsent(ConsentKind.MarketingPush, 1, accepted = false)
+        assertEquals("""{"version":1,"accepted":false}""", requests.single().bodyText())
+        assertTrue(consents.any { it.kind == ConsentKind.Terms })
+
+        val sent = mutableListOf<HttpRequestData>()
+        val down = MockEngine { request ->
+            sent += request
+            respond("", HttpStatusCode.BadGateway)
+        }
+        val retrying = ApiClient(
+            "https://api.test", session, cache, down, "play/1", { "en" },
+            Diag.Silent, clock = clock, retry = RetryPolicy(), pause = {},
+        )
+        try {
+            HttpServerApi(retrying, session, device, "play", clock).campaignOpened("42")
+            fail("expected the gateway failure")
+        } catch (expected: ApiError.Http) {
+            assertEquals(502, expected.status)
+        }
+        assertEquals(1, sent.size)
+        assertEquals("/v1/campaigns/42/opened", sent.single().url.encodedPath)
+        assertNull(sent.single().bodyText())
     }
 
     /**

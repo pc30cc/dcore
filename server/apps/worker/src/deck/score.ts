@@ -98,22 +98,29 @@ export function inboundLoad(pendingLikes: number): number {
   return Math.min(1, Math.log10(1 + Math.max(0, pendingLikes)) / 3);
 }
 
-export function scoreOf(c: ScoreInput, ctx: ScoreContext): number {
+/** Each weighted term of the score (`load` counts against it; `shuffle` is the refill's, 0 here). */
+export function scoreParts(c: ScoreInput, ctx: ScoreContext): Record<keyof DeckWeights, number> {
   const w = ctx.weights;
   const pref = jaccard(ctx.viewerAttrs, c.attrs);
   const similarity = (pref + intentOverlap(ctx.viewerIntents, c.intents)) / 2;
   const recip = c.liker ? 1 : 0.5 * similarity;
-  return (
-    w.dist * proximity(c.distanceKm, ctx.radiusKm) +
-    w.active * recency(c.idleDays) +
-    w.comp * Math.min(1, Math.max(0, c.completeness / 100)) +
-    w.recip * recip +
-    w.pref * pref +
-    w.new * (c.newcomer ? 1 : 0) +
-    w.verif * (c.verified ? 1 : 0) +
-    w.boost * (c.boosted ? 1 : 0) -
-    w.load * inboundLoad(c.pendingLikes)
-  );
+  return {
+    dist: w.dist * proximity(c.distanceKm, ctx.radiusKm),
+    active: w.active * recency(c.idleDays),
+    comp: w.comp * Math.min(1, Math.max(0, c.completeness / 100)),
+    recip: w.recip * recip,
+    pref: w.pref * pref,
+    new: w.new * (c.newcomer ? 1 : 0),
+    verif: w.verif * (c.verified ? 1 : 0),
+    load: -w.load * inboundLoad(c.pendingLikes),
+    boost: w.boost * (c.boosted ? 1 : 0),
+    shuffle: 0,
+  };
+}
+
+export function scoreOf(c: ScoreInput, ctx: ScoreContext): number {
+  const p = scoreParts(c, ctx);
+  return p.dist + p.active + p.comp + p.recip + p.pref + p.new + p.verif + p.boost + p.load;
 }
 
 /** How alike two candidates look on a card: age band, city, field answers (0-1). */

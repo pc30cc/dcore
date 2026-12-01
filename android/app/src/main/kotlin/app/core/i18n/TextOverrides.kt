@@ -140,6 +140,8 @@ object LockedTexts {
         "settings_privacy_policy",
         "settings_delete",
         "manage_subscription",
+        // The marketing consent switch (Settings → Notifications); its line is a channel text, never overridden.
+        "settings_notifications_offers",
     )
 
     fun isLocked(name: String): Boolean = name in names || prefixes.any { name.startsWith(it) }

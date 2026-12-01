@@ -23,6 +23,7 @@
 
     <string name="settings_title">Ayarlar</string>
     <string name="settings_notifications">Bildirimler</string>
+    <string name="settings_notifications_offers">Teklifler</string>
     <string name="settings_privacy">Gizlilik ve güvenlik</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_help">Yardım</string>

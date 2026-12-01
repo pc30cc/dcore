@@ -9,6 +9,7 @@ import {
   cellDisk,
   createKeys,
   createPublicIds,
+  haversineKm,
   homeCell,
   likeWeek,
   parentCell,
@@ -23,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeQueues } from '../src/deck/enqueue.js';
 import { lkRebuildJob } from '../src/deck/likeBuckets.js';
 import { refillDeck, type RefillResult } from '../src/deck/refill.js';
+import { DEFAULT_WEIGHTS } from '../src/deck/settings.js';
 import { loadConfig, type JobContext } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import type { WorkerServices } from '../src/services.js';
@@ -537,6 +539,123 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     const warm = await measured(viewer);
     expect(warm.result.cardsBuilt).toBe(0);
     expect(warm.statements).toBe(2);
+  });
+
+  it('previews a deck without a lock, a write or a card, under the current and proposed weights', async () => {
+    const viewer = await person({ cell: ISTANBUL });
+    expect(await takeDeckLock(redis, keys, viewer)).toBeTruthy();
+    const out = await refillDeck(context, { userId: viewer, store: 2 }, { preview: { weights: { ...DEFAULT_WEIGHTS, dist: 0, active: 5 }, top: 30 } });
+    if (out.outcome !== 'preview') throw new Error(`not a preview: ${out.outcome}`);
+    expect(out.trial).toBe(false);
+    expect(out.current.length).toBeGreaterThan(0);
+    expect(out.current.length).toBeLessThanOrEqual(30);
+    expect(out.proposed?.length).toBe(out.current.length);
+    const first = out.current[0]!;
+    expect(Object.keys(first.parts).sort()).toEqual(['active', 'boost', 'comp', 'dist', 'load', 'new', 'pref', 'recip', 'shuffle', 'verif']);
+    expect(Object.values(first.parts).reduce<number>((a, b) => a + (b ?? 0), 0)).toBeCloseTo(first.score, 9);
+    expect(out.proposed!.every((e) => (e.parts.dist ?? 0) === 0)).toBe(true);
+    expect(await redis.exists(keys.deckQueue(viewer), keys.deckMeta(viewer))).toBe(0);
+  });
+
+  it('previews without the people who liked the viewer (counted only), with distance bands and none for a hidden distance', async () => {
+    // Far from the generated cities: only the people below are near.
+    const VAN = homeCell({ lat: 38.501, lng: 43.373 });
+    const near = homeCell({ lat: 38.51, lng: 43.39 });
+    const viewer = await person({ cell: VAN, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const superLiker = await person({ cell: near });
+    const incognitoLiker = await person({ cell: near, incognito: true });
+    const liker = await person({ cell: near });
+    const hidden = await person({ cell: near });
+    const plain = await person({ cell: near });
+    const nearer = homeCell({ lat: 38.52, lng: 43.33 });
+    const plainNearer = await person({ cell: nearer });
+    await like(superLiker, viewer, 2);
+    await like(incognitoLiker, viewer, 1);
+    await like(liker, viewer, 1);
+    await db.admin.query(`UPDATE profiles SET hide_distance = true WHERE user_id = $1`, [hidden]);
+    const weights = { ...DEFAULT_WEIGHTS, recip: 10 };
+    const out = await refillDeck(context, { userId: viewer, store: 2 }, { preview: { weights, top: 30 } });
+    if (out.outcome !== 'preview') throw new Error(`not a preview: ${out.outcome}`);
+    expect(out.likersHidden).toBe(3);
+    for (const list of [out.current, out.proposed!]) {
+      const listed = list.map((e) => e.userId);
+      expect(listed).toEqual(expect.arrayContaining([hidden, plain]));
+      for (const id of [superLiker, incognitoLiker, liker]) expect(listed).not.toContain(id);
+      expect(list.find((e) => e.userId === hidden)!.distance).toBeNull();
+      expect(list.find((e) => e.userId === plain)!.distance).toBe('5');
+      for (const e of list) expect(e).not.toHaveProperty('km');
+      // The distance term is the band's (its near edge: the whole weight under 5 km), the same for two
+      // people at different distances in it; the score is the sum of the parts shown.
+      for (const id of [plain, plainNearer]) {
+        const e = list.find((x) => x.userId === id)!;
+        expect(e.distance).toBe('5');
+        expect(e.parts.dist).toBe(weights.dist);
+      }
+      for (const e of list) {
+        let others = 0;
+        for (const [key, value] of Object.entries(e.parts)) if (key !== 'dist') others += value ?? 0;
+        expect(e.score - others).toBeCloseTo(e.parts.dist ?? 0, 9);
+      }
+      // Hidden: no distance term at all, so the score minus the other parts is 0 whatever the distance.
+      const shown = list.find((e) => e.userId === hidden)!;
+      expect(shown.parts.dist).toBeNull();
+      let rest = 0;
+      for (const [key, value] of Object.entries(shown.parts)) if (key !== 'dist') rest += value ?? 0;
+      expect(shown.score - rest).toBeCloseTo(0, 9);
+    }
+    // The two plain people are at different distances from the viewer (so exact terms would differ).
+    const km = (cell: string) => haversineKm(cellCentre(VAN), cellCentre(cell));
+    expect(Math.abs(km(near) - km(nearer))).toBeGreaterThan(0.3);
+    expect(Math.max(km(near), km(nearer))).toBeLessThan(5);
+    expect(Math.min(km(near), km(nearer))).toBeGreaterThan(0.3);
+    // Nobody shown carries a liker's term: at most half the weight, the similarity's.
+    for (const e of out.proposed!) expect(e.parts.recip).toBeLessThanOrEqual(weights.recip * 0.5 + 1e-9);
+  });
+
+  it('orders and cuts a preview on the figures it shows, so a hidden distance ranks the same near or far', async () => {
+    // Far from the generated cities and from the other tests' people.
+    const HOME = homeCell({ lat: 39.905, lng: 41.267 });
+    const viewer = await person({ cell: HOME, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const plainCell = HOME;
+    const refCell = homeCell({ lat: 40.04, lng: 41.267 });
+    const nearCell = homeCell({ lat: 39.92, lng: 41.28 });
+    const farCell = homeCell({ lat: 40.12, lng: 41.267 });
+    const km = (cell: string) => haversineKm(cellCentre(HOME), cellCentre(cell));
+    expect(km(plainCell)).toBeLessThan(5);
+    expect(km(refCell)).toBeGreaterThan(10);
+    expect(km(refCell)).toBeLessThan(25);
+    expect(km(nearCell)).toBeLessThan(5);
+    expect(km(farCell)).toBeGreaterThan(20);
+    expect(km(farCell)).toBeLessThan(28);
+    const plain = await person({ cell: plainCell });
+    const ref = await person({ cell: refCell });
+    const hiddenNear = await person({ cell: nearCell });
+    const hiddenFar = await person({ cell: farCell });
+    await db.admin.query(`UPDATE profiles SET hide_distance = true WHERE user_id = ANY ($1::bigint[])`, [[hiddenNear, hiddenFar]]);
+    // Weights that keep only Nearby: exact distances would put the hidden person 2.4 km away (9.2)
+    // above the visible one 15 km away (band 25: 6.67), and the one 24 km away (2) below.
+    const nearbyOnly = { dist: 10, active: 0, comp: 0, recip: 0, pref: 0, new: 0, verif: 0, load: 0, boost: 0, shuffle: 0 };
+    const out = await refillDeck(context, { userId: viewer, store: 2 }, { preview: { weights: nearbyOnly, top: 30 } });
+    if (out.outcome !== 'preview') throw new Error(`not a preview: ${out.outcome}`);
+    const list = out.proposed!;
+    const rank = (id: string) => list.findIndex((e) => e.userId === id);
+    expect(list.map((e) => e.userId).sort()).toEqual([plain, ref, hiddenNear, hiddenFar].sort());
+    expect(list.find((e) => e.userId === ref)!.distance).toBe('25');
+    for (const id of [hiddenNear, hiddenFar]) {
+      const e = list.find((x) => x.userId === id)!;
+      expect(e.distance).toBeNull();
+      expect(e.score).toBe(0);
+      // Both below every visible person, whatever their distance.
+      expect(rank(id)).toBeGreaterThan(rank(ref));
+      expect(rank(id)).toBeGreaterThan(rank(plain));
+    }
+    expect(rank(plain)).toBe(0);
+    expect(rank(ref)).toBe(1);
+    // Each list agrees with its shown scores, apart from the diversity pass's likeness penalty.
+    for (const shown of [out.current, out.proposed!]) {
+      for (let i = 0; i < shown.length; i += 1) for (let j = i + 1; j < shown.length; j += 1) expect(shown[j]!.score).toBeLessThanOrEqual(shown[i]!.score + 0.9 + 1e-9);
+    }
+    for (let i = 1; i < list.length; i += 1) expect(list[i]!.score).toBeLessThanOrEqual(list[i - 1]!.score);
   });
 
   it('does nothing for an account that may not see a deck, or while another refill runs', async () => {

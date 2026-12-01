@@ -167,6 +167,15 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       expect(await execute('app_rw', fn)).toBe(false);
       expect(await execute('app_maint', fn)).toBe(true);
     }
+    // The campaign functions read push tokens and every opted-in person: the API and worker group only.
+    for (const fn of [
+      'campaign_chunk(smallint, text[], smallint[], text[], integer, integer, bigint, integer)',
+      'campaign_estimate(smallint, text[], smallint[], text[], integer, integer, integer)',
+      'campaign_targets(bigint[], smallint, boolean)',
+    ]) {
+      expect(await execute('app_ro', fn), fn).toBe(false);
+      expect(await execute('app_rw', fn), fn).toBe(true);
+    }
   });
 
   it('gives the analytics role no content, secrets, locations or special categories', async (ctx) => {
@@ -221,6 +230,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       // revenue
 
       // growth
+      ['push_campaigns', 'deeplink'], ['push_campaigns', 'send_mode'], ['feature_flags', 'description'],
 
       // app
       ['storage_members', 'status'], ['storage_members', 'encrypt'], ['storage_member_state', 'synced_at'],

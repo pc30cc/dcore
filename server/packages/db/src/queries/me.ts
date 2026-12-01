@@ -432,7 +432,7 @@ export const listConsents = defineQuery({ name: 'me.listConsents', statements: 1
   parseConsents(await many(db, sql`SELECT ${consentColumns} FROM user_consents WHERE user_id = ${userId}::bigint ORDER BY kind, version`)),
 );
 
-/** Accepts a version (again, after a withdrawal); returns every consent row afterwards. */
+/** Accepts a version (again, after a withdrawal); returns every consent row afterwards. The marketing consent (kind 6) turns the offers push switch on in the same statement. */
 export const acceptConsent = defineQuery(
   { name: 'me.acceptConsent', statements: 1 },
   async (db, userId: string, kind: number, version: number, store: number | null) =>
@@ -446,6 +446,10 @@ WITH w AS (
   ON CONFLICT (user_id, kind, version) DO UPDATE SET accepted_at = now(), withdrawn_at = NULL, store = EXCLUDED.store
    WHERE c.withdrawn_at IS NOT NULL
   RETURNING c.kind, c.version, c.accepted_at, c.withdrawn_at
+), offers_on AS (
+  -- The marketing consent (kind 6) turns the offers push switch (bit 16) on with it.
+  UPDATE users SET notify_flags = notify_flags | 16
+   WHERE id = ${userId}::bigint AND ${kind}::smallint = 6 AND (notify_flags & 16) = 0
 )
 SELECT ${consentColumns} FROM user_consents
  WHERE user_id = ${userId}::bigint AND NOT (kind = ${kind}::smallint AND version = ${version}::smallint)
@@ -461,7 +465,8 @@ SELECT ${consentColumns} FROM user_consents
 /**
  * Withdraws every accepted version of a kind (the rows stay, with
  * withdrawn_at); withdrawing the sensitive-fields consent (kind 4) deletes
- * the person's values of sensitive fields in the same statement.
+ * the person's values of sensitive fields in the same statement, and the
+ * marketing consent (kind 6) turns the offers push switch off.
  */
 export const withdrawConsent = defineQuery(
   { name: 'me.withdrawConsent', statements: 1 },
@@ -477,6 +482,10 @@ WITH w AS (
 ), sensitive_gone AS (
   DELETE FROM profile_field_values v USING profile_field_defs f
    WHERE ${kind}::smallint = ${sensitiveKind}::smallint AND v.user_id = ${userId}::bigint AND f.id = v.field_id AND f.is_sensitive
+), offers_off AS (
+  -- Withdrawing the marketing consent (kind 6) turns the offers push switch (bit 16) off with it.
+  UPDATE users SET notify_flags = notify_flags & ~16
+   WHERE id = ${userId}::bigint AND ${kind}::smallint = 6 AND (notify_flags & 16) <> 0
 )
 SELECT ${consentColumns} FROM user_consents u
  WHERE u.user_id = ${userId}::bigint AND NOT EXISTS (SELECT 1 FROM w WHERE w.kind = u.kind AND w.version = u.version)

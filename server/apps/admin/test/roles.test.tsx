@@ -116,7 +116,7 @@ describe('the roles page', () => {
     expect(supportWrite.checked).toBe(true);
     expect(supportWrite.disabled).toBe(true);
     await user.click(areaSwitch(editor, 'Campaigns'));
-    expect(editor.getByText('2 added, 0 removed')).toBeTruthy();
+    expect(editor.getByText('3 added, 0 removed')).toBeTruthy();
     await user.click(save);
     await waitFor(() => expect(fake.of('PUT /v1/admin/roles/support/permissions')).toHaveLength(1));
     expect(fake.of('PUT /v1/admin/roles/support/permissions')[0]!.body).toEqual({
@@ -126,7 +126,7 @@ describe('the roles page', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The card shows what the save answered.
-    expect((await card('Support')).getByText('Permissions: 7')).toBeTruthy();
+    expect((await card('Support')).getByText('Permissions: 8')).toBeTruthy();
   });
 
   it('keeps users.chats on the admin role and the analyst on dashboards, for the owner too', async () => {

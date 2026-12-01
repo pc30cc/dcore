@@ -43,4 +43,12 @@ class LockedTextsTest {
         assertTrue(LockedTexts.isLocked("settings_delete"))
         assertTrue(!LockedTexts.isLocked("deck_filters"))
     }
+
+    /** The marketing consent's words: the Offers switch is locked, and its line (the offers channel's text) is never overridden either. */
+    @Test
+    fun theOffersSwitchAndItsLineAreNeverOverridden() {
+        assertTrue(LockedTexts.isLocked("settings_notifications_offers"))
+        assertTrue(!TextOverrides.overridable("settings_notifications_offers"))
+        assertTrue(!TextOverrides.overridable("push_channel_offers_about"))
+    }
 }

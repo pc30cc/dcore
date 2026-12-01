@@ -56,8 +56,8 @@ describe('the jump-to palette', () => {
     await userEvent.keyboard('{ArrowDown}');
     expect(selected()).toMatch(/^Statistics/);
     await userEvent.keyboard('{ArrowUp}{ArrowUp}');
-    // Up from the first wraps to the last.
-    expect(selected()).toMatch(/^Growth/);
+    // Up from the first wraps to the last (the agent's last section is Support).
+    expect(selected()).toMatch(/^Support/);
 
     await userEvent.type(within(dialog).getByRole('combobox'), 'zzz');
     expect(within(dialog).queryAllByRole('option')).toHaveLength(0);

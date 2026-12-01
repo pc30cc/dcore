@@ -12,6 +12,7 @@ import app.core.common.Diag
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
 import app.core.feature.legal.LegalAcceptance
+import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
 import app.core.media.BlobTransport
 import app.core.media.HttpBlobTransport
@@ -50,6 +51,7 @@ import app.core.store.StoreBilling
 import app.core.store.StoreModule
 import app.core.store.StoreServices
 import app.core.store.UpdatePacing
+import app.core.push.CampaignOpens
 import app.core.push.PushGraph
 import app.core.push.SupportPushHandler
 import app.core.realtime.KtorRealtimeTransport
@@ -338,6 +340,11 @@ class AppGraph(private val app: Application) {
     // content
 
     // growth
+    /** Reports taps on campaign pushes, in the background (push/). */
+    val campaignOpens: CampaignOpens by lazy { CampaignOpens(api, appScope, diag) }
+
+    /** The Offers switch's consent writes, held here so closing Settings never drops one (feature/settings/). */
+    val offersConsent: OffersConsent by lazy { OffersConsent(api, appScope) }
 
     // app
 

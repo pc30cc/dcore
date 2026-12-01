@@ -255,11 +255,11 @@ class HttpServerApi(
     override suspend fun consents(): List<ConsentRecord> =
         client.get("me.consents", "v1/me/consents", ConsentList.serializer()).value.consents
 
-    override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean) =
-        client.sendNoContent(
+    override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord> =
+        client.send(
             "me.consents.set", HttpMethod.Put, "v1/me/consents/${seg(kind.wire)}",
-            ConsentUpdate(version, accepted), ConsentUpdate.serializer(), Idempotency.IDEMPOTENT,
-        )
+            ConsentUpdate(version, accepted), ConsentUpdate.serializer(), ConsentList.serializer(), Idempotency.IDEMPOTENT,
+        ).value.consents
 
     override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
         val begun = settingsTap.begin()
@@ -631,6 +631,9 @@ class HttpServerApi(
     // content
 
     // growth
+    // The route's label carries no id (logs name the route only).
+    override suspend fun campaignOpened(campaignId: Id) =
+        client.sendNoContent<Unit>("campaigns.opened", HttpMethod.Post, "v1/campaigns/${seg(campaignId)}/opened", null, null, Idempotency.NONE)
 
     // app
     // A second send answers the same (the server keeps one waiting review), so a lost answer may be asked again.

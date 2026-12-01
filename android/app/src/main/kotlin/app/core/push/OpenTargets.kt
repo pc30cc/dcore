@@ -20,8 +20,11 @@ sealed interface OpenTarget {
     data object Profile : OpenTarget
     data class Support(val ticketId: Id?) : OpenTarget
 
-    /** A campaign's in-app path ([deeplink] is never a web address). */
-    data class Offer(val deeplink: String) : OpenTarget
+    /**
+     * A campaign push: [deeplink] is its in-app path (never a web address;
+     * [CampaignLink] reads it), [campaignId] what the open is reported under.
+     */
+    data class Offer(val campaignId: String, val deeplink: String) : OpenTarget
 }
 
 /**
@@ -68,13 +71,19 @@ object OpenTargets {
         is PushData.NewLike -> OpenTarget.Likes
         is PushData.AccountNotice -> OpenTarget.Account
         is PushData.SupportReply -> OpenTarget.Support(push.ticketId)
-        is PushData.Offer -> OpenTarget.Offer(push.deeplink)
+        is PushData.Offer -> OpenTarget.Offer(push.campaignId, push.deeplink)
         else -> null
     }
 
-    /** The place an activity intent asks for, or null when it carries no push. */
+    /**
+     * The place an activity intent asks for, or null when it carries no push.
+     * Opening the app again from Recents hands back the intent that started
+     * its task, the tap's extras included: that is no tap, so it opens
+     * nothing (and reports no campaign open).
+     */
     fun fromIntent(intent: Intent?): OpenTarget? {
-        val extras = intent?.extras ?: return null
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val extras = intent.extras ?: return null
         val type = extras.getString("type") ?: return null
         if (type == PushTypes.CALL_INCOMING || type == PushTypes.CALL_CANCEL) return null
         val data = extras.keySet().mapNotNull { key -> extras.getString(key)?.let { key to it } }.toMap()

@@ -1,0 +1,268 @@
+import { DECK_WEIGHT_DEFAULTS } from '@app/shared';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { configWriter, deckOf, growthReader, previewOf, VERSION, VIEWER } from './growthFixtures';
+import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
+
+/**
+ * `/growth/deck`: the weights (against their defaults), the trial weights
+ * and their flag, the refill; a save checks the bounds first and asks
+ * before it goes, naming what changed; a person's deck is previewed by
+ * public id (now and with the form's weights) for an admin who may see
+ * people; read-only without `config.write`.
+ */
+
+beforeEach(() => {
+  resetPanel();
+  signInAs(configWriter);
+});
+
+const PREVIEW_ID = 'Pv0000000000000000000a';
+
+function api(handlers: Record<string, Handler> = {}) {
+  return fakeApi({
+    'GET /v1/admin/deck': () => deckOf(),
+    ...handlers,
+  });
+}
+
+const weight = (name: RegExp, index = 0) => screen.getAllByRole<HTMLInputElement>('textbox', { name })[index]!;
+const save = () => screen.getByRole('button', { name: 'Save changes' });
+const confirmDialog = () => within(screen.getByRole('alertdialog'));
+
+describe('the deck settings', () => {
+  it('shows the weights with their defaults, the trial flag and the refill', async () => {
+    renderPanel('/growth/deck', api());
+    expect((await screen.findAllByRole<HTMLInputElement>('textbox', { name: /^Nearby/ }))[0]!.value).toBe('1');
+    expect(weight(/^Complete profile/).value).toBe('0.5');
+    expect(screen.getAllByText('Default 0.5').length).toBeGreaterThan(0);
+    expect(screen.getByText('deck.trial')).toBeTruthy();
+    expect(screen.getByText('Not created')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Cards kept ready' }).value).toBe('200');
+    expect(screen.getByRole('button', { name: 'Remove step 14' })).toBeTruthy();
+    expect((save() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('asks before saving, naming what changed, and sends every value with the version read', async () => {
+    const fake = api({ 'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object), version: 'ccccccccccccccccccccc3' }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const nearby = await screen.findAllByRole('textbox', { name: /^Nearby/ });
+    await user.clear(nearby[0]!);
+    await user.type(nearby[0]!, '1.5');
+    const queue = screen.getByRole('textbox', { name: 'Cards kept ready' });
+    await user.clear(queue);
+    await user.type(queue, '250');
+    await user.click(save());
+    expect(confirmDialog().getByText('New decks use these changes within a minute: weights, refill settings.')).toBeTruthy();
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/deck')[0]!.body).toEqual({
+      baseVersion: VERSION,
+      weights: { ...DECK_WEIGHT_DEFAULTS, dist: 1.5 },
+      trialWeights: null,
+      refill: { queueSize: 250, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14] },
+      passReturnDays: 30,
+    });
+    expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
+  });
+
+  it('marks numbers out of bounds and refill rules, and sends nothing', async () => {
+    const fake = api();
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const nearby = (await screen.findAllByRole('textbox', { name: /^Nearby/ }))[0]!;
+    await user.clear(nearby);
+    await user.type(nearby, '12');
+    const below = screen.getByRole('textbox', { name: 'Refill when fewer than' });
+    await user.clear(below);
+    await user.type(below, '200');
+    await user.click(save());
+    expect(await screen.findByText('Use a number from 0 to 10.')).toBeTruthy();
+    expect(screen.getByText('Must be below the cards kept ready.')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(fake.of('PUT /v1/admin/deck')).toHaveLength(0);
+  });
+
+  it('keeps the widening steps ascending and below "active within"', async () => {
+    const fake = api();
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const add = (await screen.findAllByRole('textbox', { name: 'Add a step' }))[0]!;
+    await user.type(add, '40{Enter}');
+    await user.click(save());
+    expect(await screen.findByText('Steps go up and stay below "active within".')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove step 40' }));
+    await user.click(screen.getByRole('button', { name: 'Remove step 7' }));
+    await user.click(save());
+    expect(confirmDialog().getByText('New decks use these changes within a minute: refill settings.')).toBeTruthy();
+  });
+
+  it('starts the trial weights from the weights and saves them', async () => {
+    const fake = api({ 'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object) }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await user.click(await screen.findByRole('switch', { name: 'Use trial weights' }));
+    const trialShuffle = weight(/^Shuffle/, 1);
+    expect(trialShuffle.value).toBe(weight(/^Shuffle/, 0).value);
+    await user.clear(trialShuffle);
+    await user.type(trialShuffle, '2');
+    await user.click(save());
+    expect(confirmDialog().getByText('New decks use these changes within a minute: trial weights.')).toBeTruthy();
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/deck')[0]!.body).toMatchObject({ trialWeights: { ...DECK_WEIGHT_DEFAULTS, shuffle: 2 } });
+  });
+
+  it('resets the weights to the defaults', async () => {
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', api({ 'GET /v1/admin/deck': () => deckOf({ weights: { ...DECK_WEIGHT_DEFAULTS, dist: 3 } }) }));
+    await waitFor(() => expect(weight(/^Nearby/).value).toBe('3'));
+    await user.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(weight(/^Nearby/).value).toBe('1');
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('reloads settings saved meanwhile', async () => {
+    let version = VERSION;
+    const fake = api({
+      'GET /v1/admin/deck': () => deckOf({ version, passReturnDays: version === VERSION ? 30 : 45 }),
+      'PUT /v1/admin/deck': () => {
+        version = 'ddddddddddddddddddddd4';
+        return problem(409, 'conflict', { reason: 'settings_changed' });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const back = await screen.findByRole('textbox', { name: 'Passed people come back after (days)' });
+    await user.clear(back);
+    await user.type(back, '20');
+    await user.click(save());
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Someone else saved these settings; they were loaded again.')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Passed people come back after (days)' }).value).toBe('45'));
+  });
+
+  it('is read-only without config.write, and offers no preview without users.read', async () => {
+    signInAs(growthReader);
+    renderPanel('/growth/deck', api());
+    expect(await screen.findByText('Read only')).toBeTruthy();
+    expect(weight(/^Nearby/).matches(':disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Person (public ID)' })).toBeNull();
+  });
+
+  it('writes the numbers in Persian digits', async () => {
+    renderPanel('/growth/deck', api(), { locale: 'fa' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'دسته‌ی کارت‌ها' })).toBeTruthy();
+    await screen.findByRole('switch');
+    expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۰٫۵')).toBe(true);
+    expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۲۰۰')).toBe(true);
+  });
+});
+
+describe('a person’s deck', () => {
+  it('builds it under the weights in force when the form has not changed them', async () => {
+    const fake = api({
+      'POST /v1/admin/deck/preview': () => [202, { previewId: PREVIEW_ID, expiresAt: '2026-12-01T10:10:00.000Z' }],
+      [`GET /v1/admin/deck/preview/${PREVIEW_ID}`]: () => previewOf(false),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await user.type(await screen.findByRole('textbox', { name: 'Person (public ID)' }), VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('Person 1')).toBeTruthy();
+    expect(fake.of('POST /v1/admin/deck/preview')[0]!.body).toEqual({ user: VIEWER });
+    expect(screen.getByText('420 candidates read')).toBeTruthy();
+    expect(screen.queryByText('With these weights')).toBeNull();
+  });
+
+  it('opens a card’s score parts by keyboard, scores with two decimals, and counts the hidden likers only', async () => {
+    const fake = api({
+      'POST /v1/admin/deck/preview': () => [202, { previewId: PREVIEW_ID, expiresAt: '2026-12-01T10:10:00.000Z' }],
+      [`GET /v1/admin/deck/preview/${PREVIEW_ID}`]: () => previewOf(false),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await user.type(await screen.findByRole('textbox', { name: 'Person (public ID)' }), VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('2 people who liked them not listed')).toBeTruthy();
+    // 2.5 reads 2.50, beside 2.10 and 1.70.
+    const score = screen.getByRole('button', { name: '2.50 Score details' });
+    expect(score.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: '2.10 Score details' })).toBeTruthy();
+    score.focus();
+    await user.keyboard('{Enter}');
+    expect(score.getAttribute('aria-expanded')).toBe('true');
+    const details = document.getElementById(score.getAttribute('aria-controls')!)!;
+    expect(within(details).getByText('Nearby')).toBeTruthy();
+    expect(within(details).getAllByText('1.25')).toHaveLength(2);
+    expect(within(details).getByText('Under 5 km')).toBeTruthy();
+    await user.keyboard('{Enter}');
+    expect(score.getAttribute('aria-expanded')).toBe('false');
+    // Someone who hides their distance: no Nearby term, the distance not shown.
+    const hidden = screen.getByRole('button', { name: '1.30 Score details' });
+    await user.click(hidden);
+    const hiddenDetails = document.getElementById(hidden.getAttribute('aria-controls')!)!;
+    expect(within(hiddenDetails).queryByText('Nearby')).toBeNull();
+    expect(within(hiddenDetails).getByText('Not shown')).toBeTruthy();
+    expect(within(hiddenDetails).getByText('1.30')).toBeTruthy();
+  });
+
+  it('shows the form’s weights beside, with the moves', async () => {
+    let reads = 0;
+    const fake = api({
+      'POST /v1/admin/deck/preview': () => [202, { previewId: PREVIEW_ID, expiresAt: '2026-12-01T10:10:00.000Z' }],
+      [`GET /v1/admin/deck/preview/${PREVIEW_ID}`]: () => (++reads < 2 ? { status: 'pending' } : previewOf(true)),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const nearby = (await screen.findAllByRole('textbox', { name: /^Nearby/ }))[0]!;
+    await user.clear(nearby);
+    await user.type(nearby, '2');
+    await user.type(screen.getByRole('textbox', { name: 'Person (public ID)' }), VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('Building the deck…')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'With these weights' }, { timeout: 3_000 })).toBeTruthy();
+    expect(fake.of('POST /v1/admin/deck/preview')[0]!.body).toEqual({ user: VIEWER, weights: { ...DECK_WEIGHT_DEFAULTS, dist: 2 } });
+    const proposed = screen.getByRole('heading', { name: 'With these weights' }).closest('section')!;
+    expect(within(proposed).getByText('Up 2')).toBeTruthy();
+    expect(within(proposed).getByText('New')).toBeTruthy();
+  });
+
+  it('says why a person has no deck', async () => {
+    const fake = api({
+      'POST /v1/admin/deck/preview': () => [202, { previewId: PREVIEW_ID, expiresAt: '2026-12-01T10:10:00.000Z' }],
+      [`GET /v1/admin/deck/preview/${PREVIEW_ID}`]: () => ({ status: 'not_eligible', reason: 'location' }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await user.type(await screen.findByRole('textbox', { name: 'Person (public ID)' }), VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText(wholeText('No deck: no location.'))).toBeTruthy();
+  });
+
+  it('refuses a malformed id here and an unknown one from the API', async () => {
+    const fake = api({ 'POST /v1/admin/deck/preview': () => problem(404, 'not_found') });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const input = await screen.findByRole('textbox', { name: 'Person (public ID)' });
+    await user.type(input, 'nope');
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('Enter a public ID.')).toBeTruthy();
+    expect(fake.of('POST /v1/admin/deck/preview')).toHaveLength(0);
+    await user.clear(input);
+    await user.type(input, VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('No account has this ID.')).toBeTruthy();
+  });
+
+  it('is offered to a reader who may see people', async () => {
+    signInAs(adminWith(['config.read', 'users.read'], ['custom']));
+    renderPanel('/growth/deck', api());
+    expect(await screen.findByRole('textbox', { name: 'Person (public ID)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
+});

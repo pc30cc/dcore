@@ -274,6 +274,8 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   purchase: (entry) => (entry.targetRef && can(sessionState().me, 'billing.read') ? `/revenue/purchases/${entry.targetRef}` : null),
 
   // growth
+  campaign: (entry) => (entry.targetRef && can(sessionState().me, 'campaigns.read') ? `/growth/campaigns/${entry.targetRef}` : null),
+  feature_flag: () => (can(sessionState().me, 'config.read') ? '/growth/flags' : null),
 
   // app
   config: (entry) => configLink(configKeyOf(entry)),
@@ -302,6 +304,8 @@ const targetNames: Partial<Record<AuditTarget, (entry: AuditEntry, t: Translate)
   // revenue
 
   // growth
+  // A flag by its key (the id is only the row's number); a campaign by its id (its name changes).
+  feature_flag: (entry) => (typeof entry.detail?.['key'] === 'string' ? entry.detail['key'] : null),
 
   // app
   // A store by the name the owner gave it (its id is a pool number); the deployment's own store, member 0, by its words.
@@ -326,6 +330,9 @@ function configLink(key: string | null): string | null {
   if (key.startsWith('origins')) return isOwner(me) ? '/hosts' : null;
   // Saved on the support area's own page (not an /app/config key), for its readers.
   if (key === 'support.settings') return can(me, 'support.read') ? '/support/settings' : null;
+  // Saved on the growth area's own pages.
+  if (key === 'campaigns.settings') return can(me, 'campaigns.read') ? '/growth/campaigns' : null;
+  if (key.startsWith('deck.')) return can(me, 'config.read') ? '/growth/deck' : null;
   if (!can(me, 'config.read')) return null;
   if (key === 'brand') return '/app/brand';
   if (key === 'ui.templates') return '/app/appearance';
