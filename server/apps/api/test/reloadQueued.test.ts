@@ -40,7 +40,8 @@ describe.skipIf(!hasInfrastructure)('reloads asked for while a load runs (Postgr
     let reads = 0;
     const spy = vi.spyOn(pool, 'query').mockImplementation(async (...args: unknown[]) => {
       const first = args[0];
-      const text = typeof first === 'string' ? first : String((first as { text?: unknown } | undefined)?.text ?? '');
+      const given = typeof first === 'string' ? first : (first as { text?: unknown } | undefined)?.text;
+      const text = typeof given === 'string' ? given : '';
       if (!pattern.test(text)) return original(...args);
       reads += 1;
       const mine = reads;
