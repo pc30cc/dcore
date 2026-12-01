@@ -35,6 +35,8 @@ function parseUnlinkCursor(raw: string | null): { userId: string; photoId: strin
 
 export interface TickResult {
   outcome: 'ticked' | 'skipped';
+  /** false: another process held this round's lease (the jobs page shows the run as skipped). */
+  leased?: false;
   members?: number;
   wakes?: number;
   walks?: number;
@@ -61,7 +63,7 @@ export async function tickJob(context: JobContext): Promise<TickResult> {
   const found = storageOf(context);
   if (!found) return { outcome: 'skipped' };
   const { pool, view } = found;
-  if (!(await takeLease(context.redis, context.services.keys.jobLease('storage-tick'), TICK_EVERY_MS - 60_000, context.config.workerId))) return { outcome: 'skipped' };
+  if (!(await takeLease(context.redis, context.services.keys.jobLease('storage-tick'), TICK_EVERY_MS - 60_000, context.config.workerId))) return { outcome: 'skipped', leased: false };
   // The deployment store's start checks, while they have not ended ready: from 10 minutes apart, backing off to hourly.
   if (pool.primaryRetryDue()) pool.notePrimaryStart(await pool.startPrimary());
   await pool.guard.refreshBlocked().catch((error: unknown) => context.log.warn({ err: error }, 'storage: the blocked addresses were not read again'));

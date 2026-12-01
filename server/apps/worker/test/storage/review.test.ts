@@ -1,12 +1,12 @@
 import { deletePhoto, storageCheckRecorded } from '@app/db';
-import { envMemberPlaces, newStorageWalkId, photoUploadKey, photoVariantKey, storageJobIds, storageMarkKey, type StorageWalkData } from '@app/shared/server';
+import { envMemberPlaces, newStorageWalkId, photoUploadKey, photoVariantKey, storageJobIds, storageMarkKey, utcDay, type StorageWalkData } from '@app/shared/server';
 import { DelayedError, Queue } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { deleteJob } from '../../src/storage/deletes.js';
 import { deleteWithProof } from '../../src/storage/members.js';
 import { isoWeek } from '../../src/storage/common.js';
 import { recopyJob } from '../../src/storage/recopy.js';
-import { weeklyJob } from '../../src/storage/schedule.js';
+import { dailyJob, weeklyJob } from '../../src/storage/schedule.js';
 import { walkJob, type WalkResult } from '../../src/storage/walk.js';
 import { hasDatabase } from '../db.js';
 import { hasRedis } from '../support.js';
@@ -422,11 +422,27 @@ describe.skipIf(!hasDatabase || !hasRedis)('St1 review round 1 (PostgreSQL, Valk
 
   // ─── the schedulers ─────────────────────────────────────────────────────
 
+  it('a daily run whose day leases are held already is a skipped run (leased: false), not a done one with nothing queued', async () => {
+    const day = utcDay(Date.now());
+    const leases = ['check', 'sweep'].map((part) => b.keys.jobLease(`storage-${part}-${day}`));
+    const held = await Promise.all(leases.map((key) => b.redis.set(key, 'another-worker', 'PX', 60_000, 'NX')));
+    try {
+      // Only meaningful when this test holds both leases itself (no earlier run of the day in this file).
+      expect(held).toEqual(['OK', 'OK']);
+      expect(await dailyJob(fakeJob('daily', {}), b.context)).toEqual({ outcome: 'skipped', leased: false });
+      expect(await dailyJob(fakeJob('daily', { part: 'check' }), b.context)).toEqual({ outcome: 'skipped', leased: false });
+    } finally {
+      await b.redis.del(...leases);
+    }
+  });
+
   it('a "Run now" of the weekly run never uses up the week\'s scheduled run, and a failing run gives its lease back (review r1 #25)', async () => {
     const weekLease = b.keys.jobLease(`storage-weekly-${isoWeek(Date.now())}`);
     await b.redis.del(weekLease);
     expect(await weeklyJob(fakeJob('weekly', {}), b.context)).toMatchObject({ outcome: 'queued' });
     expect(await b.redis.exists(weekLease)).toBe(0);
+    // A second "Run now" the same day finds the day's lease held: a skipped run (the jobs page greys it), not a done one.
+    expect(await weeklyJob(fakeJob('weekly', {}), b.context)).toEqual({ outcome: 'skipped', leased: false });
     // A scheduled run that fails after taking its lease gives it back (its retry runs).
     const view = b.pool.view()!;
     const broken = {

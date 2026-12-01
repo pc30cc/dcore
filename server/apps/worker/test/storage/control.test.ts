@@ -300,7 +300,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the Test, marks, the tick, the sweep
     expect((await stateOf(b, fresh.id))['last_ok_at']).not.toBeNull();
 
     // A second tick inside the lease is a no-op; a quiet one is two statements.
-    expect(await tickJob(b.context)).toEqual({ outcome: 'skipped' });
+    expect(await tickJob(b.context)).toEqual({ outcome: 'skipped', leased: false });
     await b.redis.del(b.keys.jobLease('storage-tick'));
     for (const id of [repair.id, fresh.id, lost.id]) await b.redis.set(b.keys.storageWalkLease(id), 'busy', 'PX', 60_000);
     const quiet = await statementCounter.measure(() => tickJob(b.context));

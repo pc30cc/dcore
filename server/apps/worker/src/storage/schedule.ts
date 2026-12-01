@@ -27,6 +27,8 @@ const DAY_MS = 86_400_000;
 
 export interface ScheduleResult {
   outcome: 'queued' | 'skipped';
+  /** false: every part's lease was held already (another run did it; the jobs page shows the run as skipped). */
+  leased?: false;
   checks?: number;
   sweeps?: number;
   walks?: number;
@@ -59,9 +61,11 @@ export async function dailyJob(job: Job, context: JobContext): Promise<ScheduleR
   const parts = data.part ? [data.part] : (['check', 'sweep'] as const);
   let checks = 0;
   let sweeps = 0;
+  let leased = false;
   for (const part of parts) {
     const lease = context.services.keys.jobLease(`storage-${part}-${day}`);
     if (!(await takeLease(context.redis, lease, DAY_MS - 3_600_000, context.config.workerId))) continue;
+    leased = true;
     // A scheduled check is followed by the sweep half an hour later; a run started by hand does both now.
     const delay = part === 'sweep' && !data.part && job.repeatJobKey ? SWEEP_AFTER_CHECK_MS : 0;
     const jobs = memberJobs(view, part, day, delay);
@@ -75,6 +79,7 @@ export async function dailyJob(job: Job, context: JobContext): Promise<ScheduleR
     if (part === 'check') checks = jobs.length;
     else sweeps = jobs.length;
   }
+  if (!leased) return { outcome: 'skipped', leased: false };
   return { outcome: 'queued', checks, sweeps };
 }
 
@@ -96,7 +101,7 @@ export async function weeklyJob(job: Job | null, context: JobContext): Promise<S
   const byHand = job !== null && !job.repeatJobKey && !String(job.id ?? '').startsWith('weekly.fallback.');
   const lease = context.services.keys.jobLease(byHand ? `storage-weekly-now-${utcDay(now)}` : `storage-weekly-${isoWeek(now)}`);
   if (!(await takeLease(context.redis, lease, byHand ? DAY_MS : 8 * DAY_MS, context.config.workerId))) {
-    return { outcome: 'skipped' };
+    return { outcome: 'skipped', leased: false };
   }
   try {
     let walks = 0;
