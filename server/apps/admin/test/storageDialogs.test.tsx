@@ -708,14 +708,14 @@ describe('an address that changes signed requests for image files (st-fix1)', ()
     expect(within(dialog).queryByText(messages.en['storage.test.requestAltered'])).toBeNull();
   });
 
-  it('says under each S3 address the owner types to use the provider\'s S3 API address, not a CDN or a public bucket domain', async () => {
+  it('says under each S3 address the owner types to use the provider\'s direct S3 API address, not a CDN or a public bucket domain', async () => {
     const user = userEvent.setup();
     const hintOf = (input: HTMLElement) => (input.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
     renderPanel('/app/providers/storage', stateful([primary()]));
     await user.click((await screen.findAllByRole('button', { name: 'Add storage' }))[0]!);
     const dialog = await screen.findByRole('dialog');
     const hint = messages.en['storage.hint.endpoint'];
-    expect(hint).toBe("The provider's S3 API address, not a CDN or a public bucket domain.");
+    expect(hint).toBe("The provider's direct S3 API address, not a CDN or a public bucket domain.");
     for (const kind of ['MinIO', 'Other S3']) {
       await user.click(within(dialog).getByRole('radio', { name: kind }));
       expect(hintOf(within(dialog).getByLabelText(/^Endpoint/)), kind).toContain(hint);

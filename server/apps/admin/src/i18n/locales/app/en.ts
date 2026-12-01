@@ -525,7 +525,7 @@ export const en = {
   'storage.kind': 'Kind',
   'storage.hint.dedicated': 'Use two new buckets (or a new folder); turn off versioning and the recycle bin.',
   'storage.hint.keyRead': 'The key must be allowed to read the bucket\'s versioning and object-lock settings.',
-  'storage.hint.endpoint': 'The provider\'s S3 API address, not a CDN or a public bucket domain.',
+  'storage.hint.endpoint': 'The provider\'s direct S3 API address, not a CDN or a public bucket domain.',
   'storage.location.locked': 'To move, add a new storage.',
   'storage.secret.stored': 'Stored ({fp})',
   'storage.secret.keepHint': 'Leave empty to keep the stored one.',
