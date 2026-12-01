@@ -647,5 +647,6 @@ export const en = {
   'jobs.summary.storage-ctl.tick.walks': 'Walks started',
   'jobs.summary.storage-ctl.tick.heads': 'Deletes closed',
   'jobs.summary.storage-ctl.tick.removedTargets': 'Targets dropped',
+  'jobs.summary.storage-ctl.tick.shreddedTargets': 'Targets closed by destroying a key',
   'jobs.summary.storage-ctl.tick.unlinked': 'Deletes unlinked from people',
 } as const;

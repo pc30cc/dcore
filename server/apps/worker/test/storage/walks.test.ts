@@ -37,9 +37,9 @@ describe.skipIf(!hasDatabase || !hasRedis)('the storage walks (PostgreSQL, Valke
   const idAged = (ageMs: number) => (BigInt(b.ids.nextId()) - (BigInt(ageMs) << 22n)).toString();
 
   /** Runs a walk to its end (each run's successor is the job it queued), or until it waits. */
-  async function walk(memberId: number, mode: StorageWalkData['mode'], options: { timestamp?: number; maxRuns?: number; reason?: StorageWalkData['reason'] } = {}) {
-    const walkId = newStorageWalkId();
-    let data: Record<string, unknown> = { memberId, walkId, mode, reason: options.reason ?? 'tick', run: 0 };
+  async function walk(memberId: number, mode: StorageWalkData['mode'], options: { timestamp?: number; maxRuns?: number; reason?: StorageWalkData['reason']; from?: Record<string, unknown> } = {}) {
+    const walkId = options.from ? String(options.from['walkId']) : newStorageWalkId();
+    let data: Record<string, unknown> = options.from ?? { memberId, walkId, mode, reason: options.reason ?? 'tick', run: 0 };
     const results: WalkResult[] = [];
     for (let i = 0; i < (options.maxRuns ?? 10); i += 1) {
       const job = fakeJob('walk', data, options.timestamp ? { timestamp: options.timestamp } : {});
@@ -251,6 +251,33 @@ describe.skipIf(!hasDatabase || !hasRedis)('the storage walks (PostgreSQL, Valke
     expect(places.rowCount).toBe(0);
     await b.pool.refresh(true);
     expect(b.pool.view()!.members.get(m.id)?.status ?? 'removed').toBe('removed');
+  });
+
+  it('ends an empty walk once a later pass proves every delete, though an earlier pass left one unproven', async () => {
+    const m = await mirror(b);
+    const user = await person(b);
+    const photos = [await photo(b, user), await photo(b, user)];
+    for (const p of photos) await copy(b, m.id, p);
+    await emptying(m.id);
+    // The store answers this delete but keeps the copy (the HEAD that proves it finds it still there).
+    const stuck = `med${m.id}/${photoVariantKey(photos[0]!, 1, 320)}`;
+    m.store.sticky.add(stuck);
+
+    const first = await walk(m.id, 'empty');
+    expect(first.last).toMatchObject({ outcome: 'ran', done: false });
+    expect(first.nextDelayMs).toBeGreaterThanOrEqual(60 * 60_000 - 60_000);
+    expect(m.store.keys(`med${m.id}`, 'p/')).toEqual([photoVariantKey(photos[0]!, 1, 320)]);
+    expect(first.last).toMatchObject({ failed: 2 });
+
+    // The store deletes it now: the next pass proves every delete and the walk ends, whatever the earlier pass left.
+    m.store.sticky.delete(stuck);
+    const waiting = (await queued(b, 'storage')).filter((j) => j.name === 'walk' && j.data['walkId'] === first.walkId && j.delayMs > 60_000);
+    expect(waiting).toHaveLength(1);
+    const second = await walk(m.id, 'empty', { from: waiting[0]!.data });
+    expect(second.last).toMatchObject({ outcome: 'ran', done: true });
+    expect(m.store.keys(`med${m.id}`)).toEqual([]);
+    const { rows } = await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [m.id]);
+    expect(rows[0]!.status).toBe(4);
   });
 
   it('keeps a held person\'s copy and the mark while emptying, and comes back a day later', async () => {

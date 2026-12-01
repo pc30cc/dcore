@@ -649,5 +649,6 @@ export const fa = {
   'jobs.summary.storage-ctl.tick.walks': 'پیمایش‌های شروع‌شده',
   'jobs.summary.storage-ctl.tick.heads': 'حذف‌های بسته‌شده',
   'jobs.summary.storage-ctl.tick.removedTargets': 'هدف‌های کنارگذاشته',
+  'jobs.summary.storage-ctl.tick.shreddedTargets': 'هدف‌های بسته‌شده با نابودی کلید',
   'jobs.summary.storage-ctl.tick.unlinked': 'حذف‌های جداشده از افراد',
 } satisfies Record<keyof typeof en, string>;

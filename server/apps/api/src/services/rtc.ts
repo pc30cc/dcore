@@ -13,7 +13,8 @@ import type { FastifyBaseLogger } from 'fastify';
 export class RtcSettingsHolder {
   private current: RtcSettings = EMPTY_RTC_SETTINGS;
   private loading: Promise<void> | null = null;
-  private again = false;
+  /** The one more load asked for while a load runs (it reads what was committed before the ask). */
+  private queued: Promise<void> | null = null;
 
   constructor(
     private readonly options: {
@@ -44,11 +45,17 @@ export class RtcSettingsHolder {
     return this.current;
   }
 
-  /** Loads the stored value; concurrent calls share one load and ask for one more after it. */
+  /**
+   * Loads the stored value. Asked for while a load runs (which may have read before the change that prompted the
+   * ask), it resolves after the one more load that follows it; every ask during that load shares it.
+   */
   reload(): Promise<void> {
     if (this.loading) {
-      this.again = true;
-      return this.loading;
+      this.queued ??= this.loading.then(() => {
+        this.queued = null;
+        return this.reload();
+      });
+      return this.queued;
     }
     this.loading = rtcSettingsValue(this.options.pool, RTC_SETTINGS_KEY)
       .then((value) => {
@@ -57,10 +64,6 @@ export class RtcSettingsHolder {
       .catch((error: unknown) => this.options.log.warn({ err: error }, 'rtc: settings not loaded; keeping the last ones'))
       .finally(() => {
         this.loading = null;
-        if (this.again) {
-          this.again = false;
-          void this.reload();
-        }
       });
     return this.loading;
   }

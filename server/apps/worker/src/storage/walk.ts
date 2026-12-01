@@ -94,6 +94,8 @@ interface Carry {
   orphans: number;
   pass: number;
   passDeleted: number;
+  /** Deletes of the empty walk's current pass that were not proven (and leaves not read whole): the pass ends in a back-off, the next pass starts at 0. */
+  passFailed: number;
   /** FTP: leaves listed, and those whose listing could not be taken as complete (the orphan brake). */
   leaves: number;
   unverifiable: number;
@@ -117,6 +119,7 @@ const ZERO: Omit<Carry, 'grants' | 'startedAtMs' | 'newest'> = {
   orphans: 0,
   pass: 0,
   passDeleted: 0,
+  passFailed: 0,
   leaves: 0,
   unverifiable: 0,
   error: null,
@@ -138,6 +141,7 @@ function carryOf(value: Record<string, unknown> | undefined): Carry | null {
     orphans: n('orphans'),
     pass: n('pass'),
     passDeleted: n('passDeleted'),
+    passFailed: n('passFailed'),
     leaves: n('leaves'),
     unverifiable: n('unverifiable'),
     grants: value['grants'] === true,
@@ -693,13 +697,17 @@ async function emptyRun(run: RunState): Promise<RunOutcome> {
   if (refused) return refused;
   if (carry.cursor === null) {
     carry.passDeleted = 0;
+    carry.passFailed = 0;
     carry.held = 0;
   }
   for (let pages = 0; pages < PAGES_PER_RUN && run.deadline.remaining() > RUN_MARGIN_MS; pages += 1) {
     const page = await photoPageOf(run);
     const keys = page.keys;
     // FTP leaves that could not be read completely are passed again later (never taken as empty).
-    if (page.unverifiable.length > 0) carry.failed += page.unverifiable.length;
+    if (page.unverifiable.length > 0) {
+      carry.failed += page.unverifiable.length;
+      carry.passFailed += page.unverifiable.length;
+    }
     if (keys.length > 0) {
       const states = await storagePhotoStates(pool.pg, member.id, [...new Set(keys.map((k) => k.parsed.photoId))], { holds: true });
       const byId = new Map(states.photos.map((s) => [s.photoId, s]));
@@ -727,6 +735,7 @@ async function emptyRun(run: RunState): Promise<RunOutcome> {
       carry.deleted += proof.proven.size;
       carry.passDeleted += proof.proven.size;
       carry.failed += proof.attempted - proof.proven.size;
+      carry.passFailed += proof.attempted - proof.proven.size;
       if (guard.outcome) return guard.outcome;
       carry.scanned += keys.length;
       if (proof.markLost) {
@@ -749,7 +758,8 @@ async function emptyRun(run: RunState): Promise<RunOutcome> {
       carry.cursor = null;
       return { done: false };
     }
-    if (carry.held > 0 || carry.failed > 0) {
+    // Only this pass's failures count: `failed` is the walk's total, and a pass that proved everything ends the walk.
+    if (carry.held > 0 || carry.passFailed > 0) {
       carry.cursor = null;
       carry.pass = 0;
       return { done: false, delayMs: carry.held > 0 ? HELD_WAIT_MS : WALK_BACKOFF_MS };

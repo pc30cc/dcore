@@ -423,6 +423,22 @@ describe('the jobs page', () => {
     }
   });
 
+  it('words every figure of a storage upkeep run in each language, none left as its key', async () => {
+    // The figures the worker's storage tick reports (apps/worker/src/storage/tick.ts).
+    const keys = ['members', 'wakes', 'walks', 'heads', 'removedTargets', 'shreddedTargets', 'unlinked'] as const;
+    const tick = task('storage-ctl', 'tick', { every: 600_000, last: run({ summary: { leased: true, members: 4, wakes: 1, walks: 0, heads: 2, removedTargets: 0, shreddedTargets: 0, unlinked: 0 } }) });
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/queues': () => queues({ tasks: [tick] }) }), { locale });
+      const tasks = await card(messages[locale]['jobs.tasks.title']);
+      const row = within(tasks.getByRole('row', { name: new RegExp(messages[locale]['jobs.task.storage-ctl.tick']) }));
+      for (const key of keys) {
+        expect(row.getAllByText(messages[locale][`jobs.summary.storage-ctl.tick.${key}`])[0]!.className).not.toContain('font-mono');
+        expect(row.queryByText(key)).toBeNull();
+      }
+      view.unmount();
+    }
+  });
+
   it('writes a run under a second in milliseconds, 0 ms included', async () => {
     const figures = queues({
       tasks: [

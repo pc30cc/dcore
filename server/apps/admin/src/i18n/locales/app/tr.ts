@@ -649,5 +649,6 @@ export const tr = {
   'jobs.summary.storage-ctl.tick.walks': 'Başlatılan taramalar',
   'jobs.summary.storage-ctl.tick.heads': 'Kapatılan silmeler',
   'jobs.summary.storage-ctl.tick.removedTargets': 'Bırakılan hedefler',
+  'jobs.summary.storage-ctl.tick.shreddedTargets': 'Anahtar yok edilerek kapatılan hedefler',
   'jobs.summary.storage-ctl.tick.unlinked': 'Kişilerden ayrılan silmeler',
 } satisfies Record<keyof typeof en, string>;

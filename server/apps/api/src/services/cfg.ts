@@ -492,7 +492,8 @@ export const PHOTOS_MIN = 2;
 export class ConfigService {
   private current: ConfigSnapshot | null = null;
   private loading: Promise<void> | null = null;
-  private again = false;
+  /** The one more load asked for while a load runs (it reads what was committed before the ask). */
+  private queued: Promise<void> | null = null;
   private subscriber: Redis | null = null;
   private poll: NodeJS.Timeout | null = null;
   private retry: NodeJS.Timeout | null = null;
@@ -622,11 +623,17 @@ export class ConfigService {
     }
   }
 
-  /** Loads a new snapshot; concurrent calls share one load and ask for one more after it. */
+  /**
+   * Loads a new snapshot. Asked for while a load runs (which may have read before the change that prompted the ask),
+   * it resolves after the one more load that follows it; every ask during that load shares it.
+   */
   reload(): Promise<void> {
     if (this.loading) {
-      this.again = true;
-      return this.loading;
+      this.queued ??= this.loading.then(() => {
+        this.queued = null;
+        return this.stopped ? undefined : this.reload();
+      });
+      return this.queued;
     }
     this.loading = this.load()
       .then(() => {
@@ -639,10 +646,6 @@ export class ConfigService {
       })
       .finally(() => {
         this.loading = null;
-        if (this.again && !this.stopped) {
-          this.again = false;
-          void this.reload();
-        }
       });
     return this.loading;
   }
