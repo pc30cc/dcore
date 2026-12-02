@@ -1,2 +1,4 @@
 *
 !deploy/centrifugo
+!deploy/scripts/env-scrub.sh
+!deploy/env/centrifugo.keep

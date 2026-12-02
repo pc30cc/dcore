@@ -1,2 +1,4 @@
 *
 !deploy/postgres
+!deploy/scripts/env-scrub.sh
+!deploy/env/postgres.keep

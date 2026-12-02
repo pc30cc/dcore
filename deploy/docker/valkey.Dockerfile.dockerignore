@@ -1,2 +1,4 @@
 *
 !deploy/valkey
+!deploy/scripts/env-scrub.sh
+!deploy/env/kv-core.keep

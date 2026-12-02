@@ -18,6 +18,16 @@
 # /config.js (the API and CDN origins, the panel's default language), the
 # page of that language and its CSP from the environment at every start
 # (deploy/nginx/admin-runtime.sh).
+#
+# Both runtime images start through env-scrub (deploy/scripts/env-scrub.sh)
+# before nginx's own entrypoint: the process keeps only its service's
+# variables (deploy/env/admin.keep, web.keep), the image's ENV names and PATH,
+# HOME, HOSTNAME, TERM, whatever else the platform hands the container. The
+# image's user is root (the base's is 101), which docker exec and health
+# checks run as; nginx and its start scripts switch to the nginx user (101)
+# after the scrub (su-exec), so they cannot read the environment of a probe
+# that has not been scrubbed yet. stdio-owner (deploy/scripts/stdio-owner.sh)
+# first gives the container's stdout and stderr, nginx's logs, to that user.
 
 ARG NODE_IMAGE=node:24.22-alpine
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.30.6-alpine
@@ -61,9 +71,24 @@ COPY deploy/nginx/admin.conf /etc/nginx/conf.d/default.conf
 COPY deploy/scripts/public-urls.sh /usr/local/lib/deploy/public-urls.sh
 COPY --chmod=0755 deploy/nginx/admin-runtime.sh /docker-entrypoint.d/40-admin-runtime.sh
 COPY --from=build-admin /repo/server/apps/admin/dist /usr/share/nginx/html
+COPY --chmod=0755 deploy/scripts/env-scrub.sh /usr/local/bin/env-scrub
+COPY --chmod=0755 deploy/scripts/stdio-owner.sh /usr/local/bin/stdio-owner
+# Root from here on, the user of docker exec and health checks (see above).
+# The image's own ENV names, which env-scrub keeps (written once every ENV of
+# the image is set; the proxy variables a builder passes are not the image's).
+USER root
+RUN apk add --no-cache su-exec \
+ && install -d -m 0755 /etc/env-scrub \
+ && /usr/local/bin/env-scrub --image-keep > /etc/env-scrub/image.keep \
+ && chmod 0644 /etc/env-scrub/image.keep
+COPY --chmod=0644 deploy/env/admin.keep /etc/env-scrub/service.keep
 EXPOSE 8080
+# A health check runs with the container's whole environment: through the scrub.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+  CMD ["/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+# A new ENTRYPOINT clears the base image's CMD: it is given again.
+ENTRYPOINT ["/usr/local/bin/env-scrub", "/usr/local/bin/stdio-owner", "nginx", "/sbin/su-exec", "nginx", "/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]
 
 # ── Website ──────────────────────────────────────────────────────────────
 FROM build AS build-web
@@ -91,6 +116,19 @@ COPY deploy/nginx/headers.conf deploy/nginx/web-headers.conf /etc/nginx/snippets
 COPY --from=build-web /tmp/csp.conf /etc/nginx/snippets/csp.conf
 COPY deploy/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=build-web /repo/server/apps/web/dist /usr/share/nginx/html
+COPY --chmod=0755 deploy/scripts/env-scrub.sh /usr/local/bin/env-scrub
+COPY --chmod=0755 deploy/scripts/stdio-owner.sh /usr/local/bin/stdio-owner
+# Root from here on, and the image's own ENV names (as in the admin stage).
+USER root
+RUN apk add --no-cache su-exec \
+ && install -d -m 0755 /etc/env-scrub \
+ && /usr/local/bin/env-scrub --image-keep > /etc/env-scrub/image.keep \
+ && chmod 0644 /etc/env-scrub/image.keep
+COPY --chmod=0644 deploy/env/web.keep /etc/env-scrub/service.keep
 EXPOSE 8080
+# A health check runs with the container's whole environment: through the scrub.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+  CMD ["/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+# A new ENTRYPOINT clears the base image's CMD: it is given again.
+ENTRYPOINT ["/usr/local/bin/env-scrub", "/usr/local/bin/stdio-owner", "nginx", "/sbin/su-exec", "nginx", "/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

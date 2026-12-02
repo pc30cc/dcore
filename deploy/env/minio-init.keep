@@ -1,0 +1,10 @@
+# The environment names of the compose service "minio-init": env-scrub keeps only these
+# (with the image's own ENV names). Written by deploy/coolify/env-keep.sh --write.
+APP_S3_ACCESS_KEY_ID
+APP_S3_SECRET_ACCESS_KEY
+MEDIA_ORIGIN_SECRET
+MINIO_ROOT_PASSWORD
+MINIO_ROOT_USER
+MINIO_URL
+S3_BUCKET_MEDIA
+S3_BUCKET_PRIVATE

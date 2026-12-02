@@ -23,6 +23,18 @@
 # "postgis pg_trgm pg_stat_statements"). Connects through the local socket.
 set -Eeuo pipefail
 
+# Through the image's start step first: run by hand with docker exec, this
+# would hold the container's whole environment, and env-scrub keeps only the
+# postgres service's variables (from pg-start it is already scrubbed; again
+# is harmless). The marker is an argument, so no variable can skip it (the
+# repository's copy of the scrub when run from a checkout).
+if [ "${1:-}" != --scrubbed ]; then
+  scrub=/usr/local/bin/env-scrub
+  [ -r "$scrub" ] || scrub="$(dirname "$0")/../scripts/env-scrub.sh"
+  exec /bin/sh "$scrub" "$BASH" "$0" --scrubbed "$@"
+fi
+shift
+
 db="${PG_DATABASE:-app}"
 extensions="${PG_EXTENSIONS:-postgis pg_trgm pg_stat_statements}"
 

@@ -1,2 +1,4 @@
 *
 !deploy/livekit
+!deploy/scripts/env-scrub.sh
+!deploy/env/livekit.keep

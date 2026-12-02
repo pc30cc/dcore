@@ -61,6 +61,12 @@ function ringOf(value: string, name: string): Map<number, Buffer> | null {
   }
 }
 
+/**
+ * The value of ADMIN_TOTP_OFF_ACK that lets a production API start with ADMIN_TOTP_REQUIRED=false: a second,
+ * deliberate setting beside the switch, in a test stack's own variables.
+ */
+export const ADMIN_TOTP_OFF_ACK_VALUE = 'test-stack-only';
+
 const pem = (label: 'PUBLIC KEY' | 'PRIVATE KEY') =>
   z
     .string()
@@ -124,6 +130,11 @@ const envSchema = z
      * session is marked and the API warns at start): test stacks only.
      */
     ADMIN_TOTP_REQUIRED: envBoolean(true),
+    /**
+     * With NODE_ENV=production, ADMIN_TOTP_REQUIRED=false is refused (the process does not start) unless this is
+     * exactly `test-stack-only`. Empty everywhere but a test stack; it changes nothing while the switch is on.
+     */
+    ADMIN_TOTP_OFF_ACK: z.string().optional(),
     /** The previous key during a rotation: still accepted, never used to sign. */
     AUTH_JWT_PREVIOUS_KID: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
     AUTH_JWT_PREVIOUS_PUBLIC_KEY: pem('PUBLIC KEY').optional(),
@@ -231,6 +242,14 @@ const envSchema = z
     if (providerRing && !providerRing.has(env.PROVIDER_KEY_ID)) ctx.addIssue({ code: 'custom', path: ['PROVIDER_KEY_ID'], message: 'is not a key of PROVIDER_KEYS' });
     if (dataRing && providerRing && sharesKey(dataRing, providerRing)) ctx.addIssue({ code: 'custom', path: ['PROVIDER_KEYS'], message: 'must not hold a key of DATA_KEYS' });
     if (env.NODE_ENV === 'production') need('PROVIDER_KEYS', 'in production (the panel\'s provider credentials; a ring of its own, not one of DATA_KEYS)');
+    if (env.NODE_ENV === 'production' && !env.ADMIN_TOTP_REQUIRED && env.ADMIN_TOTP_OFF_ACK !== ADMIN_TOTP_OFF_ACK_VALUE) {
+      // Names the variables, never their values.
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_TOTP_REQUIRED'],
+        message: `may be false in production only with ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK_VALUE} beside it (test stacks); otherwise keep the second factor on`,
+      });
+    }
     if (env.PG_BUDGET === 'enforce' && env.NODE_ENV === 'production') {
       ctx.addIssue({ code: 'custom', path: ['PG_BUDGET'], message: 'enforce refuses statements: tests only' });
     }
@@ -329,7 +348,14 @@ export interface ApiConfig {
     previous?: SigningKeyConfig | undefined;
   };
   /** Admin sign-in: the access token's lifetime, the session's idle and absolute limits, and whether a TOTP code is required. */
-  admin: { accessTokenTtlSeconds: number; sessionIdleSeconds: number; sessionMaxSeconds: number; totpRequired: boolean };
+  admin: {
+    accessTokenTtlSeconds: number;
+    sessionIdleSeconds: number;
+    sessionMaxSeconds: number;
+    totpRequired: boolean;
+    /** ADMIN_TOTP_OFF_ACK is `test-stack-only` (required in production while totpRequired is false). */
+    totpOffAck: boolean;
+  };
   ids: { publicKey: string; billingKey: string };
   /** `providerKeys` is always set in production; undefined elsewhere when PROVIDER_KEYS is unset (panel provider entries unreadable, saves refused). */
   secrets: { hashPeppers: string; hashPepperKid: number; dataKeys: string; dataKeyId: number; providerKeys: string | undefined; providerKeyId: number };
@@ -444,6 +470,7 @@ export function loadConfig(source: Env = process.env): ApiConfig {
       sessionIdleSeconds: env.ADMIN_SESSION_IDLE_HOURS * 3_600,
       sessionMaxSeconds: env.ADMIN_SESSION_MAX_DAYS * 86_400,
       totpRequired: env.ADMIN_TOTP_REQUIRED,
+      totpOffAck: env.ADMIN_TOTP_OFF_ACK === ADMIN_TOTP_OFF_ACK_VALUE,
     },
     ids: { publicKey: env.ID_PUBLIC_KEY, billingKey: env.ID_BILLING_KEY },
     secrets: {

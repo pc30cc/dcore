@@ -1,2 +1,4 @@
 *
 !deploy/pgbouncer
+!deploy/scripts/env-scrub.sh
+!deploy/env/pgbouncer.keep

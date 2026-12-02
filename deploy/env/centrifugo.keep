@@ -1,0 +1,10 @@
+# The environment names of the compose service "centrifugo": env-scrub keeps only these
+# (with the image's own ENV names). Written by deploy/coolify/env-keep.sh --write.
+CENTRIFUGO_ALLOWED_ORIGINS
+CENTRIFUGO_API_KEY
+CENTRIFUGO_PROXY_KEY
+CENTRIFUGO_PROXY_URL
+CENTRIFUGO_TOKEN_HMAC_SECRET
+KV_RT_ADDRESS
+KV_RT_PASSWORD
+SERVICE_URL_CENTRIFUGO_8000

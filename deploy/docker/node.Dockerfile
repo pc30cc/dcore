@@ -9,6 +9,16 @@
 #
 # Each runtime image holds only `pnpm deploy --prod` output: compiled dist/,
 # production node_modules, no sources of other packages, no dev tools.
+#
+# Every runtime image starts through env-scrub (deploy/scripts/env-scrub.sh),
+# before tini: the process keeps only its service's own variables
+# (deploy/env/<service>.keep, copied to /etc/env-scrub/service.keep), the
+# image's ENV names (/etc/env-scrub/image.keep, written by each stage's last
+# build step with env-scrub --image-keep) and PATH, HOME, HOSTNAME, TERM,
+# whatever else the platform hands the container. The image's user is root,
+# which docker exec and health checks run as; the service switches to the
+# node user after the scrub (su-exec), so it cannot read the environment of
+# a probe that has not been scrubbed yet.
 
 ARG NODE_IMAGE=node:24.22-alpine
 
@@ -40,27 +50,32 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 FROM ${NODE_IMAGE} AS runtime
 # tini is PID 1: it forwards SIGTERM to node and reaps children, so the
 # processes' own graceful shutdown (drain, finish jobs) runs on `docker stop`.
-RUN apk add --no-cache tini
+# env-scrub runs first and execs su-exec, which switches to the node user and
+# execs tini in its place, so PID 1 never holds the variables it removed.
+RUN apk add --no-cache tini su-exec \
+ && install -d -m 0755 /etc/env-scrub
 ENV NODE_ENV=production \
     LOG_PRETTY=false
 WORKDIR /app
 STOPSIGNAL SIGTERM
-# Application files stay owned by root and read-only for the process user.
-USER node
-ENTRYPOINT ["/sbin/tini", "--"]
+COPY --chmod=0755 deploy/scripts/env-scrub.sh /usr/local/bin/env-scrub
+# The image's user stays root: docker exec and health checks run as it and
+# hold the container's whole environment until their own scrub has run, and
+# the node user cannot read a root process's /proc/<pid>/environ.
+# Application files stay owned by root and read-only for the node user.
+USER root
+ENTRYPOINT ["/usr/local/bin/env-scrub", "/sbin/su-exec", "node", "/sbin/tini", "--"]
 
 # Shared by the API and the worker: public addresses to settings, brand.
 FROM runtime AS node-service
 # The directory first, traversable: a COPY --chmod into a directory COPY
 # creates gives that directory the files' mode (0644), which the process user
 # cannot enter.
-USER root
 RUN install -d -m 0755 /usr/local/lib/deploy
-USER node
 COPY --chmod=0755 deploy/scripts/brand.sh /usr/local/bin/brand.sh
 COPY --chmod=0644 deploy/scripts/public-urls.sh deploy/scripts/brand-hosts.mjs /usr/local/lib/deploy/
 COPY --chmod=0755 deploy/node/entrypoint.sh /usr/local/bin/service-entrypoint
-ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/service-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/env-scrub", "/sbin/su-exec", "node", "/sbin/tini", "--", "/usr/local/bin/service-entrypoint"]
 
 # ── API ──────────────────────────────────────────────────────────────────
 # UV_THREADPOOL_SIZE: admin password hashes (Argon2, at most 2 at once) share
@@ -69,28 +84,47 @@ ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/service-entrypoint"]
 FROM node-service AS api
 COPY --from=build /out/api /app
 COPY brands /app/brands
+COPY --chmod=0644 deploy/env/api.keep /etc/env-scrub/service.keep
 ENV BRANDS_DIR=/app/brands \
     HOST=0.0.0.0 \
     PORT=8080 \
     UV_THREADPOOL_SIZE=8
 EXPOSE 8080
+# A health check runs with the container's whole environment (as docker exec
+# does), as root, so it goes through the scrub too.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
+  CMD ["/usr/local/bin/env-scrub", "sh", "-c", "wget -q -O /dev/null \"http://127.0.0.1:${PORT}/healthz\""]
+# Last step, once every ENV of the stage is set: the image's own ENV names,
+# which env-scrub keeps (the proxy variables BuildKit passes to build steps
+# are not the image's).
+RUN /usr/local/bin/env-scrub --image-keep > /etc/env-scrub/image.keep \
+ && chmod 0644 /etc/env-scrub/image.keep
 CMD ["node", "--enable-source-maps", "dist/main.js"]
 
 # ── Worker ───────────────────────────────────────────────────────────────
 FROM node-service AS worker
 COPY --from=build /out/worker /app
 COPY brands /app/brands
+COPY --chmod=0644 deploy/env/worker.keep /etc/env-scrub/service.keep
 ENV BRANDS_DIR=/app/brands
 COPY --chmod=0644 deploy/node/worker-health.mjs /app/health.mjs
+# A health check runs with the container's full environment (as docker exec
+# does), as root, so it goes through the scrub too (it reads REDIS_URL and
+# DATABASE_URL).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node /app/health.mjs || exit 1
+  CMD ["/usr/local/bin/env-scrub", "node", "/app/health.mjs"]
+# Last step: the image's ENV names for env-scrub (as in the api stage).
+RUN /usr/local/bin/env-scrub --image-keep > /etc/env-scrub/image.keep \
+ && chmod 0644 /etc/env-scrub/image.keep
 CMD ["node", "--enable-source-maps", "dist/main.js"]
 
 # ── Migrations ───────────────────────────────────────────────────────────
 FROM runtime AS migrate
 COPY --from=build /out/migrate /app
+COPY --chmod=0644 deploy/env/migrate.keep /etc/env-scrub/service.keep
+# Last step: the image's ENV names for env-scrub (as in the api stage).
+RUN /usr/local/bin/env-scrub --image-keep > /etc/env-scrub/image.keep \
+ && chmod 0644 /etc/env-scrub/image.keep
 # MIGRATION_DATABASE_URL: a direct PostgreSQL URL of the schema owner (the
 # runner takes a session advisory lock, so never PgBouncer).
 CMD ["node", "--enable-source-maps", "dist/cli/migrate.js", "up"]

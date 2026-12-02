@@ -10,6 +10,9 @@ export const DEPLOY = fileURLToPath(new URL('../../../../deploy', import.meta.ur
 interface ComposeService {
   environment?: string[];
   ports?: string[];
+  build?: { context?: string; dockerfile?: string; target?: string };
+  entrypoint?: string[] | string;
+  healthcheck?: { test?: string[] | string };
 }
 
 export function composeServices(): Record<string, ComposeService> {

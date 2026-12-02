@@ -31,7 +31,12 @@
 #      turn the second factor off. So is the API's own example
 #      (server/apps/api/.env.example) turning it off. A value the API
 #      refuses fails. Off, the owner-only writes (providers, SMS routing,
-#      legal values) need no second factor either.
+#      legal values) need no second factor either. The api runs with
+#      NODE_ENV=production, where it refuses ADMIN_TOTP_REQUIRED=false unless
+#      ADMIN_TOTP_OFF_ACK is exactly test-stack-only: an env file that turns
+#      it off without that fails (the API does not start). The file passes
+#      the acknowledgement as ${ADMIN_TOTP_OFF_ACK:-}, and the shared files
+#      keep it empty.
 #   8. ADMIN_DEFAULT_LOCALE, as compose hands it to the admin service (the
 #      same renders as step 7) and the admin container reads it (trimmed;
 #      empty is fa): the file passes it as ${ADMIN_DEFAULT_LOCALE:-fa}, and
@@ -40,14 +45,51 @@
 #      or tr), and one of the brand's languages when that env file's BRAND
 #      is a brand of the repository (brands/<BRAND>/brand.json); otherwise
 #      the admin container does not start, and the check fails.
-#   9. The worker is never handed the API's master keys (DATA_KEYS,
-#      HASH_PEPPERS, the token signing keys): it decodes untrusted images,
-#      and holds only PROVIDER_KEYS for the panel's provider credentials.
+#   9. The worker keeps PROVIDER_KEYS and none of the API's master keys:
+#      checked on what it holds after the scrub, in step 11 (d).
 #  10. The storage pool's switches, as compose hands them to each service that
 #      takes them (the same renders as step 7): STORAGE_ALLOW_INSECURE is
 #      never true (every service runs in production, where the servers refuse
 #      it), and every STORAGE_PRIVATE_ALLOW entry is one address (bare, /32
 #      or /128), never a range that could cover the stack's own network.
+#  11. Each container's variables as Coolify hands them over, and the start
+#      step that cuts them down (deploy/scripts/env-scrub.sh):
+#      (a) the file rendered with an overlay that gives every service the
+#          stack's variables as an env_file (.env.example standing in for
+#          Coolify's .env), which is what a container gets on Coolify; the
+#          secret variables each would hold without the scrub are printed;
+#      (b) every service is built from this repository and starts through
+#          /usr/local/bin/env-scrub (its image's ENTRYPOINT, following the
+#          Dockerfile's stages, or a compose entrypoint), its image copies a
+#          keep file of deploy/env to /etc/env-scrub/service.keep, and its
+#          health check (compose's, else the image's) runs through
+#          env-scrub too: a health check, like docker exec, gets the
+#          container's whole environment. Until their own scrub has run,
+#          such processes hold every variable, and any process of their uid
+#          can read their /proc/<pid>/environ: so the image's USER (set in
+#          the Dockerfile, its base may set another) is root, which docker
+#          exec and health checks run as, and its ENTRYPOINT switches to a
+#          user of its own after env-scrub (su-exec USER, or chroot
+#          --userspec=UID:GID), never root; postgres switches in its base
+#          image's entrypoint (gosu), which pg-start runs. No service sets a
+#          compose `user:`, which would make both the service's;
+#      (c) that keep file, and every deploy/env/<service>.keep (one per
+#          service), lists exactly the service's environment names
+#          (deploy/coolify/env-keep.sh --write regenerates them);
+#      (d) the scrub simulated on (a) (the keep file, the stages' ENV and ARG
+#          names, PATH HOME HOSTNAME TERM): the API's master keys (DATA_KEYS,
+#          DATA_KEY_ID, HASH_PEPPERS, HASH_PEPPER_KID, the token signing keys,
+#          ORIGINS_SIGNING_KEY) stay in api only, PROVIDER_KEYS and
+#          S3_SECRET_ACCESS_KEY in api and worker only, and no raw Coolify
+#          secret (SERVICE_PASSWORD_*, SERVICE_USER_*) survives anywhere, as
+#          services take them under names of their own. The worker keeps
+#          PROVIDER_KEYS (it decodes untrusted images and opens only the
+#          panel's provider credentials).
+#  12. BACKUP_KEEP_DAYS, as compose hands it to the postgres service
+#      (pg-backup removes the local and off-site copies older than that) and
+#      to the api (the storage page names that age when a store is
+#      abandoned), is one figure, a whole number of days from 1 to 3650 that
+#      both read the same way; the file's default and .env.example keep 14.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -131,26 +173,6 @@ else
   status=1
 fi
 
-# The worker's variables, from the rendered file: none of the API's master keys.
-worker_masters=$(awk '
-  /^services:/ { in_services = 1; next }
-  in_services && /^[^ ]/ { in_services = 0 }
-  in_services && /^  [a-z0-9_-]+:$/ { svc = $1; sub(":", "", svc) }
-  in_services && svc == "worker" && /^      [A-Z0-9_]+:/ { name = $1; sub(":", "", name); print name }
-' "$work/rendered.yml" | grep -xE 'DATA_KEYS|DATA_KEY_ID|HASH_PEPPERS|HASH_PEPPER_KID|AUTH_JWT_PRIVATE_KEY|AUTH_JWT_SECRET' | tr '\n' ' ' || true)
-worker_vars=$(awk '
-  /^services:/ { in_services = 1; next }
-  in_services && /^[^ ]/ { in_services = 0 }
-  in_services && /^  [a-z0-9_-]+:$/ { svc = $1; sub(":", "", svc) }
-  in_services && svc == "worker" && /^      PROVIDER_KEYS:/ { print "yes" }
-' "$work/rendered.yml")
-if [ -z "$worker_masters" ] && [ "$worker_vars" = "yes" ]; then
-  echo "check: the worker holds PROVIDER_KEYS and none of the API's master keys"
-else
-  echo "check: the worker's keys: ${worker_masters:+master keys handed to it: $worker_masters}${worker_vars:-PROVIDER_KEYS missing}" >&2
-  status=1
-fi
-
 # The start scripts in their "write the file and stop" mode, with sample values.
 sample_secret=sample0123456789abcdefghijklmnopqrstuvwxyz
 if CENTRIFUGO_TOKEN_HMAC_SECRET="$sample_secret" CENTRIFUGO_API_KEY=sample-api-key-0123456789 KV_RT_PASSWORD=sample \
@@ -207,6 +229,13 @@ if ! grep -Eq '^[[:space:]]*- ADMIN_TOTP_REQUIRED=\$\{ADMIN_TOTP_REQUIRED:-true\
   echo "check: docker-compose.yml does not pass the api service \"$totp_line\": a stack that leaves it unset may sign admins in without a second factor" >&2
   totp_failed=1
 fi
+# The acknowledgement that lets a production API start with the second factor off: no default.
+ack_value=test-stack-only
+ack_line='- ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK:-}'
+if ! grep -Eq '^[[:space:]]*- ADMIN_TOTP_OFF_ACK=\$\{ADMIN_TOTP_OFF_ACK:-\}$' "$compose"; then
+  echo "check: docker-compose.yml does not pass the api service \"$ack_line\": the acknowledgement of a test stack's switch must come from its own variables, never a default" >&2
+  totp_failed=1
+fi
 sed '/ADMIN_TOTP_REQUIRED/d' "$example" > "$work/totp-unset.env"
 for env_file in "$work/totp-unset.env" "$example" "$@"; do
   case $env_file in
@@ -224,14 +253,24 @@ for env_file in "$work/totp-unset.env" "$example" "$@"; do
     totp_failed=1
     continue
   fi
+  ack=$(service_value api environment ADMIN_TOTP_OFF_ACK "$env_file") || ack=unset
+  [ "$ack" != unset ] || ack==
+  if [ "$shared" -eq 1 ] && [ "$ack" != = ]; then
+    echo "check: $name sets the api's ADMIN_TOTP_OFF_ACK: the shared files keep it empty (a test stack sets it in its own variables)" >&2
+    totp_failed=1
+  fi
+  node_env=$(service_value api environment NODE_ENV "$env_file") || node_env=unset
   case $(totp_state "$value") in
     on) ;;
     off)
       if [ "$shared" -eq 1 ]; then
         echo "check: $name gives the api ADMIN_TOTP_REQUIRED${value}: the shared files must keep the second factor on (set it off in a test stack's own variables)" >&2
         totp_failed=1
+      elif [ "$node_env" = =production ] && [ "$ack" != "=$ack_value" ]; then
+        echo "check: $name gives the api ADMIN_TOTP_REQUIRED${value} without ADMIN_TOTP_OFF_ACK=$ack_value: the api runs with NODE_ENV=production and does not start" >&2
+        totp_failed=1
       else
-        echo "check: WARNING: $name gives the api ADMIN_TOTP_REQUIRED${value}: every admin signs in with the password alone (no TOTP), and the provider, SMS routing and legal writes need no second factor; test stacks only" >&2
+        echo "check: WARNING: $name gives the api ADMIN_TOTP_REQUIRED${value} (acknowledged by ADMIN_TOTP_OFF_ACK): every admin signs in with the password alone (no TOTP), and the provider, SMS routing and legal writes need no second factor; test stacks only" >&2
         totp_warned=1
       fi
       ;;
@@ -381,6 +420,403 @@ if [ "$storage_failed" -eq 1 ]; then
   status=1
 else
   echo "check: the storage pool allows no plain transport and private addresses one by one ($(echo $storage_services))"
+fi
+
+# Each container's variables as Coolify hands them over, and the start step that cuts them down.
+api_only='DATA_KEYS DATA_KEY_ID HASH_PEPPERS HASH_PEPPER_KID AUTH_JWT_PRIVATE_KEY AUTH_JWT_SECRET AUTH_JWT_PREVIOUS_SECRET ORIGINS_SIGNING_KEY'
+api_worker='PROVIDER_KEYS S3_SECRET_ACCESS_KEY'
+# Services whose base image's entrypoint switches to the service's user itself (postgres: gosu, run by pg-start).
+self_switching='postgres'
+scrub_failed=0
+
+# The services of a JSON render.
+json_services() {
+  awk '
+    /^  "services": \{$/ { on = 1; next }
+    on && /^  [}]/ { exit }
+    on && /^    "[^"]+": \{$/ { name = $0; sub(/^    "/, "", name); sub(/": \{$/, "", name); print name }
+  ' "$1"
+}
+# A service's environment names in a JSON render, sorted.
+json_env_names() {
+  awk -v svc="$2" '
+    /^  "services": \{$/ { on = 1; next }
+    on && /^  [}]/ { exit }
+    on && $0 == "    \"" svc "\": {" { inside = 1; next }
+    inside && /^    [}]/ { exit }
+    inside && $0 == "      \"environment\": {" { env = 1; next }
+    env && /^      [}]/ { exit }
+    env && /^        "/ { name = $0; sub(/^ *"/, "", name); sub(/".*/, "", name); print name }
+  ' "$1" | sort -u
+}
+# A service's build context, Dockerfile, target, first compose entrypoint word, the first two words of its
+# compose health check (NONE: turned off) and its compose user, one per line ("-": none).
+json_build() {
+  awk -v svc="$2" '
+    function val(s) { sub(/^[^"]*"[^"]*": "/, "", s); sub(/",?$/, "", s); return s }
+    function item(s) { sub(/^ *"/, "", s); sub(/",?$/, "", s); return s }
+    /^  "services": \{$/ { on = 1; next }
+    on && /^  [}]/ { on = 0 }
+    !on { next }
+    $0 == "    \"" svc "\": {" { inside = 1; next }
+    inside && /^    [}]/ { inside = 0 }
+    !inside { next }
+    /^      "build": \{$/ { build = 1; next }
+    build && /^      [}]/ { build = 0; next }
+    build && /^        "context": "/ { ctx = val($0) }
+    build && /^        "dockerfile": "/ { df = val($0) }
+    build && /^        "target": "/ { tg = val($0) }
+    /^      "entrypoint": \[$/ { list = 1; next }
+    list && /^      \]/ { list = 0; next }
+    list && ep == "" { ep = item($0) }
+    /^      "healthcheck": \{$/ { hc = 1; next }
+    hc && /^      [}]/ { hc = 0; next }
+    hc && /^        "disable": true/ { hcoff = 1 }
+    hc && /^        "test": \[$/ { tl = 1; next }
+    tl && /^        \]/ { tl = 0; next }
+    tl && n < 2 { t[++n] = item($0) }
+    /^      "user": "/ { usr = val($0) }
+    END {
+      print (ctx == "" ? "-" : ctx); print (df == "" ? "-" : df)
+      print (tg == "" ? "-" : tg); print (ep == "" ? "-" : ep)
+      if (hcoff || t[1] == "NONE") print "NONE"; else if (n == 0) print "-"; else print t[1] " " t[2]
+      print (usr == "" ? "-" : usr)
+    }
+  ' "$1"
+}
+# A Dockerfile stage (following its FROM chain): the first word of its exec-form ENTRYPOINT, the source of its
+# COPY to /etc/env-scrub/service.keep, the first word of its HEALTHCHECK's command (/bin/sh for the shell form,
+# NONE when turned off), its USER ("-": none in the file), the user its ENTRYPOINT switches to (the word after
+# su-exec, or chroot's --userspec; "-": none) and the ENV and ARG names it declares (which its image.keep holds).
+stage_info() {
+  awk -v target="$2" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    # The user an exec-form ENTRYPOINT switches to: the word after su-exec, or chroot --userspec=.
+    function switch_of(arr,   s, n, parts, i, j, base, v) {
+      s = arr
+      sub(/^\[[[:space:]]*"/, "", s); sub(/"[[:space:]]*\][[:space:]]*$/, "", s)
+      n = split(s, parts, /"[[:space:]]*,[[:space:]]*"/)
+      for (i = 1; i <= n; i++) {
+        base = parts[i]; sub(/.*\//, "", base)
+        if (base == "su-exec" && i < n) return parts[i + 1]
+        if (base == "chroot") for (j = i + 1; j <= n; j++) if (parts[j] ~ /^--userspec=/) { v = parts[j]; sub(/^--userspec=/, "", v); return v }
+      }
+      return "-"
+    }
+    {
+      line = $0
+      while (line ~ /\\[[:space:]]*$/) {
+        sub(/\\[[:space:]]*$/, "", line)
+        if ((getline more) <= 0) break
+        line = line " " more
+      }
+      line = trim(line)
+      if (line == "" || line ~ /^#/) next
+      k = split(line, w, /[[:space:]]+/)
+      op = toupper(w[1])
+      if (op == "FROM") {
+        base = ""; name = ""
+        for (i = 2; i <= k; i++) {
+          if (w[i] ~ /^--/) continue
+          if (base == "") { base = w[i]; continue }
+          if (toupper(w[i]) == "AS" && i < k) { name = w[i + 1]; break }
+        }
+        stages++
+        cur = (name != "") ? name : ("#" stages)
+        parent[cur] = base
+        last = cur
+        next
+      }
+      if (cur == "") next
+      if (op == "ENTRYPOINT") {
+        rest = trim(substr(line, length(w[1]) + 1))
+        if (rest ~ /^\[/) { first = rest; sub(/^\[[[:space:]]*"/, "", first); sub(/".*/, "", first); sw[cur] = switch_of(rest) } else { first = "/bin/sh"; sw[cur] = "-" }
+        ep[cur] = first
+      } else if (op == "USER") {
+        usr[cur] = w[2]
+      } else if (op == "HEALTHCHECK") {
+        if (toupper(w[2]) == "NONE") hc[cur] = "NONE"
+        else if (match(line, /[[:space:]]CMD[[:space:]]+/)) {
+          cmd = substr(line, RSTART + RLENGTH)
+          if (cmd ~ /^\[/) { first = cmd; sub(/^\[[[:space:]]*"/, "", first); sub(/".*/, "", first) } else first = "/bin/sh"
+          hc[cur] = first
+        }
+      } else if ((op == "COPY" || op == "ADD") && w[k] == "/etc/env-scrub/service.keep") {
+        src = w[k - 1]
+        for (i = 2; i < k; i++) if (w[i] ~ /^--from=/) src = "-"
+        keep[cur] = src
+      } else if (op == "ENV") {
+        if (k >= 2 && w[2] !~ /=/) names[cur] = names[cur] " " w[2]
+        else for (i = 2; i <= k; i++) if (w[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { nm = w[i]; sub(/=.*/, "", nm); names[cur] = names[cur] " " nm }
+      } else if (op == "ARG") {
+        for (i = 2; i <= k; i++) { nm = w[i]; sub(/=.*/, "", nm); if (nm ~ /^[A-Za-z_][A-Za-z0-9_]*$/) names[cur] = names[cur] " " nm }
+      }
+    }
+    END {
+      s = (target != "-") ? target : last
+      e = ""; d = ""; kp = ""; h = ""; u = ""; all = ""; hops = 0
+      while ((s in parent) && hops++ < 64) {
+        if (e == "" && (s in ep)) { e = ep[s]; d = sw[s] }
+        if (kp == "" && (s in keep)) kp = keep[s]
+        if (h == "" && (s in hc)) h = hc[s]
+        if (u == "" && (s in usr)) u = usr[s]
+        all = all names[s]
+        s = parent[s]
+      }
+      print (e == "" ? "-" : e); print (kp == "" ? "-" : kp); print (h == "" ? "-" : h)
+      print (u == "" ? "-" : u); print (d == "" ? "-" : d); print all
+    }
+  ' "$1"
+}
+# A keep file's names, sorted (comments and blank lines dropped).
+keep_names() {
+  sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$1" | sort -u
+}
+in_list() {
+  printf '%s\n' $2 | grep -qxF "$1"
+}
+
+if docker compose --project-directory "$root" -f "$work/compose.yml" --env-file "$example" config --format json > "$work/plain.json" 2> /dev/null; then
+  services=$(json_services "$work/plain.json")
+  # (a) Coolify's env_file, .env.example standing in for its .env.
+  cp "$example" "$work/coolify.env"
+  {
+    echo "services:"
+    for svc in $services; do printf '  %s:\n    env_file: ["%s"]\n' "$svc" "$work/coolify.env"; done
+  } > "$work/overlay.yml"
+  if docker compose --project-directory "$root" -f "$work/compose.yml" -f "$work/overlay.yml" --env-file "$example" config --format json > "$work/coolify.json" 2> /dev/null; then
+    : > "$work/exposure"
+    for svc in $services; do
+      json_env_names "$work/coolify.json" "$svc" > "$work/held-$svc"
+      guarded=$(grep -xE "$(echo $api_only $api_worker | tr ' ' '|')" "$work/held-$svc" | tr '\n' ' ' || true)
+      raw=$(grep -cE '^SERVICE_(PASSWORD|USER)_' "$work/held-$svc" || true)
+      printf '%s|%s raw SERVICE_PASSWORD_*/SERVICE_USER_* values\t%s\n' "${guarded% }" "$raw" "$svc" >> "$work/exposure"
+    done
+    sort "$work/exposure" | awk -F '\t' '
+      $1 != key { if (key != "") print key "\t" list; key = $1; list = $2; next }
+      { list = list " " $2 }
+      END { if (key != "") print key "\t" list }
+    ' | while IFS="$(printf '\t')" read -r held list; do
+      echo "check: on Coolify (the stack's env_file in every service), without the scrub $list would each hold ${held%%|*} and ${held#*|}"
+    done
+  else
+    echo "check: compose does not render with an env_file overlay (Coolify's own)" >&2
+    scrub_failed=1
+  fi
+
+  converted=""
+  switched=""
+  for svc in $services; do
+    { read -r ctx; read -r dockerfile; read -r target; read -r override; read -r compose_hc; read -r compose_user; } <<EOF_BUILD
+$(json_build "$work/plain.json" "$svc")
+EOF_BUILD
+    entry=-; keep_src=-; image_hc=-; image_user=-; switch_to=-; image_names=
+    if [ "$dockerfile" != - ] && [ -f "$ctx/$dockerfile" ]; then
+      { read -r entry; read -r keep_src; read -r image_hc; read -r image_user; read -r switch_to; read -r image_names || image_names=; } <<EOF_STAGE
+$(stage_info "$ctx/$dockerfile" "$target")
+EOF_STAGE
+    fi
+    [ "$override" = - ] || { entry=$override; switch_to=-; }
+    # (b) The health check, compose's or else the image's, runs through the scrub.
+    case $compose_hc in
+      - ) hc_cmd=$image_hc ;;
+      NONE) hc_cmd=NONE ;;
+      CMD\ *) hc_cmd=${compose_hc#CMD } ;;
+      *) hc_cmd=/bin/sh ;;
+    esac
+    case $hc_cmd in
+      - | NONE | /usr/local/bin/env-scrub) ;;
+      *)
+        echo "check: $svc's health check runs $hc_cmd, not /usr/local/bin/env-scrub: it would run with every variable of the stack (use [\"CMD\", \"/usr/local/bin/env-scrub\", ...])" >&2
+        scrub_failed=1
+        ;;
+    esac
+    # (b) The start step.
+    if [ "$entry" != /usr/local/bin/env-scrub ]; then
+      if [ "$dockerfile" = - ]; then
+        where="its image is not built from this repository"
+      else
+        where="the ENTRYPOINT of $dockerfile$([ "$target" = - ] || echo " ($target)"), or a compose entrypoint"
+      fi
+      echo "check: $svc does not start through /usr/local/bin/env-scrub ($where): it would hold every variable of the stack" >&2
+      scrub_failed=1
+      cp "$work/held-$svc" "$work/kept-$svc" 2> /dev/null || : > "$work/kept-$svc"
+      continue
+    fi
+    # (b) docker exec and health checks run as the image's user, root; the service switches to its own. A compose
+    # user would set both at once.
+    if [ "$compose_user" != - ]; then
+      echo "check: $svc sets user: $compose_user in compose: docker exec and health checks would run as the service's own user (leave the user to the image)" >&2
+      scrub_failed=1
+    fi
+    case $image_user in
+      root | 0 | root:root | 0:0) ;;
+      -)
+        echo "check: $svc's image ($dockerfile) sets no USER: it must say USER root (its base image may set another), the user of docker exec and health checks" >&2
+        scrub_failed=1
+        ;;
+      *)
+        echo "check: $svc's image runs docker exec and its health checks as $image_user, the user its service may run as: until their own scrub they hold every variable of the stack, which that user can read (USER root; the service switches after env-scrub)" >&2
+        scrub_failed=1
+        ;;
+    esac
+    case $switch_to in
+      -)
+        if in_list "$svc" "$self_switching"; then
+          switched="$switched $svc:(its base image's entrypoint)"
+        else
+          echo "check: $svc's ENTRYPOINT does not switch to a user of its own after env-scrub (su-exec USER, or chroot --userspec=UID:GID): it would run as root, the user of docker exec and health checks" >&2
+          scrub_failed=1
+        fi
+        ;;
+      root | root:* | 0 | 0:* | :* | '')
+        echo "check: $svc's ENTRYPOINT switches to $switch_to after env-scrub: it must be a user of its own, not root" >&2
+        scrub_failed=1
+        ;;
+      *) switched="$switched $svc:$switch_to" ;;
+    esac
+    case $keep_src in
+      deploy/env/*.keep) ;;
+      *)
+        echo "check: $svc's image copies no keep file of deploy/env to /etc/env-scrub/service.keep: env-scrub refuses to start it" >&2
+        scrub_failed=1
+        : > "$work/kept-$svc"
+        continue
+        ;;
+    esac
+    if [ ! -f "$ctx/$keep_src" ]; then
+      echo "check: $svc's image copies $keep_src, which does not exist" >&2
+      scrub_failed=1
+      : > "$work/kept-$svc"
+      continue
+    fi
+    converted="$converted $svc"
+    # (c) The keep file the image copies lists exactly the service's environment names.
+    json_env_names "$work/plain.json" "$svc" > "$work/want-$svc"
+    keep_names "$ctx/$keep_src" > "$work/keep-$svc"
+    if ! cmp -s "$work/want-$svc" "$work/keep-$svc"; then
+      echo "check: $keep_src (copied by $svc's image) differs from the service's environment: missing $(echo $(comm -23 "$work/want-$svc" "$work/keep-$svc")); extra $(echo $(comm -13 "$work/want-$svc" "$work/keep-$svc")) (deploy/coolify/env-keep.sh --write $svc)" >&2
+      scrub_failed=1
+    fi
+    # (d) The scrub on what Coolify hands it: the keep file, the image's ENV and ARG names, the four always kept.
+    { cat "$work/keep-$svc"; printf '%s\n' $image_names PATH HOME HOSTNAME TERM; } | sort -u > "$work/keepset-$svc"
+    comm -12 "$work/held-$svc" "$work/keepset-$svc" > "$work/kept-$svc"
+  done
+  converted=${converted# }
+  [ -z "$converted" ] || echo "check: $converted start through env-scrub, each image with a keep file of its service, and their health checks run through it"
+  [ -z "$switched" ] || echo "check: the images run docker exec and health checks as root, and each service switches to its own user after the scrub:$switched"
+
+  # (c) Every service has deploy/env/<service>.keep, and every keep file belongs to a service and lists exactly
+  # its names.
+  keep_drift=0
+  keep_files=""
+  for svc in $services; do
+    file="$root/deploy/env/$svc.keep"
+    if [ ! -f "$file" ]; then
+      echo "check: deploy/env/$svc.keep is missing (deploy/coolify/env-keep.sh --write $svc)" >&2
+      keep_drift=1
+      continue
+    fi
+    keep_files="$keep_files $svc"
+    json_env_names "$work/plain.json" "$svc" > "$work/want"
+    keep_names "$file" > "$work/have"
+    if ! cmp -s "$work/want" "$work/have"; then
+      echo "check: deploy/env/$svc.keep differs from the service's environment names (deploy/coolify/env-keep.sh --write $svc)" >&2
+      keep_drift=1
+    fi
+  done
+  for file in "$root"/deploy/env/*.keep; do
+    [ -f "$file" ] || continue
+    in_list "$(basename "$file" .keep)" "$services" && continue
+    echo "check: deploy/env/$(basename "$file") names no service of docker-compose.yml" >&2
+    keep_drift=1
+  done
+  if [ "$keep_drift" -eq 0 ]; then
+    echo "check: the keep files list exactly their services' environment names (deploy/env:$keep_files)"
+  else
+    scrub_failed=1
+  fi
+
+  # (d) What each service keeps.
+  leak_failed=0
+  for svc in $services; do
+    leaked=""
+    for name in $api_only; do
+      [ "$svc" = api ] && break
+      ! grep -qxF "$name" "$work/kept-$svc" || leaked="$leaked $name"
+    done
+    for name in $api_worker; do
+      case $svc in api | worker) break ;; esac
+      ! grep -qxF "$name" "$work/kept-$svc" || leaked="$leaked $name"
+    done
+    raw=$(grep -cE '^SERVICE_(PASSWORD|USER)_' "$work/kept-$svc" || true)
+    [ "$raw" -eq 0 ] || leaked="$leaked and $raw raw SERVICE_PASSWORD_*/SERVICE_USER_* values"
+    [ -n "$leaked" ] || continue
+    echo "check: after the scrub $svc still holds$leaked" >&2
+    leak_failed=1
+  done
+  worker_masters=$(for name in $api_only; do grep -xF "$name" "$work/kept-worker" 2> /dev/null || true; done | tr '\n' ' ')
+  if [ -n "$worker_masters" ] || ! grep -qxF PROVIDER_KEYS "$work/kept-worker" 2> /dev/null; then
+    echo "check: the worker's keys: ${worker_masters:+master keys it keeps: $worker_masters}$(grep -qxF PROVIDER_KEYS "$work/kept-worker" 2> /dev/null || echo 'PROVIDER_KEYS missing')" >&2
+    leak_failed=1
+  else
+    echo "check: the worker holds PROVIDER_KEYS and none of the API's master keys"
+  fi
+  if [ "$leak_failed" -eq 0 ]; then
+    echo "check: after the scrub the API's master keys stay in api, PROVIDER_KEYS and S3_SECRET_ACCESS_KEY in api and worker, and no raw SERVICE_PASSWORD_*/SERVICE_USER_* value anywhere ($converted)"
+  else
+    scrub_failed=1
+  fi
+else
+  echo "check: compose does not render as JSON" >&2
+  scrub_failed=1
+fi
+[ "$scrub_failed" -eq 0 ] || status=1
+
+# The backups' keep days: one figure for pg-backup (postgres) and the storage page (api).
+keep_failed=0
+owner_keep_days=14
+sed '/^[[:space:]]*BACKUP_KEEP_DAYS=/d' "$example" > "$work/keep-unset.env"
+for env_file in "$work/keep-unset.env" "$example" "$@"; do
+  case $env_file in
+    "$work/keep-unset.env") name="a stack without BACKUP_KEEP_DAYS"; shared=1 ;;
+    "$example") name=".env.example"; shared=1 ;;
+    *) name=$env_file; shared=0 ;;
+  esac
+  [ -f "$env_file" ] || continue
+  if ! pg_keep=$(service_value postgres environment BACKUP_KEEP_DAYS "$env_file") \
+     || ! api_keep=$(service_value api environment BACKUP_KEEP_DAYS "$env_file"); then
+    echo "check: compose does not render with $name" >&2
+    keep_failed=1
+    continue
+  fi
+  if [ "$pg_keep" = unset ] || [ "$api_keep" = unset ]; then
+    echo "check: docker-compose.yml does not pass BACKUP_KEEP_DAYS to $([ "$pg_keep" = unset ] && echo postgres || echo the api): pg-backup and the storage page must read the same figure" >&2
+    keep_failed=1
+    continue
+  fi
+  if [ "$pg_keep" != "$api_keep" ]; then
+    echo "check: $name gives postgres BACKUP_KEEP_DAYS${pg_keep} but the api BACKUP_KEEP_DAYS${api_keep}: the copies pg-backup removes and the age the admin panel names must be one figure" >&2
+    keep_failed=1
+    continue
+  fi
+  days=${pg_keep#=}
+  case $days in
+    '' | *[!0-9]* | ?????*) ok=0 ;;
+    *) days=$(echo "$days" | sed 's/^0*//'); [ -n "$days" ] || days=0; ok=1; [ "$days" -ge 1 ] && [ "$days" -le 3650 ] || ok=0 ;;
+  esac
+  if [ "$ok" -ne 1 ]; then
+    echo "check: $name gives BACKUP_KEEP_DAYS${pg_keep}: not a whole number of days from 1 to 3650 (pg-backup and the API refuse it)" >&2
+    keep_failed=1
+  elif [ "$shared" -eq 1 ] && [ "$days" -ne "$owner_keep_days" ]; then
+    echo "check: $name gives BACKUP_KEEP_DAYS=$days: the shared files keep $owner_keep_days days (a stack sets another figure in its own variables)" >&2
+    keep_failed=1
+  fi
+done
+if [ "$keep_failed" -eq 1 ]; then
+  status=1
+else
+  echo "check: BACKUP_KEEP_DAYS is one figure for postgres and the api ($owner_keep_days days unless a stack sets another)"
 fi
 
 exit "$status"

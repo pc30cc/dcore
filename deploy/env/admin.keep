@@ -1,0 +1,9 @@
+# The environment names of the compose service "admin": env-scrub keeps only these
+# (with the image's own ENV names). Written by deploy/coolify/env-keep.sh --write.
+ADMIN_DEFAULT_LOCALE
+ADMIN_PERSIAN_FONT_CSS_URL
+ADMIN_PERSIAN_FONT_FAMILY
+BUNDLED_CDN_URL
+CDN_BASE_URL
+PUBLIC_API_URL
+SERVICE_URL_ADMIN_8080

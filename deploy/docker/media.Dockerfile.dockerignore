@@ -1,2 +1,5 @@
 *
 !deploy/media
+!deploy/scripts/env-scrub.sh
+!deploy/scripts/stdio-owner.sh
+!deploy/env/media.keep

@@ -1,0 +1,16 @@
+# The environment names of the compose service "postgres": env-scrub keeps only these
+# (with the image's own ENV names). Written by deploy/coolify/env-keep.sh --write.
+BACKUP_KEEP_DAYS
+BACKUP_PASSPHRASE
+BACKUP_S3_ACCESS_KEY_ID
+BACKUP_S3_REGION
+BACKUP_S3_SECRET_ACCESS_KEY
+BACKUP_S3_URL
+PG_ANALYST_PASSWORD
+PG_API_PASSWORD
+PG_DATABASE
+PG_OWNER_PASSWORD
+PG_WORKER_PASSWORD
+POSTGRES_DB
+POSTGRES_PASSWORD
+POSTGRES_USER

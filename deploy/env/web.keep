@@ -1,0 +1,3 @@
+# The environment names of the compose service "web": env-scrub keeps only these
+# (with the image's own ENV names). Written by deploy/coolify/env-keep.sh --write.
+SERVICE_URL_WEB_8080

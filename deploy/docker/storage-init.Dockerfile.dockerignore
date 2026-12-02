@@ -1,2 +1,4 @@
 *
 !deploy/storage
+!deploy/scripts/env-scrub.sh
+!deploy/env/minio-init.keep

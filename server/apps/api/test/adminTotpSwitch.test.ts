@@ -47,7 +47,20 @@ describe('the ADMIN_TOTP_REQUIRED setting', () => {
     expect(testConfig({ ADMIN_TOTP_REQUIRED: 'true' }).admin.totpRequired).toBe(true);
     expect(testConfig({ ADMIN_TOTP_REQUIRED: '' }).admin.totpRequired).toBe(true);
     for (const off of ['false', 'FALSE', '0', 'no', 'off']) expect(testConfig({ ADMIN_TOTP_REQUIRED: off }).admin.totpRequired, off).toBe(false);
-    // It is allowed in production (test stacks run as production), and only a boolean is taken.
+    // Outside production nothing else is asked for: no acknowledgement.
+    expect(testConfig({ ADMIN_TOTP_REQUIRED: 'false' }).admin.totpOffAck).toBe(false);
+    expect(testConfig({ NODE_ENV: 'development', ADMIN_TOTP_REQUIRED: 'false' }).admin.totpRequired).toBe(false);
+    let thrown: unknown;
+    try {
+      testConfig({ ADMIN_TOTP_REQUIRED: 'sometimes' });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ConfigError);
+    expect((thrown as ConfigError).issues.map((issue) => issue.variable)).toEqual(['ADMIN_TOTP_REQUIRED']);
+  });
+
+  it('in production, turns it off only with ADMIN_TOTP_OFF_ACK=test-stack-only beside it (test stacks run as production)', () => {
     const production = {
       NODE_ENV: 'production',
       BRAND: 'live',
@@ -66,24 +79,44 @@ describe('the ADMIN_TOTP_REQUIRED setting', () => {
       LOG_LEVEL: 'info',
     };
     expect(testConfig(production).admin.totpRequired).toBe(true);
-    expect(testConfig({ ...production, ADMIN_TOTP_REQUIRED: 'false' }).admin.totpRequired).toBe(false);
-    let thrown: unknown;
-    try {
-      testConfig({ ADMIN_TOTP_REQUIRED: 'sometimes' });
-    } catch (error) {
-      thrown = error;
+    // On, the acknowledgement changes nothing.
+    expect(testConfig({ ...production, ADMIN_TOTP_OFF_ACK: 'test-stack-only' }).admin.totpRequired).toBe(true);
+    const refused = (env: Record<string, string>): ConfigError => {
+      let thrown: unknown;
+      try {
+        testConfig({ ...production, ...env });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown, JSON.stringify(env)).toBeInstanceOf(ConfigError);
+      return thrown as ConfigError;
+    };
+    // Off without it, or with anything but the exact value: the process does not start (a ConfigError exits 78).
+    for (const ack of [undefined, 'test-stack', 'TEST-STACK-ONLY', ' test-stack-only', 'test-stack-only ', 'yes']) {
+      const error = refused({ ADMIN_TOTP_REQUIRED: 'false', ...(ack === undefined ? {} : { ADMIN_TOTP_OFF_ACK: ack }) });
+      expect(error.issues.map((issue) => issue.variable), String(ack)).toEqual(['ADMIN_TOTP_REQUIRED']);
+      // Names both variables.
+      expect(error.message).toContain('ADMIN_TOTP_REQUIRED');
+      expect(error.message).toContain('ADMIN_TOTP_OFF_ACK');
     }
-    expect(thrown).toBeInstanceOf(ConfigError);
-    expect((thrown as ConfigError).issues.map((issue) => issue.variable)).toEqual(['ADMIN_TOTP_REQUIRED']);
+    // Never a value it was given.
+    expect(refused({ ADMIN_TOTP_REQUIRED: 'false', ADMIN_TOTP_OFF_ACK: 'ack-value-7b2e' }).message).not.toContain('ack-value-7b2e');
+    expect(refused({ ADMIN_TOTP_REQUIRED: 'off', ADMIN_TOTP_OFF_ACK: '' }).issues.map((issue) => issue.variable)).toEqual(['ADMIN_TOTP_REQUIRED']);
+    // With it, the API starts with the second factor off and says so.
+    const acknowledged = testConfig({ ...production, ADMIN_TOTP_REQUIRED: 'false', ADMIN_TOTP_OFF_ACK: 'test-stack-only' });
+    expect(acknowledged.admin.totpRequired).toBe(false);
+    expect(acknowledged.admin.totpOffAck).toBe(true);
   });
 
   it('stays on in the shared deploy files: the compose default and .env.example (a test stack turns it off in its own variables)', () => {
     expect(composeEnv('api')['ADMIN_TOTP_REQUIRED']).toBe('${ADMIN_TOTP_REQUIRED:-true}');
+    // The acknowledgement has no default: only a stack's own variables give it.
+    expect(composeEnv('api')['ADMIN_TOTP_OFF_ACK']).toBe('${ADMIN_TOTP_OFF_ACK:-}');
+    expect(composeEnv('api')['NODE_ENV']).toBe('production');
     for (const file of [join(DEPLOY, 'coolify/.env.example'), new URL('../.env.example', import.meta.url)]) {
-      const lines = readFileSync(file, 'utf8')
-        .split('\n')
-        .filter((line) => /^\s*(export\s+)?ADMIN_TOTP_REQUIRED\s*=/.test(line));
-      expect(lines, String(file)).toEqual(['ADMIN_TOTP_REQUIRED=true']);
+      const lines = readFileSync(file, 'utf8').split('\n');
+      expect(lines.filter((line) => /^\s*(export\s+)?ADMIN_TOTP_REQUIRED\s*=/.test(line)), String(file)).toEqual(['ADMIN_TOTP_REQUIRED=true']);
+      expect(lines.filter((line) => /^\s*(export\s+)?ADMIN_TOTP_OFF_ACK\s*=./.test(line)), String(file)).toEqual([]);
     }
   });
 
@@ -145,11 +178,21 @@ describe.skipIf(!hasInfrastructure)('admin sign-in with ADMIN_TOTP_REQUIRED', ()
   const sessionRow = (id: string) =>
     row<{ mfa: boolean; live: boolean; revoked_at: Date | null }>(db, `SELECT mfa, expires_at > now() AS live, revoked_at FROM admin_sessions WHERE id = $1`, [id]);
 
-  it('warns once at start while the switch is off, and not otherwise', () => {
+  it('warns once at start while the switch is off, and not otherwise; the line names the acknowledgement', async () => {
     const warnings = (h: AdminHarness) => h.logs.filter((line) => line.includes(WARNING));
     expect(warnings(off)).toHaveLength(1);
-    expect(JSON.parse(warnings(off)[0]!)).toMatchObject({ level: 40, adminTotpRequired: false });
+    expect(JSON.parse(warnings(off)[0]!)).toMatchObject({ level: 40, adminTotpRequired: false, adminTotpOffAck: false });
+    expect(warnings(off)[0]).toContain('ADMIN_TOTP_OFF_ACK=test-stack-only');
     expect(warnings(on)).toHaveLength(0);
+    // As a test stack runs it: acknowledged.
+    const acked = await startAdminHarness(db, { ...keys, ADMIN_TOTP_REQUIRED: 'false', ADMIN_TOTP_OFF_ACK: 'test-stack-only' });
+    try {
+      expect(warnings(acked)).toHaveLength(1);
+      expect(JSON.parse(warnings(acked)[0]!)).toMatchObject({ level: 40, adminTotpRequired: false, adminTotpOffAck: true });
+      expect(warnings(acked)[0]).toContain('acknowledged by ADMIN_TOTP_OFF_ACK=test-stack-only');
+    } finally {
+      await acked.close();
+    }
   });
 
   it('signs in with the password alone: the session answer, the refresh cookie as the code step sets it, mfa false everywhere', async () => {

@@ -20,6 +20,16 @@
 # presigned uploads). livekit also publishes its ICE TCP port and UDP media
 # range on the host. Everything else is reachable on the stack's network
 # only. migrate and minio-init are one-shot jobs.
+#
+# Coolify hands every container the whole stack's variables (an env_file).
+# Every image is built here and starts through env-scrub
+# (deploy/scripts/env-scrub.sh), which keeps only the names of its service's
+# `environment:` below (deploy/env/<service>.keep, regenerated with
+# deploy/coolify/env-keep.sh --write) and the image's own; a health check
+# runs with the container's whole environment, like docker exec, so each
+# goes through it too. Both run as the image's user, root, and each service
+# switches to a user of its own after the scrub, which cannot read a root
+# process's environment (check.sh step 11). No service sets `user:`.
 
 services:
   # ── Data ──────────────────────────────────────────────────────────────
@@ -67,7 +77,7 @@ services:
       - pg-data:/var/lib/postgresql/data
       - pg-backups:/backups
     healthcheck:
-      test: ["CMD-SHELL", "test -f /tmp/pg-roles.ok && pg_isready -q -h 127.0.0.1 -U postgres -d app"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "test -f /tmp/pg-roles.ok && pg_isready -q -h 127.0.0.1 -U postgres -d app"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -98,7 +108,7 @@ services:
       - PGBOUNCER_MAX_CLIENT_CONN=${PGBOUNCER_MAX_CLIENT_CONN:-2000}
       - PGBOUNCER_MAX_DB_CONNECTIONS=${PGBOUNCER_MAX_DB_CONNECTIONS:-60}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -p 6432 -U app_api -d app"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "6432", "-U", "app_api", "-d", "app"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -116,7 +126,7 @@ services:
     volumes:
       - kv-core-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -132,7 +142,7 @@ services:
       - KV_PASSWORD=${SERVICE_PASSWORD_KVCACHE}
       - KV_MAXMEMORY=${KV_CACHE_MAXMEMORY:-1gb}
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -148,14 +158,16 @@ services:
       - KV_PASSWORD=${SERVICE_PASSWORD_KVRT}
       - KV_MAXMEMORY=${KV_RT_MAXMEMORY:-512mb}
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
       start_period: 10s
 
   minio:
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    build:
+      context: .
+      dockerfile: deploy/docker/minio.Dockerfile
     restart: unless-stopped
     command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
     environment:
@@ -167,7 +179,7 @@ services:
     volumes:
       - minio-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -207,7 +219,7 @@ services:
       - MEDIA_ORIGIN=minio:9000
       - MEDIA_ORIGIN_SECRET=${SERVICE_PASSWORD_64_MEDIAORIGIN}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -305,6 +317,8 @@ services:
       - SHUTDOWN_DRAIN_MS=${SHUTDOWN_DRAIN_MS:-5000}
       # false: admins sign in with the password alone (no TOTP). Only in a test stack's own variables: check.sh fails if this default changes.
       - ADMIN_TOTP_REQUIRED=${ADMIN_TOTP_REQUIRED:-true}
+      # With NODE_ENV=production the API refuses ADMIN_TOTP_REQUIRED=false unless this is exactly test-stack-only (no default).
+      - ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK:-}
       - AUTH_JWT_ALG=EdDSA
       - AUTH_JWT_ISSUER=${AUTH_JWT_ISSUER:-app-api}
       - AUTH_JWT_KID=${AUTH_JWT_KID:-k1}
@@ -346,7 +360,7 @@ services:
       - ORIGINS_SIGNING_KID=${ORIGINS_SIGNING_KID:-o1}
       - ORIGINS_TTL_DAYS=${ORIGINS_TTL_DAYS:-30}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -426,7 +440,8 @@ services:
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-4}
       - PHOTO_CONCURRENCY=${PHOTO_CONCURRENCY:-2}
       - MODERATION_PROVIDER=fake
-      # The panel's provider credentials only; never DATA_KEYS (check.sh fails if the worker gets it).
+      # The panel's provider credentials only; never DATA_KEYS: the image keeps only the names of this list
+      # (deploy/env/worker.keep), whatever else the platform hands the container (check.sh step 11).
       - PROVIDER_KEYS=${PROVIDER_KEYS:?PROVIDER_KEYS is required}
       - PROVIDER_KEY_ID=${PROVIDER_KEY_ID:-1}
       - FCM_SERVICE_ACCOUNT_JSON=${FCM_SERVICE_ACCOUNT_JSON:?FCM_SERVICE_ACCOUNT_JSON is required (base64 of the service account JSON)}
@@ -442,7 +457,7 @@ services:
       - BAZAAR_CLIENT_SECRET=${BAZAAR_CLIENT_SECRET:-}
       - BAZAAR_REFRESH_TOKEN=${BAZAAR_REFRESH_TOKEN:-}
     healthcheck:
-      test: ["CMD", "node", "/app/health.mjs"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "node", "/app/health.mjs"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -466,7 +481,7 @@ services:
       - KV_RT_ADDRESS=kv-rt:6379
       - CENTRIFUGO_ALLOWED_ORIGINS=${CENTRIFUGO_ALLOWED_ORIGINS:-}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -492,7 +507,7 @@ services:
       - "7891:7891/tcp"
       - "51000-51100:51000-51100/udp"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -517,7 +532,7 @@ services:
       - ADMIN_PERSIAN_FONT_FAMILY=${ADMIN_PERSIAN_FONT_FAMILY:-}
       - ADMIN_DEFAULT_LOCALE=${ADMIN_DEFAULT_LOCALE:-fa}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -540,7 +555,7 @@ services:
     environment:
       - SERVICE_URL_WEB_8080
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3

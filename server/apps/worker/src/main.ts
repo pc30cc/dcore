@@ -1,5 +1,6 @@
 import { ConfigError } from '@app/config';
 import { loadConfig } from './config.js';
+import { refuseMasterKeys } from './envGuard.js';
 import { createLogger } from './logger.js';
 import { startWorker } from './worker.js';
 import { takeWorkerSlot, type HeldWorkerSlot } from './workerSlot.js';
@@ -9,6 +10,8 @@ import { takeWorkerSlot, type HeldWorkerSlot } from './workerSlot.js';
  * ones finish (up to SHUTDOWN_TIMEOUT_MS) and exits.
  */
 async function main(): Promise<void> {
+  // First: an image whose start step did not remove the API's master keys stops here (exit 78 in production).
+  refuseMasterKeys();
   let config;
   try {
     config = loadConfig();

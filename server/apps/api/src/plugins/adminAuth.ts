@@ -8,6 +8,7 @@ import { TokenError } from '../auth/tokens.js';
 import { adminForbidden } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { unauthorized, type AuthGuard } from './auth.js';
+import { ADMIN_TOTP_OFF_ACK_VALUE } from '../config.js';
 
 /**
  * What the admin routes share:
@@ -115,7 +116,13 @@ export const adminAuthPlugin = fp<AdminAuthOptions>(
       now: options.now ?? Date.now,
     });
     if (!app.adminAuth.totpRequired) {
-      app.log.warn({ adminTotpRequired: false }, 'admin: ADMIN_TOTP_REQUIRED=false: the password alone signs any admin in (no second factor); test stacks only');
+      const ack = app.config.admin.totpOffAck;
+      app.log.warn(
+        { adminTotpRequired: false, adminTotpOffAck: ack },
+        `admin: ADMIN_TOTP_REQUIRED=false: the password alone signs any admin in (no second factor); test stacks only (${
+          ack ? `acknowledged by ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK_VALUE}` : `a production process needs ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK_VALUE}`
+        })`,
+      );
     }
 
     app.decorate('requirePermission', (permission: Permission): AuthGuard => {
