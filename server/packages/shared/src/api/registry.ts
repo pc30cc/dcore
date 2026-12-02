@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { campaignOpenedBodySchema } from '../growth.js';
 import { authResultSchema, googleNonceSchema, otpChallengeSchema, tokenPairSchema } from './auth.js';
 import { callAcceptanceSchema, callBodySchema } from './calls.js';
 import {
@@ -104,3 +105,15 @@ export const responseSchemas = {
 } as const satisfies Record<string, z.ZodType>;
 
 export type ResponseFixtureName = keyof typeof responseSchemas;
+
+/**
+ * Request bodies whose shape the app builds itself and both sides pin, by the
+ * name of their example in `fixtures/requests/<name>.json`. The contract
+ * tests validate every example strictly (the server side); the app encodes
+ * its own body and compares it with the same file (the Android side).
+ */
+export const requestSchemas = {
+  'campaign-opened': campaignOpenedBodySchema,
+} as const satisfies Record<string, z.ZodType>;
+
+export type RequestFixtureName = keyof typeof requestSchemas;

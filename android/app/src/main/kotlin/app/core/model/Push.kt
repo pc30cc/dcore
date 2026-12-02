@@ -1,5 +1,6 @@
 package app.core.model
 
+import kotlinx.serialization.Serializable
 import java.time.Instant
 
 /**
@@ -61,9 +62,17 @@ sealed interface PushData {
         override val type: String get() = PushTypes.SUPPORT
     }
 
-    /** A campaign; [deeplink] is an in-app path (`/likes`, `/store?plan=…`; `push/CampaignLink`), never a web address. */
-    data class Offer(val campaignId: String, val deeplink: String) : PushData {
+    /**
+     * A campaign; [deeplink] is an in-app path (`/likes`, `/store?plan=…`;
+     * `push/CampaignLink`), never a web address. [openSig] is the open proof
+     * the server made for this recipient ([CAMPAIGN_OPEN_SIG], opaque here),
+     * sent back with the open report; a test push carries none.
+     */
+    data class Offer(val campaignId: String, val deeplink: String, val openSig: String? = null) : PushData {
         override val type: String get() = PushTypes.OFFER
+
+        // The proof is per person: never in a log line or a failure message.
+        override fun toString(): String = "Offer(campaignId=$campaignId, deeplink=$deeplink, openSig=${if (openSig == null) "none" else "kept"})"
     }
 
     data class Unknown(override val type: String) : PushData
@@ -75,6 +84,9 @@ sealed interface PushData {
         private val ID = Regex("^[1-9][0-9]{0,18}$")
         private val DECIMAL = Regex("^(0|[1-9][0-9]{0,9})$")
         private val IN_APP_PATH = Regex("^/[A-Za-z0-9/_?=&.-]{0,200}$")
+
+        /** A campaign push's open proof, as the server writes it: 16 base64url characters. */
+        val CAMPAIGN_OPEN_SIG = Regex("^[A-Za-z0-9_-]{16}$")
 
         /** The push in [data], or null when there is no `type` at all or a required id is missing or malformed. */
         fun parse(data: Map<String, String>): PushData? {
@@ -105,7 +117,8 @@ sealed interface PushData {
                 PushTypes.OFFER -> {
                     val campaign = data["campaignId"]?.trim()?.takeIf { DECIMAL.matches(it) } ?: return null
                     val link = data["deeplink"]?.trim()?.takeIf { IN_APP_PATH.matches(it) } ?: return null
-                    Offer(campaign, link)
+                    // A malformed proof is no proof: the push still opens its destination, the open is not reported.
+                    Offer(campaign, link, data["openSig"]?.takeIf { CAMPAIGN_OPEN_SIG.matches(it) })
                 }
                 else -> Unknown(type)
             }
@@ -115,6 +128,10 @@ sealed interface PushData {
         private const val URL_MAX = 1_500
     }
 }
+
+/** `POST /v1/campaigns/:id/opened`: the open proof of the campaign push that was opened, and nothing else. */
+@Serializable
+data class CampaignOpenedBody(val openSig: String)
 
 /** Push `type` values, as the server writes them. */
 object PushTypes {

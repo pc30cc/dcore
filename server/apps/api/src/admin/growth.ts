@@ -108,6 +108,22 @@ export function liveResultsOf(hash: Record<string, string> | null | undefined, o
   return { counters: countersOf(hash), opened };
 }
 
+const ENDED_CODES: readonly number[] = [campaignStatus.code('done'), campaignStatus.code('cancelled'), campaignStatus.code('failed')];
+
+/**
+ * Whether a campaign's figures are read from its live counters: while it sends, and after its end until its
+ * results are final (then the stored figures). The list and the campaign's page both follow it.
+ */
+export function readsLiveResults(row: Pick<CampaignRow, 'status' | 'stats'>): boolean {
+  return row.status === campaignStatus.code('sending') || (ENDED_CODES.includes(row.status) && row.stats['final'] !== true);
+}
+
+/** The live figures of one campaign from a pipeline's `HGETALL` counters and `PFCOUNT` openers replies (an error reads as none). */
+export function liveResultsOfReplies(counters: [Error | null, unknown] | undefined, opened: [Error | null, unknown] | undefined): LiveResults | null {
+  if (!counters || counters[0] || !opened || opened[0]) return null;
+  return liveResultsOf(counters[1] as Record<string, string> | null, Number(opened[1] ?? 0) || 0);
+}
+
 export function resultsOf(row: Pick<CampaignRow, 'status' | 'stats'>, live: LiveResults | null): CampaignResults | null {
   if (row.status === campaignStatus.code('draft') || row.status === campaignStatus.code('scheduled')) return null;
   const stored = storedStats.safeParse(row.stats);
@@ -124,7 +140,9 @@ export function resultsOf(row: Pick<CampaignRow, 'status' | 'stats'>, live: Live
     failed: c.failed,
     sent: c.sent,
     devices: c.devices,
-    opened: live.opened,
+    // Never above the people counted as sent: the send writes its counts after a batch's deliveries, a delivery
+    // counted as failed may still arrive, and PFCOUNT is an estimate.
+    opened: Math.min(live.opened, c.sent),
     tracked: c.tracked,
     returned: returnedOf(c, c.checks > 0),
     final: false,

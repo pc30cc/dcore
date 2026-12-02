@@ -1,3 +1,5 @@
+import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { CAMPAIGN_OPEN_SIG } from '../../push.js';
 import { luaScript, runScript } from '../kv/scripts.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import type { Redis } from 'ioredis';
@@ -76,6 +78,32 @@ export async function takeDailyCaps(redis: Redis, keys: KeyBuilder, people: read
     [cap, CAMPAIGN_CAP_TTL_SECONDS],
   )) as number[];
   return replies.map((r) => Number(r) === 1);
+}
+
+/** The HKDF label of the open proof's key: no other key is derived from the same secret under it. */
+const OPEN_SIG_LABEL = 'campaign-open-sig/v1';
+const OPEN_SIG_BYTES = 12;
+
+/**
+ * The key of campaign open proofs, derived with HKDF-SHA256 from the public-id key (`ID_PUBLIC_KEY`, base64url,
+ * which the API and the worker both hold) under its own label, so the proof reveals nothing of that key and
+ * neither use can stand in for the other.
+ */
+export function campaignOpenKey(publicIdKey: string): Buffer {
+  const secret = Buffer.from(publicIdKey, 'base64url');
+  if (secret.length < 32) throw new RangeError('the open proof key needs a secret of at least 32 bytes');
+  return Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), OPEN_SIG_LABEL, 32));
+}
+
+/** A recipient's open proof of one campaign: HMAC-SHA256 of `<campaign id>:<user id>`, its first 12 bytes in base64url (16 characters). */
+export function campaignOpenSig(key: Buffer, campaignId: string, userId: string): string {
+  return createHmac('sha256', key).update(`${campaignId}:${userId}`).digest().subarray(0, OPEN_SIG_BYTES).toString('base64url');
+}
+
+/** Whether a proof the app sent back is this person's for this campaign (constant time; anything malformed is not). */
+export function campaignOpenSigMatches(key: Buffer, campaignId: string, userId: string, sig: unknown): boolean {
+  if (typeof sig !== 'string' || !CAMPAIGN_OPEN_SIG.test(sig)) return false;
+  return timingSafeEqual(Buffer.from(campaignOpenSig(key, campaignId, userId)), Buffer.from(sig));
 }
 
 /** Records an app's open of a campaign push; false when the campaign never sent (nothing written). */

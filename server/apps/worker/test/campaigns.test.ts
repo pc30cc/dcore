@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
 import { campaignSegmentArgs } from '@app/shared';
-import { FakePushSender, FakeRealtimePublisher, IdGenerator, countersOf, createKeys, createPublicIds, jobId, utcDay } from '@app/shared/server';
+import { FakePushSender, FakeRealtimePublisher, IdGenerator, campaignOpenKey, campaignOpenSig, countersOf, createKeys, createPublicIds, jobId, utcDay } from '@app/shared/server';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
@@ -56,6 +56,13 @@ describe('campaign timing (no infrastructure)', () => {
     }
     expect(statsOf(countersOf({ tracked: '4', sampled: '2' }), 0, true).returned).toBeNull();
     expect(statsOf(countersOf({ tracked: '4', sampled: '2', found: '1', checks: '1' }), 0, true).returned).toBe(2);
+  });
+
+  it('keeps no more openers than the people counted as sent', () => {
+    // A delivery counted as failed that still arrived; an open before the batch's counts were written; PFCOUNT's estimate.
+    expect(statsOf(countersOf({ sent: '1', failed: '1' }), 2, true).opened).toBe(1);
+    expect(statsOf(countersOf({}), 1, false).opened).toBe(0);
+    expect(statsOf(countersOf({ sent: '3' }), 2, false).opened).toBe(2);
   });
 
   it('picks the device language, else the account language', () => {
@@ -223,6 +230,11 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     expect(pushes.map((p) => p.token).sort()).toEqual([`tok-${en.id}`, `tok-${fa.id}`].sort());
     expect(pushes.find((p) => p.token === `tok-${fa.id}`)?.payload).toMatchObject({ type: 'offer', channel: 'offers', title: 'سلام', data: { deeplink: '/likes' } });
     expect(pushes[0]!.payload.ttlSeconds).toBeGreaterThan(23 * 3_600);
+    // Each recipient's own open proof, under the key the API derives from the same public-id key.
+    const openKey = campaignOpenKey(env['ID_PUBLIC_KEY']!);
+    for (const p of [fa, en]) expect(pushes.find((x) => x.token === `tok-${p.id}`)?.payload.data['openSig']).toBe(campaignOpenSig(openKey, id, p.id));
+    expect(new Set(pushes.map((p) => p.payload.data['openSig'])).size).toBe(2);
+    expect(JSON.stringify(pushes.map((p) => p.payload.data))).not.toContain(fa.id);
 
     // Prepared and empty: the next tick ends it with its figures and queues the results runs.
     expect((await tick()).finished).toBe(1);
@@ -426,5 +438,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     expect(await campaignTest(context, { campaignId: play, userId: onPlay.id })).toEqual({ outcome: 'sent', devices: 1 });
     // A test push carries campaign 0: the app opens its destination and never reports it.
     expect(sender.sent.find((p) => p.token === onPlay.token)?.payload.data).toMatchObject({ campaignId: '0', deeplink: '/likes' });
+    // No open proof: a test push's open is never counted.
+    expect(sender.sent.find((p) => p.token === onPlay.token)?.payload.data).not.toHaveProperty('openSig');
   });
 });

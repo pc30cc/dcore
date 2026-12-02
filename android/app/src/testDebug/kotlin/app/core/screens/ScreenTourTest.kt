@@ -1153,9 +1153,11 @@ class ScreenTourTest {
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
 
+        // Each push carries its own open proof, as the server makes one per recipient.
+        fun proof(id: String) = "Jx3fQ0mZtR8bWk-${id.last()}"
         fun push(id: String, deeplink: String) {
-            compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Offer(id, deeplink)) }
-            compose.waitUntil(10_000) { server.campaignOpens.lastOrNull() == id }
+            compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Offer(id, deeplink, proof(id))) }
+            compose.waitUntil(10_000) { server.campaignOpens.lastOrNull()?.campaignId == id }
         }
 
         push("41", "/likes")
@@ -1181,8 +1183,15 @@ class ScreenTourTest {
 
         push("45", "/somewhere-new")
         waitFor(like, timeoutMs = 20_000)
-        // One report per tap, none for the Settings visit.
-        assertEquals(listOf("41", "42", "43", "44", "45"), server.campaignOpens)
+
+        // A test push carries no proof: it opens its destination and reports nothing.
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Offer("0", "/likes")) }
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+        compose.waitForIdle()
+
+        // One report per tap with its push's proof, none for the Settings visit or the test push.
+        val ids = listOf("41", "42", "43", "44", "45")
+        assertEquals(ids.map { SampleApi.CampaignOpen(it, proof(it)) }, server.campaignOpens)
     }
 
     // MARK: - Match, thread, chats, requests

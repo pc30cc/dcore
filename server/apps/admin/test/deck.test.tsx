@@ -68,6 +68,29 @@ describe('the deck settings', () => {
     expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
   });
 
+  it('saves again without a reload on the version the last save answered', async () => {
+    let saves = 0;
+    const fake = api({ 'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object), version: `ccccccccccccccccccccc${(saves += 1)}` }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await screen.findByRole('textbox', { name: 'Cards kept ready' });
+    for (const value of ['250', '260']) {
+      // The field is drawn again from the saved settings: read it afresh each round.
+      const queue = await waitFor(() => {
+        const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Cards kept ready' });
+        expect(field.disabled).toBe(false);
+        return field;
+      });
+      await user.clear(queue);
+      await user.type(queue, value);
+      await user.click(save());
+      await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(saves));
+      expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
+    }
+    expect(fake.of('PUT /v1/admin/deck').map((c) => (c.body as { baseVersion: string }).baseVersion)).toEqual([VERSION, 'ccccccccccccccccccccc1']);
+  });
+
   it('marks numbers out of bounds and refill rules, and sends nothing', async () => {
     const fake = api();
     const user = userEvent.setup();

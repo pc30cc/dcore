@@ -22,9 +22,13 @@ sealed interface OpenTarget {
 
     /**
      * A campaign push: [deeplink] is its in-app path (never a web address;
-     * [CampaignLink] reads it), [campaignId] what the open is reported under.
+     * [CampaignLink] reads it), [campaignId] what the open is reported under,
+     * [openSig] the push's open proof the report carries (none: no report).
      */
-    data class Offer(val campaignId: String, val deeplink: String) : OpenTarget
+    data class Offer(val campaignId: String, val deeplink: String, val openSig: String? = null) : OpenTarget {
+        // The proof is per person: never in a log line or a failure message.
+        override fun toString(): String = "Offer(campaignId=$campaignId, deeplink=$deeplink, openSig=${if (openSig == null) "none" else "kept"})"
+    }
 }
 
 /**
@@ -57,6 +61,7 @@ object OpenTargets {
             is PushData.Offer -> {
                 put("campaignId", push.campaignId)
                 put("deeplink", push.deeplink)
+                push.openSig?.let { put("openSig", it) }
             }
             else -> Unit
         }
@@ -71,7 +76,7 @@ object OpenTargets {
         is PushData.NewLike -> OpenTarget.Likes
         is PushData.AccountNotice -> OpenTarget.Account
         is PushData.SupportReply -> OpenTarget.Support(push.ticketId)
-        is PushData.Offer -> OpenTarget.Offer(push.campaignId, push.deeplink)
+        is PushData.Offer -> OpenTarget.Offer(push.campaignId, push.deeplink, push.openSig)
         else -> null
     }
 

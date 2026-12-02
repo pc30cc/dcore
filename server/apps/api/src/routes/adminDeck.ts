@@ -64,8 +64,22 @@ function refillWire(r: AppConfig['deck.refill']) {
   return { queueSize: r.queue_size, refillBelow: r.refill_below, fetchLimit: r.fetch_limit, maxIdleDays: r.max_idle_days, idleSteps: [...r.idle_steps] };
 }
 
+/**
+ * A key's value as the page and the worker read it: a weight set in full at the wire's precision (a stored set
+ * without boost or shuffle holds their defaults), anything else as stored.
+ */
+function normalOf(key: DeckKey, value: unknown): unknown {
+  if (key !== 'deck.weights' && key !== 'deck.weights_trial') return value ?? null;
+  const parsed = appConfigSchemas['deck.weights'].safeParse(value);
+  return parsed.success ? weightsWire(deckWeightsOf(parsed.data)) : (value ?? null);
+}
+
+/**
+ * The page's version: over the normalised values of the four keys, the same on every path, so a save answers
+ * the version a read right after it gives (stored rows of fewer weight keys included).
+ */
 function versionOf(values: Partial<Record<DeckKey, unknown>>): string {
-  return settingsVersion(Object.fromEntries(KEYS.map((k) => [k, values[k] ?? null])), 'deck');
+  return settingsVersion(Object.fromEntries(KEYS.map((k) => [k, normalOf(k, values[k])])), 'deck');
 }
 
 function settingsOf(app: FastifyInstance, stored: Partial<Record<DeckKey, unknown>>): AdminDeckSettings {
@@ -153,7 +167,7 @@ export const adminDeckRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request) => {
       const next = storedOf(request.body);
-      const changed = await adminWrite(app, request, async (tx, trail) => {
+      const { changed, stored } = await adminWrite(app, request, async (tx, trail) => {
         const current: Partial<Record<DeckKey, unknown>> = {};
         const exists = new Set<DeckKey>();
         for (const key of KEYS) {
@@ -164,26 +178,23 @@ export const adminDeckRoutes: FastifyPluginAsyncZod = async (app) => {
           }
         }
         if (versionOf(current) !== request.body.baseVersion) throw adminConflict('settings_changed', 'The deck settings were changed meanwhile; load them again.');
-        // Weights compare as the worker reads them (a stored set without boost or shuffle holds their defaults).
-        const comparable = (key: DeckKey, value: unknown) => {
-          if (key !== 'deck.weights' && key !== 'deck.weights_trial') return value ?? null;
-          const parsed = appConfigSchemas['deck.weights'].safeParse(value);
-          return parsed.success ? weightsWire(deckWeightsOf(parsed.data)) : (value ?? null);
-        };
-        const keys = KEYS.filter((k) => stableJson(comparable(k, current[k])) !== stableJson(comparable(k, next[k])));
+        // Keys compare as the version reads them, so equal weights write nothing.
+        const keys = KEYS.filter((k) => stableJson(normalOf(k, current[k])) !== stableJson(normalOf(k, next[k])));
         if (keys.length === 0) {
           trail.unchanged();
-          return false;
+          return { changed: false, stored: current };
         }
         for (const key of keys) {
           const saved = await configValueSave(tx, key, next[key], actorOf(request).adminId, exists.has(key));
           if (!saved) throw adminConflict('settings_changed', 'The deck settings were changed meanwhile; load them again.');
           trail.record({ action: 'config.update', target: 'config', detail: { key, before: current[key] ?? null, after: next[key] } });
         }
-        return true;
+        // The rows as they now stand: the keys left alone keep their stored values.
+        return { changed: true, stored: { ...current, ...Object.fromEntries(keys.map((k) => [k, next[k]])) } };
       });
       if (changed && !(await app.cfg.announce())) request.log.warn('deck settings: saved; the announcement is retried in the background');
-      return settingsOf(app, changed ? next : Object.fromEntries((await configValues(app.pg, KEYS)).map((r) => [r.key, r.value])));
+      // What a read right after this one gives, version included.
+      return settingsOf(app, stored);
     },
   );
 

@@ -109,6 +109,16 @@ class SharedFixturesTest {
         "support-message-body" to SupportMessageBody.serializer(),
     )
 
+    /**
+     * The model of every request body the app builds that has a shared
+     * fixture (`fixtures/requests`). A fixture with no entry fails
+     * [everyRequestBodyIsEncodedAsTheServerReadsIt].
+     */
+    private val requestBodies: Map<String, KSerializer<*>> = mapOf(
+        // growth
+        "campaign-opened" to CampaignOpenedBody.serializer(),
+    )
+
     /** The model of every realtime event's payload (`d`). A fixture with no entry fails [everyRealtimePayloadDecodesWithoutFallingBack]. */
     private val realtimePayloads: Map<String, KSerializer<*>> = mapOf(
         RealtimeTypes.MESSAGE to Message.serializer(),
@@ -159,6 +169,23 @@ class SharedFixturesTest {
                 return
             }
             assertFalse("$name has a value this build does not know", strings(back).any { it == "unknown" })
+        }
+    }
+
+    /**
+     * The server validates every request fixture strictly against the schema
+     * of its route, so a body the app encodes to exactly the fixture's JSON
+     * is one the route reads (no key missing, none extra).
+     */
+    @Test
+    fun everyRequestBodyIsEncodedAsTheServerReadsIt() {
+        val files = names("requests")
+        assertTrue("request fixtures were found", files.isNotEmpty())
+        assertEquals("request fixtures without a model", emptyList<String>(), files - requestBodies.keys)
+        assertEquals("models without a request fixture", emptyList<String>(), (requestBodies.keys - files.toSet()).toList())
+        for (name in files) {
+            val sent = Wire.json.parseToJsonElement(text("requests", name))
+            assertEquals(name, sent, roundTrip(requestBodies.getValue(name), sent.toString()))
         }
     }
 
@@ -570,7 +597,8 @@ class SharedFixturesTest {
      * off; no feature of the app reads one yet); the marketing consent as
      * the consent route answers it (withdrawn reads as off); the offer push
      * opens its campaign's in-app destination and carries the id the open is
-     * reported under.
+     * reported under and its open proof, and the report the app builds for
+     * that push is the server's request fixture.
      */
     @Test
     fun theGrowthShapesAreReadAsTheServerWritesThem() {
@@ -589,6 +617,10 @@ class SharedFixturesTest {
         val target = app.core.push.OpenTargets.of(PushData.parse(data)!!) as app.core.push.OpenTarget.Offer
         assertEquals(data["campaignId"], target.campaignId)
         assertTrue("a destination of the closed set", app.core.push.CampaignLink.of(target.deeplink) != app.core.push.CampaignDestination.Discover)
+        assertNotNull("the fixture carries an open proof", data["openSig"])
+        assertEquals(data["openSig"], target.openSig)
+        val report = Wire.json.encodeToJsonElement(CampaignOpenedBody.serializer(), CampaignOpenedBody(target.openSig!!))
+        assertEquals(Wire.json.parseToJsonElement(text("requests", "campaign-opened")), report)
     }
 
     /** Flags the server may add later never fail the read of the account: a value that is not a boolean drops its key. */

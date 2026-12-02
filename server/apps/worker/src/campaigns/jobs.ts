@@ -5,6 +5,8 @@ import {
   CAMPAIGN_COUNTERS_TTL_SECONDS,
   CAMPAIGN_WORK_TTL_SECONDS,
   afterQuiet,
+  campaignOpenKey,
+  campaignOpenSig,
   countersOf,
   jobId,
   localDayKey,
@@ -59,7 +61,11 @@ import { cityZones } from './zones.js';
  *   in the row (one statement). "Came back" stays unmeasured while no
  *   daily active set of those days exists.
  * - `test`: one push to a test account's devices of the campaign's store,
- *   nothing counted; it carries campaign id 0, so its open is never counted.
+ *   nothing counted; it carries campaign id 0 and no open proof, so its open
+ *   is never counted.
+ * - Every push of a send carries the recipient's open proof (`openSig`, a MAC
+ *   of the campaign and the person under a key derived from the public-id
+ *   key), which the open report must send back for the open to count.
  * - `sweep` (hourly, lease 50 min): re-arms scheduled campaigns a lost
  *   `cmp:due` entry would leave behind, ends as failed a sending campaign
  *   whose counters Valkey lost (never sending twice), rebuilds the running set.
@@ -109,7 +115,7 @@ export function dueOf(row: Pick<CampaignRow, 'sendMode' | 'scheduledAtMs' | 'loc
   return afterQuiet(base, zone, quiet);
 }
 
-/** The figures a campaign keeps. */
+/** The figures a campaign keeps; the openers never above the people counted as sent (as the admin wire reads them). */
 export function statsOf(c: CampaignCounters, opened: number, final: boolean): Record<string, unknown> {
   return {
     targeted: c.targeted,
@@ -121,7 +127,7 @@ export function statsOf(c: CampaignCounters, opened: number, final: boolean): Re
     failed: c.failed,
     sent: c.sent,
     devices: c.devices,
-    opened,
+    opened: Math.min(opened, c.sent),
     tracked: c.tracked,
     returned: returnedOf(c, c.checks > 0),
     final,
@@ -372,6 +378,8 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
   const message = row.message as Message;
   const store = args.store;
   const zones = cityZones();
+  // Each recipient's open proof: the API counts an open only with the proof of the person signed in.
+  const openKey = campaignOpenKey(context.config.ids.publicKey);
   const totals: Record<string, number> = { popped: 0 };
   while (budget > 0 && clock() - started < SEND_RUN_MS) {
     if ((await redis.exists(k.campaignCancelled(id))) === 1) break;
@@ -428,7 +436,7 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
           }
           const ttlSeconds = Math.max(60, Math.floor(((dueById.get(t.u) ?? now) + ttlMs - now) / 1_000));
           const delivery = await deliverPush(context, sender, devices, (d) =>
-            pushPayload('offer', { campaignId: id, deeplink: row.deeplink }, { text: textFor(message, d.locale, t.l)!, ttlSeconds }),
+            pushPayload('offer', { campaignId: id, deeplink: row.deeplink, openSig: campaignOpenSig(openKey, id, t.u) }, { text: textFor(message, d.locale, t.l)!, ttlSeconds }),
           );
           add('devices', delivery.sent.length);
           add('cleared', delivery.cleared);

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { encodeCursor } from '@app/shared';
+import { campaignOpenKey, campaignOpenSig } from '@app/shared/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -340,6 +342,51 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(json(await as(chief, 'PUT', '/v1/admin/deck', body))['reason']).toBe('settings_changed');
   });
 
+  it('answers the version a read right after gives, so the next save goes through, also over a stored row of eight weights', async () => {
+    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number };
+    // The weights row as seeded: eight keys, boost and shuffle from the code's defaults.
+    const first = (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
+    const eight = Object.fromEntries(Object.entries(first.weights).filter(([key]) => key !== 'boost' && key !== 'shuffle'));
+    await db.sql.query(`UPDATE public.app_config SET value = $1::jsonb WHERE key = 'deck.weights'`, [JSON.stringify(eight)]);
+    const storedWeights = async () => (await row<{ v: Record<string, number> }>(db, `SELECT value AS v FROM public.app_config WHERE key = 'deck.weights'`)).v;
+    const deckAudits = async () => Number((await row<{ n: string }>(db, `SELECT count(*)::text AS n FROM audit_log WHERE action = 'config.update' AND detail ->> 'key' LIKE 'deck.%'`)).n);
+    const get = async () => (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
+    const put = (base: Deck, change: Partial<Omit<Deck, 'version'>> = {}) =>
+      as(chief, 'PUT', '/v1/admin/deck', { baseVersion: base.version, weights: base.weights, trialWeights: base.trialWeights, refill: base.refill, passReturnDays: base.passReturnDays, ...change });
+
+    const read = await get();
+    expect(read.weights).toMatchObject({ boost: 2, shuffle: 0.6 });
+    // A save of another key: the weights row is left as it is, and the answer's version is the one a read gives.
+    const saved = await put(read, { passReturnDays: read.passReturnDays + 1 });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const answer = saved.json<Deck>();
+    expect(Object.keys(await storedWeights()).sort()).toEqual(Object.keys(eight).sort());
+    const again = await get();
+    expect(answer.version).toBe(again.version);
+    expect(answer).toEqual(again);
+    // The page keeps the answer as its base: its next save goes through without a reload.
+    const second = await put(answer, { refill: { ...answer.refill, queueSize: 210 } });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json<Deck>().version).toBe((await get()).version);
+    // An unchanged save (the ten weights against the stored eight included) writes nothing and answers the same version.
+    const audits = await deckAudits();
+    const before = await row<{ at: string }>(db, `SELECT max(updated_at)::text AS at FROM public.app_config WHERE key LIKE 'deck.%'`);
+    const unchanged = await put(second.json<Deck>());
+    expect(unchanged.statusCode, unchanged.body).toBe(200);
+    expect(unchanged.json<Deck>().version).toBe((await get()).version);
+    expect(await deckAudits()).toBe(audits);
+    expect((await row<{ at: string }>(db, `SELECT max(updated_at)::text AS at FROM public.app_config WHERE key LIKE 'deck.%'`)).at).toBe(before.at);
+    expect(Object.keys(await storedWeights()).sort()).toEqual(Object.keys(eight).sort());
+    // A save that changes a weight writes the full set, and the answer still reads back the same.
+    const weighted = await put(unchanged.json<Deck>(), { weights: { ...first.weights, dist: 1.5 } });
+    expect(weighted.statusCode, weighted.body).toBe(200);
+    expect(weighted.json<Deck>().version).toBe((await get()).version);
+    expect(Object.keys(await storedWeights())).toHaveLength(10);
+    // Put back what the other tests expect.
+    const back = await put(weighted.json<Deck>(), { weights: first.weights, passReturnDays: read.passReturnDays, refill: read.refill });
+    expect(back.statusCode, back.body).toBe(200);
+  });
+
   it("previews a person's deck for the admin who asked only", async () => {
     const viewer = await seedUser(h, { name: 'Viewer' });
     const other = await seedUser(h, { name: 'Candidate' });
@@ -391,15 +438,141 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect((await as(await adminAs(h, 'superadmin'), 'GET', `/v1/admin/deck/preview/${previewId}`)).statusCode).toBe(404);
   });
 
-  it('counts an opened push only for a campaign that sent, with no statement', async () => {
-    const person = await seedUser(h);
-    const unknown = await call(h, '/v1/campaigns/999999/opened', { method: 'POST', token: person.token });
-    expect(unknown.statusCode).toBe(204);
-    expect(statements(unknown)).toBe(0);
-    expect(await h.redis.exists(h.app.keys.campaignOpens('999999'))).toBe(0);
-    await h.redis.hset(h.app.keys.campaignCounters('42'), 'sent', '1');
-    expect((await call(h, '/v1/campaigns/42/opened', { method: 'POST', token: person.token })).statusCode).toBe(204);
-    expect(await h.redis.pfcount(h.app.keys.campaignOpens('42'))).toBe(1);
+  it('lists the figures the campaign page shows: live until the results are final, then the stored ones, read in one pipeline', async () => {
+    type Figures = { sent: number; opened: number } | null;
+    const ended = await draft();
+    const sending = await draft();
+    const final = await draft();
+    const place = (id: string, status: number, stats: Record<string, unknown>) =>
+      db.sql.query(
+        `UPDATE push_campaigns SET status = $2::smallint, starts_at = now() - interval '2 hours', started_at = now() - interval '2 hours',
+                finished_at = CASE WHEN $2::smallint = 3 THEN NULL ELSE now() - interval '1 hour' END, stats = $3::jsonb WHERE id = $1::integer`,
+        [id, status, JSON.stringify(stats)],
+      );
+    // Ended, not final: the end of the send kept opened 0; two people opened it since.
+    await place(ended.id, 4, { targeted: 3, sent: 2, devices: 2, opened: 0, tracked: 1, returned: null, final: false });
+    await place(sending.id, 3, {});
+    // Final: the stored figures, whatever Valkey still holds.
+    await place(final.id, 4, { targeted: 6, sent: 5, devices: 5, opened: 4, tracked: 2, returned: 1, final: true });
+    const k = h.app.keys;
+    await h.redis.hset(k.campaignCounters(ended.id), { targeted: '3', sent: '2', devices: '2', tracked: '1' });
+    await h.redis.pfadd(k.campaignOpens(ended.id), 'p1', 'p2');
+    await h.redis.hset(k.campaignCounters(sending.id), { targeted: '4', sent: '1', devices: '1' });
+    await h.redis.pfadd(k.campaignOpens(sending.id), 'p3');
+    await h.redis.hset(k.campaignCounters(final.id), { targeted: '6', sent: '9', devices: '9' });
+    await h.redis.pfadd(k.campaignOpens(final.id), 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10');
+
+    // Valkey: one pipeline for the page's rows, and no command of a campaign's own sent outside it.
+    const pipelines = vi.spyOn(h.app.redis, 'pipeline');
+    const multis = vi.spyOn(h.app.redis, 'multi');
+    const direct = (['hgetall', 'hget', 'pfcount', 'exists'] as const).map((name) => vi.spyOn(h.app.redis, name));
+    await as(chief, 'GET', '/v1/admin/campaigns?status=draft&limit=50');
+    const [p0, m0] = [pipelines.mock.calls.length, multis.mock.calls.length];
+    const list = await as(chief, 'GET', '/v1/admin/campaigns?limit=50');
+    expect(list.statusCode, list.body).toBe(200);
+    expect(statements(list)).toBe(1);
+    expect(pipelines.mock.calls.length - p0).toBe(1);
+    expect(multis.mock.calls.length - m0).toBe(0);
+    for (const spy of direct) expect(spy.mock.calls.filter((args) => args.some((a) => String(a).includes('cmp:')))).toEqual([]);
+    vi.restoreAllMocks();
+
+    const items = list.json<{ items: { id: string; status: string; results: Figures }[] }>().items;
+    const listed = (id: string) => items.find((i) => i.id === id)?.results;
+    expect(listed(ended.id)).toEqual({ sent: 2, opened: 2 });
+    expect(listed(sending.id)).toEqual({ sent: 1, opened: 1 });
+    expect(listed(final.id)).toEqual({ sent: 5, opened: 4 });
+    // Every campaign of the list reads as on its own page.
+    for (const item of items) {
+      const page = (await as(chief, 'GET', `/v1/admin/campaigns/${item.id}`)).json<{ campaign: { results: Figures } }>().campaign.results;
+      expect(item.results, `campaign ${item.id} (${item.status})`).toEqual(page ? { sent: page.sent, opened: page.opened } : null);
+    }
+  });
+
+  it('never shows more openers than people sent to, on the list and on the page alike', async () => {
+    type Figures = { sent: number; opened: number } | null;
+    const ended = await draft();
+    const sending = await draft();
+    const place = (id: string, status: number, stats: Record<string, unknown>) =>
+      db.sql.query(
+        `UPDATE push_campaigns SET status = $2::smallint, starts_at = now() - interval '2 hours', started_at = now() - interval '2 hours',
+                finished_at = CASE WHEN $2::smallint = 3 THEN NULL ELSE now() - interval '1 hour' END, stats = $3::jsonb WHERE id = $1::integer`,
+        [id, status, JSON.stringify(stats)],
+      );
+    const k = h.app.keys;
+    // Ended, not final: one person counted as sent, two openers (a delivery counted as failed that still arrived).
+    await place(ended.id, 4, { targeted: 2, sent: 1, failed: 1, opened: 0, final: false });
+    await h.redis.hset(k.campaignCounters(ended.id), { targeted: '2', sent: '1', failed: '1', devices: '1' });
+    await h.redis.pfadd(k.campaignOpens(ended.id), 'p1', 'p2');
+    // Sending: a person opened before their batch's counts were written.
+    await place(sending.id, 3, {});
+    await h.redis.hset(k.campaignCounters(sending.id), { targeted: '3' });
+    await h.redis.pfadd(k.campaignOpens(sending.id), 'p3');
+
+    const items = (await as(chief, 'GET', '/v1/admin/campaigns?limit=50')).json<{ items: { id: string; results: Figures }[] }>().items;
+    const page = async (id: string) => (await as(chief, 'GET', `/v1/admin/campaigns/${id}`)).json<{ campaign: { results: { sent: number; opened: number } } }>().campaign.results;
+    expect(items.find((i) => i.id === ended.id)?.results).toEqual({ sent: 1, opened: 1 });
+    expect(await page(ended.id)).toMatchObject({ sent: 1, opened: 1, failed: 1 });
+    expect(items.find((i) => i.id === sending.id)?.results).toEqual({ sent: 0, opened: 0 });
+    expect(await page(sending.id)).toMatchObject({ sent: 0, opened: 0 });
+  });
+
+  it('counts an open only with the proof of a person the campaign was sent to, always 204, with no statement', async () => {
+    const recipient = await seedUser(h);
+    const other = await seedUser(h);
+    // A second recipient, whose own proof comes in shapes that are not the app's body (20 reports a minute each).
+    const second = await seedUser(h);
+    // The worker signs each push with the same derivation from the public-id key both processes hold.
+    const key = campaignOpenKey(h.app.config.ids.publicKey);
+    const id = '424242';
+    const proof = (who: SeededUser, campaign = id) => campaignOpenSig(key, campaign, who.id);
+    const opened = (who: SeededUser, body?: unknown, campaign = id) =>
+      call(h, `/v1/campaigns/${campaign}/opened`, { method: 'POST', token: who.token, ...(body === undefined ? {} : { body }) });
+    // A body sent as written (JSON text that is no object, or another media type the parsers take).
+    const sent = (who: SeededUser, text: string, type = 'application/json') =>
+      call(h, `/v1/campaigns/${id}/opened`, { method: 'POST', token: who.token, body: text, headers: { 'content-type': type } });
+    // The app's body as the shared request fixture has it, carrying the given proof under the fixture's own keys.
+    const fixture = JSON.parse(readFileSync(new URL('../../../packages/shared/fixtures/requests/campaign-opened.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const asTheApp = (sig: string) => Object.fromEntries(Object.keys(fixture).map((name) => [name, sig]));
+    const openers = () => h.redis.pfcount(h.app.keys.campaignOpens(id));
+    const quiet = (label: string, res: Awaited<ReturnType<typeof opened>>) => {
+      expect(res.statusCode, `${label}: ${res.body}`).toBe(204);
+      expect(statements(res), label).toBe(0);
+    };
+
+    // A campaign that never sent: even the right proof plants nothing.
+    quiet('never sent', await opened(recipient, { openSig: proof(recipient) }));
+    expect(await h.redis.exists(h.app.keys.campaignOpens(id))).toBe(0);
+
+    await h.redis.hset(h.app.keys.campaignCounters(id), 'sent', '1');
+    quiet('no body (an older app)', await opened(recipient));
+    quiet('no proof', await opened(recipient, {}));
+    quiet('a wrong proof', await opened(recipient, { openSig: 'AAAAAAAAAAAAAAAA' }));
+    quiet('a malformed proof', await opened(recipient, { openSig: 'not a proof' }));
+    quiet('a proof of another type', await opened(recipient, { openSig: 12 }));
+    quiet('an overlong proof', await opened(recipient, { openSig: `${proof(recipient)}${'x'.repeat(300)}` }));
+    quiet("the proof of another campaign", await opened(recipient, { openSig: proof(recipient, '424243') }));
+    quiet("a non-recipient with a recipient's proof", await opened(other, { openSig: proof(recipient) }));
+    quiet('a non-recipient without one', await opened(other, {}));
+    // Any body the parsers take answers 204: JSON that is no object, the proof sent bare, plain text.
+    for (const text of ['[]', `["${proof(second)}"]`, '"x"', `"${proof(second)}"`, '42', 'true', 'null']) {
+      quiet(`the JSON body ${text}`, await sent(second, text));
+    }
+    quiet('a plain-text body', await sent(second, proof(second), 'text/plain'));
+    // The request fixture's own proof is nobody's here.
+    quiet('the request fixture', await opened(recipient, fixture));
+    expect(await openers()).toBe(0);
+
+    // The recipient's own proof, in the body the app builds, counts them, once however often it comes.
+    quiet('the recipient', await opened(recipient, asTheApp(proof(recipient))));
+    expect(await openers()).toBe(1);
+    quiet('the recipient again', await opened(recipient, { openSig: proof(recipient) }));
+    expect(await openers()).toBe(1);
+    // A key beside the proof is ignored.
+    quiet('the second recipient, with a key beside the proof', await opened(second, { openSig: proof(second), at: 1 }));
+    expect(await openers()).toBe(2);
+    // A test push carries campaign id 0, which the route never takes.
+    expect((await opened(recipient, {}, '0')).statusCode).toBe(400);
+    expect(await h.redis.exists(h.app.keys.campaignOpens('0'))).toBe(0);
   });
 
   it('turns the offers switch on and off with the marketing consent', async () => {

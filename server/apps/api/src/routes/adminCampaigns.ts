@@ -59,7 +59,20 @@ import { z } from 'zod';
 import { actorOf, adminWrite } from '../admin/audit.js';
 import { settingsVersion, stableJson } from '../admin/configRules.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
-import { DEFAULT_AUDIENCE, audienceOf, campaignOf, fieldsInvalid, growthPlanChoices, liveResultsOf, messageOf, segmentOf, timingOf, type LiveResults } from '../admin/growth.js';
+import {
+  DEFAULT_AUDIENCE,
+  audienceOf,
+  campaignOf,
+  fieldsInvalid,
+  growthPlanChoices,
+  liveResultsOfReplies,
+  messageOf,
+  readsLiveResults,
+  resultsOf,
+  segmentOf,
+  timingOf,
+  type LiveResults,
+} from '../admin/growth.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { adminConflict, adminForbidden } from '../admin/problems.js';
 import { callerMay } from '../admin/refs.js';
@@ -216,16 +229,13 @@ const stale = () => adminConflict('stale', 'The campaign changed since it was re
 const locked = () => adminConflict('campaign_locked', 'Only a draft can change.');
 
 async function liveOf(app: FastifyInstance, row: CampaignRow): Promise<{ live: LiveResults | null; hold: CampaignHold | null }> {
-  const status = row.status;
-  const counted = status === campaignStatus.code('sending') || (ENDED.includes(status) && row.stats['final'] !== true);
-  if (!counted && status !== campaignStatus.code('scheduled')) return { live: null, hold: null };
+  const counted = readsLiveResults(row);
+  if (!counted && row.status !== campaignStatus.code('scheduled')) return { live: null, hold: null };
   try {
     const k = app.keys;
     const replies = await app.redis.multi().hgetall(k.campaignCounters(row.id)).pfcount(k.campaignOpens(row.id)).hget(k.campaignHold(), row.id).exec();
-    const hash = (replies?.[0]?.[1] ?? null) as Record<string, string> | null;
-    const opened = Number(replies?.[1]?.[1] ?? 0) || 0;
     const hold = campaignHoldSchema.safeParse(replies?.[2]?.[1]);
-    return { live: counted ? liveResultsOf(hash, opened) : null, hold: hold.success ? hold.data : null };
+    return { live: counted ? liveResultsOfReplies(replies?.[0], replies?.[1]) : null, hold: hold.success ? hold.data : null };
   } catch {
     // Valkey away: the stored figures (if any) are shown.
     return { live: null, hold: null };
@@ -272,14 +282,16 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       const q = request.query;
       const after = readCursorKey(listCursor, q.cursor);
       const rows = await adminCampaignList(app.pg, { statuses: q.status ? FILTER_STATUSES[q.status]! : null, beforeId: after?.id ?? null, limit: q.limit });
-      const sending = rows.slice(0, q.limit).filter((r) => r.status === campaignStatus.code('sending'));
-      const live = new Map<string, { sent: number; opened: number }>();
-      if (sending.length > 0) {
+      // The figures the campaign's page shows: live while it sends and after its end until they are final,
+      // read for the page's rows in one pipeline.
+      const counted = rows.slice(0, q.limit).filter(readsLiveResults);
+      const live = new Map<string, LiveResults | null>();
+      if (counted.length > 0) {
         try {
           const pipe = app.redis.pipeline();
-          for (const r of sending) pipe.hget(app.keys.campaignCounters(r.id), 'sent').pfcount(app.keys.campaignOpens(r.id));
+          for (const r of counted) pipe.hgetall(app.keys.campaignCounters(r.id)).pfcount(app.keys.campaignOpens(r.id));
           const replies = (await pipe.exec()) ?? [];
-          sending.forEach((r, i) => live.set(r.id, { sent: Number(replies[i * 2]?.[1] ?? 0) || 0, opened: Number(replies[i * 2 + 1]?.[1] ?? 0) || 0 }));
+          counted.forEach((r, i) => live.set(r.id, liveResultsOfReplies(replies[i * 2], replies[i * 2 + 1])));
         } catch (error) {
           request.log.warn({ err: error }, 'campaigns: live figures unreadable');
         }
@@ -289,8 +301,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         rows,
         q.limit,
         (r) => {
-          const stats = r.stats as { sent?: unknown; opened?: unknown };
-          const stored = typeof stats.sent === 'number' ? { sent: stats.sent, opened: typeof stats.opened === 'number' ? stats.opened : 0 } : null;
+          const results = resultsOf(r, live.get(r.id) ?? null);
           return {
             id: r.id,
             name: r.name,
@@ -300,7 +311,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
             ...(r.startsAtMs !== null ? { startsAt: wireTime(r.startsAtMs) } : {}),
             ...(r.sendMode === campaignSendMode.code('local') && r.localDate !== null && r.localMinute !== null ? { local: { date: r.localDate, time: wallTime(r.localMinute) } } : {}),
             updatedAt: wireTime(r.updatedAtMs),
-            results: live.get(r.id) ?? stored,
+            results: results ? { sent: results.sent, opened: results.opened } : null,
           };
         },
         (r) => ({ id: r.id }),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AppStore } from './codes.js';
 import { locales, type Locale } from './locale.js';
+import { campaignOpenSigSchema } from './push.js';
 import { storesNamed } from './texts.js';
 
 /**
@@ -192,6 +193,13 @@ export function campaignDeeplink(link: CampaignLink): string {
   const path = LINK_PATHS[link.to];
   return link.to === 'plans' && link.plan && PLAN_IN_LINK.test(link.plan) ? `${path}?plan=${link.plan}` : path;
 }
+
+/**
+ * `POST /v1/campaigns/{id}/opened`: the open proof of the push the app opened (its `openSig`). The open counts
+ * only when the proof is the signed-in person's for that campaign; the answer is 204 either way.
+ */
+export const campaignOpenedBodySchema = z.strictObject({ openSig: campaignOpenSigSchema });
+export type CampaignOpenedBody = z.infer<typeof campaignOpenedBodySchema>;
 
 /** The destination of a stored path; an unknown one is Discover (as the app reads it). */
 export function campaignLinkOf(deeplink: string): CampaignLink {

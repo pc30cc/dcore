@@ -1,10 +1,13 @@
+import { createHmac, hkdfSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  CAMPAIGN_OPEN_SIG,
   adminConfigKeys,
   adminFlagWriteSchema,
   campaignDeeplink,
   campaignIdSchema,
+  campaignOpenedBodySchema,
   campaignTextSchema,
   deckPreviewBandNearKm,
   deckPreviewDistanceOf,
@@ -15,8 +18,21 @@ import {
   flagKeyNamesStore,
   inQuietWindow,
   isLockedResource,
+  pushDataSchema,
+  pushPayload,
 } from '../../src/index.js';
-import { afterQuiet, appTexts, flagApplies, flagBucket, localDayKey, zonedInstant, zoneOffsetMs } from '../../src/server/index.js';
+import {
+  afterQuiet,
+  appTexts,
+  campaignOpenKey,
+  campaignOpenSig,
+  campaignOpenSigMatches,
+  flagApplies,
+  flagBucket,
+  localDayKey,
+  zonedInstant,
+  zoneOffsetMs,
+} from '../../src/server/index.js';
 
 describe('growth rules', () => {
   it('keep the flag bucket of GET /v1/me (sha256 of "<key>:<user id>", first four bytes mod 100)', () => {
@@ -71,6 +87,45 @@ describe('growth rules', () => {
     const offer = JSON.parse(readFileSync(new URL('../../fixtures/push/offer.json', import.meta.url), 'utf8')) as { deeplink: string };
     expect(campaignDeeplink(campaignLinkOf(offer.deeplink))).toBe(offer.deeplink);
     expect(campaignLinkOf(offer.deeplink)).toEqual({ to: 'plans', plan: 'plus' });
+  });
+
+  it('prove a campaign open with a MAC of the campaign and the recipient under a key derived from the public-id key', () => {
+    const secret = Buffer.alloc(32, 7).toString('base64url');
+    const key = campaignOpenKey(secret);
+    // HKDF-SHA256 under its own label: never the public-id key itself.
+    expect(key.equals(Buffer.from(hkdfSync('sha256', Buffer.alloc(32, 7), Buffer.alloc(0), 'campaign-open-sig/v1', 32)))).toBe(true);
+    expect(key.equals(Buffer.from(secret, 'base64url'))).toBe(false);
+    const sig = campaignOpenSig(key, '42', '1287390234923410099');
+    expect(sig).toBe(createHmac('sha256', key).update('42:1287390234923410099').digest().subarray(0, 12).toString('base64url'));
+    expect(sig).toMatch(CAMPAIGN_OPEN_SIG);
+    expect(sig).not.toContain('1287390234923410099');
+    expect(campaignOpenSig(key, '42', '1287390234923410099')).toBe(sig);
+    // Only this person's proof for this campaign matches, under this key.
+    expect(campaignOpenSigMatches(key, '42', '1287390234923410099', sig)).toBe(true);
+    expect(campaignOpenSigMatches(key, '42', '1287390234923410098', sig)).toBe(false);
+    expect(campaignOpenSigMatches(key, '43', '1287390234923410099', sig)).toBe(false);
+    expect(campaignOpenSigMatches(campaignOpenKey(Buffer.alloc(32, 8).toString('base64url')), '42', '1287390234923410099', sig)).toBe(false);
+    // Anything malformed is no proof, without an exception.
+    for (const bad of [undefined, null, 42, '', sig.slice(1), `${sig}A`, `${sig.slice(0, 15)}=`, sig.toUpperCase() === sig ? sig.toLowerCase() : sig.toUpperCase()]) {
+      expect(campaignOpenSigMatches(key, '42', '1287390234923410099', bad)).toBe(false);
+    }
+    expect(() => campaignOpenKey('short')).toThrow(RangeError);
+  });
+
+  it('carry the open proof in the offer push and the open report as the fixtures show it, and never in a test push', () => {
+    const read = (path: string) => JSON.parse(readFileSync(new URL(`../../fixtures/${path}`, import.meta.url), 'utf8')) as Record<string, string>;
+    const offer = read('push/offer.json');
+    const body = read('requests/campaign-opened.json');
+    expect(offer['openSig']).toMatch(CAMPAIGN_OPEN_SIG);
+    expect(campaignOpenedBodySchema.parse(body)).toEqual({ openSig: offer['openSig'] });
+    expect(pushDataSchema.parse(offer)).toEqual(offer);
+    // A campaign push carries it; the test push (campaign 0) goes without one.
+    const text = { title: 'a', body: 'b' };
+    expect(pushPayload('offer', { campaignId: '42', deeplink: '/', openSig: offer['openSig'] }, { text, ttlSeconds: 60 }).data).toEqual({ type: 'offer', campaignId: '42', deeplink: '/', openSig: offer['openSig'] });
+    expect(pushPayload('offer', { campaignId: '0', deeplink: '/' }, { text, ttlSeconds: 60 }).data).toEqual({ type: 'offer', campaignId: '0', deeplink: '/' });
+    expect(() => pushPayload('offer', { campaignId: '42', deeplink: '/', openSig: 'not a proof' }, { text, ttlSeconds: 60 })).toThrow();
+    expect(campaignOpenedBodySchema.safeParse({}).success).toBe(false);
+    expect(campaignOpenedBodySchema.safeParse({ openSig: offer['openSig'], userId: '1' }).success).toBe(false);
   });
 
   it('own their settings keys apart from the generic settings route, and lock the offers switch texts', () => {

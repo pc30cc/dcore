@@ -101,6 +101,7 @@ import app.core.model.ProfileFieldValue
 import app.core.model.ProfilePatch
 import app.core.model.ProfileEvent
 import app.core.model.ProfileReview
+import app.core.model.PushData
 import app.core.model.ReviewState
 import app.core.model.Maintenance
 import app.core.model.MinVersion
@@ -2320,15 +2321,19 @@ class SampleApi(
     // content
 
     // growth
-    override suspend fun campaignOpened(campaignId: Id) = route("campaigns.opened") {
+    // The sample cannot check a proof's MAC: it records a well-formed one; anything else counts nothing (204 either way).
+    override suspend fun campaignOpened(campaignId: Id, openSig: String) = route("campaigns.opened") {
         full()
-        synchronized(_campaignOpens) { _campaignOpens += campaignId }
+        if (PushData.CAMPAIGN_OPEN_SIG.matches(openSig)) synchronized(_campaignOpens) { _campaignOpens += CampaignOpen(campaignId, openSig) }
     }
 
-    private val _campaignOpens = mutableListOf<Id>()
+    /** One open report as the sample received it. */
+    data class CampaignOpen(val campaignId: Id, val openSig: String)
+
+    private val _campaignOpens = mutableListOf<CampaignOpen>()
 
     /** The campaign opens reported, in order, for tests. */
-    val campaignOpens: List<Id> get() = synchronized(_campaignOpens) { _campaignOpens.toList() }
+    val campaignOpens: List<CampaignOpen> get() = synchronized(_campaignOpens) { _campaignOpens.toList() }
 
     /** The marketing consent's version while accepted, for tests. */
     val marketingConsent: Int? get() = consents[ConsentKind.MarketingPush]

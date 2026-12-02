@@ -12,6 +12,7 @@ import {
   realtimeEnvelopeSchema,
   realtimeEventTypes,
   realtimePayloads,
+  requestSchemas,
   responseSchemas,
   type ErrorCode,
   type RealtimeEventType,
@@ -77,6 +78,16 @@ describe('response fixtures', () => {
       expect(isErrorCode(body.code)).toBe(true);
       strict(problemSchemaFor(code), body, name);
     });
+  }
+});
+
+describe('request fixtures', () => {
+  it('has a schema for every file and a file for every schema', () => {
+    expect(names('requests')).toEqual(Object.keys(requestSchemas).sort());
+  });
+
+  for (const [name, schema] of Object.entries(requestSchemas as Record<string, z.ZodType>)) {
+    it(`${name} matches its schema`, () => strict(schema, read('requests', name), name));
   }
 });
 

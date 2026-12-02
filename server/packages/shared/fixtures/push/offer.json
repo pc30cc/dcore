@@ -1,5 +1,6 @@
 {
   "type": "offer",
   "campaignId": "42",
-  "deeplink": "/store?plan=plus"
+  "deeplink": "/store?plan=plus",
+  "openSig": "Jx3fQ0mZtR8bWk-2"
 }

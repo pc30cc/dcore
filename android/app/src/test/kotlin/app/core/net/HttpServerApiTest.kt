@@ -44,6 +44,7 @@ import app.core.testing.Fixtures
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -231,7 +232,7 @@ class HttpServerApiTest {
         Case("sendEvents", HttpMethod.Post, "/v1/events", null, HttpStatusCode.NoContent) {
             sendEvents(listOf(AppEvent("app_open", Instant.parse("2026-11-06T09:14:03.120Z"))))
         },
-        Case("campaignOpened", HttpMethod.Post, "/v1/campaigns/42/opened", null, HttpStatusCode.NoContent) { campaignOpened("42") },
+        Case("campaignOpened", HttpMethod.Post, "/v1/campaigns/42/opened", null, HttpStatusCode.NoContent) { campaignOpened("42", "Jx3fQ0mZtR8bWk-2") },
     )
 
     /** Sign-in and sign-out change the session, so they have tests of their own below. */
@@ -425,9 +426,9 @@ class HttpServerApiTest {
 
     /**
      * The marketing consent's answer is every consent as it stands (the
-     * switch shows it); a campaign open goes out once, with no body and its
-     * id in the path only, and the funnel never sends it again: one more try
-     * is [app.core.push.CampaignOpens]'s to make.
+     * switch shows it); a campaign open goes out once, its id in the path and
+     * the push's open proof as its whole JSON body, and the funnel never sends
+     * it again: one more try is [app.core.push.CampaignOpens]'s to make.
      */
     @Test
     fun theConsentAnswerIsReadAndACampaignOpenIsSentOnce() = runTest {
@@ -447,14 +448,15 @@ class HttpServerApiTest {
             Diag.Silent, clock = clock, retry = RetryPolicy(), pause = {},
         )
         try {
-            HttpServerApi(retrying, session, device, "play", clock).campaignOpened("42")
+            HttpServerApi(retrying, session, device, "play", clock).campaignOpened("42", "Jx3fQ0mZtR8bWk-2")
             fail("expected the gateway failure")
         } catch (expected: ApiError.Http) {
             assertEquals(502, expected.status)
         }
         assertEquals(1, sent.size)
         assertEquals("/v1/campaigns/42/opened", sent.single().url.encodedPath)
-        assertNull(sent.single().bodyText())
+        assertEquals("""{"openSig":"Jx3fQ0mZtR8bWk-2"}""", sent.single().bodyText())
+        assertEquals(ContentType.Application.Json, (sent.single().body as TextContent).contentType.withoutParameters())
     }
 
     /**

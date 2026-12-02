@@ -658,10 +658,12 @@ class SampleApiTest {
         assertNull(again.single { it.kind == app.core.model.ConsentKind.MarketingPush }.withdrawnAt)
         api.setConsent(app.core.model.ConsentKind.MarketingPush, 1, accepted = false)
 
-        api.campaignOpened("42")
-        assertEquals(listOf("42"), api.campaignOpens)
+        // As the server: 204 either way, and only a well-formed proof is taken.
+        api.campaignOpened("42", "Jx3fQ0mZtR8bWk-2")
+        api.campaignOpened("42", "not a proof")
+        assertEquals(listOf(SampleApi.CampaignOpen("42", "Jx3fQ0mZtR8bWk-2")), api.campaignOpens)
         api.setAccountStatus(AccountStatus.Suspended, "Spam reports.")
-        expectProblem(403, ProblemCodes.ACCOUNT_SUSPENDED) { api.campaignOpened("43") }
-        assertEquals(listOf("42"), api.campaignOpens)
+        expectProblem(403, ProblemCodes.ACCOUNT_SUSPENDED) { api.campaignOpened("43", "Jx3fQ0mZtR8bWk-3") }
+        assertEquals(listOf("42"), api.campaignOpens.map { it.campaignId })
     }
 }

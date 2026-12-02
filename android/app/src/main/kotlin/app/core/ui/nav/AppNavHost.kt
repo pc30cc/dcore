@@ -185,8 +185,8 @@ fun AppNavHost(config: Config?) {
 
                 // growth
                 is OpenTarget.Offer -> {
-                    // Reported in the background, once per tap; the destination opens at once.
-                    graph.campaignOpens.opened(target.campaignId)
+                    // Reported in the background, once per tap and only with the push's proof; the destination opens at once.
+                    graph.campaignOpens.opened(target.campaignId, target.openSig)
                     when (val destination = CampaignLink.of(target.deeplink)) {
                         CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
                         CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }

@@ -24,6 +24,7 @@ import app.core.model.CallAcceptance
 import app.core.model.CallBody
 import app.core.model.CallKind
 import app.core.model.CallToken
+import app.core.model.CampaignOpenedBody
 import app.core.model.City
 import app.core.model.CityList
 import app.core.model.Config
@@ -631,9 +632,16 @@ class HttpServerApi(
     // content
 
     // growth
-    // The route's label carries no id (logs name the route only).
-    override suspend fun campaignOpened(campaignId: Id) =
-        client.sendNoContent<Unit>("campaigns.opened", HttpMethod.Post, "v1/campaigns/${seg(campaignId)}/opened", null, null, Idempotency.NONE)
+    // The route's label carries no id (logs name the route only); the body is the proof alone.
+    override suspend fun campaignOpened(campaignId: Id, openSig: String) =
+        client.sendNoContent(
+            "campaigns.opened",
+            HttpMethod.Post,
+            "v1/campaigns/${seg(campaignId)}/opened",
+            CampaignOpenedBody(openSig),
+            CampaignOpenedBody.serializer(),
+            Idempotency.NONE,
+        )
 
     // app
     // A second send answers the same (the server keeps one waiting review), so a lost answer may be asked again.

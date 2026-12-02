@@ -110,9 +110,13 @@ class PushRouterTest {
         assertEquals(OpenTarget.Requests, OpenTargets.of(PushData.NewRequest("5")))
         assertEquals(OpenTarget.Likes, OpenTargets.of(PushData.NewLike(3)))
         assertEquals(null, OpenTargets.of(PushData.CallCancel("9", "ended")))
-        // A campaign push carries the id its open is reported under, and its in-app path.
-        assertEquals(OpenTarget.Offer("42", "/store?plan=plus"), OpenTargets.of(PushData.Offer("42", "/store?plan=plus")))
-        assertEquals(mapOf("type" to "offer", "campaignId" to "42", "deeplink" to "/likes"), OpenTargets.extras(PushData.Offer("42", "/likes")))
+        // A campaign push carries the id its open is reported under, its in-app path and its open proof (a test push has none).
+        assertEquals(OpenTarget.Offer("42", "/store?plan=plus", SIG), OpenTargets.of(PushData.Offer("42", "/store?plan=plus", SIG)))
+        assertEquals(
+            mapOf("type" to "offer", "campaignId" to "42", "deeplink" to "/likes", "openSig" to SIG),
+            OpenTargets.extras(PushData.Offer("42", "/likes", SIG)),
+        )
+        assertEquals(mapOf("type" to "offer", "campaignId" to "0", "deeplink" to "/likes"), OpenTargets.extras(PushData.Offer("0", "/likes")))
         assertEquals("c:12", NotificationTags.of(PushData.NewMessage("12", "13")))
         assertEquals("m:12", NotificationTags.of(PushData.NewMatch("12")))
         assertEquals("likes", NotificationTags.of(PushData.NewLike(3)))
@@ -148,5 +152,26 @@ class PushRouterTest {
         chat.account = null
         assertEquals(PushHandled.Ignored, router.onMessage(push, null, null, 0))
         assertEquals(2, heard.size)
+    }
+
+    /** A campaign push in front is drawn with its open proof, so the tap carries it; a malformed proof is no proof. */
+    @Test
+    fun aCampaignPushInFrontIsDrawnWithItsOpenProof() = runTest {
+        val offer = mapOf("type" to "offer", "campaignId" to "42", "deeplink" to "/likes", "openSig" to SIG)
+        assertEquals(PushHandled.Shown, router.onMessage(offer, "A new plan", "Open it.", 0))
+        assertEquals(PushData.Offer("42", "/likes", SIG), shade.shown.last().first)
+        for (bad in listOf("", "short", SIG + "x", SIG.dropLast(1) + "+", SIG.dropLast(1) + "=", " $SIG")) {
+            router.onMessage(offer + ("openSig" to bad), null, null, 0)
+            assertEquals(bad, PushData.Offer("42", "/likes"), shade.shown.last().first)
+        }
+        router.onMessage(offer - "openSig", null, null, 0)
+        assertEquals(PushData.Offer("42", "/likes"), shade.shown.last().first)
+        // The proof is per person: a push's text form never carries it.
+        assertTrue(shade.shown.none { SIG in it.first.toString() })
+    }
+
+    private companion object {
+        /** The shared offer fixture's proof. */
+        const val SIG = "Jx3fQ0mZtR8bWk-2"
     }
 }

@@ -17,6 +17,13 @@ const DAY = 86_400;
 const httpsUrl = z.url({ protocol: /^https?$/ });
 const decimal = z.string().regex(/^(0|[1-9][0-9]{0,9})$/);
 
+/**
+ * A campaign push's open proof (`openSig`): 16 base64url characters, a keyed MAC of the campaign and the
+ * recipient made by the server. The app sends it back with its open report; it names nobody.
+ */
+export const CAMPAIGN_OPEN_SIG = /^[A-Za-z0-9_-]{16}$/;
+export const campaignOpenSigSchema = z.string().regex(CAMPAIGN_OPEN_SIG, 'must be an open proof');
+
 export interface PushTypeSpec {
   /** `data`: data-only (the app draws, rings or stops); `notification`: drawn by the system from the server's text. */
   kind: 'data' | 'notification';
@@ -128,6 +135,8 @@ export const pushTypes = {
     data: z.strictObject({
       campaignId: decimal,
       deeplink: z.string().regex(/^\/[A-Za-z0-9/_?=&.-]{0,200}$/, 'must be an in-app path'),
+      // Each recipient's own; a test push (campaign id 0) carries none.
+      openSig: campaignOpenSigSchema.optional(),
     }),
   },
 } as const satisfies Record<string, PushTypeSpec>;

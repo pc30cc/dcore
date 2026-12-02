@@ -410,11 +410,13 @@ interface ServerApi {
 
     // growth
     /**
-     * `POST /v1/campaigns/:id/opened`: the app was opened from campaign
-     * [campaignId]'s push (204 whatever the id). Sent once, never retried
-     * here: [app.core.push.CampaignOpens] decides about one more try.
+     * `POST /v1/campaigns/:id/opened` with `{openSig}`: the app was opened
+     * from campaign [campaignId]'s push, whose open proof was [openSig] (204
+     * whatever the id or the proof; the server counts the open only when the
+     * proof is the signed-in person's). Sent once, never retried here:
+     * [app.core.push.CampaignOpens] decides about one more try.
      */
-    suspend fun campaignOpened(campaignId: Id)
+    suspend fun campaignOpened(campaignId: Id, openSig: String)
 
     // app
     /**
