@@ -32,7 +32,14 @@
 #
 # --image-keep prints the names of its own environment, one per line, sorted,
 # except the proxy variables a builder hands to build steps (http_proxy and
-# the like, in any case): the image's ENV (and the stage's ARG) names.
+# the like, in any case) and the platform's own SERVICE_* and COOLIFY_*
+# variables: the image's ENV (and the stage's ARG) names. A platform that
+# injects an ARG line for each of its build-time variables (Coolify's
+# "Inject Build Args to Dockerfile") hands every build step its generated
+# SERVICE_PASSWORD_*/SERVICE_USER_* values; no image declares such a name, and
+# listing them would let every service keep every other service's password.
+# A service that needs one declares it in its own keep file. The count of
+# names left out goes to stderr (names only, never values).
 #
 # Names are taken from the heads of `env` lines. A continuation line of a
 # multi-line value can yield a name that does not exist; unsetting it is
@@ -64,7 +71,7 @@ set -eu
 
 # Internal names are cleared first, so a variable of the same name in the
 # environment can neither steer the scrub nor survive it.
-unset __es_dir __es_only __es_keep __es_file __es_line __es_name __es_names __es_cr __es_dump __es_ro
+unset __es_dir __es_only __es_keep __es_file __es_line __es_name __es_names __es_cr __es_dump __es_ro __es_left
 __es_dir=${ENV_SCRUB_DIR:-/etc/env-scrub}
 __es_only=${ENV_SCRUB_ONLY:-}
 __es_cr=$(printf '\r')
@@ -95,13 +102,21 @@ if [ "${1:-}" = --image-keep ]; then
     echo "env-scrub: cannot run env to list the environment" >&2
     exit 78
   fi
+  __es_left=0
+  __es_dump=''
   for __es_name in $__es_names; do
     case $__es_name in
       [Hh][Tt][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Hh][Tt][Tt][Pp][Ss]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
       [Ff][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Aa][Ll][Ll]_[Pp][Rr][Oo][Xx][Yy] | [Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
+      SERVICE_* | COOLIFY_*) __es_left=$((__es_left + 1)); continue ;;
     esac
-    printf '%s\n' "$__es_name"
-  done | sort -u
+    __es_dump="$__es_dump$__es_name
+"
+  done
+  if [ "$__es_left" -gt 0 ]; then
+    echo "env-scrub: --image-keep left out $__es_left platform build variable(s) (SERVICE_*, COOLIFY_*)" >&2
+  fi
+  printf '%s' "$__es_dump" | sort -u
   exit 0
 fi
 

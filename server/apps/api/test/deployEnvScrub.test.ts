@@ -263,6 +263,33 @@ describe('env-scrub', () => {
     expect(names).toEqual(['ALPHA', 'ENV_SCRUB_DIR', 'NODE_ENV', 'PATH', 'ZED']);
     expect(run.stdout).not.toContain('production');
   });
+
+  it('--image-keep leaves out the platform\'s SERVICE_* and COOLIFY_* build variables, so no image keeps another service\'s password', () => {
+    // Coolify's "Inject Build Args to Dockerfile" adds an ARG for each build-time variable to every stage, generated
+    // passwords included; the keep step then sees them in its environment.
+    const injected = {
+      SERVICE_PASSWORD_PGOWNER: 'generated-not-real',
+      SERVICE_PASSWORD_64_MEDIASIGN: 'generated-not-real-64',
+      SERVICE_USER_MINIO: 'generated-user-not-real',
+      SERVICE_URL_API_8080: 'https://api.example.invalid',
+      COOLIFY_FQDN: 'api.example.invalid',
+    };
+    for (const shell of ['sh', 'bash']) {
+      const run = spawnSync(shell, [SCRUB, '--image-keep'], {
+        env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', NODE_ENV: 'production', BRAND: 'main', ...injected },
+        encoding: 'utf8',
+      });
+      expect(run.status, shell).toBe(0);
+      expect(run.stderr, shell).toBe('env-scrub: --image-keep left out 5 platform build variable(s) (SERVICE_*, COOLIFY_*)\n');
+      const names = run.stdout.trim().split('\n').filter((name) => !SHELL_NAMES.has(name));
+      expect(names, shell).toEqual(['BRAND', 'NODE_ENV', 'PATH']);
+      for (const value of Object.values(injected)) expect(run.stdout + run.stderr, shell).not.toContain(value);
+    }
+    // A service that needs one of them keeps it through its own keep file; the scrub drops the rest at start.
+    const image = 'NODE_ENV\nBRAND\n';
+    const env = envOf(scrub({ ...DIRTY, ...injected }, PRINT_ENV, { service: 'SERVICE_URL_API_8080\n', image }));
+    expect(Object.keys(env).sort()).toEqual(['NODE_ENV', 'PATH', 'SERVICE_URL_API_8080']);
+  });
 });
 
 interface Stage {
