@@ -353,6 +353,13 @@ describe('the jobs page', () => {
     expect(tasks.getByRole('columnheader', { name: 'Last success' }).className).toContain('xl:table-cell');
     expect(taskCell.getByText('Last success').closest('.xl\\:hidden')).not.toBeNull();
     expect(taskCell.getByText('Next').closest('.lg\\:hidden')).not.toBeNull();
+    // Each date-time there stays whole on one line: its spaces are non-breaking.
+    for (const label of ['Last success', 'Next']) {
+      const value = taskCell.getByText(label).querySelector('span')?.textContent ?? '';
+      expect(value, label).toMatch(/\d/);
+      expect(value, label).toContain('\u00a0');
+      expect(value, label).not.toContain(' ');
+    }
   });
 
   it('words the figures of a Discover filters run in each language, with when it runs again as a length of time', async () => {

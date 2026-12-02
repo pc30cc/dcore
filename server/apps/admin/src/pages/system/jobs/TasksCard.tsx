@@ -119,7 +119,7 @@ function LastRun({ task, compact = false }: { task: AdminTask; compact?: boolean
   if (!run) return <span className={cn('text-muted-foreground', compact ? 'text-xs' : 'text-sm')}>{t('jobs.task.never')}</span>;
   const state = runState(run);
   const facts = [
-    formatDateTime(run.at, locale),
+    unbreakable(formatDateTime(run.at, locale)),
     ...(run.durationMs !== null ? [t('jobs.task.took', { duration: unbreakable(formatShortSpan(run.durationMs, locale)) })] : []),
     ...(state === 'failed' || state === 'retrying' ? [t('jobs.task.attempt', { attempt: run.attempt, attempts: run.attempts })] : []),
   ];
@@ -194,12 +194,12 @@ function TaskRow({ task, actions, blocked, onRun }: { task: AdminTask; actions: 
               {/* A task that never ran says so once (its last run above, or in its column). */}
               {ran && (
                 <span>
-                  {t('jobs.col.lastOk')} <span className="text-foreground">{task.lastOkAt ? formatDateTime(task.lastOkAt, locale) : t('jobs.task.never')}</span>
+                  {t('jobs.col.lastOk')} <span className="text-foreground">{task.lastOkAt ? unbreakable(formatDateTime(task.lastOkAt, locale)) : t('jobs.task.never')}</span>
                 </span>
               )}
               {task.nextAt && (
                 <span className="lg:hidden">
-                  {t('jobs.col.next')} <span className="text-foreground">{formatDateTime(task.nextAt, locale)}</span>
+                  {t('jobs.col.next')} <span className="text-foreground">{unbreakable(formatDateTime(task.nextAt, locale))}</span>
                 </span>
               )}
             </span>

@@ -1,7 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronDown, ChevronLeft, ChevronRight, Keyboard, LogOut, Menu, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavigationType, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
@@ -39,7 +39,16 @@ export function AppShell() {
   const { me } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const crumb = usePageCrumb();
+  // A page opened from the menu, a link or the palette starts at its top; back and forward leave the position to the
+  // browser. Only the path counts: a filter, a tab or a cursor kept in the query string does not move the page.
+  const shownPath = useRef(location.pathname);
+  useLayoutEffect(() => {
+    if (shownPath.current === location.pathname) return;
+    shownPath.current = location.pathname;
+    if (navigationType !== NavigationType.Pop) window.scrollTo(0, 0);
+  }, [location.pathname, navigationType]);
   const [open, setOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const drawerFocus = useReturnFocus();
@@ -166,8 +175,9 @@ export function AppShell() {
             <ol className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
               {here ? (
                 <>
-                  <li className="hidden shrink-0 sm:block">{t(here.group)}</li>
-                  <li aria-hidden="true" className="hidden shrink-0 sm:block">
+                  {/* The group only from 1280 wide: below that the page's own name needs the room the header's tools leave. */}
+                  <li className="hidden shrink-0 xl:block">{t(here.group)}</li>
+                  <li aria-hidden="true" className="hidden shrink-0 xl:block">
                     <Separator className="size-3.5 text-border-strong" />
                   </li>
                   <li className="min-w-0 truncate">

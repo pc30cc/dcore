@@ -62,6 +62,8 @@ describe('the admins page', () => {
     });
     renderPanel('/system/admins', api);
     await screen.findByText('Admin 2');
+    // A name keeps its own direction (one starting or ending with a sign reads the same in Persian).
+    expect(screen.getByText('Admin 2').tagName).toBe('BDI');
     expect(screen.getAllByText('Moderator').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0);
     expect(screen.getByText('You')).toBeTruthy();

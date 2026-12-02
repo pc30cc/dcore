@@ -187,6 +187,46 @@ describe('the top bar', () => {
     expect(sectionOf('/nowhere', [{ path: '' }, { path: 'users' }])).toBeNull();
   });
 
+  it('shows the group only from 1280 wide, so the page’s own name keeps its room beside the header’s tools', async () => {
+    agent();
+    renderPanel('/users', fakeApi(users));
+    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    const trail = screen.getByRole('navigation', { name: 'Where you are' });
+    const group = within(trail).getByText('Operations');
+    expect(group.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'xl:block']));
+    expect(group.className).not.toMatch(/(^| )sm:block/);
+  });
+
+  it('opens a new page at its top; a change of query string or going back leaves the scroll to the page and the browser', async () => {
+    agent();
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const { router } = renderPanel('/users', fakeApi({ ...users, 'GET /v1/admin/support/requests': () => ({ items: [], nextCursor: null }) }));
+    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    expect(scrollTo).not.toHaveBeenCalled();
+    // The router commits a page in a transition: the next page is drawn once its code has loaded.
+    await act(async () => {
+      await router.navigate('/support');
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Support' });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+    await act(async () => {
+      await router.navigate('/support?view=closed');
+    });
+    await waitFor(() => expect(router.state.location.search).toBe('?view=closed'));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    expect(router.state.location.pathname).toBe('/users');
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    scrollTo.mockRestore();
+  });
+
   it('keeps the sections in the sidebar, each with its icon, and the jump-to button with its shortcut', async () => {
     agent();
     renderPanel('/users', fakeApi(users));

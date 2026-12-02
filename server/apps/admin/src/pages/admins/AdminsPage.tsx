@@ -135,7 +135,7 @@ export function AdminsPage() {
                         <Avatar size={36} />
                         <span className="grid min-w-0 justify-items-start gap-0.5">
                           <span className="flex flex-wrap items-center gap-2 font-semibold">
-                            {admin.displayName}
+                            <bdi>{admin.displayName}</bdi>
                             {self && <Badge variant="outline">{t('admins.you')}</Badge>}
                           </span>
                           <span dir="ltr" className="max-w-full truncate text-xs text-muted-foreground">

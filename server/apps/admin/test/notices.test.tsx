@@ -128,6 +128,30 @@ describe('a notice on a page', () => {
     await screen.findByText(translate('en', 'hosts.saved', { version: 5 }));
   });
 
+  it('on the hosts page, keeps each date of the signed document whole on one line', async () => {
+    const hosts = { api: ['https://api.example.com'], realtime: ['https://rt.example.com'], rtc: [], cdn: ['https://cdn.example.com'], web: ['https://example.com'] };
+    const view: OriginsAdminView = {
+      saved: true,
+      version: 4,
+      hosts,
+      bootstrap: ['https://cdn.example.com/bootstrap/origins.json'],
+      allowIpHosts: false,
+      defaults: { hosts, bootstrap: [] },
+      signing: { configured: false, kid: null, publicKey: null, trusted: null },
+      document: { version: 4, issuedAt: '2026-12-02T15:30:00.000Z', expiresAt: '2026-12-09T15:30:00.000Z' },
+    };
+    for (const locale of ['en', 'fa'] as const) {
+      resetPanel();
+      signInAs(superadmin);
+      const { unmount } = renderPanel('/hosts', fakeApi({ 'GET /v1/admin/origins': () => view }), { locale });
+      const line = await screen.findByText((_content, element) => element?.tagName === 'SPAN' && /[0-9۰-۹]/.test(element.textContent ?? '') && (element.textContent ?? '').includes('\u00a0') && element.children.length === 0);
+      const dates = (line.textContent ?? '').match(/[^,،:]*[0-9۰-۹]{1,2}:[0-9۰-۹]{2}(\u00a0[^\s,،]+)?/g) ?? [];
+      expect(dates.length, locale).toBeGreaterThan(0);
+      for (const date of dates) expect(date.trim(), locale).not.toMatch(/ /);
+      unmount();
+    }
+  });
+
   it('on the hosts page, words a read that failed in the panel’s language', async () => {
     renderPanel('/hosts', fakeApi({ 'GET /v1/admin/origins': () => problem(503, 'service_unavailable', { detail: 'The store is not reachable.' }) }), { locale: 'fa' });
     await screen.findByText(wholeText(messages.fa['common.error.unavailable']));

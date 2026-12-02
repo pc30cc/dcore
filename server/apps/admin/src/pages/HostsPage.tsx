@@ -14,6 +14,7 @@ import { useI18n } from '@/i18n/useI18n';
 import type { MessageKey } from '@/i18n/messages';
 import { Worded } from '@/i18n/Worded';
 import { ApiError, apiRequest } from '@/lib/api';
+import { unbreakable } from '@/lib/format';
 import { checkForm, formOf, hostsFields, problemsOf, requestOf, type FieldProblem, type HostsField, type HostsForm } from '@/lib/hosts';
 import { fieldText, problemText } from '@/lib/problemText';
 import { onSessionChange } from '@/lib/session';
@@ -76,7 +77,8 @@ export function HostsPage() {
     };
   }, [refresh]);
 
-  const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  // Kept whole on one line inside the sentence (its spaces are non-breaking).
+  const date = (iso: string) => unbreakable(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)));
 
   async function save() {
     if (!form || load.state !== 'ready') return;
