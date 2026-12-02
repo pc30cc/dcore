@@ -290,6 +290,64 @@ describe('env-scrub', () => {
     const env = envOf(scrub({ ...DIRTY, ...injected }, PRINT_ENV, { service: 'SERVICE_URL_API_8080\n', image }));
     expect(Object.keys(env).sort()).toEqual(['NODE_ENV', 'PATH', 'SERVICE_URL_API_8080']);
   });
+
+  it('--image-keep leaves out the credentials among the injected build variables (every variable of the stack), so no image keeps a master key; the images\' own names stay', () => {
+    // The same injection hands the keep step every build-time variable of the stack: here every variable of
+    // .env.example, plus the API's other signing secrets and lower-case names.
+    const stack = readFileSync(join(DEPLOY, 'coolify/.env.example'), 'utf8')
+      .split('\n')
+      .flatMap((line) => /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1] ?? []);
+    const credentials = [
+      ...MASTER_KEYS,
+      'PROVIDER_KEYS',
+      'S3_SECRET_ACCESS_KEY',
+      'ID_PUBLIC_KEY',
+      'ID_BILLING_KEY',
+      'FCM_SERVICE_ACCOUNT_JSON',
+      'PLAY_SERVICE_ACCOUNT_JSON',
+      'SMS_KAVENEGAR_API_KEY',
+      'SMS_SMSIR_API_KEY',
+      'SMS_TELNYX_API_KEY',
+      'BAZAAR_PISHKHAN_API_TOKEN',
+      'BAZAAR_CLIENT_SECRET',
+      'BAZAAR_REFRESH_TOKEN',
+      'CDN_SIGNING_KEY',
+      'PG_ANALYST_PASSWORD',
+      'BACKUP_S3_SECRET_ACCESS_KEY',
+    ];
+    expect(stack).toEqual(expect.arrayContaining(credentials));
+    const extra = ['AUTH_JWT_SECRET', 'AUTH_JWT_PREVIOUS_SECRET', 'db_password', 'api_token', 'Mail_Secret'];
+    // The base images' own ENV names (node, postgis, nginx, valkey, MinIO; a *_FILE name holds a path) and the
+    // Dockerfiles' own.
+    const own = [
+      'NODE_VERSION', 'YARN_VERSION', 'GOSU_VERSION', 'LANG', 'PG_MAJOR', 'PGDATA', 'NGINX_VERSION', 'NJS_VERSION', 'VALKEY_VERSION',
+      'MINIO_ACCESS_KEY_FILE', 'MINIO_SECRET_KEY_FILE', 'MINIO_ROOT_USER_FILE', 'MINIO_ROOT_PASSWORD_FILE', 'MINIO_KMS_SECRET_KEY_FILE',
+      'MINIO_UPDATE_MINISIGN_PUBKEY', 'MINIO_CONFIG_ENV_FILE', 'MC_CONFIG_DIR',
+      'NODE_ENV', 'LOG_PRETTY', 'BRANDS_DIR', 'HOST', 'PORT', 'UV_THREADPOOL_SIZE',
+    ];
+    const valueOf = (name: string): string => `value-of-${name.toLowerCase()}-not-real`;
+    const build = Object.fromEntries([...stack, ...extra, ...own].map((name) => [name, valueOf(name)]));
+    for (const shell of ['sh', 'bash']) {
+      const run = spawnSync(shell, [SCRUB, '--image-keep'], { env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', ...build }, encoding: 'utf8' });
+      expect(run.status, shell).toBe(0);
+      const names = run.stdout.trim().split('\n').filter((name) => !SHELL_NAMES.has(name) && name !== 'SHLVL');
+      for (const name of [...credentials, ...extra]) expect(names, `${shell} ${name}`).not.toContain(name);
+      expect(names.filter((name) => /^(SERVICE|COOLIFY)_/.test(name)), shell).toEqual([]);
+      expect(names, shell).toEqual(expect.arrayContaining(['PATH', ...own]));
+      for (const name of Object.keys(build)) expect(run.stdout + run.stderr, `${shell} ${name}`).not.toContain(valueOf(name));
+      // stderr counts what was left out, by kind (names never printed).
+      const left = Object.keys(build).filter((name) => !names.includes(name));
+      const platform = left.filter((name) => /^(SERVICE|COOLIFY)_/.test(name)).length;
+      expect(run.stderr, shell).toBe(
+        `env-scrub: --image-keep left out ${platform} platform build variable(s) (SERVICE_*, COOLIFY_*)\n` +
+          `env-scrub: --image-keep left out ${left.length - platform} build variable(s) named as credentials (keys, passwords, secrets, tokens)\n`,
+      );
+      // That keep list with a service that keeps only REDIS_URL: the container starts without DATA_KEYS.
+      const env = envOf(scrub({ DATA_KEYS: DIRTY.DATA_KEYS, REDIS_URL: 'redis://kv-not-real', NODE_ENV: 'production' }, PRINT_ENV, { service: 'REDIS_URL\n', image: run.stdout }, shell));
+      delete env['SHLVL'];
+      expect(Object.keys(env).sort(), shell).toEqual(['NODE_ENV', 'PATH', 'REDIS_URL']);
+    }
+  });
 });
 
 interface Stage {

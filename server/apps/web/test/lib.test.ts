@@ -50,11 +50,12 @@ describe('assetLinks', () => {
 });
 
 describe('build settings', () => {
-  it('defaults to the brand API, no Google button and 30 days', () => {
+  it('defaults to the brand API, no Google button, 30 days of grace and 730 days for closed support requests', () => {
     expect(readSettings({}, brandConfig)).toEqual({
       apiOrigin: `https://${brandConfig.domains.api}`,
       googleWebClientId: undefined,
       deletionGraceDays: 30,
+      supportClosedDays: 730,
     });
   });
 
@@ -74,6 +75,16 @@ describe('build settings', () => {
     expect(readSettings({ PUBLIC_DELETION_GRACE_DAYS: '14' }, brandConfig).deletionGraceDays).toBe(14);
     expect(() => readSettings({ PUBLIC_DELETION_GRACE_DAYS: '0' }, brandConfig)).toThrow(SettingsError);
     expect(() => readSettings({ PUBLIC_DELETION_GRACE_DAYS: '2.5' }, brandConfig)).toThrow(SettingsError);
+  });
+
+  it('reads the days a closed support request is kept: 730 by default, whole days from 30 to 3650', () => {
+    expect(readSettings({}, brandConfig).supportClosedDays).toBe(730);
+    expect(readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: ' 365 ' }, brandConfig).supportClosedDays).toBe(365);
+    expect(readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: '30' }, brandConfig).supportClosedDays).toBe(30);
+    expect(readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: '3650' }, brandConfig).supportClosedDays).toBe(3650);
+    for (const bad of ['29', '3651', '2.5', 'two years', '-730']) {
+      expect(() => readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: bad }, brandConfig), bad).toThrow(SettingsError);
+    }
   });
 });
 

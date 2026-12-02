@@ -358,6 +358,29 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: other })).toHaveLength(0);
   });
 
+  it('refuses a retried send and close once the person wrote after the lost reply, even on the current rev, and writes nothing', async () => {
+    const user = await seedUser(h);
+    const ticketId = await filed(user);
+    const clientId = randomUUID();
+    // A plain send went through (rev 0 to 1); its answer was lost.
+    const first = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Refunded.', clientId });
+    expect(first.statusCode).toBe(201);
+    // The person writes back: the request is open again (rev 1 to 2).
+    const wrote = await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: user.token, body: { body: 'It still does not show.' } });
+    expect(wrote.statusCode, wrote.body).toBe(201);
+    const state = () => row<{ rev: number; status: number; closed: boolean }>(db, `SELECT rev, status, closed_at IS NOT NULL AS closed FROM support_tickets WHERE id = $1`, [ticketId]);
+    const before = await state();
+    expect(before).toEqual({ rev: 2, status: 1, closed: false });
+    // The agent's retried send and close, on the rev the page now shows: refused, the request left open for the answer it owes.
+    const retried = await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Refunded.', clientId, close: true, rev: before.rev });
+    expect(retried.statusCode, retried.body).toBe(409);
+    expect(code(retried).reason).toBe('ticket_changed');
+    expect(await state()).toEqual(before);
+    expect(await auditRows(db, { action: 'ticket.update', targetType: 9, targetId: ticketId })).toHaveLength(0);
+    expect(await auditRows(db, { action: 'ticket.reply', targetType: 9, targetId: ticketId })).toHaveLength(1);
+    expect((await detail(ticketId)).status).toBe('open');
+  });
+
   it('leaves the request open when a retried send and close carries an edited text, so the edit goes as its own message and closes it', async () => {
     const user = await seedUser(h);
     const ticketId = await filed(user);

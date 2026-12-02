@@ -1,0 +1,41 @@
+import type { ProcessorHold } from '@app/shared';
+import type { Localized } from './types';
+
+/**
+ * How the privacy page lists `brand.legal.processors` in a `{processors}`
+ * list item: one line per company (`{name}`, `{country}`, what it holds,
+ * and the encrypted note where it holds only encrypted copies), or `none`
+ * when the brand names none yet.
+ */
+export interface ProcessorTexts {
+  line: string;
+  encrypted: string;
+  holds: Readonly<Record<ProcessorHold, string>>;
+  /** Joins two or more holds. */
+  and: string;
+  none: string;
+}
+
+export const processorTexts: Localized<ProcessorTexts> = {
+  en: {
+    line: '{name} ({country}): {holds}',
+    encrypted: '{line}; encrypted copies only',
+    holds: { photos: 'photos', backups: 'database backups' },
+    and: ' and ',
+    none: 'The companies that store copies of photos and backups, and their countries, will be listed here.',
+  },
+  fa: {
+    line: '{name} ({country}): {holds}',
+    encrypted: '{line}؛ فقط نسخه‌های رمزگذاری‌شده',
+    holds: { photos: 'عکس‌ها', backups: 'نسخه‌های پشتیبان پایگاه داده' },
+    and: ' و ',
+    none: 'شرکت‌هایی که نسخه‌هایی از عکس‌ها و نسخه‌های پشتیبان را نگه می‌دارند، همراه با کشورشان، این‌جا فهرست می‌شوند.',
+  },
+  tr: {
+    line: '{name} ({country}): {holds}',
+    encrypted: '{line}; yalnızca şifreli kopyalar',
+    holds: { photos: 'fotoğraflar', backups: 'veritabanı yedekleri' },
+    and: ' ve ',
+    none: 'Fotoğrafların ve yedeklerin kopyalarını saklayan şirketler ve ülkeleri burada listelenecek.',
+  },
+};

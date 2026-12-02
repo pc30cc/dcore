@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../src/i18n/messages';
@@ -134,6 +134,18 @@ describe('sign-in', () => {
     expect(qr.tagName.toLowerCase()).toBe('svg');
     expect(qr.querySelectorAll('path').length).toBeGreaterThan(0);
     expect(screen.getByText(groupSecret(SECRET))).toBeTruthy();
+    // Three numbered steps: the list numbers them, the words carry no number of their own.
+    const steps = within(screen.getByText('Scan this QR code with it, or type the key in by hand.').closest('ol')!).getAllByRole('listitem');
+    expect(steps.map((step) => step.querySelector('span:last-child')?.textContent)).toEqual([
+      'Install an authenticator app on your phone (any app with TOTP codes).',
+      'Scan this QR code with it, or type the key in by hand.',
+      'Enter the 6-digit code the app shows.',
+    ]);
+    for (const step of steps) expect(step.querySelector('span:last-child')?.textContent).not.toMatch(/^\s*[\d۰-۹]/);
+    expect(steps.map((step) => step.querySelector('[aria-hidden="true"]')?.textContent)).toEqual(['1', '2', '3']);
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      for (const key of ['enroll.step1', 'enroll.step2', 'enroll.step3'] as const) expect(messages[locale][key], `${locale} ${key}`).not.toMatch(/^\s*[\d۰-۹]/);
+    }
     // StrictMode runs effects twice: the secret is still asked once (a second ask would replace it).
     expect(api.of('POST /v1/admin/auth/totp/enroll')).toHaveLength(1);
     // No request leaves the page to draw the code.

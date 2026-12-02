@@ -12,11 +12,15 @@ import { brandConfig } from './brand';
  *   none, no Google button).
  * - `PUBLIC_DELETION_GRACE_DAYS`: the days between a deletion request and the
  *   purge, as the server's setting has it (default 30).
+ * - `PUBLIC_SUPPORT_CLOSED_DAYS`: the days a closed support request is kept
+ *   before it is deleted, as the server's support setting has it (default
+ *   730, 30 to 3650).
  */
 export interface SiteSettings {
   apiOrigin: string;
   googleWebClientId: string | undefined;
   deletionGraceDays: number;
+  supportClosedDays: number;
 }
 
 export class SettingsError extends Error {
@@ -58,7 +62,13 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>, 
     throw new SettingsError(`PUBLIC_DELETION_GRACE_DAYS must be a whole number of days from 1 to 365: "${graceText}"`);
   }
 
-  return { apiOrigin, googleWebClientId: clientId, deletionGraceDays };
+  const closedText = env['PUBLIC_SUPPORT_CLOSED_DAYS']?.trim();
+  const supportClosedDays = closedText ? Number(closedText) : 730;
+  if (!Number.isInteger(supportClosedDays) || supportClosedDays < 30 || supportClosedDays > 3650) {
+    throw new SettingsError(`PUBLIC_SUPPORT_CLOSED_DAYS must be a whole number of days from 30 to 3650: "${closedText}"`);
+  }
+
+  return { apiOrigin, googleWebClientId: clientId, deletionGraceDays, supportClosedDays };
 }
 
 /** The process environment wins; PUBLIC_* values may also come from a `.env` file (Vite's `import.meta.env`). */

@@ -27,6 +27,14 @@ export function StateBadge({ member, photoEstimate }: { member: AdminStorageMemb
   const wording = stateWording(member, photoEstimate);
   const state = shownState(member);
   if (!wording || state === null) return null;
+  // A copying walk held back until its next try (a back-off after a failed run) is not copying: it waits.
+  if (state === 'copying' && member.walk?.waitingUntil) {
+    return (
+      <Badge variant="warning" dot data-state="waiting" className="whitespace-normal">
+        <Worded text={(t) => t('storage.state.waiting')} />
+      </Badge>
+    );
+  }
   return (
     <Badge variant={STATE_VARIANT[state]} dot data-state={state} className="whitespace-normal">
       <Worded text={wording} />

@@ -3,6 +3,15 @@ import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 
 /**
+ * The chosen segment: the accent's ink on its soft fill, lifted by a faint
+ * shadow in the light theme; in the dark one, where a shadow does not show
+ * and the fill is a small step from the track, by a hairline of the accent's
+ * line tint (test/contrast.test.ts).
+ */
+export const SEGMENT_CHOSEN =
+  'bg-primary-soft font-semibold text-primary shadow-[0_1px_2px_rgb(17_17_20/0.06)] hover:text-primary dark:shadow-none dark:ring-1 dark:ring-primary-line';
+
+/**
  * A choice of a few words as a segmented control: one radio group, one tab
  * stop (the chosen option), the arrow keys move the choice (left and right
  * follow the page's direction), Home and End go to the first and the last.
@@ -73,7 +82,7 @@ export function Segmented<V extends string>({
             className={cn(
               'inline-flex min-h-8 items-center justify-center rounded-md px-3 py-1 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-10',
               Icon && 'px-2',
-              value === option && 'bg-primary-soft font-semibold text-primary shadow-[0_1px_2px_rgb(17_17_20/0.06)] hover:text-primary dark:shadow-none',
+              value === option && SEGMENT_CHOSEN,
             )}
           >
             {Icon ? (

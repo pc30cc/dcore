@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
 import { fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
 import { hold, moderator, reader, reportDetail, reportSummary } from './moderationFixtures';
 import { detail, reasons } from './userFixtures';
@@ -53,6 +54,22 @@ describe('the report page', () => {
     expect(screen.getByText('2 messages named')).toBeTruthy();
     expect(screen.queryByText('Please stop')).toBeNull();
     expect(api.of(`POST /v1/admin/reports/${ID}/evidence`)).toHaveLength(0);
+  });
+
+  it('says what "Show chat" does in the chat card while nothing is shown, and drops the line once the chat is', async () => {
+    const hint = '“Show chat” opens the reported conversation; the view is recorded in the audit log.';
+    renderPanel(`/moderation/reports/${ID}`, reportApi());
+    expect(await screen.findByText(hint)).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat' }));
+    expect(await screen.findByText('Please stop')).toBeTruthy();
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('names the "Show chat" button in that line by its label, quoted as each language quotes', () => {
+    const quoted = { en: (label: string) => `“${label}”`, fa: (label: string) => `«${label}»`, tr: (label: string) => `“${label}”` };
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      expect(messages[locale]['report.chatHint'], locale).toContain(quoted[locale](messages[locale]['report.showChat']));
+    }
   });
 
   it('shows the chat on request, through the audited view, each side where it belongs', async () => {

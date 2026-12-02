@@ -46,7 +46,8 @@ describe.skipIf(!hasInfrastructure)('admin: provider credentials', () => {
 
   beforeAll(async () => {
     db = await migratedDatabase();
-    h = await startAdminHarness(db, LIVEKIT, { providers: { fetch: fakeFetch, reportEveryMs: 60_000 } });
+    // The Bazaar admin actions the deployment turned on reach a panel-built Bazaar client too.
+    h = await startAdminHarness(db, { ...LIVEKIT, BAZAAR_ADMIN_ACTIONS: 'refund' }, { providers: { fetch: fakeFetch, reportEveryMs: 60_000 } });
     superadmin = await adminAs(h, 'superadmin');
     adminRole = await adminAs(h, 'admin');
     // A role holding the exact grant (restricted permissions need it by name).
@@ -161,6 +162,18 @@ describe.skipIf(!hasInfrastructure)('admin: provider credentials', () => {
     // A stale form is refused.
     const stale = await admin(h, '/v1/admin/providers/bazaar', { kind: 'bazaar', baseVersion: 'A'.repeat(22), enabled: false, settings: oauth }, { token: superadmin.accessToken, method: 'PUT' });
     expect(stale.json()).toMatchObject({ reason: 'settings_changed' });
+    expect((await remove('bazaar')).statusCode).toBe(200);
+    await waitFor(() => h.app.store.verifiers.bazaar === undefined);
+  });
+
+  it('builds a panel Bazaar client with the admin actions the deployment turned on (BAZAAR_ADMIN_ACTIONS)', async () => {
+    expect(h.app.config.bazaarAdminActions).toEqual({ subscription: [], consumable: ['refund'] });
+    expect(h.app.store.verifiers.bazaar).toBeUndefined();
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const res = await put('bazaar', { enabled: true, settings: { packageName: 'com.example.app', rsaPublicKey: rsa, auth: 'pishkhan', clientId: null }, secrets: { pishkhanToken: 'pishkhan-token-2' } });
+    expect(res.statusCode, res.body).toBe(200);
+    await waitFor(() => h.app.store.verifiers.bazaar !== undefined);
+    expect(h.app.store.verifiers.bazaar!.adminActions).toEqual({ subscription: [], consumable: ['refund'] });
     expect((await remove('bazaar')).statusCode).toBe(200);
     await waitFor(() => h.app.store.verifiers.bazaar === undefined);
   });

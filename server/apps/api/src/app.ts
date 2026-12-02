@@ -25,6 +25,7 @@ import { authServicesPlugin, type AuthServicesOptions } from './auth/services.js
 import { createAccessTokens, type AccessTokens } from './auth/tokens.js';
 import type { ApiConfig } from './config.js';
 import { createReadinessProbe, type ReadinessProbe } from './lib/readiness.js';
+import { RouteWords, requestSerializer } from './lib/requestLog.js';
 import { closeRedis, createRedis } from './lib/redis.js';
 import { accountServicesPlugin, type AccountServicesOptions } from './plugins/accountServices.js';
 import { adminAuthPlugin, type AdminAuthOptions } from './plugins/adminAuth.js';
@@ -188,7 +189,9 @@ export function createLogger(config: ApiConfig): Logger {
  * stopping the process.
  */
 export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
-  const logger = deps.logger ?? createLogger(config);
+  // Request lines carry the route's pattern, never the path a client sent nor its query (lib/requestLog.ts).
+  const routeWords = new RouteWords();
+  const logger = (deps.logger ?? createLogger(config)).child({}, { serializers: { req: requestSerializer(routeWords) } });
 
   const app = Fastify({
     loggerInstance: logger,
@@ -205,6 +208,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
     return503OnClosing: true,
     forceCloseConnections: 'idle',
   }).withTypeProvider<ZodTypeProvider>();
+  app.addHook('onRoute', (route) => routeWords.add(route.url));
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);

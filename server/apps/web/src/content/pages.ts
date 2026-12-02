@@ -28,6 +28,9 @@ const privacy: SitePage = {
             'Your activity: likes, matches, messages, reports and blocks.',
             'Purchases: the app store tells us what you bought. We never see your card.',
             'Device data: app version, crash reports and a token to send you notifications.',
+            'Support requests you send in the app: the topic, your messages, the app version and language.',
+            'The days you open the app (a date on your account, and for three days in a cache), used to count active members; staff see only totals, and places with fewer than five people are hidden.',
+            'When we review a new profile we may send you a message about it; we keep it with the record of that decision.',
           ],
         },
         {
@@ -41,12 +44,22 @@ const privacy: SitePage = {
           body: [
             'Other members see what you put on your profile. Companies that host or process data for us (storage, SMS, moderation, notifications) do so under contract and only on our instructions. We disclose data to authorities only when the law requires it or to protect someone from serious harm.',
             'Our staff may view messages when this is needed to keep the service safe or to comply with the law.',
+            'Our support team reads your requests; internal notes are never shown to you.',
+            'Staff may grant, correct or refund purchases and keep an internal note of why; these notes are not shown to you.',
           ],
+        },
+        {
+          heading: 'Where photos and backups are stored',
+          body: ['Photos and copies of our database are stored by these companies, under contract and only on our instructions:'],
+          list: ['{processors}'],
         },
         {
           heading: 'How long we keep it',
           body: [
             'While your account exists. When you delete it, it is hidden from everyone at once, and {graceDays} days later we delete your profile, photos, matches and messages; likes you gave disappear within two more weeks. Purchase records (tax and refund rules) and safety records (reports, moderation decisions and bans, which are kept in a form that does not show your number) are kept for the period the law requires. The exact periods will be listed here before launch.',
+            'Closed support requests are deleted {supportClosedDays} days after they close, unless the law requires us to keep them.',
+            'A deleted photo is deleted from every copy, normally within an hour; copies cached by our delivery network expire within two days. A copy at a provider we cannot reach is deleted when that provider is reachable again. If we stop using a provider that has shut us out, copies we could not delete may stay with it: encrypted copies can no longer be read once we destroy their key and our database backups from before that expire; unencrypted ones are listed in our records of processing. Photos kept under a legal obligation are deleted when it ends.',
+            'Photos we reject, and the photos of suspended or banned accounts, stay only on our main store (for appeals and evidence) and are removed from the other copies; the copies come back if the suspension or ban is lifted.',
           ],
         },
         {
@@ -76,6 +89,9 @@ const privacy: SitePage = {
             'فعالیت شما: لایک‌ها، مچ‌ها، پیام‌ها، گزارش‌ها و مسدودسازی‌ها.',
             'خریدها: فروشگاه اپ به ما می‌گوید چه خریده‌اید. ما هرگز کارت شما را نمی‌بینیم.',
             'اطلاعات دستگاه: نسخه‌ی اپ، گزارش خطا و توکنی برای ارسال اعلان.',
+            'درخواست‌های پشتیبانی که در اپ می‌فرستید: موضوع، پیام‌هایتان، نسخه‌ی اپ و زبان آن.',
+            'روزهایی که اپ را باز می‌کنید (یک تاریخ روی حسابتان، و به مدت سه روز در حافظه‌ی موقت)، برای شمردن کاربران فعال؛ کارکنان فقط جمع کل را می‌بینند و جاهایی که کمتر از پنج نفر دارند پنهان می‌مانند.',
+            'وقتی پروفایل تازه‌ای را بررسی می‌کنیم، ممکن است درباره‌اش پیامی برایتان بفرستیم؛ این پیام را همراه سابقه‌ی همان تصمیم نگه می‌داریم.',
           ],
         },
         {
@@ -89,12 +105,22 @@ const privacy: SitePage = {
           body: [
             'دیگر کاربران آنچه را در پروفایل خود گذاشته‌اید می‌بینند. شرکت‌هایی که داده را برای ما نگه‌داری یا پردازش می‌کنند (ذخیره‌سازی، پیامک، نظارت، اعلان) طبق قرارداد و فقط به دستور ما این کار را می‌کنند. اطلاعات را فقط وقتی قانون الزام کند یا برای جلوگیری از آسیب جدی به کسی، در اختیار مراجع قرار می‌دهیم.',
             'کارکنان ما ممکن است در صورت لزوم، برای حفظ امنیت سرویس یا رعایت قانون، پیام‌ها را ببینند.',
+            'تیم پشتیبانی ما درخواست‌هایتان را می‌خواند؛ یادداشت‌های داخلی هرگز به شما نشان داده نمی‌شوند.',
+            'کارکنان ممکن است خریدی را به شما بدهند، اصلاح کنند یا مبلغش را برگردانند و دلیل آن را در یادداشتی داخلی ثبت کنند؛ این یادداشت‌ها به شما نشان داده نمی‌شوند.',
           ],
+        },
+        {
+          heading: 'عکس‌ها و نسخه‌های پشتیبان کجا نگه‌داری می‌شوند',
+          body: ['عکس‌ها و نسخه‌های پشتیبان پایگاه داده‌ی ما نزد این شرکت‌ها نگه‌داری می‌شوند، طبق قرارداد و فقط به دستور ما:'],
+          list: ['{processors}'],
         },
         {
           heading: 'تا کی نگه‌اش می‌داریم',
           body: [
             'تا وقتی حساب شما وجود دارد. وقتی آن را حذف کنید، بلافاصله از دید همه پنهان می‌شود و {graceDays} روز بعد پروفایل، عکس‌ها، مچ‌ها و پیام‌هایتان را حذف می‌کنیم؛ لایک‌هایی که داده‌اید تا دو هفته‌ی بعد از آن پاک می‌شوند. سوابق خرید (طبق قوانین مالیات و بازپرداخت) و سوابق ایمنی (گزارش‌ها، تصمیم‌های نظارتی و محرومیت‌ها، به شکلی که شماره‌ی شما در آن دیده نمی‌شود) به مدتی که قانون تعیین می‌کند نگه داشته می‌شوند. مدت‌های دقیق پیش از راه‌اندازی این‌جا اعلام می‌شود.',
+            'درخواست‌های پشتیبانیِ بسته‌شده {supportClosedDays} روز پس از بسته شدن حذف می‌شوند، مگر آن‌که قانون نگه‌داشتنشان را الزام کند.',
+            'عکسی که حذف می‌شود از همه‌ی نسخه‌ها پاک می‌شود، معمولاً ظرف یک ساعت؛ نسخه‌هایی که شبکه‌ی توزیع ما موقتاً نگه داشته، ظرف دو روز منقضی می‌شوند. نسخه‌ای که نزد ارائه‌دهنده‌ای است که به آن دسترسی نداریم، وقتی آن ارائه‌دهنده دوباره در دسترس باشد حذف می‌شود. اگر استفاده از ارائه‌دهنده‌ای را که دسترسی ما را بسته کنار بگذاریم، نسخه‌هایی که نتوانستیم حذف کنیم ممکن است نزد آن بمانند: نسخه‌های رمزگذاری‌شده وقتی کلیدشان را از بین ببریم و نسخه‌های پشتیبانِ پیش از آن از پایگاه داده‌ی ما منقضی شوند، دیگر خواندنی نیستند؛ نسخه‌های رمزگذاری‌نشده در سوابق پردازش ما ثبت شده‌اند. عکس‌هایی که به حکم قانون نگه داشته می‌شوند، با پایان آن الزام حذف می‌شوند.',
+            'عکس‌هایی که رد می‌کنیم و عکس‌های حساب‌های تعلیق‌شده یا محروم‌شده فقط در مخزن اصلی ما می‌مانند (برای رسیدگی به اعتراض و به‌عنوان مدرک) و از نسخه‌های دیگر برداشته می‌شوند؛ اگر تعلیق یا محرومیت لغو شود، این نسخه‌ها برمی‌گردند.',
           ],
         },
         {
@@ -124,6 +150,9 @@ const privacy: SitePage = {
             'Etkinliğin: beğeniler, eşleşmeler, mesajlar, şikâyetler ve engellemeler.',
             'Satın almalar: uygulama mağazası neyi satın aldığını bize bildirir. Kartını asla görmeyiz.',
             'Cihaz bilgileri: uygulama sürümü, hata raporları ve bildirim göndermek için bir anahtar.',
+            'Uygulamada gönderdiğin destek talepleri: konu, mesajların, uygulama sürümü ve dili.',
+            'Uygulamayı açtığın günler (hesabında bir tarih ve üç gün boyunca bir önbellekte); aktif üyeleri saymak için kullanılır. Ekibimiz yalnızca toplamları görür, beş kişiden az olan yerler gizlenir.',
+            'Yeni bir profili incelediğimizde sana bununla ilgili bir mesaj gönderebiliriz; bu mesajı o kararın kaydıyla birlikte saklarız.',
           ],
         },
         {
@@ -137,12 +166,22 @@ const privacy: SitePage = {
           body: [
             'Diğer üyeler profiline koyduklarını görür. Verileri bizim için barındıran veya işleyen şirketler (depolama, SMS, denetim, bildirimler) bunu sözleşmeyle ve yalnızca bizim talimatımızla yapar. Verileri resmî makamlarla yalnızca yasa gerektirdiğinde ya da birini ciddi bir zarardan korumak için paylaşırız.',
             'Ekibimiz, hizmeti güvende tutmak ya da yasalara uymak için gerektiğinde mesajları görüntüleyebilir.',
+            'Destek ekibimiz taleplerini okur; iç notlar sana asla gösterilmez.',
+            'Ekibimiz satın almaları tanımlayabilir, düzeltebilir veya iade edebilir ve nedenini bir iç notta tutar; bu notlar sana gösterilmez.',
           ],
+        },
+        {
+          heading: 'Fotoğraflar ve yedekler nerede saklanıyor',
+          body: ['Fotoğraflar ve veritabanımızın yedekleri, sözleşmeyle ve yalnızca bizim talimatımızla şu şirketlerde saklanır:'],
+          list: ['{processors}'],
         },
         {
           heading: 'Ne kadar süre saklıyoruz',
           body: [
             'Hesabın var olduğu sürece. Hesabını sildiğinde hesabın hemen herkesten gizlenir; {graceDays} gün sonra profilini, fotoğraflarını, eşleşmelerini ve mesajlarını sileriz, verdiğin beğeniler de bundan sonraki iki hafta içinde kaybolur. Satın alma kayıtları (vergi ve iade kuralları) ve güvenlik kayıtları (şikâyetler, denetim kararları ve numaranı göstermeyen bir biçimde saklanan yasaklar) yasanın öngördüğü süre boyunca saklanır. Kesin süreler yayından önce burada listelenecek.',
+            'Kapatılan destek talepleri, yasa saklamamızı gerektirmedikçe kapandıktan {supportClosedDays} gün sonra silinir.',
+            'Silinen bir fotoğraf tüm kopyalardan, genellikle bir saat içinde silinir; dağıtım ağımızın önbelleğindeki kopyaların süresi iki gün içinde dolar. Ulaşamadığımız bir sağlayıcıdaki kopya, o sağlayıcıya yeniden ulaşılabildiğinde silinir. Bize erişimi kapatan bir sağlayıcıyı kullanmayı bırakırsak, silemediğimiz kopyalar orada kalabilir: şifreli kopyalar, anahtarlarını yok ettiğimizde ve o tarihten önceki veritabanı yedeklerimizin süresi dolduğunda artık okunamaz; şifresiz olanlar işleme kayıtlarımızda listelenir. Yasal bir yükümlülük nedeniyle saklanan fotoğraflar, bu yükümlülük sona erdiğinde silinir.',
+            'Reddettiğimiz fotoğraflar ile askıya alınmış veya yasaklanmış hesapların fotoğrafları yalnızca ana depomuzda kalır (itirazlar ve kanıt için) ve diğer kopyalardan kaldırılır; askı veya yasak kaldırılırsa kopyalar geri gelir.',
           ],
         },
         {

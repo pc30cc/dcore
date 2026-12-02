@@ -164,6 +164,23 @@ describe('the sending rules', () => {
     await waitFor(() => expect(fake.of('GET /v1/admin/campaign-settings').length).toBeGreaterThan(1));
   });
 
+  it('opens again on the first field that takes typing, the cursor after its text: a digit typed is added, not put in its place', async () => {
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns', api());
+    await user.click(await screen.findByRole('button', { name: 'Sending rules' }));
+    await dialog().findByRole('combobox', { name: 'From' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The rules are read now: the dialog opens on the day's limit (the rate is read-only for this sender).
+    await user.click(screen.getByRole('button', { name: 'Sending rules' }));
+    const perDay = await dialog().findByRole<HTMLInputElement>('textbox', { name: 'Campaigns started a day, at most' });
+    await waitFor(() => expect(document.activeElement).toBe(perDay));
+    const before = perDay.value;
+    expect(perDay.selectionStart).toBe(before.length);
+    await user.keyboard('1');
+    expect(perDay.value).toBe(`${before}1`);
+  });
+
   it('is read-only without campaigns.send', async () => {
     signInAs(drafter);
     renderPanel('/growth/campaigns', api());

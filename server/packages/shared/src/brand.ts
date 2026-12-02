@@ -16,6 +16,27 @@ const httpsUrl = z.url({ protocol: /^https$/ });
 /** A short text per locale; a locale may be missing (the default locale's is used). */
 const localizedText = z.partialRecord(localeSchema, z.string().min(1));
 
+/** What a storage processor of `brand.legal.processors` keeps: member photos, database backups. */
+export const processorHolds = ['photos', 'backups'] as const;
+export type ProcessorHold = (typeof processorHolds)[number];
+
+/**
+ * A company that stores data for the brand, as the privacy page names it:
+ * its name, its country in every locale, whether it holds only encrypted
+ * copies, and what it holds (one value or a list, each value once: the page
+ * prints the list as given). Real entries come from the deployment's own
+ * brand.json, never from the repository.
+ */
+const storageProcessor = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  country: z.record(localeSchema, z.string().trim().min(1).max(60)),
+  encrypted: z.boolean(),
+  holds: z
+    .union([z.enum(processorHolds).transform((hold) => [hold]), z.array(z.enum(processorHolds)).min(1)])
+    .refine((holds) => new Set(holds).size === holds.length, 'lists a value more than once'),
+});
+export type StorageProcessor = z.infer<typeof storageProcessor>;
+
 /** The two stores the Android app ships in. */
 export const storeIds = ['play', 'bazaar'] as const;
 export type StoreId = (typeof storeIds)[number];
@@ -178,6 +199,8 @@ export const brandSchema = z
       supportEmail: z.email(),
       /** Where security reports go (security.txt); the support address when unset. */
       securityEmail: z.email().optional(),
+      /** The storage processors the privacy page lists; without them it says they will be listed. */
+      processors: z.array(storageProcessor).max(12).optional(),
     }),
     /** The website's product copy. Everything here is shown as written (with `{appName}` filled in). */
     site: z

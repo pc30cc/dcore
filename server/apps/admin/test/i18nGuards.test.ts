@@ -451,6 +451,13 @@ describe('the glossary', () => {
     expect(keys.filter((key) => messages.fa[key].includes('نگه‌داری') && !/hold|held/i.test(`${key} ${messages.en[key]}`))).toEqual([]);
   });
 
+  it('words a database term in the language, its own name only as a gloss in parentheses', () => {
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      const bare = keys.filter((key) => /autovacuum/i.test(messages[locale][key].replace(/\(autovacuum\)/g, '')));
+      expect(bare, locale).toEqual([]);
+    }
+  });
+
   it('says the server, not the API, but where the API itself is meant', () => {
     for (const locale of ['fa', 'tr'] as const) {
       expect(keys.filter((key) => /\bAPI/.test(messages[locale][key]) && !NAMES_THE_API.includes(key)), locale).toEqual([]);
@@ -583,5 +590,47 @@ describe('the pages', () => {
     expect(scan("const a = <p>{format('Done at', when)}</p>;")).toEqual(['Done at']);
     // Keys, codes and styles are not words.
     expect(scan("const a = <Badge variant=\"outline\" className=\"text-xs\" data-state=\"open\" permission=\"users.read\">{t('common.save')}</Badge>;")).toEqual([]);
+  });
+});
+
+// ─── Every key in use ─────────────────────────────────────────────────────
+
+/**
+ * Key families the pages name by a computed key (`t(\`gender.${value}\`)`,
+ * `'auditAction.' + action`): a code table's words, a step's, a state's.
+ * A key outside them is written in the pages as it is, or it is dead.
+ */
+const DYNAMIC_KEY_PREFIXES: readonly string[] = [
+  'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
+  'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
+  'consentKind.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
+  'evidence.from.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
+  'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
+  'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'productKind.', 'promptKind.', 'providers.source.',
+  'purchase.refund.', 'purchaseState.', 'reason.moderation.', 'reason.photo.', 'reason.text.', 'report.event.', 'reportContext.', 'reportReason.',
+  'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'stats.metric.', 'stats.provider.',
+  'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
+  'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
+  'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',
+  'support.view.', 'supportCategory.', 'termMatch.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.',
+  'ticketClosed.', 'ticketStatus.', 'users.filter.', 'users.match.', 'walletItem.',
+];
+
+describe('the locale files', () => {
+  const pages = sourceFiles(SRC)
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n');
+  const written = new Set([...pages.matchAll(/['"`]([a-zA-Z][\w.-]*)['"`]/g)].map((match) => match[1]!));
+
+  it('hold no unused key: each is written in the pages, or belongs to a family named by a computed key', () => {
+    const unused = Object.keys(messages.en).filter((key) => !written.has(key) && !DYNAMIC_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)));
+    expect(unused).toEqual([]);
+  });
+
+  it('name each family still by a computed key in the pages (the allowlist holds nothing stale)', () => {
+    const named = (prefix: string) => pages.includes(`\`${prefix}\${`) || new RegExp(`['"]${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]\\s*\\+`).test(pages);
+    expect(DYNAMIC_KEY_PREFIXES.filter((prefix) => !named(prefix))).toEqual([]);
+    // A family holds keys: none is a prefix of nothing.
+    expect(DYNAMIC_KEY_PREFIXES.filter((prefix) => !Object.keys(messages.en).some((key) => key.startsWith(prefix)))).toEqual([]);
   });
 });

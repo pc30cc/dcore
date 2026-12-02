@@ -16,8 +16,10 @@ import {
   createPool,
   insertAuditRows,
   instrumentPool,
-  purgeUnconsentedAnswers,
+  purgeAnswersOf,
+  purgeCandidates,
   runMigrations,
+  statementCounter,
   withTransaction,
   type ContentFieldWrite,
   type Pool,
@@ -252,19 +254,28 @@ describe.skipIf(!hasDatabase)('content catalogue (migration 0040)', () => {
     for (const uid of [kept, withdrawn, gone]) await client.query(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $2, 1)`, [uid, field]);
     const versionOf = async (uid: string) => Number((await client.query<{ v: number }>(`SELECT version AS v FROM profiles WHERE user_id = $1`, [uid])).rows[0]!.v);
     const before = await versionOf(gone);
-    const users: string[] = [];
+    // Read only: the candidates of every chunk, nothing deleted yet.
+    const candidates: string[] = [];
     let after: string | null = null;
     let chunks = 0;
     do {
-      const chunk: { last: string | null; users: string[] } = await purgeUnconsentedAnswers(pool, { fieldIds: [field], consentKind: SENSITIVE, after, limit: 2 });
-      users.push(...chunk.users);
+      const { result: chunk, tally } = await statementCounter.measure(() => purgeCandidates(pool, { fieldIds: [field], consentKind: SENSITIVE, after, limit: 2 }));
+      expect(tally.statements).toBe(1);
+      candidates.push(...chunk.users);
       after = chunk.last;
       chunks += 1;
     } while (after !== null);
     expect(chunks).toBeGreaterThan(1);
-    expect(users.sort()).toEqual([withdrawn, gone].sort());
-    const left = (await client.query<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1`, [field])).rows.map((r) => r.user_id);
-    expect(left).toEqual([kept]);
+    expect(candidates.sort()).toEqual([withdrawn, gone].sort());
+    expect((await client.query(`SELECT 1 FROM profile_field_values WHERE field_id = $1`, [field])).rowCount).toBe(3);
+    // The delete checks the consent again: a candidate who consented meanwhile keeps the answer.
+    await client.query(`UPDATE user_consents SET withdrawn_at = NULL WHERE user_id = $1`, [withdrawn]);
+    const { result: users, tally } = await statementCounter.measure(() => purgeAnswersOf(pool, { fieldIds: [field], consentKind: SENSITIVE, userIds: [...candidates, kept] }));
+    expect(tally.statements).toBe(1);
+    expect(users).toEqual([gone]);
+    const left = (await client.query<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1 ORDER BY user_id`, [field])).rows.map((r) => r.user_id);
+    expect(left).toEqual([kept, withdrawn].sort());
+    expect(await purgeAnswersOf(pool, { fieldIds: [field], consentKind: SENSITIVE, userIds: [gone] })).toEqual([]);
     expect(await versionOf(gone)).toBe(before + 1);
     expect(await clearPurgeMarks(pool, [field])).toEqual([field]);
     expect(await clearPurgeMarks(pool, [field])).toEqual([]);

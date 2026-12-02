@@ -15,6 +15,7 @@ import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { confirmCode, enroll } from '@/lib/auth';
+import { formatNumber } from '@/lib/format';
 import { asApiError, isAbort } from '@/lib/http';
 import { groupSecret, pendingSignIn, type PendingSignIn } from '@/lib/signIn';
 import { signInProblem } from './authErrors';
@@ -40,7 +41,7 @@ export function EnrollPage() {
 type Secret = { state: 'loading' } | { state: 'ready'; enrollment: AdminTotpEnrollment } | { state: 'failed'; message: Wording; alreadySet: boolean };
 
 function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [secret, setSecret] = useState<Secret>({ state: 'loading' });
   const [copied, setCopied] = useState(false);
   const step = useCodeStep(ticket, confirmCode);
@@ -85,10 +86,15 @@ function EnrollStep({ ticket }: { ticket: PendingSignIn }) {
           <CardDescription className="leading-relaxed">{t('enroll.subtitle')}</CardDescription>
         </CardHeader>
         <CardContent className={AUTH_BODY}>
-          {/* Each step's words carry its number. */}
-          <ol className="grid gap-2 rounded-xl border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-secondary-foreground">
-            {STEPS.map((step) => (
-              <li key={step}>{t(step)}</li>
+          {/* The list numbers the steps (a chip in the panel's digits); the words carry none. */}
+          <ol role="list" className="grid gap-2.5 rounded-xl border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-secondary-foreground">
+            {STEPS.map((step, index) => (
+              <li key={step} className="flex items-start gap-2.5">
+                <span aria-hidden="true" className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-card text-xs font-semibold text-foreground tabular-nums ring-1 ring-border">
+                  {formatNumber(index + 1, locale)}
+                </span>
+                <span className="min-w-0">{t(step)}</span>
+              </li>
             ))}
           </ol>
 

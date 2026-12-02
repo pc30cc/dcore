@@ -55,7 +55,6 @@ export const tr = {
   'support.col.status': 'Durum',
   'support.col.assignee': 'Atanan',
   'support.col.activity': 'Son etkinlik',
-  'support.col.tags': 'Etiketler',
   'support.col.closed': 'Kapanış',
   'support.due.in': '{time} kaldı',
   'support.due.over': '{time} gecikti',

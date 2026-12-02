@@ -245,12 +245,18 @@ describe.skipIf(!hasDatabase)('support (migration 0041)', () => {
     const tickets = [await ticketOf(user), await ticketOf(user), await ticketOf(user)];
     await ticketOf(other);
     const page1 = await supportOwnTickets(pool, user, { beforeId: null, limit: 2 });
-    expect(page1.map((t) => t.id)).toEqual([tickets[2], tickets[1]]);
-    expect((await supportOwnTickets(pool, user, { beforeId: page1[1]!.id, limit: 2 })).map((t) => t.id)).toEqual([tickets[0]]);
+    expect(page1.items.map((t) => t.id)).toEqual([tickets[2], tickets[1]]);
+    expect(page1.anyUnread).toBe(false);
+    const page2 = await supportOwnTickets(pool, user, { beforeId: page1.items[1]!.id, limit: 2 });
+    expect(page2.items.map((t) => t.id)).toEqual([tickets[0]]);
+    expect(page2.anyUnread).toBeNull();
 
     const ticket = tickets[0]!;
     const reply = await adminTicketReply(pool, { ticketId: ticket, messageId: await nextId(), adminId, kind: 1, body: 'We fixed it.', close: false, rev: null, clientId: null });
     expect(reply.outcome).toBe('written');
+    // The answer is on the oldest request, past the first page: the first page says so; another person's list does not.
+    expect(await supportOwnTickets(pool, user, { beforeId: null, limit: 2 })).toMatchObject({ items: [{ unread: false }, { unread: false }], anyUnread: true });
+    expect((await supportOwnTickets(pool, other, { beforeId: null, limit: 2 })).anyUnread).toBe(false);
     await adminTicketReply(pool, { ticketId: ticket, messageId: await nextId(), adminId, kind: 2, body: 'Refunded by hand.', close: false, rev: null, clientId: null });
     expect(await supportOwnMessages(pool, other, ticket, { beforeId: null, limit: 10 })).toBeNull();
     const firstPage = await supportOwnMessages(pool, user, ticket, { beforeId: null, limit: 1 });

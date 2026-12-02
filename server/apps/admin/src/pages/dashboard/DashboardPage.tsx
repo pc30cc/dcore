@@ -40,17 +40,11 @@ import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber, formatTime } from '@/lib/format';
-import { sectionGroups } from '@/lib/sections';
 import { can } from '@/lib/session';
 import { formatMoney, formatPercent, formatSpan, ratio, useStatsLive } from '@/lib/stats';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { StorageHealth } from '@/pages/app/storage/StorageCard';
-
-/** Whether a page of the navigation is built (its item has no placeholder number). */
-function built(path: string): boolean {
-  return sectionGroups.some((group) => group.items.some((item) => item.path === path && item.spec === undefined));
-}
 
 /** A table row's header cell (a code attribute, kept out of the JSX). */
 const ROW = 'row';
@@ -306,7 +300,7 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
   const { me } = useSession();
   const q = data.queues;
   const capped = (c: { count: number; more: boolean }) => (c.more ? t('dashboard.countMore', { count: formatNumber(c.count, locale) }) : formatNumber(c.count, locale));
-  const link = (path: string, permission: Permission) => (built(path) && can(me, permission) ? `/${path}` : null);
+  const link = (path: string, permission: Permission) => (can(me, permission) ? `/${path}` : null);
   return (
     <Card className="gap-0 py-0">
       <CardHead icon={Inbox} title={t('dashboard.review.title')} />
@@ -343,7 +337,7 @@ function HealthCard({ data }: { data: AdminStatsLive }) {
   const { t, locale, dir } = useI18n();
   const { me } = useSession();
   const jobs = (data.jobs ?? []).filter((job) => job.waiting + job.active + job.delayed + job.failed > 0);
-  const jobsLink = built('system/jobs') && can(me, 'system.read');
+  const jobsLink = can(me, 'system.read');
   const Arrow = dir === 'rtl' ? ArrowLeft : ArrowRight;
   return (
     <Card className="gap-0 py-0">

@@ -541,15 +541,28 @@ describe('the jobs page', () => {
     expect(partition.getByText('Dec 1, 2026')).toBeTruthy();
     expect(partition.getByText('1,250,000')).toBeTruthy();
     expect(within(messagesBlock.getByTitle('messages_p20261201')).getByText('0')).toBeTruthy();
-    // Three blocks side by side are narrower than their tables from 1024 to 1279 px: each table scrolls inside its block.
+    // Three blocks side by side (lg up) are narrower than four columns: the end of a period (the next row's start) is left out
+    // there, and the size too below xl, so the first day and the rows fit with no inner scroll at 1024 (measured from 1024 to
+    // 1920 in fa, en and tr). A phone and the one-column widths keep what fits. The scroll stays as a last resort.
     for (const block of p.getAllByRole('heading', { level: 3 }).map((h) => h.closest('section')!)) {
       expect(block.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'grid-cols-1']));
-      expect(block.querySelector('table')!.parentElement!.className.split(' ')).toContain('overflow-x-auto');
+      const table = block.querySelector('table')!;
+      expect(table.parentElement!.className.split(' ')).toContain('overflow-x-auto');
+      const [from, to, rows, size] = [...table.querySelectorAll('thead th')].map((th) => th.className.split(' '));
+      expect(from).not.toContain('hidden');
+      expect(rows).not.toContain('hidden');
+      expect(to).toEqual(expect.arrayContaining(['hidden', 'sm:table-cell', 'lg:hidden']));
+      expect(size).toContain('lg:max-xl:hidden');
+      for (const row of table.querySelectorAll('tbody tr')) {
+        const cells = [...row.querySelectorAll('td')].map((td) => td.className.split(' '));
+        expect(cells[1]).toContain('lg:hidden');
+        expect(cells[3]).toContain('lg:max-xl:hidden');
+      }
     }
     const likes = within(p.getByRole('heading', { level: 3, name: 'Likes' }).closest('section')!);
     expect(likes.getByText('37 days')).toBeTruthy();
     expect(likes.getByText('Fewer than 4').className).toContain('text-warning');
-    expect(likes.getByText('High: check autovacuum')).toBeTruthy();
+    expect(likes.getByText('High: check database auto-cleanup (autovacuum)')).toBeTruthy();
     const audit = within(p.getByRole('heading', { level: 3, name: 'Audit log' }).closest('section')!);
     expect(audit.getByText('For good')).toBeTruthy();
     expect(audit.getByText('None for the current period').className).toContain('text-destructive');

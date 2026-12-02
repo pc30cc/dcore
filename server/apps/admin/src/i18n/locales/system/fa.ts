@@ -169,7 +169,7 @@ export const fa = {
   'jobs.col.last': 'آخرین اجرا',
   'jobs.col.lastOk': 'آخرین موفقیت',
   'jobs.task.every': 'هر {duration}',
-  'jobs.task.hourly': 'هر ساعت، دقیقه‌ی {minute}',
+  'jobs.task.hourly': 'هر ساعت، دقیقه‌ی\u00a0{minute}',
   'jobs.task.daily': 'هر روز، ساعت {time}',
   'jobs.task.weekly': 'هر هفته، {day} ساعت {time}',
   'jobs.task.notScheduled': 'زمان‌بندی نشده',
@@ -303,6 +303,6 @@ export const fa = {
   'jobs.partitions.forever': 'همیشه',
   'jobs.partitions.aheadLow': 'کمتر از {premake}',
   'jobs.partitions.noCurrent': 'برای دوره‌ی فعلی پارتیشنی نیست',
-  'jobs.partitions.xidHigh': 'بالا؛ autovacuum را بررسی کنید',
+  'jobs.partitions.xidHigh': 'بالا؛ پاک‌سازی خودکار پایگاه داده (autovacuum) را بررسی کنید',
   'jobs.partitions.list': 'پارتیشن‌ها ({count})',
 } satisfies Record<keyof typeof en, string>;

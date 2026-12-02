@@ -183,6 +183,8 @@ export function createKeys(prefix: string) {
     catalogueBumpPending: () => k('cat', 'catv', 'pending'),
     /** Where an unfinished discovery walk stopped (kv-core, 1 day): `<marker>|<last user id>`, resumed while the marker is unchanged. */
     catalogueWalkCursor: () => k('cat', 'walk'),
+    /** Accounts whose sensitive answers a purge deletes, recorded before the delete; their notes (own view version, `vis:chg`) not written yet (kv-core set, no TTL: emptied as they are written). */
+    fieldsPurgeOwed: () => k('cat', 'purge', 'owed'),
 
     // revenue
     /** One admin action on a purchase at a time (the acting admin's id, kv-core, 120 s; released when it ends). */

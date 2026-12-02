@@ -13,6 +13,7 @@ import { Worded } from '@/i18n/Worded';
 import { useWording } from '@/i18n/useWording';
 import { inDigitsOf, numberInput, typedNumber, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { campaignKeys, saveCampaignSettings, useCampaignSettings } from '@/lib/campaigns';
+import { focusFirstTypingInput } from '@/lib/dialogFocus';
 import { formatPlain } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
@@ -33,7 +34,8 @@ export function CampaignRulesDialog({ onClose }: { onClose: () => void }) {
   const settings = useCampaignSettings();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      {/* Read already (a dialog opened again): the first field that takes typing, the cursor after its text, nothing selected. */}
+      <DialogContent onOpenAutoFocus={focusFirstTypingInput}>
         <DialogHeader>
           <DialogTitle>{t('campaigns.rules')}</DialogTitle>
           <DialogDescription className="sr-only">{t('campaigns.rules')}</DialogDescription>

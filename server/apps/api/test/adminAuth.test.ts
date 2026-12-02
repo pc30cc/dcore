@@ -362,7 +362,7 @@ describe.skipIf(!hasInfrastructure)('admin sign-in', () => {
     expect((await admin(h, '/v1/admin/auth/refresh', {}, { cookie: rotated.value, ip })).statusCode).toBe(401);
   });
 
-  it('clears the refresh cookie only when the refresh carried one, so a refresh racing a sign-in keeps its cookie', async () => {
+  it('clears the refresh cookie only when the refresh ended its session, so a refresh racing a sign-in keeps the new cookie', async () => {
     const ip = freshIp();
     const none = await admin(h, '/v1/admin/auth/refresh', {}, { ip });
     expect(none.statusCode).toBe(401);
@@ -370,22 +370,79 @@ describe.skipIf(!hasInfrastructure)('admin sign-in', () => {
     expect(none.headers['set-cookie']).toBeUndefined();
     expect(statements(none)).toBe(0);
 
-    for (const bad of ['not-a-token', 'rt1.123.not-a-token']) {
+    // A bogus cookie, or one naming no session: refused, and nothing sent that could wipe a cookie set meanwhile.
+    for (const bad of ['not-a-token', 'rt1.123.not-a-token', `ar1.${'9'.repeat(15)}.${'A'.repeat(43)}`]) {
       const refused = await admin(h, '/v1/admin/auth/refresh', {}, { cookie: bad, ip });
-      expect(refused.statusCode).toBe(401);
+      expect(refused.statusCode, bad).toBe(401);
       expect(refused.json()).toMatchObject({ code: 'refresh_invalid' });
-      const cleared = setCookie(refused);
-      expect(cleared?.value).toBe('');
-      expect(cleared?.attributes).toEqual(expect.arrayContaining(['Max-Age=0', 'Path=/v1/admin/auth']));
+      expect(refused.headers['set-cookie'], bad).toBeUndefined();
     }
 
-    // The start-up refresh without a cookie answers after the sign-in: nothing it sends touches the new cookie.
+    // The start-up refresh without a cookie, or with the stale one of a session signed out meanwhile, answers after the
+    // sign-in: nothing it sends touches the new cookie.
     const account = await seedAdmin(h);
+    const old = await signIn(h, account, ip);
+    expect((await admin(h, '/v1/admin/auth/logout', {}, { cookie: old.cookie, ip })).statusCode).toBe(204);
     const session = await signIn(h, account, ip);
     const late = await admin(h, '/v1/admin/auth/refresh', {}, { ip });
     expect(late.statusCode).toBe(401);
     expect(late.headers['set-cookie']).toBeUndefined();
+    const stale = await admin(h, '/v1/admin/auth/refresh', {}, { cookie: old.cookie, ip });
+    expect(stale.json()).toMatchObject({ code: 'refresh_invalid' });
+    expect(stale.headers['set-cookie']).toBeUndefined();
     expect((await admin(h, '/v1/admin/auth/refresh', {}, { cookie: session.cookie, ip })).statusCode).toBe(200);
+  });
+
+  it('signs out live sessions only: an expired session is no session to end, nor counted when its account is disabled', async () => {
+    const ip = freshIp();
+    const expire = (sessionId: string) => db.sql.query(`UPDATE admin_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1`, [sessionId]);
+    const revokedAt = async (sessionId: string) => (await row<{ revoked_at: Date | null }>(db, `SELECT revoked_at FROM admin_sessions WHERE id = $1`, [sessionId])).revoked_at;
+
+    // One of my sessions, expired: not listed, and not one to sign out.
+    const account = await seedAdmin(h);
+    const mine = await signIn(h, account, ip);
+    const old = await signIn(h, account, ip);
+    await expire(old.sessionId);
+    const listed = await admin(h, '/v1/admin/me/sessions', undefined, { token: mine.accessToken });
+    expect(listed.json<{ items: { id: string }[] }>().items.map((s) => s.id)).toEqual([mine.sessionId]);
+    const gone = await admin(h, `/v1/admin/me/sessions/${old.sessionId}`, undefined, { token: mine.accessToken, method: 'DELETE' });
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json()).toMatchObject({ code: 'not_found', detail: 'No such live session.' });
+    expect(await revokedAt(old.sessionId)).toBeNull();
+    expect(await auditCount(db, 'admin.session_revoke', account.id)).toBe(0);
+
+    // Disabling an admin with one live and one expired session signs out (and counts) the live one.
+    const owner = await seedAdmin(h);
+    const o = await signIn(h, owner, freshIp());
+    const target = await seedAdmin(h, { roles: ['support'] });
+    const live = await signIn(h, target, ip);
+    const lapsed = await signIn(h, target, ip);
+    await expire(lapsed.sessionId);
+    const disabled = await admin(h, `/v1/admin/admins/${target.id}/disable`, {}, { token: o.accessToken });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    const audit = await row<{ detail: { signedOutSessions: number } }>(db, `SELECT detail FROM audit_log WHERE action = 'admin.disable' AND target_id = $1`, [target.id]);
+    expect(audit.detail.signedOutSessions).toBe(1);
+    expect(await revokedAt(live.sessionId)).not.toBeNull();
+    expect(await revokedAt(lapsed.sessionId)).toBeNull();
+    expect((await admin(h, '/v1/admin/me', undefined, { token: live.accessToken })).statusCode).toBe(401);
+  });
+
+  it('gives a refreshed session near its maximum age an access token that ends with it', async () => {
+    const ip = freshIp();
+    const account = await seedAdmin(h);
+    const session = await signIn(h, account, ip);
+    // Two minutes before the session's maximum age: the refresh keeps that end, and so does the access token it signs.
+    const maxSeconds = h.app.adminAuth.sessionMaxSeconds;
+    expect(h.app.adminAuth.accessTokenTtlSeconds).toBeGreaterThan(120);
+    await db.sql.query(`UPDATE admin_sessions SET created_at = now() - make_interval(secs => $2) + interval '2 minutes' WHERE id = $1`, [session.sessionId, maxSeconds]);
+    const refreshed = await admin(h, '/v1/admin/auth/refresh', {}, { cookie: session.cookie, ip });
+    expect(refreshed.statusCode, refreshed.body).toBe(200);
+    const access = adminAccessTokenSchema.parse(refreshed.json());
+    const { expires_ms: sessionEnd } = await row<{ expires_ms: string }>(db, `SELECT (extract(epoch FROM expires_at) * 1000)::bigint::text AS expires_ms FROM admin_sessions WHERE id = $1`, [
+      session.sessionId,
+    ]);
+    expect(Date.parse(access.expiresAt)).toBeLessThanOrEqual(Number(sessionEnd) + 1_000);
+    expect(Date.parse(access.expiresAt)).toBeGreaterThan(Date.now() + 60_000);
   });
 
   it('stops a revoked session: its access token at once (deny list), its cookie at the next refresh', async () => {

@@ -86,31 +86,56 @@ export const discoveryResync = defineQuery(
 );
 
 /**
- * One chunk of a sensitive field's clean-up: of the next `limit` accounts
- * after `after` in primary-key order, the answers to `fieldIds` of those
- * without the sensitive-fields consent (`consentKind`, not withdrawn) are
- * deleted. `last` is null once the table ends; `users` are the accounts
- * whose answers went (their own view and card change).
+ * One chunk of a sensitive field's clean-up, read only: of the next `limit`
+ * accounts after `after` in primary-key order, those holding an answer to
+ * `fieldIds` without the sensitive-fields consent (`consentKind`, not
+ * withdrawn). `last` is null once the table ends. The caller records them
+ * durably (their notes are owed from then on) before
+ * {@link purgeAnswersOf} deletes, so a run that dies after the delete
+ * still knows whose notes to write.
  */
-export const purgeUnconsentedAnswers = defineQuery(
-  { name: 'maint.purgeUnconsented', statements: 1 },
+export const purgeCandidates = defineQuery(
+  { name: 'maint.purgeCandidates', statements: 1 },
   async (db, input: { fieldIds: readonly number[]; consentKind: number; after: string | null; limit: number }): Promise<{ last: string | null; users: string[] }> => {
     const row = await one<{ last: string | null; users: string[] | null }>(
       db,
       sql`
 WITH chunk AS (
   SELECT id FROM users WHERE id > coalesce(${input.after}::bigint, 0) ORDER BY id LIMIT ${input.limit}::integer
-), gone AS (
+)
+SELECT (SELECT max(id) FROM chunk)::text AS last,
+       (SELECT array_agg(c.id::text ORDER BY c.id) FROM chunk c
+         WHERE EXISTS (SELECT 1 FROM profile_field_values v WHERE v.user_id = c.id AND v.field_id = ANY(${input.fieldIds}::smallint[]))
+           AND NOT EXISTS (SELECT 1 FROM user_consents k
+                            WHERE k.user_id = c.id AND k.kind = ${input.consentKind}::smallint AND k.withdrawn_at IS NULL)) AS users`,
+    );
+    return { last: row.last, users: row.users ?? [] };
+  },
+);
+
+/**
+ * Deletes the answers to `fieldIds` of these accounts (the candidates of one
+ * chunk) that still lack the sensitive-fields consent: the consent is
+ * checked again here, so an account that consented meanwhile keeps its
+ * answers. Returns the accounts whose answers went (their own view and card
+ * change).
+ */
+export const purgeAnswersOf = defineQuery(
+  { name: 'maint.purgeAnswersOf', statements: 1 },
+  async (db, input: { fieldIds: readonly number[]; consentKind: number; userIds: readonly string[] }): Promise<string[]> => {
+    const rows = await many<{ user_id: string }>(
+      db,
+      sql`
+WITH gone AS (
   DELETE FROM profile_field_values v
-   USING chunk c
-   WHERE v.user_id = c.id AND v.field_id = ANY(${input.fieldIds}::smallint[])
+   WHERE v.user_id = ANY(${input.userIds}::bigint[]) AND v.field_id = ANY(${input.fieldIds}::smallint[])
      AND NOT EXISTS (SELECT 1 FROM user_consents k
                       WHERE k.user_id = v.user_id AND k.kind = ${input.consentKind}::smallint AND k.withdrawn_at IS NULL)
   RETURNING v.user_id
 )
-SELECT (SELECT max(id) FROM chunk)::text AS last, (SELECT array_agg(DISTINCT gone.user_id::text) FROM gone) AS users`,
+SELECT DISTINCT user_id::text AS user_id FROM gone ORDER BY 1`,
     );
-    return { last: row.last, users: row.users ?? [] };
+    return rows.map((r) => r.user_id);
   },
 );
 

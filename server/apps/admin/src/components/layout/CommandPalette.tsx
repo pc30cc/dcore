@@ -110,7 +110,6 @@ function PaletteBody({ entries, close }: { entries: readonly PaletteEntry[]; clo
               >
                 <Icon className={cn('size-[17px] shrink-0', index === current ? 'text-primary' : 'text-muted-foreground')} strokeWidth={1.75} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate font-medium">{t(entry.label)}</span>
-                {entry.spec !== undefined && <span className="rounded-full border px-2 text-[0.6875rem] text-muted-foreground">{t('nav.soon')}</span>}
                 <span className={cn('shrink-0 text-xs', index === current ? 'text-primary' : 'text-muted-foreground')}>{t(entry.group)}</span>
               </li>
             );

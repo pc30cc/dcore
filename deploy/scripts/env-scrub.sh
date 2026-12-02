@@ -38,8 +38,16 @@
 # "Inject Build Args to Dockerfile") hands every build step its generated
 # SERVICE_PASSWORD_*/SERVICE_USER_* values; no image declares such a name, and
 # listing them would let every service keep every other service's password.
-# A service that needs one declares it in its own keep file. The count of
-# names left out goes to stderr (names only, never values).
+# The same injection hands the step every other variable of the stack, master
+# keys included, so names of credentials are left out too: DATA_KEYS,
+# DATA_KEY_ID, HASH_PEPPERS, HASH_PEPPER_KID, AUTH_JWT_PRIVATE_KEY,
+# AUTH_JWT_SECRET, AUTH_JWT_PREVIOUS_SECRET, ORIGINS_SIGNING_KEY,
+# PROVIDER_KEYS and S3_SECRET_ACCESS_KEY by name, and any name (in any case)
+# holding PASSWORD, SECRET, TOKEN, PEPPER or CREDENTIAL, or ending in _KEY,
+# _KEYS or _JSON. A name ending in _FILE holds a path, never the value (the
+# MinIO base image's own ENV has such names), and stays. A service that needs
+# one of these declares it in its own keep file. The counts of names left out
+# go to stderr (names only, never values).
 #
 # Names are taken from the heads of `env` lines. A continuation line of a
 # multi-line value can yield a name that does not exist; unsetting it is
@@ -71,7 +79,7 @@ set -eu
 
 # Internal names are cleared first, so a variable of the same name in the
 # environment can neither steer the scrub nor survive it.
-unset __es_dir __es_only __es_keep __es_file __es_line __es_name __es_names __es_cr __es_dump __es_ro __es_left
+unset __es_dir __es_only __es_keep __es_file __es_line __es_name __es_names __es_cr __es_dump __es_ro __es_left __es_cred
 __es_dir=${ENV_SCRUB_DIR:-/etc/env-scrub}
 __es_only=${ENV_SCRUB_ONLY:-}
 __es_cr=$(printf '\r')
@@ -103,18 +111,28 @@ if [ "${1:-}" = --image-keep ]; then
     exit 78
   fi
   __es_left=0
+  __es_cred=0
   __es_dump=''
   for __es_name in $__es_names; do
     case $__es_name in
       [Hh][Tt][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Hh][Tt][Tt][Pp][Ss]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
       [Ff][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Aa][Ll][Ll]_[Pp][Rr][Oo][Xx][Yy] | [Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
       SERVICE_* | COOLIFY_*) __es_left=$((__es_left + 1)); continue ;;
+      DATA_KEYS | DATA_KEY_ID | HASH_PEPPERS | HASH_PEPPER_KID | AUTH_JWT_PRIVATE_KEY | AUTH_JWT_SECRET | AUTH_JWT_PREVIOUS_SECRET | ORIGINS_SIGNING_KEY | PROVIDER_KEYS | S3_SECRET_ACCESS_KEY)
+        __es_cred=$((__es_cred + 1)); continue ;;
+      *_[Ff][Ii][Ll][Ee]) ;;
+      *[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]* | *[Ss][Ee][Cc][Rr][Ee][Tt]* | *[Tt][Oo][Kk][Ee][Nn]* | *[Pp][Ee][Pp][Pp][Ee][Rr]* | *[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*)
+        __es_cred=$((__es_cred + 1)); continue ;;
+      *_[Kk][Ee][Yy] | *_[Kk][Ee][Yy][Ss] | *_[Jj][Ss][Oo][Nn]) __es_cred=$((__es_cred + 1)); continue ;;
     esac
     __es_dump="$__es_dump$__es_name
 "
   done
   if [ "$__es_left" -gt 0 ]; then
     echo "env-scrub: --image-keep left out $__es_left platform build variable(s) (SERVICE_*, COOLIFY_*)" >&2
+  fi
+  if [ "$__es_cred" -gt 0 ]; then
+    echo "env-scrub: --image-keep left out $__es_cred build variable(s) named as credentials (keys, passwords, secrets, tokens)" >&2
   fi
   printf '%s' "$__es_dump" | sort -u
   exit 0

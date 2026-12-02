@@ -1,3 +1,4 @@
+import { filterApplies } from '@app/shared';
 import type { FilterField } from './settings.js';
 
 /**
@@ -29,8 +30,7 @@ export function compileFilters(
   const out: CompiledFilter[] = [];
   for (const [key, values] of Object.entries(filters)) {
     const field = fields.get(key);
-    if (!field || values.length === 0) continue;
-    if (field.premium && !options.paid) continue;
+    if (!filterApplies(field, options) || values.length === 0) continue;
     if (field.kind === 'choice') {
       out.push({ kind: 'choice', codes: new Set(values.map((option) => field.slot * 256 + option)) });
     } else if (values.length === 2) {

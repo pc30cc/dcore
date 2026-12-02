@@ -22,9 +22,7 @@ import { idSchema, timeSchema } from './common.js';
  * (`totpRequired`).
  */
 
-/** Passwords: at least 12 characters (Unicode code points, NFKC), at most 128. */
-export const ADMIN_PASSWORD_MIN = 12;
-export const ADMIN_PASSWORD_MAX = 128;
+export { ADMIN_PASSWORD_MAX, ADMIN_PASSWORD_MIN } from './limits.js';
 
 /** The largest admin id (admin_users.id is an integer column). */
 export const ADMIN_ID_MAX = 2_147_483_647;

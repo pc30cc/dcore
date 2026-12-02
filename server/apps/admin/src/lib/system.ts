@@ -301,8 +301,9 @@ export function nextCronAt(schedule: { hour: number; minute: number; day?: numbe
 /**
  * A schedule in words ("Every 30 sec", "Hourly, minute 47", "Daily, 6:47 AM"):
  * an hourly, daily or weekly cron in the browser's time (minute, time of day
- * and weekday), as every other time on the page, the time of day never
- * broken across lines; a cron no rule reads is shown as written.
+ * and weekday), as every other time on the page, the time of day and the
+ * hourly "minute 47" never broken across lines (the templates join the word
+ * and its number with U+00A0); a cron no rule reads is shown as written.
  */
 export function scheduleText(schedule: Schedule, t: Translate, locale: Locale, now: Date = new Date()): string {
   switch (schedule.kind) {

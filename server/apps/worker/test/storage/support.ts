@@ -255,6 +255,22 @@ export interface Bench {
 const PRIVATE = 'uploads';
 const MEDIA = 'media';
 
+/** A step of the bench's close that has not ended this soon is left behind (the database and the keys still go). */
+export const CLOSE_STEP_MS = 20_000;
+
+/** `work`, or a rejection naming `what` once `ms` pass without an answer. */
+async function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not end within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function bench(
   options: {
     concurrency?: number;
@@ -264,6 +280,8 @@ export async function bench(
     local?: { admit: (address: string, port: number) => boolean } | undefined;
     /** The jobs' and the pool's logger (silent by default). */
     log?: pino.Logger;
+    /** How long each step of `close()` may take ({@link CLOSE_STEP_MS} by default). */
+    closeStepMs?: number;
   } = {},
 ): Promise<Bench> {
   const db = await migratedDatabase();
@@ -361,14 +379,34 @@ export async function bench(
     context,
     sibling: (processId) => new StoragePool({ ...poolOptions, processId }),
     async close() {
-      await ids.stop();
-      await pool.close();
-      await closeSocialQueues(redis);
-      await pg.end();
-      const left = await redis.keys(`${prefix}*`);
-      if (left.length > 0) await redis.del(...left);
-      await redis.quit();
-      await db.drop();
+      // Every step is tried whatever an earlier one did (a rejection, or no answer within its limit, is kept and
+      // raised at the end), and the keys and the database go in any case: a `t_wk_*` database left behind is
+      // removed by nobody.
+      const failures: unknown[] = [];
+      const attempt = async (what: string, step: () => Promise<unknown>): Promise<void> => {
+        try {
+          await within(step(), options.closeStepMs ?? CLOSE_STEP_MS, what);
+        } catch (error) {
+          failures.push(error);
+        }
+      };
+      try {
+        await attempt('ids.stop', () => ids.stop());
+        await attempt('pool.close', () => pool.close());
+        await attempt('closeSocialQueues', () => closeSocialQueues(redis));
+        await attempt('pg.end', () => pg.end());
+      } finally {
+        await attempt('key cleanup', async () => {
+          const left = await redis.keys(`${prefix}*`);
+          if (left.length > 0) await redis.del(...left);
+        });
+        await attempt('redis.quit', () => redis.quit().catch((error: unknown) => {
+          redis.disconnect();
+          throw error;
+        }));
+        await db.drop();
+      }
+      if (failures.length > 0) throw failures[0];
     },
   };
 }

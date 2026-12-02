@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { adminStorageRemove } from '@app/db';
+import { adminStorageRemove, deletePhoto } from '@app/db';
 import { newStorageWalkId, photoVariantKey, storageJobIds, storageMarkKey, type ListObjectsOptions, type ListObjectsResult } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PROOF_CHUNK } from '../../src/storage/members.js';
@@ -14,7 +14,8 @@ import { addMember, bench, copy, deletes, drainQueues, fakeJob, mirror, person, 
  * (ours, no member's), and the same place can be added, tested and emptied
  * again. An empty walk already running on a member that turns out to be the
  * deployment store under another spelling stops deleting as soon as the
- * deployment store's notice names it.
+ * deployment store's notice names it. While that notice names no member, a
+ * mirror's delete chain takes only what is gone everywhere.
  */
 
 const MEDIA = 'media';
@@ -271,6 +272,39 @@ describe.skipIf(!hasDatabase || !hasRedis)('storage follow-ups (PostgreSQL, Valk
     expect(await deletes(b, m.id)).toMatchObject({ outcome: 'done', proven: 1 });
     expect(onMirror(m.store, m.id, p)).toEqual([]);
     await named(null);
+  }, 60_000);
+
+  it('deletes only what is gone everywhere through a mirror while the deployment store\'s notice names no member: a rejected photo it keeps stays on the mirror until the notice clears', async () => {
+    const m = await mirror(b);
+    const user = await person(b);
+    const rejected = await photo(b, user);
+    const gone = await photo(b, user);
+    await copy(b, m.id, rejected);
+    await copy(b, m.id, gone);
+    await reject(b, rejected, 7);
+    expect(await deletePhoto(b.pg, user, gone, 0)).toMatchObject({ kind: 'deleted' });
+    expect(await targets(b, rejected)).toContain(m.id);
+    expect(await targets(b, gone)).toContain(m.id);
+    const unnamed = async (on: boolean) =>
+      b.db.admin.query(`UPDATE storage_member_state SET notice = $1::jsonb WHERE member_id = 0`, [on ? JSON.stringify([{ code: 'location_conflict', at: Date.now() }]) : null]);
+    const targetOf = async (photoId: string) =>
+      (await b.db.admin.query<{ attempts: number; due: boolean }>(`SELECT attempts, not_before <= now() AS due FROM storage_delete_targets WHERE member_id = $1 AND photo_id = $2`, [m.id, photoId])).rows[0];
+
+    // A mark at the deployment store's place that no member carries: this mirror may be that place under another
+    // spelling. The gone photo (deleted on the deployment store too) is proven and closed; the rejected one, kept
+    // there as evidence, is neither claimed nor attempted, and its copy stays.
+    await unnamed(true);
+    expect(await deletes(b, m.id)).toMatchObject({ outcome: 'done', proven: 1, failed: 0, dropped: 0, deferred: 0 });
+    expect(await targets(b, gone)).not.toContain(m.id);
+    expect(onMirror(m.store, m.id, gone)).toEqual([]);
+    expect(await targetOf(rejected)).toEqual({ attempts: 0, due: true });
+    expect(onMirror(m.store, m.id, rejected)).toEqual([320, 640, 1080]);
+
+    // The notice cleared: the rejected photo's copy goes too.
+    await unnamed(false);
+    expect(await deletes(b, m.id)).toMatchObject({ outcome: 'done', proven: 1 });
+    expect(await targetOf(rejected)).toBeUndefined();
+    expect(onMirror(m.store, m.id, rejected)).toEqual([]);
   }, 60_000);
 
   it('ends an orphan walk quietly while the deployment store\'s notice names no member, and holds it back when it names this one (review r1)', async () => {

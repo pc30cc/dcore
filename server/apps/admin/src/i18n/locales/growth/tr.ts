@@ -294,7 +294,6 @@ export const tr = {
   'deck.preview.up': '{count} sıra yukarı',
   'deck.preview.down': '{count} sıra aşağı',
   'deck.preview.new': 'Yeni',
-  'deck.preview.part': '{name}: {value}',
   'deck.preview.details': 'Puan ayrıntıları',
   'deck.preview.distance': 'Uzaklık',
   'deck.preview.under': '{km} km’den az',

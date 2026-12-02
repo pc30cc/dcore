@@ -7,12 +7,18 @@ import { useMemo, useRef } from 'react';
  * without one (a read-only view's inputs are disabled) keeps Radix's focus.
  */
 export function focusFirstInput(event: Event): void {
-  focusFirstOf(event, 'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled)');
+  focusFirstOf(event, 'input:not([type="hidden"]):not([aria-hidden="true"]):not(:disabled), textarea:not(:disabled)');
 }
 
-/** As {@link focusFirstInput}, past read-only inputs (a key fixed once saved): the first field that takes typing. */
+/**
+ * As {@link focusFirstInput}, past read-only inputs (a key fixed once saved) and boxes that take no text (a switch's
+ * own hidden input, a checkbox): the first field that takes typing.
+ */
 export function focusFirstTypingInput(event: Event): void {
-  focusFirstOf(event, 'input:not([type="hidden"]):not([readonly]):not(:disabled), textarea:not([readonly]):not(:disabled)');
+  focusFirstOf(
+    event,
+    'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([aria-hidden="true"]):not([readonly]):not(:disabled), textarea:not([readonly]):not(:disabled)',
+  );
 }
 
 function focusFirstOf(event: Event, selector: string): void {

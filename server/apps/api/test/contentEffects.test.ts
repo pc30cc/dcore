@@ -9,6 +9,8 @@ import {
   FakeRealtimePublisher,
   cellCentre,
   homeCell,
+  markProfilesChanged,
+  readDeckHead,
   requestCatalogueBump,
   runRecordSchema,
   writeDeck,
@@ -19,7 +21,7 @@ import { Queue } from 'bullmq';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, migratedDatabase, row, seedUser, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, row, seedUser, statements, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 
@@ -378,4 +380,122 @@ describe.skipIf(!hasInfrastructure)('a field made sensitive while the walk waits
     expect(await deck()).toEqual([dan.publicUid]);
     await (await queue.getJob(FIELDS_RESYNC_JOB_ID))?.remove();
   }, 120_000);
+});
+
+describe.skipIf(!hasInfrastructure)('sensitive filters on rebuilt deck cards follow the refill (PostgreSQL, Valkey)', () => {
+  let db: TestDatabase;
+  let h: AdminHarness;
+  let owner: AdminSession;
+  const media: MediaStore = {
+    storage: new FakeObjectStorage(),
+    privateBucket: 'uploads',
+    mediaBucket: 'media',
+    urls: new CdnUrlSigner({ baseUrl: 'https://cdn.test.invalid', signingKey: CDN_KEY, scheme: 'hmac' }),
+  };
+
+  beforeAll(async () => {
+    db = await migratedDatabase();
+    // Jobs only recorded: no worker moves the catalogue version between the reads below.
+    h = await startAdminHarness(db, {}, { jobs: new MemoryJobProducer(), media });
+    owner = await adminAs(h, 'superadmin');
+  }, 120_000);
+
+  afterAll(async () => {
+    await h?.close();
+    await db?.drop();
+  });
+
+  /** An active person in discovery who agreed to sensitive fields: location, two approved photos, approved texts. */
+  async function located(name: string, gender: number, interestedIn: number, cell: string) {
+    const user = await seedUser(h, { name, gender, interestedIn, country: 'TR' });
+    const centre = cellCentre(cell);
+    await db.sql.query(`UPDATE profiles SET text_state = 2, about = 'Hello' WHERE user_id = $1`, [user.id]);
+    await db.sql.query(`INSERT INTO user_consents (user_id, kind, version) VALUES ($1, 4, 1)`, [user.id]);
+    await db.sql.query(
+      `INSERT INTO user_locations (user_id, home_h3, source, country, home_geo) VALUES ($1, $2, 1, 'TR', ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography)`,
+      [user.id, cell, centre.lng, centre.lat],
+    );
+    for (let position = 0; position < 2; position += 1) {
+      await db.sql.query(
+        `INSERT INTO photos (id, user_id, position, status, width, height, blurhash, blob_ver) VALUES ($1, $2, $3, 3, 1080, 1350, 'L6PZfSi_.AyE', 1)`,
+        [h.app.ids.nextId(), user.id, position],
+      );
+    }
+    return user;
+  }
+
+  it('drops a rebuilt card only for a filter the refill applies: not one on a field turned off, nor a paid one without the plan; warm reads stay at 0 statements', async () => {
+    const field = async (key: string) => {
+      const res = await admin(
+        h,
+        '/v1/admin/fields',
+        { key, kind: 'single', labels: { en: key }, options: [{ labels: { en: 'One' } }, { labels: { en: 'Two' } }], filterable: true, premiumFilter: false, sensitive: true },
+        { token: owner.accessToken, method: 'POST' },
+      );
+      expect(res.statusCode, res.body).toBe(201);
+      return adminFieldResultSchema.parse(res.json()).field;
+    };
+    // `kin` stays an active free filter; `vow` is turned off and `sect` made paid after the viewer saved filters on all three.
+    const kin = await field('kin');
+    const vow = await field('vow');
+    const sect = await field('sect');
+    const off = await located('Off', 1, 4, NEAR);
+    const paid = await located('Paid', 1, 4, NEAR);
+    const fails = await located('Fails', 1, 4, NEAR);
+    const answers: [{ id: string }, number, number, number][] = [
+      [off, 1, 2, 1], // fails only `vow`, the field turned off
+      [paid, 1, 1, 2], // fails only `sect`, the paid filter
+      [fails, 2, 1, 1], // fails `kin`, a filter that applies
+    ];
+    for (const [person, k, v, s] of answers) {
+      await db.sql.query(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $2, $3), ($1, $4, $5), ($1, $6, $7)`, [person.id, kin.id, k, vow.id, v, sect.id, s]);
+    }
+    const viewer = await located('Can', 2, 4, CELL);
+    await expect
+      .poll(async () => (await call(h, '/v1/me/preferences', { method: 'PATCH', token: viewer.token, body: { filters: { kin: [1], vow: [1], sect: [1] } } })).statusCode, {
+        timeout: 5_000,
+      })
+      .toBe(200);
+    const patch = async (id: number, rev: number, body: Record<string, unknown>) => {
+      const res = await admin(h, `/v1/admin/fields/${id}`, { baseRev: rev, ...body }, { token: owner.accessToken, method: 'PATCH' });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await patch(vow.id, vow.rev, { active: false });
+    await patch(sect.id, sect.rev, { premiumFilter: true });
+    await expect
+      .poll(() => {
+        const fields = h.app.cfg.get().fieldsByKey;
+        return [fields.get('vow')?.active, fields.get('sect')?.premiumFilter];
+      }, { timeout: 5_000 })
+      .toEqual([false, true]);
+
+    // The queue was built under the filters; each person's card changed since, so each is built again.
+    const versions = await db.sql.query<{ user_id: string; version: number }>(`SELECT user_id::text, version FROM profiles WHERE user_id = ANY($1::bigint[])`, [
+      [off.id, paid.id, fails.id],
+    ]);
+    const versionOf = (id: string) => versions.rows.find((r) => r.user_id === id)!.version;
+    await writeDeck(h.app.cache, h.app.keys, viewer.id, {
+      kept: [],
+      front: [],
+      back: [off, paid, fails].map((p) => ({ userId: p.id, version: versionOf(p.id), km: 2, flags: 0 })),
+      builtAt: Date.now() - 1_000,
+      cursor: null,
+      exhaustedAt: null,
+    });
+    await markProfilesChanged(h.redis, h.app.keys, [off.id, paid.id, fails.id]);
+    const deck = async () => {
+      const res = await call(h, '/v1/deck', { token: viewer.token });
+      expect(res.statusCode, res.body).toBe(200);
+      return { ids: deckPageSchema.parse(res.json()).cards.map((c) => c.id), statements: statements(res) };
+    };
+
+    // Within budget (the cards, and the viewer's plan once, cold): only the person failing the applied filter leaves.
+    expect((await deck()).ids).toEqual([off.publicUid, paid.publicUid]);
+    await expect.poll(async () => (await readDeckHead(h.app.cache, h.app.keys, viewer.id, 5)).entries.every((e) => e.checkedAt !== undefined)).toBe(true);
+    // Warm: no statement, the same page.
+    expect(await deck()).toEqual({ ids: [off.publicUid, paid.publicUid], statements: 0 });
+    // Built again with the plan cached: only the card's statement.
+    await markProfilesChanged(h.redis, h.app.keys, [paid.id]);
+    expect(await deck()).toEqual({ ids: [off.publicUid, paid.publicUid], statements: 1 });
+  }, 60_000);
 });

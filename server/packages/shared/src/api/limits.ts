@@ -1,0 +1,21 @@
+/**
+ * Admin API limits that plain code needs without the wire schemas (a
+ * field's words in the panel name the number). Kept free of zod, so
+ * importing one never brings the schemas along; the modules that define the
+ * schemas re-export them where they always were.
+ */
+
+/** Passwords: at least 12 characters (Unicode code points, NFKC), at most 128. */
+export const ADMIN_PASSWORD_MIN = 12;
+export const ADMIN_PASSWORD_MAX = 128;
+
+export const ORIGINS_PER_ROLE_MAX = 8;
+export const ORIGINS_BOOTSTRAP_MAX = 8;
+/** The longest entry (characters). */
+export const ORIGINS_URL_MAX = 300;
+
+/** The latest end a penalty may have, from now. */
+export const PENALTY_MAX_DAYS = 3_650;
+
+/** The most rows one export carries. */
+export const AUDIT_EXPORT_MAX_ROWS = 10_000;

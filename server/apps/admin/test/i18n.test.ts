@@ -20,8 +20,16 @@ describe('admin strings', () => {
 
   it('fills the brand name and values', () => {
     expect(translate('en', 'app.title', {}, 'Acme')).toBe('Acme Admin');
-    expect(translate('fa', 'section.pending.body', { section: 3 })).toContain('بخش ۳');
-    expect(translate('en', 'section.pending.body', { section: 3 })).toContain('3');
+    expect(translate('fa', 'palette.found', { count: 3 })).toContain('۳');
+    expect(translate('en', 'palette.found', { count: 3 })).toContain('3');
+  });
+
+  it('holds no word of the placeholder pages (every page of the navigation is built)', () => {
+    for (const locale of locales) {
+      for (const key of ['nav.soon', 'nav.content', 'nav.growth', 'nav.brand', 'section.pending.title', 'section.pending.body']) {
+        expect(Object.hasOwn(messages[locale], key), `${locale}:${key}`).toBe(false);
+      }
+    }
   });
 
   it('writes a number placeholder in the language’s digits, without grouping', () => {

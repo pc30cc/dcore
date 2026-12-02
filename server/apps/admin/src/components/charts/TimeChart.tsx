@@ -51,15 +51,21 @@ const PARTIAL_OPACITY = 0.4;
 /** Columns of `count` series in a band of `band` px: each column's width. */
 const barWidth = (band: number, count: number) => Math.min(MAX_BAR, (band - GAP * 2 - GAP * (count - 1)) / Math.max(1, count));
 
+/** The start margin the axis labels need: the widest label (TICK_CHAR_PX a character) and a gap. */
+const startMargin = (tickTexts: readonly string[]) => Math.max(30, Math.max(...tickTexts.map((text) => text.length)) * TICK_CHAR_PX + 10);
+/** The space after the last column. */
+const BAR_END = 2;
+
 /**
  * How many days each column of summable values holds: 1 while a day's
  * column is at least MIN_BAR wide on a range of up to LONG_RANGE_DAYS, else
- * the fewest whole weeks that keep every column at MIN_BAR or wider.
+ * the fewest whole weeks that keep every column at MIN_BAR or wider. The
+ * plot is measured as it is drawn: `startFor(size)` is the axis margin the
+ * labels of the columns summed `size` days a column need.
  */
-function groupDays(dayCount: number, width: number, seriesCount: number): number {
+function groupDays(dayCount: number, width: number, seriesCount: number, startFor: (size: number) => number): number {
   if (dayCount <= WEEK) return 1;
-  const plot = Math.max(40, width - 60);
-  const fits = (size: number) => barWidth(plot / Math.ceil(dayCount / size), seriesCount) >= MIN_BAR;
+  const fits = (size: number) => barWidth(Math.max(40, width - startFor(size) - BAR_END) / Math.ceil(dayCount / size), seriesCount) >= MIN_BAR;
   if (dayCount <= LONG_RANGE_DAYS && fits(1)) return 1;
   let size = WEEK;
   while (size < dayCount && !fits(size)) size += WEEK;
@@ -168,8 +174,13 @@ export function TimeChart({
   const fillId = `fill${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const filled = mark === 'line' && (area ?? seriesList.length === 1);
 
+  // The axis labels of values summed `size` days a column (their width sets the plot's start).
+  const ticksFor = (values: readonly (readonly (number | null)[])[]) =>
+    axisTicks(Math.max(0, ...values.flatMap((v) => v.filter((x): x is number => x !== null))), formatTick, whole);
+  const startFor = (size: number) =>
+    startMargin(ticksFor(size > 1 ? bucketDays(dayList, seriesList.map((s) => s.values), size).series : seriesList.map((s) => s.values)).texts);
   // A long range, or a narrow chart of many days: whole weeks back from the last day, so no column falls under MIN_BAR.
-  const size = bars && weeks ? groupDays(dayList.length, width, seriesList.length) : 1;
+  const size = bars && weeks ? groupDays(dayList.length, width, seriesList.length, startFor) : 1;
   const grouped = size > 1 ? bucketDays(dayList, seriesList.map((s) => s.values), size) : null;
   const days = grouped?.days ?? dayList;
   const series = grouped ? seriesList.map((s, i) => ({ ...s, values: grouped.series[i]! })) : seriesList;
@@ -181,11 +192,10 @@ export function TimeChart({
     return span.days < size ? `${text} (${formatDayCount(span.days, locale)})` : text;
   };
 
-  const known = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
-  const { ticks, texts: tickTexts } = axisTicks(Math.max(0, ...known), formatTick, whole);
+  const { ticks, texts: tickTexts } = ticksFor(series.map((s) => s.values));
   const top = Math.max(1e-9, ticks.at(-1) ?? 1);
-  const start = Math.max(30, Math.max(...tickTexts.map((text) => text.length)) * TICK_CHAR_PX + 10);
-  const end = mark === 'line' ? 8 : 2;
+  const start = startMargin(tickTexts);
+  const end = mark === 'line' ? 8 : BAR_END;
   const plotW = Math.max(40, width - start - end);
   const plotH = Math.max(40, height - TOP - AXIS);
   const n = days.length;

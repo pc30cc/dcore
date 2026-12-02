@@ -123,20 +123,36 @@ export const supportFile = defineQuery({ name: 'support.file', statements: 1 }, 
 
 // ─── Reading ──────────────────────────────────────────────────────────────
 
-/** The person's requests, newest filed first (support_tickets_user_idx, backwards). */
+export interface OwnTicketsPage {
+  /** Newest filed first. */
+  items: OwnTicketRow[];
+  /** First page (`beforeId` null) only: whether any of the person's requests has an unseen answer, past this page too; else null. */
+  anyUnread: boolean | null;
+}
+
+/**
+ * The person's requests, newest filed first (support_tickets_user_idx,
+ * backwards). The first page also says, in the same statement (an
+ * uncorrelated subquery, run once over the same index), whether any of the
+ * person's requests carries an unseen answer.
+ */
 export const supportOwnTickets = defineQuery(
   { name: 'support.ownTickets', statements: 1 },
-  async (db, userId: string, options: { beforeId: string | null; limit: number }): Promise<OwnTicketRow[]> => {
-    const rows = await many<{ t: unknown }>(
+  async (db, userId: string, options: { beforeId: string | null; limit: number }): Promise<OwnTicketsPage> => {
+    const first = options.beforeId === null;
+    const rows = await many<{ t: unknown; any_unread: boolean | null }>(
       db,
-      sql`SELECT ${ownTicketSql(sql`t`)} AS t
+      sql`SELECT ${ownTicketSql(sql`t`)} AS t,
+                 CASE WHEN ${first}::boolean
+                      THEN EXISTS (SELECT 1 FROM support_tickets u WHERE u.user_id = ${userId}::bigint AND u.unread_by_user) END AS any_unread
             FROM support_tickets t
            WHERE t.user_id = ${userId}::bigint
              AND (${options.beforeId}::bigint IS NULL OR t.id < ${options.beforeId}::bigint)
            ORDER BY t.id DESC
            LIMIT ${options.limit}::integer`,
     );
-    return rows.map((r) => ownTicketRow.parse(r.t));
+    // No row on the first page: the person has no request, so nothing is unseen.
+    return { items: rows.map((r) => ownTicketRow.parse(r.t)), anyUnread: first ? rows[0]?.any_unread === true : null };
   },
 );
 

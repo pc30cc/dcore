@@ -294,7 +294,6 @@ export const fa = {
   'deck.preview.up': '{count} رتبه بالاتر',
   'deck.preview.down': '{count} رتبه پایین‌تر',
   'deck.preview.new': 'تازه',
-  'deck.preview.part': '{name}: {value}',
   'deck.preview.details': 'جزئیات امتیاز',
   'deck.preview.distance': 'فاصله',
   'deck.preview.under': 'کمتر از {km} کیلومتر',

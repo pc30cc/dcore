@@ -13,6 +13,7 @@
 #   LINKS_URL                  web: the app-links host (optional)
 #   GOOGLE_WEB_CLIENT_ID       web: deletion page "signed in with Google"
 #   DELETION_GRACE_DAYS        web: days before a deletion is final
+#   SUPPORT_CLOSED_DAYS        web: days a closed support request is kept
 #
 # The admin panel takes no host at build time: its container writes
 # /config.js (the API and CDN origins, the panel's default language), the
@@ -97,6 +98,7 @@ ARG API_URL
 ARG LINKS_URL=
 ARG GOOGLE_WEB_CLIENT_ID=
 ARG DELETION_GRACE_DAYS=30
+ARG SUPPORT_CLOSED_DAYS=730
 RUN set -eu; \
     . /usr/local/lib/deploy/public-urls.sh; \
     site="$(url_origin "${SITE_URL:-}")"; \
@@ -108,6 +110,7 @@ RUN set -eu; \
     PUBLIC_API_ORIGIN="$api" \
     PUBLIC_GOOGLE_WEB_CLIENT_ID="${GOOGLE_WEB_CLIENT_ID:-}" \
     PUBLIC_DELETION_GRACE_DAYS="${DELETION_GRACE_DAYS:-30}" \
+    PUBLIC_SUPPORT_CLOSED_DAYS="${SUPPORT_CLOSED_DAYS:-730}" \
       pnpm --filter @app/web build; \
     node /usr/local/lib/deploy/csp.mjs web > /tmp/csp.conf
 

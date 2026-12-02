@@ -79,11 +79,16 @@ data class SupportTicket(
     val unread: Int = 0,
 )
 
-/** Newest filed first. */
+/**
+ * Newest filed first. [anyUnread], on the first page only: whether any of
+ * the person's requests, on this page or past it, has an unseen answer;
+ * null on later pages and from a server that does not send it.
+ */
 @Serializable
 data class SupportTickets(
     val items: List<SupportTicket> = emptyList(),
     val nextCursor: String? = null,
+    val anyUnread: Boolean? = null,
 )
 
 /**

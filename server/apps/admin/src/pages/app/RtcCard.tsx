@@ -261,7 +261,13 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
         <Field id={`${id}-max`} label={t('providers.rtc.maxLive')} hint={t('providers.rtc.maxLive.none')} error={errors['maxLiveCalls']}>
           {(control) => <Input {...control} {...numberInput} className="w-28 tabular-nums" value={form.maxLive} onChange={(event) => update({ ...form, maxLive: event.target.value })} />}
         </Field>
-        <Field id={`${id}-secret`} label={t('providers.rtc.secret')} error={errors['sharedSecret']} className="md:col-span-2">
+        <Field
+          id={`${id}-secret`}
+          label={t('providers.rtc.secret')}
+          hint={view.sharedSecret.fingerprint && !form.removeSecret ? t('storage.secret.keepHint') : undefined}
+          error={errors['sharedSecret']}
+          className="md:col-span-2"
+        >
           {(control) => (
             <div className="flex flex-wrap items-center gap-2">
               <Input

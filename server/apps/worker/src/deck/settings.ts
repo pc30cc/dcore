@@ -1,5 +1,5 @@
 import { configSnapshot, type Pool } from '@app/db';
-import { DECK_TRIAL_FLAG, DECK_WEIGHT_DEFAULTS, FREE_PLAN_KEY, deckWeightsOf, fieldType, locales, parseAppConfig, type AppConfig, type Locale } from '@app/shared';
+import { DECK_TRIAL_FLAG, DECK_WEIGHT_DEFAULTS, FREE_PLAN_KEY, deckFilterOf, deckWeightsOf, fieldType, locales, parseAppConfig, type AppConfig, type DeckFilter, type Locale } from '@app/shared';
 import { mergeStrings, usablePushOverrides, type FlagRow, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
@@ -41,7 +41,7 @@ export interface DeckWeights {
 export const DEFAULT_WEIGHTS: DeckWeights = { ...DECK_WEIGHT_DEFAULTS };
 
 /** A field preferences.filters may name, as the deck can apply it; `premium`: it needs the advanced filters feature. */
-export type FilterField = ({ kind: 'choice'; slot: number } | { kind: 'height' }) & { premium: boolean };
+export type FilterField = DeckFilter;
 
 export interface PlanFeatures {
   id: number;
@@ -80,11 +80,9 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
   const trialFlag = rows.flags.find((f) => f.key === DECK_TRIAL_FLAG) ?? null;
   const filterFields = new Map<string, FilterField>();
   for (const f of rows.fields) {
-    if (!f.active || !f.filterable) continue;
-    const kind = fieldType.name(f.type);
-    const premium = f.premiumFilter;
-    if ((kind === 'single' || kind === 'multi') && f.filterSlot !== null) filterFields.set(f.key, { kind: 'choice', slot: f.filterSlot, premium });
-    else if (kind === 'number' && f.discoveryColumn === 'height_cm') filterFields.set(f.key, { kind: 'height', premium });
+    // The rule the API's deck route applies too (`@app/shared` deckFilters).
+    const filter = deckFilterOf({ ...f, kind: fieldType.name(f.type) });
+    if (filter) filterFields.set(f.key, filter);
   }
   return {
     version,

@@ -30,8 +30,6 @@ export interface Section {
   path: string;
   label: MessageKey;
   icon: LucideIcon;
-  /** A section not built yet: its number, shown on its placeholder page. */
-  spec?: number;
   /** Shown to admins whose roles grant it (the API checks it again). */
   permission?: Permission;
   /** Shown to the owner role only. */
@@ -97,6 +95,3 @@ export const sectionGroups: readonly SectionGroup[] = [
     ],
   },
 ];
-
-/** Sections whose page is the "not built yet" placeholder. */
-export const placeholderSections: readonly Section[] = sectionGroups.flatMap((group) => group.items.filter((item) => item.spec !== undefined));

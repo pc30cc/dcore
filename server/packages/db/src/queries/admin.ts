@@ -467,7 +467,10 @@ export type AdminSessionTarget =
   | { sessionId: string; adminId: number }
   | { adminId: number; exceptSessionId?: string | undefined };
 
-/** Revokes one session of an admin, or all of them (but `exceptSessionId`); returns the ids revoked. */
+/**
+ * Revokes one live session of an admin, or all of them (but `exceptSessionId`); returns the ids revoked.
+ * An expired session is not live: it is left as it is, not counted and not denied (its access tokens end with it).
+ */
 export const adminRevokeSessions = defineQuery(
   { name: 'admin.revokeSessions', statements: 1 },
   async (db, target: AdminSessionTarget, reason: number): Promise<string[]> => {
@@ -476,9 +479,10 @@ export const adminRevokeSessions = defineQuery(
       'sessionId' in target
         ? sql`UPDATE admin_sessions SET revoked_at = now(), revoke_reason = ${reason}::smallint
                WHERE id = ${target.sessionId}::bigint AND admin_id = ${target.adminId}::integer AND revoked_at IS NULL
+                 AND expires_at > now()
            RETURNING id::text`
         : sql`UPDATE admin_sessions SET revoked_at = now(), revoke_reason = ${reason}::smallint
-               WHERE admin_id = ${target.adminId}::integer AND revoked_at IS NULL
+               WHERE admin_id = ${target.adminId}::integer AND revoked_at IS NULL AND expires_at > now()
                  AND id IS DISTINCT FROM ${target.exceptSessionId ?? null}::bigint
            RETURNING id::text`,
     );

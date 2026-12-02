@@ -2,7 +2,7 @@
 import type { Locale } from '@app/shared';
 import RichText from './RichText.astro';
 import type { ContentSection } from '../content/types';
-import { fill } from '../lib/i18n';
+import { fill, listItems } from '../lib/i18n';
 
 interface Props {
   locale: Locale;
@@ -16,9 +16,9 @@ const { locale, sections } = Astro.props;
     <h2>{fill(locale, section.heading)}</h2>
     {section.body.map((text) => <p><RichText locale={locale} text={text} /></p>)}
     {section.list && (section.ordered ? (
-      <ol>{section.list.map((item) => <li><RichText locale={locale} text={item} /></li>)}</ol>
+      <ol>{listItems(locale, section.list).map((item) => <li><RichText locale={locale} text={item} /></li>)}</ol>
     ) : (
-      <ul>{section.list.map((item) => <li><RichText locale={locale} text={item} /></li>)}</ul>
+      <ul>{listItems(locale, section.list).map((item) => <li><RichText locale={locale} text={item} /></li>)}</ul>
     ))}
     {section.faq && (
       <div class="faq">

@@ -717,7 +717,10 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
             <IconChip icon={MessageSquare} />
             {t('report.chatNoAccess')}
           </p>
-        ) : null
+        ) : (
+          // Nothing is read until "Show chat": the card says what that does instead of standing empty.
+          <p className="text-sm text-muted-foreground">{t('report.chatHint')}</p>
+        )
       ) : snapshots.length === 0 ? (
         <EmptyState compact icon={MessagesSquare} title={collecting ? t('report.collecting') : t('report.noChat')} />
       ) : (

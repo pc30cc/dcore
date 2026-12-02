@@ -218,8 +218,18 @@ export function totpIssuer(app: Pick<FastifyInstance, 'cfg' | 'brand'>): string 
 }
 
 /** Signs an admin access token (the admin audience; `roles` as the row holds them now; `mfa`: a second factor opened the session). */
-export async function issueAdminAccess(app: FastifyInstance, adminId: number, sessionId: string, roles: readonly string[], mfa = true): Promise<AdminAccessToken> {
-  const access = await app.tokens.issue({ kind: 'admin', subject: String(adminId), sessionId, roles, ttlSeconds: app.adminAuth.accessTokenTtlSeconds, mfa });
+export async function issueAdminAccess(
+  app: FastifyInstance,
+  adminId: number,
+  sessionId: string,
+  roles: readonly string[],
+  mfa = true,
+  sessionExpiresAtMs?: number,
+): Promise<AdminAccessToken> {
+  // Never past its session's end (a session near its maximum age): an expired session has no live access token to deny.
+  const ttl = app.adminAuth.accessTokenTtlSeconds;
+  const ttlSeconds = sessionExpiresAtMs === undefined ? ttl : Math.min(ttl, (sessionExpiresAtMs - Date.now()) / 1_000);
+  const access = await app.tokens.issue({ kind: 'admin', subject: String(adminId), sessionId, roles, ttlSeconds, mfa });
   return { accessToken: access.token, expiresAt: wireTime(access.expiresAt) };
 }
 
@@ -443,8 +453,15 @@ function answerWith(reply: FastifyReply, answer: GraceAnswer): AdminAccessToken 
   return { accessToken: answer.accessToken, expiresAt: answer.expiresAt };
 }
 
-function refreshRefused(reply: FastifyReply, code: 'refresh_invalid' | 'refresh_reused' = 'refresh_invalid'): HttpProblem {
-  reply.header('set-cookie', clearedRefreshCookie());
+/**
+ * A refused refresh. The cookie is cleared only when this refresh ended the
+ * session it names (`ended`: a reuse, or a session without the second factor
+ * now required): a stale or bogus cookie can come from a tab that loaded
+ * while another one signed in, and a clearing Set-Cookie answering it could
+ * land after the sign-in's and wipe the new cookie.
+ */
+function refreshRefused(reply: FastifyReply, code: 'refresh_invalid' | 'refresh_reused' = 'refresh_invalid', ended = false): HttpProblem {
+  if (ended) reply.header('set-cookie', clearedRefreshCookie());
   return new HttpProblem(code, { detail: 'Sign in again.' });
 }
 
@@ -510,16 +527,16 @@ export async function adminRefreshSession(app: FastifyInstance, request: Fastify
       request.log.warn({ adminId: outcome.adminId }, 'admin refresh token reused: session revoked');
       claimed = false;
       await denyAdminSessions(app, request, [sessionId]);
-      throw refreshRefused(reply, 'refresh_reused');
+      throw refreshRefused(reply, 'refresh_reused', true);
     }
     if (outcome.outcome === 'mfa_required') {
       request.log.info({ adminId: outcome.adminId }, 'admin session without a second factor ended: TOTP is required');
       claimed = false;
       await denyAdminSessions(app, request, [sessionId]);
-      throw refreshRefused(reply);
+      throw refreshRefused(reply, 'refresh_invalid', true);
     }
     if (outcome.outcome === 'invalid') throw refreshRefused(reply);
-    const access = await issueAdminAccess(app, outcome.adminId, sessionId, outcome.roles, outcome.mfa);
+    const access = await issueAdminAccess(app, outcome.adminId, sessionId, outcome.roles, outcome.mfa, outcome.expiresAtMs);
     const answer: GraceAnswer = { ...access, refreshToken: next.token, refreshExpiresAtMs: outcome.expiresAtMs };
     if (claimed) {
       await grace.complete(sessionId, tokenHash, sealAnswer(app, answer)).catch((error: unknown) => request.log.warn({ err: error }, 'admin refresh grace not stored'));

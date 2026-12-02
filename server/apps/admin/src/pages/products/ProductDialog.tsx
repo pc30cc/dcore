@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { SEGMENT_CHOSEN } from '@/components/ui/segmented';
 import { NativeSelect } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
@@ -150,8 +151,8 @@ export function ProductDialog({
                     onClick={() => update({ ...newProductForm(kind), productId: form.productId, badge: form.badge, sort: form.sort, active: form.active, price: form.price, currency: form.currency })}
                     className={cn(
                       'flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
-                      // The chosen kind as a chosen tab is marked (the accent's ink on its soft fill), apart from the track in both themes.
-                      chosen && 'bg-primary-soft font-semibold text-primary shadow-[0_1px_2px_rgb(17_17_20/0.06)] hover:text-primary dark:shadow-none',
+                      // The chosen kind as a chosen segment is marked, apart from the track in both themes.
+                      chosen && SEGMENT_CHOSEN,
                     )}
                   >
                     <Icon className={cn('size-4', chosen ? (kind === 'subscription' ? 'text-tint-violet' : 'text-tint-pink') : 'text-muted-foreground')} aria-hidden="true" />

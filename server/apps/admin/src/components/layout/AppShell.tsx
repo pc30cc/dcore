@@ -81,7 +81,7 @@ export function AppShell() {
       {groups.map((group) => (
         <div key={group.label} className="grid gap-px">
           <div className="px-2.5 pt-1 pb-1.5 text-xs font-semibold text-muted-foreground">{t(group.label)}</div>
-          {group.items.map(({ path, label, icon: Icon, spec }) => (
+          {group.items.map(({ path, label, icon: Icon }) => (
             <NavLink
               key={path}
               to={`/${path}`}
@@ -91,7 +91,6 @@ export function AppShell() {
                 cn(
                   'relative flex min-h-[34px] items-center gap-2.5 rounded-md px-2.5 py-1 text-[0.84375rem] font-medium text-sidebar-foreground transition-colors hover:bg-accent hover:text-foreground max-lg:min-h-10',
                   '[&>svg]:size-[17px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
-                  spec !== undefined && 'text-muted-foreground',
                   isActive &&
                     'bg-sidebar-accent font-semibold text-sidebar-accent-foreground before:absolute before:inset-y-2 before:-start-3 before:w-[3px] before:rounded-e-full before:bg-primary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:text-sidebar-accent-foreground',
                 )
@@ -99,9 +98,6 @@ export function AppShell() {
             >
               <Icon strokeWidth={1.75} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{t(label)}</span>
-              {spec !== undefined && (
-                <span className="rounded-full border bg-muted px-1.5 text-[0.6875rem] leading-4 font-medium text-muted-foreground">{t('nav.soon')}</span>
-              )}
             </NavLink>
           ))}
         </div>

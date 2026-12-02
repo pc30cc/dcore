@@ -27,16 +27,20 @@ export function TableSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** A read that failed: why, and a retry. */
+/**
+ * A read that failed: why, and a retry. A read refused for want of the second
+ * factor says so of the page; the write paths keep "This change needs…".
+ */
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useI18n();
   const failure = asApiError(error);
+  const secondFactor = failure.code === 'forbidden' && failure.reason === 'mfa_required';
   return (
     <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>{t('common.error.load')}</AlertTitle>
       <AlertDescription>
-        <Worded text={(t, lang) => problemText(failure, t, lang)} />
+        <Worded text={(t, lang) => (secondFactor ? t('access.mfaRequiredRead') : problemText(failure, t, lang))} />
         <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={onRetry}>
           <RefreshCw aria-hidden="true" />
           {t('common.retry')}

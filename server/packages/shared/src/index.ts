@@ -3,6 +3,7 @@ export * from './api/index.js';
 export * from './appConfig.js';
 export * from './brand.js';
 export * from './codes.js';
+export * from './deckFilters.js';
 export * from './health.js';
 export * from './ids.js';
 export * from './locale.js';

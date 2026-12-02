@@ -237,11 +237,14 @@ const claimRow = z.object({
  * kind-1 targets go a day ahead (no attempt counted); kind-2 targets of a
  * photo served again are dropped; every other claimed target is leased 5
  * minutes (past the 2-minute run deadline), so a concurrent claim skips it
- * and a crashed run's targets come back by themselves.
+ * and a crashed run's targets come back by themselves. `kinds` limits the
+ * claim to targets of those kinds (the others are neither claimed, leased,
+ * dropped nor deferred: they stay due).
  */
 export const storageDeleteClaim = defineQuery(
   { name: 'storage.deleteClaim', statements: 1 },
-  async (db, memberId: number, limit: number): Promise<StorageClaim> => {
+  async (db, memberId: number, limit: number, options: { kinds?: readonly (1 | 2)[] | undefined } = {}): Promise<StorageClaim> => {
+    const kinds = options.kinds ?? [1, 2];
     const rows = await many(
       db,
       sql`
@@ -253,7 +256,7 @@ WITH due AS (
     JOIN storage_deletes d ON d.photo_id = t.photo_id
     LEFT JOIN photos p ON p.id = t.photo_id
     LEFT JOIN users u ON u.id = p.user_id
-   WHERE t.member_id = ${memberId}::smallint AND t.not_before <= now()
+   WHERE t.member_id = ${memberId}::smallint AND t.not_before <= now() AND d.kind = ANY (${[...kinds]}::smallint[])
    ORDER BY t.not_before
    LIMIT ${limit}::integer
      FOR UPDATE OF t SKIP LOCKED

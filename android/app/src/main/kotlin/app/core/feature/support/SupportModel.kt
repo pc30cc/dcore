@@ -35,9 +35,12 @@ data class SupportListState(
  * The requests list (`GET /v1/support/tickets`, newest filed first): read
  * when the screen comes to the front and when a request changes ([SupportInbox.news]),
  * one read at a time (a change heard during one reads again after it); the
- * next page when its end comes into view. A first page with nothing unread
- * clears the dot, unless an answer was heard while it was on its way (the
- * page is older than it); any page with an unread answer lights it.
+ * next page when its end comes into view. A first page whose `anyUnread`
+ * (any request, past that page too) is false clears the dot, unless an
+ * answer was heard while it was on its way (the page is older than it); one
+ * that says true, or any page with an unread answer, lights it. Without
+ * `anyUnread` (an older server) a first page with nothing unread clears the
+ * dot only when it is the last page.
  */
 class SupportListModel(private val api: ServerApi, private val inbox: SupportInbox) : ViewModel() {
 
@@ -72,7 +75,14 @@ class SupportListModel(private val api: ServerApi, private val inbox: SupportInb
                 _state.update {
                     it.copy(items = page.items, nextCursor = page.nextCursor, loaded = true, loading = false, failed = false, offline = false, moreFailed = false)
                 }
-                if (page.items.any { it.unread > 0 }) inbox.raise() else inbox.seen(since)
+                // The server says whether any request has an unseen answer, past this page too; an older
+                // server does not, so with more pages to come an answer may sit past this one: the dot stays.
+                val unread = page.anyUnread ?: page.items.any { it.unread > 0 }
+                when {
+                    unread -> inbox.raise()
+                    page.anyUnread == null && page.nextCursor != null -> Unit
+                    else -> inbox.seen(since)
+                }
             }
             .onFailure { e -> _state.update { it.copy(loading = false, failed = true, offline = e is ApiError.Network) } }
     }

@@ -165,6 +165,32 @@ describe.skipIf(!hasInfrastructure)('support requests in the app', () => {
     expect((await call(h, '/v1/support/tickets?cursor=bm90LWEtY3Vyc29y', { token: user.token })).statusCode).toBe(400);
   });
 
+  it('says on the first page whether any request has an unseen answer, past that page too, in the same statement', async () => {
+    const user = await seedUser(h);
+    const other = await seedUser(h);
+    const old = await filed(user);
+    await filed(user);
+    await filed(user);
+    // Only the oldest request has an answer the person has not seen: it is past the first page.
+    await answer(old);
+    await answer(await filed(other));
+    const first = await call(h, '/v1/support/tickets?limit=2', { token: user.token });
+    expect(statements(first)).toBe(1);
+    const page = supportTicketsPageSchema.parse(first.json());
+    expect(page.items.map((t) => t.unread)).toEqual([0, 0]);
+    expect(page.anyUnread).toBe(true);
+    // A later page does not repeat it.
+    const second = await call(h, `/v1/support/tickets?limit=2&cursor=${page.nextCursor}`, { token: user.token });
+    expect(statements(second)).toBe(1);
+    expect(second.json()).not.toHaveProperty('anyUnread');
+    expect(supportTicketsPageSchema.parse(second.json()).items).toEqual([expect.objectContaining({ id: old, unread: 1 })]);
+    // Once that answer is read, nothing is unseen; another person's answer never counts.
+    expect((await call(h, `/v1/support/tickets/${old}/messages`, { token: user.token })).statusCode).toBe(200);
+    expect(supportTicketsPageSchema.parse((await call(h, '/v1/support/tickets?limit=2', { token: user.token })).json()).anyUnread).toBe(false);
+    const fresh = await seedUser(h);
+    expect((await call(h, '/v1/support/tickets', { token: fresh.token })).json()).toEqual({ items: [], nextCursor: null, anyUnread: false });
+  });
+
   it('reads the messages newest first, marks the team’s answers seen on the first page, and never shows a note', async () => {
     const user = await seedUser(h);
     const ticketId = await filed(user);

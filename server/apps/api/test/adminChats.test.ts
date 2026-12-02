@@ -985,9 +985,10 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       expect((await get(`/v1/admin/users/${a.publicUid}/chat-requests`, token)).statusCode).toBe(200);
       const lines = h.logs.slice(start);
       expect(lines.filter((line) => line.includes(a.publicUid) || line.includes(m.id) || line.includes('/chat'))).toEqual([]);
-      // Other admin routes keep their request lines: the quiet is these routes' own.
+      // Other admin routes keep their request lines (the route's pattern, never the person's id): the quiet is these routes' own.
       await admin(h, `/v1/admin/users/${a.publicUid}`, undefined, { token });
-      expect(h.logs.slice(start).some((line) => line.includes(`/v1/admin/users/${a.publicUid}`))).toBe(true);
+      expect(h.logs.slice(start).some((line) => line.includes('"route":"/v1/admin/users/:id"'))).toBe(true);
+      expect(h.logs.slice(start).filter((line) => line.includes(a.publicUid))).toEqual([]);
     });
 
     it('leaves no message text in any log line, the error paths included', () => {

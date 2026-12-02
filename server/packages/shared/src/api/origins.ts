@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { timeSchema } from './common.js';
+import { ORIGINS_BOOTSTRAP_MAX, ORIGINS_PER_ROLE_MAX, ORIGINS_URL_MAX } from './limits.js';
 
 /**
  * The signed origins document: where the apps find the API, realtime, call
@@ -30,8 +31,7 @@ export type OriginRole = (typeof originRoles)[number];
 export const ORIGINS_ALGORITHM = 'Ed25519';
 /** What the signature covers: this text, then the payload exactly as sent. */
 export const ORIGINS_SIGNING_CONTEXT = 'origins-v1.';
-export const ORIGINS_PER_ROLE_MAX = 8;
-export const ORIGINS_BOOTSTRAP_MAX = 8;
+export { ORIGINS_BOOTSTRAP_MAX, ORIGINS_PER_ROLE_MAX, ORIGINS_URL_MAX } from './limits.js';
 /** The version of a document whose hosts were never saved in the panel (the deployment's own hosts). */
 export const ORIGINS_DEFAULT_VERSION = 1;
 
@@ -47,8 +47,6 @@ const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a
 /** Names that never resolve on the public internet (RFC 6761, 6762, 8375, 7686, and `internal`). */
 const SPECIAL_USE = /(^|\.)(localhost|local|test|invalid|example|internal|onion|home\.arpa)$/;
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-/** The longest entry (characters). */
-export const ORIGINS_URL_MAX = 300;
 const MAX_URL = ORIGINS_URL_MAX;
 
 function ipv4Public(parts: readonly number[]): boolean {

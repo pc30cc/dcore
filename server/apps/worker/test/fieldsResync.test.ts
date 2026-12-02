@@ -597,4 +597,48 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     expect(await redis.zscore(keys.profilesChanged(), plain)).not.toBeNull();
     expect((await sql<{ purge_unconsented: boolean }>(`SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [belief]))[0]!.purge_unconsented).toBe(false);
   }, 300_000);
+
+  it('records the people of a chunk in Valkey before deleting their answers, so a run in another process writes the notes a dead run owed before the mark goes', async () => {
+    const [{ id: plain }] = (await sql<{ id: string }>(`SELECT id::text FROM users ORDER BY id DESC LIMIT 1 OFFSET 7`)) as [{ id: string }];
+    const [field] = await sql<{ id: number }>(
+      `INSERT INTO profile_field_defs (type, key, is_sensitive, purge_unconsented, options) VALUES (1, 'creed_b12', true, true, '[{"id": 1}]') RETURNING id`,
+    );
+    const creed = field!.id;
+    await sql(`INSERT INTO profile_field_values (user_id, field_id, opt) VALUES ($1, $2, 1)`, [plain, creed]);
+    await redis.incr(keys.configVersion());
+    await redis.del(keys.profilesChanged(), keys.fieldsPurgeOwed());
+    const meBefore = await redis.get(keys.meVersion(plain));
+    const markOf = async () => (await sql<{ purge_unconsented: boolean }>(`SELECT purge_unconsented FROM profile_field_defs WHERE id = $1`, [creed]))[0]!.purge_unconsented;
+
+    // Process A: Valkey refuses the person's version bump, so the run fails after the delete committed.
+    const version = keys.meVersion(plain);
+    const refusing = new Proxy(redis, {
+      get(object, property, receiver): unknown {
+        const value = Reflect.get(object, property, receiver) as unknown;
+        if ((property !== 'evalsha' && property !== 'eval') || typeof value !== 'function') return value;
+        return (...args: unknown[]) =>
+          args[2] === version ? Promise.reject(new Error('READONLY You can\'t write against a read only replica.')) : (value as (...a: unknown[]) => unknown).apply(object, args);
+      },
+    });
+    await expect(fieldsResyncJob({ ...fresh(), redis: refusing }, undefined, { pauseMs: 0, chunk: 100_000 })).rejects.toThrow('READONLY');
+    expect(await sql(`SELECT 1 FROM profile_field_values WHERE field_id = $1`, [creed])).toEqual([]);
+    expect(await markOf()).toBe(true);
+    expect(await redis.get(keys.meVersion(plain))).toBe(meBefore);
+    expect(await redis.zscore(keys.profilesChanged(), plain)).toBeNull();
+    // The person is on the durable record, not in that process's memory.
+    expect(await redis.smembers(keys.fieldsPurgeOwed())).toEqual([plain]);
+
+    // Process B (its own services): finds nothing to delete, but writes the owed notes before the mark is cleared.
+    const atClear: { me: string | null; changed: string | null }[] = [];
+    const watched = hooked(pool, async (text) => {
+      if (text.includes('SET purge_unconsented = false')) atClear.push({ me: await redis.get(keys.meVersion(plain)), changed: await redis.zscore(keys.profilesChanged(), plain) });
+    });
+    const retried = await fieldsResyncJob(fresh({ pg: watched }), undefined, { pauseMs: 0, chunk: 100_000 });
+    expect(retried).toMatchObject({ purgedFields: 1, purgedUsers: 0 });
+    expect(atClear).toHaveLength(1);
+    expect(atClear[0]!.me).not.toBe(meBefore);
+    expect(atClear[0]!.changed).not.toBeNull();
+    expect(await markOf()).toBe(false);
+    expect(await redis.exists(keys.fieldsPurgeOwed())).toBe(0);
+  }, 300_000);
 });

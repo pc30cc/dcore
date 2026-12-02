@@ -88,25 +88,26 @@ function ParentBlock({ parent }: { parent: Parent }) {
           <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
           {t('jobs.partitions.list', { count: parent.partitions.length })}
         </summary>
-        {/* A partition is named by its period (its name, the parent's and the period's first day, on hover); its end is shown from sm up.
-            The table scrolls inside the block when the block is narrower than it (three blocks side by side). */}
+        {/* A partition is named by its period (its name, the parent's and the period's first day, on hover). Its end (the next row's
+            start) is shown from sm up while the blocks stand one under another; three side by side (lg up) keep the first day and
+            the rows, and the size from xl, so the columns fit the block. The table scrolls inside the block as a last resort. */}
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-xs tabular-nums">
             <thead>
               <tr className="text-muted-foreground">
                 <th className="py-1.5 pe-2 text-start font-medium">{t('jobs.partitions.col.from')}</th>
-                <th className="hidden py-1.5 pe-2 text-start font-medium sm:table-cell">{t('jobs.partitions.col.to')}</th>
+                <th className="hidden py-1.5 pe-2 text-start font-medium sm:table-cell lg:hidden">{t('jobs.partitions.col.to')}</th>
                 <th className="py-1.5 pe-2 text-end font-medium">{t('jobs.partitions.col.rows')}</th>
-                <th className="py-1.5 text-end font-medium">{t('jobs.partitions.col.size')}</th>
+                <th className="py-1.5 text-end font-medium lg:max-xl:hidden">{t('jobs.partitions.col.size')}</th>
               </tr>
             </thead>
             <tbody className="divide-y border-t">
               {parent.partitions.map((partition) => (
                 <tr key={partition.name} title={partition.name}>
                   <td className="py-1.5 pe-2 whitespace-nowrap">{formatDate(partition.from, locale)}</td>
-                  <td className="hidden py-1.5 pe-2 whitespace-nowrap sm:table-cell">{formatDate(partition.to, locale)}</td>
+                  <td className="hidden py-1.5 pe-2 whitespace-nowrap sm:table-cell lg:hidden">{formatDate(partition.to, locale)}</td>
                   <td className="py-1.5 pe-2 text-end whitespace-nowrap">{partition.rowsEstimate === null ? t('common.none') : formatNumber(partition.rowsEstimate, locale)}</td>
-                  <td className="py-1.5 text-end whitespace-nowrap">{formatBytes(partition.bytesEstimate, locale)}</td>
+                  <td className="py-1.5 text-end whitespace-nowrap lg:max-xl:hidden">{formatBytes(partition.bytesEstimate, locale)}</td>
                 </tr>
               ))}
             </tbody>

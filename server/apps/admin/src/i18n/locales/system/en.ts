@@ -167,7 +167,7 @@ export const en = {
   'jobs.col.last': 'Last run',
   'jobs.col.lastOk': 'Last success',
   'jobs.task.every': 'Every {duration}',
-  'jobs.task.hourly': 'Hourly, minute {minute}',
+  'jobs.task.hourly': 'Hourly, minute\u00a0{minute}',
   'jobs.task.daily': 'Daily, {time}',
   'jobs.task.weekly': 'Weekly, {day} {time}',
   'jobs.task.notScheduled': 'Not scheduled',
@@ -301,6 +301,6 @@ export const en = {
   'jobs.partitions.forever': 'For good',
   'jobs.partitions.aheadLow': 'Fewer than {premake}',
   'jobs.partitions.noCurrent': 'None for the current period',
-  'jobs.partitions.xidHigh': 'High: check autovacuum',
+  'jobs.partitions.xidHigh': 'High: check database auto-cleanup (autovacuum)',
   'jobs.partitions.list': 'Partitions ({count})',
 } as const;

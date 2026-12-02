@@ -1,4 +1,4 @@
-import { clearPurgeMarks, discoveryResync, purgeUnconsentedAnswers } from '@app/db';
+import { clearPurgeMarks, discoveryResync, purgeAnswersOf, purgeCandidates } from '@app/db';
 import { consentKind } from '@app/shared';
 import {
   advanceDelayed,
@@ -47,11 +47,15 @@ import type { JobContext } from '../queues/types.js';
  * arms itself again for when that lease runs out. Such a run is recorded
  * for the jobs page as a finished one, with `again` in its summary.
  *
- * The answers of a chunk are deleted in its own statement; the notes that
- * tell readers (the person's own view version, `vis:chg` for prepared
- * decks) are owed until written, and the marks are cleared only once none
- * is owed, so the card defence (`purge`) stays on until every old card is
- * known to be stale.
+ * A chunk's candidates are read first and recorded in Valkey
+ * (`cat:purge:owed`), then their answers are deleted in a statement of its
+ * own; the notes that tell readers (the person's own view version,
+ * `vis:chg` for prepared decks) are owed until written, by this run or by
+ * the next run of any process (it writes what the record holds before
+ * anything else), and the marks are cleared only once none is owed, so the
+ * card defence (`purge`) stays on until every old card is known to be
+ * stale. A candidate who consented between the read and the delete keeps
+ * the answers and gets a note all the same (a cache bump).
  */
 
 export const FIELDS_RESYNC_EVERY_MS = 600_000;
@@ -84,20 +88,24 @@ interface Lease {
 }
 /** Settings whose marked fields this process cleaned already (the marks it cleared are gone from the next load). */
 const purgedIn = new WeakSet<DeckSettings>();
-/** People whose answers went but whose notes (own view version, `vis:chg`) are not written yet, per services. */
-const owedBy = new WeakMap<object, Set<string>>();
-
-/** Writes the notes owed for deleted answers; throws (the run fails, the marks stay) when Valkey does not take them. */
-async function settleOwed(context: JobContext): Promise<void> {
-  const owed = owedBy.get(context.services);
-  if (!owed || owed.size === 0) return;
-  const users = [...owed];
+/**
+ * Writes the notes owed for deleted answers: the accounts the record
+ * (`cat:purge:owed`) holds, any run's, and `also` (this run's chunk, in case
+ * a stalled run that lost its lease took them off the record before this
+ * run's delete); then takes them off the record. Throws (the run fails, the
+ * record and the marks stay) when Valkey does not take them. The record
+ * holds a chunk or two at most: every run writes it out before it deletes.
+ */
+async function settleOwed(context: JobContext, also: readonly string[] = []): Promise<void> {
   const { redis, services } = context;
+  const owedKey = services.keys.fieldsPurgeOwed();
+  const users = [...new Set([...(await redis.smembers(owedKey)), ...also])];
+  if (users.length === 0) return;
   // Sent together: one round trip's wait.
   await Promise.all(users.map((uid) => bumpVersion(redis, services.keys.meVersion(uid))));
   // Prepared decks hold these cards at their earlier version: they are built again before they are shown.
   await markProfilesChanged(redis, services.keys, users);
-  for (const uid of users) owed.delete(uid);
+  await redis.srem(owedKey, ...users);
 }
 
 export interface FieldsResyncResult {
@@ -196,10 +204,8 @@ export async function fieldsResyncJob(context: JobContext, job?: Job, options: F
   const result: FieldsResyncResult = { leased: true, chunks: 0, purgedFields: 0, purgedUsers: 0, bumped: false, again: null };
   let rearm: number | null = null;
   const source = deckSettingsOf(services, redis, log);
-  let owed = owedBy.get(services);
-  if (!owed) owedBy.set(services, (owed = new Set()));
   try {
-    // Notes a failed run still owes for answers it deleted.
+    // Notes a failed run (of this process or another) still owes for answers it deleted.
     await settleOwed(context);
     // 1. Sensitive fields still holding answers of people without the consent (read now: a save just before this run counts).
     const settings = await source.get({ fresh: true });
@@ -207,13 +213,15 @@ export async function fieldsResyncJob(context: JobContext, job?: Job, options: F
       const fieldIds = [...settings.purgeFields];
       let after: string | null = null;
       do {
-        const done: { last: string | null; users: string[] } = await purgeUnconsentedAnswers(services.pg, { fieldIds, consentKind: SENSITIVE_CONSENT, after, limit: chunk });
-        if (done.users.length > 0) {
-          result.purgedUsers += done.users.length;
-          for (const uid of done.users) owed.add(uid);
-          await settleOwed(context);
+        const found: { last: string | null; users: string[] } = await purgeCandidates(services.pg, { fieldIds, consentKind: SENSITIVE_CONSENT, after, limit: chunk });
+        if (found.users.length > 0) {
+          // Recorded before the delete: a run that dies after it leaves the notes to the next run, in any process.
+          await redis.sadd(keys.fieldsPurgeOwed(), ...found.users);
+          const gone = await purgeAnswersOf(services.pg, { fieldIds, consentKind: SENSITIVE_CONSENT, userIds: found.users });
+          result.purgedUsers += gone.length;
+          await settleOwed(context, found.users);
         }
-        after = done.last;
+        after = found.last;
         await lease.renew();
         if (after !== null) await pause(pauseMs);
       } while (after !== null);

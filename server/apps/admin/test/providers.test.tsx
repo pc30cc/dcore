@@ -158,7 +158,8 @@ describe('/app/providers', () => {
     const key = dialog.getByLabelText<HTMLInputElement>('API key');
     expect(key.value).toBe('');
     expect(key.type).toBe('password');
-    expect(key.placeholder).toBe('Leave empty to keep a1b2c3d4e5f6');
+    expect(key.placeholder).toBe('••• a1b2c3d4e5f6');
+    expect(dialog.getByText('Leave empty to keep the stored one.').id).toBe(key.getAttribute('aria-describedby'));
     const template = dialog.getByRole('textbox', { name: 'Template' });
     await user.clear(template);
     await user.type(template, 'new-otp');
@@ -374,7 +375,8 @@ describe('/app/providers', () => {
       ).closest<HTMLElement>('[data-slot="card"]')!,
     );
     expect(rtc.getByText('wss://rtc.example.com')).toBeTruthy();
-    expect(rtc.getByLabelText<HTMLInputElement>('Relay secret').placeholder).toBe('Leave empty to keep 9a8b7c6d5e4f');
+    expect(rtc.getByLabelText<HTMLInputElement>('Relay secret').placeholder).toBe('••• 9a8b7c6d5e4f');
+    expect(rtc.getByText('Leave empty to keep the stored one.')).toBeTruthy();
     const ttl = rtc.getByRole('textbox', {
       name: 'Credential lifetime (minutes)',
     });
@@ -479,14 +481,38 @@ describe('/app/providers', () => {
     expect(fake.of('GET /v1/admin/providers')).toHaveLength(0);
   });
 
-  it('says the second factor is needed when the API asks for it', async () => {
+  it('says the page needs the second factor when the API refuses the read for it, not "this change"', async () => {
     renderPanel(
       '/app/providers',
       fakeApi({
         'GET /v1/admin/providers': () => problem(403, 'forbidden', { reason: 'mfa_required' }),
       }),
     );
-    expect(await screen.findByText('This change needs two-step sign-in. Sign in again with your code.')).toBeTruthy();
+    const alert = (await screen.findByText('This page needs two-step sign-in. Sign in again with your code.')).closest<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).not.toMatch(/change/i);
+  });
+
+  it('words the refused read in Persian and Turkish too', async () => {
+    for (const [locale, text] of [
+      ['fa', 'این صفحه ورود دومرحله‌ای می‌خواهد. با کد دوباره وارد شوید.'],
+      ['tr', 'Bu sayfa iki adımlı giriş ister. Kodunuzla yeniden giriş yapın.'],
+    ] as const) {
+      const view = renderPanel('/app/providers', fakeApi({ 'GET /v1/admin/providers': () => problem(403, 'forbidden', { reason: 'mfa_required' }) }), { locale });
+      expect(await screen.findByText(text)).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it('keeps the stored key’s placeholder short in Persian (one line at 390) and says what an empty field does under it', async () => {
+    const user = userEvent.setup();
+    renderPanel('/app/providers', api(), { locale: 'fa' });
+    await user.click((await row('کاوه‌نگار')).getByRole('button', { name: 'ویرایش کاوه‌نگار' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const key = dialog.getByLabelText<HTMLInputElement>('کلید API');
+    expect(key.placeholder).toBe('••• a1b2c3d4e5f6');
+    expect(key.placeholder.length).toBeLessThanOrEqual(20);
+    const hint = dialog.getByText('برای نگه داشتن مقدار ذخیره‌شده خالی بگذارید.');
+    expect(key.getAttribute('aria-describedby')).toContain(hint.id);
   });
 
   it('reads in Persian', async () => {

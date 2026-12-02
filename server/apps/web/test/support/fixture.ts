@@ -9,6 +9,12 @@ export const FIXTURE_SITE = 'https://fixture.example';
 export const FIXTURE_API_ORIGIN = 'https://api.deletion.test';
 export const FIXTURE_GOOGLE_CLIENT_ID = '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com';
 export const FIXTURE_GRACE_DAYS = 14;
+export const FIXTURE_SUPPORT_CLOSED_DAYS = 400;
+/** Two storage processors for the privacy page: made-up names and countries in every locale. */
+export const FIXTURE_PROCESSORS = [
+  { name: 'Store North', country: { en: 'Country One', fa: 'کشور یک', tr: 'Birinci Ülke' }, encrypted: true, holds: 'photos' },
+  { name: 'Store South', country: { en: 'Country Two', fa: 'کشور دو', tr: 'İkinci Ülke' }, encrypted: false, holds: ['photos', 'backups'] },
+] as const;
 export const FIXTURE_PLAY_PACKAGE = 'com.example.fixture';
 export const FIXTURE_BAZAAR_PACKAGE = 'com.example.fixture.bz';
 export const FIXTURE_PLAY_LISTING = 'https://play.google.com/store/apps/details?id=com.example.fixture';
@@ -57,6 +63,7 @@ export function fixtureBrand(template: Record<string, unknown>): Record<string, 
       supportUrl: 'https://fixture.example/help',
       supportEmail: 'help@fixture.example',
       securityEmail: 'security@fixture.example',
+      processors: FIXTURE_PROCESSORS,
     },
     site: {
       highlights: [{ title: localized(FIXTURE_HIGHLIGHT, 'نکته‌ی یک', 'Birinci'), body: localized('Body one', 'متن یک', 'Metin bir') }],

@@ -169,7 +169,7 @@ export const tr = {
   'jobs.col.last': 'Son çalışma',
   'jobs.col.lastOk': 'Son başarı',
   'jobs.task.every': 'Her {duration}',
-  'jobs.task.hourly': 'Her saat, {minute}. dakikada',
+  'jobs.task.hourly': 'Her saat, {minute}.\u00a0dakikada',
   'jobs.task.daily': 'Her gün, {time}',
   'jobs.task.weekly': 'Her hafta, {day} {time}',
   'jobs.task.notScheduled': 'Zamanlanmamış',
@@ -303,6 +303,6 @@ export const tr = {
   'jobs.partitions.forever': 'Süresiz',
   'jobs.partitions.aheadLow': '{premake} dönemden az',
   'jobs.partitions.noCurrent': 'Bu dönem için bölüm yok',
-  'jobs.partitions.xidHigh': 'Yüksek: autovacuum’u kontrol edin',
+  'jobs.partitions.xidHigh': 'Yüksek: veritabanının otomatik temizliğini (autovacuum) kontrol edin',
   'jobs.partitions.list': 'Bölümler ({count})',
 } satisfies Record<keyof typeof en, string>;

@@ -189,10 +189,17 @@ export function ProviderDialog({ provider, onClose }: { provider: AdminProvider;
           ))}
           {secrets.map((field) => {
             const stored = storedSecret(provider, field.name);
+            // The stored key by its fingerprint only; what leaving it empty does is the hint, so the field stays one short line at 390.
             const placeholder = stored?.fingerprint ? t('providers.secret.keep', { fp: stored.fingerprint }) : undefined;
             const label: MessageKey = field.label;
             return (
-              <Field key={field.name} id={`${id}-secret-${field.name}`} label={t(label)} error={problems[`secrets/${field.name}`]}>
+              <Field
+                key={field.name}
+                id={`${id}-secret-${field.name}`}
+                label={t(label)}
+                hint={placeholder !== undefined ? t('storage.secret.keepHint') : undefined}
+                error={problems[`secrets/${field.name}`]}
+              >
                 {(control) =>
                   field.multiline ? (
                     <Textarea

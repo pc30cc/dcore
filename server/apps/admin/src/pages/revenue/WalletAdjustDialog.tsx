@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
+import { inDigitsOf, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { formatNumber } from '@/lib/format';
 import {
   balanceOf,
@@ -49,6 +50,8 @@ export function WalletAdjustDialog({ person, onClose }: { person: AdminUserRef |
   const corrections = mayCorrect(me);
   const [requestId] = useState(newRequestId);
   const [form, setForm] = useState<WalletForm>({ person: person?.id ?? '', kind: 'gift', item: 'superlike', amount: '', balance: 'gifts', note: '' });
+  // The amount typed follows a switch of the panel's language (what was typed stays, in the new digits).
+  useDigitsFollowLocale(locale, (shown: WalletForm, next) => ({ ...shown, amount: inDigitsOf(shown.amount, next) }), setForm);
   const [problems, setProblems] = useState<WalletProblems>({});
   const [busy, setBusy] = useState(false);
   const userId = person?.id ?? personId(form.person);

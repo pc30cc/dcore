@@ -387,8 +387,7 @@ export const adminPenaltySchemas = {
   shadowban: z.strictObject({ reason: moderationReason.schema, note: note.optional(), endsAt: timeSchema.optional(), reportId: idSchema.optional() }),
 } as const satisfies Record<AdminPenaltyKind, z.ZodType>;
 
-/** The latest end a penalty may have, from now. */
-export const PENALTY_MAX_DAYS = 3_650;
+export { PENALTY_MAX_DAYS } from './limits.js';
 
 /** `deviceBansRemoved` (a lift): the device, phone and Google bans made for the action, removed with it. */
 export const adminActionResultSchema = z.object({

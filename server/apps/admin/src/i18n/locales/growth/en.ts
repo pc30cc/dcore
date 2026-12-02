@@ -305,7 +305,6 @@ export const en = {
   'deck.preview.up': 'Up {count}',
   'deck.preview.down': 'Down {count}',
   'deck.preview.new': 'New',
-  'deck.preview.part': '{name}: {value}',
   'deck.preview.details': 'Score details',
   'deck.preview.distance': 'Distance',
   'deck.preview.under': 'Under {km} km',

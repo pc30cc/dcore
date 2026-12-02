@@ -1,7 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAdmin, RequirePermission } from '@/components/layout/RequireAdmin';
-import { placeholderSections } from '@/lib/sections';
 import {
   AdminsPage,
   AppealsPage,
@@ -33,7 +32,6 @@ import { CredentialsPage } from '@/pages/login/CredentialsPage';
 import { ModerationIndex } from '@/pages/moderation/ModerationIndex';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import * as revenue from '@/pages/revenue/area';
-import { SectionPage } from '@/pages/SectionPage';
 import * as support from '@/pages/support/area';
 import * as system from '@/pages/system/area';
 
@@ -64,9 +62,6 @@ export const routes: RouteObject[] = [
       </RequireAdmin>
     ),
     children: [
-      ...placeholderSections.map((section) =>
-        section.path === '' ? { index: true, element: <SectionPage section={section} /> } : { path: section.path, element: <SectionPage section={section} /> },
-      ),
       {
         path: 'users',
         element: (

@@ -53,7 +53,6 @@ export const en = {
   'support.col.status': 'Status',
   'support.col.assignee': 'Assignee',
   'support.col.activity': 'Last activity',
-  'support.col.tags': 'Tags',
   'support.col.closed': 'Closed',
   'support.due.in': 'Due in {time}',
   'support.due.over': 'Overdue by {time}',

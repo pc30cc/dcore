@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
 import { grantShownEnd } from '../src/lib/grants';
 import { resetToastsForTests } from '../src/lib/toast';
 import { adminWith, fakeApi, plan, planList, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
@@ -154,6 +155,28 @@ describe('plan days given', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
     expect(await screen.findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
     expect(screen.queryByText('Plan days given.')).toBeNull();
+  });
+
+  it('keeps the days typed across a switch of the panel’s language, in the new digits', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants', api());
+    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
+    const dialog = await screen.findByRole('dialog');
+    const days = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Days' });
+    await user.clear(days);
+    await user.type(days, '45');
+    fireEvent.change(screen.getByLabelText(messages.en['language.label']), { target: { value: 'fa' } });
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLInputElement>('textbox', { name: messages.fa['grantDialog.days'] }).value).toBe('۴۵'));
+  });
+
+  it('keeps the wallet amount typed across a switch of the panel’s language, in the new digits', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', api());
+    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '12');
+    fireEvent.change(screen.getByLabelText(messages.en['language.label']), { target: { value: 'fa' } });
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLInputElement>('textbox', { name: messages.fa['walletAdjust.amount'] }).value).toBe('۱۲'));
   });
 
   it('words a grant that had ended meanwhile', async () => {

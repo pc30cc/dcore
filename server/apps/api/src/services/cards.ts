@@ -1,4 +1,4 @@
-import { gender, intention, type Locale, type ProfileCard } from '@app/shared';
+import { deckFilterOf, filterApplies, gender, intention, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
 import { photoVariantUrl, shownDistance, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
@@ -114,22 +114,31 @@ export interface SensitiveFilter {
 
 /**
  * The viewer's choice filters (`preferences.filters`: a field key to option
- * ids) on sensitive fields of the catalogue. Deck membership under such a
- * filter tells the answer; once an answer given without the consent is
- * deleted, a card built again must still pass them to stay in the deck.
+ * ids) on sensitive fields of the catalogue, as the deck's refill applies
+ * them (`@app/shared` deckFilters: an active, filterable choice field with
+ * a slot; a premium one only while the plan has `advanced_filters`). Deck
+ * membership under such a filter tells the answer; once an answer given
+ * without the consent is deleted, a card built again must still pass them
+ * to stay in the deck. A stored filter the refill ignores (the field turned
+ * off, no longer a filter, or premium on a plan without the feature) drops
+ * nobody. `paid` is asked only when one of them is premium.
  */
-export function sensitiveFiltersOf(
+export async function sensitiveFiltersOf(
   filters: Readonly<Record<string, unknown>>,
-  fieldsByKey: ReadonlyMap<string, { id: number; kind: string; sensitive: boolean }>,
-): SensitiveFilter[] {
-  const out: SensitiveFilter[] = [];
+  fieldsByKey: ReadonlyMap<string, DeckFilterField & { id: number; sensitive: boolean }>,
+  paid: () => Promise<boolean>,
+): Promise<SensitiveFilter[]> {
+  const found: { fieldId: number; options: ReadonlySet<number>; filter: DeckFilter }[] = [];
   for (const [key, values] of Object.entries(filters)) {
     const def = fieldsByKey.get(key);
-    if (!def?.sensitive || (def.kind !== 'single' && def.kind !== 'multi') || !Array.isArray(values)) continue;
+    if (!def?.sensitive || !Array.isArray(values)) continue;
+    const filter = deckFilterOf(def);
+    if (filter?.kind !== 'choice') continue;
     const options = new Set(values.filter((v): v is number => typeof v === 'number'));
-    if (options.size > 0) out.push({ fieldId: def.id, options });
+    if (options.size > 0) found.push({ fieldId: def.id, options, filter });
   }
-  return out;
+  const viewer = { paid: found.some((f) => f.filter.premium) && (await paid()) };
+  return found.filter((f) => filterApplies(f.filter, viewer)).map(({ fieldId, options }) => ({ fieldId, options }));
 }
 
 /** Whether a card's answers pass these filters (a field not answered does not pass, as in the deck's own filters). */

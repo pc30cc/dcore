@@ -1,5 +1,6 @@
-import { accountDeletionPagePath, interpolate, textDirection, type Locale } from '@app/shared';
-import { brand } from './brand';
+import { accountDeletionPagePath, interpolate, textDirection, type Locale, type StorageProcessor } from '@app/shared';
+import { processorTexts } from '../content/processors';
+import { brand, brandConfig } from './brand';
 import { settings } from './settings';
 
 /** Text pages with sections (content/pages.ts). */
@@ -57,7 +58,34 @@ export function brandValues(locale: Locale): Record<string, string> {
     supportPath: pagePath(locale, 'support'),
     // Numbers in the locale's own digits (Persian digits in Persian text).
     graceDays: new Intl.NumberFormat(locale).format(settings.deletionGraceDays),
+    supportClosedDays: new Intl.NumberFormat(locale).format(settings.supportClosedDays),
   };
+}
+
+/**
+ * List items that stand for several: a list item that is exactly
+ * `{processors}` becomes one item per storage processor of the brand
+ * (`brand.legal.processors`), or one line saying they will be listed.
+ */
+export const listBlocks = ['processors'] as const;
+
+/** One line per processor (name, country, what it holds, the encrypted note), or the line for none. */
+export function processorItems(locale: Locale, processors: readonly StorageProcessor[] = brandConfig.legal.processors ?? []): string[] {
+  const texts = processorTexts[locale];
+  if (processors.length === 0) return [texts.none];
+  return processors.map((processor) => {
+    const line = interpolate(texts.line, {
+      name: processor.name,
+      country: processor.country[locale],
+      holds: processor.holds.map((hold) => texts.holds[hold]).join(texts.and),
+    });
+    return processor.encrypted ? interpolate(texts.encrypted, { line }) : line;
+  });
+}
+
+/** A section's list as the page shows it: `{processors}` expanded, every other item as it is. */
+export function listItems(locale: Locale, items: readonly string[], processors?: readonly StorageProcessor[]): string[] {
+  return items.flatMap((item) => (item === '{processors}' ? processorItems(locale, processors) : [item]));
 }
 
 export function fill(locale: Locale, template: string): string {

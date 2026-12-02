@@ -74,7 +74,7 @@ describe('the navigation', () => {
     const nav = (await screen.findAllByRole('navigation', { name: 'Sections' }))[0]!;
     const links = within(nav)
       .getAllByRole('link')
-      .map((link) => link.textContent?.replace('Soon', '').trim() ?? '');
+      .map((link) => link.textContent?.trim() ?? '');
     expect(links.filter((label) => W7D.includes(label))).toEqual(EXPECTED[role]);
     // The moderation pages sit under their own group; the audit log under System.
     if (EXPECTED[role]!.includes('Photos')) expect(within(nav).getByText('Moderation')).toBeTruthy();

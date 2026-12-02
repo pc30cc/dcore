@@ -19,5 +19,6 @@
       "unread": 0
     }
   ],
-  "nextCursor": "eyJpZCI6IjEyODczOTAyMzQ5MjM0ODcwMDEifQ"
+  "nextCursor": "eyJpZCI6IjEyODczOTAyMzQ5MjM0ODcwMDEifQ",
+  "anyUnread": true
 }

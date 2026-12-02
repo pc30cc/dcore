@@ -4,7 +4,8 @@ import { cardChangedSince, DeckFlag, dropFromDeck, jobId, loadCards, readDeckHea
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { HttpProblem } from '../lib/problem.js';
 import { activeAccount } from '../services/active.js';
-import { passesSensitiveFilters, renderCard, sensitiveFiltersOf } from '../services/cards.js';
+import { passesSensitiveFilters, renderCard, sensitiveFiltersOf, type SensitiveFilter } from '../services/cards.js';
+import { planHasFeature } from '../services/entitlements.js';
 import { requireScope } from '../services/session.js';
 
 /**
@@ -26,9 +27,11 @@ import { requireScope } from '../services/session.js';
  *   against), so it is not built again.
  * - A card built again (a change since the entry, or the cache no longer
  *   holding the entry's version) must still pass the viewer's choice filters
- *   on sensitive fields, else the person leaves the deck: the deletion of an
- *   answer given without the consent does not leave them there, where being
- *   in a deck filtered on it would tell the answer. In memory, no statement.
+ *   on sensitive fields that the refill applies to them, else the person
+ *   leaves the deck: the deletion of an answer given without the consent
+ *   does not leave them there, where being in a deck filtered on it would
+ *   tell the answer. In memory; only a premium one asks for the viewer's plan
+ *   (Valkey, warm; a cold plan raises the budget by its one statement).
  * - When the queue runs low (`deck.refill.refill_below`) or is gone, a
  *   refill is queued for the worker (one per person per 30 seconds). An
  *   empty page while a refill is due says `exhausted: false`; `exhausted:
@@ -102,7 +105,14 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       // Cards for a page and its replacements: a person whose card is gone is skipped too.
-      const sensitiveFilters = sensitiveFiltersOf(preferences.filters, cfg.fieldsByKey);
+      let sensitiveFilters: Promise<SensitiveFilter[]> | undefined;
+      // A plan that cannot be read applies them all: dropping a card is the side that tells no answer.
+      const paid = () =>
+        planHasFeature(request, cfg, userId, session.storeCode, 'advanced_filters').catch((error: unknown) => {
+          request.log.warn({ err: error }, 'deck: plan unreadable; premium sensitive filters applied');
+          return true;
+        });
+      const appliedSensitiveFilters = () => (sensitiveFilters ??= sensitiveFiltersOf(preferences.filters, cfg.fieldsByKey, paid));
       const cards: ProfileCard[] = [];
       const newer: DeckEntry[] = [];
       let consumed = head.broken.length + (entries.length - visible.length);
@@ -123,7 +133,7 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
           consumed += 1;
           const card = loaded.cards.get(entry.userId);
           const rebuilt = card !== undefined && (stale.has(entry.userId) || card.v !== entry.version);
-          if (!card || (rebuilt && sensitiveFilters.length > 0 && !passesSensitiveFilters(card, sensitiveFilters))) {
+          if (!card || (rebuilt && !passesSensitiveFilters(card, await appliedSensitiveFilters()))) {
             drop.push(entry.userId);
             continue;
           }

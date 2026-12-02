@@ -86,10 +86,15 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
       const session = sessionOf(app, request);
       const beforeId = readIdCursor(request.query.cursor);
       const limit = request.query.limit;
-      const rows = await scrubbed(() => supportOwnTickets(app.pg, session.userId, { beforeId, limit: limit + 1 }));
+      const { items: rows, anyUnread } = await scrubbed(() => supportOwnTickets(app.pg, session.userId, { beforeId, limit: limit + 1 }));
       const page = rows.slice(0, limit);
       reply.header('cache-control', 'no-store');
-      return { items: page.map((row) => ownTicketOf(row)), nextCursor: rows.length > limit ? encodeCursor({ id: page.at(-1)!.id }) : null };
+      return {
+        items: page.map((row) => ownTicketOf(row)),
+        nextCursor: rows.length > limit ? encodeCursor({ id: page.at(-1)!.id }) : null,
+        // First page only: an unseen answer past this page keeps the app's dot.
+        ...(anyUnread === null ? {} : { anyUnread }),
+      };
     },
   );
 

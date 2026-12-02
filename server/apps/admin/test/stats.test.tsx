@@ -2,7 +2,9 @@ import { expandGrants, providerHealthNames, signupStageKeys } from '@app/shared'
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TimeChart } from '../src/components/charts/TimeChart';
 import { Table, TableBody, TableCell, TableRow } from '../src/components/ui/table';
+import { I18nProvider } from '../src/i18n/I18nProvider';
 import { hasMessage } from '../src/i18n/translate';
 import { messages } from '../src/i18n/messages';
 import { saveBlob } from '../src/lib/download';
@@ -421,6 +423,33 @@ describe('the statistics page', () => {
     expect((chart.nextElementSibling?.textContent ?? '').replace(/\s/g, ' ')).toMatch(/^Nov 6 – 26, 2026, /);
     await user.keyboard('{Home}');
     expect((chart.nextElementSibling?.textContent ?? '').replace(/\s/g, ' ')).toMatch(/^Nov 27 – Dec 4, 2025 \(8 days\), /);
+  });
+
+  it('measures the plot as it is drawn when it picks the weeks: wide axis labels never leave a column under 4 px', () => {
+    // A year of days on a 280 px chart whose axis labels are eight characters wide: the start margin is 64.4 px, not 60.
+    const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 3) + i * 86_400_000).toISOString().slice(0, 10));
+    const wide = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 280, 200));
+    try {
+      const { container } = render(
+        <I18nProvider>
+          <TimeChart
+            days={days}
+            series={[{ key: 'count', label: 'Count', slot: 1, values: days.map(() => 1) }]}
+            label="Count"
+            bars
+            weeks
+            whole
+            formatValue={(value) => String(value)}
+            formatTick={(value) => String(value).padStart(8, '0')}
+          />
+        </I18nProvider>,
+      );
+      const columns = [...container.querySelectorAll('svg path')].map(columnBox);
+      expect(columns.length).toBeGreaterThan(0);
+      for (const column of columns) expect(column.width).toBeGreaterThanOrEqual(4);
+    } finally {
+      wide.mockRestore();
+    }
   });
 
   it('shows one notice with one retry when every read fails, not one per card', async () => {

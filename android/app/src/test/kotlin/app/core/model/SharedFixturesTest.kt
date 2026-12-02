@@ -442,6 +442,9 @@ class SharedFixturesTest {
         items.zip(tickets.items).forEach { (sent, read) -> ticket(sent.jsonObject, read) }
         assertTrue("the fixture has an unread answer and a closed request", tickets.items.any { it.unread == 1 } && tickets.items.any { it.closedAt != null })
         assertEquals(page.str("nextCursor"), tickets.nextCursor)
+        // A first page says whether any request, past it too, has an unseen answer (the dot).
+        assertEquals(page["anyUnread"]!!.jsonPrimitive.booleanOrNull, tickets.anyUnread)
+        assertEquals(true, tickets.anyUnread)
 
         val messages = Wire.json.parseToJsonElement(text("v1", "support-messages-page")).jsonObject
         val read = Wire.json.decodeFromString(SupportMessages.serializer(), messages.toString())

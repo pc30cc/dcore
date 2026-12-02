@@ -18,8 +18,10 @@ import {
   FIXTURE_PLAY_CERTS,
   FIXTURE_PLAY_LISTING,
   FIXTURE_PLAY_PACKAGE,
+  FIXTURE_PROCESSORS,
   FIXTURE_SCREENSHOT,
   FIXTURE_SITE,
+  FIXTURE_SUPPORT_CLOSED_DAYS,
 } from './support/fixture';
 import { all, attr, byTag, first, textOf, type Element } from './support/html';
 import { BuiltSite } from './support/site';
@@ -343,6 +345,21 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
   });
 });
 
+describe('the template build', () => {
+  const site = builds[0]!.site;
+
+  it('keeps closed support requests 730 days by default and shows the template’s neutral processor', () => {
+    expect(textOf(site.page('/fa/privacy/'))).toContain('۷۳۰ روز');
+    expect(textOf(site.page('/en/privacy/'))).toContain('730 days after they close');
+    const items = all(site.page('/en/privacy/'), (e) => e.tag === 'li').map((li) => textOf(li));
+    expect(items).toContain('Storage provider (Country): photos and database backups; encrypted copies only');
+    for (const page of locales.map((locale) => pagePath(locale, 'privacy'))) {
+      expect(textOf(site.page(page)), page).not.toContain('{processors}');
+      expect(textOf(site.page(page)), page).not.toContain('{supportClosedDays}');
+    }
+  });
+});
+
 describe('the fixture build', () => {
   const site = builds[1]!.site;
 
@@ -364,6 +381,21 @@ describe('the fixture build', () => {
   it('states the grace period of the build setting in each language’s digits', () => {
     expect(textOf(site.page('/fa/delete-account/'))).toContain('۱۴ روز');
     expect(textOf(site.page('/en/delete-account/done/'))).toContain(`${FIXTURE_GRACE_DAYS} days`);
+  });
+
+  it('lists the brand’s storage processors by name and country on the privacy page, in every language', () => {
+    for (const locale of locales) {
+      const items = all(site.page(pagePath(locale, 'privacy')), (e) => e.tag === 'li').map((li) => textOf(li));
+      for (const processor of FIXTURE_PROCESSORS) {
+        expect(items.filter((item) => item.includes(processor.name) && item.includes(processor.country[locale])), `${locale}: ${processor.name}`).toHaveLength(1);
+      }
+    }
+  });
+
+  it('states how long closed support requests are kept, from the build setting, in each language’s digits', () => {
+    expect(textOf(site.page('/fa/privacy/'))).toContain('۴۰۰ روز');
+    expect(textOf(site.page('/en/privacy/'))).toContain(`${FIXTURE_SUPPORT_CLOSED_DAYS} days after they close`);
+    expect(textOf(site.page('/tr/privacy/'))).toContain(`${FIXTURE_SUPPORT_CLOSED_DAYS} gün sonra silinir`);
   });
 
   it('builds nothing outside the expected files', () => {

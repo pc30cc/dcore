@@ -55,7 +55,6 @@ export const fa = {
   'support.col.status': 'وضعیت',
   'support.col.assignee': 'مسئول',
   'support.col.activity': 'آخرین فعالیت',
-  'support.col.tags': 'برچسب‌ها',
   'support.col.closed': 'زمان بستن',
   'support.due.in': '{time} مانده',
   'support.due.over': '{time} تأخیر',

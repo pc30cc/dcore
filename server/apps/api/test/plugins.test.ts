@@ -176,6 +176,39 @@ describe('X-Client', () => {
   });
 });
 
+describe('request logs', () => {
+  type Line = { msg: string; requestId?: string; req?: Record<string, unknown> };
+
+  it('carry the route pattern, the method and the request id, never the path or its query string', async () => {
+    const lines: string[] = [];
+    const instance = await started(lines);
+    const purchaseId = '121535091502481408';
+    const publicId = 'mvmf6rp32esgg';
+    const res = await instance.inject({ method: 'GET', url: `/v1/admin/purchases/${purchaseId}?q=${publicId}` });
+    expect(res.statusCode).toBe(401);
+    const id = String(res.headers['x-request-id']);
+    const logged = lines.map((line) => JSON.parse(line) as Line).filter((line) => line.requestId === id);
+    expect(logged.map((line) => line.msg)).toEqual(['incoming request', 'request completed']);
+    expect(logged[0]!.req).toEqual({ method: 'GET', route: '/v1/admin/purchases/:id' });
+    for (const line of lines) {
+      expect(line).not.toContain(purchaseId);
+      expect(line).not.toContain(publicId);
+    }
+  });
+
+  it('carry an unmatched path with its numbers and ids replaced', async () => {
+    const lines: string[] = [];
+    const instance = await started(lines);
+    const res = await instance.inject({ method: 'GET', url: '/v1/admin/purchases/121535091502481408/nbheikiyrbiqc/refund?token=abc.def' });
+    expect(res.statusCode).toBe(404);
+    const id = String(res.headers['x-request-id']);
+    const incoming = lines.map((line) => JSON.parse(line) as Line).find((line) => line.requestId === id && line.msg === 'incoming request');
+    expect(incoming?.req).toEqual({ method: 'GET', path: '/v1/admin/purchases/:n/:id/refund' });
+    const all = lines.join('\n');
+    for (const value of ['121535091502481408', 'nbheikiyrbiqc', 'abc.def', 'token=']) expect(all).not.toContain(value);
+  });
+});
+
 describe('request language', () => {
   it('takes the best of our languages from Accept-Language', () => {
     expect(pickLocale('fa-IR,fa;q=0.9,en;q=0.5', 'en')).toBe('fa');

@@ -68,15 +68,17 @@ describe('schedules', () => {
       // Late on Sunday in UTC is Monday in Tehran.
       expect(scheduleText({ kind: 'weekly', day: 0, hour: 22, minute: 30 }, t('en'), 'en', now)).toBe('Weekly, Monday 2:00\u00a0AM');
       // Tehran is UTC+3:30: minute 7 of every UTC hour is minute 37 there.
-      expect(scheduleText({ kind: 'hourly', minute: 7 }, t('fa'), 'fa', now)).toBe('هر ساعت، دقیقه‌ی ۳۷');
-      expect(scheduleText({ kind: 'hourly', minute: 47 }, t('en'), 'en', now)).toBe('Hourly, minute 17');
+      // "minute" and its number never part across lines either (a no-break space joins them).
+      expect(scheduleText({ kind: 'hourly', minute: 7 }, t('fa'), 'fa', now)).toBe('هر ساعت، دقیقه‌ی\u00a0۳۷');
+      expect(scheduleText({ kind: 'hourly', minute: 47 }, t('en'), 'en', now)).toBe('Hourly, minute\u00a017');
+      expect(scheduleText({ kind: 'hourly', minute: 47 }, t('tr'), 'tr', now)).toBe('Her saat, 17.\u00a0dakikada');
       expect(scheduleText({ kind: 'daily', hour: 3, minute: 17 }, t('fa'), 'fa', now)).toBe('هر روز، ساعت ۶:۴۷');
       expect(scheduleText({ kind: 'weekly', day: 0, hour: 4, minute: 41 }, t('fa'), 'fa', now)).toBe('هر هفته، یکشنبه ساعت ۸:۱۱');
       expect(scheduleText({ kind: 'daily', hour: 3, minute: 17 }, t('tr'), 'tr', now)).toBe('Her gün, 06:47');
       expect(scheduleText({ kind: 'unscheduled' }, t('en'), 'en', now)).toBe('Not scheduled');
       expect(scheduleText({ kind: 'unscheduled' }, t('fa'), 'fa', now)).toBe('زمان‌بندی نشده');
-      expect(scheduleUtc({ kind: 'hourly', minute: 7 }, t('en'), 'en', now)).toBe('Hourly, minute 7 UTC');
-      expect(scheduleUtc({ kind: 'hourly', minute: 7 }, t('fa'), 'fa', now)).toBe('هر ساعت، دقیقه‌ی ۷ UTC');
+      expect(scheduleUtc({ kind: 'hourly', minute: 7 }, t('en'), 'en', now)).toBe('Hourly, minute\u00a07 UTC');
+      expect(scheduleUtc({ kind: 'hourly', minute: 7 }, t('fa'), 'fa', now)).toBe('هر ساعت، دقیقه‌ی\u00a0۷ UTC');
       expect(scheduleUtc({ kind: 'daily', hour: 3, minute: 17 }, t('en'), 'en', now)).toBe('3:17 AM UTC');
       expect(scheduleUtc({ kind: 'daily', hour: 3, minute: 17 }, t('fa'), 'fa', now)).toBe('۳:۱۷ UTC');
       expect(scheduleUtc({ kind: 'weekly', day: 0, hour: 22, minute: 30 }, t('en'), 'en', now)).toBe('Sunday 10:30 PM UTC');

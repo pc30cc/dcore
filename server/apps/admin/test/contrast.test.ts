@@ -166,6 +166,15 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
     ['tint-pink', 'card'],
   ];
 
+  it('sets a muted fill apart from the dialog’s and the menu’s surface in both themes (a step of lightness), its text still 4.5:1', () => {
+    for (const [block, theme] of THEMES) {
+      const step = Math.abs(token(block, 'muted')[0] - token(block, 'popover')[0]);
+      expect(step, `${theme} --muted against --popover`).toBeGreaterThanOrEqual(0.02);
+      expect(contrastOf(at(block, 'muted-foreground'), at(block, 'muted')), theme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastOf(at(block, 'secondary-foreground'), at(block, 'muted')), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('keeps every text colour 4.5:1 on the surfaces it is drawn on', () => {
     const low = THEMES.flatMap(([block, theme]) =>
       TEXT.filter(([fg, bg]) => contrastOf(at(block, fg), at(block, bg)) < 4.5).map(([fg, bg]) => `${theme}: --${fg} on --${bg} ${contrastOf(at(block, fg), at(block, bg)).toFixed(2)}`),
@@ -241,6 +250,51 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
         expect(contrastOf(at(block, 'foreground'), washed), `${theme} text over --${soft}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+});
+
+describe('the neutral fills of controls (each state a visible step from the one before)', () => {
+  /** The token a variant fills with in a theme, at rest or hovered: its `dark:` fill in the dark theme when it has one. */
+  function fillOf(variant: 'outline' | 'secondary', theme: 'light' | 'dark', state: 'rest' | 'hover'): string {
+    const classes = buttonVariants({ variant }).split(/\s+/);
+    const named = (prefix: string) => classes.map((c) => new RegExp(`^${prefix}bg-([a-z-]+)$`).exec(c)?.[1]).find(Boolean);
+    const plain = state === 'rest' ? '' : 'hover:';
+    const name = (theme === 'dark' ? named(`dark:${plain}`) : undefined) ?? named(plain);
+    if (!name) throw new Error(`no ${theme} ${state} fill on the ${variant} button`);
+    return name;
+  }
+  const lightness = (block: ':root' | '.dark', name: string) => token(block, name)[0];
+
+  it('steps an outline button’s fill at least 0.03 in lightness on hover, in both themes', () => {
+    for (const [block, theme] of THEMES) {
+      const [rest, hover] = [fillOf('outline', theme, 'rest'), fillOf('outline', theme, 'hover')];
+      expect(Math.abs(lightness(block, hover) - lightness(block, rest)), `${theme} outline --${rest} to --${hover}`).toBeGreaterThanOrEqual(0.03);
+    }
+  });
+
+  it('keeps a pressed toggle (secondary) a step apart from the same toggle unpressed (outline), in both themes', () => {
+    for (const [block, theme] of THEMES) {
+      const [pressed, unpressed] = [fillOf('secondary', theme, 'rest'), fillOf('outline', theme, 'rest')];
+      expect(Math.abs(lightness(block, pressed) - lightness(block, unpressed)), `${theme} --${pressed} against --${unpressed}`).toBeGreaterThanOrEqual(0.02);
+    }
+  });
+
+  it('steps a muted control to the hover fill in the dark theme too (the language picker rests on --muted there)', () => {
+    expect(lightness('.dark', 'accent') - lightness('.dark', 'muted')).toBeGreaterThanOrEqual(0.03);
+  });
+
+  it('marks the chosen segment apart from its track in the dark theme, where its shadow does not show', async () => {
+    const { SEGMENT_CHOSEN } = await import('../src/components/ui/segmented');
+    const classes = SEGMENT_CHOSEN.split(/\s+/);
+    const primary = hexLinear(brandJson.colors.brand!.dark);
+    const card = at('.dark', 'card');
+    const track = at('.dark', 'muted');
+    // The fill alone (the soft tint over the card) against the track, as it was before --muted rose a step: 1.1:1.
+    const byFill = contrastOf(mixLab(primary, mixShare('.dark', 'primary-soft'), card), track);
+    // Or a hairline of a primary tint drawn in the dark theme: 1.2:1 against the track.
+    const ring = classes.map((c) => /^dark:ring-(primary-soft|primary-line)$/.exec(c)?.[1]).find(Boolean);
+    const byRing = ring && classes.includes('dark:ring-1') ? contrastOf(mixLab(primary, mixShare('.dark', ring), card), track) : 0;
+    expect(byFill >= 1.1 || byRing >= 1.2, `fill ${byFill.toFixed(3)}:1, ring ${byRing.toFixed(3)}:1`).toBe(true);
   });
 });
 

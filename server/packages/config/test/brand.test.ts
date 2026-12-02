@@ -97,4 +97,69 @@ describe('loadBrand', () => {
   it('rejects path tricks in the brand id', () => {
     expect(() => loadBrand({ brandId: '../etc', brandsDir })).toThrow(BrandError);
   });
+
+  it('reads the storage processors the privacy page lists, and keeps them off the public brand', () => {
+    const template = readTemplate();
+    const legal = template['legal'] as Record<string, unknown>;
+    const country = { en: 'Country One', fa: 'کشور یک', tr: 'Birinci Ülke' };
+    writeBrand('processors', { ...template, id: 'processors', legal: { ...legal, processors: [{ name: 'Store North', country, encrypted: true, holds: 'photos' }] } });
+    const brand = loadBrand({ brandId: 'processors', brandsDir: tmp });
+    // One hold reads as a list of one.
+    expect(brand.legal.processors).toEqual([{ name: 'Store North', country, encrypted: true, holds: ['photos'] }]);
+    expect(toPublicBrand(brand).legal).not.toHaveProperty('processors');
+    // The template's own entry is neutral and valid; a brand may leave the list out.
+    expect(loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir }).legal.processors?.length).toBe(1);
+    const { processors: _omitted, ...withoutProcessors } = legal;
+    writeBrand('noprocessors', { ...template, id: 'noprocessors', legal: withoutProcessors });
+    expect(loadBrand({ brandId: 'noprocessors', brandsDir: tmp }).legal.processors).toBeUndefined();
+
+    writeBrand('badprocessors', {
+      ...template,
+      id: 'badprocessors',
+      legal: {
+        ...legal,
+        processors: [
+          { name: 'Store North', country: { en: 'Country One' }, encrypted: true, holds: 'photos' },
+          { name: 'Store South', country, encrypted: 'yes', holds: [] },
+          { name: 'Store West', country, encrypted: false, holds: ['videos'], region: 'x' },
+        ],
+      },
+    });
+    let message = '';
+    try {
+      loadBrand({ brandId: 'badprocessors', brandsDir: tmp });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/legal\.processors\.0\.country/);
+    expect(message).toMatch(/legal\.processors\.1\.encrypted/);
+    expect(message).toMatch(/legal\.processors\.1\.holds/);
+    expect(message).toMatch(/legal\.processors\.2/);
+  });
+
+  it('refuses a storage processor that lists a hold twice (the privacy page prints the list as given)', () => {
+    const template = readTemplate();
+    const legal = template['legal'] as Record<string, unknown>;
+    const country = { en: 'Country One', fa: 'کشور یک', tr: 'Birinci Ülke' };
+    writeBrand('twiceprocessors', {
+      ...template,
+      id: 'twiceprocessors',
+      legal: {
+        ...legal,
+        processors: [
+          { name: 'Store North', country, encrypted: true, holds: ['backups', 'photos'] },
+          { name: 'Store South', country, encrypted: true, holds: ['photos', 'photos', 'backups', 'backups'] },
+        ],
+      },
+    });
+    let message = '';
+    try {
+      loadBrand({ brandId: 'twiceprocessors', brandsDir: tmp });
+    } catch (error) {
+      expect(error).toBeInstanceOf(BrandError);
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/legal\.processors\.1\.holds: lists a value more than once/);
+    expect(message).not.toMatch(/legal\.processors\.0/);
+  });
 });

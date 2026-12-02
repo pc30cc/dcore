@@ -67,7 +67,7 @@ describe('the area modules of the pages', () => {
     for (const area of AREAS) expect(existsSync(join(SRC, 'pages', area, 'area.tsx')), area).toBe(true);
   });
 
-  it('give every item of the navigation a page: a placeholder while it has a spec, else its route', async () => {
+  it('give every item of the navigation its route', async () => {
     const { sectionGroups } = await import('../src/lib/sections');
     const { routes } = await import('../src/routes');
     const children = routes.find((route) => route.path === '/')?.children ?? [];

@@ -114,11 +114,18 @@
   --primary-foreground: var(--on-brand-dark, oklch(0.205 0.109 301));
   --primary-soft: color-mix(in oklab, var(--primary) 14%, var(--card));
   --primary-line: color-mix(in oklab, var(--primary) 26%, var(--card));
-  --secondary: oklch(0.244 0.015 291);
+  /*
+   * The neutral fills climb from the popover: muted (a track, an outline
+   * control at rest), secondary (a pressed toggle, a secondary button),
+   * accent (hover). test/contrast.test.ts holds the steps a control moves
+   * through: rest to hover, unpressed to pressed.
+   */
+  --secondary: oklch(0.27 0.015 291);
   --secondary-foreground: oklch(0.811 0.018 296.6);
-  --muted: oklch(0.218 0.014 291.8);
+  /* One step above the popover, so a muted fill inside a dialog or a menu still shows. */
+  --muted: oklch(0.245 0.015 291.4);
   --muted-foreground: oklch(0.66 0.021 295.6);
-  --accent: oklch(0.257 0.017 290.3);
+  --accent: oklch(0.285 0.017 290.3);
   --accent-foreground: oklch(0.966 0.005 297.7);
   --destructive: oklch(0.769 0.138 16.4);
   --destructive-soft: oklch(0.229 0.041 10.6);

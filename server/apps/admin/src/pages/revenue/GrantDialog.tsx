@@ -13,6 +13,7 @@ import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
+import { inDigitsOf, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { formatDate, formatPlain, localized, todayDay } from '@/lib/format';
 import {
   currentPlanEnd,
@@ -60,6 +61,8 @@ export function GrantDialog({ person, onClose }: { person: AdminUserRef | null; 
   const choices = grantPlans(plans.data?.items ?? []);
   // Days in the panel's digits (typed in any, read by `wholeNumber`).
   const [form, setForm] = useState<GrantForm>(() => ({ person: person?.id ?? '', plan: '', days: formatPlain(30, locale), start: 'now', day: '', reason: '' }));
+  // The days typed follow a switch of the panel's language (what was typed stays, in the new digits).
+  useDigitsFollowLocale(locale, (shown: GrantForm, next) => ({ ...shown, days: inDigitsOf(shown.days, next) }), setForm);
   const [problems, setProblems] = useState<GrantProblems>({});
   const [serverText, setServerText] = useState<Partial<Record<GrantField, string | undefined>>>({});
   const [busy, setBusy] = useState(false);

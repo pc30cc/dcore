@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminRevokeRoleHolderSessions,
+  adminRevokeSessions,
   adminRoleForUpdate,
   adminRoleHolders,
   adminRoleSetGrants,
@@ -210,6 +211,41 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       await client.query(readFileSync(join(MIGRATIONS, '0039_admin_system.sql'), 'utf8'));
       expect(await scalar<string>(`SELECT string_agg(role_id || ':' || permission, ',' ORDER BY role_id, permission) AS v FROM admin_role_permissions`)).toBe(before);
       expect(await scalar<number>(`SELECT count(*)::int AS v FROM pg_trigger WHERE tgname IN ('admin_role_permissions_rules', 'admin_roles_rules')`)).toBe(2);
+    });
+  });
+
+  describe('adminRevokeSessions', () => {
+    it('signs out live sessions only: an expired one is not returned, not counted and keeps no revoke mark', async () => {
+      const admin = Number(
+        (await client.query<{ id: number }>(`INSERT INTO admin_users (email, display_name, password_hash) VALUES ('revoke@example.com', 'Revoke', NULL) RETURNING id`)).rows[0]!.id,
+      );
+      const session = async (expiresIn: string) =>
+        (
+          await client.query<{ id: string }>(
+            `INSERT INTO admin_sessions (id, admin_id, expires_at, refresh_hash) VALUES (id_next(), $1, now() + $2::interval, decode(repeat('ef', 32), 'hex')) RETURNING id::text`,
+            [admin, expiresIn],
+          )
+        ).rows[0]!.id;
+      const current = await session('1 day');
+      const live = await session('1 day');
+      const expired = await session('-1 hour');
+      const other = await session('1 day');
+      const lapsed = await session('-1 minute');
+      await withTransaction(pool, async (tx) => {
+        // One session: an expired one is no live session.
+        expect(await adminRevokeSessions(tx, { sessionId: expired, adminId: admin }, 1)).toEqual([]);
+        expect(await adminRevokeSessions(tx, { sessionId: live, adminId: admin }, 1)).toEqual([live]);
+        // Every other session: the expired ones are left out.
+        const all = await counted(() => adminRevokeSessions(tx, { adminId: admin, exceptSessionId: current }, 4));
+        expect(all.statements).toBe(1);
+        expect(all.value).toEqual([other]);
+        const { rows } = await tx.query<{ id: string; reason: number | null }>(`SELECT id::text, revoke_reason AS reason FROM admin_sessions WHERE admin_id = $1`, [admin]);
+        expect(Object.fromEntries(rows.map((r) => [r.id, r.reason]))).toEqual({ [current]: null, [live]: 1, [expired]: null, [other]: 4, [lapsed]: null });
+        throw new Error('rollback');
+      }).catch((error: unknown) => {
+        if ((error as Error).message !== 'rollback') throw error;
+      });
+      await client.query(`DELETE FROM admin_users WHERE id = $1`, [admin]);
     });
   });
 

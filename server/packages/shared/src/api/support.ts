@@ -47,8 +47,12 @@ export const supportTicketSchema = z.object({
 });
 export type SupportTicket = z.infer<typeof supportTicketSchema>;
 
-/** Newest first. */
-export const supportTicketsPageSchema = pageSchema(supportTicketSchema);
+/**
+ * Newest first. `anyUnread` on the first page (no cursor) only: whether any
+ * of the person's requests, on this page or past it, has an unseen answer
+ * (the dot); absent on later pages and from servers that predate it.
+ */
+export const supportTicketsPageSchema = pageSchema(supportTicketSchema).extend({ anyUnread: z.boolean().optional() });
 export type SupportTicketsPage = z.infer<typeof supportTicketsPageSchema>;
 
 export const supportTicketCreateSchema = z.strictObject({

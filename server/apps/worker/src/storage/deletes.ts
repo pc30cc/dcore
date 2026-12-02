@@ -47,7 +47,11 @@ import type { StoragePool } from './pool.js';
  * place under another spelling), or that holds one of its places, deletes
  * nothing: its targets stay open and the chain comes back in an hour (one
  * statement per run; a kind-2 target there would delete what the deployment
- * store keeps).
+ * store keeps). While that notice names no member (a mark of the deployment
+ * store's place that no member carries: any mirror may be an unattributed
+ * alias), a mirror's chain claims kind-1 targets only (gone everywhere, the
+ * deployment store's copy included); its kind-2 targets (rejected or hidden,
+ * kept by the deployment store) stay open until the notice clears.
  */
 
 export const DELETE_BATCH = 200;
@@ -62,6 +66,9 @@ const DELETE_PERMIT_WAIT_MS = 20_000;
 const DELETE_WAIT_FLAG_MS = 60_000;
 /** A chain held back by the deployment store's place comes back after this long. */
 const PRIMARY_HOLD_MS = 60 * 60_000;
+/** Target kinds a chain claims: every kind, or only "gone" (kind 1) while a mirror may be an unattributed alias. */
+const ALL_KINDS: readonly (1 | 2)[] = [1, 2];
+const GONE_ONLY: readonly (1 | 2)[] = [1];
 
 export type DeleteResult =
   | {
@@ -315,9 +322,15 @@ export async function deleteJob(job: Job, context: JobContext): Promise<DeleteRe
   if (gate !== null) return { outcome: 'skipped', reason: gate };
   const prover = proverFor(pool, member);
   if (!prover) return { outcome: 'skipped', reason: 'no_prover' };
-  if (member.id !== view.primaryId && (pool.holdsPrimaryPlace(member.id) || (await storagePrimaryConflict(pool.pg, member.id)) === 'named')) {
-    await wakeDeletes(context, member.id, Date.now() + PRIMARY_HOLD_MS, { weekly: data.weekly });
-    return { outcome: 'skipped', reason: 'location_conflict' };
+  let kinds: readonly (1 | 2)[] = ALL_KINDS;
+  if (member.id !== view.primaryId) {
+    const hold = pool.holdsPrimaryPlace(member.id) ? 'named' : await storagePrimaryConflict(pool.pg, member.id);
+    if (hold === 'named') {
+      await wakeDeletes(context, member.id, Date.now() + PRIMARY_HOLD_MS, { weekly: data.weekly });
+      return { outcome: 'skipped', reason: 'location_conflict' };
+    }
+    // Possibly an unattributed alias of the deployment store: what it keeps as evidence (kind 2) waits.
+    if (hold === 'unnamed') kinds = GONE_ONLY;
   }
   const { redis, keys } = pool;
   const leaseKey = keys.storageDeleteLease(member.id);
@@ -349,7 +362,7 @@ export async function deleteJob(job: Job, context: JobContext): Promise<DeleteRe
           ranOut = true;
           break;
         }
-        const claim = await storageDeleteClaim(pool.pg, member.id, DELETE_BATCH);
+        const claim = await storageDeleteClaim(pool.pg, member.id, DELETE_BATCH, { kinds });
         totals.dropped += claim.dropped.length;
         totals.deferred += claim.deferred;
         if (claim.act.length === 0 && claim.dropped.length === 0) {

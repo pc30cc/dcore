@@ -1,6 +1,6 @@
 import type { AdminStorageMember, AdminStoragePool, StorageNoticeCode } from '@app/shared';
 import { Archive, Info, KeyRound, MoreHorizontal, RefreshCw, ShieldAlert, Stamp } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -115,8 +115,9 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
         <IconChip icon={memberIcon(member)} tone={tone} className="mt-0.5 max-sm:hidden" />
         <div className="grid min-w-0 flex-1 basis-60 gap-2">
-          <h2 id={headingId} className="text-card-title min-w-0 font-semibold break-words" dir="auto">
-            {name}
+          {/* The heading keeps the page's direction; a name in another script is isolated, not the whole line. */}
+          <h2 id={headingId} className="text-card-title min-w-0 font-semibold break-words">
+            <bdi>{name}</bdi>
           </h2>
           <div className="flex flex-wrap items-center gap-1.5" data-slot="member-badges">
             <Badge variant="outline">{member.source === 'env' || member.role === 'retired' ? t('storage.deployment') : t(`storage.preset.${member.type}`)}</Badge>
@@ -237,6 +238,18 @@ function Figure({ label, value, alert = false, small = false }: { label: string;
   );
 }
 
+/** Figures one after another («ناموفق ۱۰، …»): a line may break between two, never inside one. */
+function Figures({ items }: { items: readonly string[] }) {
+  const { locale } = useI18n();
+  const separator = locale === 'fa' ? '، ' : ', ';
+  return items.map((item, index) => (
+    <Fragment key={index}>
+      {index > 0 && separator}
+      <span className="whitespace-nowrap">{item}</span>
+    </Fragment>
+  ));
+}
+
 function WalkText({ member }: { member: AdminStorageMember }) {
   const { t, locale } = useI18n();
   const walk = member.walk;
@@ -265,10 +278,7 @@ function WalkText({ member }: { member: AdminStorageMember }) {
         </span>
       )}
       <span className="text-xs text-muted-foreground">
-        {figures
-          .filter(([, value]) => value > 0)
-          .map(([key, value]) => `${t(key)} ${formatNumber(value, locale)}`)
-          .join(locale === 'fa' ? '، ' : ', ')}
+        <Figures items={figures.filter(([, value]) => value > 0).map(([key, value]) => `${t(key)} ${formatNumber(value, locale)}`)} />
       </span>
     </span>
   );
@@ -284,7 +294,7 @@ function CheckText({ member, heldAt }: { member: AdminStorageMember; heldAt: str
       {verdict && <span className={cn('text-xs', verdict.verdict === 'off' ? 'text-muted-foreground' : 'text-destructive')}>{t(`storage.verdict.${verdict.verdict}`)}</span>}
       {check && (check.missing > 0 || check.mismatched > 0) && (
         <span className="text-xs text-warning">
-          {[`${t('storage.check.missing')} ${formatNumber(check.missing, locale)}`, `${t('storage.check.mismatched')} ${formatNumber(check.mismatched, locale)}`].join(locale === 'fa' ? '، ' : ', ')}
+          <Figures items={[`${t('storage.check.missing')} ${formatNumber(check.missing, locale)}`, `${t('storage.check.mismatched')} ${formatNumber(check.mismatched, locale)}`]} />
         </span>
       )}
       {heldAt !== undefined && <span className="text-xs text-muted-foreground">{heldAt ? t('storage.check.heldAt', { time: formatDateTime(heldAt, locale) }) : t('storage.check.heldNever')}</span>}

@@ -149,6 +149,9 @@ describe('the storage page', () => {
       const view = await card(name);
       expect(within(view).getByText(messages.en['storage.walk.title']).nextElementSibling?.textContent ?? '', name).toContain(waitingLine);
       expect(within(view).queryByRole('button', { name: /^Resync/ }) !== null, name).toBe(resync);
+      // Its state badge says it waits, never that it copies.
+      expect(badges(view), name).toContain('Waiting to try again');
+      expect(badges(view).some((text) => text?.startsWith('Copying')), name).toBe(false);
     }
   });
 
@@ -274,6 +277,27 @@ describe('the storage page', () => {
     await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Resync/ }));
     expect(await screen.findByText('A sync has started.')).toBeTruthy();
     expect(fake.of('POST /v1/admin/storage/members/1/resync')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA' });
+  });
+
+  it('keeps a card’s heading in the page’s direction with a Latin name isolated, and each walk or check figure whole on one line (fa)', async () => {
+    const walk = { mode: 'sync' as const, startedAt: at(3), endedAt: at(2), done: true, running: false, scanned: 1_200, copied: 1_150, skipped: 0, sourceMissing: 0, failed: 10, deleted: 0, held: 0, error: null };
+    const lastCheck = { at: at(1), sampled: 50, missing: 3, mismatched: 2, sourceMissing: 0, heldMissing: 0, heldRestored: 0 };
+    const mirror = member({ id: 5, name: 'Mirror EU', walk, lastCheck });
+    renderPanel('/app/providers/storage', api(() => pool([primary(), mirror])), { locale: 'fa' });
+    const view = await card('Mirror EU');
+    const heading = within(view).getByRole('heading', { level: 2, name: 'Mirror EU' });
+    expect(heading.hasAttribute('dir')).toBe(false);
+    expect(heading.querySelector('bdi')?.textContent).toBe('Mirror EU');
+    const walkFigures = within(view).getByText(messages.fa['storage.walk.title']).nextElementSibling!;
+    const nowrap = (el: Element) => Array.from(el.querySelectorAll('span.whitespace-nowrap'), (span) => span.textContent);
+    expect(nowrap(walkFigures)).toEqual([
+      `${messages.fa['storage.walk.scanned']} ۱٬۲۰۰`,
+      `${messages.fa['storage.walk.copied']} ۱٬۱۵۰`,
+      `${messages.fa['storage.walk.failed']} ۱۰`,
+    ]);
+    expect(walkFigures.textContent).toContain('، ');
+    const checkFigures = within(view).getByText(messages.fa['storage.check.title']).nextElementSibling!;
+    expect(nowrap(checkFigures)).toEqual([`${messages.fa['storage.check.missing']} ۳`, `${messages.fa['storage.check.mismatched']} ۲`]);
   });
 
   it('writes Persian words and digits in Persian', async () => {

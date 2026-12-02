@@ -274,8 +274,7 @@ export const adminAuditExportSchema = z.strictObject(auditFilterFields).refine(t
 export type AdminAuditExport = z.infer<typeof adminAuditExportSchema>;
 export type AuditFilters = Omit<AdminAuditQuery, 'cursor' | 'limit'>;
 
-/** The most rows one export carries. */
-export const AUDIT_EXPORT_MAX_ROWS = 10_000;
+export { AUDIT_EXPORT_MAX_ROWS } from './limits.js';
 /** Phone lookups one admin may make in an hour (device bans and the user search share them). */
 export const ADMIN_PHONE_LOOKUPS_PER_HOUR = 30;
 /** Exports one admin may make in an hour. */

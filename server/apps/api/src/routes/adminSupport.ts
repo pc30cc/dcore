@@ -258,8 +258,9 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
               return { ...result, closedNow: false };
             }
             // A retried send and close of the same text whose first attempt left the request open (a plain send, or an
-            // answer that was lost): the request is closed now when the rev is the current one, as PATCH closes it.
-            if (result.message.kind !== 1 || !result.message.staff || result.ticket.rev !== body.rev) {
+            // answer that was lost): the request is closed now when the rev is the current one, as PATCH closes it. Open
+            // again means the person wrote after that reply: closing would leave their message unanswered.
+            if (result.message.kind !== 1 || !result.message.staff || result.ticket.rev !== body.rev || result.ticket.status === supportTicketStatus.code('open')) {
               throw adminConflict('ticket_changed', 'The request changed meanwhile; load it again.');
             }
             const closing = await adminTicketUpdate(tx, {

@@ -573,6 +573,24 @@ describe.skipIf(!hasDatabase)('storage pool (migration 0042)', () => {
     expect([...first, ...second].sort()).toEqual([...ids].sort());
   });
 
+  it('a claim limited to kind 1 leaves kind-2 targets due, unleased and unattempted', async () => {
+    await member(1);
+    const u = await user();
+    const gone = await photo(u);
+    const rejected = await photo(u);
+    await photo(u);
+    await deletePhoto(pool, u, gone, 0);
+    await adminDecidePhoto(pool, { photoId: rejected, adminId: null, approve: false, reasonCode: 7, actionId: String(BigInt(rejected) + 1n), reasonText: 'r', expect: null });
+    await makeDue(1);
+    const { result: claim, tally } = await statementCounter.measure(() => storageDeleteClaim(pool, 1, 200, { kinds: [1] }));
+    expect(tally.statements).toBe(1);
+    expect(claim).toEqual({ act: [expect.objectContaining({ photoId: gone, kind: 1 })], dropped: [], deferred: 0 });
+    const [left] = await rows<{ attempts: number; due: boolean }>(`SELECT attempts, not_before <= now() AS due FROM storage_delete_targets WHERE member_id = 1 AND photo_id = $1`, [rejected]);
+    expect(left).toEqual({ attempts: 0, due: true });
+    // Every kind again: the kind-2 target is claimed.
+    expect((await storageDeleteClaim(pool, 1, 200)).act.map((t) => [t.photoId, t.kind])).toEqual([[rejected, 2]]);
+  });
+
   it('the settle removes proven targets, backs off the others, defers held ones without an attempt, records hashes and the next wake', async () => {
     await member(1);
     const u = await user();

@@ -76,8 +76,13 @@
 #      (c) that keep file, and every deploy/env/<service>.keep (one per
 #          service), lists exactly the service's environment names
 #          (deploy/coolify/env-keep.sh --write regenerates them);
-#      (d) the scrub simulated on (a) (the keep file, the stages' ENV and ARG
-#          names, PATH HOME HOSTNAME TERM): the API's master keys (DATA_KEYS,
+#      (d) the scrub simulated on (a) (the keep file, the image's keep list,
+#          PATH HOME HOSTNAME TERM; the image's keep list is what
+#          deploy/scripts/env-scrub.sh --image-keep prints, run here with the
+#          stages' ENV and ARG names and every variable of the stack's env
+#          file set, as a platform that injects each build-time variable as
+#          an ARG into every stage hands them to the image's keep step; that
+#          list must hold none of the names below): the API's master keys (DATA_KEYS,
 #          DATA_KEY_ID, HASH_PEPPERS, HASH_PEPPER_KID, the token signing keys,
 #          ORIGINS_SIGNING_KEY) stay in api only, PROVIDER_KEYS and
 #          S3_SECRET_ACCESS_KEY in api and worker only, and no raw Coolify
@@ -568,6 +573,13 @@ stage_info() {
     }
   ' "$1"
 }
+# The names an image's keep step writes to image.keep (env-scrub --image-keep, the script itself), given the
+# stage's ENV and ARG names ($1) and the names a platform injects as build ARGs into every stage ($2), each set
+# to a placeholder; fails when the script does.
+image_keep_names() {
+  # shellcheck disable=SC2046,SC2086
+  env -i PATH="$PATH" $(printf '%s=x\n' $1 $2) sh "$root/deploy/scripts/env-scrub.sh" --image-keep 2> /dev/null
+}
 # A keep file's names, sorted (comments and blank lines dropped).
 keep_names() {
   sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$1" | sort -u
@@ -580,6 +592,8 @@ if docker compose --project-directory "$root" -f "$work/compose.yml" --env-file 
   services=$(json_services "$work/plain.json")
   # (a) Coolify's env_file, .env.example standing in for its .env.
   cp "$example" "$work/coolify.env"
+  # The stack's variables, which a platform that injects build ARGs hands to every stage of every image.
+  injected=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$work/coolify.env" | cut -d= -f1 | sort -u | tr '\n' ' ')
   {
     echo "services:"
     for svc in $services; do printf '  %s:\n    env_file: ["%s"]\n' "$svc" "$work/coolify.env"; done
@@ -698,8 +712,20 @@ EOF_STAGE
       echo "check: $keep_src (copied by $svc's image) differs from the service's environment: missing $(echo $(comm -23 "$work/want-$svc" "$work/keep-$svc")); extra $(echo $(comm -13 "$work/want-$svc" "$work/keep-$svc")) (deploy/coolify/env-keep.sh --write $svc)" >&2
       scrub_failed=1
     fi
-    # (d) The scrub on what Coolify hands it: the keep file, the image's ENV and ARG names, the four always kept.
-    { cat "$work/keep-$svc"; printf '%s\n' $image_names PATH HOME HOSTNAME TERM; } | sort -u > "$work/keepset-$svc"
+    # (d) The image's keep list as its keep step writes it when every variable of the stack is injected as a build
+    # ARG: none of the protected names.
+    if ! image_keep=$(image_keep_names "$image_names" "$injected"); then
+      echo "check: env-scrub --image-keep fails for $svc's image" >&2
+      scrub_failed=1
+      image_keep=$image_names
+    fi
+    listed=$(printf '%s\n' $image_keep | grep -xE "$(echo $api_only $api_worker | tr ' ' '|')|SERVICE_(PASSWORD|USER)_.*" | tr '\n' ' ')
+    if [ -n "$listed" ]; then
+      echo "check: $svc's image keep step (env-scrub --image-keep) lists ${listed% } when the platform injects the stack's variables as build ARGs: every container of the image would keep them" >&2
+      scrub_failed=1
+    fi
+    # (d) The scrub on what Coolify hands it: the keep file, the image's keep list, the four always kept.
+    { cat "$work/keep-$svc"; printf '%s\n' $image_keep PATH HOME HOSTNAME TERM; } | sort -u > "$work/keepset-$svc"
     comm -12 "$work/held-$svc" "$work/keepset-$svc" > "$work/kept-$svc"
   done
   converted=${converted# }

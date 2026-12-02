@@ -551,6 +551,7 @@ services:
         LINKS_URL: ${PUBLIC_LINKS_URL:-}
         GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
         DELETION_GRACE_DAYS: ${DELETION_GRACE_DAYS:-30}
+        SUPPORT_CLOSED_DAYS: ${SUPPORT_CLOSED_DAYS:-730}
     restart: unless-stopped
     environment:
       - SERVICE_URL_WEB_8080

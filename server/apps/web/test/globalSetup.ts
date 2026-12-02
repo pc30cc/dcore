@@ -8,6 +8,7 @@ import {
   FIXTURE_BRAND_ID,
   FIXTURE_GOOGLE_CLIENT_ID,
   FIXTURE_GRACE_DAYS,
+  FIXTURE_SUPPORT_CLOSED_DAYS,
   fixtureBrand,
 } from './support/fixture';
 
@@ -52,13 +53,14 @@ export default function setup(project: TestProject): () => void {
   writeFileSync(path.join(brandsDir, FIXTURE_BRAND_ID, 'brand.json'), JSON.stringify(fixtureBrand(template), null, 2));
 
   // Empty values override any local .env, so this build sees no setting at all.
-  build(templateDist, { PUBLIC_API_ORIGIN: '', PUBLIC_GOOGLE_WEB_CLIENT_ID: '', PUBLIC_DELETION_GRACE_DAYS: '' });
+  build(templateDist, { PUBLIC_API_ORIGIN: '', PUBLIC_GOOGLE_WEB_CLIENT_ID: '', PUBLIC_DELETION_GRACE_DAYS: '', PUBLIC_SUPPORT_CLOSED_DAYS: '' });
   build(fixtureDist, {
     BRAND: FIXTURE_BRAND_ID,
     BRANDS_DIR: brandsDir,
     PUBLIC_API_ORIGIN: FIXTURE_API_ORIGIN,
     PUBLIC_GOOGLE_WEB_CLIENT_ID: FIXTURE_GOOGLE_CLIENT_ID,
     PUBLIC_DELETION_GRACE_DAYS: String(FIXTURE_GRACE_DAYS),
+    PUBLIC_SUPPORT_CLOSED_DAYS: String(FIXTURE_SUPPORT_CLOSED_DAYS),
   });
 
   project.provide('templateDist', templateDist);

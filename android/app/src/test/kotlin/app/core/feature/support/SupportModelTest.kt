@@ -116,6 +116,39 @@ class SupportModelTest {
     }
 
     @Test
+    fun aFirstPageWithNothingUnreadKeepsTheDotWhenTheServerSaysAnOlderRequestHasAnAnswer() = runTest(dispatcher) {
+        val inbox = inbox()
+        inbox.onReply("t1")
+        // The answer is on an old request past the first page; the server says so on the first page.
+        api.ticketPages[null] = SupportTickets(listOf(ticket("t3"), ticket("t2")), nextCursor = "c1", anyUnread = true)
+        val model = SupportListModel(api, inbox)
+        model.refresh()
+        advanceUntilIdle()
+        assertTrue(inbox.unread.value)
+        // Once nothing is unseen anywhere, the first page clears it.
+        api.ticketPages[null] = SupportTickets(listOf(ticket("t3"), ticket("t2")), nextCursor = "c1", anyUnread = false)
+        model.refresh()
+        advanceUntilIdle()
+        assertFalse(inbox.unread.value)
+    }
+
+    @Test
+    fun aFirstPageFromAServerWithoutTheFlagKeepsTheDotWhileMorePagesFollow() = runTest(dispatcher) {
+        val inbox = inbox()
+        inbox.onReply("t1")
+        api.ticketPages[null] = SupportTickets(listOf(ticket("t3"), ticket("t2")), nextCursor = "c1")
+        val model = SupportListModel(api, inbox)
+        model.refresh()
+        advanceUntilIdle()
+        assertTrue("an answer may sit past this page", inbox.unread.value)
+        // The whole list on one page with nothing unread: nothing can be past it.
+        api.ticketPages[null] = SupportTickets(listOf(ticket("t3"), ticket("t2")))
+        model.refresh()
+        advanceUntilIdle()
+        assertFalse(inbox.unread.value)
+    }
+
+    @Test
     fun aFailedReadSaysOfflineAndATryAgainReads() = runTest(dispatcher) {
         api.failures += offline()
         api.ticketPages[null] = SupportTickets(listOf(ticket("t1")))
