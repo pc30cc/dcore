@@ -106,7 +106,12 @@ describe.skipIf(!hasInfrastructure || !REDIS_SERVER)('a Valkey loss (FLUSHALL) i
     await until(async () => Number((await row<{ n: string }>(db, `SELECT count(*)::text AS n FROM likes WHERE actor_id = ANY ($1::bigint[])`, [[a1!.id, a3!.id]])).n) === 2);
 
     expect(await direct.flushall()).toBe('OK');
-    expect(await direct.dbsize()).toBe(0);
+    // The suite's own pipeline may write its markers again at once (queue and consumer keys), so the server is not
+    // read as empty; what the swipe path depends on, every like bucket and the rebuilt flag, must be gone.
+    const bucket = h.app.keys.likesIn(0, 0);
+    expect(bucket.endsWith(':0:0')).toBe(true);
+    expect(await direct.keys(`${bucket.slice(0, -'0:0'.length)}*`)).toEqual([]);
+    expect(await direct.exists(h.app.keys.likesReady())).toBe(0);
 
     // Before the rebuild: B1's like back is a check, found in PostgreSQL, and a match.
     const back1 = await like(b1!, a1!);
