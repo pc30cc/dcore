@@ -428,6 +428,9 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
   const lastCheck = storageStoredOf(storageStoredCheckSchema, row.state.lastCheck);
   const lastSweep = storageStoredOf(storageStoredSweepSchema, row.state.lastSweep);
   const walk = storageStoredOf(storageStoredWalkSchema, row.state.walk);
+  // A walk whose next run is delayed (a back-off, a wait for held keys) waits: nothing of it runs until then. Its lease
+  // may still be held until its time-out; `running` stays the lease (what a resync is refused on), the card reads the wait.
+  const waitingUntilMs = walk && !walk.done && typeof walk.waitUntil === 'number' && walk.waitUntil > ctx.nowMs ? walk.waitUntil : null;
   const verdict = storageStoredOf(storageStoredVerdictSchema, row.state.bucketVerdict);
   const breakerOpen = ctx.kv.breaker['state'] === 'open';
   const openedAt = Number(ctx.kv.breaker['openedAt'] ?? 0);
@@ -494,6 +497,7 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
           endedAt: walk.endedAt ? wireTime(walk.endedAt) : null,
           done: walk.done,
           running: ctx.kv.walkRunning,
+          waitingUntil: waitingUntilMs === null ? null : wireTime(waitingUntilMs),
           scanned: walk.scanned,
           copied: walk.copied,
           skipped: walk.skipped,

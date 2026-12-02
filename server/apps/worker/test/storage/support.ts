@@ -74,6 +74,26 @@ export class ControlledStorage implements ObjectStorage {
    * `once`: the next HEAD of an image name is refused, then they answer (a momentary refusal, as a rate limit's).
    */
   alterImages: 'missing' | 'all' | 'once' | null = null;
+  /**
+   * A caching front for image names (`.webp`): a GET of one that the store answers is kept, and every later HEAD or
+   * GET of that name is answered from the copy, after the store deleted the key too. Other names pass through.
+   */
+  cacheImages = false;
+  readonly imageCache = new Map<string, Uint8Array>();
+  /** A key without ListBucket: the HEAD of a missing key is refused (403, no body) instead of answering 404. */
+  headMissingRefused = false;
+  /** Deletes answer and keep every object (a bucket with a recycle bin): nothing deleted is ever gone. */
+  keepDeleted = false;
+  /** A deleted image name (`.webp`) is still found by the first HEAD after its DELETE, then gone (a delete seen late). */
+  slowImageDeletes = false;
+  /**
+   * Replicas that agree late (sites behind a load balancer): a deleted image name (`.webp`) is still found by every
+   * later HEAD, and a plain probe (`st-probe/`, not `.webp`) written after such a DELETE is answered but never seen by
+   * a read (nor kept).
+   */
+  lateReplicas = false;
+  private imageDeleted = false;
+  private readonly lingering = new Map<string, number>();
   /** The headers of the last PUT of each key (`bucket/key`). */
   readonly putHeaders = new Map<string, { contentType: string; cacheControl: string | undefined }>();
 
@@ -125,24 +145,41 @@ export class ControlledStorage implements ObjectStorage {
       if (this.alterImages === 'once') this.alterImages = null;
       throw new ProviderError('s3', 'HEAD 403', { status: 403, retryable: false, code: null });
     }
+    const cached = this.cacheImages && key.endsWith('.webp') ? this.imageCache.get(`${bucket}/${key}`) : undefined;
+    if (cached) return { size: cached.length, contentType: 'image/webp' };
+    const late = this.lingering.get(`${bucket}/${key}`);
+    if (late !== undefined) {
+      if (!this.lateReplicas) this.lingering.delete(`${bucket}/${key}`);
+      return { size: late, contentType: 'image/webp' };
+    }
     if (this.ghosts.has(`${bucket}/${key}`)) return null;
+    if (this.headMissingRefused && !this.has(bucket, key)) throw new ProviderError('s3', 'HEAD 403', { status: 403, retryable: false, code: null });
     return this.inner.headObject(bucket, key);
   }
 
   async getObject(bucket: string, key: string, options?: GetObjectOptions): Promise<Uint8Array | null> {
     await this.gate('get', options?.signal);
-    return this.inner.getObject(bucket, key, options);
+    if (!this.cacheImages || !key.endsWith('.webp')) return this.inner.getObject(bucket, key, options);
+    const cached = this.imageCache.get(`${bucket}/${key}`);
+    if (cached) return cached;
+    const body = await this.inner.getObject(bucket, key, options);
+    if (body) this.imageCache.set(`${bucket}/${key}`, body);
+    return body;
   }
 
   async putObject(bucket: string, key: string, body: Uint8Array, options: PutObjectOptions): Promise<void> {
     await this.gate('put', options.signal);
     this.putHeaders.set(`${bucket}/${key}`, { contentType: options.contentType, cacheControl: options.cacheControl });
+    if (this.lateReplicas && this.imageDeleted && key.startsWith('st-probe/') && !key.endsWith('.webp')) return;
     await this.inner.putObject(bucket, key, body, options);
   }
 
   async deleteObject(bucket: string, key: string, options?: StorageCallOptions): Promise<void> {
     await this.gate('delete', options?.signal);
-    if (this.sticky.has(`${bucket}/${key}`)) return;
+    if (this.keepDeleted || this.sticky.has(`${bucket}/${key}`)) return;
+    const size = (this.slowImageDeletes || this.lateReplicas) && key.endsWith('.webp') ? (await this.inner.headObject(bucket, key))?.size : undefined;
+    if (size !== undefined) this.lingering.set(`${bucket}/${key}`, size);
+    if (this.lateReplicas && key.endsWith('.webp')) this.imageDeleted = true;
     await this.inner.deleteObject(bucket, key);
   }
 

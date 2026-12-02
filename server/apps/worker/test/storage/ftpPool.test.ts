@@ -1,6 +1,7 @@
 import net from 'node:net';
 import { adminStorageRemove, deletePhoto } from '@app/db';
 import {
+  BREAKER_CLOSED,
   ftpVariantPath,
   newStorageWalkId,
   openObject,
@@ -138,6 +139,16 @@ describe.skipIf(!hasDatabase || !hasRedis || !hasOpenssl)('FTP members in the st
     expect(s.dirs.has(`${ROOT}/backup${m.id}/st-probe`)).toBe(false);
     // An FTP member is encrypted and keeps the largest size by default (O12).
     expect(view.members.get(m.id)).toMatchObject({ kind: 'ftp', encrypt: true, copies: 'largest' });
+  });
+
+  it('leaves the breaker of an FTP store that is off as it was when its Test fails (refused login: auth)', async () => {
+    const s = await ftpServer();
+    const m = await addFtpMember(b, { port: s.port, password: 'not-the-password' });
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(result.ok).toBe(false);
+    expect(result.steps!.find((step) => !step.ok)).toMatchObject({ step: 'login' });
+    expect(await b.pool.lanes.breaker.read(m.id)).toEqual(BREAKER_CLOSED);
   });
 
   it('pins: reads the presented certificate before USER and keeps it as the anchor; another certificate fails tls with nothing sent (D12)', async () => {

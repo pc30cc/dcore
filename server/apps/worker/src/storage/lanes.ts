@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import {
   SlowShare,
@@ -25,6 +26,8 @@ import type { Logger } from 'pino';
  * health record the tick folds into the database (`st:hl`: the last
  * success and the settings version it was made under, the first failure
  * after it). Every write here is to kv-core; nothing reaches PostgreSQL.
+ * The calls a Test makes ({@link StorageLanes.asTest}) reach the listeners
+ * and the health record but never a breaker.
  */
 
 export const BREAKER_OPENED_MESSAGE = 'storage: a store\'s breaker opened; its copies wait in its repair set and its deletes wait until it answers';
@@ -108,6 +111,8 @@ export class StorageLanes {
   private readonly permitHolders = new Map<number, Set<string>>();
   private readonly connections = new Map<number, number>();
   private readonly slotWatchers = new Map<number, Set<() => void>>();
+  /** Set inside a Test's run (every call it makes, whichever member it reaches). */
+  private readonly testScope = new AsyncLocalStorage<true>();
 
   constructor(options: StorageLanesOptions) {
     this.redis = options.redis;
@@ -224,12 +229,26 @@ export class StorageLanes {
     }
   }
 
+  /**
+   * Runs a Test's calls: what they answer reaches the listeners (its rate codes) and the health record (a store that
+   * stays off keeps its failing-since time for the abandon rule), never a breaker. A Test does not open, count
+   * towards opening or reset a member's breaker; a passing one closes it (the Test job does, after its steps).
+   */
+  asTest<T>(fn: () => Promise<T>): Promise<T> {
+    return this.testScope.run(true, fn);
+  }
+
   /** The lane a member's driver calls go through: rate, breaker, slow share, health, and any listener (a Test). */
   driverLane(memberId: number, rps: number, settingsVersion: string): StorageDriverLane {
     return storageDriverLane({
       rate: this.rate,
       rps,
-      breaker: this.breaker,
+      breaker: {
+        report: async (id, outcome, code) => {
+          if (this.testScope.getStore() === true) return;
+          await this.breaker.report(id, outcome, code);
+        },
+      },
       slowShare: this.slowShare,
       onOutcome: (outcome) => {
         for (const listener of this.listeners.get(memberId) ?? []) listener(outcome);

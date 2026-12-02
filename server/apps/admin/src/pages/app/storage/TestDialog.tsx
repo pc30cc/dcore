@@ -26,11 +26,11 @@ type Phase = { kind: 'starting' } | { kind: 'waiting'; since: string; startedAt:
  * certificate the server does not trust can be pinned here: the owner pastes
  * the fingerprint their server shows (the one the Test saw is never shown),
  * which is saved and tested again. A step refused as `request_altered` (a CDN
- * or proxy that changes signed requests for image names) adds a line saying
- * what to do: a store's address is fixed once added, so a new store with the
- * provider's direct address replaces it (the deployment store's address is set
- * in the deployment). A store that is off and passed can be turned on from
- * here.
+ * or proxy that changes signed requests for image names, or answers them from
+ * its cache after the store deleted the key) adds a line saying what to do: a
+ * store's address is fixed once added, so a new store with the provider's
+ * direct address replaces it (the deployment store's address is set in the
+ * deployment). A store that is off and passed can be turned on from here.
  */
 export function TestDialog({
   member: initial,

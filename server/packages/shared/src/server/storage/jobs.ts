@@ -61,6 +61,12 @@ export const storageWalkDataSchema = z.object({
   run: z.number().int().min(0).max(1_000_000).default(0),
   /** What the run before handed on (the worker's own: cursor and counts), so a run reads no state of its own. */
   carry: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * The pool rev the walk was asked for under (the API's turn-on or resync, the tick's read): a run whose view is
+   * older and does not show the member as the walk needs it reads the pool again before it stops. Absent from jobs
+   * added before this field existed.
+   */
+  rev: z.number().int().nonnegative().optional(),
 });
 export type StorageWalkData = z.infer<typeof storageWalkDataSchema>;
 

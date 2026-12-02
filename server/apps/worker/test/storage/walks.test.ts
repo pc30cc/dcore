@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { walkJob, type WalkResult } from '../../src/storage/walk.js';
 import { hasDatabase } from '../db.js';
 import { hasRedis } from '../support.js';
-import { applied, bench, copy, fakeJob, hold, mirror, person, photo, queued, reject, stateOf, targets, type Bench } from './support.js';
+import { addMember, applied, bench, copy, fakeJob, hold, mirror, person, photo, queued, reject, runTest, stateOf, targets, turnOff, turnOn, type Bench } from './support.js';
 
 /**
  * The walks (D9-D12): a sync walk merges the primary's listing with the
@@ -14,7 +14,10 @@ import { applied, bench, copy, fakeJob, hold, mirror, person, photo, queued, rej
  * the repair set, a repair walk empties it and clears `dirty_at`, an orphan
  * walk deletes only what it saw twice a week apart (with its brakes; the
  * primary's are only reported), and an empty walk deletes everything of
- * ours, the mark last, then removes the member (held copies wait).
+ * ours, the mark last, then removes the member (held copies wait). A walk
+ * asked for under a rev its process has not loaded reads the pool again
+ * before it stops on a member its old view shows off; a run whose next run
+ * waits (a back-off, held keys) records until when.
  */
 
 const DAY_MS = 86_400_000;
@@ -155,6 +158,89 @@ describe.skipIf(!hasDatabase || !hasRedis)('the storage walks (PostgreSQL, Valke
     expect((await walk(0, 'repair')).last).toEqual({ outcome: 'stopped', reason: 'off' });
   });
 
+  // ─── a turn-on read before this process loaded it ────────────────────────
+
+  const poolRev = async () => Number((await b.db.admin.query<{ rev: string }>(`SELECT rev FROM storage_pool WHERE id = 1`)).rows[0]!.rev);
+  /** A member that passed its Test and is still off in this process's view. */
+  async function tested(): Promise<{ id: number; store: Awaited<ReturnType<typeof addMember>>['store'] }> {
+    const added = await addMember(b, {});
+    await b.pool.refresh(true);
+    const test = await runTest(b, added.id);
+    if (!test.ok) throw new Error(`the Test failed: ${JSON.stringify(test.steps)}`);
+    return added;
+  }
+
+  it('reads the pool again when a turn-on\'s walk finds its member off in a view older than the turn-on, then copies', async () => {
+    const m = await tested();
+    const p = await photo(b, await person(b));
+    // The API turned it on (the rev moved); this process has not loaded that yet.
+    await turnOn(b, m.id);
+    const rev = await poolRev();
+    expect(b.pool.view()!.rev).toBeLessThan(rev);
+    expect(b.pool.view()!.members.get(m.id)!.status).toBe('off');
+    await applied(b);
+    const run = await walk(m.id, 'sync', { from: { memberId: m.id, walkId: newStorageWalkId(), mode: 'sync', reason: 'turn_on', run: 0, rev } });
+    expect(run.last).toMatchObject({ outcome: 'ran', done: true });
+    expect(onMirror(m.store, m.id, p)).toEqual([320, 640, 1080]);
+    expect(b.pool.view()!.rev).toBeGreaterThanOrEqual(rev);
+    expect((await stateOf(b, m.id))['synced_at']).not.toBeNull();
+  });
+
+  it('stops at once a walk whose member is off in the rev it was asked for, read again or not', async () => {
+    const m = await tested();
+    // Off in the current rev, in a view that is current: no read, no wait.
+    const current = await walk(m.id, 'sync', { from: { memberId: m.id, walkId: newStorageWalkId(), mode: 'sync', reason: 'turn_on', run: 0, rev: b.pool.view()!.rev } });
+    expect(current.last).toEqual({ outcome: 'stopped', reason: 'off' });
+    expect(current.delayedUntil).toBeNull();
+    // Turned on and off again before this process loaded either: the view read again still has it off.
+    await turnOn(b, m.id);
+    await turnOff(b, m.id, { now: true });
+    const rev = await poolRev();
+    const reread = await walk(m.id, 'repair', { from: { memberId: m.id, walkId: newStorageWalkId(), mode: 'repair', reason: 'tick', run: 0, rev } });
+    expect(reread.last).toEqual({ outcome: 'stopped', reason: 'off' });
+    expect(reread.delayedUntil).toBeNull();
+    expect(b.pool.view()!.rev).toBe(rev);
+  });
+
+  it('stops as before a walk without a rev (a job added before the field), without reading the pool again', async () => {
+    const m = await tested();
+    await turnOn(b, m.id);
+    const stale = b.pool.view()!.rev;
+    const run = await walk(m.id, 'sync', { reason: 'turn_on' });
+    expect(run.last).toEqual({ outcome: 'stopped', reason: 'off' });
+    expect(b.pool.view()!.rev).toBe(stale);
+    await b.pool.refresh(true);
+    await turnOff(b, m.id, { now: true });
+    await b.pool.refresh(true);
+  });
+
+  it('waits a few seconds for a rev the read does not give yet, for at most two minutes, then stops (no loop)', async () => {
+    const m = await tested();
+    const ahead = (await poolRev()) + 5;
+    const data = { memberId: m.id, walkId: newStorageWalkId(), mode: 'sync', reason: 'turn_on', run: 0, rev: ahead };
+    const young = await walk(m.id, 'sync', { from: data });
+    expect(young.last).toBeNull();
+    expect(young.delayedUntil).toBeGreaterThan(Date.now());
+    expect(young.delayedUntil).toBeLessThanOrEqual(Date.now() + 10_000);
+    const old = await walk(m.id, 'sync', { from: data, timestamp: Date.now() - 3 * 60_000 });
+    expect(old.last).toEqual({ outcome: 'stopped', reason: 'off' });
+  });
+
+  it('carries the rev a run worked under to the next run', async () => {
+    const m = await mirror(b);
+    const user = await person(b);
+    for (let i = 0; i < 2; i += 1) await photo(b, user);
+    await applied(b);
+    // A delete chain waiting for a permit makes the run hand its place over and queue the next one.
+    await b.redis.set(b.keys.storageDeleteWaiting(m.id), '1', 'PX', 60_000);
+    const walkId = newStorageWalkId();
+    const result = await walkJob(fakeJob('walk', { memberId: m.id, walkId, mode: 'sync', reason: 'tick', run: 0 }), b.context);
+    expect(result).toMatchObject({ outcome: 'ran', done: false });
+    const next = (await queued(b, 'storage')).find((j) => j.id === storageJobIds.walk(m.id, walkId, 1));
+    expect(next?.data['rev']).toBe(b.pool.view()!.rev);
+    await b.redis.del(b.keys.storageDeleteWaiting(m.id));
+  });
+
   // ─── orphans ────────────────────────────────────────────────────────────
 
   it('deletes an orphan only at its second sighting in another week, by its proof, never a young one or one the primary still has', async () => {
@@ -268,16 +354,30 @@ describe.skipIf(!hasDatabase || !hasRedis)('the storage walks (PostgreSQL, Valke
     expect(first.nextDelayMs).toBeGreaterThanOrEqual(60 * 60_000 - 60_000);
     expect(m.store.keys(`med${m.id}`, 'p/')).toEqual([photoVariantKey(photos[0]!, 1, 320)]);
     expect(first.last).toMatchObject({ failed: 2 });
+    // The record says until when the walk waits (the page shows it waiting, not running).
+    const backingOff = (await stateOf(b, m.id))['walk'] as { done: boolean; endedAt: number | null; waitUntil: number | null };
+    expect(backingOff).toMatchObject({ done: false, endedAt: null });
+    expect(backingOff.waitUntil).toBeGreaterThan(Date.now() + 59 * 60_000);
+    expect(backingOff.waitUntil).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
 
     // The store deletes it now: the next pass proves every delete and the walk ends, whatever the earlier pass left.
     m.store.sticky.delete(stuck);
     const waiting = (await queued(b, 'storage')).filter((j) => j.name === 'walk' && j.data['walkId'] === first.walkId && j.delayMs > 60_000);
     expect(waiting).toHaveLength(1);
+    // While its breaker is open the run that was due waits again, and says until when.
+    await b.db.admin.query(`UPDATE storage_member_state SET walk = walk || '{"waitUntil": 1}'::jsonb WHERE member_id = $1`, [m.id]);
+    await b.pool.lanes.breaker.report(m.id, 'auth', 'auth');
+    const held = await walk(m.id, 'empty', { from: waiting[0]!.data, maxRuns: 1 });
+    expect(held.delayedUntil).toBeGreaterThan(Date.now() + 59 * 60_000);
+    expect(((await stateOf(b, m.id))['walk'] as { waitUntil: number }).waitUntil).toBeGreaterThan(Date.now() + 59 * 60_000);
+    await b.pool.lanes.breaker.close(m.id);
     const second = await walk(m.id, 'empty', { from: waiting[0]!.data });
     expect(second.last).toMatchObject({ outcome: 'ran', done: true });
     expect(m.store.keys(`med${m.id}`)).toEqual([]);
     const { rows } = await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [m.id]);
     expect(rows[0]!.status).toBe(4);
+    // The walk ran and ended: it waits no more.
+    expect((await stateOf(b, m.id))['walk']).toMatchObject({ done: true, waitUntil: null });
   });
 
   it('keeps a held person\'s copy and the mark while emptying, and comes back a day later', async () => {
@@ -306,5 +406,6 @@ describe.skipIf(!hasDatabase || !hasRedis)('the storage walks (PostgreSQL, Valke
     const waiting = (await queued(b, 'storage')).filter((j) => j.name === 'walk' && j.data['walkId'] === run.walkId && j.delayMs > 60_000);
     expect(waiting).toHaveLength(1);
     expect((await stateOf(b, m.id))['walk']).toMatchObject({ mode: 'empty', done: false, held: 3 });
+    expect(((await stateOf(b, m.id))['walk'] as { waitUntil: number }).waitUntil).toBeGreaterThan(Date.now() + DAY_MS - 60_000);
   });
 });

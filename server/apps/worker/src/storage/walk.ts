@@ -63,6 +63,12 @@ import type { StoragePool } from './pool.js';
  *   the mark goes last, and the member is removed. On FTP our folders go
  *   too (RMD); a file that is not ours in one of them keeps the member
  *   (`not_empty`).
+ *
+ * A run whose next run is delayed (a back-off, a day's wait for held keys)
+ * writes when that run is due (`waitUntil`) into the record: the page shows
+ * the walk waiting, not running. A walk asked for under a pool rev this
+ * process has not loaded (`rev`: a turn-on the API wrote a moment ago) reads
+ * the pool again before it stops for a member its view shows off or missing.
  */
 
 const WALK_LEASE_MS = 10 * 60_000;
@@ -75,6 +81,11 @@ const REPAIR_PER_RUN = 500;
 const READINESS_WAIT_MS = 2 * 60_000;
 /** An empty walk with held keys left looks again this much later. */
 const HELD_WAIT_MS = 24 * 3_600_000;
+/** A run whose next run is at least this much later records when it is due (the page shows the walk waiting). */
+const WAIT_SHOWN_MS = 60_000;
+/** A run asked for under a rev its process has not loaded waits this long for it, at most this long after it was added. */
+const VIEW_RETRY_MS = 5_000;
+const VIEW_WAIT_MS = 2 * 60_000;
 /** Orphan brakes (D16). */
 export const ORPHAN_BRAKES = { share: 0.01, floor: 20, perRun: 1_000, newerMs: 24 * 3_600_000, unverifiableShare: 0.1 } as const;
 const ORPHAN_TTL_S = 21 * 86_400;
@@ -152,8 +163,11 @@ function carryOf(value: Record<string, unknown> | undefined): Carry | null {
   };
 }
 
-/** The walk record's public part (the page reads it; the cursor stays the worker's own). */
-function recordOf(carry: Carry, done: boolean, endedAtMs: number | null): Record<string, unknown> {
+/**
+ * The walk record's public part (the page reads it; the cursor stays the worker's own). `waitUntil`: when the next
+ * run is due, while it is delayed (written as null otherwise: the record is merged, not replaced).
+ */
+function recordOf(carry: Carry, done: boolean, endedAtMs: number | null, waitUntilMs: number | null = null): Record<string, unknown> {
   return {
     cursor: carry.cursor,
     scanned: carry.scanned,
@@ -168,6 +182,7 @@ function recordOf(carry: Carry, done: boolean, endedAtMs: number | null): Record
     done,
     endedAt: endedAtMs,
     error: carry.error,
+    waitUntil: waitUntilMs,
   };
 }
 
@@ -984,23 +999,53 @@ async function dropWalkLease(pool: StoragePool, memberId: number, walkId: string
   if ((await pool.redis.get(key)) === walkId) await pool.redis.del(key);
 }
 
-/** Starts a walk (run 0); the tick, the weekly scheduler and the API add them. */
-export async function startWalk(context: JobContext, memberId: number, walkId: string, mode: StorageWalkData['mode'], reason: StorageWalkData['reason']): Promise<void> {
+/** Starts a walk (run 0); the tick, the weekly scheduler and the API add them. `rev`: the pool rev it was asked for under. */
+export async function startWalk(context: JobContext, memberId: number, walkId: string, mode: StorageWalkData['mode'], reason: StorageWalkData['reason'], rev?: number): Promise<void> {
   await addStorageJob(context, {
     queue: STORAGE_QUEUE,
     name: 'walk',
     id: storageJobIds.walk(memberId, walkId),
-    data: { memberId, walkId, mode, reason, run: 0 },
+    data: { memberId, walkId, mode, reason, run: 0, ...(rev !== undefined ? { rev } : {}) },
     attempts: storageJobAttempts.walk.attempts,
     backoffMs: storageJobAttempts.walk.backoffMs,
   });
+}
+
+/** Whether a view holds the member as the walk needs it: on (and not the primary) for sync and repair, emptying for an empty walk. */
+function memberAsNeeded(view: StorageView, data: StorageWalkData): boolean {
+  const member = view.members.get(data.memberId);
+  if (!member) return false;
+  if (data.mode === 'sync' || data.mode === 'repair') return member.id !== view.primaryId && member.status === 'on';
+  if (data.mode === 'empty') return member.status === 'emptying';
+  return true;
+}
+
+/**
+ * The view a run works with. A run asked for under a rev newer than the view this process holds (the API turned the
+ * member on a moment ago and this process has not loaded it yet) whose view does not hold the member as the walk
+ * needs it reads the pool again; while the read still gives an older rev it comes back in a few seconds, for at most
+ * two minutes after it was added. A view at that rev or newer decides: a member off there stops the walk at once.
+ */
+async function viewFor(job: Job, context: JobContext, pool: StoragePool, view: StorageView, data: StorageWalkData): Promise<StorageView> {
+  if (data.rev === undefined || view.rev >= data.rev || memberAsNeeded(view, data)) return view;
+  const fresh = (await pool.refresh()) ?? view;
+  if (fresh.rev >= data.rev) return fresh;
+  if (Date.now() - job.timestamp < VIEW_WAIT_MS) return later(job, context, VIEW_RETRY_MS);
+  return fresh;
+}
+
+/** A run that waits before it starts (a member to Test, a breaker open) records when it comes back, while the record is its walk's. */
+async function waitBeforeRun(job: Job, context: JobContext, pool: StoragePool, data: StorageWalkData, delayMs: number): Promise<never> {
+  if (data.run > 0) await storageWalkWrite(pool.pg, data.memberId, data.walkId, { waitUntil: Date.now() + delayMs }).catch(() => null);
+  return later(job, context, delayMs);
 }
 
 export async function walkJob(job: Job, context: JobContext): Promise<WalkResult> {
   const data = storageWalkDataSchema.parse(job.data);
   const found = storageOf(context);
   if (!found) return later(job, context, NO_VIEW_RETRY_MS);
-  const { pool, view } = found;
+  const { pool } = found;
+  const view = await viewFor(job, context, pool, found.view, data);
   const member = view.members.get(data.memberId);
   if (!member) return { outcome: 'stopped', reason: 'no_member' };
   if (member.source === 'retired') return { outcome: 'stopped', reason: 'retired' };
@@ -1009,11 +1054,11 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
   if (data.mode === 'empty' && member.status !== 'emptying') return { outcome: 'stopped', reason: 'not_emptying' };
   const gate = memberGate(member);
   // Walks wait for a member that cannot be called (keys to save again, a Test to pass).
-  if (gate !== null) return later(job, context, WALK_BACKOFF_MS);
+  if (gate !== null) return waitBeforeRun(job, context, pool, data, WALK_BACKOFF_MS);
   let carry = carryOf(data.carry);
   // An empty walk finishing its removal does not wait for the breaker: its marks may be gone, so no probe passes.
   const finishing = data.mode === 'empty' && carry?.finishing === true;
-  if (!finishing && !(await breakerLets(pool, view, member))) return later(job, context, WALK_BACKOFF_MS);
+  if (!finishing && !(await breakerLets(pool, view, member))) return waitBeforeRun(job, context, pool, data, WALK_BACKOFF_MS);
   const lease = await takeWalkLease(pool, member.id, data.walkId, data.run === 0, SUPERSEDING_REASONS.has(data.reason));
   if (lease === 'wait') {
     if (Date.now() - job.timestamp > WALK_WAIT_MAX_MS) return { outcome: 'stopped', reason: 'superseded' };
@@ -1085,7 +1130,11 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
     await dropWalkLease(pool, member.id, data.walkId);
     return { outcome: 'ran', done: true, scanned: carry.scanned, copied: carry.copied, deleted: carry.deleted, failed: carry.failed };
   }
-  const written = await storageWalkWrite(pool.pg, member.id, data.walkId, recordOf(carry, outcome.done, outcome.done ? Date.now() : null), outcome.end ?? {});
+  const endMs = Date.now();
+  const delayMs = outcome.delayMs ?? 0;
+  // The next run is delayed (a back-off, a wait for held keys): the record says until when, and the page shows it waiting.
+  const waitUntil = !outcome.done && delayMs >= WAIT_SHOWN_MS ? endMs + delayMs : null;
+  const written = await storageWalkWrite(pool.pg, member.id, data.walkId, recordOf(carry, outcome.done, outcome.done ? endMs : null, waitUntil), outcome.end ?? {});
   if (!written) {
     await dropWalkLease(pool, member.id, data.walkId);
     return { outcome: 'stopped', reason: 'superseded' };
@@ -1094,8 +1143,9 @@ export async function walkJob(job: Job, context: JobContext): Promise<WalkResult
     await dropWalkLease(pool, member.id, data.walkId);
     if (carry.error && carry.error !== 'no_progress' && outcome.backoff !== false) await pool.lanes.walkBackoff(member.id, Date.now() + WALK_BACKOFF_MS);
   } else {
-    if (outcome.delayMs !== undefined && outcome.delayMs >= WALK_BACKOFF_MS) await pool.lanes.walkBackoff(member.id, Date.now() + outcome.delayMs);
-    await nextRun(context, data, { ...carry, error: carry.error }, data.run + 1, outcome.delayMs ?? 0);
+    if (delayMs >= WALK_BACKOFF_MS) await pool.lanes.walkBackoff(member.id, endMs + delayMs);
+    // The rev this run found the member as the walk needs it under: a later run in a process that has not loaded it reads the pool again.
+    await nextRun(context, { ...data, rev: Math.max(data.rev ?? 0, view.rev) }, { ...carry, error: carry.error }, data.run + 1, delayMs);
   }
   return { outcome: 'ran', done: outcome.done, scanned: carry.scanned, copied: carry.copied, deleted: carry.deleted, failed: carry.failed };
 }
@@ -1105,7 +1155,7 @@ async function nextRun(context: JobContext, data: StorageWalkData, carry: Carry,
     queue: STORAGE_QUEUE,
     name: 'walk',
     id: storageJobIds.walk(data.memberId, data.walkId, run),
-    data: { memberId: data.memberId, walkId: data.walkId, mode: data.mode, reason: data.reason, run, carry: carry },
+    data: { memberId: data.memberId, walkId: data.walkId, mode: data.mode, reason: data.reason, run, carry: carry, ...(data.rev !== undefined ? { rev: data.rev } : {}) },
     delayMs,
     attempts: storageJobAttempts.walk.attempts,
     backoffMs: storageJobAttempts.walk.backoffMs,

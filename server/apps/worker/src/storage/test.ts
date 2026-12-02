@@ -39,13 +39,16 @@ import { storedVerdict, type StoragePool } from './pool.js';
  * dedicated (keys outside our grammar; before the first turn-on, keys of our
  * photo grammar → `foreign_data`), write, read, list, delete, gone (HEAD 404
  * while the bucket's mark answers), images (the copy's own calls on a
- * photo-named probe; at a typed address, a refusal that repeats while the
- * same call on a plain name is answered → `request_altered`), rate (403 and
- * 429 codes met; those of an `images` step that read `request_altered` are
- * not a rate limit and are dropped). A passing
- * Test records the member's settings version as tested (the pool's rev and
- * `cfg:v` move) and closes its breaker. FTP members are tested by their own
- * driver's steps.
+ * photo-named probe; at a typed address, a HEAD refused while a plain name's
+ * HEAD answers 404, another refusal that repeats while the same call on a
+ * plain name is answered, or an answer for the deleted probe while its plain
+ * twin is proven gone → `request_altered`), rate (403 and 429 codes met;
+ * those of an `images` step that read `request_altered` are not a rate limit
+ * and are dropped). A passing Test records the member's settings version as
+ * tested (the pool's rev and `cfg:v` move) and closes its breaker; its calls
+ * never report to any member's breaker (a failing Test, of a store that is
+ * off too, leaves every breaker as it was). FTP members are tested by their
+ * own driver's steps.
  */
 
 export interface TestStep {
@@ -267,7 +270,7 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
   });
   // The 403s of a step that reads `request_altered` came from the altered requests, not a rate limit: dropped.
   const release = heard.hold();
-  await recorder.run('images', () => imageSteps(driver, member, Boolean(pool.detailsOf(member.id)?.endpoint), signal));
+  await recorder.run('images', () => imageSteps(driver, member, pool.detailsOf(member.id)?.endpoint ?? null, signal));
   release(recorder.steps.at(-1)?.code !== STORAGE_REQUEST_ALTERED);
   return { newMark, markSeen, verdict: verdictRecord, dedicated };
 }
@@ -283,20 +286,38 @@ function rand16(): string {
 type ImageCall = 'head' | 'put' | 'get' | 'delete';
 
 /**
+ * Whether a 403 of this member may be a rate limit: ArvanCloud answers its rate limit with AccessDenied, whether the
+ * member was added as ArvanCloud or its S3 address (`s3.<region>.arvanstorage.ir`) was typed for another type.
+ */
+export function refusesForRate(type: StorageType, endpoint: URL | null): boolean {
+  if (type === 'arvan') return true;
+  const host = endpoint?.hostname.toLowerCase().replace(/\.$/, '') ?? '';
+  return host === 'arvanstorage.ir' || host.endsWith('.arvanstorage.ir');
+}
+
+/**
  * The copy's own calls on a photo-named probe (`st-probe/<ms36>-<rand16>.webp`), in the media bucket, the only
  * one copies write to, with the copy's headers: HEAD while it is missing (404: the copy's first call), PUT, HEAD (its
  * size), GET (its bytes), DELETE, HEAD (404). A CDN or proxy in front of a bucket may treat image names apart (a
  * signed HEAD forwarded as a GET, a rewritten header), which breaks the signature: plain probes pass and every copy
- * is refused. A refusal (auth class) of one of these calls is `request_altered` only when all of this holds:
- * - the address was typed (`typedAddress`: the deployment's own, or one entered for the member): a derived one (R2,
- *   ArvanCloud's own) is the provider's S3 API itself;
- * - the same kind of call on a plain name is answered at once (HEAD and GET of a missing one: 404, DELETE of a
- *   missing one, PUT of one with the same headers, deleted after): a key refused that action keeps `auth`;
- * - the refused call, sent once more, is refused again: a refusal that does not repeat is a rate limit (ArvanCloud
- *   answers its rate limit with 403) and the step goes on with the second answer.
- * Any other failure keeps its own code. Six calls; a refusal adds two or three.
+ * is refused; a caching one may also answer for a key the store deleted. Only at a typed address (`typedAddress`:
+ * the deployment's own, or one entered for the member; a derived one, R2's or ArvanCloud's own, is the provider's
+ * S3 API itself) does the step read `request_altered`:
+ * - a HEAD refused (`auth`) while a HEAD of a missing plain name answers 404 at once: such a front may alter only
+ *   some HEADs, so no repeat decides it (a key without ListBucket is refused the plain HEAD too and keeps `auth`);
+ * - another refusal (a PUT, GET or DELETE; or a HEAD at an ArvanCloud address, `refusesForRate`, whose AccessDenied
+ *   may be its rate limit) while the same kind of call on a plain name is answered (a missing one's GET 404 and
+ *   DELETE, a PUT of one with the same headers, deleted after), sent once more and refused again: one that does not
+ *   repeat is a rate limit and the step goes on with the second answer;
+ * - a found answer (2xx) for the probe after its DELETE while a plain twin with the same body and headers, written,
+ *   read back (its size and bytes), deleted after it and then proven gone, and the probe still answers: something in
+ *   front of the store answers from a copy. A twin that is not read back first (a write seen late) or that stays
+ *   readable (a store that keeps deleted keys) keeps `not_proven`.
+ * Any other failure keeps its own code. Six calls; a refusal adds one to three, an answer after the DELETE six.
  */
-async function imageSteps(driver: StorageDriver, member: StorageViewMember, typedAddress: boolean, signal: AbortSignal): Promise<true> {
+async function imageSteps(driver: StorageDriver, member: StorageViewMember, endpoint: URL | null, signal: AbortSignal): Promise<true> {
+  const typedAddress = endpoint !== null;
+  const rateLimitedBy403 = refusesForRate(member.type, endpoint);
   const ctx = { signal };
   const key = storageImageProbeKey(Date.now(), rand16());
   const body = member.encrypt ? randomBytes(64) : PROBE_WEBP;
@@ -332,6 +353,9 @@ async function imageSteps(driver: StorageDriver, member: StorageViewMember, type
       return await fn();
     } catch (error) {
       if (!typedAddress || !refused(error) || !(await plainAnswers(kind))) throw error;
+      // A HEAD refused for its name alone: the front alters it (a repeat it lets through proves nothing). Not where a
+      // 403 may be a rate limit: there only a refusal that repeats decides.
+      if (kind === 'head' && !rateLimitedBy403 && failureCode(member.type, error) === 'auth') throw new StepError(STORAGE_REQUEST_ALTERED);
       try {
         return await fn();
       } catch (again) {
@@ -339,6 +363,31 @@ async function imageSteps(driver: StorageDriver, member: StorageViewMember, type
         throw again;
       }
     }
+  };
+  /**
+   * The probe still answers after its DELETE: a plain twin (same body and headers) is written, read back (HEAD: its
+   * size; GET: its bytes) and deleted the same way. Gone while the probe still answers → the probe's answer comes from
+   * in front of the store. A twin not read back first (its absence after the DELETE then proves no delete), one that
+   * answers after its DELETE too, or a call of it that fails, decides nothing (`not_proven`).
+   */
+  const answeredInFront = async (): Promise<boolean> => {
+    const twin = probeName();
+    let twinLeft = true;
+    try {
+      await driver.put('media', twin, body, putOptions);
+      if ((await driver.head('media', twin, ctx))?.size !== body.length) return false;
+      const back = await driver.get('media', twin, { ...ctx, maxBytes: 4_096 });
+      if (!back || Buffer.compare(Buffer.from(back), body) !== 0) return false;
+      await driver.delete('media', twin, ctx);
+      if ((await driver.head('media', twin, ctx)) !== null) return false;
+      twinLeft = false;
+    } catch {
+      return false;
+    } finally {
+      // A twin this misses is taken by the sweep.
+      if (twinLeft) await driver.delete('media', twin, ctx).catch(() => undefined);
+    }
+    return (await call('head', () => driver.head('media', key, ctx))) !== null;
   };
   let left = false;
   try {
@@ -351,7 +400,9 @@ async function imageSteps(driver: StorageDriver, member: StorageViewMember, type
     const back = await call('get', () => driver.get('media', key, { ...ctx, maxBytes: 4_096 }));
     if (!back || Buffer.compare(Buffer.from(back), body) !== 0) throw new StepError('read_mismatch');
     await call('delete', () => driver.delete('media', key, ctx));
-    if ((await call('head', () => driver.head('media', key, ctx))) !== null) throw new StepError('not_proven');
+    if ((await call('head', () => driver.head('media', key, ctx))) !== null) {
+      throw new StepError(typedAddress && (await answeredInFront()) ? STORAGE_REQUEST_ALTERED : 'not_proven');
+    }
     left = false;
     return true;
   } finally {
@@ -605,8 +656,10 @@ export async function testJob(job: Job, context: JobContext): Promise<TestResult
     else {
       held = await pool.lanes.acquirePermitWait(member.id, holder, member.concurrency, { timeoutMs: SEMAPHORE_TEST_WAIT_MS, signal: deadline.signal });
       if (!held) recorder.fail('connect', 'member_busy');
-      else if (member.kind === 's3') extra = await s3Steps(pool, view, member, recorder, heard, deadline.signal);
-      else extra = await ftpSteps(pool, view, member, recorder, deadline.signal);
+      // The Test's calls (this member's and the places probe's through the others) never report to a breaker: a
+      // failing Test leaves every breaker as it was; a passing one closes this member's below.
+      else if (member.kind === 's3') extra = await pool.lanes.asTest(() => s3Steps(pool, view, member, recorder, heard, deadline.signal));
+      else extra = await pool.lanes.asTest(() => ftpSteps(pool, view, member, recorder, deadline.signal));
     }
   } finally {
     stop();

@@ -56,7 +56,10 @@ import {
  * encrypted copy round trip, and the same buckets under another host name
  * found by the marks and the probe (D4), and the same MinIO behind a local
  * stand-in for a CDN that forwards a signed HEAD of an image name as a GET
- * (the Test's `images` step reads `request_altered`). pure-ftpd: a self-signed certificate
+ * (the Test's `images` step reads `request_altered` at once), behind one that
+ * caches image answers and serves them after the DELETE (`request_altered`
+ * by the plain twin), and behind one that alters only the first such HEAD and
+ * caches (the front seen live). pure-ftpd: a self-signed certificate
  * refused unless pinned, then the Test over MLSD, a sealed copy, a proven
  * delete, a listing cut at the server's limit never taken as complete, other
  * credentials reaching another home (V26) and an empty walk.
@@ -299,17 +302,46 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
   /**
    * A stand-in for a CDN in front of the MinIO: it forwards every request unchanged (the Host header too, which the
    * signature covers) except a HEAD of a name ending `.webp`, sent on as a GET with the HEAD's signature, as a CDN
-   * that caches image files does. MinIO refuses those (403 SignatureDoesNotMatch).
+   * that caches image files does (`alter`: every such HEAD, the first one only, or none). MinIO refuses those (403
+   * SignatureDoesNotMatch). With `cache`, a 200 answer to a GET of an image name is kept and every later HEAD or GET
+   * of that path is answered from it without asking MinIO, after a DELETE too (a cache honouring the copy's
+   * `immutable` header).
    */
-  async function imageCdn(): Promise<{ url: string; altered: { status: number }[]; close: () => Promise<void> }> {
+  async function imageCdn(options: { alter?: 'every' | 'first' | 'none'; cache?: boolean } = {}): Promise<{ url: string; altered: { status: number }[]; hits: number[]; close: () => Promise<void> }> {
     const origin = new URL(S3_URL);
+    const alter = options.alter ?? 'every';
     const altered: { status: number }[] = [];
+    const hits: number[] = [];
+    const cached = new Map<string, { headers: Record<string, string | string[] | undefined>; body: Buffer }>();
+    let alterable = alter !== 'none';
     const server: Server = createServer((req, res) => {
-      const image = req.method === 'HEAD' && /\.webp(?:\?|$)/.test(req.url ?? '');
+      const path = (req.url ?? '').split('?')[0]!;
+      const imageName = path.endsWith('.webp');
+      const hit = options.cache && imageName && (req.method === 'HEAD' || req.method === 'GET') ? cached.get(path) : undefined;
+      if (hit) {
+        hits.push(1);
+        req.resume();
+        res.writeHead(200, hit.headers);
+        res.end(req.method === 'HEAD' ? undefined : hit.body);
+        return;
+      }
+      const image = req.method === 'HEAD' && imageName && alterable;
+      if (image && alter === 'first') alterable = false;
       const upstream = httpRequest(
         { host: '127.0.0.1', port: Number(origin.port), method: image ? 'GET' : req.method, path: req.url, headers: req.headers },
         (answer) => {
           if (image) altered.push({ status: answer.statusCode ?? 0 });
+          if (options.cache && imageName && req.method === 'GET' && answer.statusCode === 200) {
+            const chunks: Buffer[] = [];
+            answer.on('data', (chunk: Buffer) => chunks.push(chunk));
+            answer.on('end', () => {
+              const body = Buffer.concat(chunks);
+              cached.set(path, { headers: answer.headers, body });
+              res.writeHead(200, answer.headers);
+              res.end(body);
+            });
+            return;
+          }
           res.writeHead(answer.statusCode ?? 502, answer.headers);
           answer.pipe(res);
         },
@@ -324,6 +356,7 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
     return {
       url: url.toString().replace(/\/$/, ''),
       altered,
+      hits,
       close: () => new Promise<void>((resolve) => server.close(() => resolve())),
     };
   }
@@ -337,13 +370,48 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
       expect(result.ok).toBe(false);
       expect(step(result, 'images')).toMatchObject({ ok: false, code: 'request_altered' });
       for (const name of ['marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone']) expect(step(result, name), name).toMatchObject({ ok: true });
-      // The stand-in did turn the copy's first call (a HEAD of a missing photo-named key) into a GET MinIO refused.
-      expect(cdn.altered[0]).toEqual({ status: 403 });
-      // Refused again after a plain name's HEAD answered 404, so not a momentary refusal; its 403s are no rate limit.
-      expect(cdn.altered.length).toBeGreaterThanOrEqual(2);
+      // The stand-in did turn the copy's first call (a HEAD of a missing photo-named key) into a GET MinIO refused;
+      // a plain name's HEAD answered 404, so that one refusal decided it (no repeat); its 403 is no rate limit.
+      expect(cdn.altered).toEqual([{ status: 403 }]);
       expect((await stateOf(b, id))['tested_version']).toBeNull();
       expect((await stateOf(b, id))['last_test']).not.toHaveProperty('rateCodes');
       for (const bucket of names) expect((await minio.keys(bucket, 'st-probe/')).filter((key) => key.endsWith('.webp'))).toEqual([]);
+    } finally {
+      await cdn.close();
+    }
+  });
+
+  it('the same MinIO behind a CDN that caches image answers fails the Test with request_altered: the deleted probe still answers while its plain twin is gone', async () => {
+    const cdn = await imageCdn({ alter: 'none', cache: true });
+    try {
+      const names = await pair('cache');
+      const id = await s3Member(names, { endpoint: cdn.url });
+      const result = await runTest(b, id);
+      expect(result.ok).toBe(false);
+      expect(step(result, 'images')).toMatchObject({ ok: false, code: 'request_altered' });
+      for (const name of ['marks', 'places', 'dedicated', 'write', 'read', 'list', 'delete', 'gone']) expect(step(result, name), name).toMatchObject({ ok: true });
+      expect(cdn.altered).toEqual([]);
+      // The answers after the DELETE came from the stand-in's copy; MinIO itself holds neither the probe nor its twin.
+      expect(cdn.hits.length).toBeGreaterThanOrEqual(2);
+      for (const bucket of names) expect(await minio.keys(bucket, 'st-probe/')).toEqual([]);
+      expect((await stateOf(b, id))['tested_version']).toBeNull();
+      expect((await stateOf(b, id))['last_test']).not.toHaveProperty('rateCodes');
+    } finally {
+      await cdn.close();
+    }
+  });
+
+  it('the same MinIO behind the front seen live (only the first image HEAD altered, image answers cached) fails the Test with request_altered and keeps no rate code', async () => {
+    const cdn = await imageCdn({ alter: 'first', cache: true });
+    try {
+      const names = await pair('live');
+      const id = await s3Member(names, { endpoint: cdn.url });
+      const result = await runTest(b, id);
+      expect(step(result, 'images')).toMatchObject({ ok: false, code: 'request_altered' });
+      expect(cdn.altered).toEqual([{ status: 403 }]);
+      expect((await stateOf(b, id))['last_test']).not.toHaveProperty('rateCodes');
+      // The failing Test left the store's breaker as it was.
+      expect(await b.pool.lanes.breaker.read(id)).toMatchObject({ state: 'closed', fails: 0 });
     } finally {
       await cdn.close();
     }

@@ -613,21 +613,21 @@ describe('an address that changes signed requests for image files (st-fix1)', ()
   const WORDS = {
     en: {
       step: 'Photo files',
-      code: 'Request changed on the way by a CDN or proxy',
-      says: [/CDN or proxy/, /signed requests for image files/, /cannot be changed once it is added/, /add a new storage with the provider's direct S3 API address \(not a CDN or a public bucket domain\), then remove this one/],
-      deployment: [/CDN or proxy/, /deployment store's address is not changed here/, /in the deployment's settings, use the provider's direct S3 API address/],
+      code: 'Request changed or answered on the way by a CDN or proxy',
+      says: [/CDN or proxy/, /signed requests for image files or answers them itself from its cache/, /cannot be copied or deleted there reliably/, /cannot be changed once it is added/, /add a new storage with the provider's direct S3 API address \(not a CDN or a public bucket domain\), then remove this one/],
+      deployment: [/CDN or proxy/, /or answers them itself from its cache/, /deployment store's address is not changed here/, /in the deployment's settings, use the provider's direct S3 API address/],
     },
     fa: {
       step: 'فایل‌های عکس',
-      code: 'درخواست در مسیر با CDN یا پراکسی تغییر کرد',
-      says: [/CDN یا پراکسی/, /فایل‌های تصویری/, /بعد از افزودن تغییر نمی‌کند/, /فضای ذخیره‌ی تازه‌ای با آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده اضافه کنید/, /نه آدرس CDN یا دامنه‌ی عمومی باکت/, /این یکی را حذف کنید/],
-      deployment: [/CDN یا پراکسی/, /آدرس فضای استقرار از اینجا تغییر نمی‌کند/, /در تنظیم استقرار، آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده را بگذارید/],
+      code: 'درخواست در مسیر با CDN یا پراکسی تغییر کرد یا پاسخ را از آن گرفت',
+      says: [/CDN یا پراکسی/, /فایل‌های تصویری/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /به کپی و حذف عکس‌ها در آنجا نمی‌شود اعتماد کرد/, /بعد از افزودن تغییر نمی‌کند/, /فضای ذخیره‌ی تازه‌ای با آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده اضافه کنید/, /نه آدرس CDN یا دامنه‌ی عمومی باکت/, /این یکی را حذف کنید/],
+      deployment: [/CDN یا پراکسی/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /آدرس فضای استقرار از اینجا تغییر نمی‌کند/, /در تنظیم استقرار، آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده را بگذارید/],
     },
     tr: {
       step: 'Fotoğraf dosyaları',
-      code: 'İstek yolda bir CDN ya da proxy tarafından değiştirildi',
-      says: [/CDN ya da proxy/, /görsel dosyalarına/, /eklendikten sonra değiştirilemez/, /doğrudan ⁦S3⁩ adresiyle/, /herkese açık alan adıyla değil/, /yeni bir depolama ekleyin, sonra bunu kaldırın/],
-      deployment: [/CDN ya da proxy/, /Dağıtım deposunun adresi burada değiştirilmez/, /dağıtımın ayarlarında/, /doğrudan ⁦S3⁩ adresini girin/],
+      code: 'İstek yolda bir CDN ya da proxy tarafından değiştirildi ya da yanıtlandı',
+      says: [/CDN ya da proxy/, /görsel dosyalarına/, /kendi önbelleğinden yanıtlayan/, /kopyalarına ve silmelerine güvenilemez/, /eklendikten sonra değiştirilemez/, /doğrudan ⁦S3⁩ adresiyle/, /herkese açık alan adıyla değil/, /yeni bir depolama ekleyin, sonra bunu kaldırın/],
+      deployment: [/CDN ya da proxy/, /kendi önbelleğinden yanıtlayan/, /Dağıtım deposunun adresi burada değiştirilmez/, /dağıtımın ayarlarında/, /doğrudan ⁦S3⁩ adresini girin/],
     },
   } as const;
 
@@ -641,6 +641,8 @@ describe('an address that changes signed requests for image files (st-fix1)', ()
       for (const said of words.deployment) expect(messages[locale]['storage.test.requestAlteredDeployment']).toMatch(said);
       // Never "enter another address" for a store whose address is greyed out: the way out matches the lock's words.
       expect(messages[locale]['storage.test.requestAltered']).not.toMatch(/Enter the provider|را وارد کنید|adresini girin/);
+      // A front that only answers from its cache lets copies through: never "no photo can be copied".
+      expect(messages[locale]['storage.test.requestAltered']).not.toMatch(/no photo can be copied|هیچ عکسی آنجا کپی نمی‌شود|hiçbir fotoğraf kopyalanamaz/);
 
       const minio = member({ type: 'minio', name: 'Office MinIO', status: 'off', role: 'off', state: null, lastTest: null });
       const fake = stateful([primary(), minio], {

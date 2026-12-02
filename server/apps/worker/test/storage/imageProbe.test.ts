@@ -17,6 +17,7 @@ import { COPY_FAILURE_MESSAGE, CopyFailureLog, copyFailureFacts, copyStep } from
 import { BREAKER_OPENED_MESSAGE } from '../../src/storage/lanes.js';
 import { deleteWithProof } from '../../src/storage/members.js';
 import { sweepJob } from '../../src/storage/sweep.js';
+import { refusesForRate } from '../../src/storage/test.js';
 import { walkJob } from '../../src/storage/walk.js';
 import { hasDatabase } from '../db.js';
 import { hasRedis } from '../support.js';
@@ -27,10 +28,14 @@ import { ENDPOINT, addMember, bench, copy, fakeJob, mirror, person, photo, runTe
  * the warn lines of failing copies. An address in front of a bucket that
  * breaks signed requests for image names (a CDN forwarding a signed HEAD of a
  * `.webp` key as a GET) passes every plain probe while every copy is refused:
- * the step names it `request_altered`, so such a store is never turned on.
- * Only then: a key refused the action on plain names too, a refusal that does
- * not repeat (a rate limit) and an address the build derives keep their own
- * code. Copies that fail write one warn line (per member and minute for jobs,
+ * the step names it `request_altered`, so such a store is never turned on:
+ * at once for a HEAD refused while a plain name's HEAD answers 404 (such a
+ * front may alter only some HEADs), and for an answer about the deleted probe
+ * while its plain twin is proven gone (a caching front). Only then: a key
+ * refused the action on plain names too (no ListBucket included), ArvanCloud's
+ * refusal that does not repeat (its rate limit), a store that keeps deleted
+ * keys readable and an address the build derives keep their own code.
+ * Copies that fail write one warn line (per member and minute for jobs,
  * the minute's held ones at its end; per run for walks), and the breaker's
  * opening writes one whatever reported it, naming no key, photo, account,
  * address or secret.
@@ -152,8 +157,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('the Test\'s photo-named step and the
     });
   }
 
-  it('goes on when a refusal of a photo-named call does not repeat (a momentary limit), and records no request_altered', async () => {
-    const m = await addMember(b, {});
+  it('goes on when ArvanCloud\'s refusal of a photo-named HEAD does not repeat (its rate limit answers 403), and records no request_altered', async () => {
+    const m = await addMember(b, { type: 'arvan', endpoint: 'https://s3.limit.example.com' });
     m.store.alterImages = 'once';
     await b.pool.refresh(true);
     const result = await runTest(b, m.id);
@@ -161,6 +166,129 @@ describe.skipIf(!hasDatabase || !hasRedis)('the Test\'s photo-named step and the
     expect(step(result, 'images')).toMatchObject({ ok: true });
     expect(result.ok).toBe(true);
     expect(m.store.keys(`med${m.id}`, 'st-probe/')).toEqual([]);
+  });
+
+  // ─── a front that alters only some HEADs, or answers from a cache ─────────
+
+  it('reads request_altered at once when the HEAD of a missing photo-named probe is refused on the first try only while the plain HEAD answers 404, and keeps no rate code from it', async () => {
+    const m = await addMember(b, {});
+    m.store.alterImages = 'once';
+    await b.pool.refresh(true);
+    const heads = m.store.calls['head'] ?? 0;
+    const result = await runTest(b, m.id);
+    // The refusal was used up by the first HEAD; a repeat would have passed, so none decides it.
+    expect(m.store.alterImages).toBeNull();
+    expect(result.ok).toBe(false);
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: STORAGE_REQUEST_ALTERED });
+    for (const name of PLAIN_STEPS) expect(step(result, name), name).toMatchObject({ ok: true });
+    // The step stopped at the copy's first call: no PUT of the probe.
+    expect(imagePuts(m.store)).toEqual([]);
+    const state = await stateOf(b, m.id);
+    expect(state['tested_version']).toBeNull();
+    // The altered 403 is not a rate limit: no "Throttled: accessdenied" line.
+    expect(state['last_test']).not.toHaveProperty('rateCodes');
+    // The image probe's HEAD and the plain control's HEAD, and the plain steps' own (gone: 2 per bucket; places: none here).
+    expect((m.store.calls['head'] ?? 0) - heads).toBe(6);
+  });
+
+  it('reads request_altered when a caching front answers the HEAD of the deleted photo-named probe while its plain twin, deleted after it, is gone', async () => {
+    const m = await addMember(b, {});
+    m.store.cacheImages = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(result.ok).toBe(false);
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: STORAGE_REQUEST_ALTERED });
+    for (const name of PLAIN_STEPS) expect(step(result, name), name).toMatchObject({ ok: true });
+    // The store itself holds neither the probe nor its twin: only the front's copy answers.
+    expect(m.store.keys(`med${m.id}`, 'st-probe/')).toEqual([]);
+    expect([...m.store.imageCache.keys()]).toHaveLength(1);
+    const state = await stateOf(b, m.id);
+    expect(state['tested_version']).toBeNull();
+    expect(state['last_test']).not.toHaveProperty('rateCodes');
+  });
+
+  it('reads request_altered for the front seen live: some HEADs refused, GET answers cached', async () => {
+    const m = await addMember(b, {});
+    m.store.alterImages = 'once';
+    m.store.cacheImages = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: STORAGE_REQUEST_ALTERED });
+    expect((await stateOf(b, m.id))['last_test']).not.toHaveProperty('rateCodes');
+  });
+
+  it('keeps not_proven, never request_altered, for a store that keeps deleted keys readable (the twin answers too)', async () => {
+    const m = await addMember(b, {});
+    m.store.keepDeleted = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(result.ok).toBe(false);
+    expect(step(result, 'gone')).toMatchObject({ ok: false, code: 'not_proven' });
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: 'not_proven' });
+    expect(result.steps!.some((s) => s.code === STORAGE_REQUEST_ALTERED)).toBe(false);
+    m.store.keepDeleted = false;
+  });
+
+  it('keeps not_proven, never request_altered, when the photo-named probe is found once after its DELETE and gone when asked again (a delete seen late)', async () => {
+    const m = await addMember(b, {});
+    m.store.slowImageDeletes = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: 'not_proven' });
+    for (const name of PLAIN_STEPS) expect(step(result, name), name).toMatchObject({ ok: true });
+    expect(m.store.keys(`med${m.id}`, 'st-probe/')).toEqual([]);
+  });
+
+  it('keeps not_proven, never request_altered, when the photo-named probe still answers after its DELETE and the plain twin is never read back (replicas that agree late)', async () => {
+    const m = await addMember(b, {});
+    m.store.lateReplicas = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(result.ok).toBe(false);
+    for (const name of PLAIN_STEPS) expect(step(result, name), name).toMatchObject({ ok: true });
+    // The twin's absence after its DELETE proves no delete when it was never seen first: no front is blamed.
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: 'not_proven' });
+    expect(result.steps!.some((s) => s.code === STORAGE_REQUEST_ALTERED)).toBe(false);
+    expect(m.store.keys(`med${m.id}`, 'st-probe/')).toEqual([]);
+  });
+
+  it('keeps ArvanCloud\'s rate-limit rule for its S3 address typed for another type: a photo-named HEAD refused once while the plain HEAD answers 404 is sent again, and the step passes', async () => {
+    for (const type of ['generic', 'minio'] as const) {
+      const m = await addMember(b, { type, endpoint: 'https://s3.ir-thr-at1.arvanstorage.ir' });
+      m.store.alterImages = 'once';
+      await b.pool.refresh(true);
+      const result = await runTest(b, m.id);
+      expect(m.store.alterImages, type).toBeNull();
+      expect(step(result, 'images'), type).toMatchObject({ ok: true });
+      expect(result.ok, type).toBe(true);
+      expect(m.store.keys(`med${m.id}`, 'st-probe/'), type).toEqual([]);
+    }
+    // A refusal that repeats there still reads request_altered.
+    const every = await addMember(b, { type: 'generic', endpoint: 'https://s3.ir-thr-at1.arvanstorage.ir' });
+    every.store.alterImages = 'all';
+    await b.pool.refresh(true);
+    expect(step(await runTest(b, every.id), 'images')).toMatchObject({ ok: false, code: STORAGE_REQUEST_ALTERED });
+  });
+
+  it('keeps auth, never request_altered, for a key without ListBucket (the HEAD of any missing key is refused, the plain control too)', async () => {
+    const m = await addMember(b, {});
+    m.store.headMissingRefused = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(result.ok).toBe(false);
+    expect(step(result, 'gone')).toMatchObject({ ok: false, code: 'auth' });
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: 'auth' });
+    expect(result.steps!.some((s) => s.code === STORAGE_REQUEST_ALTERED)).toBe(false);
+    // Those 403s are the key's own: they stay listed.
+    expect((await stateOf(b, m.id))['last_test']).toMatchObject({ rateCodes: ['accessdenied'] });
+  });
+
+  it('never blames an address the build derives for an answer from a cache (not_proven)', async () => {
+    const m = await addMember(b, { type: 'arvan' });
+    m.store.cacheImages = true;
+    await b.pool.refresh(true);
+    const result = await runTest(b, m.id);
+    expect(step(result, 'images')).toMatchObject({ ok: false, code: 'not_proven' });
   });
 
   it('never blames an address the build derives (ArvanCloud\'s own S3 address); the same refusals at an ArvanCloud address typed in read request_altered', async () => {
@@ -354,5 +482,21 @@ describe('the copy jobs\' warn line', () => {
     const inner = await copyStep('target_check', () => copyStep('target_head', () => Promise.reject(new ProviderError('s3', 'HEAD 403', { status: 403, retryable: false, code: null })))).catch((e: unknown) => e);
     expect(copyFailureFacts('minio', inner)).toEqual({ code: 'auth', status: 403, stage: 'target_head' });
     expect(copyFailureFacts('minio', new Error('no driver'))).toEqual({ code: 'other' });
+  });
+});
+
+describe('a 403 that may be a rate limit', () => {
+  it('is ArvanCloud\'s, by its type or by its S3 host typed for another type, and nobody else\'s', () => {
+    expect(refusesForRate('arvan', null)).toBe(true);
+    expect(refusesForRate('arvan', new URL('https://s3.tier.example.com'))).toBe(true);
+    for (const address of ['https://s3.ir-thr-at1.arvanstorage.ir', 'https://S3.IR-TBZ-SH1.ArvanStorage.IR/', 'https://s3.ir-thr-at1.arvanstorage.ir./']) {
+      expect(refusesForRate('generic', new URL(address)), address).toBe(true);
+      expect(refusesForRate('minio', new URL(address)), address).toBe(true);
+    }
+    for (const address of ['https://s3.arvanstorage.ir.example.com', 'https://notarvanstorage.ir', 'https://minio.example.com', 'https://storage.example.net']) {
+      expect(refusesForRate('generic', new URL(address)), address).toBe(false);
+    }
+    expect(refusesForRate('generic', null)).toBe(false);
+    expect(refusesForRate('r2', null)).toBe(false);
   });
 });

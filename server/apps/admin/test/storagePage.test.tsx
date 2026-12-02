@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { toneChip } from '../src/components/ui/icon-chip';
 import { messages } from '../src/i18n/messages';
+import { translate } from '../src/i18n/translate';
+import { formatDateTime } from '../src/lib/format';
 import { poolBusy } from '../src/lib/storagePool';
 import { adminWith, fakeApi, owner, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
 import { at, ftpBackup, member, pool, primary } from './storageFixtures';
@@ -111,6 +113,43 @@ describe('the storage page', () => {
     expect(within(keys).getByText('This server cannot open its keys. Type them again.')).toBeTruthy();
     // 6,000 of 20,000 photos' three sizes listed.
     expect(badges(await card('Copying'))).toContain('Copying 10%');
+  });
+
+  it('shows a walk whose next run waits (a back-off after unproven deletes) as waiting with its next try, never running, in en, fa and tr', async () => {
+    const next = new Date(Date.parse(at(0)) + 3_600_000).toISOString();
+    const walk = { mode: 'empty' as const, startedAt: at(3), endedAt: null, done: false, scanned: 120, copied: 0, skipped: 0, sourceMissing: 0, failed: 2, deleted: 118, held: 0, error: null };
+    // Its lease may still be held for a while after the run that delayed the next one: `running` says so, the wait wins.
+    const waiting = member({ id: 5, name: 'Leaving', status: 'emptying', role: 'emptying', state: null, walk: { ...walk, running: true, waitingUntil: next } });
+    // An answer from before the field existed: as before, the walk reads running.
+    const older = member({ id: 6, name: 'Older', status: 'emptying', role: 'emptying', state: null, walk: { ...walk, running: true } });
+    for (const locale of ['en', 'fa', 'tr'] as const) {
+      resetPanel();
+      signInAs(theOwner);
+      const { unmount } = renderPanel('/app/providers/storage', api(() => pool([primary(), waiting, older])), { locale });
+      const walkFact = async (name: string) => within(await card(name)).getByText(messages[locale]['storage.walk.title']).nextElementSibling?.textContent ?? '';
+      const mode = translate(locale, 'storage.walk.mode.empty');
+      const shown = await walkFact('Leaving');
+      expect(shown, locale).toContain(translate(locale, 'storage.walk.waiting', { mode, time: formatDateTime(next, locale) }));
+      expect(shown, locale).not.toContain(translate(locale, 'storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) }));
+      expect(await walkFact('Older'), locale).toContain(translate(locale, 'storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) }));
+      unmount();
+    }
+    expect(messages.fa['storage.walk.waiting']).toBe('{mode}، در انتظار؛ تلاش بعدی {time}');
+    expect(formatDateTime(next, 'fa')).toMatch(/[۰-۹]/);
+  });
+
+  it('offers Resync for a sync walk in its back-off only once its lease lapsed (the API refuses a resync while the lease is held), and reads it waiting either way', async () => {
+    const next = new Date(Date.parse(at(0)) + 3_600_000).toISOString();
+    const walk = { mode: 'sync' as const, startedAt: at(1), endedAt: null, done: false, scanned: 40, copied: 12, skipped: 0, sourceMissing: 0, failed: 1, deleted: 0, held: 0, error: 'timeout' as const, waitingUntil: next };
+    const held = member({ id: 5, name: 'Held', state: 'copying', inSync: false, walk: { ...walk, running: true } });
+    const lapsed = member({ id: 6, name: 'Lapsed', state: 'copying', inSync: false, walk: { ...walk, running: false } });
+    renderPanel('/app/providers/storage', api(() => pool([primary(), held, lapsed])));
+    const waitingLine = translate('en', 'storage.walk.waiting', { mode: translate('en', 'storage.walk.mode.sync'), time: formatDateTime(next, 'en') });
+    for (const [name, resync] of [['Held', false], ['Lapsed', true]] as const) {
+      const view = await card(name);
+      expect(within(view).getByText(messages.en['storage.walk.title']).nextElementSibling?.textContent ?? '', name).toContain(waitingLine);
+      expect(within(view).queryByRole('button', { name: /^Resync/ }) !== null, name).toBe(resync);
+    }
   });
 
   it('shows a store that is on but not yet loaded by every process as starting, then by its state', async () => {

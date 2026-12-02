@@ -274,6 +274,8 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
       [member.id],
     );
     expect(dbState).toMatchObject({ ever_on: true, copies_until: null });
+    // The walk carries the turn-on's rev: a worker that has not loaded it yet reads the pool again before it stops.
+    expect((walk?.data as { rev?: number }).rev).toBe(Number(dbState.on_rev));
     expect((await lastAudit(db, { action: 'storage.member_on', targetType: AUDIT_TARGET_STORAGE, targetId: member.id }))?.detail).toMatchObject({ name: member.name, notDedicatedAck: true });
     expect(JSON.parse((await h.redis.lrange(h.app.keys.storageRecent(), 0, 0))[0]!)).toMatchObject({ action: 'on', memberName: member.name });
     await snapshotHas(h, member.id, (m) => m.status === 'on');
@@ -296,6 +298,61 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     const primary = await put('/v1/admin/storage/members/0/state', { baseVersion: zero.version, enabled: false });
     expect(primary.statusCode).toBe(409);
     expect(reason(primary)).toBe('primary_locked');
+  });
+
+  it('shows a walk whose next run is delayed as waiting until then; its lease, still held, keeps reading running and refusing a resync until it lapses; nothing waits once it ended', async () => {
+    const member = await createStorage(h, owner.accessToken);
+    const lease = h.app.keys.storageWalkLease(member.id);
+    const startedAt = Date.now() - 3_600_000;
+    const record = (extra: Record<string, unknown>) =>
+      setState(h, member.id, {
+        walk: JSON.stringify({ id: 'w1', mode: 'empty', reason: 'remove', grants: false, startedAt, scanned: 120, copied: 0, skipped: 0, sourceMissing: 0, failed: 2, deleted: 118, held: 0, done: false, endedAt: null, error: null, pass: 0, ...extra }),
+      });
+    // A pass left deletes unproven: the next run is due in an hour, and the lease is still held until its time-out.
+    const waitUntil = Date.now() + 3_600_000;
+    await record({ waitUntil });
+    await h.redis.set(lease, 'w1', 'PX', 60_000);
+    let walk = (await storageMember(h, owner.accessToken, member.id)).walk!;
+    expect(walk).toMatchObject({ mode: 'empty', done: false, running: true, waitingUntil: new Date(waitUntil).toISOString() });
+    // The lease lapsed while the walk still waits: waiting, the lease no longer held.
+    await h.redis.del(lease);
+    walk = (await storageMember(h, owner.accessToken, member.id)).walk!;
+    expect(walk).toMatchObject({ running: false, waitingUntil: new Date(waitUntil).toISOString() });
+    // Its time came and the run took the lease: running, waiting no more.
+    await h.redis.set(lease, 'w1', 'PX', 60_000);
+    await record({ waitUntil: Date.now() - 1_000 });
+    walk = (await storageMember(h, owner.accessToken, member.id)).walk!;
+    expect(walk).toMatchObject({ running: true, waitingUntil: null });
+    // The run wrote its record without a wait (the worker writes null).
+    await record({ waitUntil: null });
+    expect((await storageMember(h, owner.accessToken, member.id)).walk).toMatchObject({ running: true, waitingUntil: null });
+    // A record from before the field: as before.
+    await record({});
+    expect((await storageMember(h, owner.accessToken, member.id)).walk).toMatchObject({ running: true, waitingUntil: null });
+    // Ended (a stale time left in the record): nothing waits.
+    await h.redis.del(lease);
+    await record({ done: true, endedAt: Date.now(), waitUntil });
+    expect((await storageMember(h, owner.accessToken, member.id)).walk).toMatchObject({ done: true, running: false, waitingUntil: null });
+
+    // A store that is on, its sync walk in its back-off: the wire's running and the resync route agree.
+    const on = await createStorage(h, owner.accessToken);
+    await recordTest(h, on.id);
+    await db.sql.query(`UPDATE storage_members SET status = 2, ever_on = true WHERE id = $1`, [on.id]);
+    await setState(h, on.id, {
+      walk: JSON.stringify({ id: 'w2', mode: 'sync', reason: 'tick', grants: true, startedAt, scanned: 40, copied: 12, skipped: 0, sourceMissing: 0, failed: 1, deleted: 0, held: 0, done: false, endedAt: null, error: 'timeout', pass: 0, waitUntil }),
+    });
+    const onLease = h.app.keys.storageWalkLease(on.id);
+    await h.redis.set(onLease, 'w2', 'PX', 60_000);
+    expect((await storageMember(h, owner.accessToken, on.id)).walk).toMatchObject({ mode: 'sync', running: true, waitingUntil: new Date(waitUntil).toISOString() });
+    const refused = await post(`/v1/admin/storage/members/${on.id}/resync`, {});
+    expect(refused.statusCode).toBe(409);
+    expect(reason(refused)).toBe('walk_running');
+    // Once the lease lapsed: not running, and a resync is taken (it takes over the waiting walk).
+    await h.redis.del(onLease);
+    expect((await storageMember(h, owner.accessToken, on.id)).walk).toMatchObject({ running: false, waitingUntil: new Date(waitUntil).toISOString() });
+    const taken = await post(`/v1/admin/storage/members/${on.id}/resync`, {});
+    expect(taken.statusCode, taken.body).toBe(202);
+    expect(jobs.jobs.find((job) => job.id === storageJobIds.walk(on.id, taken.json<{ walkId: string }>().walkId))?.data).toMatchObject({ mode: 'sync', reason: 'resync' });
   });
 
   it('refuses to turn on a store whose Test was refused on photo-named keys (request_altered), and shows that step and its code', async () => {
@@ -341,7 +398,8 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     expect(resync.statusCode, resync.body).toBe(202);
     expect(statements(resync)).toBeLessThanOrEqual(2);
     const walkId = resync.json<{ walkId: string }>().walkId;
-    expect(jobs.jobs.find((job) => job.id === storageJobIds.walk(member.id, walkId))?.data).toMatchObject({ mode: 'sync', reason: 'resync' });
+    const poolRev = Number((await row<{ rev: string }>(db, `SELECT rev::text FROM storage_pool WHERE id = 1`)).rev);
+    expect(jobs.jobs.find((job) => job.id === storageJobIds.walk(member.id, walkId))?.data).toMatchObject({ mode: 'sync', reason: 'resync', rev: poolRev });
     expect((await post('/v1/admin/storage/members/0/resync', {})).json()).toMatchObject({ reason: 'primary_locked' });
     // An old deployment store has no keys to test.
     const retired = await seedRetired();
@@ -375,7 +433,9 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     expect(statements(emptied)).toBeLessThanOrEqual(3);
     expect(adminStorageWriteSchema.parse(emptied.json()).member).toMatchObject({ status: 'emptying', role: 'emptying' });
     const walk = jobs.jobs.find((job) => job.name === 'walk' && (job.data as { memberId: number }).memberId === member.id);
-    expect(walk).toMatchObject({ data: { mode: 'empty', reason: 'remove' }, options: { delayMs: 600_000 } });
+    // The remove's rev travels with the walk (a worker whose view still has it off reads the pool again).
+    const removedRev = Number((await row<{ rev: string }>(db, `SELECT rev::text FROM storage_pool WHERE id = 1`)).rev);
+    expect(walk).toMatchObject({ data: { mode: 'empty', reason: 'remove', rev: removedRev }, options: { delayMs: 600_000 } });
     expect((await lastAudit(db, { action: 'storage.remove', targetType: AUDIT_TARGET_STORAGE, targetId: member.id }))?.detail).toMatchObject({ mode: 'empty', name: member.name });
     // A member that is on is turned off first.
     const on = await createStorage(h, owner.accessToken);

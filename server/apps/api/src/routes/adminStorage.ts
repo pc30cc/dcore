@@ -609,7 +609,8 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         if (body.enabled) {
           const walkId = newStorageWalkId(nowMs);
-          const data: StorageWalkData = { memberId: id, walkId, mode: 'sync', reason: 'turn_on', run: 0 };
+          // The turn-on's rev: a worker that runs the walk before it has loaded that rev reads the pool again, never stops on its old view.
+          const data: StorageWalkData = { memberId: id, walkId, mode: 'sync', reason: 'turn_on', run: 0, rev: outcome.pool.rev };
           sideEffects = await afterCommit(
             request,
             'storage turn on',
@@ -649,7 +650,7 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
       await takeAdminLimit(app, request, 'storage_resync', STORAGE_RESYNCS_PER_HOUR);
       const nowMs = Date.now();
       const walkId = newStorageWalkId(nowMs);
-      await adminWrite(app, request, async (tx, trail) => {
+      const rev = await adminWrite(app, request, async (tx, trail) => {
         const facts = await adminStorageMember(tx, id);
         if (!facts) throw notFound();
         const row = facts.member;
@@ -658,8 +659,9 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
         if (storageMemberStatus.name(row.status) !== 'on' || isRetired(row)) throw fieldInvalid('', 'invalid', 'Only a store that is on is synced.');
         if (memberVersion(app, row) !== row.state.testedVersion) throw fieldInvalid('', 'test_required', 'Test the store first.');
         trail.record({ action: 'storage.resync', target: 'storage', targetId: id, detail: { name: row.name, walkId } });
+        return facts.pool.rev;
       });
-      const data: StorageWalkData = { memberId: id, walkId, mode: 'sync', reason: 'resync', run: 0 };
+      const data: StorageWalkData = { memberId: id, walkId, mode: 'sync', reason: 'resync', run: 0, rev };
       const sideEffects = await afterCommit(request, 'storage resync', () => app.jobs.add('storage', 'walk', storageJobIds.walk(id, walkId), data, storageJobAttempts.walk), { memberId: id });
       return reply.code(202).send({ memberId: id, walkId, sideEffects });
     },
@@ -769,7 +771,7 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
         await announce(request, `remove ${body.mode}`);
         if (body.mode === 'empty') {
           const walkId = newStorageWalkId(nowMs);
-          const data: StorageWalkData = { memberId: id, walkId, mode: 'empty', reason: 'remove', run: 0 };
+          const data: StorageWalkData = { memberId: id, walkId, mode: 'empty', reason: 'remove', run: 0, rev: outcome.pool.rev };
           sideEffects = await afterCommit(request, 'storage empty', () => app.jobs.add('storage', 'walk', storageJobIds.walk(id, walkId), data, { delayMs: STORAGE_EMPTY_GRACE_MS, ...storageJobAttempts.walk }), {
             memberId: id,
           });

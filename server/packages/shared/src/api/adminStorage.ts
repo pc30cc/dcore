@@ -341,8 +341,9 @@ export type StorageTestStep = (typeof storageTestSteps)[number];
 
 /**
  * The code of the S3 Test's `images` step when calls on photo-named keys are refused (403) while the same calls on
- * plain names are answered: something between the deployment and the bucket (a CDN, a proxy, a public bucket domain)
- * changes signed requests for image files, so every copy would fail.
+ * plain names are answered, or a photo-named key still answers after its DELETE while a plain twin is proven gone:
+ * something between the deployment and the bucket (a CDN, a proxy, a public bucket domain) changes signed requests
+ * for image files (every copy would fail) or answers them from its cache (deletes are never proven).
  */
 export const STORAGE_REQUEST_ALTERED = 'request_altered';
 
@@ -415,6 +416,8 @@ export const storageStoredWalkSchema = z.object({
   done: z.boolean().catch(false),
   endedAt: epochMs.nullable().optional().catch(null),
   error: storageCodeSchema.nullable().optional().catch(null),
+  /** A run that ended with its next run delayed (a back-off, a wait for held keys): when that run is due. */
+  waitUntil: epochMs.nullable().optional().catch(null),
 });
 export type StorageStoredWalk = z.infer<typeof storageStoredWalkSchema>;
 
@@ -651,8 +654,16 @@ export const adminStorageMemberSchema = z.object({
       startedAt: timeSchema,
       endedAt: timeSchema.nullable(),
       done: z.boolean(),
-      /** The walk's lease is held now. */
+      /**
+       * The walk's lease is held now (a resync is refused meanwhile). A walk that waits for its next run may still hold
+       * it until its time-out: `waitingUntil` tells it apart.
+       */
       running: z.boolean(),
+      /**
+       * Its next run is delayed (a back-off after a failed run, a wait for held keys) until this time: nothing of it
+       * runs meanwhile, whatever `running` says. Absent from answers before this field existed.
+       */
+      waitingUntil: timeSchema.nullable().optional(),
       scanned: count,
       copied: count,
       skipped: count,

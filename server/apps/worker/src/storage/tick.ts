@@ -113,16 +113,17 @@ export async function tickJob(context: JobContext): Promise<TickResult> {
     if ((walkOff.get(row.id) ?? 0) > now) continue;
     if ((await redis.exists(keys.storageWalkLease(row.id))) > 0) continue;
     const repairSize = await pool.lanes.repair.size(row.id);
+    // The rev the member was read on under: a walk run by a process that has not loaded it reads the pool again.
     if (repairSize > 0) {
-      await startWalk(context, row.id, newStorageWalkId(now), 'repair', 'tick');
+      await startWalk(context, row.id, newStorageWalkId(now), 'repair', 'tick', tick.poolRev);
       walks += 1;
     } else if (row.syncedAtMs === null || row.walkNeededAtMs !== null) {
-      await startWalk(context, row.id, newStorageWalkId(now), 'sync', 'tick');
+      await startWalk(context, row.id, newStorageWalkId(now), 'sync', 'tick', tick.poolRev);
       walks += 1;
     } else if (row.dirtyAtMs !== null) {
       // The repair set is gone while dirty_at says it had entries (Valkey lost it): only a full sync walk repairs that.
       await storageMarkDirty(pool.pg, [row.id], 3);
-      await startWalk(context, row.id, newStorageWalkId(now), 'sync', 'tick');
+      await startWalk(context, row.id, newStorageWalkId(now), 'sync', 'tick', tick.poolRev);
       walks += 1;
     }
   }

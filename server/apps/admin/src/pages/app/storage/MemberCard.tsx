@@ -242,7 +242,10 @@ function WalkText({ member }: { member: AdminStorageMember }) {
   const walk = member.walk;
   if (!walk) return <span className="text-muted-foreground">{t('storage.never')}</span>;
   const mode = t(`storage.walk.mode.${walk.mode}`);
-  const head = walk.running || (!walk.done && walk.endedAt === null)
+  // A walk whose next run is delayed (a back-off after a failed run, a wait for held keys) waits: it is not running.
+  const head = walk.waitingUntil
+    ? t('storage.walk.waiting', { mode, time: formatDateTime(walk.waitingUntil, locale) })
+    : walk.running || (!walk.done && walk.endedAt === null)
     ? t('storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) })
     : walk.error
       ? t('storage.walk.stopped', { mode, time: formatDateTime(walk.endedAt ?? walk.startedAt, locale) })
