@@ -13,6 +13,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
+import { inDigitsOf, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { ApiError, asApiError } from '@/lib/http';
 import { formatDecimal, formatPlain, localized } from '@/lib/format';
 import { hasErrors, planBadges } from '@/lib/plans';
@@ -21,6 +22,7 @@ import {
   newProductForm,
   periodsOf,
   productCreateBody,
+  productFormInDigitsOf,
   productFormOf,
   productPatchBody,
   sellablePlans,
@@ -61,7 +63,9 @@ export function ProductDialog({
   const { t, locale } = useI18n();
   const baseId = useId();
   const mode = product ? 'edit' : 'create';
-  const [form, setForm] = useState<ProductForm>(() => (product ? productFormOf(product) : newProductForm()));
+  // Numbers in the panel's digits (typed in any, read by the form's checks), redrawn when the language changes.
+  const [form, setForm] = useState<ProductForm>(() => productFormInDigitsOf(product ? productFormOf(product) : newProductForm(), locale));
+  useDigitsFollowLocale(locale, productFormInDigitsOf, setForm);
   const [attempted, setAttempted] = useState(false);
   const [serverErrors, setServerErrors] = useState<ProductErrors>({});
   const [notice, setNotice] = useWording();
@@ -255,7 +259,7 @@ export function ProductDialog({
                   )}
                 </Field>
                 <Field id={`${baseId}-qty`} label={t('product.quantity')} hint={t('product.quantity.hint')} error={err('quantity')}>
-                  {(control) => <Input {...control} dir="ltr" inputMode="numeric" disabled={locked} value={form.quantity} onChange={(event) => update({ quantity: event.target.value })} />}
+                  {(control) => <Input {...control} dir="ltr" inputMode="numeric" disabled={locked} value={form.quantity} onChange={(event) => update({ quantity: inDigitsOf(event.target.value, locale) })} />}
                 </Field>
               </div>
             )}
@@ -275,7 +279,7 @@ export function ProductDialog({
                 )}
               </Field>
               <Field id={`${baseId}-sort`} label={t('plan.sort')} error={err('sort')} {...(product ? {} : { optional: t('form.optional') })}>
-                {(control) => <Input {...control} dir="ltr" inputMode="numeric" placeholder={formatPlain(0, locale)} value={form.sort} onChange={(event) => update({ sort: event.target.value })} />}
+                {(control) => <Input {...control} dir="ltr" inputMode="numeric" placeholder={formatPlain(0, locale)} value={form.sort} onChange={(event) => update({ sort: inDigitsOf(event.target.value, locale) })} />}
               </Field>
               <div className="grid content-start gap-2 sm:col-span-2">
                 <span className="text-sm font-medium">
@@ -291,7 +295,7 @@ export function ProductDialog({
                     aria-label={t('product.listPrice.amount')}
                     aria-invalid={Boolean(errors.price)}
                     value={form.price}
-                    onChange={(event) => update({ price: event.target.value })}
+                    onChange={(event) => update({ price: inDigitsOf(event.target.value, locale) })}
                   />
                   <Input
                     id={`${baseId}-currency`}

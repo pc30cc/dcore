@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
+import { inDigitsOf, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { ApiError, asApiError } from '@/lib/http';
 import { formatDateTime, formatPlain, localized } from '@/lib/format';
 import {
@@ -26,6 +27,7 @@ import {
   newPlanForm,
   planBadges,
   planCreateBody,
+  planFormInDigitsOf,
   planFormOf,
   planLocales,
   planPatchBody,
@@ -78,8 +80,10 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
   const { me } = useSession();
   const baseId = useId();
   const mode = plan ? 'edit' : 'create';
-  const [initial] = useState<PlanForm>(() => (plan ? planFormOf(plan) : newPlanForm()));
+  // Numbers in the panel's digits (typed in any, read by the form's checks); both copies follow a language switch, so Discard and `dirty` still compare like with like.
+  const [initial, setInitial] = useState<PlanForm>(() => planFormInDigitsOf(plan ? planFormOf(plan) : newPlanForm(), locale));
   const [form, setForm] = useState<PlanForm>(initial);
+  useDigitsFollowLocale(locale, planFormInDigitsOf, setForm, setInitial);
   const [attempted, setAttempted] = useState(false);
   const [serverErrors, setServerErrors] = useState<PlanErrors>({});
   const [notice, setNotice] = useWording();
@@ -243,7 +247,8 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
                     value={form.copyFrom}
                     onChange={(event) => {
                       const source = copySources.find((item) => item.key === event.target.value);
-                      update({ copyFrom: event.target.value, ...(source ? featuresOf(source) : {}) });
+                      const copied = source ? planFormInDigitsOf({ ...form, ...featuresOf(source) }, locale) : null;
+                      update({ copyFrom: event.target.value, ...(copied ? { features: copied.features, quotas: copied.quotas } : {}) });
                     }}
                   >
                     <option value="">{t('plan.copyFrom.none')}</option>
@@ -328,12 +333,12 @@ function PlanEditor({ list, plan }: { list: PlanList; plan?: AdminPlan }) {
                   disabled={isFree}
                   value={isFree ? formatPlain(0, locale) : form.rank}
                   placeholder={plan ? undefined : t('plan.rank.auto')}
-                  onChange={(event) => update({ rank: event.target.value })}
+                  onChange={(event) => update({ rank: inDigitsOf(event.target.value, locale) })}
                 />
               )}
             </Field>
             <Field id={`${baseId}-sort`} label={t('plan.sort')} hint={t('plan.sort.hint')} error={err('sort')} {...(plan ? {} : { optional: t('form.optional') })}>
-              {(control) => <Input {...control} dir="ltr" inputMode="numeric" value={form.sort} placeholder={plan ? undefined : formatPlain(0, locale)} onChange={(event) => update({ sort: event.target.value })} />}
+              {(control) => <Input {...control} dir="ltr" inputMode="numeric" value={form.sort} placeholder={plan ? undefined : formatPlain(0, locale)} onChange={(event) => update({ sort: inDigitsOf(event.target.value, locale) })} />}
             </Field>
             <Field id={`${baseId}-badge`} label={t('plan.badge')} hint={t('plan.badge.hint')}>
               {(control) => (
@@ -576,7 +581,7 @@ function QuotaRow({
             placeholder={field.unlimited ? '∞' : formatPlain(0, locale)}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? `${id}-error ${id}-help` : `${id}-help`}
-            onChange={(event) => onChange({ ...field, value: event.target.value })}
+            onChange={(event) => onChange({ ...field, value: inDigitsOf(event.target.value, locale) })}
           />
         </div>
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">

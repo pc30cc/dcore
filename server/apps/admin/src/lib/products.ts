@@ -11,9 +11,11 @@ import {
   type AdminProductUpdate,
   type AppStore,
   type FieldIssue,
+  type Locale,
   type WalletItem,
 } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
+import { inDigitsOf } from './appConfigForm';
 import { asciiDigits, SORT_MAX, SORT_MIN, type PlanBadge } from './plans';
 
 /**
@@ -127,6 +129,11 @@ export function productFormOf(product: AdminProduct): ProductForm {
     price: product.listPrice ? fromMinor(product.listPrice.amountMinor, product.listPrice.currency) : '',
     currency: product.listPrice?.currency ?? '',
   };
+}
+
+/** The form's numbers (quantity, order, price) in the digits of `locale`; what was typed stays, only its digits change. */
+export function productFormInDigitsOf(form: ProductForm, locale: Locale): ProductForm {
+  return { ...form, quantity: inDigitsOf(form.quantity, locale), sort: inDigitsOf(form.sort, locale), price: inDigitsOf(form.price, locale) };
 }
 
 /** Plans a subscription may sell: not free, not archived. */

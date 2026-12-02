@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { asciiDigits, moveInOrder, newPlanForm, planCreateBody, planFormOf, planPatchBody, rankOrder, serverPlanErrors, validatePlanForm } from '../src/lib/plans';
+import { messages } from '../src/i18n/messages';
+import { asciiDigits, moveInOrder, newPlanForm, planCreateBody, planFormInDigitsOf, planFormOf, planPatchBody, rankOrder, serverPlanErrors, validatePlanForm } from '../src/lib/plans';
 import { fakeApi, owner, plan, planList, problem, renderPanel, resetPanel, signInAs } from './panel';
 import { isolatedIn, wholeText } from './panel';
 
@@ -259,5 +260,40 @@ describe('the plan editor in Persian', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByText('امکانات')).toBeTruthy();
     expect(screen.getAllByLabelText('نام')[0]!.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('shows the plan’s numbers in Persian digits, takes Latin ones typed as Persian, and sends numbers', async () => {
+    let patched: unknown;
+    const api = fakeApi({
+      'GET /v1/admin/plans': () => planList(all),
+      'PATCH /v1/admin/plans/plus': (call) => {
+        patched = call.body;
+        return { ...plus, sort: 7, updatedAt: '2026-11-09T13:00:00.000Z' };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/plans/plus', api, { locale: 'fa' });
+    await screen.findByRole('heading', { name: 'پلاس' });
+    const rank = screen.getByLabelText<HTMLInputElement>(messages.fa['plan.rank']);
+    const sort = screen.getByLabelText<HTMLInputElement>(messages.fa['plan.sort']);
+    expect([rank.value, sort.value]).toEqual(['۱', '۱']);
+    // Every number field of the editor (rank, order, quotas) is drawn in Persian digits, and nothing reads as changed.
+    const numbers = Array.from(document.querySelectorAll<HTMLInputElement>('main input[inputmode="numeric"]'), (input) => input.value).filter(Boolean);
+    expect(numbers.length).toBeGreaterThan(2);
+    for (const value of numbers) expect(value).toMatch(/^[۰-۹]+$/);
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: messages.fa['form.save'] });
+    expect(save.disabled).toBe(true);
+    await user.clear(sort);
+    await user.type(sort, '7');
+    expect(sort.value).toBe('۷');
+    await user.click(save);
+    await waitFor(() => expect(patched).toEqual({ sort: 7 }));
+  });
+
+  it('redraws a form’s numbers in the digits of a language and back, keeping what was typed', () => {
+    const form = { ...planFormOf(premium), sort: '12x' };
+    const fa = planFormInDigitsOf(form, 'fa');
+    expect([fa.rank, fa.sort, fa.quotas.daily_likes]).toEqual(['۲', '۱۲x', { unlimited: true, value: '' }]);
+    expect(planFormInDigitsOf(fa, 'en')).toEqual(form);
   });
 });

@@ -2,6 +2,8 @@ import type { AdminProduct } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { messages } from '../src/i18n/messages';
+import { translate } from '../src/i18n/translate';
 import {
   formatPrice,
   fromMinor,
@@ -9,6 +11,7 @@ import {
   newProductForm,
   periodsOf,
   productCreateBody,
+  productFormInDigitsOf,
   productFormOf,
   productPatchBody,
   serverProductErrors,
@@ -213,6 +216,33 @@ describe('the product dialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.of('PATCH /v1/admin/store-products/41')[0]?.body).toEqual({ badge: 'popular' });
+  });
+
+  it('shows a product’s numbers in Persian digits and sends numbers', async () => {
+    const pack = product({ kind: 'consumable', productId: 'cons.boost.5', basePlanId: null, plan: null, period: null, item: 'boost', quantity: 5, sort: 10, listPrice: { amountMinor: 499, currency: 'USD' } });
+    const api = fakeApi({
+      'GET /v1/admin/plans': () => planList(plans),
+      'GET /v1/admin/store-products': () => ({ items: [pack] }),
+      'PATCH /v1/admin/store-products/41': () => ({ ...pack, sort: 12, updatedAt: '2026-11-09T13:00:00.000Z' }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/products', api, { locale: 'fa' });
+    await user.click(await screen.findByRole('button', { name: translate('fa', 'product.actionsFor', { id: 'cons.boost.5' }) }));
+    await user.click(await screen.findByRole('menuitem', { name: messages.fa['common.edit'] }));
+    const dialog = await screen.findByRole('dialog');
+    const sort = within(dialog).getByLabelText<HTMLInputElement>(new RegExp(`^${messages.fa['plan.sort']}`));
+    expect(sort.value).toBe('۱۰');
+    expect(within(dialog).getByLabelText<HTMLInputElement>(new RegExp(`^${messages.fa['product.quantity']}`)).value).toBe('۵');
+    expect(within(dialog).getByLabelText<HTMLInputElement>(messages.fa['product.listPrice.amount']).value).toBe('۴.۹۹');
+    await user.clear(sort);
+    await user.type(sort, '12');
+    expect(sort.value).toBe('۱۲');
+    await user.click(within(dialog).getByRole('button', { name: messages.fa['form.save'] }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.of('PATCH /v1/admin/store-products/41')[0]?.body).toEqual({ sort: 12 });
+    // The form helper keeps what was typed and changes only the digits, both ways.
+    const form = { ...productFormOf(pack), price: '4.99' };
+    expect(productFormInDigitsOf(productFormInDigitsOf(form, 'fa'), 'en')).toEqual(form);
   });
 
   it('asks before turning a product off', async () => {

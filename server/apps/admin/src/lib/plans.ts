@@ -14,9 +14,11 @@ import {
   type AdminPlanUpdate,
   type FieldIssue,
   type PlanFlag,
+  type Locale,
   type PlanQuota,
 } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
+import { inDigitsOf } from './appConfigForm';
 import { asciiDigits } from './format';
 
 /**
@@ -102,6 +104,14 @@ export function planFormOf(plan: AdminPlan): PlanForm {
     copyFrom: '',
     ...featuresOf(plan),
   };
+}
+
+/** The form's numbers (rank, order, quotas) in the digits of `locale`; what was typed stays, only its digits change. */
+export function planFormInDigitsOf(form: PlanForm, locale: Locale): PlanForm {
+  const quotas = Object.fromEntries(
+    Object.entries<QuotaField>(form.quotas).map(([key, field]) => [key, { ...field, value: inDigitsOf(field.value, locale) }]),
+  ) as Record<PlanQuota, QuotaField>;
+  return { ...form, rank: inDigitsOf(form.rank, locale), sort: inDigitsOf(form.sort, locale), quotas };
 }
 
 const CONTROL = /\p{Cc}/u;
