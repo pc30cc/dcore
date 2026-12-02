@@ -208,7 +208,8 @@ export function AppShell() {
             </ol>
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" className="hidden h-9 w-56 justify-between px-3 font-normal text-muted-foreground md:flex xl:w-64" onClick={() => setPalette(true)}>
+            {/* The full search field from 1280 wide; below that its icon, so the crumb keeps room for the page's name. */}
+            <Button variant="outline" className="hidden h-9 w-64 justify-between px-3 font-normal text-muted-foreground xl:flex" onClick={() => setPalette(true)}>
               <span className="flex items-center gap-2">
                 <Search aria-hidden="true" />
                 {t('palette.open')}
@@ -218,7 +219,7 @@ export function AppShell() {
                 <Kbd>K</Kbd>
               </span>
             </Button>
-            <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setPalette(true)} aria-label={t('palette.open')}>
+            <Button variant="ghost" size="icon" className="xl:hidden" onClick={() => setPalette(true)} aria-label={t('palette.open')}>
               <Search aria-hidden="true" />
             </Button>
             <Preferences className="hidden sm:flex" />

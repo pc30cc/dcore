@@ -73,6 +73,25 @@ describe('the jobs page', () => {
     expect(h.getByText('Roles not loaded')).toBeTruthy();
   });
 
+  it('keeps the processes\' seen and start times and a failed group\'s phone-line date-time whole on one line', async () => {
+    const user = userEvent.setup();
+    renderPanel('/system/jobs', api());
+    const h = await card('Health');
+    await h.findByText('worker-a');
+    const since = unbreakable(formatDateTime('2026-11-27T08:00:00.000Z', 'en'));
+    const seen = unbreakable(formatTime('2026-11-28T09:59:50.000Z', 'en'));
+    expect(since).not.toContain(' ');
+    const facts = h.getAllByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').startsWith('Seen ') && el.children.length === 0);
+    expect(facts.some((el) => el.textContent === `Seen ${seen} · Since ${since}`), facts.map((el) => el.textContent).join(' | ')).toBe(true);
+    // Below sm the failed group's newest time sits under its name; it too is unbroken.
+    const q = await card('Job queues');
+    await user.click(q.getByRole('button', { name: 'Failed jobs of Photos' }));
+    const newest = unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en'));
+    expect(newest).not.toContain(' ');
+    // A function matcher reads the raw text: the default one folds U+00A0 into a space.
+    expect(q.getAllByText((_, el) => el?.tagName === 'SPAN' && el.className.includes('sm:hidden') && el.textContent === newest)).toHaveLength(1);
+  });
+
   it('says so in red when nothing runs: no worker, no beat, Valkey down, memory near full', async () => {
     const down: AdminSystemHealth = health({
       heartbeat: null,

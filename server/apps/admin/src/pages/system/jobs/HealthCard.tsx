@@ -6,7 +6,7 @@ import { CardBody } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { IconChip } from '@/components/ui/icon-chip';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatNumber, formatTime, joinFacts } from '@/lib/format';
+import { formatDateTime, formatNumber, formatTime, joinFacts, unbreakable } from '@/lib/format';
 import { behind, formatBytes, formatLatency, formatShare, memoryTone, queueLabel } from '@/lib/system';
 import { cn } from '@/lib/utils';
 import { CardQuery, Code, SystemCard, TONE_TEXT } from './parts';
@@ -130,7 +130,7 @@ function ProcessFacts({ at, startedAt, cfgVersion, current }: { at: string; star
   return (
     <>
       <span className="text-xs text-muted-foreground">
-        {joinFacts([t('jobs.health.seen', { time: formatTime(at, locale) }), t('jobs.health.since', { time: formatDateTime(startedAt, locale) })], locale)}
+        {joinFacts([t('jobs.health.seen', { time: unbreakable(formatTime(at, locale)) }), t('jobs.health.since', { time: unbreakable(formatDateTime(startedAt, locale)) })], locale)}
       </span>
       {cfgVersion !== null && (
         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

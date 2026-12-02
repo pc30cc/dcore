@@ -195,6 +195,16 @@ describe('the top bar', () => {
     const group = within(trail).getByText('Operations');
     expect(group.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'xl:block']));
     expect(group.className).not.toMatch(/(^| )sm:block/);
+    // The search: its full field from 1280 wide, its icon below that (at 1024 the field left the page's name 70 px).
+    const header = within(screen.getByRole('banner'));
+    const both = header.getAllByRole('button', { name: 'Jump to…' });
+    expect(both).toHaveLength(2);
+    const field = both.find((b) => (b.textContent ?? '').includes('Jump to'))!;
+    const icon = both.find((b) => b !== field)!;
+    expect(field.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'xl:flex']));
+    expect(field.className).not.toMatch(/(^| )md:flex/);
+    expect(icon.className.split(' ')).toContain('xl:hidden');
+    expect(icon.className).not.toMatch(/(^| )md:hidden/);
   });
 
   it('opens a new page at its top; a change of query string or going back leaves the scroll to the page and the browser', async () => {

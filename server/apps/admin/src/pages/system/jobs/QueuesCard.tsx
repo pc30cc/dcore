@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatNumber } from '@/lib/format';
+import { formatDateTime, formatNumber, unbreakable } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
@@ -184,7 +184,7 @@ function FailedGroups({ queue, canWrite }: { queue: AdminQueue; canWrite: boolea
                 <td className="py-2.5 pe-3 align-middle">
                   <span className="grid justify-items-start gap-0.5">
                     <Shown value={name} className="font-medium" />
-                    <span className="text-xs text-muted-foreground sm:hidden">{formatDateTime(group.newestAt, locale)}</span>
+                    <span className="text-xs text-muted-foreground sm:hidden">{unbreakable(formatDateTime(group.newestAt, locale))}</span>
                   </span>
                 </td>
                 <td className="py-2.5 pe-3 text-end align-middle font-semibold tabular-nums">{formatNumber(group.count, locale)}</td>
