@@ -108,7 +108,7 @@ describe.skipIf(!hasInfrastructure || !REDIS_SERVER)('a Valkey loss (FLUSHALL) i
     expect(await direct.flushall()).toBe('OK');
     // The suite's own pipeline may write its markers again at once (queue and consumer keys), so the server is not
     // read as empty; what the swipe path depends on, every like bucket and the rebuilt flag, must be gone.
-    const bucket = h.app.keys.likesIn(0, 0);
+    const bucket = h.app.keys.likesIn(0n, 0);
     expect(bucket.endsWith(':0:0')).toBe(true);
     expect(await direct.keys(`${bucket.slice(0, -'0:0'.length)}*`)).toEqual([]);
     expect(await direct.exists(h.app.keys.likesReady())).toBe(0);
