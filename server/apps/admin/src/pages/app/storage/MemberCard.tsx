@@ -9,11 +9,14 @@ import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
-import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, unbreakable } from '@/lib/format';
 import { useNow } from '@/lib/support';
 import { cn } from '@/lib/utils';
 import { CodeWord, Fact, Fingerprints, Line, StateBadge } from './parts';
 import { ACTION, memberActions, memberIcon, memberName, NOTICE, noticeTone, shownState, useWide, type MemberAction } from './words';
+
+/** A date and time kept on one line inside a sentence ("Dec 2, 2026, 6:47 AM"; «۱۱ آذر ۱۴۰۵، ۶:۴۷»). */
+const cardTime = (iso: string, locale: Parameters<typeof formatDateTime>[1]): string => unbreakable(formatDateTime(iso, locale));
 
 /** A notice's words (a move names the photos the old place may hold, when the worker counted them). */
 export function NoticeText({ code, count }: { code: StorageNoticeCode; count: number | null }) {
@@ -45,7 +48,7 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
   const tone: Tone = state === 'unreadable' || state === 'unreachable' ? 'red' : state === 'needsTest' || state === 'walkNeeded' || state === 'behind' ? 'amber' : primary ? 'violet' : 'neutral';
   const pending = member.pendingDeletes;
   const oldestMs = pending?.oldestAt ? Date.parse(pending.oldestAt) : null;
-  const time = (iso: string) => formatDateTime(iso, locale);
+  const time = (iso: string) => cardTime(iso, locale);
   const count = (value: number) => formatNumber(value, locale);
 
   const lines: ReactNode[] = [];
@@ -257,12 +260,12 @@ function WalkText({ member }: { member: AdminStorageMember }) {
   const mode = t(`storage.walk.mode.${walk.mode}`);
   // A walk whose next run is delayed (a back-off after a failed run, a wait for held keys) waits: it is not running.
   const head = walk.waitingUntil
-    ? t('storage.walk.waiting', { mode, time: formatDateTime(walk.waitingUntil, locale) })
+    ? t('storage.walk.waiting', { mode, time: cardTime(walk.waitingUntil, locale) })
     : walk.running || (!walk.done && walk.endedAt === null)
-    ? t('storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) })
+    ? t('storage.walk.running', { mode, time: cardTime(walk.startedAt, locale) })
     : walk.error
-      ? t('storage.walk.stopped', { mode, time: formatDateTime(walk.endedAt ?? walk.startedAt, locale) })
-      : t('storage.walk.ended', { mode, time: formatDateTime(walk.endedAt ?? walk.startedAt, locale) });
+      ? t('storage.walk.stopped', { mode, time: cardTime(walk.endedAt ?? walk.startedAt, locale) })
+      : t('storage.walk.ended', { mode, time: cardTime(walk.endedAt ?? walk.startedAt, locale) });
   const figures: [MessageKey, number][] = [
     ['storage.walk.scanned', walk.scanned],
     ['storage.walk.copied', walk.copied],
@@ -290,14 +293,14 @@ function CheckText({ member, heldAt }: { member: AdminStorageMember; heldAt: str
   const verdict = member.bucketVerdict;
   return (
     <span className="grid gap-0.5">
-      {check ? <span>{formatDateTime(check.at, locale)}</span> : <span className="text-muted-foreground">{t('storage.never')}</span>}
+      {check ? <span>{cardTime(check.at, locale)}</span> : <span className="text-muted-foreground">{t('storage.never')}</span>}
       {verdict && <span className={cn('text-xs', verdict.verdict === 'off' ? 'text-muted-foreground' : 'text-destructive')}>{t(`storage.verdict.${verdict.verdict}`)}</span>}
       {check && (check.missing > 0 || check.mismatched > 0) && (
         <span className="text-xs text-warning">
           <Figures items={[`${t('storage.check.missing')} ${formatNumber(check.missing, locale)}`, `${t('storage.check.mismatched')} ${formatNumber(check.mismatched, locale)}`]} />
         </span>
       )}
-      {heldAt !== undefined && <span className="text-xs text-muted-foreground">{heldAt ? t('storage.check.heldAt', { time: formatDateTime(heldAt, locale) }) : t('storage.check.heldNever')}</span>}
+      {heldAt !== undefined && <span className="text-xs text-muted-foreground">{heldAt ? t('storage.check.heldAt', { time: cardTime(heldAt, locale) }) : t('storage.check.heldNever')}</span>}
     </span>
   );
 }
@@ -309,7 +312,7 @@ function TestText({ member }: { member: AdminStorageMember }) {
   const failed = test.steps.find((step) => !step.ok);
   return (
     <span className="grid gap-0.5">
-      <span className={test.ok ? 'text-success' : 'text-destructive'}>{t(test.ok ? 'storage.test.passedAt' : 'storage.test.failedAt', { time: formatDateTime(test.at, locale) })}</span>
+      <span className={test.ok ? 'text-success' : 'text-destructive'}>{t(test.ok ? 'storage.test.passedAt' : 'storage.test.failedAt', { time: cardTime(test.at, locale) })}</span>
       {failed && (
         <span className="text-xs text-muted-foreground">
           {t(`storage.test.step.${failed.step}`)}

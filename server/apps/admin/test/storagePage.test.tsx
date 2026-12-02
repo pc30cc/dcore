@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { toneChip } from '../src/components/ui/icon-chip';
 import { messages } from '../src/i18n/messages';
 import { translate } from '../src/i18n/translate';
-import { formatDateTime } from '../src/lib/format';
+import { formatDateTime, unbreakable } from '../src/lib/format';
 import { poolBusy } from '../src/lib/storagePool';
 import { adminWith, fakeApi, owner, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
 import { at, ftpBackup, member, pool, primary } from './storageFixtures';
@@ -129,9 +129,9 @@ describe('the storage page', () => {
       const walkFact = async (name: string) => within(await card(name)).getByText(messages[locale]['storage.walk.title']).nextElementSibling?.textContent ?? '';
       const mode = translate(locale, 'storage.walk.mode.empty');
       const shown = await walkFact('Leaving');
-      expect(shown, locale).toContain(translate(locale, 'storage.walk.waiting', { mode, time: formatDateTime(next, locale) }));
-      expect(shown, locale).not.toContain(translate(locale, 'storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) }));
-      expect(await walkFact('Older'), locale).toContain(translate(locale, 'storage.walk.running', { mode, time: formatDateTime(walk.startedAt, locale) }));
+      expect(shown, locale).toContain(translate(locale, 'storage.walk.waiting', { mode, time: unbreakable(formatDateTime(next, locale)) }));
+      expect(shown, locale).not.toContain(translate(locale, 'storage.walk.running', { mode, time: unbreakable(formatDateTime(walk.startedAt, locale)) }));
+      expect(await walkFact('Older'), locale).toContain(translate(locale, 'storage.walk.running', { mode, time: unbreakable(formatDateTime(walk.startedAt, locale)) }));
       unmount();
     }
     expect(messages.fa['storage.walk.waiting']).toBe('{mode}، در انتظار؛ تلاش بعدی {time}');
@@ -144,7 +144,7 @@ describe('the storage page', () => {
     const held = member({ id: 5, name: 'Held', state: 'copying', inSync: false, walk: { ...walk, running: true } });
     const lapsed = member({ id: 6, name: 'Lapsed', state: 'copying', inSync: false, walk: { ...walk, running: false } });
     renderPanel('/app/providers/storage', api(() => pool([primary(), held, lapsed])));
-    const waitingLine = translate('en', 'storage.walk.waiting', { mode: translate('en', 'storage.walk.mode.sync'), time: formatDateTime(next, 'en') });
+    const waitingLine = translate('en', 'storage.walk.waiting', { mode: translate('en', 'storage.walk.mode.sync'), time: unbreakable(formatDateTime(next, 'en')) });
     for (const [name, resync] of [['Held', false], ['Lapsed', true]] as const) {
       const view = await card(name);
       expect(within(view).getByText(messages.en['storage.walk.title']).nextElementSibling?.textContent ?? '', name).toContain(waitingLine);
@@ -298,6 +298,12 @@ describe('the storage page', () => {
     expect(walkFigures.textContent).toContain('، ');
     const checkFigures = within(view).getByText(messages.fa['storage.check.title']).nextElementSibling!;
     expect(nowrap(checkFigures)).toEqual([`${messages.fa['storage.check.missing']} ۳`, `${messages.fa['storage.check.mismatched']} ۲`]);
+    // Dates and times stay whole too: their spaces are non-breaking, so a line never ends inside "۱۱ آذر ۱۴۰۵، ۶:۴۷".
+    expect(formatDateTime(walk.endedAt, 'fa')).toContain(' ');
+    const ended = translate('fa', 'storage.walk.ended', { mode: translate('fa', 'storage.walk.mode.sync'), time: unbreakable(formatDateTime(walk.endedAt, 'fa')) });
+    expect(walkFigures.textContent).toContain(ended);
+    expect(view.textContent).toContain(unbreakable(formatDateTime(lastCheck.at, 'fa')));
+    expect(view.textContent).not.toContain(formatDateTime(lastCheck.at, 'fa'));
   });
 
   it('writes Persian words and digits in Persian', async () => {
