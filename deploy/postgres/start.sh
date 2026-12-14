@@ -9,6 +9,18 @@ set -Eeuo pipefail
 ready_marker=/tmp/pg-roles.ok
 rm -f "$ready_marker"
 
+# The backups' volume as the image makes it (a volume first written by an older
+# image is postgres:postgres 0700, its files root:root 0600): the folder
+# dbbackup 2750, its finished backups dbbackup 0640, so the worker (group
+# dbbackup) can read them. A failure here never keeps the server from starting.
+backup_dir="${BACKUP_DIR:-/backups}"
+if [ -d "$backup_dir" ]; then
+  if ! { chgrp dbbackup "$backup_dir" && chmod 2750 "$backup_dir" \
+    && find "$backup_dir" -maxdepth 1 -type f -name '*.dump.gpg' -exec chgrp dbbackup {} + -exec chmod 0640 {} +; }; then
+    echo "start.sh: the backups' folder could not be given to the group dbbackup; the storage pool cannot copy them" >&2
+  fi
+fi
+
 docker-entrypoint.sh "$@" &
 server_pid=$!
 

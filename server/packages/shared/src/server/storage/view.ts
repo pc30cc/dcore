@@ -34,6 +34,8 @@ export interface StorageViewMember {
   readonly driver: StorageDriver | null;
   /** Its opened data key (encrypted members only). */
   readonly dataKey: Uint8Array | null;
+  /** Database backup files are copied to it while it is on (storage_members.backups); absent: not marked. */
+  readonly backups?: boolean | undefined;
 }
 
 export interface StorageView {

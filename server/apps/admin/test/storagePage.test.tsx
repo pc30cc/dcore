@@ -7,7 +7,7 @@ import { messages } from '../src/i18n/messages';
 import { translate } from '../src/i18n/translate';
 import { formatDateTime, unbreakable } from '../src/lib/format';
 import { poolBusy } from '../src/lib/storagePool';
-import { adminWith, fakeApi, owner, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
+import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
 import { at, ftpBackup, member, pool, primary } from './storageFixtures';
 
 /**
@@ -277,6 +277,113 @@ describe('the storage page', () => {
     await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Resync/ }));
     expect(await screen.findByText('A sync has started.')).toBeTruthy();
     expect(fake.of('POST /v1/admin/storage/members/1/resync')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA' });
+  });
+
+  describe('the database backup copies', () => {
+    const off = { on: false, newestAt: null, sizeBytes: null, copies: 0, state: null, code: null, triedAt: null } as const;
+    const row = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-slot="member-backups"]');
+
+    it('switches them on for a store that is on, and offers the switch of a store that is off only once it is on', async () => {
+      const user = userEvent.setup();
+      const fake = api(
+        () =>
+          pool([
+            primary({ backups: null }),
+            member({ backups: off }),
+            member({ id: 5, name: 'Off store', status: 'off', role: 'off', state: null, backups: off }),
+          ]),
+        { 'PUT /v1/admin/storage/members/1/backups': () => ({ member: member({ backups: { ...off, on: true } }), sideEffects: 'done' }) },
+      );
+      renderPanel('/app/providers/storage', fake);
+      const mirror = await card('R2 mirror');
+      // The deployment store keeps the backups on its own volume: no switch there.
+      expect(row(await card('Deployment store'))).toBeNull();
+      const stopped = await card('Off store');
+      const stoppedSwitch = within(stopped).getByRole('switch', { name: 'Database backups — Off store' });
+      expect(stoppedSwitch.hasAttribute('disabled')).toBe(true);
+      expect(within(stopped).getByText('Turn this storage on first to copy the database backups here.')).toBeTruthy();
+      expect(within(row(mirror)!).getByText(/^Each nightly database backup is copied here while this storage is on, and kept as long as on the server \(14 days\)\./)).toBeTruthy();
+      // Off and holding nothing: no state shown, only the switch.
+      expect(row(mirror)!.querySelector('[data-backups]')).toBeNull();
+      const toggle = within(mirror).getByRole('switch', { name: 'Database backups — R2 mirror' });
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      await user.click(toggle);
+      await waitFor(() => expect(fake.of('PUT /v1/admin/storage/members/1/backups')).toHaveLength(1));
+      expect(fake.of('PUT /v1/admin/storage/members/1/backups')[0]!.body).toEqual({ baseVersion: 'AAAAAAAAAAAAAAAAAAAAAA', on: true });
+      expect(await screen.findByText('Database backups will be copied here.')).toBeTruthy();
+    });
+
+    it('words a refusal (a Test that is not fresh) and keeps the switch as it was', async () => {
+      const user = userEvent.setup();
+      const fake = api(() => pool([primary(), member({ backups: off })]), {
+        'PUT /v1/admin/storage/members/1/backups': () => problem(422, 'field_invalid', { errors: [{ pointer: '/on', code: 'test_required', message: 'Test the store first.' }] }),
+      });
+      renderPanel('/app/providers/storage', fake);
+      await user.click(within(await card('R2 mirror')).getByRole('switch', { name: 'Database backups — R2 mirror' }));
+      expect(await screen.findByText('Test the connection first.')).toBeTruthy();
+      expect(within(await card('R2 mirror')).getByRole('switch', { name: 'Database backups — R2 mirror' }).getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('shows each state: up to date with the newest copy\'s run time and size, late, failing with its code and time, no copy yet', async () => {
+      renderPanel(
+        '/app/providers/storage',
+        api(() =>
+          pool([
+            primary(),
+            member({ id: 1, name: 'Fine', backups: { on: true, newestAt: at(7), sizeBytes: 1_610_612_736, copies: 14, state: 'ok', code: null, triedAt: at(6) } }),
+            member({ id: 2, name: 'Behind', backups: { on: true, newestAt: at(31), sizeBytes: 1_073_741_824, copies: 13, state: 'late', code: null, triedAt: at(30) } }),
+            member({ id: 3, name: 'Refused', backups: { on: true, newestAt: at(31), sizeBytes: 1_073_741_824, copies: 13, state: 'failing', code: 'auth', triedAt: at(1) } }),
+            member({ id: 4, name: 'Fresh', backups: { on: true, newestAt: null, sizeBytes: null, copies: 0, state: 'none', code: null, triedAt: null } }),
+          ]),
+        ),
+      );
+      const state = async (name: string) => (await card(name)).querySelector<HTMLElement>('[data-backups]')!;
+      const fine = await state('Fine');
+      expect(fine.getAttribute('data-backups')).toBe('ok');
+      expect(within(fine).getByText('Up to date')).toBeTruthy();
+      expect(fine.textContent).toContain(`Newest ${unbreakable(formatDateTime(at(7), 'en'))}, 1.5 GB`);
+      expect(within(await state('Behind')).getByText('Late')).toBeTruthy();
+      const refused = await state('Refused');
+      expect(within(refused).getByText('Failing')).toBeTruthy();
+      expect(refused.textContent).toContain('Keys refused');
+      expect(refused.textContent).toContain(unbreakable(formatDateTime(at(1), 'en')));
+      expect(within(await state('Fresh')).getByText('No copy yet')).toBeTruthy();
+    });
+
+    it('shows no state for a store that is not marked, only the copies it still holds; a file the server cannot read is worded', async () => {
+      renderPanel(
+        '/app/providers/storage',
+        api(() =>
+          pool([
+            primary(),
+            member({ id: 1, name: 'Unmarked', backups: { on: false, newestAt: at(31), sizeBytes: 1_073_741_824, copies: 3, state: null, code: null, triedAt: null } }),
+            member({ id: 2, name: 'Unread', backups: { on: true, newestAt: at(31), sizeBytes: 1_073_741_824, copies: 3, state: 'failing', code: 'local_read', triedAt: at(1) } }),
+          ]),
+        ),
+      );
+      const unmarked = (await card('Unmarked')).querySelector<HTMLElement>('[data-backups]')!;
+      expect(unmarked.getAttribute('data-backups')).toBe('unmarked');
+      expect(unmarked.querySelector('[data-backup-state]')).toBeNull();
+      expect(unmarked.textContent).toBe(`Newest ${unbreakable(formatDateTime(at(31), 'en'))}, 1 GB`);
+      const unread = (await card('Unread')).querySelector<HTMLElement>('[data-backups]')!;
+      expect(within(unread).getByText('Failing')).toBeTruthy();
+      expect(unread.textContent).toContain('Backup file unreadable on this server');
+    });
+
+    it('says an abandoned store may keep its backup copies, encrypted with the backup passphrase, and offers it no switch', async () => {
+      renderPanel(
+        '/app/providers/storage',
+        api(() =>
+          pool([
+            primary(),
+            member({ id: 3, name: 'Gone', status: 'abandoned', role: 'abandoned', encrypt: true, state: null, backups: { on: true, newestAt: at(400), sizeBytes: 1_000, copies: 9, state: 'late', code: null, triedAt: at(400) } }),
+          ]),
+        ),
+      );
+      const gone = await card('Gone');
+      expect(within(gone).getByText(wholeText('Database backup copies may remain at Gone. They are encrypted with the backup passphrase, not this storage\'s key.'))).toBeTruthy();
+      expect(within(gone).queryByRole('switch')).toBeNull();
+    });
   });
 
   it('keeps a card’s heading in the page’s direction with a Latin name isolated, and each walk or check figure whole on one line (fa)', async () => {

@@ -123,7 +123,9 @@ fi
 mkdir -p "$dir"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 file="$dir/$db-$stamp.dump.gpg"
-partial="$file.partial"
+# Written under a temporary name and renamed once the encryption ended: a file of the final form is whole (a reader
+# of the folder takes only that form).
+partial="$file.part"
 
 umask 077
 # The passphrase goes through a file descriptor, never the command line.
@@ -132,6 +134,12 @@ pg_dump --host "${PGHOST_SOCKET:-/var/run/postgresql}" --username "${POSTGRES_US
   | gpg --batch --yes --quiet --no-tty --pinentry-mode loopback --passphrase-fd 3 \
       --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
       --compress-algo none --output "$partial" 3<<<"$passphrase"
+# The worker (group dbbackup) reads the finished file to copy it to the storage pool's stores: its group and mode are
+# set before the rename, so a file of the final form is always readable there. A failure leaves the backup itself
+# whole (the worker then reports that it cannot read it).
+if ! { chgrp dbbackup "$partial" && chmod 0640 "$partial"; }; then
+  echo "pg-backup: the file's group could not be set to dbbackup; the storage pool cannot copy it" >&2
+fi
 mv "$partial" "$file"
 size="$(stat -c %s "$file")"
 echo "pg-backup: wrote $file ($size bytes)"
@@ -157,5 +165,5 @@ fi
 # Older than keep_days days, to the minute (as the off-site copies).
 find "$dir" -maxdepth 1 -type f -name "$db-*.dump.gpg" -mmin +"$((keep_days * 1440))" -print -delete \
   | sed 's/^/pg-backup: removed /'
-find "$dir" -maxdepth 1 -type f -name '*.partial' -mmin +360 -delete
+find "$dir" -maxdepth 1 -type f \( -name '*.part' -o -name '*.partial' \) -mmin +360 -delete
 exit "$prune_status"

@@ -74,6 +74,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let bulkEditor: AdminSession;
   // The alert writes' own admin (the superadmin's share of the global request limit is near it).
   let alertEditor: AdminSession;
+  // The storage backups switch's own owner, for the same reason.
+  let backupsEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -96,6 +98,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     helpEditor = await adminAs(h, 'admin');
     bulkEditor = await adminAs(h, 'admin');
     alertEditor = await adminAs(h, 'superadmin');
+    backupsEditor = await adminAs(h, 'superadmin');
     await installTableDigest(db);
   }, 120_000);
 
@@ -980,6 +983,18 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return send('PUT', `/v1/admin/storage/members/${member.id}/state`, { baseVersion: view.version, enabled: true, confirmName: member.name });
       },
       unchanged: () => h.redis.lrange(h.app.keys.storageRecent(), 0, -1),
+    },
+    'PUT /v1/admin/storage/members/{id}/backups': {
+      actions: ['storage.member_backups'],
+      prepare: async () => {
+        const member = await createStorage(h, backupsEditor.accessToken);
+        await recordTest(h, member.id);
+        await db.sql.query(`UPDATE storage_members SET status = 2, ever_on = true WHERE id = $1`, [member.id]);
+        const view = await storageMember(h, backupsEditor.accessToken, member.id);
+        return as(backupsEditor, 'PUT', `/v1/admin/storage/members/${member.id}/backups`, { baseVersion: view.version, on: true });
+      },
+      // The announcement to the other processes follows the commit only.
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
     },
     'POST /v1/admin/storage/members/{id}/resync': {
       actions: ['storage.resync'],

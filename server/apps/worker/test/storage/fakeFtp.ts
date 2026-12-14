@@ -9,6 +9,7 @@ import tls from 'node:tls';
  * real servers lie or differ:
  *
  * - MLSD on or off (FEAT naming MLST), LIST hiding dot files without `-a`;
+ * - MDTM answering each file's last write (or 502 when switched off);
  * - a listing cap answered with a 226 saying it was truncated;
  * - DELE answering 550 and keeping the file, or 250 and keeping it;
  * - RNTO over an existing file refused;
@@ -56,6 +57,10 @@ const ACCEPT_MS = 5_000;
 
 export class FakeFtpServer {
   readonly files = new Map<string, Buffer>();
+  /** Each file's last write (ms), what MDTM answers. */
+  readonly modified = new Map<string, number>();
+  /** MDTM answers (502 when off). */
+  mdtm = true;
   readonly dirs = new Set<string>(['/']);
   // Switches.
   mlsd = false;
@@ -117,10 +122,11 @@ export class FakeFtpServer {
     }
   }
 
-  /** Puts a file (its folders made). */
-  put(path: string, body: Buffer | string): void {
+  /** Puts a file (its folders made), written now or at `modifiedMs`. */
+  put(path: string, body: Buffer | string, modifiedMs = Date.now()): void {
     this.mkdirs(posix.dirname(path));
     this.files.set(path, Buffer.isBuffer(body) ? body : Buffer.from(body));
+    this.modified.set(path, modifiedMs);
   }
 
   has(path: string): boolean {
@@ -237,7 +243,7 @@ export class FakeFtpServer {
         return this.reply(session, '230 Login successful.');
       }
       case 'FEAT': {
-        const features = [' UTF8', ' SIZE', ' EPSV', ' PASV', ' AUTH TLS', ' PBSZ', ' PROT', ...(this.mlsd ? [' MLST type*;size*;modify*;'] : [])];
+        const features = [' UTF8', ' SIZE', ...(this.mdtm ? [' MDTM'] : []), ' EPSV', ' PASV', ' AUTH TLS', ' PBSZ', ' PROT', ...(this.mlsd ? [' MLST type*;size*;modify*;'] : [])];
         return this.reply(session, `211-Features:\r\n${features.join('\r\n')}\r\n211 End`);
       }
       case 'SYST':
@@ -280,7 +286,10 @@ export class FakeFtpServer {
       case 'DELE': {
         const target = this.resolve(session, arg);
         if (this.readOnly(session) || this.deleRefuses.has(target) || !this.files.has(target)) return this.reply(session, '550 Delete operation failed.');
-        if (!this.deleLies.has(target)) this.files.delete(target);
+        if (!this.deleLies.has(target)) {
+          this.files.delete(target);
+          this.modified.delete(target);
+        }
         return this.reply(session, '250 Delete operation successful.');
       }
       case 'SIZE': {
@@ -288,6 +297,14 @@ export class FakeFtpServer {
         const body = this.files.get(target);
         if (!body || this.sizeHidden.has(posix.dirname(target))) return this.reply(session, '550 Could not get file size.');
         return this.reply(session, `213 ${body.length}`);
+      }
+      case 'MDTM': {
+        if (!this.mdtm) return this.reply(session, '502 Command not implemented.');
+        const target = this.resolve(session, arg);
+        const at = this.modified.get(target);
+        if (!this.files.has(target) || at === undefined) return this.reply(session, '550 Could not get file modification time.');
+        const stamp = new Date(at).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        return this.reply(session, `213 ${stamp}`);
       }
       case 'RNFR': {
         const target = this.resolve(session, arg);
@@ -302,7 +319,9 @@ export class FakeFtpServer {
         if (!from || !this.files.has(from) || !this.dirs.has(posix.dirname(target))) return this.reply(session, '550 RNTO command failed.');
         if (this.files.has(target) && this.rntoOverRefused) return this.reply(session, '553 Rename over an existing file refused.');
         this.files.set(target, this.files.get(from)!);
+        this.modified.set(target, this.modified.get(from) ?? Date.now());
         this.files.delete(from);
+        this.modified.delete(from);
         return this.reply(session, '250 Rename successful.');
       }
       case 'EPSV':
@@ -392,6 +411,7 @@ export class FakeFtpServer {
       socket.on('close', () => resolve());
     });
     this.files.set(target, Buffer.concat(chunks));
+    this.modified.set(target, Date.now());
     this.reply(session, '226 Transfer complete.');
   }
 

@@ -14,6 +14,7 @@ import {
   adminStoragePending,
   adminStoragePoolView,
   adminStorageRemove,
+  adminStorageSetBackups,
   adminStorageSetState,
   adminStorageUpdate,
   type AdminStorageMemberFacts,
@@ -32,6 +33,7 @@ import {
   adminStorageMarkSchema,
   adminStorageParamsSchema,
   adminStoragePoolSchema,
+  adminStorageBackupsSchema,
   adminStorageRemoveSchema,
   adminStorageResyncQueuedSchema,
   adminStorageResyncSchema,
@@ -52,6 +54,7 @@ import {
   type AdminFieldCode,
   type AdminStorageMember,
   type SideEffects,
+  type StorageStoredTest,
   type StorageType,
   type StoredStorageLocation,
 } from '@app/shared';
@@ -107,6 +110,7 @@ import {
  *   PUT  /v1/admin/storage/members/{id}             name, settings, secrets typed again (any change: "Needs a Test")
  *   POST /v1/admin/storage/members/{id}/test        202: the worker runs the Test
  *   PUT  /v1/admin/storage/members/{id}/state       on (typed name, a fresh passing Test) or off
+ *   PUT  /v1/admin/storage/members/{id}/backups     the database backup copies on (a store that is on, a fresh passing Test) or off
  *   POST /v1/admin/storage/members/{id}/resync      202: a sync walk
  *   POST /v1/admin/storage/members/{id}/remove      empty and remove, abandon, the old place wiped, the same store, never on
  *   POST /v1/admin/storage/members/{id}/mark        a new identity mark (only after a Test found it missing)
@@ -151,6 +155,21 @@ function primaryPlaceGuard(app: FastifyInstance, facts: AdminStorageMemberFacts)
   if (facts.places.some((place) => envPlaces.has(place)) || facts.primaryConflict) {
     throw adminConflict('primary_place', 'This store holds a place of the deployment store, or the deployment store\'s place holds another mark.');
   }
+}
+
+/**
+ * What turning a member on needs, and turning its database backups on again: a passing Test of its current keys and
+ * settings, at most 30 minutes old, and no versioning or object lock found on its buckets. Refused at `pointer`.
+ */
+function readinessGuard(app: FastifyInstance, row: AdminStorageMemberRow, nowMs: number, pointer: string): StorageStoredTest {
+  const version = memberVersion(app, row);
+  const test = storageStoredOf(storageStoredTestSchema, row.state.lastTest);
+  if (!test?.ok || test.settingsVersion !== version || row.state.testedVersion !== version || nowMs - test.at > STORAGE_TEST_FRESH_MS) {
+    throw fieldInvalid(pointer, 'test_required', 'Test the store first (a passing Test of its current keys and settings, at most 30 minutes old).');
+  }
+  const verdict = storageStoredOf(storageStoredVerdictSchema, row.state.bucketVerdict);
+  if (verdict && verdict.verdict !== 'off') throw fieldInvalid(pointer, verdict.verdict, 'The store keeps versions or locks objects.');
+  return test;
 }
 
 function notFound(): HttpProblem {
@@ -378,6 +397,7 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
           copiesUntilMs: null,
           updatedAtMs: write.updatedAtMs,
           updatedBy: null,
+          backup: { on: false, copies: 0, newest: null, doneRuns: [] },
           state: {
             hasMark: false,
             markSeenVersion: null,
@@ -571,13 +591,7 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
         if (body.enabled) primaryPlaceGuard(app, facts);
         if (body.enabled) {
           if (body.confirmName !== row.name) throw fieldInvalid('/confirmName', 'confirm_mismatch', 'Type the store\'s name.');
-          const version = memberVersion(app, row);
-          const test = storageStoredOf(storageStoredTestSchema, row.state.lastTest);
-          if (!test?.ok || test.settingsVersion !== version || row.state.testedVersion !== version || nowMs - test.at > STORAGE_TEST_FRESH_MS) {
-            throw fieldInvalid('/enabled', 'test_required', 'Test the store first (a passing Test of its current keys and settings, at most 30 minutes old).');
-          }
-          const verdict = storageStoredOf(storageStoredVerdictSchema, row.state.bucketVerdict);
-          if (verdict && verdict.verdict !== 'off') throw fieldInvalid('/enabled', verdict.verdict, 'The store keeps versions or locks objects.');
+          const test = readinessGuard(app, row, nowMs, '/enabled');
           if (test.dedicated === false && body.notDedicatedAck !== true) throw fieldInvalid('/notDedicatedAck', 'not_dedicated', 'The bucket also holds other files.');
         }
         const write = await adminStorageSetState(tx, { id, on: body.enabled, adminId: actorOf(request).adminId });
@@ -622,6 +636,61 @@ export const adminStorageRoutes: FastifyPluginAsyncZod = async (app) => {
           );
         }
         request.log.info({ memberId: id, on: body.enabled }, 'storage: a store was turned on or off');
+      }
+      return writeAnswer(app, outcome.row, outcome.pool, sideEffects);
+    },
+  );
+
+  // ─── Database backup copies ─────────────────────────────────────────────
+
+  app.put(
+    '/v1/admin/storage/members/:id/backups',
+    {
+      preHandler: guard,
+      // The member locked; the switch and the pool's rev; the audit row.
+      config: { pgBudget: 3 },
+      schema: {
+        tags,
+        summary: 'Copy the nightly database backups to a store (it is on, with a passing Test of its current keys and settings) or stop; copies made stay until they age out',
+        params: adminStorageParamsSchema,
+        body: adminStorageBackupsSchema,
+        response: { 200: adminStorageWriteSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const id = memberId(request.params);
+      const body = request.body;
+      const ticket = await takeAdminLimit(app, request, 'provider_write', PROVIDER_WRITES_PER_HOUR);
+      const nowMs = Date.now();
+      const outcome = await adminWrite(app, request, async (tx, trail) => {
+        const facts = await adminStorageMember(tx, id, { lock: true });
+        if (!facts) throw notFound();
+        const row = facts.member;
+        if (memberBaseVersion(row) !== body.baseVersion) throw adminConflict('storage_changed', 'The store changed meanwhile; load it again.');
+        if (row.id === facts.pool.primaryId || isEnvMember(row)) throw adminConflict('primary_locked', 'The database backups are kept on the deployment\'s own volume, not copied to the deployment store.');
+        if (isRetired(row)) throw fieldInvalid('', 'invalid', 'An old deployment store takes no copies.');
+        if (row.backup.on === body.on) {
+          trail.unchanged();
+          return { changed: false, ...bumped(row, { rev: facts.pool.rev, updatedAtMs: row.updatedAtMs }, facts.pool, {}) };
+        }
+        if (body.on) {
+          if (storageMemberStatus.name(row.status) !== 'on') throw fieldInvalid('/on', 'invalid', 'Turn the store on first.');
+          primaryPlaceGuard(app, facts);
+          readinessGuard(app, row, nowMs, '/on');
+        }
+        const write = await adminStorageSetBackups(tx, { id, on: body.on, adminId: actorOf(request).adminId });
+        trail.record({ action: 'storage.member_backups', target: 'storage', targetId: id, detail: { name: row.name, on: body.on } });
+        return { changed: true, ...bumped(row, write, facts.pool, { backup: { ...row.backup, on: body.on } }) };
+      });
+      let sideEffects: SideEffects = 'done';
+      if (!outcome.changed) {
+        await ticket.refund();
+      } else {
+        await announce(request, body.on ? 'backups on' : 'backups off');
+        // Unmarked: its last attempt goes (a store that is not marked shows no backup state).
+        if (!body.on) sideEffects = await afterCommit(request, 'storage backups off', () => app.redis.del(app.keys.storageBackupAttempt(id)), { memberId: id });
+        request.log.info({ memberId: id, on: body.on }, 'storage: the database backup copies were turned on or off');
       }
       return writeAnswer(app, outcome.row, outcome.pool, sideEffects);
     },

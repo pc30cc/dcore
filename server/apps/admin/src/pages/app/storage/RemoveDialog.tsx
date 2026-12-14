@@ -25,7 +25,9 @@ type Option = { mode: StorageRemoveMode; label: MessageKey; block: StorageRemove
  * confirmed wiped, or the same store under another spelling, once the held
  * check passed. A store never turned on (and owing no delete) is removed at
  * once, reachable or not: nothing was ever copied there, only its Test's
- * mark and probes may be left. Every way takes the typed name.
+ * mark and probes may be left. Every way takes the typed name. Database
+ * backup copies there go with an emptied store and may stay on an abandoned
+ * one (each says so).
  */
 export function RemoveDialog({
   member,
@@ -68,6 +70,8 @@ export function RemoveDialog({
   const [busy, setBusy] = useState(false);
   const name = memberName(member, t);
   const held = member.pendingDeletes?.held ?? 0;
+  // Database backup copies it holds or still takes: emptied with it, or left there when it is abandoned.
+  const backupCopies = member.backups?.on === true || (member.backups?.copies ?? 0) > 0;
   const chosen = options.find((o) => o.mode === mode)!;
   const needsAck = mode === 'abandon' && !copiesMayStay;
   const needsHeld = retired && held > 0 && !heldChecked;
@@ -135,6 +139,7 @@ export function RemoveDialog({
                   </span>
                   {option.block !== null && <span className="ps-6.5 text-xs" data-block={option.block}>{t(`storage.remove.block.${option.block}`)}</span>}
                   {option.block === null && option.mode === 'empty' && <span className="ps-6.5 text-xs text-muted-foreground">{t('storage.remove.emptyHeld')}</span>}
+                  {option.block === null && option.mode === 'empty' && backupCopies && <span className="ps-6.5 text-xs text-muted-foreground">{t('storage.remove.emptyBackups')}</span>}
                 </label>
               ))}
             </fieldset>
@@ -143,6 +148,7 @@ export function RemoveDialog({
           {mode === 'abandon' && chosen.block === null && (
             <>
               {member.encrypt ? <Line>{t('storage.remove.abandonShred', { days: backupKeepDays })}</Line> : <Line tone="amber">{t('storage.remove.abandonPlain')}</Line>}
+              {backupCopies && <Line>{t('storage.remove.abandonBackups')}</Line>}
               <label htmlFor={`${id}-stay`} className="flex items-start gap-3 text-sm">
                 <input id={`${id}-stay`} type="checkbox" className="mt-0.5 size-4" checked={copiesMayStay} onChange={(event) => setCopiesMayStay(event.target.checked)} />
                 <span>

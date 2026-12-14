@@ -329,6 +329,8 @@ export const en = {
   'jobs.backups.lastGood': 'Last good backup',
   'jobs.backups.lastGood.none': 'None yet',
   'jobs.backups.kept': 'Kept',
+  'jobs.backups.stores': 'Copies on storage',
+  'jobs.backups.storesCount': '{count, plural, one {Copied to # store} other {Copied to # stores}}',
   'jobs.backups.col.finished': 'Finished',
   'jobs.backups.col.took': 'Took',
   'jobs.backups.col.result': 'Result',

@@ -81,12 +81,21 @@ export const partitionsOverview = defineQuery({ name: 'system.partitions', state
 // ─── Backups ───────────────────────────────────────────────────────────────
 
 const backupRunRow = z.object({
-  started_ms: bigintText,
-  finished_ms: bigintText,
-  outcome: z.number().int(),
+  started_ms: bigintText.nullable(),
+  finished_ms: bigintText.nullable(),
+  outcome: z.number().int().nullable(),
   size_bytes: nullableBigint,
-  offsite: z.number().int(),
+  offsite: z.number().int().nullable(),
   last_done_ms: nullableBigint,
+  stores: z.array(
+    z.object({
+      id: z.number().int().nonnegative(),
+      name: z.string(),
+      status: z.number().int(),
+      copies: z.coerce.number().int(),
+      newest: z.object({ file: z.string(), size: z.coerce.number().int() }).nullable(),
+    }),
+  ),
 });
 
 export interface BackupRunRow {
@@ -100,33 +109,65 @@ export interface BackupRunRow {
   offsite: number;
 }
 
+/** A storage pool member marked for the backup copies (storage_members.backups), with what it holds of them. */
+export interface BackupStoreRow {
+  id: number;
+  name: string;
+  /** storage_members.status: 1 off, 2 on (members being emptied, abandoned or removed are not listed). */
+  status: number;
+  /** Its storage_backup_copies rows. */
+  copies: number;
+  /** The copy of the newest file (by its stamp), or null without one. */
+  newest: { file: string; sizeBytes: number } | null;
+}
+
 export interface BackupRuns {
   /** Newest first (by finish, then id), at most the limit asked for. */
   runs: BackupRunRow[];
   /** When the newest done run (outcome 0) of every row kept finished, also when it is older than the runs listed; null with none. */
   lastDoneMs: number | null;
+  /** The members marked for the backup copies that are on or off, by id. */
+  stores: BackupStoreRow[];
 }
 
 /**
- * The newest backup runs and the newest done one, in one statement (the
- * table keeps about a hundred rows: pg-backup deletes the ones older than
- * 90 days). The done run's time rides on every row: with no row there is
- * no done run either.
+ * The newest backup runs, the newest done one and the members marked for
+ * the backup copies, in one statement (the table keeps about a hundred rows:
+ * pg-backup deletes the ones older than 90 days; members are a handful). The
+ * done run's time and the members ride on every row, and on the one row a
+ * table without runs answers with.
  */
 export const backupRunsRecent = defineQuery({ name: 'system.backups', statements: 1 }, async (db, limit: number): Promise<BackupRuns> => {
   const rows = await many(
     db,
-    sql`SELECT ${msOf(sql`r.started_at`)}::text AS started_ms, ${msOf(sql`r.finished_at`)}::text AS finished_ms,
-               r.outcome::integer AS outcome, r.size_bytes::text AS size_bytes, r.offsite::integer AS offsite,
-               (SELECT ${msOf(sql`max(d.finished_at)`)}::text FROM backup_runs d WHERE d.outcome = 0) AS last_done_ms
-          FROM backup_runs r
-         ORDER BY r.finished_at DESC, r.id DESC
-         LIMIT ${limit}::integer`,
+    sql`SELECT r.started_ms, r.finished_ms, r.outcome, r.size_bytes, r.offsite,
+               (SELECT ${msOf(sql`max(d.finished_at)`)}::text FROM backup_runs d WHERE d.outcome = 0) AS last_done_ms,
+               (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                         'id', m.id, 'name', m.name, 'status', m.status,
+                         'copies', (SELECT count(c.file) FROM storage_backup_copies c WHERE c.member_id = m.id),
+                         'newest', (SELECT jsonb_build_object('file', c.file, 'size', c.size_bytes) FROM storage_backup_copies c WHERE c.member_id = m.id
+                                     ORDER BY substring(c.file FROM '[0-9]{8}T[0-9]{6}Z') DESC, c.file DESC LIMIT 1)) ORDER BY m.id), '[]'::jsonb)
+                  FROM storage_members m WHERE m.backups AND m.status IN (1, 2)) AS stores
+          FROM (SELECT 1) one
+          LEFT JOIN LATERAL (
+                SELECT ${msOf(sql`b.started_at`)}::text AS started_ms, ${msOf(sql`b.finished_at`)}::text AS finished_ms,
+                       b.outcome::integer AS outcome, b.size_bytes::text AS size_bytes, b.offsite::integer AS offsite,
+                       b.finished_at AS finished_at, b.id AS id
+                  FROM backup_runs b
+                 ORDER BY b.finished_at DESC, b.id DESC
+                 LIMIT ${limit}::integer) r ON true
+         ORDER BY r.finished_at DESC, r.id DESC`,
   );
   const parsed = rows.map((raw) => backupRunRow.parse(raw));
+  const first = parsed[0];
   return {
-    runs: parsed.map((row) => ({ startedMs: row.started_ms, finishedMs: row.finished_ms, outcome: row.outcome, sizeBytes: row.size_bytes, offsite: row.offsite })),
-    lastDoneMs: parsed[0]?.last_done_ms ?? null,
+    runs: parsed.flatMap((row) =>
+      row.started_ms === null || row.finished_ms === null || row.outcome === null || row.offsite === null
+        ? []
+        : [{ startedMs: row.started_ms, finishedMs: row.finished_ms, outcome: row.outcome, sizeBytes: row.size_bytes, offsite: row.offsite }],
+    ),
+    lastDoneMs: first?.last_done_ms ?? null,
+    stores: (first?.stores ?? []).map((m) => ({ id: m.id, name: m.name, status: m.status, copies: m.copies, newest: m.newest === null ? null : { file: m.newest.file, sizeBytes: m.newest.size } })),
   };
 });
 

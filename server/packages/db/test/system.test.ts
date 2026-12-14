@@ -213,7 +213,7 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
 
     it('lists the newest runs first in one statement, and the newest done run even when it is older than those listed', async () => {
       await client.query('DELETE FROM backup_runs');
-      expect(await counted(() => backupRunsRecent(pool, 30))).toEqual({ value: { runs: [], lastDoneMs: null }, statements: 1 });
+      expect(await counted(() => backupRunsRecent(pool, 30))).toEqual({ value: { runs: [], lastDoneMs: null, stores: [] }, statements: 1 });
       // The one done run, 40 days back; 34 failed runs after it, a day apart; the newest two finished at the same moment.
       await insert(
         [

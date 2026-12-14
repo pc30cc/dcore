@@ -1,4 +1,5 @@
 import type {
+  AdminStorageBackups,
   AdminStorageCreate,
   AdminStorageMark,
   AdminStorageMember,
@@ -83,6 +84,11 @@ export function saveStorageMember(id: number, body: AdminStorageUpdate): Promise
 
 export function setStorageMemberState(id: number, body: AdminStorageState): Promise<AdminStorageMember> {
   return written(apiRequest<AdminStorageWrite>(`${memberPath(id)}/state`, { method: 'PUT', body }));
+}
+
+/** The database backup copies to a store on or off (on: the store is on, with a fresh passing Test). */
+export function setStorageMemberBackups(id: number, body: AdminStorageBackups): Promise<AdminStorageMember> {
+  return written(apiRequest<AdminStorageWrite>(`${memberPath(id)}/backups`, { method: 'PUT', body }));
 }
 
 export function removeStorageMember(id: number, body: AdminStorageRemove): Promise<AdminStorageMember> {

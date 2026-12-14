@@ -367,6 +367,14 @@ export function createKeys(prefix: string) {
     storageHealth: (memberId: number) => k('st', 'hl', memberId),
     /** A member's last bucket-level verdict (`st:bv:<id>`, kv-core JSON `{at, verdict}`, 2 days): read again before a destructive step when older than a day. */
     storageVerdict: (memberId: number) => k('st', 'bv', memberId),
+    /** A member's last attempt at a database backup copy (`st:bk:<id>`, kv-core hash `at`, `ok` 1|0, `code`; 30 days). */
+    storageBackupAttempt: (memberId: number) => k('st', 'bk', memberId),
+    /**
+     * A member's database backup copy names whose upload may still be in progress (`st:bkp:<id>`, kv-core set of
+     * object names; 30 days, renewed on each add): added before an S3 copy's upload starts, taken out once the copy is
+     * proven whole or its exact name lists no upload in progress.
+     */
+    storageBackupPending: (memberId: number) => k('st', 'bkp', memberId),
 
     // support
 

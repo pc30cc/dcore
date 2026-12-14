@@ -75,6 +75,27 @@ export interface PutObjectOptions extends StorageCallOptions {
   cacheControl?: string | undefined;
 }
 
+/**
+ * A body read from its source in chunks (a file), of a known length and SHA-256 (hex, signed with the request):
+ * `open()` is called once per request that sends it and yields the bytes in order, never the whole body at once.
+ */
+export interface StreamedBody {
+  size: number;
+  sha256: string;
+  open(): AsyncIterable<Uint8Array>;
+}
+
+export interface StreamCallOptions extends StorageCallOptions {
+  /** This call's own time limit in place of the client's (a large body takes longer to send). */
+  timeoutMs?: number | undefined;
+}
+
+/** A part of a multipart upload as its PUT answered it. */
+export interface UploadedPart {
+  partNumber: number;
+  etag: string;
+}
+
 export interface ListObjectsOptions extends StorageCallOptions {
   /** Only keys under this prefix. */
   prefix?: string | undefined;
@@ -94,6 +115,26 @@ export interface ListObjectsResult {
   items: ListedObject[];
   /** More keys follow: list again with `startAfter` = the last key. */
   truncated: boolean;
+}
+
+export interface ListUploadsOptions extends StorageCallOptions {
+  /** Only uploads of keys under this prefix. */
+  prefix: string;
+  /** The page after this key and upload id (a previous page's `next`). */
+  after?: { keyMarker: string; uploadIdMarker: string } | undefined;
+}
+
+/** A multipart upload in progress (started, neither completed nor aborted). */
+export interface ListedUpload {
+  key: string;
+  uploadId: string;
+}
+
+export interface ListUploadsResult {
+  /** In key order, then by upload id. */
+  uploads: ListedUpload[];
+  /** The next page's markers, or null when this was the last page. */
+  next: { keyMarker: string; uploadIdMarker: string } | null;
 }
 
 /** A bucket's versioning as it answers: never enabled (no `Status`), or `Enabled`, or `Suspended` (versions kept). */
@@ -118,6 +159,18 @@ export interface ObjectStorage {
   getBucketVersioning(bucket: string, options?: StorageCallOptions): Promise<BucketVersioningStatus>;
   /** `GET ?object-lock`; an error answer, a missing configuration included, is thrown (its code on the error). */
   getObjectLockConfiguration(bucket: string, options?: StorageCallOptions): Promise<ObjectLockState>;
+  /** One PUT of a streamed body (its length and digest signed; nothing is held whole in memory). */
+  putObjectStream(bucket: string, key: string, body: StreamedBody, options: PutObjectOptions & StreamCallOptions): Promise<void>;
+  /** `POST ?uploads`: a multipart upload's id. */
+  createMultipartUpload(bucket: string, key: string, options: PutObjectOptions): Promise<string>;
+  /** `PUT ?partNumber&uploadId` of a streamed part (1-10000): its ETag. */
+  uploadPart(bucket: string, key: string, uploadId: string, partNumber: number, body: StreamedBody, options?: StreamCallOptions): Promise<string>;
+  /** `POST ?uploadId` with the parts in order; an error in a 200 answer's body is thrown as well. */
+  completeMultipartUpload(bucket: string, key: string, uploadId: string, parts: readonly UploadedPart[], options?: StreamCallOptions): Promise<void>;
+  /** `DELETE ?uploadId`: the parts sent so far are dropped (an upload already gone answers 404, taken as done). */
+  abortMultipartUpload(bucket: string, key: string, uploadId: string, options?: StorageCallOptions): Promise<void>;
+  /** `GET ?uploads`: one page (up to 1,000) of the multipart uploads in progress under a prefix. */
+  listMultipartUploads(bucket: string, options: ListUploadsOptions): Promise<ListUploadsResult>;
 }
 
 export interface S3Credentials {
@@ -247,12 +300,18 @@ const KEY = /^[A-Za-z0-9!_.*'()/-]{1,1024}$/;
 const PREFIX = /^[A-Za-z0-9!_.*'()/-]{0,1024}$/;
 /** S3's `<Code>`: letters only. */
 const CODE = /<Code>([A-Za-z]{1,64})<\/Code>/;
+const UPLOAD_ID = /<UploadId>([^<]{1,1024})<\/UploadId>/;
+/** A multipart upload's id as the store answered it: printable, without spaces. */
+const UPLOAD_ID_OK = /^[\x21-\x7e]{1,1024}$/;
+/** A listing's key marker as sent back: printable, at most a key's length. */
+const MARKER = /^[\x20-\x7e]{1,1024}$/;
+const MAX_PARTS = 10_000;
 
 /** Caps of what this client reads (D24). */
 export const S3_LIMITS = {
   /** An object read without a cap of its own (the callers pass tighter ones: uploads 15 MB, variants 4 MB). */
   defaultMaxBytes: 16 * 1024 * 1024,
-  /** A ListObjectsV2 page. */
+  /** A ListObjectsV2 page, or a page of multipart uploads. */
   listBytes: 2 * 1024 * 1024,
   /** A bucket-level answer (`?versioning`, `?object-lock`). */
   bucketBytes: 64 * 1024,
@@ -310,6 +369,36 @@ export function parseListObjects(xml: string): ListObjectsResult {
   return { items, truncated };
 }
 
+/** A ListMultipartUploads answer, read as strictly as a listing (`bad_response` otherwise). */
+export function parseListUploads(xml: string): ListUploadsResult {
+  const body = xml.replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^>]*\?>/, '').trimStart();
+  const bad = () => new ProviderError('s3', 'UPLOADS bad_response', { retryable: false, code: 'bad_response' });
+  if (!body.startsWith('<ListMultipartUploadsResult') || !/<\/ListMultipartUploadsResult>\s*$/.test(body)) throw bad();
+  const encoded = body.includes('<EncodingType>url</EncodingType>');
+  const text = (raw: string): string => {
+    const value = xmlText(raw);
+    if (!encoded) return value;
+    try {
+      return decodeURIComponent(value.replace(/\+/g, ' '));
+    } catch {
+      throw bad();
+    }
+  };
+  const uploads: ListedUpload[] = [];
+  for (const match of body.matchAll(/<Upload>([\s\S]*?)<\/Upload>/g)) {
+    const block = match[1] ?? '';
+    const key = /<Key>([^<]*)<\/Key>/.exec(block)?.[1];
+    const uploadId = /<UploadId>([^<]{1,1024})<\/UploadId>/.exec(block)?.[1];
+    if (key === undefined || uploadId === undefined) throw bad();
+    uploads.push({ key: text(key), uploadId: xmlText(uploadId) });
+  }
+  if (!body.includes('<IsTruncated>true</IsTruncated>')) return { uploads, next: null };
+  const keyMarker = /<NextKeyMarker>([^<]*)<\/NextKeyMarker>/.exec(body)?.[1];
+  const uploadIdMarker = /<NextUploadIdMarker>([^<]*)<\/NextUploadIdMarker>/.exec(body)?.[1];
+  if (keyMarker === undefined || uploadIdMarker === undefined) throw bad();
+  return { uploads, next: { keyMarker: text(keyMarker), uploadIdMarker: xmlText(uploadIdMarker) } };
+}
+
 /** A `GET ?versioning` answer: `Enabled`, `Suspended`, or null for a bucket whose versioning was never set. */
 export function parseBucketVersioning(xml: string): BucketVersioningStatus {
   const body = xml.replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^>]*\?>/, '').trimStart();
@@ -335,8 +424,12 @@ interface SendInput {
   method: string;
   url: URL;
   body?: Uint8Array | undefined;
+  /** A body streamed from its source (in place of `body`): its digest is signed, its length sent as `content-length`. */
+  stream?: StreamedBody | undefined;
   headers?: Record<string, string> | undefined;
   signal?: AbortSignal | undefined;
+  /** This request's time limit in place of the client's. */
+  timeoutMs?: number | undefined;
 }
 
 export class S3Storage implements ObjectStorage {
@@ -419,7 +512,7 @@ export class S3Storage implements ObjectStorage {
    */
   private async send(input: SendInput): Promise<Response> {
     const date = this.now();
-    const payloadHash = hexSha256(input.body ?? new Uint8Array());
+    const payloadHash = input.stream ? input.stream.sha256 : hexSha256(input.body ?? new Uint8Array());
     const headers: Record<string, string> = { ...(input.headers ?? {}), 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate(date).stamp };
     if (this.credentials.sessionToken) headers['x-amz-security-token'] = this.credentials.sessionToken;
     const authorization = authorizationHeader(this.signing(input.method, input.url, headers, payloadHash, date));
@@ -433,9 +526,10 @@ export class S3Storage implements ObjectStorage {
           headers: { ...headers, authorization },
           redirect: 'manual',
           ...(input.body ? { body: input.body } : {}),
+          ...(input.stream ? { body: ReadableStream.from(input.stream.open()), duplex: 'half' } : {}),
           ...(input.signal ? { signal: input.signal } : {}),
         },
-        this.timeoutMs,
+        input.timeoutMs ?? this.timeoutMs,
       );
     } catch (error) {
       const code = networkErrorCode(error, input.signal);
@@ -555,6 +649,115 @@ export class S3Storage implements ObjectStorage {
     const body = await this.readBody('OBJECT_LOCK', response, S3_LIMITS.bucketBytes, options.signal);
     return parseObjectLock(new TextDecoder().decode(body));
   }
+
+  /** The object's URL with a query (a multipart call's), written RFC 3986 encoded as the signature reads it back. */
+  private objectQueryUrl(bucket: string, key: string, query: readonly (readonly [string, string | null])[]): URL {
+    const url = this.objectUrl(bucket, key, true);
+    url.search = query.map(([name, value]) => (value === null ? encode(name) : `${encode(name)}=${encode(value)}`)).join('&');
+    return url;
+  }
+
+  async putObjectStream(bucket: string, key: string, body: StreamedBody, options: PutObjectOptions & StreamCallOptions): Promise<void> {
+    checkStreamed(body);
+    const headers: Record<string, string> = { 'content-type': options.contentType, 'content-length': String(body.size) };
+    if (options.cacheControl) headers['cache-control'] = options.cacheControl;
+    const response = await this.send({ label: 'PUT', method: 'PUT', url: this.objectUrl(bucket, key, true), stream: body, headers, signal: options.signal, timeoutMs: options.timeoutMs });
+    if (!response.ok) await this.fail('PUT', response, options.signal);
+    await discardBody(response, S3_LIMITS.errorBytes);
+  }
+
+  async createMultipartUpload(bucket: string, key: string, options: PutObjectOptions): Promise<string> {
+    const headers: Record<string, string> = { 'content-type': options.contentType };
+    if (options.cacheControl) headers['cache-control'] = options.cacheControl;
+    const response = await this.send({ label: 'MULTIPART', method: 'POST', url: this.objectQueryUrl(bucket, key, [['uploads', null]]), headers, signal: options.signal });
+    if (!response.ok) return this.fail('MULTIPART', response, options.signal);
+    const text = new TextDecoder().decode(await this.readBody('MULTIPART', response, S3_LIMITS.bucketBytes, options.signal));
+    const match = UPLOAD_ID.exec(text);
+    const uploadId = match ? xmlText(match[1]!) : '';
+    if (!UPLOAD_ID_OK.test(uploadId)) throw new ProviderError('s3', 'MULTIPART 200 invalid_answer', { status: 200, retryable: false, code: 'invalid_answer' });
+    return uploadId;
+  }
+
+  async uploadPart(bucket: string, key: string, uploadId: string, partNumber: number, body: StreamedBody, options: StreamCallOptions = {}): Promise<string> {
+    checkUpload(uploadId, partNumber);
+    checkStreamed(body);
+    const url = this.objectQueryUrl(bucket, key, [
+      ['partNumber', String(partNumber)],
+      ['uploadId', uploadId],
+    ]);
+    const response = await this.send({ label: 'PART', method: 'PUT', url, stream: body, headers: { 'content-length': String(body.size) }, signal: options.signal, timeoutMs: options.timeoutMs });
+    if (!response.ok) return this.fail('PART', response, options.signal);
+    await discardBody(response, S3_LIMITS.errorBytes);
+    const etag = response.headers.get('etag');
+    if (etag === null || !/^[\x20-\x7e]{1,256}$/.test(etag)) throw new ProviderError('s3', 'PART 200 invalid_answer', { status: 200, retryable: false, code: 'invalid_answer' });
+    return etag;
+  }
+
+  async completeMultipartUpload(bucket: string, key: string, uploadId: string, parts: readonly UploadedPart[], options: StreamCallOptions = {}): Promise<void> {
+    if (parts.length === 0) throw new RangeError('a multipart upload has at least one part');
+    parts.forEach((part, i) => {
+      checkUpload(uploadId, part.partNumber);
+      if (part.partNumber !== i + 1) throw new RangeError('parts are numbered from 1, in order');
+    });
+    const xml = `<CompleteMultipartUpload>${parts.map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${xmlEscape(p.etag)}</ETag></Part>`).join('')}</CompleteMultipartUpload>`;
+    const body = new TextEncoder().encode(xml);
+    const url = this.objectQueryUrl(bucket, key, [['uploadId', uploadId]]);
+    const response = await this.send({
+      label: 'COMPLETE',
+      method: 'POST',
+      url,
+      body,
+      headers: { 'content-type': 'application/xml', 'content-length': String(body.length) },
+      signal: options.signal,
+      timeoutMs: options.timeoutMs,
+    });
+    if (!response.ok) return this.fail('COMPLETE', response, options.signal);
+    // A store may answer 200 and say in the body that the upload failed.
+    const text = new TextDecoder().decode(await this.readBody('COMPLETE', response, S3_LIMITS.bucketBytes, options.signal));
+    if (text.includes('<Error>')) {
+      const code = CODE.exec(text)?.[1] ?? null;
+      throw new ProviderError('s3', `COMPLETE 200${code ? ` ${code}` : ''}`, { status: 200, code, retryable: code === 'SlowDown' || code === 'InternalError' });
+    }
+  }
+
+  async abortMultipartUpload(bucket: string, key: string, uploadId: string, options: StorageCallOptions = {}): Promise<void> {
+    checkUpload(uploadId, 1);
+    const response = await this.send({ label: 'ABORT', method: 'DELETE', url: this.objectQueryUrl(bucket, key, [['uploadId', uploadId]]), signal: options.signal });
+    if (!response.ok && response.status !== 404) await this.fail('ABORT', response, options.signal);
+    await discardBody(response, S3_LIMITS.errorBytes);
+  }
+
+  async listMultipartUploads(bucket: string, options: ListUploadsOptions): Promise<ListUploadsResult> {
+    if (!PREFIX.test(options.prefix) || options.prefix.includes('//')) throw new TypeError('not a key prefix');
+    const query: [string, string | null][] = [
+      ['uploads', null],
+      ['encoding-type', 'url'],
+      ['max-uploads', String(S3_LIMITS.maxKeys)],
+    ];
+    if (options.prefix !== '') query.push(['prefix', options.prefix]);
+    if (options.after) {
+      if (!MARKER.test(options.after.keyMarker) || !UPLOAD_ID_OK.test(options.after.uploadIdMarker)) throw new TypeError('not a page marker');
+      query.push(['key-marker', options.after.keyMarker], ['upload-id-marker', options.after.uploadIdMarker]);
+    }
+    const response = await this.send({ label: 'UPLOADS', method: 'GET', url: this.bucketUrl(bucket, query), signal: options.signal });
+    if (!response.ok) return this.fail('UPLOADS', response, options.signal);
+    const body = await this.readBody('UPLOADS', response, S3_LIMITS.listBytes, options.signal);
+    return parseListUploads(new TextDecoder().decode(body));
+  }
+}
+
+function checkStreamed(body: StreamedBody): void {
+  if (!Number.isSafeInteger(body.size) || body.size < 0) throw new RangeError('a streamed body has a whole length');
+  if (!/^[0-9a-f]{64}$/.test(body.sha256)) throw new TypeError('a streamed body carries its SHA-256 (hex)');
+}
+
+function checkUpload(uploadId: string, partNumber: number): void {
+  if (!UPLOAD_ID_OK.test(uploadId)) throw new TypeError('not an upload id');
+  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) throw new RangeError('a part number is 1-10000');
+}
+
+function xmlEscape(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 /**
@@ -648,6 +851,84 @@ export class FakeObjectStorage implements ObjectStorage {
       throw new ProviderError('s3', 'OBJECT_LOCK 404 ObjectLockConfigurationNotFoundError', { status: 404, retryable: false, code: 'ObjectLockConfigurationNotFoundError' });
     }
     return { enabled };
+  }
+
+  /** Multipart uploads in progress, by id (dropped by their completion or abort). */
+  readonly uploads = new Map<string, { bucket: string; key: string; contentType: string; parts: Map<number, Uint8Array> }>();
+  /**
+   * How ListMultipartUploads reads its prefix: `prefix` (every key under it) or `exact` (as MinIO answers it: a prefix
+   * lists only the uploads of that exact key, a folder prefix none; no prefix lists all).
+   */
+  uploadListing: 'prefix' | 'exact' = 'prefix';
+
+  /** Reads a streamed body as a store would: its length and digest must be the ones announced and signed. */
+  private static async drain(body: StreamedBody): Promise<Uint8Array> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of body.open()) {
+      chunks.push(chunk);
+      size += chunk.length;
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.length;
+    }
+    if (size !== body.size) throw new ProviderError('s3', 'PUT 400 IncompleteBody', { status: 400, retryable: false, code: 'IncompleteBody' });
+    if (hexSha256(bytes) !== body.sha256) throw new ProviderError('s3', 'PUT 400 XAmzContentSHA256Mismatch', { status: 400, retryable: false, code: 'XAmzContentSHA256Mismatch' });
+    return bytes;
+  }
+
+  async putObjectStream(bucket: string, key: string, body: StreamedBody, options: PutObjectOptions & StreamCallOptions): Promise<void> {
+    this.objects.set(FakeObjectStorage.id(bucket, key), { body: await FakeObjectStorage.drain(body), contentType: options.contentType });
+  }
+
+  async createMultipartUpload(bucket: string, key: string, options: PutObjectOptions): Promise<string> {
+    this.counter += 1;
+    const uploadId = `up-${this.counter}`;
+    this.uploads.set(uploadId, { bucket, key, contentType: options.contentType, parts: new Map() });
+    return uploadId;
+  }
+
+  async uploadPart(bucket: string, key: string, uploadId: string, partNumber: number, body: StreamedBody): Promise<string> {
+    const upload = this.uploads.get(uploadId);
+    if (upload?.bucket !== bucket || upload.key !== key) throw new ProviderError('s3', 'PART 404 NoSuchUpload', { status: 404, retryable: false, code: 'NoSuchUpload' });
+    const bytes = await FakeObjectStorage.drain(body);
+    upload.parts.set(partNumber, bytes);
+    return `"${hexSha256(bytes).slice(0, 32)}"`;
+  }
+
+  async completeMultipartUpload(bucket: string, key: string, uploadId: string, parts: readonly UploadedPart[]): Promise<void> {
+    const upload = this.uploads.get(uploadId);
+    if (upload?.bucket !== bucket || upload.key !== key) throw new ProviderError('s3', 'COMPLETE 404 NoSuchUpload', { status: 404, retryable: false, code: 'NoSuchUpload' });
+    const chosen = parts.map((part) => {
+      const bytes = upload.parts.get(part.partNumber);
+      if (!bytes || `"${hexSha256(bytes).slice(0, 32)}"` !== part.etag) throw new ProviderError('s3', 'COMPLETE 400 InvalidPart', { status: 400, retryable: false, code: 'InvalidPart' });
+      return bytes;
+    });
+    // S3 refuses a part under 5 MiB that is not the last.
+    if (chosen.slice(0, -1).some((bytes) => bytes.length < 5 * 1024 * 1024)) throw new ProviderError('s3', 'COMPLETE 400 EntityTooSmall', { status: 400, retryable: false, code: 'EntityTooSmall' });
+    const total = new Uint8Array(chosen.reduce((n, b) => n + b.length, 0));
+    let at = 0;
+    for (const bytes of chosen) {
+      total.set(bytes, at);
+      at += bytes.length;
+    }
+    this.uploads.delete(uploadId);
+    this.objects.set(FakeObjectStorage.id(bucket, key), { body: total, contentType: upload.contentType });
+  }
+
+  async abortMultipartUpload(_bucket: string, _key: string, uploadId: string): Promise<void> {
+    this.uploads.delete(uploadId);
+  }
+
+  async listMultipartUploads(bucket: string, options: ListUploadsOptions): Promise<ListUploadsResult> {
+    const uploads = [...this.uploads.entries()]
+      .filter(([, u]) => u.bucket === bucket && (options.prefix === '' || (this.uploadListing === 'exact' ? u.key === options.prefix : u.key.startsWith(options.prefix))))
+      .map(([uploadId, u]) => ({ key: u.key, uploadId }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.uploadId < b.uploadId ? -1 : 1));
+    return { uploads, next: null };
   }
 
   /** Keys stored in a bucket under a prefix, sorted. */

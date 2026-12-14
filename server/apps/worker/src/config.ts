@@ -126,6 +126,10 @@ const envSchema = z
       }),
     /** The alert channels (ALERT_*), the same as the API's; none: no alert check runs. */
     ...alertEnvShape,
+    /** How long the database backup files are kept (pg-backup's figure): their copies on pool stores are kept as long. */
+    BACKUP_KEEP_DAYS: envInt(14, { min: 1, max: 3_650 }),
+    /** Where pg-backup's files are mounted read-only (an absolute folder). */
+    BACKUP_DIR: z.string().regex(/^\/[^\0\n]{0,254}$/, 'must be an absolute folder').prefault('/backups'),
   })
   .superRefine((env, ctx) => {
     if (env.ID_PUBLIC_KEY === env.ID_BILLING_KEY) {
@@ -216,6 +220,8 @@ export interface WorkerConfig {
   providerKeys: { keys: string; keyId: number } | undefined;
   /** The alert channels and their language; no channel: no alert check runs. Secrets: never logged. */
   alerts: AlertConfig;
+  /** pg-backup's files (read-only) and how long they are kept: their copies on pool stores follow both. */
+  backups: { dir: string; keepDays: number };
 }
 
 export function loadConfig(source: Env = process.env): WorkerConfig {
@@ -263,5 +269,6 @@ export function loadConfig(source: Env = process.env): WorkerConfig {
     brand: { id: env.BRAND, dir: env.BRANDS_DIR },
     providerKeys: env.PROVIDER_KEYS !== undefined ? { keys: env.PROVIDER_KEYS, keyId: env.PROVIDER_KEY_ID } : undefined,
     alerts: alertConfigOf(env),
+    backups: { dir: env.BACKUP_DIR, keepDays: env.BACKUP_KEEP_DAYS },
   };
 }

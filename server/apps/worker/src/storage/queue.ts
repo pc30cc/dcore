@@ -1,6 +1,7 @@
 import { isJobOf } from '@app/shared/server';
 import type { Job } from 'bullmq';
 import type { QueueDefinition } from '../queues/types.js';
+import { BACKUPS_EVERY_MS, backupsJob } from './backups.js';
 import { checkJob } from './check.js';
 import { copyJob } from './copy.js';
 import { deleteJob } from './deletes.js';
@@ -15,8 +16,9 @@ import { walkJob } from './walk.js';
 
 /**
  * The storage pool's queues: `storage` (copies, fan-outs, re-copies,
- * deletes, walks, checks and sweeps: the data lane, `STORAGE_CONCURRENCY`
- * slots per process) and `storage-ctl` (Tests, marks, the tick and the
+ * deletes, walks, checks, sweeps and the database backup copies: the
+ * data lane, `STORAGE_CONCURRENCY` slots per process) and `storage-ctl`
+ * (Tests, marks, the tick and the
  * daily and weekly schedulers: the control lane, `STORAGE_CTL_CONCURRENCY`,
  * so they never wait behind copies). Job names are the shared `queueJobs`
  * table's; any other name is refused.
@@ -26,6 +28,8 @@ export function storageQueue(concurrency = 8): QueueDefinition {
   return {
     name: 'storage',
     concurrency,
+    // The database backup copies: one run at a time across the workers (its lease), on the data lane.
+    schedules: [{ id: 'backups', name: 'backups', repeat: { every: BACKUPS_EVERY_MS } }],
     async process(job: Job, context) {
       if (!isJobOf('storage', job.name)) throw new Error(`the storage queue has no job named "${job.name}"`);
       switch (job.name) {
@@ -43,6 +47,8 @@ export function storageQueue(concurrency = 8): QueueDefinition {
           return checkJob(job, context);
         case 'sweep':
           return sweepJob(job, context);
+        case 'backups':
+          return backupsJob(job, context);
         default:
           throw new Error(`the storage queue has no job named "${job.name}"`);
       }

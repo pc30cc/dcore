@@ -331,6 +331,8 @@ export const tr = {
   'jobs.backups.lastGood': 'Son başarılı yedek',
   'jobs.backups.lastGood.none': 'Henüz yok',
   'jobs.backups.kept': 'Saklama',
+  'jobs.backups.stores': 'Depolamadaki kopyalar',
+  'jobs.backups.storesCount': '{count} depolama alanına kopyalanıyor',
   'jobs.backups.col.finished': 'Bitiş',
   'jobs.backups.col.took': 'Süre',
   'jobs.backups.col.result': 'Sonuç',

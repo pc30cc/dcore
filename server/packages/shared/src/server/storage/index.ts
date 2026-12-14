@@ -1,5 +1,6 @@
 // The storage pool's shared core: what the API and the worker both use.
 export * from './alert.js';
+export * from './backups.js';
 export * from './breaker.js';
 export * from './deadline.js';
 export * from './driver.js';

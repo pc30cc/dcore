@@ -18,6 +18,8 @@ import {
   type KeyBuilder,
   type ListObjectsOptions,
   type ListObjectsResult,
+  type ListUploadsOptions,
+  type ListUploadsResult,
   type MediaStore,
   type ObjectStorage,
   type PresignGetInput,
@@ -25,6 +27,9 @@ import {
   type PutObjectOptions,
   type StorageCallOptions,
   type StoredObjectInfo,
+  type StreamCallOptions,
+  type StreamedBody,
+  type UploadedPart,
 } from '@app/shared/server';
 import type { Job } from 'bullmq';
 import { Queue } from 'bullmq';
@@ -97,8 +102,14 @@ export class ControlledStorage implements ObjectStorage {
   /** The headers of the last PUT of each key (`bucket/key`). */
   readonly putHeaders = new Map<string, { contentType: string; cacheControl: string | undefined }>();
 
+  /** The next N calls of an operation fail with a retryable 503 (a store busy for a moment), then they answer. */
+  readonly busy = new Map<string, number>();
+  /** Runs before every call (a test changing the pool or the clock in the middle of a run). */
+  beforeCall: ((op: string) => Promise<void> | void) | null = null;
+
   private async gate(op: string, signal?: AbortSignal): Promise<void> {
     this.calls[op] = (this.calls[op] ?? 0) + 1;
+    if (this.beforeCall) await this.beforeCall(op);
     // What the real client raises: `aborted` whenever the signal it was handed ended (the driver tells its own timeout apart).
     const abort = () => new ProviderError('s3', `${op} unreachable aborted`, { status: 0, retryable: true, code: 'aborted' });
     // A call handed a signal that already ended is refused at once, as a real client does.
@@ -129,6 +140,11 @@ export class ControlledStorage implements ObjectStorage {
       }
     }
     if (this.failing && (this.failOn === null || this.failOn.has(op))) throw new ProviderError('s3', `${op} ${this.failing.status} ${this.failing.code}`, { status: this.failing.status, retryable: false, code: this.failing.code });
+    const busy = this.busy.get(op) ?? 0;
+    if (busy > 0) {
+      this.busy.set(op, busy - 1);
+      throw new ProviderError('s3', `${op} 503 SlowDown`, { status: 503, retryable: true, code: 'SlowDown' });
+    }
   }
 
   presignPut(input: PresignPutInput) {
@@ -196,6 +212,65 @@ export class ControlledStorage implements ObjectStorage {
   async getObjectLockConfiguration(bucket: string, options?: StorageCallOptions) {
     await this.gate('bucket', options?.signal);
     return this.inner.getObjectLockConfiguration(bucket);
+  }
+
+  /** The streamed bodies' chunk sizes, the largest seen (a backup file is never read whole). */
+  largestChunk = 0;
+  /** Parts sent, by upload id and part number, with their sizes. */
+  readonly partSizes: number[] = [];
+  /** Multipart uploads aborted. */
+  aborted = 0;
+
+  /** A streamed body read through, as the store reads it: its chunk sizes noted. */
+  private watched(body: StreamedBody): StreamedBody {
+    const open = body.open.bind(body);
+    const noteChunk = (length: number): void => {
+      this.largestChunk = Math.max(this.largestChunk, length);
+    };
+    return {
+      size: body.size,
+      sha256: body.sha256,
+      open: () =>
+        (async function* () {
+          for await (const chunk of open()) {
+            noteChunk(chunk.length);
+            yield chunk;
+          }
+        })(),
+    };
+  }
+
+  async putObjectStream(bucket: string, key: string, body: StreamedBody, options: PutObjectOptions & StreamCallOptions): Promise<void> {
+    await this.gate('put', options.signal);
+    this.putHeaders.set(`${bucket}/${key}`, { contentType: options.contentType, cacheControl: options.cacheControl });
+    await this.inner.putObjectStream(bucket, key, this.watched(body), options);
+  }
+
+  async createMultipartUpload(bucket: string, key: string, options: PutObjectOptions): Promise<string> {
+    await this.gate('multipart', options.signal);
+    return this.inner.createMultipartUpload(bucket, key, options);
+  }
+
+  async uploadPart(bucket: string, key: string, uploadId: string, partNumber: number, body: StreamedBody, options?: StreamCallOptions): Promise<string> {
+    await this.gate('part', options?.signal);
+    this.partSizes.push(body.size);
+    return this.inner.uploadPart(bucket, key, uploadId, partNumber, this.watched(body));
+  }
+
+  async completeMultipartUpload(bucket: string, key: string, uploadId: string, parts: readonly UploadedPart[], options?: StorageCallOptions): Promise<void> {
+    await this.gate('complete', options?.signal);
+    await this.inner.completeMultipartUpload(bucket, key, uploadId, parts);
+  }
+
+  async abortMultipartUpload(bucket: string, key: string, uploadId: string, options?: StorageCallOptions): Promise<void> {
+    this.aborted += 1;
+    await this.gate('abort', options?.signal);
+    await this.inner.abortMultipartUpload(bucket, key, uploadId);
+  }
+
+  async listMultipartUploads(bucket: string, options: ListUploadsOptions): Promise<ListUploadsResult> {
+    await this.gate('uploads', options.signal);
+    return this.inner.listMultipartUploads(bucket, options);
   }
 
   keys(bucket: string, prefix = ''): string[] {

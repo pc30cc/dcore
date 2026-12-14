@@ -11,6 +11,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatDateTime, formatTime, unbreakable } from '@/lib/format';
 import { formatBytes, formatPeriodLength, formatShortSpan, type Tone } from '@/lib/system';
 import { cn } from '@/lib/utils';
+import { BackupCopies, BackupStateBadge } from '@/pages/app/storage/parts';
 import { CardQuery, Fact, SystemCard, TONE_TEXT } from './parts';
 
 /** The scheduled task that writes the runs (the database container's nightly job). */
@@ -38,9 +39,11 @@ function stateTone(data: AdminSystemBackups): Tone {
 /**
  * The nightly database backups (pg-backup's runs): whether they are up to
  * date, late or failing, the last good backup (when, its size, its off-site
- * copy), how long copies are kept, and the newest runs. Read every 5
- * minutes while the tab is visible; its own "Updated" and Refresh beside
- * the page's. Nothing in it names a person.
+ * copy), how long copies are kept, the storage pool's stores that take a
+ * copy of each (for the owner by name: their newest copy, its size and
+ * state; for the other roles one line: how many, the worst state), and the newest
+ * runs. Read every 5 minutes while the tab is visible; its own "Updated"
+ * and Refresh beside the page's. Nothing in it names a person.
  */
 export function BackupsCard({ query }: { query: UseQueryResult<AdminSystemBackups> }) {
   const { t, locale } = useI18n();
@@ -69,6 +72,8 @@ export function BackupsCard({ query }: { query: UseQueryResult<AdminSystemBackup
         {(data) => (
           <>
             <Summary data={data} />
+            {data.stores !== undefined && data.stores.length > 0 && <Stores stores={data.stores} />}
+            {data.stores === undefined && data.storesSummary !== undefined && data.storesSummary.count > 0 && <StoresSummary summary={data.storesSummary} />}
             {data.runs.length > 0 && <Runs runs={data.runs} />}
           </>
         )}
@@ -113,6 +118,38 @@ function Summary({ data }: { data: AdminSystemBackups }) {
         <Fact label={t('jobs.backups.col.offsite')}>{lastGood === undefined ? t('common.none') : t(`jobs.backups.offsite.${lastGood.offsite}`)}</Fact>
         <Fact label={t('jobs.backups.kept')}>{kept}</Fact>
       </dl>
+    </CardBody>
+  );
+}
+
+/** The stores marked for the backup copies, by id: each one's newest copy (its run's time), size and state. */
+function Stores({ stores }: { stores: NonNullable<AdminSystemBackups['stores']> }) {
+  const { t } = useI18n();
+  return (
+    <CardBody className="grid gap-2.5 border-t" data-slot="backup-stores">
+      <h3 className="text-sm font-semibold">{t('jobs.backups.stores')}</h3>
+      <ul className="grid gap-3">
+        {stores.map((store) => (
+          <li key={store.memberId} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5" data-member={store.memberId}>
+            <bdi className="min-w-0 text-sm font-medium break-words">{store.name}</bdi>
+            <BackupCopies backups={store} />
+          </li>
+        ))}
+      </ul>
+    </CardBody>
+  );
+}
+
+/** For the roles other than the owner: how many stores take a copy and the worst of their states, no store named. */
+function StoresSummary({ summary }: { summary: NonNullable<AdminSystemBackups['storesSummary']> }) {
+  const { t } = useI18n();
+  return (
+    <CardBody className="grid gap-2.5 border-t" data-slot="backup-stores-summary">
+      <h3 className="text-sm font-semibold">{t('jobs.backups.stores')}</h3>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+        <span>{t('jobs.backups.storesCount', { count: summary.count })}</span>
+        {summary.worst !== null && <BackupStateBadge state={summary.worst} />}
+      </p>
     </CardBody>
   );
 }

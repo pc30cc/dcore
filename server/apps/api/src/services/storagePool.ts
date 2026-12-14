@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { canonicalStorageJson, envMember, settingsVersion as memberSettingsVersion, STORAGE_FINGERPRINT_KEY_LABEL, type StorageMemberRecord } from '@app/config';
-import { storageMarkDirty, type AdminStorageMemberRow, type AdminStoragePending } from '@app/db';
+import { storageMarkDirty, type AdminStorageBackupRow, type AdminStorageMemberRow, type AdminStoragePending } from '@app/db';
 import {
   STORAGE_ABANDON_AFTER_MS,
   STORAGE_ALERT_MS,
   STORAGE_HELD_CHECK_MS,
   storageAppliedSchema,
+  storageBackupCodes,
+  storageBackupState,
   storageCopies,
   storageKind,
   storageMemberStatus,
@@ -23,6 +25,8 @@ import {
   wireTime,
   type AdminStorageLocationView,
   type AdminStorageMember,
+  type StorageBackupCode,
+  type StorageBackupView,
   type StorageMemberSource,
   type StorageRecent,
   type StorageRemoveBlock,
@@ -36,6 +40,7 @@ import {
   STORAGE_APPROVAL_COPY_DELAY_MS,
   STORAGE_DELETE_GRACE_MS,
   STORAGE_STACK_SERVICES,
+  backupFileTime,
   isInSync,
   keyedStorageFingerprint,
   needsTest,
@@ -77,7 +82,8 @@ import type { StoragePoolSnapshot, StoragePoolSnapshotMember } from './cfg.js';
  * path only), the only thing that can repair a lost copy job.
  *
  * It also builds the page's view of a member from its row, its worker state
- * and its Valkey records (counters, breaker, repair set).
+ * and its Valkey records (counters, breaker, repair set, the last backup
+ * copy attempt).
  */
 
 export interface StoragePoolRuntime {
@@ -253,9 +259,53 @@ export interface StorageMemberKv {
   walkRunning: boolean;
   /** Counter hashes, today first, then the six days before. */
   days: Record<string, string>[];
+  /** The last database backup copy attempt (`st:bk:<id>`), or null without one. */
+  backupAttempt: StorageBackupAttempt | null;
 }
 
-export const EMPTY_KV: StorageMemberKv = { breaker: {}, repairCount: 0, repairOver: false, walkRunning: false, days: [] };
+export const EMPTY_KV: StorageMemberKv = { breaker: {}, repairCount: 0, repairOver: false, walkRunning: false, days: [], backupAttempt: null };
+
+// ─── Database backup copies ──────────────────────────────────────────────
+
+/** A member's last backup copy attempt as the worker records it (`at` epoch ms, `ok` 1 or 0, `code` from the pool's error list). */
+export interface StorageBackupAttempt {
+  atMs: number;
+  ok: boolean;
+  code: StorageBackupCode | null;
+}
+
+/** The attempt hash read back; anything malformed reads as no attempt. */
+export function backupAttemptOf(hash: Record<string, string> | null | undefined): StorageBackupAttempt | null {
+  if (!hash) return null;
+  const atMs = Number(hash['at']);
+  if (!Number.isSafeInteger(atMs) || atMs <= 0 || (hash['ok'] !== '1' && hash['ok'] !== '0')) return null;
+  const ok = hash['ok'] === '1';
+  const code = (storageBackupCodes as readonly string[]).includes(hash['code'] ?? '') ? (hash['code'] as StorageBackupCode) : null;
+  return { atMs, ok, code: ok ? null : (code ?? 'other') };
+}
+
+/**
+ * A store's backup copies as the page and the backups card show them: the state, its code and the last attempt only
+ * while it is marked (a store that is not marked shows what it still holds, with no state).
+ */
+export function backupView(row: Pick<AdminStorageBackupRow, 'on' | 'copies' | 'newest' | 'doneRuns'>, attempt: StorageBackupAttempt | null, nowMs: number): StorageBackupView {
+  const newestStampMs = row.newest ? backupFileTime(row.newest.file) : null;
+  const state = row.on ? storageBackupState({ newestStampMs, lastAttempt: attempt, doneRuns: row.doneRuns, nowMs }) : null;
+  return {
+    on: row.on,
+    newestAt: newestStampMs === null ? null : wireTime(newestStampMs),
+    sizeBytes: newestStampMs === null || !row.newest ? null : row.newest.sizeBytes,
+    copies: row.copies,
+    state,
+    code: state === 'failing' ? (attempt?.code ?? 'other') : null,
+    triedAt: !row.on || attempt === null ? null : wireTime(attempt.atMs),
+  };
+}
+
+/** Whether a member can carry backup copies at all (a store of the panel: never the deployment store, an env-defined or an old one). */
+export function backupsApply(row: Pick<AdminStorageMemberRow, 'id' | 'location'>, primaryId: number): boolean {
+  return row.id !== primaryId && !isEnvMember(row) && !isRetired(row);
+}
 
 /** The days whose counters the page reads (today first). */
 export function counterDays(nowMs: number): string[] {
@@ -547,6 +597,7 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
     repairOver: ctx.kv.repairOver,
     pendingDeletes: pending ? { count: pending.open, capped: pending.capped, oldestAt: ctx.oldestMs === null ? null : wireTime(ctx.oldestMs), held: pending.held } : null,
     remove: removeBlocks(row, { primaryId: ctx.primaryId, nowMs: ctx.nowMs, version, held: ctx.held }),
+    backups: backupsApply(row, ctx.primaryId) && status !== 'removed' ? backupView(row.backup, ctx.kv.backupAttempt, ctx.nowMs) : null,
     version: memberBaseVersion(row),
     updatedAt: wireTime(row.updatedAtMs),
     updatedBy: row.updatedBy,
@@ -555,14 +606,15 @@ export function memberView(row: AdminStorageMemberRow, ctx: MemberViewContext): 
 
 // ─── Valkey reads ─────────────────────────────────────────────────────────
 
-/** Adds one member's reads to a pipeline (breaker, repair set and flag, walk lease, seven counter days). */
+/** Adds one member's reads to a pipeline (breaker, repair set and flag, walk lease, seven counter days, the last backup copy attempt). */
 function memberCommands(app: FastifyInstance, pipeline: ReturnType<FastifyInstance['redis']['pipeline']>, id: number, days: readonly string[]): number {
   pipeline.hgetall(app.keys.storageBreaker(id));
   pipeline.scard(app.keys.storageRepair(id));
   pipeline.exists(app.keys.storageRepairOverflow(id));
   pipeline.exists(app.keys.storageWalkLease(id));
   for (const day of days) pipeline.hgetall(app.keys.storageCounters(id, day));
-  return 4 + days.length;
+  pipeline.hgetall(app.keys.storageBackupAttempt(id));
+  return 5 + days.length;
 }
 
 function memberKvOf(replies: readonly unknown[], offset: number, days: number): StorageMemberKv {
@@ -572,7 +624,24 @@ function memberKvOf(replies: readonly unknown[], offset: number, days: number): 
     repairOver: Number(replies[offset + 2] ?? 0) > 0,
     walkRunning: Number(replies[offset + 3] ?? 0) > 0,
     days: Array.from({ length: days }, (_, i) => (replies[offset + 4 + i] as Record<string, string> | null) ?? {}),
+    backupAttempt: backupAttemptOf(replies[offset + 4 + days] as Record<string, string> | null),
   };
+}
+
+/** The last backup copy attempt of each member (the backups card); a failed read leaves them unknown (null). */
+export async function readBackupAttempts(app: FastifyInstance, ids: readonly number[]): Promise<Map<number, StorageBackupAttempt | null>> {
+  const out = new Map<number, StorageBackupAttempt | null>();
+  if (ids.length === 0) return out;
+  const pipeline = app.redis.pipeline();
+  for (const id of ids) pipeline.hgetall(app.keys.storageBackupAttempt(id));
+  let replies: [Error | null, unknown][] = [];
+  try {
+    replies = (await pipeline.exec()) ?? [];
+  } catch {
+    replies = [];
+  }
+  ids.forEach((id, i) => out.set(id, replies[i]?.[0] === null ? backupAttemptOf(replies[i][1] as Record<string, string> | null) : null));
+  return out;
 }
 
 /** One member's Valkey records (a write's answer); empty when Valkey cannot be read. */
@@ -640,7 +709,7 @@ export async function readPoolKv(app: FastifyInstance, ids: readonly number[], n
   const members = new Map<number, StorageMemberKv>();
   for (const id of ids) {
     const offset = offsets.get(id)!;
-    const failed = replies.slice(offset, offset + 4 + days.length).some((r) => r?.[0] !== null);
+    const failed = replies.slice(offset, offset + 5 + days.length).some((r) => r?.[0] !== null);
     members.set(id, failed || replies.length === 0 ? EMPTY_KV : memberKvOf(replies.map((r) => r[1]), offset, days.length));
   }
   let at = n;

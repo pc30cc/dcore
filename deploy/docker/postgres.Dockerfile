@@ -18,10 +18,16 @@ ARG POSTGIS_IMAGE=postgis/postgis:17-3.7
 FROM ${POSTGIS_IMAGE}
 
 # gnupg encrypts backups; curl uploads them to S3-compatible storage.
+# /backups is postgres:dbbackup 2750: the group dbbackup (gid 2468, the same in
+# the worker image, whose node user is its other member) reads the finished
+# files (pg-backup gives each one that group and 0640) to copy them to the
+# storage pool; the setgid bit gives new files the folder's group.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gnupg curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && install -d -o postgres -g postgres -m 0700 /backups
+ && groupadd --gid 2468 dbbackup \
+ && usermod -aG dbbackup postgres \
+ && install -d -o postgres -g dbbackup -m 2750 /backups
 
 COPY --chmod=0755 deploy/postgres/roles.sh /usr/local/bin/pg-roles
 COPY --chmod=0755 deploy/postgres/start.sh /usr/local/bin/pg-start

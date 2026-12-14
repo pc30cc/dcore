@@ -146,9 +146,15 @@ async function markToWrite(pool: StoragePool, member: StorageViewMember, pending
   return mark;
 }
 
-/** Whether a key is one of this deployment's names in a bucket (variant, probe, mark). */
-function oursInBucket(name: string): boolean {
-  return STORAGE_GRAMMAR.s3Variant.test(name) || STORAGE_GRAMMAR.probe.test(name) || parseMarkKey(name) !== null || STORAGE_GRAMMAR.upload.test(name);
+/** Whether a key is one of this deployment's names in a bucket (variant, probe, mark, this deployment's database backup copy). */
+function oursInBucket(name: string, deploymentId: string): boolean {
+  return (
+    STORAGE_GRAMMAR.s3Variant.test(name) ||
+    STORAGE_GRAMMAR.probe.test(name) ||
+    parseMarkKey(name) !== null ||
+    STORAGE_GRAMMAR.upload.test(name) ||
+    STORAGE_GRAMMAR.s3Backup.exec(name)?.[1] === deploymentId
+  );
 }
 
 async function s3Steps(pool: StoragePool, view: StorageView, member: StorageViewMember, recorder: StepRecorder, heard: HeardCodes, signal: AbortSignal): Promise<{ newMark: string | null; markSeen: boolean; verdict: Record<string, unknown> | null; dedicated: boolean | undefined }> {
@@ -224,7 +230,7 @@ async function s3Steps(pool: StoragePool, view: StorageView, member: StorageView
       let clean = true;
       for (const bucket of driver.buckets) {
         const page = await driver.list(bucket, '', null, ctx);
-        if (page.items.some((item) => !oursInBucket(item.name))) clean = false;
+        if (page.items.some((item) => !oursInBucket(item.name, view.deploymentId))) clean = false;
       }
       dedicated = clean;
       if (!pool.detailsOf(member.id)?.everOn) {
@@ -437,7 +443,7 @@ interface StepsResult {
 }
 
 /** Names directly in an FTP member's folder that are ours. */
-const FTP_OWN_FOLDERS = new Set(['p', 'tmp', 'st-probe', 'st-id']);
+const FTP_OWN_FOLDERS = new Set(['p', 'tmp', 'st-probe', 'st-id', 'db']);
 
 function probeName(): string {
   return storageProbeKey(Date.now(), rand16());

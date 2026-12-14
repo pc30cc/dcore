@@ -12,7 +12,7 @@ import { Worded } from '@/i18n/Worded';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { isOwner } from '@/lib/session';
-import { refreshStoragePool, resyncStorageMember, setStorageMemberState, storageChanged, useStoragePool } from '@/lib/storagePool';
+import { refreshStoragePool, resyncStorageMember, setStorageMemberBackups, setStorageMemberState, storageChanged, useStoragePool } from '@/lib/storagePool';
 import { useNow } from '@/lib/support';
 import { formatBytes } from '@/lib/system';
 import { showToast } from '@/lib/toast';
@@ -39,7 +39,8 @@ const DAY_MS = 86_400_000;
  * primary, first, then every store added here, each a card. Under the head,
  * the lines that need the owner: the second factor off, the deployment's
  * switches, deletes waiting too long (7 and 30 days), the primary's notices,
- * the repair lists' memory. The page reads the pool again every 10 s while a
+ * the repair lists' memory. A store's database backup copies are switched
+ * on its card. The page reads the pool again every 10 s while a
  * walk runs or a store is being emptied, and after every change.
  */
 export function StoragePage() {
@@ -49,6 +50,8 @@ export function StoragePage() {
   const pool = useStoragePool({ enabled: owner });
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
+  // The store whose database backups switch is being saved.
+  const [backupsBusy, setBackupsBusy] = useState<number | null>(null);
   // The dialogs open from page state (no trigger of their own): focus goes back to the button that opened one, or on a
   // phone to its card's menu button (the menu item is gone by then). A dialog handed over to the next keeps it.
   const opener = useRef<HTMLElement | null>(null);
@@ -108,6 +111,21 @@ export function StoragePage() {
     }
   }
 
+  async function setBackups(member: AdminStorageMember, on: boolean) {
+    setBackupsBusy(member.id);
+    try {
+      await setStorageMemberBackups(member.id, { baseVersion: member.version, on });
+      showToast((t) => t(on ? 'storage.backups.turnedOn' : 'storage.backups.turnedOff'));
+    } catch (error) {
+      if (storageChanged(error)) {
+        showToast((t) => t('storage.error.storage_changed'), 'error', 6_000);
+        void refreshStoragePool();
+      } else showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setBackupsBusy(null);
+    }
+  }
+
   function act(action: MemberAction, member: AdminStorageMember) {
     remember(member.id);
     switch (action) {
@@ -145,7 +163,7 @@ export function StoragePage() {
       <PoolLines pool={data} />
       <div className="grid gap-4" data-slot="members">
         {data.members.map((member) => (
-          <MemberCard key={member.id} member={member} pool={data} onAction={act} />
+          <MemberCard key={member.id} member={member} pool={data} onAction={act} onBackups={(m, on) => void setBackups(m, on)} backupsBusy={backupsBusy === member.id} />
         ))}
       </div>
       {others.length === 0 && (

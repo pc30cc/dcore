@@ -1,18 +1,19 @@
 import type { AdminStorageMember, AdminStoragePool, StorageNoticeCode } from '@app/shared';
-import { Archive, Info, KeyRound, MoreHorizontal, RefreshCw, ShieldAlert, Stamp } from 'lucide-react';
+import { Archive, DatabaseBackup, Info, KeyRound, MoreHorizontal, RefreshCw, ShieldAlert, Stamp } from 'lucide-react';
 import { Fragment, useId, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { IconChip, type Tone } from '@/components/ui/icon-chip';
+import { Switch } from '@/components/ui/switch';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { formatDate, formatDateTime, formatNumber, unbreakable } from '@/lib/format';
 import { useNow } from '@/lib/support';
 import { cn } from '@/lib/utils';
-import { CodeWord, Fact, Fingerprints, Line, StateBadge } from './parts';
+import { BackupCopies, CodeWord, Fact, Fingerprints, Line, StateBadge } from './parts';
 import { ACTION, memberActions, memberIcon, memberName, NOTICE, noticeTone, shownState, useWide, type MemberAction } from './words';
 
 /** A date and time kept on one line inside a sentence ("Dec 2, 2026, 6:47 AM"; «۱۱ آذر ۱۴۰۵، ۶:۴۷»). */
@@ -32,9 +33,25 @@ const DAY_MS = 86_400_000;
  * left to right) with its key fingerprints, today's and the week's figures
  * (a store no copies go to shows only its deletes), and its last walk,
  * check, sweep, Test and error. Its actions are buttons, or one
- * menu on a phone.
+ * menu on a phone. A store of the panel also carries its database backup
+ * copies: the switch (while it is on or off) and their state.
  */
-export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminStorageMember; pool: AdminStoragePool; onAction: (action: MemberAction, member: AdminStorageMember) => void; nowMs?: number }) {
+export function MemberCard({
+  member,
+  pool,
+  onAction,
+  onBackups,
+  backupsBusy = false,
+  nowMs,
+}: {
+  member: AdminStorageMember;
+  pool: AdminStoragePool;
+  onAction: (action: MemberAction, member: AdminStorageMember) => void;
+  /** Turns the database backup copies on or off (absent: the switch is not offered). */
+  onBackups?: (member: AdminStorageMember, on: boolean) => void;
+  backupsBusy?: boolean;
+  nowMs?: number;
+}) {
   const { t, locale } = useI18n();
   const clock = useNow();
   const now = nowMs ?? clock;
@@ -63,6 +80,13 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
             <Worded text={(t) => t('storage.abandoned.pending', { n: pending.count })} />
           </>
         )}
+      </Line>,
+    );
+  }
+  if (member.role === 'abandoned' && member.backups && member.backups.copies > 0) {
+    lines.push(
+      <Line key="backups" icon={DatabaseBackup}>
+        <Worded text={(t) => t('storage.abandoned.backups', { name })} />
       </Line>,
     );
   }
@@ -192,6 +216,8 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
         </dl>
       </div>
 
+      {member.backups && <BackupsRow member={member} backups={member.backups} name={name} keepDays={pool.flags.backupKeepDays} onBackups={onBackups} busy={backupsBusy} />}
+
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 border-t bg-muted/40 px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-5">
         <Fact label={t('storage.walk.title')}>
           <WalkText member={member} />
@@ -229,6 +255,59 @@ export function MemberCard({ member, pool, onAction, nowMs }: { member: AdminSto
         </Fact>
       </dl>
     </Card>
+  );
+}
+
+/**
+ * The database backup copies: the switch while the store is on or off (turning it on needs the store on; the API also
+ * asks for a fresh passing Test), and the copies' state once it is on or holds any. An emptied store's copies go with
+ * it; an abandoned one's stay (its card says so).
+ */
+function BackupsRow({
+  member,
+  backups,
+  name,
+  keepDays,
+  onBackups,
+  busy,
+}: {
+  member: AdminStorageMember;
+  backups: NonNullable<AdminStorageMember['backups']>;
+  name: string;
+  keepDays: number;
+  onBackups: ((member: AdminStorageMember, on: boolean) => void) | undefined;
+  busy: boolean;
+}) {
+  const { t } = useI18n();
+  const switchId = useId();
+  const helpId = useId();
+  const switchable = onBackups !== undefined && (member.status === 'on' || member.status === 'off');
+  if (!switchable && !backups.on && backups.copies === 0) return null;
+  const needsOn = switchable && !backups.on && member.status !== 'on';
+  return (
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-3 border-t px-4 py-4 sm:px-5" data-slot="member-backups">
+      <div className="grid min-w-0 flex-1 basis-64 gap-1">
+        <label htmlFor={switchable ? switchId : undefined} className="flex items-center gap-2 text-sm font-medium">
+          <DatabaseBackup className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {t('storage.backups.title')}
+        </label>
+        <p id={helpId} className="text-xs text-muted-foreground">
+          {needsOn ? t('storage.backups.needsOn') : t('storage.backups.help', { days: keepDays })}
+        </p>
+      </div>
+      {(backups.on || backups.copies > 0) && <BackupCopies backups={backups} />}
+      {switchable && onBackups !== undefined && (
+        <Switch
+          id={switchId}
+          className="mt-0.5"
+          checked={backups.on}
+          disabled={busy || needsOn}
+          aria-describedby={helpId}
+          aria-label={`${t('storage.backups.title')} — ${name}`}
+          onCheckedChange={(on) => onBackups(member, on)}
+        />
+      )}
+    </div>
   );
 }
 

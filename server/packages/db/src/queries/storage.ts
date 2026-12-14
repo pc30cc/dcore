@@ -53,6 +53,8 @@ export interface StorageMemberRow {
   /** A mark a Test began to write but has not recorded (`last_test.pendingMark`, while `mark` is NULL): its own. */
   pendingMark: string | null;
   places: z.infer<typeof placeRow>[];
+  /** storage_members.backups: database backup files are copied to it while it is on. */
+  backups: boolean;
 }
 
 export interface StoragePoolRows {
@@ -87,6 +89,7 @@ interface MemberDbRow {
   tested_version: string | null;
   pending_mark: string | null;
   places: unknown;
+  backups: boolean;
   released_marks: unknown;
   deployment_id: string;
   primary_id: number;
@@ -104,7 +107,7 @@ export const storageConfig = defineQuery({ name: 'storage.config', statements: 1
     db,
     sql`
 SELECT m.id, m.kind, m.preset, m.status, m.ever_on, m.name, m.location, m.encrypt, m.copies, m.settings, m.fingerprints,
-       m.secrets, m.data_key, ${msOf(sql`m.copies_until`)} AS copies_until_ms, ${msOf(sql`m.updated_at`)} AS updated_at_ms,
+       m.secrets, m.data_key, m.backups, ${msOf(sql`m.copies_until`)} AS copies_until_ms, ${msOf(sql`m.updated_at`)} AS updated_at_ms,
        s.mark, s.mark_seen_version, s.places_hash, s.cert_pem, s.tested_version,
        CASE WHEN s.mark IS NULL THEN s.last_test->>'pendingMark' END AS pending_mark,
        (SELECT coalesce(jsonb_agg(jsonb_build_object('place', pl.place, 'role', pl.role) ORDER BY pl.role, pl.place), '[]'::jsonb)
@@ -150,8 +153,68 @@ SELECT m.id, m.kind, m.preset, m.status, m.ever_on, m.name, m.location, m.encryp
       testedVersion: row.tested_version,
       pendingMark: row.pending_mark !== null && /^[0-9a-f]{32}$/.test(row.pending_mark) ? row.pending_mark : null,
       places: z.array(placeRow).parse(row.places),
+      backups: row.backups,
     })),
   };
+});
+
+// ─── Database backup copies (migration 0068) ──────────────────────────────
+
+export interface StorageBackupCopy {
+  memberId: number;
+  /** The file name only (`<database>-<yyyymmdd>T<hhmmss>Z.dump.gpg`). */
+  file: string;
+  sizeBytes: number;
+}
+
+/** `storage.backupCopies`: the backup copies recorded on these members, by member and file. */
+export const storageBackupCopies = defineQuery({ name: 'storage.backupCopies', statements: 1 }, async (db, memberIds: readonly number[]): Promise<StorageBackupCopy[]> => {
+  if (memberIds.length === 0) return [];
+  const rows = await many<{ member_id: number; file: string; size_bytes: string }>(
+    db,
+    sql`SELECT c.member_id, c.file, c.size_bytes::text AS size_bytes
+          FROM storage_backup_copies c
+         WHERE c.member_id = ANY(${[...memberIds]}::smallint[])
+         ORDER BY c.member_id, c.file`,
+  );
+  return rows.map((r) => ({ memberId: r.member_id, file: r.file, sizeBytes: Number(r.size_bytes) }));
+});
+
+/**
+ * `storage.backupCopied`: a copy proven whole on a member (written again with its size when the file was copied once
+ * more), while the member is on or off, marked or not, so the prune ages out a copy whose member was turned off or
+ * unmarked during its upload. Emptying, removed and abandoned members refuse it (their copies go with the empty walk,
+ * or stay with an abandoned store). The member's row is read `FOR SHARE`: a turn-off or an empty committing meanwhile
+ * waits for this statement, or this statement waits for it and reads its outcome. Returns whether it was written.
+ */
+export const storageBackupCopied = defineQuery({ name: 'storage.backupCopied', statements: 1 }, async (db, copy: StorageBackupCopy): Promise<boolean> => {
+  const rows = await many<{ member_id: number }>(
+    db,
+    sql`INSERT INTO storage_backup_copies (member_id, file, size_bytes)
+        SELECT m.id, ${copy.file}, ${copy.sizeBytes}::bigint
+          FROM storage_members m
+         WHERE m.id = ${copy.memberId}::smallint AND m.status IN (1, 2)
+           FOR SHARE OF m
+        ON CONFLICT (member_id, file) DO UPDATE SET size_bytes = EXCLUDED.size_bytes, copied_at = now()
+        RETURNING member_id`,
+  );
+  return rows.length > 0;
+});
+
+/** `storage.backupTakes`: whether a member takes new backup copies now (on and marked), read before each file is started. */
+export const storageBackupTakes = defineQuery({ name: 'storage.backupTakes', statements: 1 }, async (db, memberId: number): Promise<boolean> => {
+  const rows = await many<{ id: number }>(db, sql`SELECT m.id FROM storage_members m WHERE m.id = ${memberId}::smallint AND m.status = 2 AND m.backups`);
+  return rows.length > 0;
+});
+
+/** `storage.backupForget`: the rows of copies whose delete was proven. Returns how many went. */
+export const storageBackupForget = defineQuery({ name: 'storage.backupForget', statements: 1 }, async (db, memberId: number, files: readonly string[]): Promise<number> => {
+  if (files.length === 0) return 0;
+  const rows = await many<{ file: string }>(
+    db,
+    sql`DELETE FROM storage_backup_copies WHERE member_id = ${memberId}::smallint AND file = ANY(${[...files]}::text[]) RETURNING file`,
+  );
+  return rows.length;
 });
 
 // ─── The ledger's writers ─────────────────────────────────────────────────

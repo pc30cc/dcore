@@ -93,10 +93,15 @@
 #          PROVIDER_KEYS (it decodes untrusted images and opens only the
 #          panel's provider credentials).
 #  12. BACKUP_KEEP_DAYS, as compose hands it to the postgres service
-#      (pg-backup removes the local and off-site copies older than that) and
-#      to the api (the storage page names that age when a store is
-#      abandoned), is one figure, a whole number of days from 1 to 3650 that
-#      both read the same way; the file's default and .env.example keep 14.
+#      (pg-backup removes the local and off-site copies older than that), to
+#      the api (the storage page names that age when a store is abandoned)
+#      and to the worker (the copies on the storage pool's stores go at that
+#      age), is one figure, a whole number of days from 1 to 3650 that all
+#      read the same way; the file's default and .env.example keep 14.
+#  13. The worker mounts the volume postgres writes its backups to
+#      (pg-backups at /backups) at /backups, read only: it copies those files
+#      to the storage pool's marked stores and never writes there. No other
+#      service mounts that volume.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -813,18 +818,24 @@ for env_file in "$work/keep-unset.env" "$example" "$@"; do
   esac
   [ -f "$env_file" ] || continue
   if ! pg_keep=$(service_value postgres environment BACKUP_KEEP_DAYS "$env_file") \
-     || ! api_keep=$(service_value api environment BACKUP_KEEP_DAYS "$env_file"); then
+     || ! api_keep=$(service_value api environment BACKUP_KEEP_DAYS "$env_file") \
+     || ! worker_keep=$(service_value worker environment BACKUP_KEEP_DAYS "$env_file"); then
     echo "check: compose does not render with $name" >&2
     keep_failed=1
     continue
   fi
-  if [ "$pg_keep" = unset ] || [ "$api_keep" = unset ]; then
-    echo "check: docker-compose.yml does not pass BACKUP_KEEP_DAYS to $([ "$pg_keep" = unset ] && echo postgres || echo the api): pg-backup and the storage page must read the same figure" >&2
+  if [ "$pg_keep" = unset ] || [ "$api_keep" = unset ] || [ "$worker_keep" = unset ]; then
+    echo "check: docker-compose.yml does not pass BACKUP_KEEP_DAYS to $([ "$pg_keep" = unset ] && echo postgres || { [ "$api_keep" = unset ] && echo the api || echo the worker; }): pg-backup, the storage page and the copies on the pool's stores must read the same figure" >&2
     keep_failed=1
     continue
   fi
   if [ "$pg_keep" != "$api_keep" ]; then
     echo "check: $name gives postgres BACKUP_KEEP_DAYS${pg_keep} but the api BACKUP_KEEP_DAYS${api_keep}: the copies pg-backup removes and the age the admin panel names must be one figure" >&2
+    keep_failed=1
+    continue
+  fi
+  if [ "$pg_keep" != "$worker_keep" ]; then
+    echo "check: $name gives postgres BACKUP_KEEP_DAYS${pg_keep} but the worker BACKUP_KEEP_DAYS${worker_keep}: the copies pg-backup removes and those the worker prunes on the pool's stores must be one figure" >&2
     keep_failed=1
     continue
   fi
@@ -844,7 +855,42 @@ done
 if [ "$keep_failed" -eq 1 ]; then
   status=1
 else
-  echo "check: BACKUP_KEEP_DAYS is one figure for postgres and the api ($owner_keep_days days unless a stack sets another)"
+  echo "check: BACKUP_KEEP_DAYS is one figure for postgres, the api and the worker ($owner_keep_days days unless a stack sets another)"
+fi
+
+# The backups' volume: postgres writes it at /backups, the worker reads it there, read only; nobody else mounts it.
+# Each mount of it in the JSON render, one line per mount: service, target, ro or rw.
+backup_mounts() {
+  awk '
+    /^  "services": [{]$/ { services = 1; next }
+    services && /^  [}]/ { services = 0 }
+    services && /^    "[^"]+": [{]$/ { name = $0; sub(/^    "/, "", name); sub(/": [{]$/, "", name); next }
+    services && /^      "volumes": \[$/ { inside = 1; next }
+    inside && /^      \]/ { inside = 0; next }
+    inside && /^        [{]$/ { source = ""; target = ""; ro = "rw"; next }
+    inside && /^          "source": "/ { source = $0; sub(/^ *"source": "/, "", source); sub(/",?$/, "", source) }
+    inside && /^          "target": "/ { target = $0; sub(/^ *"target": "/, "", target); sub(/",?$/, "", target) }
+    inside && /^          "read_only": true/ { ro = "ro" }
+    inside && /^        [}]/ { if (source == "pg-backups") print name, target, ro }
+  ' "$1"
+}
+mounts_failed=0
+if docker compose --project-directory "$root" -f "$work/compose.yml" --env-file "$example" config --format json > "$work/mounts.json" 2> /dev/null; then
+  backup_mounts "$work/mounts.json" | sort > "$work/backup-mounts"
+  printf '%s\n' 'postgres /backups rw' 'worker /backups ro' > "$work/backup-mounts.want"
+  if ! cmp -s "$work/backup-mounts" "$work/backup-mounts.want"; then
+    echo "check: the pg-backups volume must be mounted at /backups by postgres (read-write) and the worker (read only), by no other service; found:" >&2
+    sed 's/^/check:   /' "$work/backup-mounts" >&2
+    mounts_failed=1
+  fi
+else
+  echo "check: compose does not render as JSON" >&2
+  mounts_failed=1
+fi
+if [ "$mounts_failed" -eq 1 ]; then
+  status=1
+else
+  echo "check: the worker reads the backups' volume at /backups, read only"
 fi
 
 exit "$status"

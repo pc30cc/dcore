@@ -235,7 +235,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
     it('answers never with no run recorded, with the API\'s own keep figure', async () => {
       await runs();
       const { raw, body } = await backups();
-      expect(body).toEqual({ keepDays: 21, state: 'never', runs: [] });
+      expect(body).toEqual({ keepDays: 21, state: 'never', runs: [], stores: [] });
       expect(raw).not.toHaveProperty('lastSuccessAt');
     });
 
@@ -251,7 +251,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
       expect(Date.parse(body.runs[0]!.finishedAt) - Date.parse(body.runs[0]!.startedAt)).toBe(4 * 60_000);
       // Nothing else on the wire: no file name, URL, key or host.
       for (const run of raw['runs'] as Record<string, unknown>[]) expect(Object.keys(run).sort()).toEqual(['finishedAt', 'offsite', 'outcome', 'sizeBytes', 'startedAt']);
-      expect(Object.keys(raw).sort()).toEqual(['keepDays', 'lastSuccessAt', 'runs', 'state']);
+      expect(Object.keys(raw).sort()).toEqual(['keepDays', 'lastSuccessAt', 'runs', 'state', 'stores']);
     });
 
     it('answers late once the newest run, done, finished more than 26 hours ago (the boundary itself is not late)', async () => {
@@ -292,6 +292,63 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
       ]);
       // No file written: no size at all (not null).
       expect((raw['runs'] as Record<string, unknown>[])[0]).not.toHaveProperty('sizeBytes');
+    });
+
+    it('lists the stores marked for the backup copies (on or off) with their newest copy, size and state; nothing of their place or keys', async () => {
+      const fileAt = (ms: number) => `app-${new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.dump.gpg`;
+      const ids = [201, 202, 203, 204, 205];
+      await db.sql.query(
+        `INSERT INTO storage_members (id, kind, preset, status, ever_on, name, location, secrets, backups)
+         SELECT n, 1, 1, CASE WHEN n = 204 THEN 3 WHEN n = 203 THEN 1 ELSE 2 END, true, 'Backups ' || n,
+                jsonb_build_object('endpoint', 'https://s3.backup-host.example', 'privateBucket', 'p' || n, 'mediaBucket', 'm' || n), '\\x7b7d'::bytea, n <> 205
+           FROM unnest($1::smallint[]) n`,
+        [ids],
+      );
+      try {
+        // A done run that ended 3 hours ago (begun 4 minutes before).
+        await runs([3 * HOUR, 0, 5_000, 1]);
+        const startedMs = Date.parse((await backups()).body.runs[0]!.startedAt);
+        const stamp = Math.floor(startedMs / 1_000) * 1_000 + 1_000;
+        // 201 holds that run's file; 202 only the day before's; 203 (off) none.
+        await db.sql.query('INSERT INTO storage_backup_copies (member_id, file, size_bytes) VALUES (201, $1, 4096), (201, $2, 4000), (202, $2, 4000)', [fileAt(stamp), fileAt(stamp - 86_400_000)]);
+        await h.redis.hset(h.app.keys.storageBackupAttempt(202), 'at', String(Date.now() - 60_000), 'ok', '0', 'code', 'connection');
+        const { raw, body } = await backups();
+        // Marked and on or off, by id: not the one being emptied, not an unmarked one.
+        expect(body.stores).toEqual([
+          { memberId: 201, name: 'Backups 201', on: true, newestAt: new Date(stamp).toISOString(), sizeBytes: 4096, copies: 2, state: 'ok', code: null, triedAt: null },
+          { memberId: 202, name: 'Backups 202', on: true, newestAt: new Date(stamp - 86_400_000).toISOString(), sizeBytes: 4000, copies: 1, state: 'failing', code: 'connection', triedAt: expect.any(String) as string },
+          { memberId: 203, name: 'Backups 203', on: true, newestAt: null, sizeBytes: null, copies: 0, state: 'late', code: null, triedAt: null },
+        ]);
+        const wire = JSON.stringify(raw);
+        for (const text of ['backup-host', 'dump.gpg', 'p201', 'endpoint', 'Bucket']) expect(wire).not.toContain(text);
+        expect(raw).not.toHaveProperty('storesSummary');
+        // Another role that reads the page: one line, how many stores and the worst state, no store named.
+        await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (62, 'backupwatch', '{"en": "Backup watch"}') ON CONFLICT DO NOTHING`);
+        await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (62, 'system.read') ON CONFLICT DO NOTHING`);
+        await h.app.adminAuth.roles.reload();
+        const watcher = await adminAs(h, 'backupwatch');
+        const seen = await get('/v1/admin/system/backups', watcher);
+        expect(seen.statusCode, seen.body).toBe(200);
+        expect(statements(seen)).toBe(1);
+        const theirs = adminSystemBackupsSchema.parse(seen.json());
+        expect(theirs.stores).toBeUndefined();
+        expect(theirs.storesSummary).toEqual({ count: 3, worst: 'failing' });
+        expect(seen.body).not.toContain('Backups 20');
+        expect(seen.body).not.toContain('memberId');
+        // The copies of a store are counted whatever the run: one marked, none done yet: none.
+        await runs();
+        expect((await backups()).body.stores?.find((s) => s.memberId === 203)?.state).toBe('none');
+        await h.redis.del(h.app.keys.storageBackupAttempt(202));
+        expect(adminSystemBackupsSchema.parse((await get('/v1/admin/system/backups', watcher)).json()).storesSummary).toEqual({ count: 3, worst: 'none' });
+        // None marked: a count of none and no state.
+        await db.sql.query('UPDATE storage_members SET backups = false WHERE id = ANY($1::smallint[])', [ids]);
+        expect(adminSystemBackupsSchema.parse((await get('/v1/admin/system/backups', watcher)).json()).storesSummary).toEqual({ count: 0, worst: null });
+      } finally {
+        await h.redis.del(h.app.keys.storageBackupAttempt(202));
+        await db.sql.query('DELETE FROM storage_backup_copies WHERE member_id = ANY($1::smallint[])', [ids]);
+        await db.sql.query('UPDATE storage_members SET status = 4, secrets = NULL, backups = false WHERE id = ANY($1::smallint[])', [ids]);
+        await runs();
+      }
     });
 
     it('lists the newest 30 runs, newest first, and the last success even when it is older than those', async () => {

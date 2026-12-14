@@ -1,11 +1,14 @@
-import type { AdminStorageMember } from '@app/shared';
+import type { AdminStorageMember, StorageBackupState, StorageBackupView } from '@app/shared';
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import type { MessageKey } from '@/i18n/messages';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
+import { formatDateTime, unbreakable } from '@/lib/format';
+import { formatBytes } from '@/lib/system';
 import { cn } from '@/lib/utils';
 import { codeText, secretLabel, shownState, STATE_VARIANT, stateWording } from './words';
 
@@ -39,6 +42,46 @@ export function StateBadge({ member, photoEstimate }: { member: AdminStorageMemb
     <Badge variant={STATE_VARIANT[state]} dot data-state={state} className="whitespace-normal">
       <Worded text={wording} />
     </Badge>
+  );
+}
+
+const BACKUP_STATE: Readonly<Record<StorageBackupState, { word: MessageKey; variant: 'success' | 'warning' | 'destructive' | 'muted' }>> = {
+  ok: { word: 'storage.backups.state.ok', variant: 'success' },
+  late: { word: 'storage.backups.state.late', variant: 'warning' },
+  failing: { word: 'storage.backups.state.failing', variant: 'destructive' },
+  none: { word: 'storage.backups.state.none', variant: 'muted' },
+};
+
+/** The state of a store's database backup copies (or the worst of several) as a pill. */
+export function BackupStateBadge({ state }: { state: StorageBackupState }) {
+  const { t } = useI18n();
+  return (
+    <Badge variant={BACKUP_STATE[state].variant} dot className="whitespace-normal" data-backup-state={state}>
+      {t(BACKUP_STATE[state].word)}
+    </Badge>
+  );
+}
+
+/**
+ * A store's database backup copies: their state while it is marked (none once it is not), the newest copy's run time
+ * and size while it holds any, and a failure's code and time.
+ */
+export function BackupCopies({ backups }: { backups: StorageBackupView }) {
+  const { t, locale } = useI18n();
+  const time = (iso: string) => unbreakable(formatDateTime(iso, locale));
+  return (
+    <span className="grid justify-items-start gap-1" data-backups={backups.state ?? 'unmarked'}>
+      {backups.state !== null && <BackupStateBadge state={backups.state} />}
+      {backups.newestAt !== null && backups.sizeBytes !== null && (
+        <span className="text-xs text-muted-foreground">{t('storage.backups.newest', { time: time(backups.newestAt), size: formatBytes(backups.sizeBytes, locale) })}</span>
+      )}
+      {backups.state === 'failing' && backups.code !== null && (
+        <span className="text-xs text-destructive">
+          <CodeWord code={backups.code} />
+          {backups.triedAt !== null && <span className="text-muted-foreground">{` · ${time(backups.triedAt)}`}</span>}
+        </span>
+      )}
+    </span>
   );
 }
 

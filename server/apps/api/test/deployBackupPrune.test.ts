@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPool, type Pool } from '@app/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DEPLOY, composeEnv } from './deploySupport.js';
+import { DEPLOY, composeEnv, composeServices } from './deploySupport.js';
 
 /**
  * The off-site copies of the database backups are pruned at the age the local
@@ -511,6 +511,8 @@ describe('pg-backup-prune (off-site copies)', () => {
 interface Stubs {
   bin: string;
   dir: string;
+  /** chgrp, chmod and mv as they were called, one line each, in order (chgrp records only: the group exists in the image). */
+  permLog: string;
   /** Where the stub pg_dump writes the environment it ran with. */
   envOut: string;
   /** The psql stand-in's files: one record per call, and its switches (psql.status, psql.forward). */
@@ -522,6 +524,20 @@ interface StubOptions {
   dumpFails?: number;
   /** find does its work, then exits 1 (the removal of the old local copies fails). */
   findFails?: boolean;
+  /** chgrp exits 1 (no group dbbackup). */
+  chgrpFails?: boolean;
+}
+
+/** The system's own copy of a command (the stubs call it after they wrote their line). */
+function systemCommand(name: string): string {
+  return [`/usr/bin/${name}`, `/bin/${name}`].find((path) => existsSync(path))!;
+}
+
+/** chgrp, chmod and mv stand-ins in `bin` that write each call to `log`: chmod and mv then run, chgrp only answers. */
+function permissionStubs(bin: string, log: string, chgrpFails = false): void {
+  writeFileSync(join(bin, 'chgrp'), `#!/bin/sh\nprintf '%s\\n' "chgrp $*" >> '${log}'\nexit ${chgrpFails ? 1 : 0}\n`);
+  for (const name of ['chmod', 'mv']) writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> '${log}'\nexec '${systemCommand(name)}' "$@"\n`);
+  for (const name of ['chgrp', 'chmod', 'mv']) chmodSync(join(bin, name), 0o755);
 }
 
 /**
@@ -574,7 +590,9 @@ function stubs(options: StubOptions = {}): Stubs {
     writeFileSync(join(bin, 'find'), `#!/bin/sh\n'${find}' "$@"\nexit 1\n`);
     chmodSync(join(bin, 'find'), 0o755);
   }
-  return { bin, dir, envOut, base };
+  const permLog = join(base, 'perm.log');
+  permissionStubs(bin, permLog, options.chgrpFails);
+  return { bin, dir, envOut, base, permLog };
 }
 
 interface PsqlCall {
@@ -673,6 +691,52 @@ describe('pg-backup', () => {
     const env = readFileSync(s.envOut, 'utf8');
     expect(env).toContain('BACKUP_PASSPHRASE=');
     expect(env).not.toMatch(/^(DATA_KEYS|PROVIDER_KEYS|SERVICE_PASSWORD_PGOWNER)=/m);
+  });
+
+  it('writes the file under its .part name and renames it once the encryption ended; a failed encryption leaves no file of the final form', async () => {
+    const s = stubs();
+    // gpg lists the folder after it wrote its output: only the temporary name is there while it runs.
+    writeFileSync(join(s.bin, 'gpg'), `#!/bin/sh\nout=\nwhile [ "$#" -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\ncat > "$out"\nls -1 '${s.dir}' > '${s.base}/gpg.ls'\n`);
+    const finalForm = /^app-\d{8}T\d{6}Z\.dump\.gpg$/;
+    const done = await run(BACKUP, [], { ...backupEnv(s), BACKUP_S3_URL: undefined });
+    expect(done.status, done.stderr).toBe(0);
+    const during = readFileSync(join(s.base, 'gpg.ls'), 'utf8').trim().split('\n');
+    expect(during).toHaveLength(1);
+    expect(during[0]).toMatch(/^app-\d{8}T\d{6}Z\.dump\.gpg\.part$/);
+    expect(readdirSync(s.dir)).toEqual([during[0]!.slice(0, -'.part'.length)]);
+    expect(readFileSync(join(s.dir, readdirSync(s.dir)[0]!), 'utf8')).toBe('dump');
+
+    const failed = stubs();
+    writeFileSync(join(failed.bin, 'gpg'), '#!/bin/sh\nout=\nwhile [ "$#" -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\nprintf half > "$out"\nexit 2\n');
+    const broken = await run(BACKUP, [], { ...backupEnv(failed), BACKUP_S3_URL: undefined });
+    expect(broken.status).not.toBe(0);
+    expect(readdirSync(failed.dir).filter((name) => finalForm.test(name))).toEqual([]);
+    // The temporary file left by a run that stopped goes after 6 hours (as an older run's .partial).
+    const old = localCopy(failed, `${readdirSync(failed.dir)[0]}`, 1);
+    const older = localCopy(failed, 'app-20261001T031700Z.dump.gpg.partial', 1);
+    writeFileSync(join(failed.bin, 'gpg'), '#!/bin/sh\nout=\nwhile [ "$#" -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\ncat > "$out"\n');
+    const next = await run(BACKUP, [], { ...backupEnv(failed), BACKUP_S3_URL: undefined });
+    expect(next.status, next.stderr).toBe(0);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(older)).toBe(false);
+  });
+
+  it('gives the file the group dbbackup and the mode 0640 before the rename, whoever runs it; a failure keeps the backup', async () => {
+    const s = stubs();
+    const done = await run(BACKUP, [], { ...backupEnv(s), BACKUP_S3_URL: undefined });
+    expect(done.status, done.stderr).toBe(0);
+    const [name] = readdirSync(s.dir);
+    const file = join(s.dir, name!);
+    expect(readFileSync(s.permLog, 'utf8').trim().split('\n')).toEqual([`chgrp dbbackup ${file}.part`, `chmod 0640 ${file}.part`, `mv ${file}.part ${file}`]);
+    expect(statSync(file).mode & 0o7777).toBe(0o640);
+    // Without the group: the backup is still written (under umask 077) and the run says why the pool cannot copy it.
+    const lone = stubs({ chgrpFails: true });
+    const kept = await run(BACKUP, [], { ...backupEnv(lone), BACKUP_S3_URL: undefined });
+    expect(kept.status).toBe(0);
+    expect(kept.stderr).toContain('could not be set to dbbackup');
+    const [keptName] = readdirSync(lone.dir);
+    expect(keptName).toMatch(/^app-\d{8}T\d{6}Z\.dump\.gpg$/);
+    expect(statSync(join(lone.dir, keptName!)).mode & 0o7777).toBe(0o600);
   });
 
   it('prunes nothing off-site when the upload fails', async () => {
@@ -964,14 +1028,93 @@ describe.skipIf(!TEST_DATABASE_URL || !REAL_PSQL)('pg-backup records each run (a
 });
 
 describe('one keep figure', () => {
-  it('postgres and the api render BACKUP_KEEP_DAYS from the same variable with the owner\'s 14 days as default', () => {
+  it('postgres, the api and the worker render BACKUP_KEEP_DAYS from the same variable with the owner\'s 14 days as default', () => {
     expect(composeEnv('postgres')['BACKUP_KEEP_DAYS']).toBe('${BACKUP_KEEP_DAYS:-14}');
     expect(composeEnv('api')['BACKUP_KEEP_DAYS']).toBe('${BACKUP_KEEP_DAYS:-14}');
+    expect(composeEnv('worker')['BACKUP_KEEP_DAYS']).toBe('${BACKUP_KEEP_DAYS:-14}');
     expect(readFileSync(join(DEPLOY, 'coolify/.env.example'), 'utf8')).toMatch(/^BACKUP_KEEP_DAYS=14$/m);
+  });
+
+  it('the worker reads pg-backup\'s volume, read only, where postgres writes it; no other service mounts it', () => {
+    const services = composeServices();
+    expect(services['postgres']?.volumes).toContain('pg-backups:/backups');
+    expect(services['worker']?.volumes).toEqual(['pg-backups:/backups:ro']);
+    const others = Object.entries(services).filter(([name, service]) => !['postgres', 'worker'].includes(name) && (service.volumes ?? []).some((v) => v.startsWith('pg-backups:')));
+    expect(others.map(([name]) => name)).toEqual([]);
+    expect(readFileSync(join(DEPLOY, 'env/worker.keep'), 'utf8')).toMatch(/^BACKUP_KEEP_DAYS$/m);
   });
 
   it('the postgres image ships the prune next to pg-backup', () => {
     const dockerfile = readFileSync(join(DEPLOY, 'docker/postgres.Dockerfile'), 'utf8');
     expect(dockerfile).toContain('COPY --chmod=0755 deploy/postgres/backup-prune.sh /usr/local/bin/pg-backup-prune');
+  });
+
+  it('both images have the group dbbackup with the same gid: postgres and node are its members, /backups is postgres:dbbackup 2750', () => {
+    const flat = (file: string) => readFileSync(join(DEPLOY, 'docker', file), 'utf8').replace(/\\\n/g, ' ');
+    const postgres = flat('postgres.Dockerfile');
+    const node = flat('node.Dockerfile');
+    const pgGid = /groupadd --gid (\d+) dbbackup/.exec(postgres)?.[1];
+    // The worker stage only: the api and the migrations never read the volume.
+    const workerStage = node.slice(node.indexOf('AS worker'), node.indexOf('AS migrate'));
+    const nodeGid = /addgroup -g (\d+) dbbackup/.exec(workerStage)?.[1];
+    expect(pgGid).toBe('2468');
+    expect(nodeGid).toBe(pgGid);
+    expect(node.slice(0, node.indexOf('AS worker'))).not.toContain('dbbackup');
+    expect(node.slice(node.indexOf('AS migrate'))).not.toContain('dbbackup');
+    expect(postgres).toMatch(/usermod -aG dbbackup postgres/);
+    expect(workerStage).toMatch(/addgroup node dbbackup/);
+    expect(postgres).toMatch(/install -d -o postgres -g dbbackup -m 2750 \/backups/);
+    expect(postgres).not.toMatch(/install -d -o postgres -g postgres -m 0700 \/backups/);
+  });
+});
+
+describe('pg-start', () => {
+  it('gives an existing backups folder and its finished files to the group dbbackup (2750, 0640), and starts the server whatever happens', async () => {
+    const base = mkdtempSync(join(work, 'start-'));
+    const bin = join(base, 'bin');
+    const dir = join(base, 'backups');
+    mkdirSync(bin);
+    mkdirSync(dir, { mode: 0o700 });
+    chmodSync(dir, 0o700);
+    const finished = ['app-20261212T031700Z.dump.gpg', 'app-20261213T031700Z.dump.gpg'];
+    for (const name of [...finished, 'app-20261214T031700Z.dump.gpg.part']) {
+      writeFileSync(join(dir, name), 'x', { mode: 0o600 });
+      chmodSync(join(dir, name), 0o600);
+    }
+    const started = join(base, 'started');
+    // The image's entrypoint and pg_isready stand-ins: the server "runs" and stops at once.
+    writeFileSync(join(bin, 'docker-entrypoint.sh'), `#!/bin/sh\nprintf '%s' "$*" > '${started}'\n`);
+    writeFileSync(join(bin, 'pg_isready'), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, 'docker-entrypoint.sh'), 0o755);
+    chmodSync(join(bin, 'pg_isready'), 0o755);
+    const log = join(base, 'perm.log');
+    permissionStubs(bin, log);
+    const start = join(DEPLOY, 'postgres/start.sh');
+    const env = { PATH: `${bin}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, BACKUP_DIR: dir };
+    const result = spawnSync('bash', [start, 'postgres'], { env, encoding: 'utf8', timeout: 20_000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(started, 'utf8')).toBe('postgres');
+    expect(statSync(dir).mode & 0o7777).toBe(0o2750);
+    for (const name of finished) expect(statSync(join(dir, name)).mode & 0o7777, name).toBe(0o640);
+    // A file still being written is left alone.
+    expect(statSync(join(dir, 'app-20261214T031700Z.dump.gpg.part')).mode & 0o7777).toBe(0o600);
+    const calls = readFileSync(log, 'utf8');
+    expect(calls).toContain(`chgrp dbbackup ${dir}\n`);
+    expect(calls).toMatch(new RegExp(`chgrp dbbackup (${dir}/app-2026121[23]T031700Z\\.dump\\.gpg ?){2}`));
+    expect(calls).not.toContain('.part');
+    // Without the group: said, and the server starts all the same.
+    rmSync(started);
+    permissionStubs(bin, log, true);
+    const failed = spawnSync('bash', [start, 'postgres'], { env, encoding: 'utf8', timeout: 20_000 });
+    expect(failed.status).toBe(0);
+    expect(failed.stderr).toContain('could not be given to the group dbbackup');
+    expect(readFileSync(started, 'utf8')).toBe('postgres');
+    // No folder (a first start before the volume exists): nothing is done.
+    rmSync(dir, { recursive: true });
+    rmSync(log);
+    rmSync(started);
+    const none = spawnSync('bash', [start, 'postgres'], { env, encoding: 'utf8', timeout: 20_000 });
+    expect(none.status).toBe(0);
+    expect(existsSync(log)).toBe(false);
   });
 });

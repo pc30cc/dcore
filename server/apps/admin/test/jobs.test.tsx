@@ -834,6 +834,57 @@ describe('the backups card', () => {
     expect(b.queryByRole('table')).toBeNull();
   });
 
+  it('lists the stores that take a copy of each backup, each with its newest copy, its size and its state', async () => {
+    const withStores = backups({
+      stores: [
+        { memberId: 1, name: 'R2 mirror', on: true, newestAt: '2026-11-28T03:10:00.000Z', sizeBytes: 3 * GB / 2, copies: 14, state: 'ok', code: null, triedAt: '2026-11-28T03:20:00.000Z' },
+        { memberId: 2, name: 'NAS backup', on: true, newestAt: '2026-11-27T03:10:00.000Z', sizeBytes: GB, copies: 13, state: 'failing', code: 'connection', triedAt: '2026-11-28T03:30:00.000Z' },
+        { memberId: 4, name: 'New mirror', on: true, newestAt: null, sizeBytes: null, copies: 0, state: 'late', code: null, triedAt: null },
+      ],
+    });
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => withStores }));
+    const b = await card('Backups');
+    expect(b.getByText('Copies on storage')).toBeTruthy();
+    const items = b.getAllByRole('listitem');
+    expect(items.map((item) => item.getAttribute('data-member'))).toEqual(['1', '2', '4']);
+    const [mirror, nas, fresh] = items as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(mirror).getByText('R2 mirror').tagName).toBe('BDI');
+    expect(within(mirror).getByText('Up to date')).toBeTruthy();
+    expect(plain(mirror.textContent)).toContain(plain(`Newest ${unbreakable(formatDateTime('2026-11-28T03:10:00.000Z', 'en'))}, 1.5 GB`));
+    expect(within(nas).getByText('Failing')).toBeTruthy();
+    expect(nas.textContent).toContain('Connection failed');
+    expect(within(fresh).getByText('Late')).toBeTruthy();
+    expect(fresh.textContent).not.toContain('Newest');
+  });
+
+  it('shows a role other than the owner one line: how many stores take a copy and the worst state, no store named', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => backups({ storesSummary: { count: 3, worst: 'failing' } }) }));
+    const b = await card('Backups');
+    expect(b.getByText('Copies on storage')).toBeTruthy();
+    expect(b.queryAllByRole('listitem')).toEqual([]);
+    const summary = b.getByText('Copied to 3 stores').closest<HTMLElement>('[data-slot="backup-stores-summary"]')!;
+    expect(within(summary).getByText('Failing')).toBeTruthy();
+    expect(summary.querySelector('[data-member]')).toBeNull();
+  });
+
+  it('draws no summary line when no store is marked, and a summary without a state as a count alone', async () => {
+    const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => backups({ storesSummary: { count: 0, worst: null } }) }));
+    expect((await card('Backups')).queryByText('Copies on storage')).toBeNull();
+    view.unmount();
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => backups({ storesSummary: { count: 1, worst: null } }) }));
+    const b = await card('Backups');
+    const line = b.getByText('Copied to 1 store').closest<HTMLElement>('[data-slot="backup-stores-summary"]')!;
+    expect(line.querySelector('[data-backup-state]')).toBeNull();
+  });
+
+  it('draws no store list when none is marked, or when the answer predates the list', async () => {
+    const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => backups({ stores: [] }) }));
+    expect((await card('Backups')).queryByText('Copies on storage')).toBeNull();
+    view.unmount();
+    renderPanel('/system/jobs', api());
+    expect((await card('Backups')).queryByText('Copies on storage')).toBeNull();
+  });
+
   it('shows grey rows while it loads, and its error with a retry on its own', async () => {
     const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => new Promise(() => undefined) }));
     expect((await card('Backups', { loaded: false })).getByText('Loading…')).toBeTruthy();

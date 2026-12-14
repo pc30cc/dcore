@@ -331,6 +331,8 @@ export const fa = {
   'jobs.backups.lastGood': 'آخرین پشتیبان موفق',
   'jobs.backups.lastGood.none': 'هنوز نیست',
   'jobs.backups.kept': 'مدت نگه داشتن',
+  'jobs.backups.stores': 'کپی در فضاهای ذخیره',
+  'jobs.backups.storesCount': 'کپی روی {count} فضای ذخیره',
   'jobs.backups.col.finished': 'پایان',
   'jobs.backups.col.took': 'مدت',
   'jobs.backups.col.result': 'نتیجه',

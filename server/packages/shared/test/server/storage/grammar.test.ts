@@ -3,6 +3,11 @@ import { composeId, idParts } from '../../../src/index.js';
 import {
   StorageGrammarError,
   assertOurs,
+  backupFileTime,
+  isBackupCopy,
+  storageBackupName,
+  storageBackupPrefix,
+  storageBackupTempName,
   ftpLeafOf,
   ftpTempPath,
   ftpVariantPath,
@@ -144,5 +149,72 @@ describe('the key grammar', () => {
       expect(isOurs(s3, name), name).toBe(false);
     }
     expect(() => storageImageProbeKey(at, 'short')).toThrow(TypeError);
+  });
+});
+
+describe('the database backup copies\' names', () => {
+  const deployment = 'a'.repeat(32);
+  const ownMark = storageMarkKey(deployment, 'b'.repeat(32));
+  const s3 = { kind: 's3' as const, primary: false, ownMark };
+  const ftp = { kind: 'ftp' as const, primary: false, ownMark };
+  const file = 'app-20261214T031700Z.dump.gpg';
+
+  it('reads the stamp of a name pg-backup writes, and refuses every other name, a path or a date that does not exist', () => {
+    expect(backupFileTime(file)).toBe(Date.UTC(2026, 11, 14, 3, 17, 0));
+    expect(backupFileTime('app_prod_2-20260101T000000Z.dump.gpg')).toBe(Date.UTC(2026, 0, 1));
+    for (const name of [
+      `${file}.partial`,
+      `${file}.part`,
+      `.part-${file}`,
+      `db/${file}`,
+      `/backups/${file}`,
+      `../${file}`,
+      'App-20261214T031700Z.dump.gpg',
+      'app-20261331T031700Z.dump.gpg',
+      'app-20261214T251700Z.dump.gpg',
+      'app-20261214T031700Z.dump',
+      `${'a'.repeat(64)}-20261214T031700Z.dump.gpg`,
+      `${file}\n`,
+      '',
+    ]) {
+      expect(backupFileTime(name), JSON.stringify(name)).toBeNull();
+    }
+  });
+
+  it('names a copy db/<deployment>/<file> on S3 and db/<file> on FTP, with the FTP temporary name beside it', () => {
+    expect(storageBackupName('s3', deployment, file)).toBe(`db/${deployment}/${file}`);
+    expect(storageBackupName('ftp', deployment, file)).toBe(`db/${file}`);
+    expect(storageBackupTempName(file)).toBe(`db/.part-${file}`);
+    // Where a member's copies (and its uploads in progress) are looked for: this deployment's own folder on S3.
+    expect(storageBackupPrefix('s3', deployment)).toBe(`db/${deployment}/`);
+    expect(storageBackupPrefix('ftp', deployment)).toBe('db');
+    expect(() => storageBackupPrefix('s3', '../x')).toThrow(TypeError);
+    for (const bad of [`../${file}`, `x/${file}`, `${file}.partial`]) {
+      expect(() => storageBackupName('s3', deployment, bad), bad).toThrow(TypeError);
+      expect(() => storageBackupName('ftp', deployment, bad), bad).toThrow(TypeError);
+      expect(() => storageBackupTempName(bad), bad).toThrow(TypeError);
+    }
+  });
+
+  it('takes a copy as ours only under this deployment\'s id on S3 (by the member\'s own mark), never on the deployment store or without a mark', () => {
+    expect(isOurs(s3, `db/${deployment}/${file}`)).toBe(true);
+    expect(isBackupCopy(s3, `db/${deployment}/${file}`)).toBe(true);
+    expect(isOurs(s3, `db/${'c'.repeat(32)}/${file}`)).toBe(false);
+    expect(isOurs({ ...s3, ownMark: null }, `db/${deployment}/${file}`)).toBe(false);
+    expect(isOurs({ ...s3, primary: true }, `db/${deployment}/${file}`)).toBe(false);
+    for (const name of [`db/${file}`, `db/${deployment}/${file}.partial`, `db/${deployment}/x/${file}`, `db/${deployment}/../${file}`, `db/${deployment}/app-20261331T031700Z.dump.gpg`]) {
+      expect(isOurs(s3, name), name).toBe(false);
+    }
+    expect(() => assertOurs(s3, `db/${deployment}/../${file}`)).toThrow(StorageGrammarError);
+  });
+
+  it('takes db/<file>, its temporary name and the db folder as ours on FTP, and nothing deeper', () => {
+    expect(isOurs(ftp, `db/${file}`)).toBe(true);
+    expect(isOurs(ftp, `db/.part-${file}`)).toBe(true);
+    expect(isOurs(ftp, 'db', 'rmd')).toBe(true);
+    for (const name of [`db/${deployment}/${file}`, `db/.part-${file}.x`, `db/sub/${file}`, `db/${file}.partial`, `../db/${file}`]) {
+      expect(isOurs(ftp, name), name).toBe(false);
+    }
+    expect(isOurs(ftp, 'db/sub', 'rmd')).toBe(false);
   });
 });

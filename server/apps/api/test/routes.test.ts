@@ -382,6 +382,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PUT', '/v1/admin/storage/members/{id}', '200', true],
   ['POST', '/v1/admin/storage/members/{id}/test', '202', true],
   ['PUT', '/v1/admin/storage/members/{id}/state', '200', true],
+  ['PUT', '/v1/admin/storage/members/{id}/backups', '200', true],
   ['POST', '/v1/admin/storage/members/{id}/resync', '202', true],
   ['POST', '/v1/admin/storage/members/{id}/remove', '200', true],
   ['POST', '/v1/admin/storage/members/{id}/mark', '200', true],

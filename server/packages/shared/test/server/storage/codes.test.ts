@@ -46,7 +46,7 @@ describe('storage queues', () => {
   it('run the copy lane and the control lane apart, every job named', () => {
     expect(queueNames).toContain('storage');
     expect(queueNames).toContain('storage-ctl');
-    expect(queueJobs.storage).toEqual(['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep']);
+    expect(queueJobs.storage).toEqual(['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep', 'backups']);
     expect(queueJobs['storage-ctl']).toEqual(['test', 'mark', 'tick', 'daily', 'weekly']);
   });
 
@@ -58,5 +58,6 @@ describe('storage queues', () => {
     expect(runnableTasks.filter((t) => t.queue === 'storage-ctl').map((t) => t.name)).toEqual(['daily', 'weekly']);
     expect(isRunnable('storage-ctl', 'tick')).toBe(false);
     expect(isRunnable('storage', 'walk')).toBe(false);
+    expect(isRunnable('storage', 'backups')).toBe(false);
   });
 });

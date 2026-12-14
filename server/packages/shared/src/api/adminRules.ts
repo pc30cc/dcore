@@ -282,6 +282,8 @@ export const auditActions = [
   'system.task_run',
   'system.alert_mute',
   'system.alert_test',
+  /** A storage pool member's database backup copies turned on or off (`{ on }`). */
+  'storage.member_backups',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

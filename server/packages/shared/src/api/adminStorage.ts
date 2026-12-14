@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storageDeleteError } from '../codes.js';
 import { timeSchema } from './common.js';
 import { adminRefSchema, sideEffectsSchema } from './adminUsers.js';
 
@@ -545,6 +546,13 @@ export const adminStorageStateSchema = z.strictObject({
 });
 export type AdminStorageState = z.infer<typeof adminStorageStateSchema>;
 
+/** `PUT /v1/admin/storage/members/{id}/backups`: the database backup copies on or off (on: the store on and its current settings tested). */
+export const adminStorageBackupsSchema = z.strictObject({
+  baseVersion: storageBaseVersionSchema,
+  on: z.boolean(),
+});
+export type AdminStorageBackups = z.infer<typeof adminStorageBackupsSchema>;
+
 /** `never_on`: a store never turned on and owing no delete is removed at once, reachable or not (its Test's mark and probes may stay there). */
 export const storageRemoveModes = ['empty', 'abandon', 'wiped', 'same_store', 'never_on'] as const;
 export type StorageRemoveMode = (typeof storageRemoveModes)[number];
@@ -619,6 +627,69 @@ const secretView = z.object({
   /** A keyed fingerprint (it cannot be compared with a plain hash). */
   keyed: z.boolean(),
 });
+
+// ─── Database backup copies ─────────────────────────────────────────────────
+
+/** Only the done backup runs that finished this recently are measured (the backup task runs nightly). */
+export const STORAGE_BACKUP_RUNS_MS = 26 * 3_600_000;
+/** A done run whose file is not on a marked store this long after the run ended makes that store `late`. */
+export const STORAGE_BACKUP_LATE_AFTER_MS = 2 * 3_600_000;
+/** A backup file is copied in parts of this size (S3 multipart; a file under it goes in one PUT). */
+export const STORAGE_BACKUP_PART_BYTES = 16 * 1024 * 1024;
+/** A backup file above this size is not copied (`too_large`). */
+export const STORAGE_BACKUP_MAX_BYTES = 50 * 1024 ** 3;
+
+/**
+ * A marked store's backup copies: `failing` when the last attempt failed, `late` when a done run of the last 26 hours
+ * is not there 2 hours after it ended, `none` without any copy, else `ok`.
+ */
+export const storageBackupStates = ['ok', 'late', 'failing', 'none'] as const;
+export type StorageBackupState = (typeof storageBackupStates)[number];
+/** Why the last attempt failed: the pool's error list, a file above the size limit, and a local file that could not be read. */
+export const storageBackupCodes = [...storageDeleteError.names, 'too_large', 'local_read'] as const;
+export type StorageBackupCode = (typeof storageBackupCodes)[number];
+
+export const storageBackupViewSchema = z.object({
+  /** New backup files are copied there while the store is on. */
+  on: z.boolean(),
+  /** The newest copy's run time (its file's stamp), or null without one. */
+  newestAt: timeSchema.nullable(),
+  /** The newest copy's size, or null without one. */
+  sizeBytes: count.nullable(),
+  /** The copies recorded there (each removed once its delete is proven). */
+  copies: count,
+  /** Null for a store that is not marked (its copies and newest copy still show while it holds some). */
+  state: z.enum(storageBackupStates).nullable(),
+  /** With `failing`: the last attempt's code. */
+  code: z.enum(storageBackupCodes).nullable(),
+  /** When the last attempt ended (copied or failed); null before any, and for a store that is not marked. */
+  triedAt: timeSchema.nullable(),
+});
+export type StorageBackupView = z.infer<typeof storageBackupViewSchema>;
+
+/** The worst of some stores' states (`failing`, then `late`, then `none`), or null without any. */
+export function storageBackupWorst(states: readonly StorageBackupState[]): StorageBackupState | null {
+  for (const state of ['failing', 'late', 'none', 'ok'] as const) if (states.includes(state)) return state;
+  return null;
+}
+
+/** The state of a marked store's backup copies (see {@link storageBackupStates}); a run's file is there when the newest copy is not older than the run's start. */
+export function storageBackupState(input: {
+  newestStampMs: number | null;
+  lastAttempt: { ok: boolean } | null;
+  doneRuns: readonly { startedMs: number; finishedMs: number }[];
+  nowMs: number;
+}): StorageBackupState {
+  if (input.lastAttempt !== null && !input.lastAttempt.ok) return 'failing';
+  const late = input.doneRuns.some(
+    (run) =>
+      input.nowMs - run.finishedMs <= STORAGE_BACKUP_RUNS_MS &&
+      input.nowMs - run.finishedMs > STORAGE_BACKUP_LATE_AFTER_MS &&
+      (input.newestStampMs === null || input.newestStampMs < Math.floor(run.startedMs / 1_000) * 1_000),
+  );
+  if (late) return 'late';
+  return input.newestStampMs === null ? 'none' : 'ok';
+}
 
 export const adminStorageMemberSchema = z.object({
   id: z.number().int().nonnegative(),
@@ -715,6 +786,8 @@ export const adminStorageMemberSchema = z.object({
     wiped: z.enum(storageRemoveBlocks).nullable(),
     sameStore: z.enum(storageRemoveBlocks).nullable(),
   }),
+  /** The database backup copies: null where they are never offered (the deployment store, an old one). Absent from answers before this field existed. */
+  backups: storageBackupViewSchema.nullable().optional(),
   version: storageBaseVersionSchema,
   updatedAt: timeSchema,
   updatedBy: adminRefSchema.nullable(),

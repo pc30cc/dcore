@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { STORAGE_REQUEST_ALTERED, adminStoragePoolSchema, adminStorageWriteSchema, adminStatsLiveSchema } from '@app/shared';
+import { STORAGE_REQUEST_ALTERED, adminStoragePoolSchema, adminStorageWriteSchema, adminStatsLiveSchema, problemSchemaFor } from '@app/shared';
 import { envMemberPlaces, storageJobIds } from '@app/shared/server';
 import { storageHeldRestored } from '@app/db';
 import type { LightMyRequestResponse } from 'fastify';
@@ -81,6 +81,7 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
       'PUT /v1/admin/storage/members/:id',
       'POST /v1/admin/storage/members/:id/test',
       'PUT /v1/admin/storage/members/:id/state',
+      'PUT /v1/admin/storage/members/:id/backups',
       'POST /v1/admin/storage/members/:id/resync',
       'POST /v1/admin/storage/members/:id/remove',
       'POST /v1/admin/storage/members/:id/mark',
@@ -298,6 +299,166 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     const primary = await put('/v1/admin/storage/members/0/state', { baseVersion: zero.version, enabled: false });
     expect(primary.statusCode).toBe(409);
     expect(reason(primary)).toBe('primary_locked');
+  });
+
+  describe('the database backup copies', () => {
+    const HOUR = 3_600_000;
+    /** A backup file's name stamped at `ms` (as pg-backup names it, to the second). */
+    const fileAt = (ms: number) => `app-${new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.dump.gpg`;
+    const backups = (id: number, body: Record<string, unknown>, session: AdminSession = owner) => put(`/v1/admin/storage/members/${id}/backups`, body, session);
+    const fresh = async (id: number) => storageMember(h, owner.accessToken, id);
+    /** A member that is on (its Test fresh and passing), the way the state route leaves it. */
+    async function onMember(body: Record<string, unknown> = s3Member()): Promise<{ id: number; name: string }> {
+      const member = await createStorage(h, owner.accessToken, body);
+      await recordTest(h, member.id);
+      const on = await put(`/v1/admin/storage/members/${member.id}/state`, { baseVersion: (await fresh(member.id)).version, enabled: true, confirmName: member.name });
+      expect(on.statusCode, on.body).toBe(200);
+      return { id: member.id, name: member.name };
+    }
+
+    it('turns on only for a store that is on, with a fresh passing Test of its current keys and settings; owner only, audited with { on }', async () => {
+      const off = await createStorage(h, owner.accessToken);
+      expect(off.backups).toEqual({ on: false, newestAt: null, sizeBytes: null, copies: 0, state: null, code: null, triedAt: null });
+      expect(field(await backups(off.id, { baseVersion: off.version, on: true }))).toMatchObject({ pointer: '/on', code: 'invalid' });
+      const member = await onMember();
+      // The Turn-on check: a Test older than 30 minutes, or of other keys, no longer unlocks it.
+      await recordTest(h, member.id, { atMs: Date.now() - 31 * 60_000 });
+      expect(field(await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true }))).toMatchObject({ pointer: '/on', code: 'test_required' });
+      await recordTest(h, member.id, { version: 'other-version' });
+      expect(field(await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true }))).toMatchObject({ pointer: '/on', code: 'test_required' });
+      await recordTest(h, member.id);
+      // Not the owner: refused before anything is read.
+      for (const session of [adminRole, delegated]) expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true }, session)).statusCode).toBe(403);
+      // A stale base version.
+      expect(reason(await backups(member.id, { baseVersion: 'A'.repeat(22), on: true }))).toBe('storage_changed');
+      const before = Number(await h.redis.get(`${h.prefix}cfg:v`));
+      const on = await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true });
+      expect(on.statusCode, on.body).toBe(200);
+      expect(statements(on)).toBeLessThanOrEqual(3);
+      expect(on.headers['cache-control']).toBe('no-store');
+      const view = adminStorageWriteSchema.parse(on.json()).member;
+      expect(view.backups).toEqual({ on: true, newestAt: null, sizeBytes: null, copies: 0, state: 'none', code: null, triedAt: null });
+      expect(await row<{ backups: boolean }>(db, 'SELECT backups FROM storage_members WHERE id = $1', [member.id])).toEqual({ backups: true });
+      expect(Number(await h.redis.get(`${h.prefix}cfg:v`))).toBeGreaterThan(before);
+      const audits = await auditRows(db, { action: 'storage.member_backups', targetType: AUDIT_TARGET_STORAGE, targetId: member.id });
+      expect(audits.map((a) => a.detail)).toEqual([{ name: member.name, on: true }]);
+      // On again: nothing written, no audit row.
+      expect((await backups(member.id, { baseVersion: view.version, on: true })).statusCode).toBe(200);
+      expect(await auditRows(db, { action: 'storage.member_backups', targetType: AUDIT_TARGET_STORAGE, targetId: member.id })).toHaveLength(1);
+      // Off needs nothing (the store turned off keeps its switch; no new copy goes there while it is off).
+      await recordTest(h, member.id, { atMs: Date.now() - 2 * HOUR });
+      const offAnswer = await backups(member.id, { baseVersion: view.version, on: false });
+      expect(offAnswer.statusCode, offAnswer.body).toBe(200);
+      expect(adminStorageWriteSchema.parse(offAnswer.json()).member.backups).toMatchObject({ on: false, state: null });
+      expect((await auditRows(db, { action: 'storage.member_backups', targetType: AUDIT_TARGET_STORAGE, targetId: member.id })).map((a) => a.detail)).toEqual([
+        { name: member.name, on: true },
+        { name: member.name, on: false },
+      ]);
+      // The deployment store keeps the backups on its own volume: never marked, never shown with them.
+      const zero = await fresh(0);
+      expect(zero.backups).toBeNull();
+      const primary = await backups(0, { baseVersion: zero.version, on: true });
+      expect(primary.statusCode).toBe(409);
+      expect(reason(primary)).toBe('primary_locked');
+      await expect(db.sql.query('UPDATE storage_members SET backups = true WHERE id = 0')).rejects.toMatchObject({ code: '23514' });
+    });
+
+    it('turns the switch off on a store being emptied or abandoned; a removed store answers 404 as the pool\'s other writes there do, never 500', async () => {
+      for (const status of [3, 5]) {
+        const member = await onMember();
+        await recordTest(h, member.id);
+        expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true })).statusCode).toBe(200);
+        await db.sql.query('UPDATE storage_members SET status = $2 WHERE id = $1', [member.id, status]);
+        const answer = await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: false });
+        expect(answer.statusCode, answer.body).toBe(200);
+        expect(await row<{ backups: boolean }>(db, 'SELECT backups FROM storage_members WHERE id = $1', [member.id])).toEqual({ backups: false });
+      }
+      const member = await onMember();
+      await recordTest(h, member.id);
+      expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true })).statusCode).toBe(200);
+      const version = (await fresh(member.id)).version;
+      await db.sql.query('UPDATE storage_members SET status = 4 WHERE id = $1', [member.id]);
+      const off = await backups(member.id, { baseVersion: version, on: false });
+      const rename = await put(`/v1/admin/storage/members/${member.id}`, { baseVersion: version, name: 'renamed' });
+      for (const answer of [off, rename]) {
+        expect(answer.statusCode, answer.body).toBe(404);
+        problemSchemaFor('not_found').parse(answer.json());
+      }
+      expect(await row<{ backups: boolean }>(db, 'SELECT backups FROM storage_members WHERE id = $1', [member.id])).toEqual({ backups: true });
+    });
+
+    it('shows no state for a store that is not marked, and turning the switch off clears its last attempt\'s record', async () => {
+      const member = await onMember();
+      await recordTest(h, member.id);
+      // On but not marked: its copies (none) and no state at all.
+      expect((await fresh(member.id)).backups).toEqual({ on: false, newestAt: null, sizeBytes: null, copies: 0, state: null, code: null, triedAt: null });
+      expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true })).statusCode).toBe(200);
+      const key = h.app.keys.storageBackupAttempt(member.id);
+      await h.redis.hset(key, 'at', String(Date.now() - 60_000), 'ok', '0', 'code', 'auth', 'fails', '3', 'until', String(Date.now() + HOUR));
+      expect((await fresh(member.id)).backups).toMatchObject({ state: 'failing', code: 'auth' });
+      // A copy kept from before still shows once it is unmarked.
+      await db.sql.query('INSERT INTO storage_backup_copies (member_id, file, size_bytes) VALUES ($1, $2, 5)', [member.id, fileAt(Date.now() - HOUR)]);
+      const off = await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: false });
+      expect(off.statusCode, off.body).toBe(200);
+      expect(adminStorageWriteSchema.parse(off.json()).member.backups).toMatchObject({ on: false, copies: 1, sizeBytes: 5, state: null, code: null, triedAt: null });
+      expect(await h.redis.exists(key)).toBe(0);
+      // Marked again: it starts from nothing (no wait carried over).
+      expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true })).statusCode).toBe(200);
+      expect((await fresh(member.id)).backups).toMatchObject({ on: true, state: 'ok', code: null, triedAt: null });
+      await db.sql.query('DELETE FROM storage_backup_copies WHERE member_id = $1', [member.id]);
+    });
+
+    it('shows the newest copy (its run\'s time), its size and the state: none, ok, late, failing with its code; no host, name or key on the wire', async () => {
+      const member = await onMember();
+      await recordTest(h, member.id);
+      expect((await backups(member.id, { baseVersion: (await fresh(member.id)).version, on: true })).statusCode).toBe(200);
+      const now = Date.now();
+      await db.sql.query('DELETE FROM backup_runs');
+      const run = async (startedAgoMs: number, finishedAgoMs: number, outcome = 0) =>
+        db.sql.query(
+          `INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days)
+           VALUES (to_timestamp($1::double precision / 1000), to_timestamp($2::double precision / 1000), $3, 10, 0, 14)`,
+          [now - startedAgoMs, now - finishedAgoMs, outcome],
+        );
+      const copy = async (stampMs: number, size: number) =>
+        db.sql.query('INSERT INTO storage_backup_copies (member_id, file, size_bytes) VALUES ($1, $2, $3)', [member.id, fileAt(stampMs), size]);
+      // A run that ended an hour ago, not copied yet: within the 2 hours, so not late; nothing there yet.
+      await run(HOUR + 10 * 60_000, HOUR);
+      expect((await fresh(member.id)).backups).toMatchObject({ on: true, state: 'none', copies: 0, newestAt: null });
+      // That run's file copied (stamped when the run began): ok, its time and size shown.
+      const stamp = Math.floor((now - HOUR - 10 * 60_000) / 1_000) * 1_000 + 1_000;
+      await copy(stamp - 86_400_000, 900);
+      await copy(stamp, 1_234_567);
+      expect((await fresh(member.id)).backups).toEqual({ on: true, newestAt: new Date(stamp).toISOString(), sizeBytes: 1_234_567, copies: 2, state: 'ok', code: null, triedAt: null });
+      // Only the older copy left. A run that failed is never measured: ok.
+      await db.sql.query('DELETE FROM backup_runs');
+      await db.sql.query('DELETE FROM storage_backup_copies WHERE member_id = $1 AND file = $2', [member.id, fileAt(stamp)]);
+      await run(3 * HOUR + 10 * 60_000, 3 * HOUR, 2);
+      expect((await fresh(member.id)).backups).toMatchObject({ state: 'ok', copies: 1, sizeBytes: 900 });
+      // A done run that ended 3 hours ago, whose file is not there: late.
+      await run(3 * HOUR + 10 * 60_000, 3 * HOUR);
+      expect((await fresh(member.id)).backups).toMatchObject({ state: 'late', copies: 1, sizeBytes: 900, newestAt: new Date(stamp - 86_400_000).toISOString() });
+      // One that ended more than 26 hours ago is no longer measured.
+      await db.sql.query('DELETE FROM backup_runs');
+      await run(27 * HOUR + 10 * 60_000, 27 * HOUR);
+      expect((await fresh(member.id)).backups?.state).toBe('ok');
+      await run(3 * HOUR + 10 * 60_000, 3 * HOUR);
+      // The last attempt failed (the worker's record): failing, with the pool's code and when.
+      const triedAt = now - 5 * 60_000;
+      await h.redis.hset(h.app.keys.storageBackupAttempt(member.id), 'at', String(triedAt), 'ok', '0', 'code', 'auth');
+      const failing = await fresh(member.id);
+      expect(failing.backups).toMatchObject({ state: 'failing', code: 'auth', triedAt: new Date(triedAt).toISOString() });
+      // A code outside the list reads as other; a copy proven whole since: no longer failing.
+      await h.redis.hset(h.app.keys.storageBackupAttempt(member.id), 'code', 'https://example.com/x');
+      expect((await fresh(member.id)).backups).toMatchObject({ state: 'failing', code: 'other' });
+      await h.redis.hset(h.app.keys.storageBackupAttempt(member.id), 'ok', '1', 'code', '');
+      expect((await fresh(member.id)).backups).toMatchObject({ state: 'late', code: null });
+      // Nothing of the store's place or keys, and no file name, rides on the backups view.
+      const wire = JSON.stringify(failing.backups);
+      for (const secret of [fileAt(stamp - 86_400_000), 'dump.gpg', 'example.com', String(failing.location?.privateBucket ?? 'no-bucket')]) expect(wire).not.toContain(secret);
+      await h.redis.del(h.app.keys.storageBackupAttempt(member.id));
+      await db.sql.query('DELETE FROM backup_runs');
+    });
   });
 
   it('shows a walk whose next run is delayed as waiting until then; its lease, still held, keeps reading running and refusing a resync until it lapses; nothing waits once it ended', async () => {

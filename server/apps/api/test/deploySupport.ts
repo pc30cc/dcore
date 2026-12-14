@@ -13,6 +13,7 @@ interface ComposeService {
   build?: { context?: string; dockerfile?: string; target?: string };
   entrypoint?: string[] | string;
   healthcheck?: { test?: string[] | string };
+  volumes?: string[];
 }
 
 export function composeServices(): Record<string, ComposeService> {

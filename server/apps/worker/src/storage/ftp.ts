@@ -6,15 +6,19 @@ import {
   OutboundError,
   STORAGE_DEADLINES,
   STORAGE_GRAMMAR,
+  StorageGrammarError,
   assertOurs,
   canonicalStorageHost,
   ftpListingReadFolder,
   ftpNameGone,
   ftpReplyAdmitsFailure,
   ftpTempPath,
+  isBackupCopy,
+  isLocalRead,
   networkErrorCode,
   normalizeFtpFolder,
   parseMarkKey,
+  storageBackupTempName,
   type FtpListing,
   type OutboundGuard,
   type SizeReply,
@@ -25,6 +29,7 @@ import {
   type StorageDriver,
   type StorageDriverLane,
   type StorageErrorClass,
+  type StorageFileSource,
   type StorageListPage,
   type StorageMarks,
 } from '@app/shared/server';
@@ -401,6 +406,13 @@ export class FtpSession {
     await this.run('STOR', signal, 2, () => this.client.uploadFrom(Readable.from([Buffer.from(body)]), path));
   }
 
+  /** STOR of a stream opened for this call (a file read in chunks, never held whole). */
+  async storFrom(rel: string, open: () => Readable, signal?: AbortSignal): Promise<void> {
+    const path = this.abs(rel);
+    if (hasControl(path)) throw new FtpError('STOR', 'invalid', 'other');
+    await this.run('STOR', signal, 2, () => this.client.uploadFrom(open(), path));
+  }
+
   /** RETR, refused past `maxBytes` (the connection then ends); null when the server answers 550. */
   async retr(rel: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array | null> {
     const path = this.abs(rel);
@@ -426,6 +438,21 @@ export class FtpSession {
   async rename(from: string, to: string, signal?: AbortSignal): Promise<void> {
     await this.send('RNFR', `RNFR ${this.abs(from)}`, signal);
     await this.send('RNTO', `RNTO ${this.abs(to)}`, signal);
+  }
+
+  /** MDTM: when a file was last written (epoch ms, UTC), or null when the server does not say (any other reply). */
+  async mdtm(rel: string, signal?: AbortSignal): Promise<number | null> {
+    let message: string;
+    try {
+      message = (await this.send('MDTM', `MDTM ${this.abs(rel)}`, signal)).message;
+    } catch (error) {
+      if (error instanceof FtpError && error.reply > 0) return null;
+      throw error;
+    }
+    const m = /^213 +(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.\d{1,3})?\s*$/.exec(message);
+    if (!m) return null;
+    const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+    return Number.isFinite(ms) ? ms : null;
   }
 
   async mkd(rel: string, signal?: AbortSignal): Promise<number> {
@@ -724,14 +751,17 @@ export class FtpMemberDriver implements StorageDriver {
 
   /**
    * Runs `fn` on one session (never nested: a session is held until `fn` ends). A kept session that broke is
-   * replaced once. The outcome goes to the member's lane (breaker, slow share, the Test's codes).
+   * replaced once. The outcome goes to the member's lane (breaker, slow share, the Test's codes). With `source` (a
+   * streamed backup copy) the slow share hears nothing, and a failure while that file failed to read is the file's:
+   * nothing of the member's hears it, and it is never retried.
    */
-  async withSession<T>(ctx: StorageCallContext | undefined, fn: (session: FtpSession) => Promise<T>, op: StorageCallOp = 'list', phases?: FtpPhaseReport): Promise<T> {
+  async withSession<T>(ctx: StorageCallContext | undefined, fn: (session: FtpSession) => Promise<T>, op: StorageCallOp = 'list', phases?: FtpPhaseReport, source?: StorageFileSource): Promise<T> {
     const signal = ctx?.signal;
     const started = performance.now();
+    const streamed = source !== undefined;
     const outcome = async (cls: StorageErrorClass | 'ok', code: string | null, status: number) => {
       try {
-        await this.input.lane?.afterCall({ memberId: this.memberId, op, ms: performance.now() - started, cls, code, status });
+        await this.input.lane?.afterCall({ memberId: this.memberId, op, ms: performance.now() - started, cls, code, status, ...(streamed ? { streamed } : {}) });
       } catch {
         // A lane that cannot record never turns an answer into another one.
       }
@@ -754,6 +784,12 @@ export class FtpMemberDriver implements StorageDriver {
         await outcome('ok', null, 200);
         return value;
       } catch (error) {
+        const local = source?.failure ?? (isLocalRead(error) ? error : null);
+        if (local) {
+          session.kill();
+          await this.release(session, transient);
+          throw local;
+        }
         const e = ftpErrorOf('call', error, signal);
         const retry = attempt === 1 && session.reused && e.cls === 'connection' && e.reply === 0 && !signal?.aborted;
         if (e.reply === 0) session.kill();
@@ -783,6 +819,38 @@ export class FtpMemberDriver implements StorageDriver {
   async put(bucket: StorageBucket, name: string, body: Uint8Array, options: StorageCallContext & { contentType: string; cacheControl?: string | undefined }): Promise<void> {
     this.bucket(bucket);
     await this.withSession(options, (s) => ftpWrite(s, name, body, options.signal), 'put');
+  }
+
+  /** A database backup copy: one STOR into `db/.part-<file>`, its SIZE, then a rename to `db/<file>` (the temporary name deleted on a failure). */
+  async putFile(bucket: StorageBucket, name: string, source: StorageFileSource, options: StorageCallContext & { contentType: string }): Promise<void> {
+    this.bucket(bucket);
+    const file = STORAGE_GRAMMAR.ftpBackup.exec(name)?.[1];
+    if (file === undefined || !isBackupCopy({ kind: 'ftp', primary: false, ownMark: this.input.ownMark }, name)) throw new StorageGrammarError('write');
+    await this.withSession(options, (s) => ftpWriteFile(s, name, storageBackupTempName(file), source, options.signal), 'put', undefined, source);
+  }
+
+  /**
+   * The temporary names of backup copies (`db/.part-<file>`) last written before `beforeMs` (their MDTM): a STOR that
+   * ended without its rename. None unless the folder's listing shows dot names (MLSD or `LIST -a`), and none whose
+   * time the server does not give.
+   */
+  async backupLeftovers(beforeMs: number, ctx?: StorageCallContext): Promise<string[]> {
+    return this.withSession(
+      ctx,
+      async (s) => {
+        const listing = await s.list('db', ctx?.signal);
+        if (listing.missing || listing.mode === 'list') return [];
+        const out: string[] = [];
+        for (const entry of listing.entries) {
+          const name = `db/${entry.name}`;
+          if (entry.dir || !STORAGE_GRAMMAR.ftpBackupTemp.test(name)) continue;
+          const at = await s.mdtm(name, ctx?.signal);
+          if (at !== null && at < beforeMs) out.push(name);
+        }
+        return out;
+      },
+      'list',
+    );
   }
 
   async delete(bucket: StorageBucket, name: string, ctx?: StorageCallContext): Promise<void> {
@@ -991,6 +1059,34 @@ export async function ftpWrite(s: FtpSession, name: string, body: Uint8Array, si
       await s.rename(temp, name, signal);
     }
     await sized(name, 'RNTO');
+  } catch (error) {
+    if (!s.dead) await s.dele(temp, signal).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * A backup copy on a session: one STOR of the file into its temporary name (made again once if its folder went
+ * meanwhile), its SIZE must answer the file's size, then the name it replaces is deleted and the rename made. A
+ * failure deletes the temporary name while the connection lives.
+ */
+export async function ftpWriteFile(s: FtpSession, name: string, temp: string, source: StorageFileSource, signal?: AbortSignal): Promise<void> {
+  const folder = folderOf(name);
+  await s.ensureDir(folder, signal);
+  const open = () => Readable.from(source.read(0, source.size), { objectMode: false });
+  try {
+    try {
+      await s.storFrom(temp, open, signal);
+    } catch (error) {
+      if (!(error instanceof FtpError && error.reply === 550)) throw error;
+      s.forgetDir(folder);
+      await s.ensureDir(folder, signal);
+      await s.storFrom(temp, open, signal);
+    }
+    const sized = await s.size(temp, signal);
+    if (sized.reply !== 213 || sized.size !== source.size) throw new FtpError('STOR', 'copy_size', 'other');
+    if ((await s.size(name, signal)).reply === 213) await s.dele(name, signal);
+    await s.rename(temp, name, signal);
   } catch (error) {
     if (!s.dead) await s.dele(temp, signal).catch(() => undefined);
     throw error;

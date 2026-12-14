@@ -108,6 +108,11 @@ COPY brands /app/brands
 COPY --chmod=0644 deploy/env/worker.keep /etc/env-scrub/service.keep
 ENV BRANDS_DIR=/app/brands
 COPY --chmod=0644 deploy/node/worker-health.mjs /app/health.mjs
+# The group of the database backups' volume (gid 2468, the same in the postgres
+# image): node reads the finished backup files (dbbackup 0640) mounted read
+# only at /backups. su-exec takes the user's groups from /etc/group.
+RUN addgroup -g 2468 dbbackup \
+ && addgroup node dbbackup
 # A health check runs with the container's full environment (as docker exec
 # does), as root, so it goes through the scrub too (it reads REDIS_URL and
 # DATABASE_URL).

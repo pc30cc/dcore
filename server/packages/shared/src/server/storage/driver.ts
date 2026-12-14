@@ -1,5 +1,6 @@
 import type { StorageCopies, StorageKind } from '../../api/adminStorage.js';
 import type { BucketVersioningStatus, ObjectLockState } from '../clients/s3.js';
+import type { StorageFileSource } from './backups.js';
 import { photoUploadKey, photoVariantKey, PHOTO_VARIANT_SIZES, type PhotoVariantSize } from '../media/layout.js';
 import { ftpVariantPath } from './grammar.js';
 import type { StoragePlaceRole } from './location.js';
@@ -43,6 +44,16 @@ export interface StorageMarks {
   others: number;
 }
 
+/** What a sweep of a member's backup copy uploads in progress did. */
+export interface StorageUploadSweep {
+  /** Uploads of ours found in progress. */
+  found: number;
+  /** Aborts that failed (tried again at the next sweep). */
+  failed: number;
+  /** The pending names whose exact listing shows no upload left, to be taken out of the pending set. */
+  cleared: string[];
+}
+
 /** The raw answers of the two bucket-level reads; `proof.ts` turns them into verdicts per preset. */
 export type BucketReadOutcome<T> = { ok: true; value: T } | { ok: false; status: number; code: string | null };
 
@@ -62,6 +73,23 @@ export interface StorageDriver {
   /** An object's bytes (refused past `maxBytes`), or null when absent. */
   get(bucket: StorageBucket, name: string, options: StorageCallContext & { maxBytes: number }): Promise<Uint8Array | null>;
   put(bucket: StorageBucket, name: string, body: Uint8Array, options: StorageCallContext & { contentType: string; cacheControl?: string | undefined }): Promise<void>;
+  /**
+   * A local file streamed under a database backup copy's name (anything else throws before a call), never held whole
+   * in memory: S3, one PUT under 16 MiB, else a multipart upload in parts of 16 MiB aborted on any failure; FTP, one
+   * STOR into its temporary name, its SIZE, then a rename. Each request takes the member's rate token and reports to
+   * its lane (never to its slow share; nothing at all when the local file failed to read, `local_read`).
+   * The caller proves the copy whole by its `head`.
+   */
+  putFile?(bucket: StorageBucket, name: string, source: StorageFileSource, options: StorageCallContext & { contentType: string }): Promise<void>;
+  /**
+   * S3 only: the multipart uploads in progress of this deployment's backup copies in the private bucket are aborted,
+   * first those a listing under the backup prefix shows (stores that honour a folder prefix), then, for each pending
+   * name, those a listing with that exact name as its prefix shows (stores that list only an exact name for a
+   * prefix). Only names of the backup grammar are touched, and in the second pass only uploads whose key equals the
+   * name. Returns how many were found, how many aborts failed (tried again later), and the pending names whose
+   * listing shows no upload left (a name not of the grammar among them: nothing is ever done with it).
+   */
+  abortBackupUploads?(pending: readonly string[], ctx?: StorageCallContext): Promise<StorageUploadSweep>;
   /** Deletes a name of our grammar (anything else throws before a call). Says nothing about whether it is gone: proofs do. */
   delete(bucket: StorageBucket, name: string, ctx?: StorageCallContext): Promise<void>;
   /** One page of names under a prefix (S3) or of one folder (FTP), after `cursor`. */

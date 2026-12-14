@@ -2,6 +2,8 @@ import { backupRunsRecent, partitionsOverview, type PartitionOverviewRow } from 
 import {
   ALERT_TESTS_PER_HOUR,
   BACKUP_RUNS_SHOWN,
+  STORAGE_BACKUP_RUNS_MS,
+  storageBackupWorst,
   SYSTEM_WRITES_PER_HOUR,
   adminAlertMuteSchema,
   adminAlertMutedSchema,
@@ -68,6 +70,8 @@ import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { gifCallsOf, gifDay } from '../services/gif/index.js';
 import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
+import { isOwnerSession } from '../plugins/adminAuth.js';
+import { backupView, readBackupAttempts } from '../services/storagePool.js';
 
 /**
  * The jobs and health page (`system.read`), and its actions (`system.write`
@@ -78,7 +82,7 @@ import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
  *   GET  /v1/admin/system/streams                         write-behind streams (Valkey only)
  *   GET  /v1/admin/system/streams/:stream/dead-letters    failed entries, newest first (Valkey only)
  *   GET  /v1/admin/system/partitions                      partitions of the registered parents (1 statement)
- *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first (1 statement)
+ *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first, and the stores marked for their copies (by name for the owner; 1 statement)
  *   GET  /v1/admin/system/alerts                          the alert channels (set up or not) and each kind's state (Valkey only)
  *   POST /v1/admin/system/dead-letters/delete             by ids, or every entry up to one
  *   POST /v1/admin/system/jobs/retry                      a failed group whose late run is harmless
@@ -457,10 +461,20 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       config: { pgBudget: 1 },
       schema: { tags, summary: 'The newest backup runs and the backups\' state', response: { 200: adminSystemBackupsSchema } },
     },
-    async (_request, reply) => {
+    async (request, reply) => {
       const now = Date.now();
-      const { runs, lastDoneMs } = await backupRunsRecent(app.pg, BACKUP_RUNS_SHOWN);
+      const { runs, lastDoneMs, stores } = await backupRunsRecent(app.pg, BACKUP_RUNS_SHOWN);
       const newest = runs[0];
+      // The done runs of the last 26 hours (a nightly task: always among the runs listed) measure each marked store.
+      const doneRuns = runs.filter((run) => backupOutcome.name(run.outcome) === 'done' && now - run.finishedMs <= STORAGE_BACKUP_RUNS_MS).map((run) => ({ startedMs: run.startedMs, finishedMs: run.finishedMs }));
+      const attempts = await readBackupAttempts(app, stores.map((store) => store.id));
+      const views = stores.map((store) => ({
+        memberId: store.id,
+        name: store.name,
+        ...backupView({ on: true, copies: store.copies, newest: store.newest, doneRuns }, attempts.get(store.id) ?? null, now),
+      }));
+      // The stores by name for the owner (the storage page is the owner's); the other roles see how many and the worst state.
+      const owner = request.principal?.kind === 'admin' && isOwnerSession(request.principal.roles);
       const body: AdminSystemBackups = {
         keepDays: app.config.storagePool.backupKeepDays,
         state: backupState(newest && { outcome: backupOutcome.name(newest.outcome), finishedAtMs: newest.finishedMs }, now),
@@ -472,6 +486,9 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
           ...(run.sizeBytes === null ? {} : { sizeBytes: run.sizeBytes }),
           offsite: backupOffsite.name(run.offsite),
         })),
+        ...(owner
+          ? { stores: views }
+          : { storesSummary: { count: views.length, worst: storageBackupWorst(views.flatMap((view) => (view.state === null ? [] : [view.state]))) } }),
       };
       return reply.headers(noStore).send(body);
     },

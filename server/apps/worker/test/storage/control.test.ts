@@ -184,6 +184,20 @@ describe.skipIf(!hasDatabase || !hasRedis)('the Test, marks, the tick, the sweep
     expect(state['last_test']).toMatchObject({ ok: true, dedicated: true });
   });
 
+  it('takes a bucket holding this deployment\'s database backup copies for dedicated, and one holding another deployment\'s for not', async () => {
+    const file = 'app-20261213T031700Z.dump.gpg';
+    const ours = await addMember(b, {});
+    const view = (await b.pool.refresh(true))!;
+    await ours.store.inner.putObject(`priv${ours.id}`, `db/${view.deploymentId}/${file}`, Buffer.from('x'), { contentType: 'application/octet-stream' });
+    expect((await runTest(b, ours.id)).ok).toBe(true);
+    expect((await stateOf(b, ours.id))['last_test']).toMatchObject({ ok: true, dedicated: true });
+    const theirs = await addMember(b, {});
+    await b.pool.refresh(true);
+    await theirs.store.inner.putObject(`priv${theirs.id}`, `db/${otherDeployment(view.deploymentId)}/${file}`, Buffer.from('x'), { contentType: 'application/octet-stream' });
+    expect((await runTest(b, theirs.id)).ok).toBe(true);
+    expect((await stateOf(b, theirs.id))['last_test']).toMatchObject({ ok: true, dedicated: false });
+  });
+
   it('refuses a member whose buckets hold another deployment\'s mark', async () => {
     const m = await addMember(b, {});
     const view = (await b.pool.refresh(true))!;

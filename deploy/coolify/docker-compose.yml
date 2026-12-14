@@ -433,6 +433,8 @@ services:
       - STORAGE_CTL_CONCURRENCY=${STORAGE_CTL_CONCURRENCY:-2}
       - STORAGE_PRIMARY_MAX_RPS=${STORAGE_PRIMARY_MAX_RPS:-50}
       - STORAGE_REPAIR_CAP=${STORAGE_REPAIR_CAP:-50000}
+      # The backups' keep days (the postgres service's own): the age at which the copies on the pool's stores go.
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
       - PUBLIC_API_URL=${SERVICE_URL_API}
       - PUBLIC_ADMIN_URL=${SERVICE_URL_ADMIN}
       - PUBLIC_SITE_URL=${SERVICE_URL_WEB}
@@ -470,6 +472,9 @@ services:
       - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_LOCALE=${ALERT_LOCALE:-fa}
+    # pg-backup's files (encrypted), read only: the storage.backups job copies them to the pool's marked stores.
+    volumes:
+      - pg-backups:/backups:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "node", "/app/health.mjs"]
       interval: 30s

@@ -35,7 +35,15 @@ export const STORAGE_GRAMMAR = {
   ftpLeafFolder: /^p\/[0-9]{8}\/[0-9]{3}$/,
   ftpDayFolder: /^p\/[0-9]{8}$/,
   ftpProbeFolder: /^st-probe\/[0-9a-z]{1,11}-[A-Za-z0-9]{16}$/,
-  ftpOwnFolders: /^(?:p|tmp|st-probe|st-id)$/,
+  ftpOwnFolders: /^(?:p|tmp|st-probe|st-id|db)$/,
+  /** A database backup file as pg-backup names it (a name, never a path): `<database>-<yyyymmdd>T<hhmmss>Z.dump.gpg`. */
+  backupFile: /^[a-z0-9_]{1,63}-([0-9]{8})T([0-9]{6})Z\.dump\.gpg$/,
+  /** A backup copy in an S3 member's private bucket, under the deployment's id. */
+  s3Backup: /^db\/([0-9a-f]{32})\/([a-z0-9_]{1,63}-[0-9]{8}T[0-9]{6}Z\.dump\.gpg)$/,
+  /** A backup copy in an FTP member's folder. */
+  ftpBackup: /^db\/([a-z0-9_]{1,63}-[0-9]{8}T[0-9]{6}Z\.dump\.gpg)$/,
+  /** An FTP backup copy while its STOR runs (renamed once its size answered). */
+  ftpBackupTemp: /^db\/\.part-([a-z0-9_]{1,63}-[0-9]{8}T[0-9]{6}Z\.dump\.gpg)$/,
 } as const;
 
 /** What a delete or RMD is aimed at: the member's kind, whether it is the primary (only there `u/<id>` is ours), and its own mark. */
@@ -73,6 +81,7 @@ export function isOurs(target: GrammarTarget, name: string, operation: 'delete' 
   }
   if (STORAGE_GRAMMAR.probe.test(name)) return true;
   if (STORAGE_GRAMMAR.mark.test(name)) return target.ownMark !== null && name === target.ownMark;
+  if (isBackupCopy(target, name)) return true;
   if (target.kind === 's3') {
     const variant = STORAGE_GRAMMAR.s3Variant.exec(name);
     if (variant) return photoIdOk(variant[1]!) && versionOk(variant[2]!);
@@ -85,6 +94,59 @@ export function isOurs(target: GrammarTarget, name: string, operation: 'delete' 
   const temp = STORAGE_GRAMMAR.ftpTemp.exec(name);
   if (temp) return photoIdOk(temp[1]!) && versionOk(temp[2]!);
   return STORAGE_GRAMMAR.ftpTempProbe.test(name);
+}
+
+/**
+ * A database backup copy of this deployment (never on the deployment's own store): S3, `db/<deployment>/<file>` with
+ * the deployment of the member's own mark (no mark recorded: none is ours); FTP, `db/<file>` or its temporary name.
+ */
+export function isBackupCopy(target: GrammarTarget, name: string): boolean {
+  if (target.primary) return false;
+  if (target.kind === 's3') {
+    const m = STORAGE_GRAMMAR.s3Backup.exec(name);
+    if (!m || !backupStampOk(m[2]!)) return false;
+    const own = target.ownMark === null ? null : parseMarkKey(target.ownMark);
+    return own !== null && own.deploymentId === m[1];
+  }
+  const m = STORAGE_GRAMMAR.ftpBackup.exec(name) ?? STORAGE_GRAMMAR.ftpBackupTemp.exec(name);
+  return m !== null && backupStampOk(m[1]!);
+}
+
+/** When a backup file's run wrote it (its stamp, epoch ms), or null when the name is not a backup file's. */
+export function backupFileTime(file: string): number | null {
+  const m = STORAGE_GRAMMAR.backupFile.exec(file);
+  if (!m) return null;
+  const [d, t] = [m[1]!, m[2]!];
+  const ms = Date.UTC(Number(d.slice(0, 4)), Number(d.slice(4, 6)) - 1, Number(d.slice(6, 8)), Number(t.slice(0, 2)), Number(t.slice(2, 4)), Number(t.slice(4, 6)));
+  // Refuses a date that does not exist (20261331, 25:00): it would not read back the same.
+  const iso = new Date(ms).toISOString();
+  return Number.isFinite(ms) && iso.slice(0, 10).replaceAll('-', '') === d && iso.slice(11, 19).replaceAll(':', '') === t ? ms : null;
+}
+
+function backupStampOk(file: string): boolean {
+  return backupFileTime(file) !== null;
+}
+
+/** Where a backup file's copy is kept on a member: S3, `db/<deployment>/<file>` in its private bucket; FTP, `db/<file>`. */
+export function storageBackupName(kind: 's3' | 'ftp', deploymentId: string, file: string): string {
+  if (backupFileTime(file) === null) throw new TypeError('not a backup file name');
+  const name = kind === 's3' ? `db/${deploymentId}/${file}` : `db/${file}`;
+  if (!(kind === 's3' ? STORAGE_GRAMMAR.s3Backup : STORAGE_GRAMMAR.ftpBackup).test(name)) throw new TypeError('not a backup copy name');
+  return name;
+}
+
+/** Where a member's backup copies are listed: S3, `db/<deployment>/` (a key prefix); FTP, the folder `db`. */
+export function storageBackupPrefix(kind: 's3' | 'ftp', deploymentId: string): string {
+  if (kind === 'ftp') return 'db';
+  if (!/^[0-9a-f]{32}$/.test(deploymentId)) throw new TypeError('not a deployment id');
+  return `db/${deploymentId}/`;
+}
+
+/** An FTP backup copy's temporary name while its STOR runs. */
+export function storageBackupTempName(file: string): string {
+  const name = `db/.part-${file}`;
+  if (!STORAGE_GRAMMAR.ftpBackupTemp.test(name) || backupFileTime(file) === null) throw new TypeError('not a backup file name');
+  return name;
 }
 
 /** Throws {@link StorageGrammarError} unless {@link isOurs}: called by every delete and RMD, before the call. */

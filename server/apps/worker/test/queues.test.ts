@@ -114,6 +114,7 @@ describe('the queues the worker runs', () => {
       'storage-ctl/daily',
       'storage-ctl/tick',
       'storage-ctl/weekly',
+      'storage/backups',
 
       // support
 

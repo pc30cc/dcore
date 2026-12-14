@@ -62,7 +62,7 @@ export const queueJobs = {
   campaigns: ['tick', 'prepare', 'send', 'results', 'test', 'sweep'],
 
   // app
-  storage: ['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep'],
+  storage: ['copy', 'fanout', 'recopy', 'delete', 'walk', 'check', 'sweep', 'backups'],
   'storage-ctl': ['test', 'mark', 'tick', 'daily', 'weekly'],
 
   // support

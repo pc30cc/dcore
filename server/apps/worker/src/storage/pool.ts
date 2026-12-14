@@ -371,6 +371,7 @@ export class StoragePool {
       copiesUntil: row.copiesUntilMs === null ? null : new Date(row.copiesUntilMs),
       testedVersion: row.testedVersion,
       mark: row.mark,
+      backups: row.backups,
     };
     const detailsBase = {
       everOn: row.everOn,

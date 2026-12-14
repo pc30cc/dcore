@@ -57,9 +57,25 @@ const memberRow = z.object({
   last_check: z.unknown(),
   last_sweep: z.unknown(),
   notice: z.unknown(),
+  backups: z.boolean(),
+  backup_copies: z.coerce.number().int(),
+  backup_newest: z.object({ file: z.string(), size: z.coerce.number().int() }).nullable(),
+  backup_runs: z.array(z.object({ s: z.coerce.number().int(), f: z.coerce.number().int() })),
   primary_id: z.number().int().nonnegative(),
   rev: z.coerce.number().int(),
 });
+
+/** What a member holds of the database backups, and the done backup runs it is measured against. */
+export interface AdminStorageBackupRow {
+  /** storage_members.backups: new backup files are copied to it while it is on. */
+  on: boolean;
+  /** Its storage_backup_copies rows. */
+  copies: number;
+  /** The copy of the newest file (by its stamp), or null without one. */
+  newest: { file: string; sizeBytes: number } | null;
+  /** The done backup runs (outcome 0) that finished in the last 26 hours, newest first (epoch ms). */
+  doneRuns: { startedMs: number; finishedMs: number }[];
+}
 
 /** A member with its worker state, as the admin routes read it (codes as numbers). */
 export interface AdminStorageMemberRow {
@@ -81,6 +97,7 @@ export interface AdminStorageMemberRow {
   copiesUntilMs: number | null;
   updatedAtMs: number;
   updatedBy: { id: string; displayName: string } | null;
+  backup: AdminStorageBackupRow;
   state: {
     hasMark: boolean;
     markSeenVersion: string | null;
@@ -131,6 +148,12 @@ function memberOf(raw: unknown): { member: AdminStorageMemberRow; pool: AdminSto
       copiesUntilMs: r.copies_until_ms,
       updatedAtMs: r.updated_at_ms,
       updatedBy: r.updated_by,
+      backup: {
+        on: r.backups,
+        copies: r.backup_copies,
+        newest: r.backup_newest === null ? null : { file: r.backup_newest.file, sizeBytes: r.backup_newest.size },
+        doneRuns: r.backup_runs.map((run) => ({ startedMs: run.s, finishedMs: run.f })),
+      },
       state: {
         hasMark: r.has_mark,
         markSeenVersion: r.mark_seen_version,
@@ -168,6 +191,12 @@ function memberColumns(withSecrets: boolean): SqlFragment {
        ${msOf(sql`s.dirty_at`)} AS dirty_at_ms, s.dirty_reason, ${msOf(sql`s.walk_needed_at`)} AS walk_needed_at_ms, s.walk_reason,
        ${msOf(sql`s.failing_since`)} AS failing_since_ms, ${msOf(sql`s.last_ok_at`)} AS last_ok_at_ms, s.ok_settings_version,
        s.bucket_verdict, s.walk, s.last_test, s.last_check, s.last_sweep, s.notice,
+       m.backups,
+       (SELECT count(c.file) FROM storage_backup_copies c WHERE c.member_id = m.id) AS backup_copies,
+       (SELECT jsonb_build_object('file', c.file, 'size', c.size_bytes) FROM storage_backup_copies c WHERE c.member_id = m.id
+         ORDER BY substring(c.file FROM '[0-9]{8}T[0-9]{6}Z') DESC, c.file DESC LIMIT 1) AS backup_newest,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object('s', ${msOf(sql`r.started_at`)}, 'f', ${msOf(sql`r.finished_at`)}) ORDER BY r.finished_at DESC), '[]'::jsonb)
+          FROM backup_runs r WHERE r.outcome = 0 AND r.finished_at > now() - interval '26 hours') AS backup_runs,
        p.primary_id, p.rev`;
 }
 
@@ -512,6 +541,29 @@ WITH p AS (
   RETURNING member_id
 )
 SELECT p.rev, ${msOf(sql`m.updated_at`)} AS updated_at_ms, (SELECT count(s.member_id) FROM s) AS states FROM m, p`,
+    );
+    return { rev: Number(row.rev), updatedAtMs: Number(row.updated_at_ms) };
+  },
+);
+
+/**
+ * The member's database backups switch, and the pool's rev (the worker's view carries it), in one statement. Only a
+ * member that is not member 0, not an old deployment store and not removed (its CHECK refuses the first two).
+ */
+export const adminStorageSetBackups = defineQuery(
+  { name: 'adminStorage.setBackups', statements: 1 },
+  async (db, input: { id: number; on: boolean; adminId: number | null }): Promise<{ rev: number; updatedAtMs: number }> => {
+    const row = await one<{ rev: string; updated_at_ms: string }>(
+      db,
+      sql`
+WITH p AS (
+  UPDATE storage_pool SET rev = rev + 1, updated_at = now(), updated_by = ${input.adminId}::integer WHERE id = 1 RETURNING rev
+), m AS (
+  UPDATE storage_members SET backups = ${input.on}, updated_at = now(), updated_by = ${input.adminId}::integer
+   WHERE id = ${input.id}::smallint AND status <> 4
+  RETURNING id, updated_at
+)
+SELECT p.rev, ${msOf(sql`m.updated_at`)} AS updated_at_ms FROM m, p`,
     );
     return { rev: Number(row.rev), updatedAtMs: Number(row.updated_at_ms) };
   },

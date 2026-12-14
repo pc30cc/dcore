@@ -1,13 +1,16 @@
-import { storageEmptied, storagePhotoStates, storagePrimaryConflict, storageWalkBegin, storageWalkWrite, type StoragePhotoState, type StorageWalkEnd } from '@app/db';
+import { storageBackupCopies, storageBackupForget, storageEmptied, storagePhotoStates, storagePrimaryConflict, storageWalkBegin, storageWalkWrite, type StoragePhotoState, type StorageWalkEnd } from '@app/db';
 import {
   STORAGE_DEADLINES,
   STORAGE_GRAMMAR,
   STORAGE_QUEUE,
+  isBackupCopy,
   parseMarkKey,
   parseVariantName,
   photoVariantKey,
   runDeadline,
   sealedSize,
+  storageBackupName,
+  storageBackupPrefix,
   storageJobAttempts,
   storageJobIds,
   storageWalkDataSchema,
@@ -25,6 +28,7 @@ import {
 import { idTime } from '@app/shared';
 import type { Job } from 'bullmq';
 import type { JobContext } from '../queues/types.js';
+import { forgetPendingNames, readPendingNames } from './backups.js';
 import { NO_VIEW_RETRY_MS, addStorageJob, appliedRevs, failureCode, later, storageOf } from './common.js';
 import { copyFailureFacts, walkCopyTally, warnWalkCopies, type WalkCopyTally } from './failures.js';
 import { FtpBatch, FtpMemberDriver, folderOf, ftpFolderAbsent, ftpMarkAnswers, ftpPhotoPage, ftpProveFolder, ftpProveTemps, ftpTreeFolders, type FolderListing } from './ftp.js';
@@ -811,7 +815,7 @@ async function onlyReleasedMarks(batch: FtpBatch, pool: StoragePool, view: Stora
 
 /**
  * The last step of an FTP empty walk (D18): nothing of ours left under `p/` (else another pass), every temporary
- * file and probe gone by its proof, then RMD of every leaf and day folder, `p`, `tmp` and `st-probe` (RMD removes an
+ * file and probe gone by its proof, then RMD of every leaf and day folder, `p`, `tmp`, `st-probe` and `db` (RMD removes an
  * empty folder only: it is the proof), the mark deleted last (SIZE 550, then RMD of `st-id`), and the member removed.
  * A folder holding anything else stays, and so does the member (`not_empty`). Once the mark's deletion began
  * (`finishing`), a later run checks `p/` is still empty and only finishes: the mark gone, `st-id` removed.
@@ -838,7 +842,7 @@ async function finishEmptyFtp(run: RunState, driver: FtpMemberDriver): Promise<R
           const files = probes.entries.filter((e) => !e.dir && STORAGE_GRAMMAR.probe.test(`st-probe/${e.name}`)).map((e) => `st-probe/${e.name}`);
           if (files.length > 0 && (await ftpProveFolder(batch, 'st-probe', files)).size < files.length) return 'not_proven';
         }
-        for (const folder of [...(await ftpTreeFolders(session, signal)), 'tmp', 'st-probe']) {
+        for (const folder of [...(await ftpTreeFolders(session, signal)), 'tmp', 'st-probe', 'db']) {
           if ((await session.rmd(folder, signal)) === 250) continue;
           if (!(await ftpFolderAbsent(batch, folder))) return 'not_empty';
         }
@@ -879,6 +883,60 @@ async function finishEmptyFtp(run: RunState, driver: FtpMemberDriver): Promise<R
 }
 
 /**
+ * Before the last step, the member's database backup copies go: on S3 every multipart upload in progress under
+ * `db/<deployment>/` and under each of its pending names (`st:bkp:<id>`, each as its exact prefix) is aborted first;
+ * an abort that fails, a pending name still listed or pending names that cannot be read keep the walk back (tried
+ * again), and a name whose listing shows none goes from the set (the set itself goes with the member's removal).
+ * Then every copy recorded for it and every backup name of ours its listing shows (S3 `db/<deployment>/` in the
+ * private bucket; FTP `db/`, temporary names included, whatever their age) is deleted with its proof, and a recorded
+ * copy loses its row only once proven gone. An outcome while any is left.
+ */
+async function emptyBackupCopies(run: RunState): Promise<RunOutcome | null> {
+  const { pool, view, member, carry } = run;
+  const driver = member.driver;
+  if (!driver) return null;
+  const kind = member.kind;
+  const target = { kind, primary: false, ownMark: ownMarkOf(view, member) };
+  const bucket: StorageBucket = kind === 'ftp' ? 'folder' : 'private';
+  if (driver.abortBackupUploads) {
+    const pending = await readPendingNames(pool, member.id);
+    if (pending === null) {
+      carry.error = 'not_proven';
+      return { done: false, delayMs: WALK_BACKOFF_MS };
+    }
+    const swept = await driver.abortBackupUploads(pending, { signal: run.signal });
+    await forgetPendingNames(pool, member.id, swept.cleared);
+    if (swept.failed > 0 || swept.cleared.length < new Set(pending).size) {
+      carry.error = 'not_proven';
+      return { done: false, delayMs: WALK_BACKOFF_MS };
+    }
+  }
+  const fileOf = new Map<string, string>();
+  for (const copy of await storageBackupCopies(pool.pg, [member.id])) fileOf.set(storageBackupName(kind, view.deploymentId, copy.file), copy.file);
+  const names = new Set(fileOf.keys());
+  const prefix = storageBackupPrefix(kind, view.deploymentId);
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await driver.list(bucket, prefix, cursor, { signal: run.signal });
+    for (const item of page.items) if (isBackupCopy(target, item.name)) names.add(item.name);
+    if (page.next === null) break;
+    cursor = page.next;
+  }
+  if (names.size === 0) return null;
+  const proof = await deleteWithProof(pool, view, member, bucket, [...names], run.signal, () => run.deadline.remaining());
+  await storageBackupForget(
+    pool.pg,
+    member.id,
+    [...proof.proven].map((name) => fileOf.get(name)).filter((file): file is string => file !== undefined),
+  );
+  if (proof.proven.size < names.size) {
+    carry.error = proof.markLost ? 'mark_missing' : 'not_proven';
+    return { done: false, delayMs: WALK_BACKOFF_MS };
+  }
+  return null;
+}
+
+/**
  * The last step of an empty walk: only the mark is left in every bucket; it goes last, then the member is removed.
  * The first mark's deletion is preceded by {@link beginFinishing}: a run that died, ran out of time or failed to
  * record the removal after that point is followed by one that lists the buckets again (nothing of ours but the
@@ -889,6 +947,8 @@ async function finishEmpty(run: RunState): Promise<RunOutcome> {
   if (!carry.finishing) {
     const held = await primaryHold(run);
     if (held) return held;
+    const left = await emptyBackupCopies(run);
+    if (left) return left;
   }
   if (member.driver instanceof FtpMemberDriver) return finishEmptyFtp(run, member.driver);
   const ownMark = ownMarkOf(view, member)!;
@@ -905,7 +965,8 @@ async function finishEmpty(run: RunState): Promise<RunOutcome> {
         }
         // A removed member's mark left here (released) is ours but no member's: it stays, as after its removal.
         const mark = parseMarkKey(item.name);
-        const ours = STORAGE_GRAMMAR.s3Variant.test(item.name) || (mark !== null && !pool.releasedMark(view, mark));
+        const ours =
+          STORAGE_GRAMMAR.s3Variant.test(item.name) || isBackupCopy({ kind: 's3', primary: false, ownMark }, item.name) || (mark !== null && !pool.releasedMark(view, mark));
         if (ours && item.name !== ownMark) {
           if (carry.finishing) {
             // Something of ours after the marks' deletion began: nothing more is removed here.

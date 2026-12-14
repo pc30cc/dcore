@@ -3,6 +3,7 @@ import { backupOffsite, backupOutcome, likeKind, messageKind, type BackupOutcome
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { PERMISSION_GRANT } from '../permissions.js';
 import { adminRoleKeySchema, adminRoleSchema } from './admin.js';
+import { storageBackupStates, storageBackupViewSchema } from './adminStorage.js';
 import { sideEffectsSchema } from './adminUsers.js';
 import { timeSchema } from './common.js';
 
@@ -272,6 +273,13 @@ export const adminSystemBackupsSchema = z.object({
   lastSuccessAt: timeSchema.optional(),
   /** Newest first. */
   runs: z.array(adminBackupRunSchema).max(BACKUP_RUNS_SHOWN),
+  /**
+   * The storage pool's stores marked for the backup copies (on or off), by id: for the owner only. Absent for other
+   * roles, and from answers before this field existed.
+   */
+  stores: z.array(storageBackupViewSchema.extend({ memberId: z.number().int().positive(), name: z.string() })).optional(),
+  /** For the other roles: how many stores are marked and the worst of their states (null without any), no name. */
+  storesSummary: z.object({ count: int, worst: z.enum(storageBackupStates).nullable() }).optional(),
 });
 export type AdminSystemBackups = z.infer<typeof adminSystemBackupsSchema>;
 

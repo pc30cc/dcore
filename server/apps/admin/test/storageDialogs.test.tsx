@@ -327,6 +327,34 @@ describe('removing a store', () => {
     expect(within(dialog).queryByText(/encryption key is destroyed/)).toBeNull();
   });
 
+  it('says a store\'s database backup copies go with it when it is emptied, and may stay when it is abandoned (encrypted with the backup passphrase)', async () => {
+    const user = userEvent.setup();
+    const plain = member({
+      status: 'off',
+      role: 'off',
+      state: 'unreachable',
+      remove: { empty: null, abandon: null, wiped: 'not_retired', sameStore: 'not_retired' },
+      backups: { on: false, newestAt: at(30), sizeBytes: 4_096, copies: 3, state: 'ok', code: null, triedAt: at(29) },
+    });
+    renderPanel('/app/providers/storage', stateful([primary(), plain]));
+    await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Remove/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Its database backup copies are deleted too.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('radio', { name: /^Abandon/ }));
+    expect(within(dialog).getByText('Database backup copies may stay there. They are encrypted with the backup passphrase, not this storage\'s key.')).toBeTruthy();
+  });
+
+  it('says nothing of backup copies for a store that holds none', async () => {
+    const user = userEvent.setup();
+    const plain = member({ status: 'off', role: 'off', state: 'unreachable', remove: { empty: null, abandon: null, wiped: 'not_retired', sameStore: 'not_retired' }, backups: { on: false, newestAt: null, sizeBytes: null, copies: 0, state: null, code: null, triedAt: null } });
+    renderPanel('/app/providers/storage', stateful([primary(), plain]));
+    await user.click(within(await card('R2 mirror')).getByRole('button', { name: /^Remove/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/database backup copies/i)).toBeNull();
+    await user.click(within(dialog).getByRole('radio', { name: /^Abandon/ }));
+    expect(within(dialog).queryByText(/database backup copies/i)).toBeNull();
+  });
+
   it('removes a store never turned on at once: no emptying, a line about the Test\'s mark, the typed name', async () => {
     const user = userEvent.setup();
     const lab = member({ id: 9, name: 'Lab bucket', status: 'off', role: 'off', everOn: false, state: null, inSync: false, remove: { empty: null, abandon: 'not_failing_long_enough', wiped: 'not_retired', sameStore: 'not_retired' } });

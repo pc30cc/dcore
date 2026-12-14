@@ -461,6 +461,7 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'PUT /v1/admin/storage/members/:id',
         'POST /v1/admin/storage/members/:id/test',
         'PUT /v1/admin/storage/members/:id/state',
+        'PUT /v1/admin/storage/members/:id/backups',
         'POST /v1/admin/storage/members/:id/resync',
         'POST /v1/admin/storage/members/:id/remove',
         'POST /v1/admin/storage/members/:id/mark',
