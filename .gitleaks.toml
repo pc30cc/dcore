@@ -1,0 +1,14 @@
+# Default rules. Test sources and shared fixtures hold fake values only, and
+# example environment files write a key's body as the placeholder <base64>.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test values and placeholders"
+paths = [
+  '''(^|/)test/''',
+  '''(^|/)fixtures/''',
+]
+regexes = [
+  '''<base64>''',
+]

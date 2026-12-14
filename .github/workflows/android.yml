@@ -1,0 +1,78 @@
+name: android
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'android/**'
+      - 'brands/**'
+      - 'server/packages/shared/fixtures/**'
+      - 'server/packages/shared/src/problem.ts'
+      - 'server/packages/shared/src/texts.ts'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'brands/**'
+      - 'server/packages/shared/fixtures/**'
+      - 'server/packages/shared/src/problem.ts'
+      - 'server/packages/shared/src/texts.ts'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: android
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Caches are written from dev only.
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+
+      # Unit tests of both stores (screen goldens run only where GOLDENS_DIR is set).
+      - name: Unit tests
+        run: ./gradlew testPlayDebugUnitTest testBazaarDebugUnitTest
+
+      - name: Lint
+        run: ./gradlew lintPlayDebug lintBazaarDebug
+
+      - name: Debug APKs
+        run: ./gradlew assemblePlayDebug assembleBazaarDebug
+
+      # Each store's APK carries only its own store's SDK, links and texts.
+      - name: Store separation
+        run: |
+          bash tools/check-store-separation.sh
+          bash tools/check-store-separation-selftest.sh
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: android/app/build/reports/
+          retention-days: 7
