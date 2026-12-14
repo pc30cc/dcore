@@ -4,7 +4,10 @@ import { z } from 'zod';
  * The app's visual templates. `uiTemplates` is the list this code knows, in
  * display order; ids are neutral and never change once shipped. A person's
  * stored choice is `default` (follow the template the admin panel names as
- * the default) or one of these ids; a new account is `default`.
+ * the default), `system` (the app follows the device's dark mode: `neon`
+ * when dark, `white` when light, while it ships both and both are offered;
+ * otherwise as `default`) or one of these ids; a new account is `default`.
+ * The device's mode is never sent: only the choice is stored.
  *
  * The panel picks the default and which templates are offered (app_config
  * `ui.templates`); the default is always offered. `GET /v1/config` carries
@@ -21,9 +24,12 @@ export function isUiTemplate(value: string): value is UiTemplate {
 
 /** The stored choice that follows the panel's default. */
 export const TEMPLATE_DEFAULT_CHOICE = 'default';
-export const templateChoices = [TEMPLATE_DEFAULT_CHOICE, ...uiTemplates] as const;
+/** The stored choice that follows the device's dark mode in the app (the server reads it as `default`). */
+export const TEMPLATE_SYSTEM_CHOICE = 'system';
+/** Every stored choice; the code table `uiTemplateChoice` holds the same names (codes in codes.ts). */
+export const templateChoices = [TEMPLATE_DEFAULT_CHOICE, ...uiTemplates, TEMPLATE_SYSTEM_CHOICE] as const;
 export type TemplateChoice = (typeof templateChoices)[number];
-/** A person's choice on the wire (settings): `default` or a template id this build knows. */
+/** A person's choice on the wire (settings): `default`, `system` or a template id this build knows. */
 export const templateChoiceSchema = z.enum(templateChoices);
 
 /** What is shown when neither the choice nor the default is a template the app ships. */
@@ -72,10 +78,13 @@ export function uiSettingsOf(stored: UiTemplatesConfig): UiSettings {
  * The template an app shows: the person's choice when the app ships it and
  * the panel offers it; else the panel's default when the app ships it; else
  * the fallback. A choice the panel stopped offering stays stored and comes
- * back when it is offered again.
+ * back when it is offered again. `system` is read as `default` here: the
+ * device's mode is known to the app only.
  */
 export function effectiveTemplate(choice: string, ui: { defaultTemplate: string; templates: readonly string[] }, shipped: readonly string[]): string {
-  if (choice !== TEMPLATE_DEFAULT_CHOICE && shipped.includes(choice) && ui.templates.includes(choice)) return choice;
+  if (choice !== TEMPLATE_DEFAULT_CHOICE && choice !== TEMPLATE_SYSTEM_CHOICE && shipped.includes(choice) && ui.templates.includes(choice)) {
+    return choice;
+  }
   if (shipped.includes(ui.defaultTemplate)) return ui.defaultTemplate;
   return FALLBACK_TEMPLATE;
 }

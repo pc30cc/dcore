@@ -201,7 +201,12 @@ function FieldRow({ answer }: { answer: Answer }) {
 
 function SettingsRows({ settings }: { settings: Details['settings'] }) {
   const { t, locale } = useI18n();
-  const template = settings.template === 'default' ? t('details.settings.templateDefault') : t(templateName[settings.template]);
+  const template =
+    settings.template === 'default'
+      ? t('details.settings.templateDefault')
+      : settings.template === 'system'
+        ? t('details.settings.templateSystem')
+        : t(templateName[settings.template]);
   return (
     <Rows>
       <Row label={t('user.field.locale')}>

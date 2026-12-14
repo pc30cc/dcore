@@ -309,6 +309,47 @@ describe.skipIf(!hasInfrastructure)('visual templates', () => {
     expect(settingsSchema.parse((await call(h, '/v1/me/settings', { token: fresh.token })).json()).template).toBe('default');
   });
 
+  it('stores "system" as code 3 and reads it back as "system" from the settings, the own profile and the cached view', async () => {
+    const person = await seedPerson('Mina');
+    expect((await call(h, '/v1/me/settings', { token: person.token })).statusCode).toBe(200);
+    const pick = await call(h, '/v1/me/settings', { method: 'PATCH', token: person.token, body: { template: 'system' } });
+    expect(pick.statusCode, pick.body).toBe(200);
+    // The same single write as any other choice.
+    expect(statements(pick)).toBe(1);
+    expect(settingsSchema.strict().parse(pick.json()).template).toBe('system');
+    expect((await row<{ ui_template: number }>(db, 'SELECT ui_template FROM profiles WHERE user_id = $1', [person.id])).ui_template).toBe(3);
+
+    // Cold once (the write moved the view), then from the cached view at 0 statements.
+    const cold = await call(h, '/v1/me/settings', { token: person.token });
+    expect(statements(cold)).toBe(1);
+    expect(settingsSchema.strict().parse(cold.json()).template).toBe('system');
+    const warm = await call(h, '/v1/me/settings', { token: person.token });
+    expect(statements(warm)).toBe(0);
+    expect(settingsSchema.strict().parse(warm.json()).template).toBe('system');
+    const cached = await h.app.account.load(person.id);
+    expect(cached.cached).toBe(true);
+    expect(cached.result.kind === 'account' && cached.result.view.profile?.uiTemplate).toBe(3);
+    const me = (await call(h, '/v1/me', { token: person.token })).json<{ profile: { settings: { template: string } } }>();
+    expect(me.profile.settings.template).toBe('system');
+
+    // The same value again writes nothing; another choice replaces it.
+    const stamp = (await row<{ at: string }>(db, 'SELECT updated_at::text AS at FROM profiles WHERE user_id = $1', [person.id])).at;
+    expect((await call(h, '/v1/me/settings', { method: 'PATCH', token: person.token, body: { template: 'system' } })).statusCode).toBe(200);
+    expect((await row<{ at: string }>(db, 'SELECT updated_at::text AS at FROM profiles WHERE user_id = $1', [person.id])).at).toBe(stamp);
+    for (const template of ['System', 'SYSTEM', 'system ']) {
+      const bad = await call(h, '/v1/me/settings', { method: 'PATCH', token: person.token, body: { template } });
+      expect(bad.statusCode, template).toBe(400);
+      expect(bad.json()).toMatchObject({ code: 'validation_failed' });
+    }
+    const back = await call(h, '/v1/me/settings', { method: 'PATCH', token: person.token, body: { template: 'white' } });
+    expect(settingsSchema.parse(back.json()).template).toBe('white');
+    expect((await row<{ ui_template: number }>(db, 'SELECT ui_template FROM profiles WHERE user_id = $1', [person.id])).ui_template).toBe(2);
+
+    // The server cannot know the phone's mode: it reads the choice as the panel's default.
+    const ui = configSchema.parse((await config()).json()).ui;
+    expect(effectiveTemplate('system', ui, uiTemplates)).toBe(ui.defaultTemplate);
+  });
+
   it('never reads a view that an older build cached under the same version (a rolling deploy)', async () => {
     const person = await seedPerson('Shirin');
     expect((await call(h, '/v1/me/settings', { method: 'PATCH', token: person.token, body: { template: 'white' } })).statusCode).toBe(200);

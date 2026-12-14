@@ -250,6 +250,45 @@ describe('the details tab', () => {
     expect(within(filters).queryByText('None')).toBeNull();
   });
 
+  /** The value of the template row, found by its label. */
+  const templateRow = (label: string) => screen.getByText(label).closest('div')!.querySelector('dd')!.textContent;
+
+  it('names the template a person chose: the default, a template by its name, matching the phone’s dark mode', async () => {
+    const base = details();
+    const user = userEvent.setup();
+    for (const [template, shown] of [
+      ['default', 'The default'],
+      ['neon', 'Dark'],
+      ['white', 'White'],
+      ['system', 'Match the phone’s dark mode'],
+    ] as const) {
+      resetPanel();
+      signInAs(moderatorAdmin);
+      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template } }) }));
+      await user.click(await screen.findByRole('tab', { name: 'Details' }));
+      await screen.findByText('App template');
+      expect(templateRow('App template'), template).toBe(shown);
+      view.unmount();
+    }
+  });
+
+  it('names the system choice in Persian and Turkish as the app does', async () => {
+    const base = details();
+    const user = userEvent.setup();
+    for (const [locale, tab, label, shown] of [
+      ['fa', 'جزئیات', 'قالب برنامه', 'هماهنگ با حالت تیره\u200cی گوشی'],
+      ['tr', 'Ayrıntılar', 'Uygulama şablonu', 'Telefonun koyu temasına uy'],
+    ] as const) {
+      resetPanel();
+      signInAs(moderatorAdmin);
+      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template: 'system' } }) }), { locale });
+      await user.click(await screen.findByRole('tab', { name: tab }));
+      await screen.findByText(label);
+      expect(templateRow(label), locale).toBe(shown);
+      view.unmount();
+    }
+  });
+
   it('writes Persian digits and names in Persian', async () => {
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, pageApi(), { locale: 'fa' });

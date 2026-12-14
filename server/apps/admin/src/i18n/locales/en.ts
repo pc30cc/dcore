@@ -762,6 +762,7 @@ export const en = {
   'details.settings.modeRomance': 'Shown in discovery',
   'details.settings.template': 'App template',
   'details.settings.templateDefault': 'The default',
+  'details.settings.templateSystem': 'Match the phone’s dark mode',
   'details.settings.distanceUnit': 'Distance unit',
   'details.notifications': 'Notifications',
   'details.notify.messages': 'Messages',

@@ -758,6 +758,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'details.settings.modeRomance': 'نمایش در کشف',
   'details.settings.template': 'قالب برنامه',
   'details.settings.templateDefault': 'پیش\u200cفرض',
+  'details.settings.templateSystem': 'هماهنگ با حالت تیره\u200cی گوشی',
   'details.settings.distanceUnit': 'واحد فاصله',
   'details.notifications': 'اعلان\u200cها',
   'details.notify.messages': 'پیام\u200cها',

@@ -759,6 +759,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'details.settings.modeRomance': 'Keşifte görünür',
   'details.settings.template': 'Uygulama şablonu',
   'details.settings.templateDefault': 'Varsayılan',
+  'details.settings.templateSystem': 'Telefonun koyu temasına uy',
   'details.settings.distanceUnit': 'Mesafe birimi',
   'details.notifications': 'Bildirimler',
   'details.notify.messages': 'Mesajlar',

@@ -3,6 +3,7 @@ import {
   DESIGN_GRADIENT_DARK,
   FALLBACK_TEMPLATE,
   TEMPLATE_DEFAULT_CHOICE,
+  TEMPLATE_SYSTEM_CHOICE,
   UI_TEMPLATES_DEFAULT,
   adminAppearanceSchema,
   adminAppearanceUpdateSchema,
@@ -22,13 +23,19 @@ import {
 /** The template list, its code table, the stored setting and the wire shapes that carry them. */
 
 describe('the template list', () => {
-  it('is the code table of profiles.ui_template, with default first and codes that never move', () => {
-    expect(uiTemplateChoice.names).toEqual([TEMPLATE_DEFAULT_CHOICE, ...uiTemplates]);
-    expect([...templateChoices]).toEqual([...uiTemplateChoice.names]);
+  it('is the code table of profiles.ui_template: the same names as the choices, default first, codes that never move', () => {
+    // Compared as sets: a template id added later takes the next code, after `system`.
+    expect([...uiTemplateChoice.names].sort()).toEqual([...templateChoices].sort());
+    expect(new Set(templateChoices).size).toBe(templateChoices.length);
+    expect(uiTemplateChoice.names[0]).toBe(TEMPLATE_DEFAULT_CHOICE);
+    for (const id of uiTemplates) expect(uiTemplateChoice.has(id), id).toBe(true);
     expect(uiTemplateChoice.code('default')).toBe(0);
     expect(uiTemplateChoice.code('neon')).toBe(1);
     expect(uiTemplateChoice.code('white')).toBe(2);
+    expect(uiTemplateChoice.code('system')).toBe(3);
+    expect(uiTemplateChoice.name(3)).toBe(TEMPLATE_SYSTEM_CHOICE);
     expect(uiTemplates).toContain(FALLBACK_TEMPLATE);
+    expect(uiTemplates as readonly string[]).not.toContain(TEMPLATE_SYSTEM_CHOICE);
   });
 
   it('seeds every template offered, with the fallback as the default', () => {
@@ -49,6 +56,8 @@ describe('the stored setting as served', () => {
     // A default written by a newer build: the first known offered template, else the fallback.
     expect(uiSettingsOf({ default: 'sand', offered: ['sand', 'white'] })).toEqual({ defaultTemplate: 'white', templates: ['white'] });
     expect(uiSettingsOf({ default: 'sand', offered: ['sand'] })).toEqual({ defaultTemplate: 'neon', templates: ['neon'] });
+    // `system` is a person's choice, never a template: served like an id this build does not know.
+    expect(uiSettingsOf({ default: 'system', offered: ['system', 'white'] })).toEqual({ defaultTemplate: 'white', templates: ['white'] });
   });
 
   it('loads a stored value with ids it does not know, and refuses a malformed one', () => {
@@ -83,6 +92,15 @@ describe('the effective template', () => {
     expect(effectiveTemplate('default', { defaultTemplate: 'neon', templates: ['neon', 'white'] }, shipped)).toBe('neon');
     expect(effectiveTemplate('default', { defaultTemplate: 'white', templates: ['neon', 'white'] }, shipped)).toBe('white');
   });
+
+  it('reads "system" as "default": the device’s mode is known to the app only', () => {
+    expect(effectiveTemplate('system', ui, shipped)).toBe('white');
+    expect(effectiveTemplate('system', { defaultTemplate: 'neon', templates: ['neon', 'white'] }, shipped)).toBe('neon');
+    expect(effectiveTemplate('system', { defaultTemplate: 'white', templates: ['white'] }, shipped)).toBe('white');
+    expect(effectiveTemplate('system', { defaultTemplate: 'sand', templates: ['sand'] }, shipped)).toBe('neon');
+    // Never taken for a template id, even where a list names it as one.
+    expect(effectiveTemplate('system', { defaultTemplate: 'white', templates: ['system', 'white'] }, ['system', ...shipped])).toBe('white');
+  });
 });
 
 describe('the wire', () => {
@@ -100,7 +118,10 @@ describe('the wire', () => {
     expect(settingsSchema.safeParse({ ...settings, template: 'default' }).success).toBe(true);
     expect(settingsSchema.safeParse(settings).success).toBe(false);
     expect(settingsPatchSchema.safeParse({ template: 'white' }).success).toBe(true);
+    expect(settingsSchema.safeParse({ ...settings, template: 'system' }).success).toBe(true);
+    expect(settingsPatchSchema.safeParse({ template: 'system' }).success).toBe(true);
     expect(settingsPatchSchema.safeParse({ template: 'sand' }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ template: 'System' }).success).toBe(false);
     expect(settingsPatchSchema.safeParse({}).success).toBe(true);
   });
 
@@ -111,6 +132,9 @@ describe('the wire', () => {
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion: 'a b', defaultTemplate: 'white', offered: ['white'] }).success).toBe(false);
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'sand', offered: ['neon'] }).success).toBe(false);
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'neon', offered: ['neon', 'sand'] }).success).toBe(false);
+    // A choice is not a template: the panel can neither offer `system` nor make it the default.
+    expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'system', offered: ['system'] }).success).toBe(false);
+    expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'neon', offered: ['neon', 'system'] }).success).toBe(false);
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'neon', offered: ['neon', 'neon'] }).success).toBe(false);
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'neon', offered: [] }).success).toBe(false);
     expect(adminAppearanceUpdateSchema.safeParse({ baseVersion, defaultTemplate: 'neon', offered: ['neon'], extra: true }).success).toBe(false);

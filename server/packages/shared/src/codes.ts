@@ -321,14 +321,17 @@ export const verificationStatus = codes('verifications', 'status', {
 });
 
 /**
- * profiles.ui_template (0025): the visual template a person chose. `default`
- * follows the admin panel's default; the other names are the ids of
- * `uiTemplates` (templates.ts), held equal by a test. Codes never move.
+ * profiles.ui_template (0025, 3 since 0066): the visual template a person
+ * chose. `default` follows the admin panel's default, `system` the device's
+ * dark mode in the app; the other names are the ids of `uiTemplates`
+ * (templates.ts). The names equal `templateChoices`, held by a test. Codes
+ * never move.
  */
 export const uiTemplateChoice = codes('profiles', 'ui_template', {
   default: [0, 'default'],
   neon: [1, 'neon'],
   white: [2, 'white'],
+  system: [3, 'system'],
 });
 
 // ─── Social (0005) ───────────────────────────────────────────────────────
