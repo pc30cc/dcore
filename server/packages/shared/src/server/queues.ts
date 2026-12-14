@@ -48,7 +48,7 @@ export const queueJobs = {
   push: ['send'],
   calls: ['ring', 'room', 'finalize', 'ring-push', 'ring-stop'],
   chat: ['like-notes', 'unsend-clear', 'read-flush', 'media-orphan', 'media-purge', 'evidence-media-purge', 'view-once', 'view-once-clear', 'view-once-sweep', 'nudge-sweep'],
-  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild', 'fields-resync', 'travel-expire', 'social-map', 'social-sweep'],
+  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild', 'fields-resync', 'travel-expire', 'social-map', 'social-sweep', 'quality'],
   iap: ['ack', 'consume', 'recheck', 'refund-check', 'revoke', 'sub-end', 'rtdn', 'voided', 'checks'],
 
   // dashboard

@@ -64,6 +64,7 @@ describe('the deck settings', () => {
       trialWeights: null,
       refill: { queueSize: 250, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14], likerChance: 0, dailyShowCap: 0 },
       passReturnDays: 30,
+      qualityPrior: 20,
     });
     expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
   });
@@ -166,6 +167,47 @@ describe('the deck settings', () => {
     expect(await screen.findByText('Out of range.')).toBeTruthy();
   });
 
+  it('shows the like rates’ prior with its help, checks its bounds and sends it', async () => {
+    const fake = api({ 'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object) }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const prior = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Prior weight (decisions)' });
+    expect(prior.value).toBe('20');
+    expect(screen.getByText('How many decisions count as much as the average (the rates are kept relative to it: 500 = average).')).toBeTruthy();
+    for (const bad of ['0', '1001']) {
+      await user.clear(prior);
+      await user.type(prior, bad);
+      await user.click(save());
+      expect(await screen.findByText('Use a number from 1 to 1000.')).toBeTruthy();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    }
+    expect(fake.of('PUT /v1/admin/deck')).toHaveLength(0);
+    await user.clear(prior);
+    await user.type(prior, '35');
+    await user.click(save());
+    expect(confirmDialog().getByText('New decks use these changes within a minute: prior weight of the like rates.')).toBeTruthy();
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/deck')[0]!.body).toMatchObject({ qualityPrior: 35, passReturnDays: 30 });
+    expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
+  });
+
+  it('accepts the prior at its bounds and shows the API\'s refusal at its field', async () => {
+    const fake = api({ 'PUT /v1/admin/deck': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/qualityPrior', code: 'out_of_range', message: 'x' }] }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const prior = await screen.findByRole('textbox', { name: 'Prior weight (decisions)' });
+    for (const edge of ['1', '1000']) {
+      await user.clear(prior);
+      await user.type(prior, edge);
+      await user.click(save());
+      await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(fake.of('PUT /v1/admin/deck').at(-1)!.body).toMatchObject({ qualityPrior: Number(edge) }));
+    }
+    expect(await screen.findByText('Out of range.')).toBeTruthy();
+    expect(prior.getAttribute('aria-invalid')).toBe('true');
+  });
+
   it('starts the trial weights from the weights and saves them', async () => {
     const fake = api({ 'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object) }) });
     const user = userEvent.setup();
@@ -227,6 +269,8 @@ describe('the deck settings', () => {
     await screen.findByRole('switch');
     expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۰٫۵')).toBe(true);
     expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۲۰۰')).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'وزن میانگین (تصمیم)' }).value).toBe('۲۰');
+    expect(screen.getByText('چند تصمیم به اندازهٔ میانگین حساب می\u200cشود (نرخ\u200cها نسبت به میانگین نگه داشته می\u200cشوند: ۵۰۰ = میانگین).')).toBeTruthy();
   });
 });
 
@@ -268,6 +312,9 @@ describe('a person’s deck', () => {
     expect(within(details).getByText('Nearby')).toBeTruthy();
     expect(within(details).getAllByText('1.25')).toHaveLength(2);
     expect(within(details).getByText('Under 5 km')).toBeTruthy();
+    // The like-giving beside the parts, relative to the average (0.5), with two decimals.
+    expect(within(details).getByText('Like giving (0.5 = average)')).toBeTruthy();
+    expect(within(details).getByText('0.42')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(score.getAttribute('aria-expanded')).toBe('false');
     // Someone who hides their distance: no Nearby term, the distance not shown.

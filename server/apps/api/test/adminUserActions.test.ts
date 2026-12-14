@@ -316,6 +316,8 @@ describe.skipIf(!hasInfrastructure)('admin: actions on people', () => {
       const body = adminActionResultSchema.parse(res.json());
       expect(body.user).toMatchObject({ status: 'active', shadowbanned: true });
       expect(body.action).toMatchObject({ kind: 'shadowban', reason: 'spam', reasonText: 'Your account sent spam or unwanted promotion.' });
+      // Their swipes stop counting for anyone's like rates.
+      expect(await h.redis.sismember(h.app.keys.shadowbanned(), u.id)).toBe(1);
       const audit = await audited('user.shadowban', u);
       expect(audit.detail).not.toHaveProperty('reasonText');
       expect(events(u)).toEqual([]);
@@ -574,9 +576,11 @@ describe.skipIf(!hasInfrastructure)('admin: actions on people', () => {
     it('lifts a shadowban without a lift record; support and finance read nothing of it', async () => {
       const u = await person('Shadow Lift');
       const shadowban = adminActionResultSchema.parse((await send('POST', `/v1/admin/users/${u.publicUid}/shadowban`, { reason: 'spam', note: 'ring' }, 'moderator')).json()).action;
+      expect(await h.redis.sismember(h.app.keys.shadowbanned(), u.id)).toBe(1);
       const res = await send('POST', `/v1/admin/users/${u.publicUid}/lift`, { actionId: shadowban.id, reasonText: 'Checked.' }, 'moderator');
       expect(res.statusCode, res.body).toBe(200);
       expect(statements(res)).toBe(2);
+      expect(await h.redis.sismember(h.app.keys.shadowbanned(), u.id)).toBe(0);
       const body = adminActionResultSchema.parse(res.json());
       expect(body.action).toMatchObject({ id: shadowban.id, kind: 'shadowban', standing: false });
       expect(body.action.revokedAt).not.toBeNull();

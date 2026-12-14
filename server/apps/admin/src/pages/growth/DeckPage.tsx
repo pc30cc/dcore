@@ -1,5 +1,5 @@
 import { DECK_BOUNDS, type AdminDeckSettings, type DeckWeightKey, type Locale } from '@app/shared';
-import { ArrowLeft, ArrowRight, FlaskConical, Lock, Plus, RefreshCw, RotateCcw, Save, Scale, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FlaskConical, Heart, Lock, Plus, RefreshCw, RotateCcw, Save, Scale, TriangleAlert, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -47,8 +47,10 @@ import { DeckPreviewCard } from './DeckPreview';
 /**
  * `/growth/deck`: how decks are built. The ten weights of a card's score,
  * the trial's weights (for the people the `deck.trial` flag is on for), how
- * a deck is refilled and when passed people come back; and the deck of one
- * person under the current and the proposed weights (with `users.read`).
+ * a deck is refilled, when passed people come back and the prior of the like
+ * rates (how many decisions count as much as everyone's rate); and the deck
+ * of one person under the current and the proposed weights (with
+ * `users.read`).
  * Readers see the values; `config.write` saves them, after a confirmation.
  */
 export function DeckPage() {
@@ -170,6 +172,15 @@ function DeckEditor({ settings }: { settings: AdminDeckSettings }) {
         </Card>
 
         <RefillCard form={form} set={set} err={err} locale={locale} />
+
+        <Card className="gap-0 py-0">
+          <CardHead icon={Heart} tone="red" title={t('deck.rates')} />
+          <CardBody className="grid gap-5 sm:grid-cols-2 [&_label]:leading-snug">
+            <Field id="deck-qualityPrior" label={t('deck.qualityPrior')} hint={t('deck.qualityPriorHint')} error={err('qualityPrior')}>
+              {(control) => <Input {...control} {...numberInput} value={form.qualityPrior} onChange={(event) => set({ qualityPrior: digitsTyped(event.target.value, locale) })} />}
+            </Field>
+          </CardBody>
+        </Card>
       </fieldset>
 
       {viewer && <DeckPreviewCard proposed={proposed} saved={settings.weights} />}

@@ -3,7 +3,7 @@ import { encodeCursor } from '@app/shared';
 import { campaignOpenKey, campaignOpenSig } from '@app/shared/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, json, migratedDatabase, row, rows, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, lastAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 
@@ -487,12 +487,17 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       trialWeights: null;
       refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[]; likerChance: number; dailyShowCap: number };
       passReturnDays: number;
+      qualityPrior: number;
+      defaults: { qualityPrior: number };
       trialFlag: { exists: boolean };
     }>();
     expect(read.weights).toMatchObject({ dist: 1, boost: 2, shuffle: 0.6 });
     // The seeded row has neither the liker chance nor the show cap: both read as neutral.
     expect(read.refill).toEqual({ queueSize: 200, refillBelow: 30, fetchLimit: 600, maxIdleDays: 45, idleSteps: [3, 14], likerChance: 0, dailyShowCap: 0 });
-    const body = { baseVersion: read.version, weights: read.weights, trialWeights: null, refill: read.refill, passReturnDays: read.passReturnDays };
+    // No row: the like-rate prior reads as its default.
+    expect(read.qualityPrior).toBe(20);
+    expect(read.defaults.qualityPrior).toBe(20);
+    const body = { baseVersion: read.version, weights: read.weights, trialWeights: null, refill: read.refill, passReturnDays: read.passReturnDays, qualityPrior: read.qualityPrior };
     const bad = await as(chief, 'PUT', '/v1/admin/deck', {
       ...body,
       weights: { ...read.weights, load: 11 },
@@ -518,7 +523,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
   });
 
   it('answers the version a read right after gives, so the next save goes through, also over a stored row of eight weights', async () => {
-    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number };
+    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number; qualityPrior: number };
     // The weights row as seeded: eight keys, boost and shuffle from the code's defaults.
     const first = (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
     const eight = Object.fromEntries(Object.entries(first.weights).filter(([key]) => key !== 'boost' && key !== 'shuffle'));
@@ -527,7 +532,15 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     const deckAudits = async () => Number((await row<{ n: string }>(db, `SELECT count(*)::text AS n FROM audit_log WHERE action = 'config.update' AND detail ->> 'key' LIKE 'deck.%'`)).n);
     const get = async () => (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
     const put = (base: Deck, change: Partial<Omit<Deck, 'version'>> = {}) =>
-      as(chief, 'PUT', '/v1/admin/deck', { baseVersion: base.version, weights: base.weights, trialWeights: base.trialWeights, refill: base.refill, passReturnDays: base.passReturnDays, ...change });
+      as(chief, 'PUT', '/v1/admin/deck', {
+        baseVersion: base.version,
+        weights: base.weights,
+        trialWeights: base.trialWeights,
+        refill: base.refill,
+        passReturnDays: base.passReturnDays,
+        qualityPrior: base.qualityPrior,
+        ...change,
+      });
 
     const read = await get();
     expect(read.weights).toMatchObject({ boost: 2, shuffle: 0.6 });
@@ -563,10 +576,17 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
   });
 
   it('saves the liker chance (two decimals) and the daily show cap (0 or 20 to 100000) in the refill row, in the version, and the API reads them', async () => {
-    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number };
+    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number; qualityPrior: number };
     const get = async () => (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
     const put = (base: Deck, refill: Record<string, unknown>) =>
-      as(chief, 'PUT', '/v1/admin/deck', { baseVersion: base.version, weights: base.weights, trialWeights: base.trialWeights, refill: { ...base.refill, ...refill }, passReturnDays: base.passReturnDays });
+      as(chief, 'PUT', '/v1/admin/deck', {
+        baseVersion: base.version,
+        weights: base.weights,
+        trialWeights: base.trialWeights,
+        refill: { ...base.refill, ...refill },
+        passReturnDays: base.passReturnDays,
+        qualityPrior: base.qualityPrior,
+      });
     const storedRefill = async () => (await row<{ v: Record<string, unknown> }>(db, `SELECT value AS v FROM public.app_config WHERE key = 'deck.refill'`)).v;
     const read = await get();
     expect(read.refill).toMatchObject({ likerChance: 0, dailyShowCap: 0 });
@@ -594,6 +614,64 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(await storedRefill()).toMatchObject({ liker_chance: 0, daily_show_cap: 0 });
   });
 
+  it('saves the like-rate prior (deck.quality_prior, 1 to 1000) in its own row, in the version, and the API reads it', async () => {
+    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number; qualityPrior: number };
+    const get = async () => (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
+    const put = (base: Deck, change: Partial<Omit<Deck, 'version'>> = {}) =>
+      as(chief, 'PUT', '/v1/admin/deck', {
+        baseVersion: base.version,
+        weights: base.weights,
+        trialWeights: base.trialWeights,
+        refill: base.refill,
+        passReturnDays: base.passReturnDays,
+        qualityPrior: base.qualityPrior,
+        ...change,
+      });
+    const storedRow = async () => (await rows<{ v: unknown }>(db, `SELECT value AS v FROM public.app_config WHERE key = 'deck.quality_prior'`, [])).map((r) => r.v);
+    const read = await get();
+    expect(read.qualityPrior).toBe(20);
+    // Saving the default over no row writes nothing.
+    const same = await put(read);
+    expect(same.statusCode, same.body).toBe(200);
+    expect(await storedRow()).toEqual([]);
+
+    for (const bad of [0, 1_001, -5]) {
+      const refused = await put(read, { qualityPrior: bad });
+      expect((json(refused)['errors'] as { code: string; pointer: string }[]).map((e) => `${e.pointer} ${e.code}`), String(bad)).toEqual(['/qualityPrior out_of_range']);
+    }
+    expect((await put(read, { qualityPrior: 2.5 })).statusCode).toBe(400);
+    const { qualityPrior: _left, ...without } = { baseVersion: read.version, weights: read.weights, trialWeights: read.trialWeights, refill: read.refill, passReturnDays: read.passReturnDays, qualityPrior: 1 };
+    expect((await as(chief, 'PUT', '/v1/admin/deck', without)).statusCode).toBe(400);
+    expect(await storedRow()).toEqual([]);
+
+    for (const edge of [1, 1_000, 35]) {
+      const saved = await put(await get(), { qualityPrior: edge });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json<Deck>().qualityPrior).toBe(edge);
+      expect(saved.json<Deck>().version).toBe((await get()).version);
+    }
+    expect(await storedRow()).toEqual([35]);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'deck.quality_prior', before: 1_000, after: 35 });
+    for (let i = 0; i < 300 && h.app.cfg.get().app['deck.quality_prior'] !== 35; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(h.app.cfg.get().app['deck.quality_prior']).toBe(35);
+
+    // All five keys at once: five locked reads, five writes and the audit row, inside the route's budget.
+    const now = await get();
+    const all = await put(now, {
+      weights: { ...now.weights, dist: now.weights['dist'] === 2 ? 3 : 2 },
+      trialWeights: { ...now.weights, recip: 1.5 },
+      refill: { ...now.refill, queueSize: 205 },
+      passReturnDays: now.passReturnDays + 1,
+      qualityPrior: 36,
+    });
+    expect(all.statusCode, all.body).toBe(200);
+    expect(statements(all)).toBe(11);
+    // Put back what the other tests expect.
+    const back = await put(all.json<Deck>(), { weights: read.weights, trialWeights: read.trialWeights, refill: read.refill, passReturnDays: read.passReturnDays, qualityPrior: 20 });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(back.json<Deck>().qualityPrior).toBe(20);
+  });
+
   it("previews a person's deck for the admin who asked only", async () => {
     const viewer = await seedUser(h, { name: 'Viewer' });
     const other = await seedUser(h, { name: 'Candidate' });
@@ -617,7 +695,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       filteredOut: 0,
       likersHidden: 2,
       current: [
-        { u: other.id, score: 1.234, parts: { dist: 1, load: -0.2, active: 0.434 }, d: '5', boosted: false },
+        { u: other.id, score: 1.234, parts: { dist: 1, load: -0.2, active: 0.434 }, d: '5', boosted: false, g: 417 },
         // A stored score that does not match its parts is not sent: the wire's is their sum.
         { u: hides.id, score: 9.876, parts: { dist: null, active: 0.5, comp: 0.256 }, d: null, boosted: false },
       ],
@@ -633,8 +711,9 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       // Stored before the show cap: none capped.
       capped: 0,
       current: [
-        { user: { id: other.publicUid, name: 'Candidate' }, rank: 1, score: 1.23, parts: { dist: 1, load: -0.2, active: 0.43, comp: 0 }, distance: '5' },
-        { user: { id: hides.publicUid }, rank: 2, score: 0.76, parts: { dist: null, active: 0.5, comp: 0.26 }, distance: null },
+        // The like-giving rate beside the parts (0-1); null in an entry stored without it.
+        { user: { id: other.publicUid, name: 'Candidate' }, rank: 1, score: 1.23, parts: { dist: 1, load: -0.2, active: 0.43, comp: 0 }, giving: 0.42, distance: '5' },
+        { user: { id: hides.publicUid }, rank: 2, score: 0.76, parts: { dist: null, active: 0.5, comp: 0.26 }, giving: null, distance: null },
       ],
     });
     // Score minus the other parts: the band's term, and nothing for someone who hides their distance.

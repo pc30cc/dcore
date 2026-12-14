@@ -530,7 +530,9 @@ export const adminDeckSettingsSchema = z.object({
   trialWeights: deckWeightsSchema.nullable(),
   refill: deckRefillWireSchema,
   passReturnDays: z.number().int(),
-  defaults: z.object({ weights: deckWeightsSchema, refill: deckRefillWireSchema, passReturnDays: z.number().int() }),
+  /** `deck.quality_prior` (`DECK_BOUNDS.qualityPrior`): decisions that count as much as everyone's average in the like rates. */
+  qualityPrior: z.number().int(),
+  defaults: z.object({ weights: deckWeightsSchema, refill: deckRefillWireSchema, passReturnDays: z.number().int(), qualityPrior: z.number().int() }),
   /** The trial's flag as it stands (`exists` false: not created yet). */
   trialFlag: z.object({ key: flagKeySchema, exists: z.boolean(), enabled: z.boolean(), percent: z.number().int() }),
 });
@@ -547,6 +549,7 @@ export const adminDeckSettingsUpdateSchema = z.strictObject({
   trialWeights: deckWeightsInputSchema.nullable(),
   refill: deckRefillWireSchema,
   passReturnDays: z.number().int(),
+  qualityPrior: z.number().int(),
 });
 export type AdminDeckSettingsUpdate = z.infer<typeof adminDeckSettingsUpdateSchema>;
 
@@ -578,6 +581,12 @@ export const deckPreviewEntrySchema = z.object({
   /** The sum of the parts shown. */
   score: z.number(),
   parts: deckPreviewPartsSchema,
+  /**
+   * How often the person likes the people they decide on, relative to everyone's rate (`discovery.giving` / 1000,
+   * two decimals: 0.5 is exactly the average, and the value of someone with no decision yet): it goes into the
+   * `recip` term and is no part of the score of its own; null in a preview worked out before it was kept.
+   */
+  giving: z.number().min(0).max(1).nullable(),
   /** The distance band (km upper bound, or far); null when unknown or hidden by the person. */
   distance: z.enum(deckPreviewDistances).nullable(),
   boosted: z.boolean(),

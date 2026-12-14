@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Redis } from 'ioredis';
+import type { ChainableCommander, Redis } from 'ioredis';
 
 /**
  * Lua scripts live as `.lua` files next to their loader. A script receives
@@ -33,6 +33,37 @@ export async function runScript(redis: Redis, script: LuaScript, keys: readonly 
     if (!(error instanceof Error) || !error.message.startsWith('NOSCRIPT')) throw error;
     return redis.eval(script.source, keys.length, ...keys, ...args.map(String));
   }
+}
+
+/**
+ * Adds a script to a pipeline or a MULTI as EVALSHA, so it costs no round
+ * trip of its own; {@link scriptReplied} reads its reply.
+ */
+export function queueScript(chain: ChainableCommander, script: LuaScript, keys: readonly string[], args: readonly (string | number)[]): void {
+  if (script.numberOfKeys !== null && keys.length !== script.numberOfKeys) {
+    throw new TypeError(`${script.name} takes ${script.numberOfKeys} key(s), got ${keys.length}`);
+  }
+  chain.evalsha(scriptSha(script), keys.length, ...keys, ...args.map(String));
+}
+
+/**
+ * The reply of a script sent with {@link queueScript}: its result, or its
+ * error thrown. When the server did not have the script (NOSCRIPT, after a
+ * restart or a SCRIPT FLUSH) it runs it once with EVAL, which loads it for
+ * the next pipelines.
+ */
+export async function scriptReplied(
+  redis: Redis,
+  script: LuaScript,
+  keys: readonly string[],
+  args: readonly (string | number)[],
+  reply: [Error | null, unknown] | undefined,
+): Promise<unknown> {
+  if (!reply) throw new Error(`${script.name}: no reply`);
+  const [error, result] = reply;
+  if (error === null) return result;
+  if (!error.message.startsWith('NOSCRIPT')) throw error;
+  return redis.eval(script.source, keys.length, ...keys, ...args.map(String));
 }
 
 const shas = new WeakMap<LuaScript, string>();

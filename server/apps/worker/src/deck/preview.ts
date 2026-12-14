@@ -39,7 +39,7 @@ export async function deckPreviewJob(context: JobContext, raw: unknown): Promise
       const reason = z.enum(['missing', 'status', 'preferences', 'location', 'basics']).catch('missing').parse(out.reason);
       result = { status: 'not_eligible', adminId, reason };
     } else if (out.outcome === 'preview') {
-      const entry = (e: (typeof out.current)[number]) => ({ u: e.userId, score: e.score, parts: e.parts, d: e.distance, boosted: e.boosted });
+      const entry = (e: (typeof out.current)[number]) => ({ u: e.userId, score: e.score, parts: e.parts, d: e.distance, boosted: e.boosted, g: e.giving });
       result = {
         status: 'ready',
         adminId,

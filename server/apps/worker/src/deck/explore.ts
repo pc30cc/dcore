@@ -1,4 +1,4 @@
-import { deckViewer, exploreCandidates, profileCards, type DeckCandidate, type ExploreListKind } from '@app/db';
+import { deckViewer, exploreCandidates, profileCards, type ExploreCandidate, type ExploreListKind } from '@app/db';
 import { collectionFieldProblem, collectionOptionProblem, preferenceFlags, weekCollection } from '@app/shared';
 import { DeckFlag, ONLINE_WINDOW_MS, SeenFilter, likeWeeks, loadCards, utcDay } from '@app/shared/server';
 import type { JobContext } from '../queues/types.js';
@@ -166,7 +166,7 @@ export async function buildExplore(context: JobContext, data: ExploreData, optio
   const filters = compileFilters(prefs.filters, settings.filterFields, { paid: planHas(settings, plans, 'advanced_filters') });
   let seenDropped = 0;
   let filteredOut = 0;
-  let listed: DeckCandidate[] = [];
+  let listed: ExploreCandidate[] = [];
   for (const row of rows) {
     if (row.userId === userId) continue;
     if (seen.has(row.userId)) {

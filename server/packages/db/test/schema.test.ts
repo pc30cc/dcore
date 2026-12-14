@@ -193,6 +193,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['profile_prompts', 'answer'], ['appeals', 'body'],
       ['moderation_actions', 'note'], ['support_tickets', 'subject'], ['audit_log', 'detail'],
       ['preferences', 'interested_in'], ['discovery', 'h3_r7'], ['discovery', 'geo'], ['discovery', 'attrs'],
+      ['discovery', 'quality'], ['discovery', 'giving'],
       ['user_locations', 'home_h3'], ['user_locations', 'home_geo'], ['device_bans', 'value_hash'],
       ['auth_identities', 'subject_enc'], ['store_purchases', 'token'], ['blocks', 'user_lo'],
       ['admin_users', 'password_hash'], ['admin_users', 'totp_secret_enc'], ['admin_users', 'totp_last_step'],

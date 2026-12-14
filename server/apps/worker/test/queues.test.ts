@@ -87,6 +87,7 @@ describe('the queues the worker runs', () => {
       'maint/active-drain',
       'maint/lk-rebuild',
       'maint/partitions',
+      'maint/quality',
       'maint/sessions-cleanup',
       'maint/travel-expire',
       'safety/evidence-sweep',

@@ -1,5 +1,5 @@
 import { conversationSchema, likesPageSchema, quickPassesPageSchema, swipesResponseSchema, viewsPageSchema, type Conversation } from '@app/shared';
-import { FakeRealtimePublisher, nudgeMember, readShowCounts, showBucket, utcDay } from '@app/shared/server';
+import { DECISIONS_TTL_SECONDS, FakeRealtimePublisher, likeWeek, nudgeMember, readShowCounts, replaceShadowbanned, showBucket, spamHour, utcDay } from '@app/shared/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, row, rows, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -564,6 +564,269 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
         await setAppConfig(h, 'deck.quick_pass_ms', null);
       }
       expect(h.app.cfg.get().app['deck.quick_pass_ms']).toBe(1_500);
+    });
+  });
+
+  describe('decision counters', () => {
+    beforeAll(async () => {
+      // `sb:ids` as the quality job's rebuild leaves it with nobody shadowbanned (only its member 0): the script counts.
+      await replaceShadowbanned(h.app.redis, h.app.keys, []);
+    });
+
+    /**
+     * The kv-core round trips `run` makes: one list of command names per pipeline or MULTI sent, one per command sent
+     * alone; a call of the counting script (the one EVALSHA naming `pq:all`) is listed as `pq`.
+     */
+    async function coreTrips(run: () => Promise<unknown>): Promise<string[][]> {
+      const redis = h.app.redis;
+      const original = redis.sendCommand;
+      const trips: string[][] = [];
+      const byStream = new Map<object, string[]>();
+      redis.sendCommand = function (this: typeof redis, ...args: Parameters<typeof original>) {
+        const [command, stream] = args as unknown as [{ name: string; args: unknown[] }, object | undefined];
+        const name = command.args.some((arg) => String(arg) === h.app.keys.decisionsAll()) ? 'pq' : command.name;
+        if (stream) {
+          let trip = byStream.get(stream);
+          if (!trip) {
+            trip = [];
+            byStream.set(stream, trip);
+            trips.push(trip);
+          }
+          trip.push(name);
+        } else trips.push([name]);
+        return original.apply(this, args);
+      };
+      try {
+        await run();
+      } finally {
+        redis.sendCommand = original;
+      }
+      return trips;
+    }
+
+    /** Puts people at the end of a swiper's deck queue (kv-cache), as a refill does. */
+    async function deal(who: SeededUser, ...people: SeededUser[]): Promise<void> {
+      await h.app.cache.rpush(h.app.keys.deckQueue(who.id), ...people.map((p) => p.id));
+    }
+
+    /** Runs `run` while every kv-cache pipeline that takes people out of a deck queue fails as a whole. */
+    async function deckDown<T>(run: () => Promise<T>): Promise<T> {
+      const cache = h.app.cache;
+      const original = cache.pipeline;
+      cache.pipeline = function (this: typeof cache, ...args: Parameters<typeof original>) {
+        const queued = original.apply(this, args);
+        const lrem = queued.lrem.bind(queued) as (...values: unknown[]) => unknown;
+        const exec = queued.exec.bind(queued);
+        let deck = false;
+        Object.assign(queued, {
+          lrem: (...values: unknown[]) => {
+            deck = true;
+            lrem(...values);
+            return queued;
+          },
+          exec: () => (deck ? Promise.reject(new Error('kv-cache is down')) : exec()),
+        });
+        return queued;
+      };
+      try {
+        return await run();
+      } finally {
+        delete (cache as { pipeline?: unknown }).pipeline;
+        if (cache.pipeline !== original) cache.pipeline = original;
+      }
+    }
+
+    const counters = (who: SeededUser) => h.redis.hgetall(h.app.keys.decisions(who.id));
+    const everyone = async () => {
+      const all = await h.redis.hgetall(h.app.keys.decisionsAll());
+      const sum = (field: string) => Object.entries(all).reduce((n, [key, value]) => (key.endsWith(`:${field}`) ? n + Number(value) : n), 0);
+      return { r: sum('r'), l: sum('l'), m: sum('m'), g: sum('g') };
+    };
+    /** Everything under `pq:` (each key with its content), to show a batch wrote none of it. */
+    const decisionKeys = async () => {
+      const found = (await h.redis.keys(`${h.prefix}pq:*`)).sort();
+      return Promise.all(
+        found.map(async (key) => [key, (await h.redis.type(key)) === 'set' ? (await h.redis.smembers(key)).sort() : await h.redis.hgetall(key)] as const),
+      );
+    };
+    /** The swiper's swipes in the hour `hour` and the next one (`sp:sw`, the like-burst detector's): a test takes less than an hour. */
+    const hourSwipes = async (who: SeededUser, hour: number) =>
+      Number((await h.redis.hget(h.app.keys.spamSwipes(who.id, hour), 'n')) ?? 0) + Number((await h.redis.hget(h.app.keys.spamSwipes(who.id, hour + 1), 'n')) ?? 0);
+    const week = () => likeWeek(Date.now());
+
+    it('counts both sides of each accepted swipe on a dealt card and everyone’s, in the counter MULTI: no statement, no round trip of its own', async () => {
+      const me = await person('Darya');
+      const [b, c, d] = [await person('Bahar'), await person('Cyra'), await person('Dena')];
+      await warm(me);
+      await deal(me, b, c, d);
+      const before = await everyone();
+
+      let response: Awaited<ReturnType<typeof swipe>> | undefined;
+      const trips = await coreTrips(async () => {
+        response = await swipe(me, [
+          { target: b.publicUid, action: 'like' },
+          { target: c.publicUid, action: 'superlike' },
+          { target: d.publicUid, action: 'pass' },
+        ]);
+      });
+      expect(response!.statusCode, response!.body).toBe(200);
+      expect(swipesResponseSchema.parse(response!.json()).results.map((r) => r.result)).toEqual(['liked', 'liked', 'passed']);
+      expect(statements(response!)).toBe(0);
+      // One script call, sent inside the MULTI of the day counters and the hour of swipes; no trip of its own.
+      const withScript = trips.filter((trip) => trip.includes('pq'));
+      expect(withScript).toHaveLength(1);
+      expect(withScript[0]![0]).toBe('multi');
+      expect(withScript[0]).toContain('incrby');
+      expect(withScript[0]!.filter((name) => name === 'pq')).toHaveLength(1);
+      // The MULTI that carries it is the one of the day counters (the only one with INCRBY).
+      expect(trips.filter((trip) => trip.includes('incrby'))).toEqual(withScript);
+
+      const w = String(week());
+      // The three decisions here; the pass of `warm` (an id that is no person, in no deck) counted none.
+      expect(await counters(me)).toEqual({ [`${w}:m`]: '3', [`${w}:g`]: '2' });
+      expect(await counters(b)).toEqual({ [`${w}:r`]: '1', [`${w}:l`]: '1' });
+      expect(await counters(c)).toEqual({ [`${w}:r`]: '1', [`${w}:l`]: '1' });
+      expect(await counters(d)).toEqual({ [`${w}:r`]: '1' });
+      const after = await everyone();
+      expect({ r: after.r - before.r, l: after.l - before.l, m: after.m - before.m, g: after.g - before.g }).toEqual({ r: 3, l: 2, m: 3, g: 2 });
+      expect(await h.redis.smismember(h.app.keys.decisionsDirty(), me.id, b.id, c.id, d.id)).toEqual([1, 1, 1, 1]);
+      const ttl = await h.redis.ttl(h.app.keys.decisions(b.id));
+      expect(ttl).toBeGreaterThan(DECISIONS_TTL_SECONDS - 60);
+      expect(ttl).toBeLessThanOrEqual(DECISIONS_TTL_SECONDS);
+
+      // A resend and a quota refusal are no decisions (the refused card stays in the deck).
+      const resent = await swipe(me, [{ target: b.publicUid, action: 'like' }]);
+      expect(resultOf(resent).result).toBe('duplicate');
+      const e = await person('Elnaz');
+      await deal(me, e);
+      await h.redis.set(h.app.keys.quota('likes', me.id, utcDay(Date.now())), '1000000', 'EX', 3_600);
+      try {
+        expect(resultOf(await swipe(me, [{ target: e.publicUid, action: 'like' }])).result).toBe('quota');
+      } finally {
+        await h.redis.del(h.app.keys.quota('likes', me.id, utcDay(Date.now())));
+      }
+      expect(await h.app.cache.lrange(h.app.keys.deckQueue(me.id), 0, -1)).toEqual([e.id]);
+      expect(await counters(b)).toEqual({ [`${w}:r`]: '1', [`${w}:l`]: '1' });
+      expect(await counters(e)).toEqual({});
+      expect(await counters(me)).toEqual({ [`${w}:m`]: '3', [`${w}:g`]: '2' });
+    });
+
+    it('counts a pass on a dealt card once: the same pass again in a second request counts nothing there, the hour still does', async () => {
+      const me = await person('Golnar');
+      const t = await person('Hasti');
+      await warm(me);
+      await deal(me, t);
+      const hour = spamHour(Date.now());
+      const swipesBefore = await hourSwipes(me, hour);
+      expect(resultOf(await swipe(me, [{ target: t.publicUid, action: 'pass' }])).result).toBe('passed');
+      const w = String(week());
+      expect(await counters(t)).toEqual({ [`${w}:r`]: '1' });
+      expect(await counters(me)).toEqual({ [`${w}:m`]: '1' });
+
+      const before = await decisionKeys();
+      const trips = await coreTrips(async () => expect(resultOf(await swipe(me, [{ target: t.publicUid, action: 'pass' }])).result).toBe('passed'));
+      expect(await counters(t)).toEqual({ [`${w}:r`]: '1' });
+      expect(await counters(me)).toEqual({ [`${w}:m`]: '1' });
+      expect(await decisionKeys()).toEqual(before);
+      // No script sent; the day counters and the hour of swipes count both passes as before.
+      expect(trips.some((trip) => trip.includes('pq'))).toBe(false);
+      expect(trips.filter((trip) => trip.includes('incrby'))).toHaveLength(1);
+      expect((await hourSwipes(me, hour)) - swipesBefore).toBe(2);
+    });
+
+    it('counts nothing for a pass on an id that is no person: no pq key for it, nothing under pq: at all', async () => {
+      const me = await person('Ilka');
+      await warm(me);
+      const stranger = h.app.ids.nextId();
+      // The id decodes; a pass on it is accepted as any pass is.
+      const before = await decisionKeys();
+      const response = await swipe(me, [{ target: h.app.publicIds.user.encode(stranger), action: 'pass' }]);
+      expect(resultOf(response).result).toBe('passed');
+      expect(statements(response)).toBe(0);
+      expect(await h.redis.exists(h.app.keys.decisions(stranger))).toBe(0);
+      expect(await h.redis.sismember(h.app.keys.decisionsDirty(), stranger)).toBe(0);
+      expect(await decisionKeys()).toEqual(before);
+    });
+
+    it('counts nothing for a like or a pass on someone not in the deck queue (Explore, an opened profile), whose swipes still stand', async () => {
+      const me = await person('Jaleh');
+      const [dealt, x, y] = [await person('Kimia'), await person('Lale'), await person('Mina')];
+      await warm(me);
+      // Someone else is in the deck; the two swiped are not (met in Explore).
+      await deal(me, dealt);
+      const before = await decisionKeys();
+      const hour = spamHour(Date.now());
+      const swipesBefore = await hourSwipes(me, hour);
+      const response = await swipe(me, [
+        { target: x.publicUid, action: 'like' },
+        { target: y.publicUid, action: 'pass' },
+      ]);
+      expect(swipesResponseSchema.parse(response.json()).results.map((r) => r.result)).toEqual(['liked', 'passed']);
+      for (const who of [me, x, y, dealt]) expect(await counters(who), who.publicUid).toEqual({});
+      expect(await decisionKeys()).toEqual(before);
+      expect(await h.app.cache.lrange(h.app.keys.deckQueue(me.id), 0, -1)).toEqual([dealt.id]);
+      // The hour of swipes counts them as before.
+      expect((await hourSwipes(me, hour)) - swipesBefore).toBe(2);
+      // The like stands: the pair matches when the other likes back.
+      expect(resultOf(await likeOf(x, me)).result).toBe('matched');
+    });
+
+    it('counts no decision of a batch whose deck pipeline failed, and still answers 200', async () => {
+      const me = await person('Nasim');
+      const [a, b] = [await person('Omid'), await person('Pari')];
+      await warm(me);
+      await deal(me, a, b);
+      const before = await decisionKeys();
+      const response = await deckDown(() =>
+        swipe(me, [
+          { target: a.publicUid, action: 'pass' },
+          { target: b.publicUid, action: 'like' },
+        ]),
+      );
+      expect(response.statusCode, response.body).toBe(200);
+      expect(swipesResponseSchema.parse(response.json()).results.map((r) => r.result)).toEqual(['passed', 'liked']);
+      expect(statements(response)).toBe(0);
+      expect(h.logs.some((line) => line.includes('swipes: deck not updated'))).toBe(true);
+      for (const who of [me, a, b]) expect(await counters(who), who.publicUid).toEqual({});
+      expect(await decisionKeys()).toEqual(before);
+      // Nothing was taken out of the queue.
+      expect(await h.app.cache.lrange(h.app.keys.deckQueue(me.id), 0, -1)).toEqual([a.id, b.id]);
+    });
+
+    it('counts nothing for a test account or a shadowbanned swiper, whose swipes still stand', async () => {
+      const tester = await person('Tara');
+      await h.db.sql.query(`UPDATE users SET flags = 1 WHERE id = $1`, [tester.id]);
+      const shadowed = await person('Shiva');
+      const [x, y] = [await person('Xena'), await person('Yara')];
+      await h.redis.sadd(h.app.keys.shadowbanned(), shadowed.id);
+      await warm(shadowed);
+      await deal(tester, x, y);
+      await deal(shadowed, x, y);
+      const before = await everyone();
+
+      const tested = await swipe(tester, [
+        { target: x.publicUid, action: 'like' },
+        { target: y.publicUid, action: 'pass' },
+      ]);
+      expect(swipesResponseSchema.parse(tested.json()).results.map((r) => r.result)).toEqual(['liked', 'passed']);
+      const shadowSwipe = await swipe(shadowed, [
+        { target: x.publicUid, action: 'like' },
+        { target: y.publicUid, action: 'pass' },
+      ]);
+      expect(swipesResponseSchema.parse(shadowSwipe.json()).results.map((r) => r.result)).toEqual(['liked', 'passed']);
+      expect(statements(shadowSwipe)).toBe(0);
+
+      for (const who of [tester, shadowed, x, y]) expect(await counters(who), who.publicUid).toEqual({});
+      expect(await everyone()).toEqual(before);
+      expect(await h.redis.smismember(h.app.keys.decisionsDirty(), tester.id, shadowed.id, x.id, y.id)).toEqual([0, 0, 0, 0]);
+
+      // The shadowban lifted (the set keeps its member 0): counted again.
+      await h.redis.srem(h.app.keys.shadowbanned(), shadowed.id);
+      expect(await h.redis.smembers(h.app.keys.shadowbanned())).toEqual(['0']);
+      const z = await person('Zhila');
+      await deal(shadowed, z);
+      expect(resultOf(await swipe(shadowed, [{ target: z.publicUid, action: 'pass' }])).result).toBe('passed');
+      expect(await counters(z)).toEqual({ [`${week()}:r`]: '1' });
     });
   });
 

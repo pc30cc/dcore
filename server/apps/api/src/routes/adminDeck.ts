@@ -6,6 +6,7 @@ import {
   DECK_PREVIEW_TOP,
   DECK_PREVIEW_TTL_SECONDS,
   DECK_PREVIEWS_PER_HOUR,
+  DECK_QUALITY_PRIOR_DEFAULT,
   DECK_REFILL_DEFAULTS,
   DECK_TRIAL_FLAG,
   DECK_WEIGHT_DEFAULTS,
@@ -40,18 +41,18 @@ import { HttpProblem } from '../lib/problem.js';
 /**
  * The deck's settings and the preview of one person's deck:
  *
- *   GET  /v1/admin/deck                      config.read   weights, trial weights, refill, pass return, the trial flag
+ *   GET  /v1/admin/deck                      config.read   weights, trial weights, refill, pass return, like-rate prior, the trial flag
  *   PUT  /v1/admin/deck                      config.write  { baseVersion, ... }: one config.update row per key changed
  *   POST /v1/admin/deck/preview              config.read + users.read: queues a dry run of the person's refill (audited, 30 an hour)
  *   GET  /v1/admin/deck/preview/{previewId}  config.read   the admin who asked only; 10 minutes
  *
- * The four keys belong to this page (`dedicatedConfigKeys`); a save is
+ * The five keys belong to this page (`dedicatedConfigKeys`); a save is
  * announced after its commit, so new decks use it within seconds. The
  * preview runs the worker's own refill without its lock and writes nothing
  * but its result (people as raw ids in kv-cache, public ids on the wire).
  */
 
-const KEYS = ['deck.pass_return_days', 'deck.refill', 'deck.weights', 'deck.weights_trial'] as const;
+const KEYS = ['deck.pass_return_days', 'deck.quality_prior', 'deck.refill', 'deck.weights', 'deck.weights_trial'] as const;
 type DeckKey = (typeof KEYS)[number];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -75,9 +76,11 @@ function refillWire(r: AppConfig['deck.refill']) {
 /**
  * A key's value as the page and the worker read it: a weight set in full at the wire's precision (a stored set
  * without boost or shuffle holds their defaults), the refill with every field (a stored one without the liker
- * chance or the show cap holds their defaults), anything else as stored.
+ * chance or the show cap holds their defaults), the like-rate prior's default without a row, anything else as
+ * stored.
  */
 function normalOf(key: DeckKey, value: unknown): unknown {
+  if (key === 'deck.quality_prior') return value ?? DECK_QUALITY_PRIOR_DEFAULT;
   if (key === 'deck.refill') {
     const parsed = appConfigSchemas['deck.refill'].safeParse(value);
     return parsed.success ? parsed.data : (value ?? null);
@@ -88,7 +91,7 @@ function normalOf(key: DeckKey, value: unknown): unknown {
 }
 
 /**
- * The page's version: over the normalised values of the four keys, the same on every path, so a save answers
+ * The page's version: over the normalised values of the five keys, the same on every path, so a save answers
  * the version a read right after it gives (stored rows of fewer weight keys included).
  */
 function versionOf(values: Partial<Record<DeckKey, unknown>>): string {
@@ -101,6 +104,7 @@ function settingsOf(app: FastifyInstance, stored: Partial<Record<DeckKey, unknow
   const trial = appConfigSchemas['deck.weights_trial'].safeParse(stored['deck.weights_trial']);
   const refill = appConfigSchemas['deck.refill'].safeParse(stored['deck.refill']);
   const pass = appConfigSchemas['deck.pass_return_days'].safeParse(stored['deck.pass_return_days']);
+  const prior = appConfigSchemas['deck.quality_prior'].safeParse(stored['deck.quality_prior'] ?? DECK_QUALITY_PRIOR_DEFAULT);
   const flag = app.cfg.get().flags.find((f) => f.key === DECK_TRIAL_FLAG);
   return {
     version: versionOf(stored),
@@ -108,7 +112,13 @@ function settingsOf(app: FastifyInstance, stored: Partial<Record<DeckKey, unknow
     trialWeights: trial.success && trial.data !== null ? weightsWire(deckWeightsOf(trial.data)) : null,
     refill: refillWire(refill.success ? refill.data : fallback['deck.refill']),
     passReturnDays: pass.success ? pass.data : fallback['deck.pass_return_days'],
-    defaults: { weights: { ...DECK_WEIGHT_DEFAULTS }, refill: refillWire({ ...DECK_REFILL_DEFAULTS, idle_steps: [...DECK_REFILL_DEFAULTS.idle_steps] }), passReturnDays: DECK_PASS_RETURN_DEFAULT },
+    qualityPrior: prior.success ? prior.data : fallback['deck.quality_prior'],
+    defaults: {
+      weights: { ...DECK_WEIGHT_DEFAULTS },
+      refill: refillWire({ ...DECK_REFILL_DEFAULTS, idle_steps: [...DECK_REFILL_DEFAULTS.idle_steps] }),
+      passReturnDays: DECK_PASS_RETURN_DEFAULT,
+      qualityPrior: DECK_QUALITY_PRIOR_DEFAULT,
+    },
     trialFlag: { key: DECK_TRIAL_FLAG, exists: flag !== undefined, enabled: flag?.enabled ?? false, percent: flag?.rolloutPct ?? 0 },
   };
 }
@@ -129,6 +139,7 @@ function storedOf(body: AdminDeckSettingsUpdate): Record<DeckKey, unknown> {
   bound('/refill/fetchLimit', r.fetchLimit, DECK_BOUNDS.fetchLimit);
   bound('/refill/maxIdleDays', r.maxIdleDays, DECK_BOUNDS.maxIdleDays);
   bound('/passReturnDays', body.passReturnDays, DECK_BOUNDS.passReturnDays);
+  bound('/qualityPrior', body.qualityPrior, DECK_BOUNDS.qualityPrior);
   bound('/refill/likerChance', r.likerChance, DECK_BOUNDS.likerChance);
   if (r.dailyShowCap !== 0 && (r.dailyShowCap < DECK_BOUNDS.dailyShowCap.min || r.dailyShowCap > DECK_BOUNDS.dailyShowCap.max)) {
     problems.push({
@@ -157,6 +168,7 @@ function storedOf(body: AdminDeckSettingsUpdate): Record<DeckKey, unknown> {
       daily_show_cap: r.dailyShowCap,
     },
     'deck.pass_return_days': body.passReturnDays,
+    'deck.quality_prior': body.qualityPrior,
   };
 }
 
@@ -168,7 +180,7 @@ const PREVIEW_ENTRY_OF = (app: FastifyInstance, refs: Map<string, Parameters<typ
   const parts = Object.fromEntries(deckWeightKeys.map((k) => [k, k === 'dist' && e.parts[k] === null ? null : round2(e.parts[k] ?? 0)])) as DeckPreviewParts;
   let score = 0;
   for (const key of deckWeightKeys) score += parts[key] ?? 0;
-  return { user: userRefOf(app, ref), rank: i + 1, score: round2(score), parts, distance: e.d, boosted: e.boosted };
+  return { user: userRefOf(app, ref), rank: i + 1, score: round2(score), parts, giving: e.g === undefined ? null : round2(e.g / 1_000), distance: e.d, boosted: e.boosted };
 };
 
 export const adminDeckRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -190,8 +202,8 @@ export const adminDeckRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/deck',
     {
       preHandler: write,
-      // Four locked reads (one per key, in a fixed order), a write per key changed, the audit row.
-      config: { pgBudget: 9 },
+      // Five locked reads (one per key, in a fixed order), a write per key changed, the audit row.
+      config: { pgBudget: 11 },
       schema: { tags, summary: 'Change the deck settings', body: adminDeckSettingsUpdateSchema, response: { 200: adminDeckSettingsSchema } },
     },
     async (request) => {

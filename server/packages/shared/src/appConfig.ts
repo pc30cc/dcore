@@ -4,7 +4,7 @@ import { EMERGENCY_COUNTRY_PATTERN, EMERGENCY_NUMBER_PATTERN, EMERGENCY_NUMBERS_
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
-import { REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
+import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { uiTemplatesConfigSchema } from './templates.js';
@@ -301,6 +301,11 @@ export const appConfigSchemas = {
   /** The deck's trial weights, used for the people the `deck.trial` flag is on for; null: no trial. */
   'deck.weights_trial': z.record(z.string().regex(/^[a-z]+$/), z.number().min(0).max(10)).nullable(),
   /**
+   * The prior's weight `k` of the like rates the quality job writes (`discovery.quality`, `discovery.giving`, each
+   * relative to everyone's rate, 500 at the average): decisions that count as much as everyone's average.
+   */
+  'deck.quality_prior': z.number().int().min(DECK_BOUNDS.qualityPrior.min).max(DECK_BOUNDS.qualityPrior.max),
+  /**
    * Campaign sending rules: local quiet hours (minutes after midnight, start
    * inclusive, end exclusive, both null: none), pushes a minute across
    * sending campaigns, and campaigns started in one UTC day.
@@ -446,6 +451,7 @@ export const dedicatedConfigKeys = [
   'deck.weights_trial',
   'deck.refill',
   'deck.pass_return_days',
+  'deck.quality_prior',
   'campaigns.settings',
   'referral.settings',
   'social.settings',
@@ -460,6 +466,7 @@ export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue
   'chat.nudge': CHAT_NUDGE_DEFAULT,
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,
+  'deck.quality_prior': DECK_QUALITY_PRIOR_DEFAULT,
 };
 
 export function isAppConfigKey(key: string): key is AppConfigKey {

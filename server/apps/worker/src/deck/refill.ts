@@ -89,6 +89,8 @@ export interface PreviewEntry {
   /** The distance band; null when unknown or hidden by the candidate. */
   distance: DeckPreviewDistance | null;
   boosted: boolean;
+  /** The candidate's like-giving (`discovery.giving`, 0-1000, 500 at everyone's average): shown beside the parts, no part of the score of its own. */
+  giving: number;
 }
 
 /** A preview's parts and score: the distance term follows the band, so neither tells more than the band. */
@@ -152,7 +154,7 @@ export function previewList(candidates: readonly PreviewCandidate[], weights: De
     .slice(0, top)
     .map((input) => {
       const s = byId.get(input.userId)!;
-      return { userId: input.userId, score: s.score, parts: s.parts, distance: s.distance, boosted: s.c.boosted };
+      return { userId: input.userId, score: s.score, parts: s.parts, distance: s.distance, boosted: s.c.boosted, giving: input.giving };
     });
 }
 
@@ -584,6 +586,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       verified: (row.flags & 1) !== 0,
       newcomer: now - idTime(row.userId).getTime() < NEWCOMER_MS,
       liker: likers.has(row.userId),
+      giving: row.giving,
       boosted: boosted.has(row.userId),
       pendingLikes: loads.get(row.userId) ?? 0,
       attrs: row.attrs,

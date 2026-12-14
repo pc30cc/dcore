@@ -859,8 +859,16 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
           trialWeights: Record<string, number> | null;
           refill: Record<string, unknown>;
           passReturnDays: number;
+          qualityPrior: number;
         }>();
-        return send('PUT', '/v1/admin/deck', { baseVersion: read.version, weights: read.weights, trialWeights: read.trialWeights, refill: read.refill, passReturnDays: read.passReturnDays === 30 ? 31 : 30 });
+        return send('PUT', '/v1/admin/deck', {
+          baseVersion: read.version,
+          weights: read.weights,
+          trialWeights: read.trialWeights,
+          refill: read.refill,
+          passReturnDays: read.passReturnDays === 30 ? 31 : 30,
+          qualityPrior: read.qualityPrior,
+        });
       },
     },
     'POST /v1/admin/deck/preview': {
@@ -1202,6 +1210,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
           trialWeights: Record<string, number> | null;
           refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[] };
           passReturnDays: number;
+          qualityPrior: number;
         }>();
         return send('PUT', '/v1/admin/deck', {
           baseVersion: read.version,
@@ -1209,6 +1218,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
           trialWeights: read.trialWeights,
           refill: { ...read.refill, refillBelow: read.refill.refillBelow === 30 ? 31 : 30 },
           passReturnDays: read.passReturnDays === 30 ? 32 : 30,
+          qualityPrior: read.qualityPrior,
         });
       },
     },

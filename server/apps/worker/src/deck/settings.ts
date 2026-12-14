@@ -23,9 +23,10 @@ import type { WorkerServices } from '../services.js';
 
 /**
  * What the worker keeps of the run-time configuration: the deck's refill
- * and scoring settings of app_config, the filterable fields (paid ones
- * marked), the plans with their features (see-likes on the cards), the
- * panel's push texts, and the sensitive fields still being cleaned up.
+ * and scoring settings of app_config (the like rates' prior included), the
+ * filterable fields (paid ones marked), the plans with their features
+ * (see-likes on the cards), the panel's push texts, and the sensitive
+ * fields still being cleaned up.
  * Loaded with the same one-statement snapshot the API uses, and loaded again
  * when `cfg:v` moved (one GET, looked at no more than every 5 seconds, by
  * the next job that needs it), so a plan edited in the panel reaches the
@@ -101,6 +102,8 @@ export interface DeckSettings {
   viewOnceDays: number;
   /** Quiet-turn reminders (`chat.nudge`): the switch and the hours a turn waits. */
   nudge: AppConfig['chat.nudge'];
+  /** The like rates' prior weight (`deck.quality_prior`): decisions that count as much as everyone's average. */
+  qualityPrior: number;
 }
 
 export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
@@ -136,6 +139,7 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     social: config['social.settings'],
     viewOnceDays: config['chat.view_once_days'],
     nudge: config['chat.nudge'],
+    qualityPrior: config['deck.quality_prior'],
   };
 }
 

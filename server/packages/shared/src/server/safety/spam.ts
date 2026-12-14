@@ -3,6 +3,7 @@ import type { SpamDetector } from '../../api/adminUsers.js';
 import { idTime } from '../../ids.js';
 import type { StatsCounterName } from '../../stats.js';
 import { RISKY_PATTERNS } from '../chat/cautions.js';
+import { decisionsCall, decisionsReplied, queueDecisions, type SwipeDecision } from '../deck/quality.js';
 import { utcDay, type KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
 import { STATS_COUNTER_TTL_SECONDS } from '../stats/counters.js';
@@ -141,12 +142,25 @@ export interface HourOfSwipes {
   likes: number;
 }
 
+/** The hour's totals after a batch, and the decision counters' failure when they failed (the rest was counted). */
+export interface CountedSwipes extends HourOfSwipes {
+  decisionsError?: unknown;
+}
+
 /**
  * Adds a batch's accepted swipes to the dashboard's day counters and to the
- * person's hour (`sp:sw`), in one MULTI; returns the hour's totals after it,
- * or null when the batch counted nothing.
+ * person's hour (`sp:sw`), and the batch's `decisions` to the decision
+ * counters (`pq.lua`, see `deck/quality.ts`), in one MULTI; returns the
+ * hour's totals after it, or null when the batch counted nothing.
  */
-export async function countSwipes(redis: Redis, keys: KeyBuilder, userId: string, counts: SwipeCounts, now: number = Date.now()): Promise<HourOfSwipes | null> {
+export async function countSwipes(
+  redis: Redis,
+  keys: KeyBuilder,
+  userId: string,
+  counts: SwipeCounts,
+  now: number = Date.now(),
+  decisions: readonly SwipeDecision[] = [],
+): Promise<CountedSwipes | null> {
   const swipes = counts.like + counts.superlike + counts.pass;
   if (swipes <= 0) return null;
   const likes = counts.like + counts.superlike;
@@ -159,11 +173,22 @@ export async function countSwipes(redis: Redis, keys: KeyBuilder, userId: string
     const key = keys.statsCounter(name, day);
     multi.incrby(key, n).expire(key, STATS_COUNTER_TTL_SECONDS, 'NX');
   }
+  // Last, so the replies above keep their places.
+  const pq = decisionsCall(keys, userId, decisions, now);
+  if (pq) queueDecisions(multi, pq);
   const replies = await multi.exec();
   if (!replies) throw new Error('swipe counters: the transaction was discarded');
-  const failed = replies.find(([error]) => error !== null)?.[0];
+  const failed = (pq ? replies.slice(0, -1) : replies).find(([error]) => error !== null)?.[0];
   if (failed) throw failed;
-  return { swipes: Number(replies[0]?.[1]), likes: Number(replies[1]?.[1]) };
+  const counted: CountedSwipes = { swipes: Number(replies[0]?.[1]), likes: Number(replies[1]?.[1]) };
+  if (pq) {
+    try {
+      await decisionsReplied(redis, pq, replies.at(-1));
+    } catch (error) {
+      counted.decisionsError = error;
+    }
+  }
+  return counted;
 }
 
 export interface LikeBurstRule {

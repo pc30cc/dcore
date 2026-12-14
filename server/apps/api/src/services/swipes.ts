@@ -26,6 +26,7 @@ import {
   type LikeScriptOutcome,
   type MatchEntry,
   type SwipeCounts,
+  type SwipeDecision,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nextId } from '../auth/sessions.js';
@@ -44,6 +45,9 @@ import { SpamDetectors } from './spam.js';
  * - With the daily show cap on (`deck.refill.daily_show_cap`), the same
  *   pipeline counts one show of each person swiped (`shw:<day>:<bucket>`);
  *   an error there is logged, never answered.
+ * - The like rates' decision counters (`pq:`) ride in the MULTI of the
+ *   day's counters, and count a swipe only when its `LREM` took the person
+ *   out of the swiper's deck queue.
  * - A pass sent as `quick` (while `deck.quick_pass_ms` is above 0) on
  *   someone who was not a liker joins the passer's quick passes (`qp:<uid>`)
  *   in the pass script; any other pass removes the person from them.
@@ -178,11 +182,15 @@ export class SwipeService {
 
     // The deck, the seen filter and the day's show counts are kv-cache (losing them is tolerated): a failure is
     // logged, not answered. The show counts ride in the deck's pipeline, and only while the panel's cap is on.
+    // The people the swipe took out of the deck queue are the decisions the like rates count (a failed deck
+    // pipeline counts none of this batch's).
+    const fromDeck = new Set<string>();
     if (swiped.length > 0) {
       const showsAt = cfg.app['deck.refill'].daily_show_cap > 0 ? this.now : undefined;
       await Promise.all([
         dropFromDeck(app.cache, app.keys, me, swiped, showsAt)
-          .then(({ showsError }) => {
+          .then(({ showsError, removed }) => {
+            for (const id of removed) fromDeck.add(id);
             if (showsError) this.log.warn({ err: showsError }, 'swipes: shows not counted');
           })
           .catch((error: unknown) => this.log.warn({ err: error }, 'swipes: deck not updated')),
@@ -198,7 +206,7 @@ export class SwipeService {
     if (passed.length > 0) await passLikers(app.redis, app.keys, me, passed, this.now, quick);
     await this.viewed(targets, results);
     // The counters (one MULTI) go with the quota read: no round trip of their own.
-    const [counted, used] = await Promise.all([this.count(targets, results), readQuotas(app.redis, app.keys, me, this.now)]);
+    const [counted, used] = await Promise.all([this.count(targets, results, fromDeck), readQuotas(app.redis, app.keys, me, this.now)]);
     // A like burst is looked at only when this batch took the hour over the line.
     if (counted) await new SpamDetectors(app, this.request).swiped(me, counted.hour, counted.batch);
     return {
@@ -223,22 +231,42 @@ export class SwipeService {
   }
 
   /**
-   * The dashboard's day counters and the person's hour for the like-burst
-   * detector: accepted likes, super likes and passes (a resend, a quota
-   * refusal and a skipped target are not swipes); test accounts count
-   * nothing. A failure only undercounts (logged): it never reaches the answer.
+   * The dashboard's day counters, the person's hour for the like-burst
+   * detector and the decision counters of both sides (`pq:`, the like rates
+   * of discovery), all in one MULTI. The day and the hour count accepted
+   * likes, super likes and passes (a resend, a quota refusal and a skipped
+   * target are not swipes). The decision counters count only those whose
+   * target this swipe took out of the swiper's deck queue (`fromDeck`): a
+   * resend, a second pass on the same person, a swipe from Second Look,
+   * Explore or an opened profile, and an id that is no person count nothing
+   * there. Test accounts count nothing, and the counting script counts
+   * nothing for a shadowbanned swiper. A failure only undercounts (logged):
+   * it never reaches the answer.
    */
-  private async count(targets: readonly Target[], results: readonly SwipeResult[]): Promise<{ hour: HourOfSwipes; batch: SwipeCounts } | null> {
+  private async count(
+    targets: readonly Target[],
+    results: readonly SwipeResult[],
+    fromDeck: ReadonlySet<string>,
+  ): Promise<{ hour: HourOfSwipes; batch: SwipeCounts } | null> {
     if (this.account.test) return null;
     const batch: SwipeCounts = { like: 0, superlike: 0, pass: 0 };
-    targets.forEach(({ swipe }, i) => {
+    const decisions: SwipeDecision[] = [];
+    targets.forEach(({ swipe, userId }, i) => {
       const result = results[i]?.result;
-      if (result === 'passed') batch.pass += 1;
-      else if (result === 'liked' || result === 'matched') batch[swipe.action === 'superlike' ? 'superlike' : 'like'] += 1;
+      const decided = userId !== null && fromDeck.has(userId);
+      if (result === 'passed') {
+        batch.pass += 1;
+        if (decided) decisions.push({ targetId: userId, liked: false });
+      } else if (result === 'liked' || result === 'matched') {
+        batch[swipe.action === 'superlike' ? 'superlike' : 'like'] += 1;
+        if (decided) decisions.push({ targetId: userId, liked: true });
+      }
     });
     try {
-      const hour = await countSwipes(this.app.redis, this.app.keys, this.me, batch, this.now);
-      return hour ? { hour, batch } : null;
+      const counted = await countSwipes(this.app.redis, this.app.keys, this.me, batch, this.now, decisions);
+      if (!counted) return null;
+      if (counted.decisionsError !== undefined) this.log.warn({ err: counted.decisionsError }, 'swipes: decisions not counted');
+      return { hour: { swipes: counted.swipes, likes: counted.likes }, batch };
     } catch (error) {
       this.log.warn({ err: error }, 'swipes: not counted');
       return null;

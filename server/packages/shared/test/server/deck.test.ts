@@ -219,9 +219,19 @@ describe.skipIf(!hasRedis)('deck state in Valkey (prefixed keys)', () => {
     await redis.rpush(keys.deckQueue('77'), '99');
     head = await readDeckHead(redis, keys, '77', 10);
     expect(head.broken).toEqual(['99']);
-    await dropFromDeck(redis, keys, '77', ['99', '20']);
+    // `removed`: the ids that were in the queue (a resend, or an id never queued, took nothing out).
+    expect(await dropFromDeck(redis, keys, '77', ['99', '20', '55'])).toEqual({ showsError: null, removed: ['99', '20'] });
     expect(await redis.lrange(keys.deckQueue('77'), 0, -1)).toEqual(['40']);
     expect(await redis.hexists(keys.deckMeta('77'), '20')).toBe(0);
+    expect(await dropFromDeck(redis, keys, '77', ['20'])).toEqual({ showsError: null, removed: [] });
+    // Twice in the queue: taken out at once, removed once.
+    await redis.rpush(keys.deckQueue('77'), '60', '60');
+    expect(await dropFromDeck(redis, keys, '77', ['60', '40'])).toEqual({ showsError: null, removed: ['60', '40'] });
+    expect(await redis.exists(keys.deckQueue('77'))).toBe(0);
+    // A queue that cannot be read (not a list): nothing removed, nothing thrown.
+    await redis.set(keys.deckQueue('76'), 'not a list');
+    expect(await dropFromDeck(redis, keys, '76', ['10'])).toEqual({ showsError: null, removed: [] });
+    expect(await dropFromDeck(redis, keys, '76', [])).toEqual({ showsError: null, removed: [] });
   });
 
   it('counts the day\'s shows in the deck pipeline only when asked, in buckets that live two days', async () => {
@@ -230,11 +240,11 @@ describe.skipIf(!hasRedis)('deck state in Valkey (prefixed keys)', () => {
     await redis.rpush(keys.deckQueue('88'), '501', '502', '503');
     await redis.hset(keys.deckMeta('88'), { '501': '1::0', '502': '1::0', '503': '1::0' });
     // Without a day nothing is counted.
-    expect(await dropFromDeck(redis, keys, '88', ['501'])).toEqual({ showsError: null });
+    expect(await dropFromDeck(redis, keys, '88', ['501'])).toEqual({ showsError: null, removed: ['501'] });
     expect((await readShowCounts(redis, keys, ['501'], now)).size).toBe(0);
     expect(await redis.exists(keys.showCounts(day, showBucket('501')))).toBe(0);
 
-    expect(await dropFromDeck(redis, keys, '88', ['502', '503'], now)).toEqual({ showsError: null });
+    expect(await dropFromDeck(redis, keys, '88', ['502', '503'], now)).toEqual({ showsError: null, removed: ['502', '503'] });
     expect(await redis.lrange(keys.deckQueue('88'), 0, -1)).toEqual([]);
     await dropFromDeck(redis, keys, '99', ['502'], now + 1_000);
     const counts = await readShowCounts(redis, keys, ['501', '502', '503', '504'], now);
@@ -255,6 +265,7 @@ describe.skipIf(!hasRedis)('deck state in Valkey (prefixed keys)', () => {
     await redis.rpush(keys.deckQueue('88'), broken);
     const answer = await dropFromDeck(redis, keys, '88', [broken], now);
     expect(answer.showsError).toBeInstanceOf(Error);
+    expect(answer.removed).toEqual([broken]);
     expect(await redis.lrange(keys.deckQueue('88'), 0, -1)).toEqual([]);
   });
 

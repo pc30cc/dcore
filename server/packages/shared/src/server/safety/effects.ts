@@ -7,6 +7,7 @@ import { visibilityChange, type VisibilityChange } from '../../visibility.js';
 import type { DenyList } from '../auth/denyList.js';
 import { dropConversationVisibility } from '../chat/state.js';
 import type { RealtimePublisher } from '../clients/centrifugo.js';
+import { markShadowbanned } from '../deck/quality.js';
 import { markHiddenFromDecks } from '../deck/queue.js';
 import type { PublicIds } from '../ids/publicId.js';
 import type { KeyBuilder } from '../kv/keys.js';
@@ -32,7 +33,8 @@ import { MATCH_ENDED_TTL_SECONDS } from '../social/matches.js';
  *   ones re-check visibility on their next read and their list versions
  *   move (no 304 over a changed list), the person's own view version moves,
  *   their access tokens stop at once when their scope shrinks, they hear
- *   `account`, and their connections close.
+ *   `account`, and their connections close; a shadowban given or lifted
+ *   adds the person to or removes them from `sb:ids`.
  *
  * Every step is idempotent: a retried job or request repeats it harmlessly.
  * Realtime event ids are planned once ({@link plannedEventIds}) so a retry
@@ -269,6 +271,11 @@ export async function applyModerationEffects(
 
   const hidden = change.leftDiscovery || change.leftRelationships;
   if (hidden) await step('hide from decks', () => markHiddenFromDecks(deps.redis, keys, [effect.userId], at));
+  // A shadowbanned person's swipes count for nobody's like rates (`sb:ids`, read by the counting script); the SADD
+  // adds the member 0 too, so the set it makes is one the script counts with.
+  if (effect.before.shadowbanned !== effect.after.shadowbanned) {
+    await step('shadowbanned ids', () => markShadowbanned(deps.redis, keys, effect.userId, effect.after.shadowbanned));
+  }
   await step('end conversations', () => endConversations(deps, effect.ended));
   if (change.leftRelationships || change.joinedRelationships) {
     await step('re-check lists', () => recheckConversationLists(deps, effect.peers));

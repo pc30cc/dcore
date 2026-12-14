@@ -174,18 +174,30 @@ export async function writeDeck(cache: Redis, keys: KeyBuilder, userId: string, 
  * Drops ids from a queue (people who left since it was built, or swiped).
  * With `showsAt`, the same pipeline also counts one show of each id on that
  * day ({@link queueShows}); an error of those commands is answered, never
- * thrown, so a swipe does not depend on it.
+ * thrown, so a swipe does not depend on it. `removed` holds the ids that
+ * were in the queue (their `LREM` took one or more out); an id whose `LREM`
+ * failed is not in it.
  */
-export async function dropFromDeck(cache: Redis, keys: KeyBuilder, userId: string, ids: readonly string[], showsAt?: number): Promise<{ showsError: Error | null }> {
-  if (ids.length === 0) return { showsError: null };
+export async function dropFromDeck(
+  cache: Redis,
+  keys: KeyBuilder,
+  userId: string,
+  ids: readonly string[],
+  showsAt?: number,
+): Promise<{ showsError: Error | null; removed: string[] }> {
+  if (ids.length === 0) return { showsError: null, removed: [] };
   const pipeline = cache.pipeline();
   for (const id of ids) pipeline.lrem(keys.deckQueue(userId), 0, id);
   pipeline.hdel(keys.deckMeta(userId), ...ids);
   const shows = showsAt === undefined ? 0 : queueShows(pipeline, keys, ids, showsAt);
   const replies = (await pipeline.exec()) ?? [];
-  if (shows === 0) return { showsError: null };
+  const removed = ids.filter((_, i) => {
+    const [error, taken] = replies[i] ?? [null, 0];
+    return error === null && Number(taken) >= 1;
+  });
+  if (shows === 0) return { showsError: null, removed };
   const failed = replies.slice(ids.length + 1).find(([error]) => error !== null)?.[0];
-  return { showsError: failed ?? (replies.length === 0 ? new Error('show counts not written') : null) };
+  return { showsError: failed ?? (replies.length === 0 ? new Error('show counts not written') : null), removed };
 }
 
 /**

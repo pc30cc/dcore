@@ -341,6 +341,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       await redis.zadd(keys.quickPasses(a), Date.now(), '124');
       await redis.zadd(keys.likesPriority(a), Date.now(), '125');
       await redis.zadd(keys.profileViews(a), Date.now(), '126');
+      // The decision counters behind the like rates, the shadowbanned ids and the quality job's queue.
+      await redis.hset(keys.decisions(a), '100:r', '3');
+      await redis.sadd(keys.shadowbanned(), a, '127');
+      await redis.sadd(keys.decisionsDirty(), a, '128');
       // A voice prompt's recording, another one replaced earlier, and an upload never claimed.
       const owner = publicIds.user.encode(a);
       const voiceFiles = [
@@ -386,6 +390,9 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       }
       expect(await redis.exists(keys.location(a), keys.device(device), keys.entitlements(a, 2))).toBe(0);
       expect(await redis.exists(keys.likesPassed(a), keys.quickPasses(a), keys.likesPriority(a), keys.profileViews(a))).toBe(0);
+      expect(await redis.exists(keys.decisions(a))).toBe(0);
+      expect(await redis.smembers(keys.shadowbanned())).toEqual(['127']);
+      expect(await redis.smembers(keys.decisionsDirty())).toEqual(['128']);
       expect(await readVersion(redis, keys.meVersion(a))).toBeGreaterThan(version);
 
       // Run again (a retried job): nothing left, nothing changes.

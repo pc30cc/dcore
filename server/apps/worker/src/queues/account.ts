@@ -259,7 +259,11 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
     keys.likesPriority(data.userId),
     keys.profileViews(data.userId),
     keys.quickPasses(data.userId),
+    keys.decisions(data.userId),
   );
+  // Out of the shadowbanned ids and the quality job's queue (the counters themselves went above).
+  pipeline.srem(keys.shadowbanned(), data.userId);
+  pipeline.srem(keys.decisionsDirty(), data.userId);
   for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId));
   for (const sessionId of outcome.sessionIds) pipeline.del(keys.refreshGrace(sessionId));
   const replies = await pipeline.exec();

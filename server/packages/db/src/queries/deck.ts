@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { many, maybeOne, sql } from '../query.js';
+import { execute, many, maybeOne, sql } from '../query.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -84,7 +84,8 @@ export interface DeckPoolPage {
   limit: number;
 }
 
-export interface DeckCandidate {
+/** A candidate of an Explore tab (`explore_candidates()`). */
+export interface ExploreCandidate {
   userId: string;
   profileVer: number;
   distanceM: number | null;
@@ -102,6 +103,12 @@ export interface DeckCandidate {
   cellR5: string;
   /** From the injected part (a liker, super liker or boosted person), not the pool. */
   injected: boolean;
+}
+
+/** A candidate of a deck refill (`deck_candidates()`): an Explore candidate's columns and `giving` (0067). */
+export interface DeckCandidate extends ExploreCandidate {
+  /** How often the candidate likes the people they decide on, relative to everyone's rate (0-1000; 500 is the average, and the value until the quality job wrote it). */
+  giving: number;
 }
 
 interface CandidateRow {
@@ -122,6 +129,10 @@ interface CandidateRow {
   h3_r5: string;
 }
 
+interface DeckCandidateRow extends CandidateRow {
+  giving: number;
+}
+
 function candidateCall(search: DeckSearch, page: DeckPoolPage, only: readonly string[] | null) {
   const center = search.center ? sql`ST_SetSRID(ST_MakePoint(${search.center.lng}::float8, ${search.center.lat}::float8), 4326)::geography` : sql`NULL::geography`;
   return sql`deck_candidates(${search.viewerId}::bigint, ${search.res}::integer, ${search.cells}::bigint[], ${search.country}::text,
@@ -133,6 +144,8 @@ function candidateCall(search: DeckSearch, page: DeckPoolPage, only: readonly st
 const COLUMNS = sql`c.user_id::text AS user_id, c.profile_ver, c.distance_m, c.active_on::text AS active_on, c.tie::text AS tie,
                     c.birth_date::text AS birth_date, c.completeness, c.quality, c.flags, c.intents, c.height_cm, c.city_id,
                     c.attrs, c.h3_r5::text AS h3_r5`;
+/** The deck's read: Explore's columns and `giving`. */
+const DECK_COLUMNS = sql`${COLUMNS}, c.giving`;
 
 /** The injected people of a refill: checked under the same rules, in the widest activity window. */
 export interface DeckInjected {
@@ -147,17 +160,17 @@ export interface DeckInjected {
 export const deckCandidates = defineQuery(
   { name: 'deck.candidates', statements: 1 },
   async (db, search: DeckSearch, page: DeckPoolPage, injected: DeckInjected | null = null): Promise<DeckCandidate[]> => {
-    const pool = sql`SELECT false AS injected, ${COLUMNS} FROM ${candidateCall(search, page, null)} c`;
+    const pool = sql`SELECT false AS injected, ${DECK_COLUMNS} FROM ${candidateCall(search, page, null)} c`;
     const statement =
       injected && injected.ids.length > 0
-        ? sql`${pool} UNION ALL SELECT true AS injected, ${COLUMNS} FROM ${candidateCall(search, { maxIdleDays: injected.maxIdleDays, after: null, limit: injected.ids.length }, injected.ids)} c`
+        ? sql`${pool} UNION ALL SELECT true AS injected, ${DECK_COLUMNS} FROM ${candidateCall(search, { maxIdleDays: injected.maxIdleDays, after: null, limit: injected.ids.length }, injected.ids)} c`
         : pool;
-    const rows = await many<CandidateRow>(db, statement);
-    return rows.map(candidateOf);
+    const rows = await many<DeckCandidateRow>(db, statement);
+    return rows.map((r) => ({ ...candidateOf(r), giving: r.giving }));
   },
 );
 
-function candidateOf(r: CandidateRow): DeckCandidate {
+function candidateOf(r: CandidateRow): ExploreCandidate {
   return {
     userId: r.user_id,
     profileVer: r.profile_ver,
@@ -196,7 +209,7 @@ export interface ExploreSearch extends Omit<DeckSearch, 'center'> {
 }
 
 /** One Explore tab's candidates (`explore_candidates()`, migrations 0046 and 0054): the deck's rules, the tab's order. */
-export const exploreCandidates = defineQuery({ name: 'deck.exploreCandidates', statements: 1 }, async (db, search: ExploreSearch): Promise<DeckCandidate[]> => {
+export const exploreCandidates = defineQuery({ name: 'deck.exploreCandidates', statements: 1 }, async (db, search: ExploreSearch): Promise<ExploreCandidate[]> => {
   const center = search.center ? sql`ST_SetSRID(ST_MakePoint(${search.center.lng}::float8, ${search.center.lat}::float8), 4326)::geography` : sql`NULL::geography`;
   const rows = await many<CandidateRow>(
     db,
@@ -208,6 +221,53 @@ export const exploreCandidates = defineQuery({ name: 'deck.exploreCandidates', s
                                   ${search.collection?.fieldId ?? null}::smallint, ${search.collection ? [...search.collection.options] : null}::smallint[]) c`,
   );
   return rows.map(candidateOf);
+});
+
+/**
+ * Every shadowbanned account's id but the purged ones (the partial index of 0026; a purge keeps the flag), from
+ * which the quality job rebuilds `sb:ids`.
+ */
+export const shadowbannedIds = defineQuery({ name: 'deck.shadowbannedIds', statements: 1 }, async (db): Promise<string[]> => {
+  const rows = await many<{ id: string }>(db, sql`SELECT id::text AS id FROM users WHERE is_shadowbanned AND status <> 8`);
+  return rows.map((r) => r.id);
+});
+
+/** A person's like rates as the quality job computed them (0-1000 each). */
+export interface DiscoveryRates {
+  userId: string;
+  quality: number;
+  giving: number;
+}
+
+/** Ascending by numeric value (decimal ids without leading zeros: by length, then by text). */
+function byIdAscending(a: DiscoveryRates, b: DiscoveryRates): number {
+  return a.userId.length - b.userId.length || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
+}
+
+/**
+ * One batch of the quality job: `discovery.quality` and `discovery.giving`
+ * of each person, joined on the primary key, written only where a value
+ * changes; people not in discovery are left out by the join. The ids are
+ * also an index condition (`user_id = ANY`), so the rows are found through
+ * the primary key even where the planner would rather hash the whole table
+ * (a small one). The batch is sent sorted by id, ascending, so the rows are
+ * locked in key order, as `users_mark_active` locks them, whichever side of
+ * the join the plan walks. Returns the rows written.
+ */
+export const writeDiscoveryRates = defineQuery({ name: 'deck.writeRates', statements: 1 }, async (db, batch: readonly DiscoveryRates[]): Promise<number> => {
+  if (batch.length === 0) return 0;
+  const rates = [...batch].sort(byIdAscending);
+  const ids = rates.map((r) => r.userId);
+  return execute(
+    db,
+    sql`UPDATE discovery d
+           SET quality = v.quality, giving = v.giving
+          FROM unnest(${ids}::bigint[], ${rates.map((r) => r.quality)}::smallint[], ${rates.map((r) => r.giving)}::smallint[])
+               AS v(user_id, quality, giving)
+         WHERE d.user_id = v.user_id
+           AND d.user_id = ANY (${ids}::bigint[])
+           AND (d.quality <> v.quality OR d.giving <> v.giving)`,
+  );
 });
 
 /** `profile_card()` of many people in one statement; people without a card are left out. */

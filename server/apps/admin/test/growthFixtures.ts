@@ -154,7 +154,8 @@ export function deckOf(overrides: Partial<AdminDeckSettings> = {}): AdminDeckSet
     trialWeights: null,
     refill: { ...REFILL },
     passReturnDays: 30,
-    defaults: { weights: { ...DECK_WEIGHT_DEFAULTS }, refill: { ...REFILL }, passReturnDays: 30 },
+    qualityPrior: 20,
+    defaults: { weights: { ...DECK_WEIGHT_DEFAULTS }, refill: { ...REFILL }, passReturnDays: 30, qualityPrior: 20 },
     trialFlag: { key: 'deck.trial', exists: false, enabled: false, percent: 0 },
     ...overrides,
   };
@@ -163,7 +164,7 @@ export function deckOf(overrides: Partial<AdminDeckSettings> = {}): AdminDeckSet
 const NO_PARTS = Object.fromEntries(deckWeightKeys.map((key) => [key, 0])) as DeckPreviewEntry['parts'];
 
 function entry(id: string, rank: number, score: number): DeckPreviewEntry {
-  return { user: { id, name: `Person ${rank}`, status: 'active' }, rank, score, parts: { ...NO_PARTS, dist: score / 2, active: score / 2 }, distance: '5', boosted: false };
+  return { user: { id, name: `Person ${rank}`, status: 'active' }, rank, score, parts: { ...NO_PARTS, dist: score / 2, active: score / 2 }, distance: '5', boosted: false, giving: 0.42 };
 }
 
 /** Someone who hides their distance: no distance term, no band. */

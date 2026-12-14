@@ -64,6 +64,12 @@ export const DECK_REFILL_DEFAULTS = {
   daily_show_cap: 0,
 } as const;
 export const DECK_PASS_RETURN_DEFAULT = 30;
+/**
+ * `deck.quality_prior`: how many decisions count as much as everyone's
+ * average in a person's like rates (the prior's weight `k`), the value
+ * without a stored row.
+ */
+export const DECK_QUALITY_PRIOR_DEFAULT = 20;
 
 /** What the panel may set (422 `out_of_range` outside). */
 export const DECK_BOUNDS = {
@@ -78,6 +84,8 @@ export const DECK_BOUNDS = {
   likerChance: { min: 0, max: 1 },
   /** A day's shows before a person is left out of refills; 0 (off) is also allowed. */
   dailyShowCap: { min: 20, max: 100_000 },
+  /** `deck.quality_prior` (a whole number). */
+  qualityPrior: { min: 1, max: 1_000 },
 } as const;
 
 /** The flag that puts a viewer on the trial weights (`deck.weights_trial`). */

@@ -3,6 +3,7 @@ import { utcDay } from '@app/shared/server';
 import type { Job } from 'bullmq';
 import { FIELDS_RESYNC_EVERY_MS, fieldsResyncJob } from '../content/fieldsResync.js';
 import { lkRebuildJob } from '../deck/likeBuckets.js';
+import { qualityJob } from '../deck/quality.js';
 import { SOCIAL_MAP_EVERY_MS, socialMapJob, socialSweepJob } from '../deck/socialMap.js';
 import { TRAVEL_EXPIRE_EVERY_MS, travelExpireJob } from '../deck/travelExpire.js';
 import { takeLease } from '../lease.js';
@@ -36,6 +37,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `social-map` (every 5 minutes): the social map's snapshot; `social-sweep`
  *   (hourly): waves older than 30 days deleted, plans 6 h past their start
  *   ended and deleted 30 days later (`deck/socialMap.ts`).
+ * - `quality` (hourly): `sb:ids` rebuilt, and the like rates of discovery
+ *   (`quality`, `giving`) of the people whose decision counters moved
+ *   (`deck/quality.ts`).
  */
 
 export const MAINT_QUEUE = 'maint';
@@ -221,6 +225,12 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
       repeat: { pattern: '37 * * * *', tz: 'UTC' },
       opts: { attempts: 3, backoff: { type: 'exponential', delay: 10 * 60_000 } },
     },
+    {
+      id: 'quality',
+      name: 'quality',
+      repeat: { pattern: '13 * * * *', tz: 'UTC' },
+      opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
+    },
   ],
   async process(job: Job<{ day?: string }>, context) {
     switch (job.name) {
@@ -240,6 +250,8 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
         return socialMapJob(context);
       case 'social-sweep':
         return socialSweepJob(context);
+      case 'quality':
+        return qualityJob(context);
       default:
         throw new Error(`the maint queue has no job named "${job.name}"`);
     }

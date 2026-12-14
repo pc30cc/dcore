@@ -9,9 +9,10 @@ import { queryClient } from './queries';
 /**
  * The deck's settings (`/v1/admin/deck`): the ten scoring weights, the
  * trial's weights (for the people `deck.trial` is on for), how a deck is
- * refilled and when passed people come back; and the preview of one
- * person's deck under the current and the proposed weights (`POST
- * /v1/admin/deck/preview`, then read until it is ready).
+ * refilled, when passed people come back and the prior of the like rates
+ * (`deck.quality_prior`); and the preview of one person's deck under the
+ * current and the proposed weights (`POST /v1/admin/deck/preview`, then
+ * read until it is ready).
  */
 
 export { deckWeightKeys };
@@ -102,6 +103,7 @@ export interface DeckForm {
   /** 0: off. */
   dailyShowCap: string;
   passReturnDays: string;
+  qualityPrior: string;
 }
 
 export function weightsText(weights: Readonly<Record<DeckWeightKey, number>>, locale: Locale): Weights {
@@ -122,6 +124,7 @@ export function deckFormOf(settings: AdminDeckSettings, locale: Locale): DeckFor
     likerPercent: plain(Math.round(settings.refill.likerChance * 100)),
     dailyShowCap: plain(settings.refill.dailyShowCap),
     passReturnDays: plain(settings.passReturnDays),
+    qualityPrior: plain(settings.qualityPrior),
   };
 }
 
@@ -139,6 +142,7 @@ export function redigitDeck(form: DeckForm, locale: Locale): DeckForm {
     likerPercent: inDigitsOf(form.likerPercent, locale),
     dailyShowCap: inDigitsOf(form.dailyShowCap, locale),
     passReturnDays: inDigitsOf(form.passReturnDays, locale),
+    qualityPrior: inDigitsOf(form.qualityPrior, locale),
   };
 }
 
@@ -153,7 +157,8 @@ export type DeckField =
   | 'idleSteps'
   | 'likerChance'
   | 'dailyShowCap'
-  | 'passReturnDays';
+  | 'passReturnDays'
+  | 'qualityPrior';
 export type DeckProblems = Partial<Record<DeckField, { key: MessageKey; values?: Readonly<Record<string, number>> }>>;
 
 export interface DeckValues {
@@ -161,6 +166,7 @@ export interface DeckValues {
   trialWeights: Record<DeckWeightKey, number> | null;
   refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[]; likerChance: number; dailyShowCap: number };
   passReturnDays: number;
+  qualityPrior: number;
 }
 
 const range = (min: number, max: number) => ({ key: 'deck.error.range' as const, values: { min, max } });
@@ -184,7 +190,7 @@ export function deckValues(form: DeckForm): { values: DeckValues } | { problems:
   const problems: DeckProblems = {};
   const weights = weightValues(form.weights, 'weights', problems);
   const trial = form.trialOn ? weightValues(form.trial, 'trial', problems) : null;
-  const whole = (field: 'queueSize' | 'refillBelow' | 'fetchLimit' | 'maxIdleDays' | 'passReturnDays', text: string, bounds: { min: number; max: number }) => {
+  const whole = (field: 'queueSize' | 'refillBelow' | 'fetchLimit' | 'maxIdleDays' | 'passReturnDays' | 'qualityPrior', text: string, bounds: { min: number; max: number }) => {
     const n = typedNumber(text);
     if (n === null || n < bounds.min || n > bounds.max) {
       problems[field] = range(bounds.min, bounds.max);
@@ -197,6 +203,7 @@ export function deckValues(form: DeckForm): { values: DeckValues } | { problems:
   const fetchLimit = whole('fetchLimit', form.fetchLimit, DECK_BOUNDS.fetchLimit);
   const maxIdleDays = whole('maxIdleDays', form.maxIdleDays, DECK_BOUNDS.maxIdleDays);
   const passReturnDays = whole('passReturnDays', form.passReturnDays, DECK_BOUNDS.passReturnDays);
+  const qualityPrior = whole('qualityPrior', form.qualityPrior, DECK_BOUNDS.qualityPrior);
   if (queueSize !== null && refillBelow !== null && refillBelow >= queueSize) problems.refillBelow = { key: 'deck.error.refillBelow' };
   if (queueSize !== null && fetchLimit !== null && fetchLimit < queueSize) problems.fetchLimit = { key: 'deck.error.fetchLimit' };
   const steps = form.idleSteps.map((text) => typedNumber(text));
@@ -218,13 +225,14 @@ export function deckValues(form: DeckForm): { values: DeckValues } | { problems:
     fetchLimit === null ||
     maxIdleDays === null ||
     passReturnDays === null ||
+    qualityPrior === null ||
     likerPercent === null ||
     dailyShowCap === null
   ) {
     return { problems };
   }
   const likerChance = likerPercent / 100;
-  return { values: { weights, trialWeights: trial, refill: { queueSize, refillBelow, fetchLimit, maxIdleDays, idleSteps: steps as number[], likerChance, dailyShowCap }, passReturnDays } };
+  return { values: { weights, trialWeights: trial, refill: { queueSize, refillBelow, fetchLimit, maxIdleDays, idleSteps: steps as number[], likerChance, dailyShowCap }, passReturnDays, qualityPrior } };
 }
 
 /** Whether two sets of weights are the same (to two decimals). */
@@ -253,14 +261,17 @@ export function deckSaved(form: DeckForm, settings: AdminDeckSettings): boolean 
     v.refill.idleSteps.join(',') === r.idleSteps.join(',') &&
     sameChance(v.refill.likerChance, r.likerChance) &&
     v.refill.dailyShowCap === r.dailyShowCap &&
-    v.passReturnDays === settings.passReturnDays
+    v.passReturnDays === settings.passReturnDays &&
+    v.qualityPrior === settings.qualityPrior
   );
 }
 
 /** Which parts of the settings a save changes (the confirm names them). */
-export function deckChanges(values: DeckValues, settings: AdminDeckSettings): ('weights' | 'trial' | 'refill' | 'passReturn')[] {
+export type DeckPart = 'weights' | 'trial' | 'refill' | 'passReturn' | 'qualityPrior';
+
+export function deckChanges(values: DeckValues, settings: AdminDeckSettings): DeckPart[] {
   const r = settings.refill;
-  const changes: ('weights' | 'trial' | 'refill' | 'passReturn')[] = [];
+  const changes: DeckPart[] = [];
   if (!sameWeights(values.weights, settings.weights)) changes.push('weights');
   if (values.trialWeights === null ? settings.trialWeights !== null : settings.trialWeights === null || !sameWeights(values.trialWeights, settings.trialWeights)) changes.push('trial');
   const v = values.refill;
@@ -276,10 +287,11 @@ export function deckChanges(values: DeckValues, settings: AdminDeckSettings): ('
     changes.push('refill');
   }
   if (values.passReturnDays !== settings.passReturnDays) changes.push('passReturn');
+  if (values.qualityPrior !== settings.qualityPrior) changes.push('qualityPrior');
   return changes;
 }
 
-/** The field a refusal's pointer names (`/weights/dist`, `/trialWeights/new`, `/refill/fetchLimit`, `/passReturnDays`). */
+/** The field a refusal's pointer names (`/weights/dist`, `/trialWeights/new`, `/refill/fetchLimit`, `/passReturnDays`, `/qualityPrior`). */
 export function deckFieldOf(pointer: string): DeckField | null {
   const [top, sub] = pointer.split('/').slice(1);
   const key = deckWeightKeys.find((k) => k === sub);
@@ -292,6 +304,7 @@ export function deckFieldOf(pointer: string): DeckField | null {
     return sub;
   }
   if (top === 'passReturnDays') return 'passReturnDays';
+  if (top === 'qualityPrior') return 'qualityPrior';
   return null;
 }
 

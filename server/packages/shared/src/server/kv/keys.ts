@@ -189,6 +189,20 @@ export function createKeys(prefix: string) {
     spamFired: (detector: string, uid: string | bigint) => k('sp', 'fired', detector, uid),
     /** A detector's report on a person was closed with no violation (`sp:quiet:<detector>:<uid>`, 14 days): it files none meanwhile. */
     spamQuiet: (detector: string, uid: string | bigint) => k('sp', 'quiet', detector, uid),
+    /** Shadowbanned user ids (kv-core set, no TTL; once built it always holds the member `0`): kept by the moderation effects and the purge, rebuilt hourly by the quality job. */
+    shadowbanned: () => k('sb', 'ids'),
+    /** The quality job's rebuild of {@link shadowbanned} before its RENAME over it (kv-core set, briefly). */
+    shadowbannedRebuild: () => k('sb', 'ids', 'new'),
+
+    // Decision counters (kv-core): the like-rate and like-giving rate of discovery
+    /** A person's decisions per like week (hash `<w>:r|l|m|g`: received, likes received, made, likes made; 35 days from the last write). */
+    decisions: (uid: string | bigint) => k('pq', uid),
+    /** Everyone's decisions per like week (the same fields, 35 days from the last write): the priors. */
+    decisionsAll: () => k('pq', 'all'),
+    /** People whose decision counters moved since the quality job last read them (set, no TTL). */
+    decisionsDirty: () => k('pq', 'dirty'),
+    /** The quality job's lease (kv-core, PX). */
+    qualityLease: () => k('pq', 'lease'),
 
     // Write-behind streams (kv-core): `wb:like`, `wb:match` (W3), `wb:msg` (W4), their dead letters and watermarks
     stream: (name: 'like' | 'match' | 'msg') => k('wb', name),

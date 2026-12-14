@@ -17,6 +17,8 @@ const entry = z.object({
   parts: z.record(z.string(), z.number().nullable()),
   d: z.enum(deckPreviewDistances).nullable(),
   boosted: z.boolean(),
+  /** `discovery.giving` (0-1000, 500 at everyone's average); absent in a result stored before it. */
+  g: z.number().int().min(0).max(1_000).optional(),
 });
 export type DeckPreviewStoredEntry = z.infer<typeof entry>;
 

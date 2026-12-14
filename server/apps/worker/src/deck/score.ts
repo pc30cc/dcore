@@ -18,8 +18,13 @@ import type { DeckWeights } from './settings.js';
  * - completeness: the profile's completeness / 100;
  * - P(they like the viewer): 1 for someone who already liked the viewer
  *   (likers come earlier, the "liked you" lift); otherwise phase 1's
- *   estimate, the similarity of the two (shared intentions and field
- *   answers) times 0.5. How often a person likes others is not tracked yet;
+ *   estimate, half the candidate's like-giving (`discovery.giving`: likes
+ *   made per decision made with a prior, relative to everyone's rate, 500 at
+ *   the average; written hourly by the quality job) and half the similarity
+ *   of the two (shared intentions and field answers):
+ *   0.5 · giving / 1000 + 0.5 · similarity, so an average giver adds 0.25.
+ *   How often the candidate is liked (`discovery.quality`) is no term of the
+ *   score;
  * - soft match: the Jaccard similarity of the two people's field answers
  *   (`discovery.attrs`);
  * - newcomer: the account is less than 7 days old (ids carry their time);
@@ -43,6 +48,8 @@ export interface ScoreInput {
   verified: boolean;
   newcomer: boolean;
   liker: boolean;
+  /** `discovery.giving` (0-1000): the like-giving rate relative to everyone's, 500 at the average and with no data. */
+  giving: number;
   boosted: boolean;
   /** Unanswered likes waiting for the candidate. */
   pendingLikes: number;
@@ -98,12 +105,18 @@ export function inboundLoad(pendingLikes: number): number {
   return Math.min(1, Math.log10(1 + Math.max(0, pendingLikes)) / 3);
 }
 
+/** P(they like the viewer): 1 for a liker, else 0.5 · giving / 1000 (0.25 for an average giver) + 0.5 · similarity. */
+export function likeChance(liker: boolean, giving: number, similarity: number): number {
+  if (liker) return 1;
+  return 0.5 * (Math.min(1_000, Math.max(0, giving)) / 1_000) + 0.5 * similarity;
+}
+
 /** Each weighted term of the score (`load` counts against it; `shuffle` is the refill's, 0 here). */
 export function scoreParts(c: ScoreInput, ctx: ScoreContext): Record<keyof DeckWeights, number> {
   const w = ctx.weights;
   const pref = jaccard(ctx.viewerAttrs, c.attrs);
   const similarity = (pref + intentOverlap(ctx.viewerIntents, c.intents)) / 2;
-  const recip = c.liker ? 1 : 0.5 * similarity;
+  const recip = likeChance(c.liker, c.giving, similarity);
   return {
     dist: w.dist * proximity(c.distanceKm, ctx.radiusKm),
     active: w.active * recency(c.idleDays),

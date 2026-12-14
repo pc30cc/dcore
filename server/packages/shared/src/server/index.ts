@@ -31,6 +31,7 @@ export * from './clients/sms.js';
 export * from './clients/sms/index.js';
 export * from './crypto/index.js';
 export * from './deck/cards.js';
+export * from './deck/quality.js';
 export * from './deck/queue.js';
 export * from './deck/seen.js';
 export * from './deck/shows.js';

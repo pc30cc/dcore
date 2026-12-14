@@ -187,7 +187,8 @@ function distanceText(distance: DeckPreviewEntry['distance'], t: Translate, loca
 
 /**
  * One card of a list: rank, person, move, score. The score is a button that
- * opens the row's details (each weight's part, the distance band) under it,
+ * opens the row's details (each weight's part, the person's like-giving
+ * relative to everyone's, 0.5 at the average, the distance band) under it,
  * by keyboard and by tap alike.
  */
 function PreviewRow({ entry, was, compared }: { entry: DeckPreviewEntry; was: number | undefined; compared: boolean }) {
@@ -236,6 +237,12 @@ function PreviewRow({ entry, was, compared }: { entry: DeckPreviewEntry; was: nu
               <dd className="text-end tabular-nums">{scoreText(value, locale)}</dd>
             </Fragment>
           ))}
+          {entry.giving !== null && (
+            <>
+              <dt className="min-w-0 text-secondary-foreground">{t('deck.preview.giving')}</dt>
+              <dd className="text-end tabular-nums">{scoreText(entry.giving, locale)}</dd>
+            </>
+          )}
           <dt className="min-w-0 text-secondary-foreground">{t('deck.preview.distance')}</dt>
           <dd className="text-end">{distanceText(entry.distance, t, locale)}</dd>
         </dl>

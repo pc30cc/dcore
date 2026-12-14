@@ -2,7 +2,7 @@ import { cellCentre, haversineKm, homeCell, parentCell } from '@app/shared/serve
 import { describe, expect, it } from 'vitest';
 import { compileFilters, passesFilters } from '../src/deck/filters.js';
 import { idleLimitOf, idleWalkOf, likersSooner, placeDraw, previewList, previewPartsOf, weightsFor, type PreviewCandidate, type PreviewEntry } from '../src/deck/refill.js';
-import { DIVERSITY_PENALTY, diversify, inboundLoad, intentOverlap, jaccard, proximity, recency, scoreOf, scoreParts, type ScoreInput } from '../src/deck/score.js';
+import { DIVERSITY_PENALTY, diversify, inboundLoad, intentOverlap, jaccard, likeChance, proximity, recency, scoreOf, scoreParts, type ScoreInput } from '../src/deck/score.js';
 import { decodePoolCursor, deckArea, deckSeed, diskRings, encodePoolCursor, searchFingerprint } from '../src/deck/search.js';
 import { DEFAULT_WEIGHTS, planHas, type DeckSettings, type DeckWeights, type FilterField } from '../src/deck/settings.js';
 
@@ -137,6 +137,7 @@ describe('the score', () => {
     verified: false,
     newcomer: false,
     liker: false,
+    giving: 500,
     boosted: false,
     pendingLikes: 0,
     attrs: [],
@@ -178,6 +179,29 @@ describe('the score', () => {
     // The panel's weights decide: without the distance weight, distance changes nothing.
     const noDistance = { ...ctx, weights: { ...DEFAULT_WEIGHTS, dist: 0 } };
     expect(scoreOf({ ...base, distanceKm: 2 }, noDistance)).toBe(scoreOf(base, noDistance));
+  });
+
+  it('takes P(they like the viewer) as 1 for a liker, else half the like-giving (500 = average) and half the similarity', () => {
+    expect(likeChance(true, 0, 0)).toBe(1);
+    expect(likeChance(true, 1_000, 1)).toBe(1);
+    expect(likeChance(false, 0, 0)).toBe(0);
+    expect(likeChance(false, 1_000, 0)).toBe(0.5);
+    expect(likeChance(false, 0, 1)).toBe(0.5);
+    expect(likeChance(false, 400, 0.5)).toBeCloseTo(0.5 * 0.4 + 0.5 * 0.5, 12);
+    // An average giver (and anyone the quality job has not rated yet) adds 0.25.
+    expect(likeChance(false, 500, 0)).toBe(0.25);
+    // Out of range values are held to 0-1000.
+    expect(likeChance(false, 5_000, 0)).toBe(0.5);
+    expect(likeChance(false, -20, 0)).toBe(0);
+    // In the score: the recip term is the weight times that chance; similarity = (Jaccard of answers + intent overlap) / 2.
+    const recipOnly = { ...ctx, weights: { ...DEFAULT_WEIGHTS, recip: 2 } };
+    const input = { ...base, attrs: [5, 6], intents: 2 };
+    const similarity = (jaccard(ctx.viewerAttrs, [5, 6]) + intentOverlap(2, 2)) / 2;
+    expect(scoreParts({ ...input, giving: 300 }, recipOnly).recip).toBeCloseTo(2 * (0.5 * 0.3 + 0.5 * similarity), 12);
+    expect(scoreParts({ ...input, giving: 300, liker: true }, recipOnly).recip).toBe(2);
+    // A more giving person scores higher, all else equal; for a liker it changes nothing.
+    expect(scoreOf({ ...base, giving: 900 }, ctx)).toBeGreaterThan(scoreOf({ ...base, giving: 100 }, ctx));
+    expect(scoreOf({ ...base, liker: true, giving: 900 }, ctx)).toBe(scoreOf({ ...base, liker: true, giving: 100 }, ctx));
   });
 
   it('does not put very similar people one after the other when others are close in score', () => {
@@ -237,6 +261,7 @@ describe('score parts', () => {
       verified: true,
       newcomer: false,
       liker: false,
+      giving: 500,
       boosted: true,
       pendingLikes: 40,
       attrs: [257, 513],
@@ -252,7 +277,7 @@ describe('score parts', () => {
   });
 
   it('in a preview, the distance term follows the band and a hidden distance has none', () => {
-    const base: ScoreInput = { userId: '1', distanceKm: 0, idleDays: 0, completeness: 80, verified: false, newcomer: false, liker: false, boosted: false, pendingLikes: 0, attrs: [], intents: 0, ageBand: 6, cityId: 1 };
+    const base: ScoreInput = { userId: '1', distanceKm: 0, idleDays: 0, completeness: 80, verified: false, newcomer: false, liker: false, giving: 500, boosted: false, pendingLikes: 0, attrs: [], intents: 0, ageBand: 6, cityId: 1 };
     const weights = { ...DEFAULT_WEIGHTS, dist: 1 };
     for (const radiusKm of [50, null]) {
       const ctx = { weights, radiusKm, viewerAttrs: [], viewerIntents: 0 };
@@ -307,6 +332,7 @@ describe('a preview list', () => {
       verified: false,
       newcomer: false,
       liker: false,
+      giving: 500,
       boosted: false,
       pendingLikes: 0,
       attrs: [],
