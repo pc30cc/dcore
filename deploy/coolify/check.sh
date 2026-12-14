@@ -84,10 +84,12 @@
 #          an ARG into every stage hands them to the image's keep step; that
 #          list must hold none of the names below): the API's master keys (DATA_KEYS,
 #          DATA_KEY_ID, HASH_PEPPERS, HASH_PEPPER_KID, the token signing keys,
-#          ORIGINS_SIGNING_KEY) stay in api only, PROVIDER_KEYS and
-#          S3_SECRET_ACCESS_KEY in api and worker only, and no raw Coolify
-#          secret (SERVICE_PASSWORD_*, SERVICE_USER_*) survives anywhere, as
-#          services take them under names of their own. The worker keeps
+#          ORIGINS_SIGNING_KEY) stay in api only, PROVIDER_KEYS,
+#          S3_SECRET_ACCESS_KEY and the alert channels' secrets
+#          (ALERT_TELEGRAM_BOT_TOKEN, ALERT_WEBHOOK_URL) in api and worker
+#          only, and no raw Coolify secret (SERVICE_PASSWORD_*,
+#          SERVICE_USER_*) survives anywhere, as services take them under
+#          names of their own. The worker keeps
 #          PROVIDER_KEYS (it decodes untrusted images and opens only the
 #          panel's provider credentials).
 #  12. BACKUP_KEEP_DAYS, as compose hands it to the postgres service
@@ -429,7 +431,7 @@ fi
 
 # Each container's variables as Coolify hands them over, and the start step that cuts them down.
 api_only='DATA_KEYS DATA_KEY_ID HASH_PEPPERS HASH_PEPPER_KID AUTH_JWT_PRIVATE_KEY AUTH_JWT_SECRET AUTH_JWT_PREVIOUS_SECRET ORIGINS_SIGNING_KEY'
-api_worker='PROVIDER_KEYS S3_SECRET_ACCESS_KEY'
+api_worker='PROVIDER_KEYS S3_SECRET_ACCESS_KEY ALERT_TELEGRAM_BOT_TOKEN ALERT_WEBHOOK_URL'
 # Services whose base image's entrypoint switches to the service's user itself (postgres: gosu, run by pg-start).
 self_switching='postgres'
 scrub_failed=0
@@ -789,7 +791,7 @@ EOF_STAGE
     echo "check: the worker holds PROVIDER_KEYS and none of the API's master keys"
   fi
   if [ "$leak_failed" -eq 0 ]; then
-    echo "check: after the scrub the API's master keys stay in api, PROVIDER_KEYS and S3_SECRET_ACCESS_KEY in api and worker, and no raw SERVICE_PASSWORD_*/SERVICE_USER_* value anywhere ($converted)"
+    echo "check: after the scrub the API's master keys stay in api, PROVIDER_KEYS, S3_SECRET_ACCESS_KEY and the alert channels' secrets in api and worker, and no raw SERVICE_PASSWORD_*/SERVICE_USER_* value anywhere ($converted)"
   else
     scrub_failed=1
   fi

@@ -14,6 +14,16 @@ describe('config', () => {
     expect(config.workerId).toMatch(/^[A-Za-z0-9._-]+-\d+$/);
     expect(loadConfig({ ...baseEnv(), REDIS_URL: 'redis://localhost:6379', WORKER_ID: 'w-1' }).workerId).toBe('w-1');
   });
+
+  it('reads the alert channels (none: no channel, Persian texts)', () => {
+    expect(loadConfig({ ...baseEnv(), REDIS_URL: 'redis://localhost:6379' }).alerts).toEqual({ telegram: null, webhookUrl: null, locale: 'fa' });
+    expect(loadConfig({ ...baseEnv(), REDIS_URL: 'redis://localhost:6379', ALERT_WEBHOOK_URL: 'https://hooks.example.test/w', ALERT_LOCALE: 'tr' }).alerts).toEqual({
+      telegram: null,
+      webhookUrl: 'https://hooks.example.test/w',
+      locale: 'tr',
+    });
+    expect(() => loadConfig({ ...baseEnv(), REDIS_URL: 'redis://localhost:6379', ALERT_TELEGRAM_CHAT_ID: '12345' })).toThrow(/ALERT_TELEGRAM_CHAT_ID/);
+  });
 });
 
 describe.skipIf(!hasRedis)('worker runtime (redis-server)', () => {
@@ -66,6 +76,44 @@ describe.skipIf(!hasRedis)('worker runtime (redis-server)', () => {
       expect(beat.workerId).toBe('test-worker');
     } finally {
       await runtime.stop();
+    }
+  });
+});
+
+describe.skipIf(!hasRedis)('alerts in the worker (redis-server)', () => {
+  it('checks under the lease with a channel set up (a database it cannot reach leaves its kinds as they were), and hands the lease back', async () => {
+    const prefix = `t${randomBytes(4).toString('hex')}:`;
+    const admin = connect();
+    const config = loadConfig({ ...baseEnv(), REDIS_URL: TEST_REDIS_URL ?? '', REDIS_KEY_PREFIX: prefix, WORKER_ID: 'alerts-test', ALERT_WEBHOOK_URL: 'https://hooks.example.test/w' });
+    const posted: unknown[] = [];
+    const runtime = await startWorker(config, {
+      logger: pino({ level: 'silent' }),
+      queues: [],
+      alerts: {
+        everyMs: 0,
+        fetch: (_input, init) => {
+          posted.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+          return Promise.resolve(new Response('{}', { status: 200 }));
+        },
+      },
+    });
+    let stopped = false;
+    try {
+      expect(runtime.alerts.enabled).toBe(true);
+      const tick = await runtime.alerts.tick();
+      expect(tick).toEqual({ checked: true, kvDown: false, sent: [] });
+      expect(await admin.get(`${prefix}alert:lease`)).not.toBeNull();
+      expect(await admin.hexists(`${prefix}alert:state`, 'beat')).toBe(1);
+      expect(await admin.hexists(`${prefix}alert:state`, 'backup')).toBe(0);
+      expect(posted).toEqual([]);
+      await runtime.stop();
+      stopped = true;
+      expect(await admin.exists(`${prefix}alert:lease`)).toBe(0);
+    } finally {
+      if (!stopped) await runtime.stop();
+      const keys = await admin.keys(`${prefix}*`);
+      if (keys.length > 0) await admin.del(...keys);
+      await admin.quit();
     }
   });
 });

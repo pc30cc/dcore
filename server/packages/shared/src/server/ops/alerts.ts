@@ -1,0 +1,911 @@
+import { randomUUID } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import { z } from 'zod';
+import {
+  ALERT_DEAD_LETTER_WINDOW_MS,
+  ALERT_JOBS_FAILED_LINE,
+  ALERT_JOBS_FAILED_WINDOW_MS,
+  ALERT_KV_MEMORY_LINE,
+  ALERT_PARTITIONS_AHEAD_MIN,
+  ALERT_STREAM_LAG_CHECKS,
+  ALERT_STREAM_WAITING_LINE,
+  ALERT_WORKER_BEAT_MS,
+  BACKUP_LATE_MS,
+  alertChannelNames,
+  alertKinds,
+  type AdminSystemAlerts,
+  type AlertChannelName,
+  type AlertKind,
+} from '../../api/adminSystem.js';
+import { wireTime } from '../../api/common.js';
+import { backupOutcome } from '../../codes.js';
+import { defaultFetch, discardBody, fetchWithTimeout, networkErrorCode, type Fetch } from '../clients/http.js';
+import type { KeyBuilder } from '../kv/keys.js';
+import { alertMessage, alertTestMessage, alertText, type AlertFigure, type AlertLocale, type AlertMessage, type AlertState, type KvDownReason } from './alertTexts.js';
+import { activeQueueNames, jobNameOfId } from './policy.js';
+import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
+
+/**
+ * Operational alerts: a few conditions that need someone now go to the
+ * channels the environment sets up (a Telegram chat and/or an HTTPS
+ * webhook); none set up, no check runs.
+ *
+ * Every API process and the worker run the checker once a minute; one of
+ * them at a time does the checks, the one holding `alert:lease` (kv-core,
+ * `SET NX EX 70`, renewed by its holder on each run), so whichever process
+ * is alive runs them. The checks read what the system page reads: the
+ * worker's beat, `INFO memory`, the write-behind streams and their dead
+ * letters, the queues' failed sets (Valkey), and one statement a minute for
+ * the newest backup run and the partitions made ahead (`readDb`). A read
+ * that fails leaves its kinds as they were.
+ *
+ * A kind is sent when it starts, again when its `alert:sent:<kind>` (6 h)
+ * is gone while it holds, and once when it clears (after 5 fine checks in a
+ * row, so a figure hovering at its line stays one episode), if a firing
+ * message of it went out. A muted kind (`alert:mute:<kind>`, from the panel)
+ * sends nothing. The kinds are sent one after another. The state lives in
+ * `alert:state`, so another process takes over where the last holder left;
+ * it is written after each check by one script that first checks the lease
+ * still names this process, so a stopped or late holder changes nothing. A
+ * send waits at most 5 s; its failure is logged in one line (channel, kind,
+ * code) and tried again on the next check, never in a loop. A process whose
+ * kv-core does not answer (or answers with an error, e.g. OOM under
+ * noeviction: "refusing writes") sends `kv_down` itself, without the lease,
+ * at most once in 30 minutes, and its clear once kv-core answered 5 runs in
+ * a row.
+ *
+ * The token and the webhook URL stay in this module's settings: never
+ * logged, stored or answered (an error is logged as a code only).
+ */
+
+// ─── Timing (the conditions' lines are in the wire module, which the panel shows) ─
+
+export const ALERT_CHECK_EVERY_MS = 60_000;
+export const ALERT_LEASE_SECONDS = 70;
+/** A kind that holds is sent again once this long passed since its last firing message. */
+export const ALERT_REPEAT_SECONDS = 21_600;
+export const ALERT_SEND_TIMEOUT_MS = 5_000;
+/** kv_down is sent at most this often by one process. */
+export const ALERT_KV_DOWN_EVERY_MS = 30 * 60_000;
+/** A kind ends (and its clear goes) only after this many fine checks in a row. */
+export const ALERT_CLEAR_AFTER_CHECKS = 5;
+/** How long `stop()` waits for a check on its way. */
+const STOP_WAIT_MS = 2_000;
+/** Failed ids read per queue whose window holds more than the line (newest first). */
+const JOBS_FAILED_SCAN = 2_000;
+/** A Valkey read or write of the checker gives up after this. */
+const KV_TIMEOUT_MS = 5_000;
+/** The statement gives up after this (the pool's own timeout applies first). */
+const DB_TIMEOUT_MS = 15_000;
+/** The heartbeat key lives this long after its last beat (system/heartbeat writes it with PX 90000). */
+const BEAT_KEY_LIFE_MS = 90_000;
+
+// ─── Settings and sending ───────────────────────────────────────────────────
+
+/** The channels, from the environment only. */
+export interface AlertSettings {
+  telegram: { botToken: string; chatId: string } | null;
+  /** HTTPS only. */
+  webhookUrl: string | null;
+  locale: AlertLocale;
+}
+
+export interface AlertLog {
+  warn(object: Record<string, unknown>, message: string): void;
+}
+
+export function alertsSetUp(settings: AlertSettings): boolean {
+  return settings.telegram !== null || settings.webhookUrl !== null;
+}
+
+/** The channels that are set up, in the card's order. */
+export function alertChannelsOf(settings: AlertSettings): AlertChannelName[] {
+  return alertChannelNames.filter((name) => (name === 'telegram' ? settings.telegram !== null : settings.webhookUrl !== null));
+}
+
+export interface AlertSendResult {
+  channel: AlertChannelName;
+  ok: boolean;
+  /** Why it failed (a code only). */
+  code: string | null;
+}
+
+class AlertTimeoutError extends Error {
+  override readonly name = 'TimeoutError';
+}
+
+/** `promise`, or a TimeoutError after `ms` (even when what it waits on ignores its signal). */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new AlertTimeoutError('timed out')), ms);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function post(fetchFn: Fetch, url: string, body: unknown, timeoutMs: number): Promise<string | null> {
+  const response = await fetchWithTimeout(
+    fetchFn,
+    url,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual' },
+    timeoutMs,
+  );
+  await discardBody(response).catch(() => undefined);
+  if (response.ok) return null;
+  return response.status >= 300 && response.status < 400 ? 'redirect' : `http_${response.status}`;
+}
+
+/** The scheme after parsing (`HTTPS://` is HTTPS too); a URL that does not parse is not. */
+function isHttps(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export interface AlertSendOptions {
+  fetch?: Fetch | undefined;
+  log: AlertLog;
+  timeoutMs?: number | undefined;
+}
+
+/**
+ * Sends a message to every channel that is set up, at once. Never rejects:
+ * a channel that refuses it or does not answer within the time-out reads
+ * `ok: false` with a code, logged in one line.
+ */
+export async function sendAlert(settings: AlertSettings, message: AlertMessage, options: AlertSendOptions): Promise<AlertSendResult[]> {
+  const fetchFn = options.fetch ?? defaultFetch;
+  const timeoutMs = options.timeoutMs ?? ALERT_SEND_TIMEOUT_MS;
+  const one = async (channel: AlertChannelName): Promise<AlertSendResult> => {
+    try {
+      let code: string | null;
+      if (channel === 'telegram') {
+        const { botToken, chatId } = settings.telegram!;
+        code = await within(
+          post(fetchFn, `https://api.telegram.org/bot${botToken}/sendMessage`, { chat_id: chatId, text: alertText(settings.locale, message), disable_web_page_preview: true }, timeoutMs),
+          timeoutMs,
+        );
+      } else {
+        const url = settings.webhookUrl!;
+        if (!isHttps(url)) throw Object.assign(new Error('not https'), { outboundCode: 'insecure_transport' });
+        const payload = { kind: message.kind, state: message.state, title: message.title, detail: message.detail, at: new Date(message.atMs).toISOString() };
+        code = await within(post(fetchFn, url, payload, timeoutMs), timeoutMs);
+      }
+      if (code !== null) options.log.warn({ channel, kind: message.kind, state: message.state, code }, 'alert: not sent');
+      return { channel, ok: code === null, code };
+    } catch (error) {
+      const code = networkErrorCode(error);
+      options.log.warn({ channel, kind: message.kind, state: message.state, code }, 'alert: not sent');
+      return { channel, ok: false, code };
+    }
+  };
+  return Promise.all(alertChannelsOf(settings).map(one));
+}
+
+// ─── State ──────────────────────────────────────────────────────────────────
+
+const msSchema = z.number().int().nonnegative();
+const entrySchema = z.object({
+  /** When it started holding; null: fine. */
+  since: msSchema.nullable(),
+  /** The last message of the kind a channel took. */
+  sentAt: msSchema.nullable(),
+  /** A firing message of this episode went out (so its clear is due when it ends). */
+  told: z.boolean(),
+  /** It cleared after a firing message went out, and the clear has not gone out yet. */
+  clearDue: z.boolean(),
+  /** Fine checks in a row while it holds (it ends at ALERT_CLEAR_AFTER_CHECKS; a firing check resets it). */
+  fine: z.number().int().nonnegative(),
+});
+export type AlertEntry = z.infer<typeof entrySchema>;
+const FINE: AlertEntry = { since: null, sentAt: null, told: false, clearDue: false, fine: 0 };
+
+/** A stream's run of checks over the line, and the newest waiting count read (kept while a check cannot read it). */
+const lagSchema = z.object({ checks: z.number().int().nonnegative(), waiting: z.number().int().nonnegative().nullable() });
+const FAILURE_CODE = /^[a-z][a-z0-9_]{0,31}$/;
+
+function parsed<T>(schema: z.ZodType<T>, raw: string | null | undefined): T | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const result = schema.safeParse(JSON.parse(raw));
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function msOf(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/** Each channel's outcome after a round of sends, as `alert:channel` fields: `<channel>:okAt`, or `<channel>:failAt` with `<channel>:code`. */
+function channelFields(results: readonly AlertSendResult[], nowMs: number): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const name of alertChannelNames) {
+    const mine = results.filter((r) => r.channel === name);
+    if (mine.some((r) => r.ok)) fields[`${name}:okAt`] = String(nowMs);
+    const failed = mine.find((r) => !r.ok);
+    if (failed) {
+      fields[`${name}:failAt`] = String(nowMs);
+      fields[`${name}:code`] = failed.code !== null && FAILURE_CODE.test(failed.code) ? failed.code : 'unknown';
+    }
+  }
+  return fields;
+}
+
+/** Each channel's outcome, written field by field in one HSET (no read first). */
+async function recordChannels(redis: Redis, keys: KeyBuilder, results: readonly AlertSendResult[], nowMs: number): Promise<void> {
+  const fields = channelFields(results, nowMs);
+  if (Object.keys(fields).length > 0) await redis.hset(keys.alertChannels(), fields);
+}
+
+// ─── Conditions ─────────────────────────────────────────────────────────────
+
+/** A condition's verdict; null: its reads failed (the kind stays as it was). */
+export type AlertVerdict = { firing: false } | { firing: true; figure: AlertFigure };
+const fine: AlertVerdict = { firing: false };
+
+/** worker_down: the newest beat seen is older than 3 minutes. */
+export function workerDownVerdict(beatMs: number, nowMs: number): AlertVerdict {
+  const ago = nowMs - beatMs;
+  return ago > ALERT_WORKER_BEAT_MS ? { firing: true, figure: { kind: 'worker_down', beatAgoMs: ago } } : fine;
+}
+
+/** kv_memory: kv-core uses 80 % of its maxmemory or more (no maxmemory: no line). */
+export function kvMemoryVerdict(usedBytes: number, maxBytes: number | null): AlertVerdict {
+  if (maxBytes === null || maxBytes <= 0) return fine;
+  const ratio = usedBytes / maxBytes;
+  return ratio >= ALERT_KV_MEMORY_LINE ? { firing: true, figure: { kind: 'kv_memory', ratio } } : fine;
+}
+
+/**
+ * backup: the newest run failed, or none succeeded in 26 h (exactly 26 h is
+ * still fine, as on the backups card). With no run at all, the 26 h count
+ * from `emptySinceMs`, when the checker first saw the table empty.
+ */
+export function backupVerdict(newest: { outcome: number; finishedAtMs: number } | null, lastDoneMs: number | null, nowMs: number, emptySinceMs: number): AlertVerdict {
+  const lastDoneAgoMs = lastDoneMs === null ? null : Math.max(0, nowMs - lastDoneMs);
+  if (newest === null) return nowMs - emptySinceMs > BACKUP_LATE_MS ? { firing: true, figure: { kind: 'backup', why: 'never', lastDoneAgoMs } } : fine;
+  if (newest.outcome !== backupOutcome.code('done')) return { firing: true, figure: { kind: 'backup', why: 'failed', lastDoneAgoMs } };
+  if (lastDoneMs === null || nowMs - lastDoneMs > BACKUP_LATE_MS) return { firing: true, figure: { kind: 'backup', why: 'late', lastDoneAgoMs } };
+  return fine;
+}
+
+/** dead_letters: a dead-letter stream took an entry in the last 10 minutes (its newest id's time). */
+export function deadLettersVerdict(streams: readonly { name: string; newestMs: number | null; dead: number }[], nowMs: number): AlertVerdict {
+  const grew = streams.filter((s) => s.newestMs !== null && s.newestMs >= nowMs - ALERT_DEAD_LETTER_WINDOW_MS);
+  return grew.length > 0 ? { firing: true, figure: { kind: 'dead_letters', streams: grew.map((s) => ({ name: s.name, dead: s.dead })) } } : fine;
+}
+
+/**
+ * stream_lag: a stream's waiting entries were above 10,000 for 5 checks
+ * running (`checks`: the run so far, this one included; `waiting`: the
+ * newest count read).
+ */
+export function streamLagVerdict(streams: readonly { name: string; checks: number; waiting: number | null }[]): AlertVerdict {
+  const lagging = streams.filter((s) => s.checks >= ALERT_STREAM_LAG_CHECKS && s.waiting !== null);
+  return lagging.length > 0 ? { firing: true, figure: { kind: 'stream_lag', streams: lagging.map((s) => ({ name: s.name, waiting: s.waiting! })) } } : fine;
+}
+
+/** partitions: a registered parent with fewer than 2 partitions starting after now. */
+export function partitionsVerdict(parents: readonly { parent: string; ahead: number }[]): AlertVerdict {
+  const short = parents.filter((p) => p.ahead < ALERT_PARTITIONS_AHEAD_MIN);
+  return short.length > 0 ? { firing: true, figure: { kind: 'partitions', parents: short } } : fine;
+}
+
+/** jobs_failed: more than 20 failed jobs of one name in the last 10 minutes. */
+export function jobsFailedVerdict(groups: readonly { queue: string; name: string; count: number }[]): AlertVerdict {
+  const many = groups.filter((g) => g.count > ALERT_JOBS_FAILED_LINE).sort((a, b) => b.count - a.count);
+  return many.length > 0 ? { firing: true, figure: { kind: 'jobs_failed', jobs: many } } : fine;
+}
+
+/** The stored half of a kind's transition: what to send now, given its verdict. */
+export interface AlertStep {
+  entry: AlertEntry;
+  send: 'firing' | 'cleared' | null;
+  /** The kind's episode ended: its repeat key goes. */
+  ended: boolean;
+}
+
+/**
+ * One kind's move for a verdict: a start sends; while it holds, a message
+ * goes when its repeat key is gone; it ends after 5 fine checks in a row (a
+ * firing check starts the count again), and the end sends the clear when a
+ * firing message went out. A muted kind sends nothing (a clear due is
+ * dropped).
+ */
+export function alertStep(previous: AlertEntry, firing: boolean, nowMs: number, options: { muted: boolean; repeatKeyHeld: boolean }): AlertStep {
+  const entry = { ...previous };
+  let ended = false;
+  if (firing) {
+    const start = entry.since === null;
+    entry.fine = 0;
+    if (start) {
+      entry.since = nowMs;
+      entry.told = false;
+      entry.clearDue = false;
+    }
+    const send = !options.muted && (start || !options.repeatKeyHeld) ? 'firing' : null;
+    return { entry, send, ended };
+  }
+  if (entry.since !== null) {
+    entry.fine += 1;
+    if (entry.fine >= ALERT_CLEAR_AFTER_CHECKS) {
+      entry.since = null;
+      entry.fine = 0;
+      entry.clearDue = entry.told;
+      entry.told = false;
+      ended = true;
+    }
+  }
+  if (entry.clearDue && options.muted) entry.clearDue = false;
+  return { entry, send: entry.clearDue ? 'cleared' : null, ended };
+}
+
+/** After a send: delivered to a channel, the kind remembers it; else the next check tries again. */
+function afterSend(step: AlertStep, delivered: boolean, nowMs: number): AlertEntry {
+  const entry = { ...step.entry };
+  if (!delivered || step.send === null) return entry;
+  entry.sentAt = nowMs;
+  if (step.send === 'firing') entry.told = true;
+  else entry.clearDue = false;
+  return entry;
+}
+
+// ─── The checker ────────────────────────────────────────────────────────────
+
+/** What one minute's statement answers. */
+export interface AlertDbReads {
+  /** The newest backup run (null: none), and when the newest done one finished. */
+  backup: { newest: { outcome: number; finishedAtMs: number } | null; lastDoneMs: number | null };
+  /** Partitions starting after now, per registered parent (one without any partition: 0). */
+  partitions: readonly { parent: string; ahead: number }[];
+}
+
+export interface AlertCheckerOptions {
+  redis: Redis;
+  keys: KeyBuilder;
+  settings: AlertSettings;
+  /** BullMQ's key prefix (`queuePrefix(REDIS_KEY_PREFIX)`). */
+  queuePrefix: string;
+  /** Which kind of process this is (kv_down's text says it). */
+  role: 'api' | 'worker';
+  /** The newest backup run and the partitions made ahead, in one statement. */
+  readDb(nowMs: number): Promise<AlertDbReads>;
+  log: AlertLog;
+  fetch?: Fetch | undefined;
+  now?: (() => number) | undefined;
+  /** How often to check (default 60 s); 0: only `tick()` by hand (tests). */
+  everyMs?: number | undefined;
+  sendTimeoutMs?: number | undefined;
+}
+
+/** What one run did (tests). */
+export interface AlertTick {
+  /** The lease was held: the checks ran. */
+  checked: boolean;
+  /** kv-core did not answer. */
+  kvDown: boolean;
+  sent: { kind: AlertKind; state: Exclude<AlertState, 'test'>; delivered: boolean }[];
+}
+
+// KEYS[1] the lease, KEYS[2] kv_down's mute; ARGV[1] this process, ARGV[2] the lease's seconds.
+// Answers { held, kv_down's mute (its end, or '') }.
+const LEASE_SCRIPT = `
+local held = 0
+if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', tonumber(ARGV[2])) then
+  held = 1
+elseif redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+  held = 1
+end
+return { held, redis.call('GET', KEYS[2]) or '' }
+`;
+
+const RELEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0
+`;
+
+// KEYS[1] the lease; ARGV[1] this process, ARGV[2] the lease's seconds.
+// Renews the lease only while it names this process; answers 1 then, else 0.
+const RENEW_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2])) end
+return 0
+`;
+
+// The state written after a check, fenced: KEYS[1] the lease, the other keys
+// named by their index; ARGV[1] this process, ARGV[2] the repeat key's
+// seconds, then the writes in order: hset <key> <field> <value>,
+// hdel <key> <field>, del <key>, setex <key> <value>. Writes nothing and
+// answers 0 unless the lease still names this process.
+const WRITE_SCRIPT = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local i = 3
+while i <= #ARGV do
+  local op, key = ARGV[i], KEYS[tonumber(ARGV[i + 1])]
+  if op == 'hset' then
+    redis.call('HSET', key, ARGV[i + 2], ARGV[i + 3])
+    i = i + 4
+  elseif op == 'hdel' then
+    redis.call('HDEL', key, ARGV[i + 2])
+    i = i + 3
+  elseif op == 'del' then
+    redis.call('DEL', key)
+    i = i + 2
+  else
+    redis.call('SET', key, ARGV[i + 2], 'EX', tonumber(ARGV[2]))
+    i = i + 3
+  end
+end
+return 1
+`;
+
+/** One write of the state after a check (`setex` sets a repeat key for ALERT_REPEAT_SECONDS). */
+type StateWrite = ['hset', key: string, field: string, value: string] | ['hdel', key: string, field: string] | ['del', key: string] | ['setex', key: string, value: string];
+
+/** Applies `writes` in one script, only while the lease still names `holder`; false: nothing written. */
+async function fencedWrite(redis: Redis, lease: string, holder: string, writes: readonly StateWrite[]): Promise<boolean> {
+  const named = [lease];
+  const args: (string | number)[] = [holder, ALERT_REPEAT_SECONDS];
+  for (const [op, key, ...rest] of writes) {
+    let at = named.indexOf(key);
+    if (at < 0) at = named.push(key) - 1;
+    args.push(op, at + 1, ...rest);
+  }
+  return Number(await redis.eval(WRITE_SCRIPT, named.length, ...named, ...args)) === 1;
+}
+
+const heartbeatSchema = z.object({ at: z.string() });
+const STREAM_ID = /^([0-9]{1,15})-[0-9]{1,20}$/;
+/** Kinds the lease holder checks (kv_down is each process's own). */
+const CHECKED = alertKinds.filter((kind): kind is Exclude<AlertKind, 'kv_down'> => kind !== 'kv_down');
+/** `alert:state`'s field for when the checker first saw no backup run at all. */
+const BACKUP_EMPTY_FIELD = 'backup:empty';
+
+type Reading<T> = { ok: true; value: T } | { ok: false };
+const settle = <T>(promise: Promise<T>): Promise<Reading<T>> =>
+  promise.then(
+    (value) => ({ ok: true as const, value }),
+    () => ({ ok: false as const }),
+  );
+
+/** kv-core answered with an error (an ioredis ReplyError, e.g. OOM under noeviction), as opposed to not answering. */
+function isReplyError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'ReplyError';
+}
+
+const idle = (): AlertTick => ({ checked: false, kvDown: false, sent: [] });
+
+export class AlertChecker {
+  private readonly holder = randomUUID();
+  private readonly now: () => number;
+  private timer: NodeJS.Timeout | undefined;
+  private running: Promise<AlertTick> | null = null;
+  /** Set by `stop()`: no run starts and nothing is sent after it. */
+  private stopping = false;
+  // kv_down, this process's own.
+  private kvDownSince: number | null = null;
+  private kvDownSentAt = Number.NEGATIVE_INFINITY;
+  /** The reason of this episode's last delivered firing message (null: none went out). */
+  private kvDownTold: KvDownReason | null = null;
+  /** Runs in a row that reached kv-core while kv_down holds. */
+  private kvGoodRuns = 0;
+  /** The reason the due clear names (null: no clear due). */
+  private kvClearDue: KvDownReason | null = null;
+  private kvMuteUntil = 0;
+
+  constructor(private readonly options: AlertCheckerOptions) {
+    this.now = options.now ?? Date.now;
+  }
+
+  /** Whether a channel is set up (none: the checker never runs). */
+  get enabled(): boolean {
+    return alertsSetUp(this.options.settings);
+  }
+
+  /** The panel's card (rejects when Valkey does not answer). */
+  status(nowMs: number): Promise<AdminSystemAlerts> {
+    return readAlertStatus(this.options.redis, this.options.keys, this.options.settings, nowMs);
+  }
+
+  /** The panel's test message to every channel that is set up. */
+  sendTest(nowMs: number): Promise<AlertSendResult[]> {
+    const { redis, keys, settings, fetch, log, sendTimeoutMs } = this.options;
+    return sendAlertTest(redis, keys, settings, nowMs, { fetch, log, timeoutMs: sendTimeoutMs });
+  }
+
+  start(): void {
+    const every = this.options.everyMs ?? ALERT_CHECK_EVERY_MS;
+    if (!this.enabled || every <= 0 || this.timer || this.stopping) return;
+    this.timer = setInterval(() => void this.tick(), every);
+    this.timer.unref();
+  }
+
+  /**
+   * Stops: no run starts and nothing is sent after this; waits up to 2 s for
+   * a check on its way, and hands the lease back only when none is running
+   * (a check still running may yet write its state, fenced on the lease,
+   * which then runs out on its own). Never throws.
+   */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    if (this.running) await within(this.running, STOP_WAIT_MS).catch(() => undefined);
+    if (this.running !== null) return;
+    const { redis, keys } = this.options;
+    if (!this.enabled || redis.status !== 'ready') return;
+    await within(redis.eval(RELEASE_SCRIPT, 1, keys.alertLease(), this.holder), 1_000).catch(() => undefined);
+  }
+
+  /** One run (a run already on its way is answered instead). Never rejects. */
+  tick(): Promise<AlertTick> {
+    if (!this.enabled || this.stopping) return Promise.resolve(idle());
+    this.running ??= this.run()
+      .catch((error: unknown) => {
+        this.options.log.warn({ errorKind: error instanceof Error ? error.name : 'unknown' }, 'alert: the check failed');
+        return idle();
+      })
+      .finally(() => {
+        this.running = null;
+      });
+    return this.running;
+  }
+
+  private kv<T>(promise: Promise<T>): Promise<T> {
+    return within(promise, KV_TIMEOUT_MS);
+  }
+
+  /** Sends to every channel (nothing once stopping). */
+  private send(message: AlertMessage): Promise<AlertSendResult[]> {
+    if (this.stopping) return Promise.resolve([]);
+    return sendAlert(this.options.settings, message, { fetch: this.options.fetch, log: this.options.log, timeoutMs: this.options.sendTimeoutMs });
+  }
+
+  private async run(): Promise<AlertTick> {
+    const { redis, keys } = this.options;
+    const now = this.now();
+    let lease: { held: boolean; kvMuteUntil: number } | null = null;
+    let reason: KvDownReason = 'unreachable';
+    if (redis.status === 'ready') {
+      try {
+        const answer = (await this.kv(redis.eval(LEASE_SCRIPT, 2, keys.alertLease(), keys.alertMute('kv_down'), this.holder, ALERT_LEASE_SECONDS))) as [number, string];
+        lease = { held: Number(answer[0]) === 1, kvMuteUntil: msOf(answer[1]) ?? 0 };
+      } catch (error) {
+        if (isReplyError(error)) reason = 'refusing';
+      }
+    }
+    if (lease === null) return { checked: false, kvDown: true, sent: await this.kvDown(now, reason) };
+    this.kvMuteUntil = lease.kvMuteUntil;
+    const sent = await this.kvBack(now);
+    if (!lease.held) return { checked: false, kvDown: false, sent };
+    sent.push(...(await this.check(now)));
+    return { checked: true, kvDown: false, sent };
+  }
+
+  /**
+   * kv-core does not answer, or refuses the lease's write: this process says
+   * so itself, at most once in 30 minutes (counted on delivery), unless
+   * kv_down was muted.
+   */
+  private async kvDown(now: number, reason: KvDownReason): Promise<AlertTick['sent']> {
+    this.kvDownSince ??= now;
+    this.kvGoodRuns = 0;
+    if (now < this.kvMuteUntil || now - this.kvDownSentAt < ALERT_KV_DOWN_EVERY_MS) return [];
+    const usedRatio = reason === 'refusing' ? await this.kvUsedRatio() : null;
+    const results = await this.send(alertMessage(this.options.settings.locale, { kind: 'kv_down', role: this.options.role, reason, usedRatio }, 'firing', now));
+    const delivered = results.some((r) => r.ok);
+    if (delivered) {
+      this.kvDownSentAt = now;
+      this.kvDownTold = reason;
+    }
+    return [{ kind: 'kv_down', state: 'firing', delivered }];
+  }
+
+  /** kv-core's used share of its maxmemory, when `INFO memory` answers (null otherwise, or with no maxmemory). */
+  private async kvUsedRatio(): Promise<number | null> {
+    const info = await this.kv(this.options.redis.info('memory')).catch(() => null);
+    if (info === null) return null;
+    const used = infoField(info, 'used_memory');
+    const max = infoField(info, 'maxmemory');
+    return used === null || max === null || max <= 0 ? null : used / max;
+  }
+
+  /** kv-core answers: after 5 such runs in a row, the clear of this process's kv_down, if it sent one. */
+  private async kvBack(now: number): Promise<AlertTick['sent']> {
+    if (this.kvDownSince !== null) {
+      this.kvGoodRuns += 1;
+      if (this.kvGoodRuns >= ALERT_CLEAR_AFTER_CHECKS) {
+        this.kvDownSince = null;
+        this.kvGoodRuns = 0;
+        this.kvClearDue = this.kvDownTold ?? this.kvClearDue;
+        this.kvDownTold = null;
+      }
+    }
+    if (this.kvClearDue === null) return [];
+    if (now < this.kvMuteUntil) {
+      this.kvClearDue = null;
+      return [];
+    }
+    const figure: AlertFigure = { kind: 'kv_down', role: this.options.role, reason: this.kvClearDue, usedRatio: null };
+    const results = await this.send(alertMessage(this.options.settings.locale, figure, 'cleared', now));
+    const delivered = results.some((r) => r.ok);
+    const { redis, keys } = this.options;
+    await this.kv(recordChannels(redis, keys, results, now)).catch(() => undefined);
+    if (delivered) {
+      this.kvClearDue = null;
+      const entry: AlertEntry = { ...FINE, sentAt: now };
+      await this.kv(redis.hset(keys.alertState(), 'kv_down', JSON.stringify(entry))).catch(() => undefined);
+    }
+    return [{ kind: 'kv_down', state: 'cleared', delivered }];
+  }
+
+  /**
+   * Whether the lease still names this process, renewing it when it does: a
+   * run slowed by its channels keeps the lease it sends under, so no other
+   * process takes it mid-run and sends the same starts again.
+   */
+  private async stillHeld(): Promise<boolean> {
+    const { redis, keys } = this.options;
+    return Number(await this.kv(redis.eval(RENEW_SCRIPT, 1, keys.alertLease(), this.holder, ALERT_LEASE_SECONDS)).catch(() => 0)) === 1;
+  }
+
+  /** The lease holder's checks: read, decide, send (one kind after another), then store the state, fenced on the lease. */
+  private async check(now: number): Promise<AlertTick['sent']> {
+    const { redis, keys } = this.options;
+    const stateKey = keys.alertState();
+    const stored = await this.kv(
+      (async () => {
+        const replies = (await redis
+          .pipeline()
+          .hgetall(stateKey)
+          .mget(...CHECKED.map((kind) => keys.alertMute(kind)))
+          .mget(...CHECKED.map((kind) => keys.alertSent(kind)))
+          .exec()) ?? [];
+        const failed = replies.find(([error]) => error !== null);
+        if (replies.length !== 3 || failed) throw failed?.[0] ?? new Error('no answer');
+        return { state: replies[0]![1] as Record<string, string>, mutes: replies[1]![1] as (string | null)[], sent: replies[2]![1] as (string | null)[] };
+      })(),
+    ).catch(() => null);
+    if (stored === null) {
+      this.options.log.warn({ step: 'state' }, 'alert: the checker\'s state could not be read; checks skipped');
+      return [];
+    }
+
+    const [beat, memory, streams, dead, failed, db] = await Promise.all([
+      settle(this.kv(redis.get(keys.workerHeartbeat()))),
+      settle(this.kv(redis.info('memory'))),
+      settle(this.kv(streamHealth(redis, keys, now))),
+      settle(this.kv(this.deadNewest())),
+      settle(this.kv(this.failedGroups(now))),
+      settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
+    ]);
+
+    const writes: StateWrite[] = [];
+    const verdicts = new Map<AlertKind, AlertVerdict>();
+
+    // worker_down: the beat key goes 90 s after the last beat, so the newest beat seen is kept.
+    if (beat.ok) {
+      let beatMs = beatMsOf(beat.value);
+      if (beatMs !== null) writes.push(['hset', stateKey, 'beat', String(beatMs)]);
+      else {
+        beatMs = msOf(stored.state['beat']) ?? now - BEAT_KEY_LIFE_MS;
+        if (stored.state['beat'] === undefined) writes.push(['hset', stateKey, 'beat', String(beatMs)]);
+      }
+      verdicts.set('worker_down', workerDownVerdict(beatMs, now));
+    }
+    if (memory.ok) {
+      const used = infoField(memory.value, 'used_memory');
+      if (used !== null) verdicts.set('kv_memory', kvMemoryVerdict(used, infoField(memory.value, 'maxmemory')));
+    }
+    if (streams.ok) {
+      // A stream whose waiting cannot be read keeps its run and its last count; with none read, no verdict.
+      let read = false;
+      const runs = streams.value.map((s) => {
+        const waiting = streamWaiting(s);
+        const before = parsed(lagSchema, stored.state[`lag:${s.name}`]) ?? { checks: 0, waiting: null };
+        if (waiting === null) return { name: s.name, ...before };
+        read = true;
+        const run = { checks: waiting > ALERT_STREAM_WAITING_LINE ? Math.min(before.checks + 1, 1_000_000) : 0, waiting };
+        writes.push(['hset', stateKey, `lag:${s.name}`, JSON.stringify(run)]);
+        return { name: s.name, ...run };
+      });
+      if (read) verdicts.set('stream_lag', streamLagVerdict(runs));
+      if (dead.ok) {
+        verdicts.set('dead_letters', deadLettersVerdict(streams.value.map((s) => ({ name: s.name, dead: s.dead, newestMs: dead.value[s.name] ?? null })), now));
+      }
+    }
+    if (failed.ok) verdicts.set('jobs_failed', jobsFailedVerdict(failed.value));
+    if (db.ok) {
+      // With no run at all, the 26 h count from when this table was first seen empty.
+      const { newest, lastDoneMs } = db.value.backup;
+      let emptySince = now;
+      if (newest === null) {
+        const seen = msOf(stored.state[BACKUP_EMPTY_FIELD]);
+        if (seen === null) writes.push(['hset', stateKey, BACKUP_EMPTY_FIELD, String(now)]);
+        else emptySince = seen;
+      } else if (stored.state[BACKUP_EMPTY_FIELD] !== undefined) writes.push(['hdel', stateKey, BACKUP_EMPTY_FIELD]);
+      verdicts.set('backup', backupVerdict(newest, lastDoneMs, now, emptySince));
+      verdicts.set('partitions', partitionsVerdict(db.value.partitions));
+    }
+
+    const steps: { kind: AlertKind; step: AlertStep; message: AlertMessage | null }[] = [];
+    CHECKED.forEach((kind, i) => {
+      const verdict = verdicts.get(kind);
+      if (verdict === undefined) return;
+      const previous = parsed(entrySchema, stored.state[kind]) ?? FINE;
+      const muteUntil = msOf(stored.mutes[i]) ?? 0;
+      const step = alertStep(previous, verdict.firing, now, { muted: muteUntil > now, repeatKeyHeld: stored.sent[i] !== null && stored.sent[i] !== undefined });
+      const locale = this.options.settings.locale;
+      const message = step.send === null ? null : step.send === 'firing' && verdict.firing ? alertMessage(locale, verdict.figure, 'firing', now) : alertMessage(locale, kind, 'cleared', now);
+      steps.push({ kind, step, message });
+    });
+
+    const sent: AlertTick['sent'] = [];
+    const results: AlertSendResult[] = [];
+    for (const { kind, step, message } of steps) {
+      // Before each send the lease is checked and renewed: a holder whose
+      // lease moved on sends no more and saves nothing (the new holder decides).
+      if (message !== null && !(await this.stillHeld())) {
+        this.options.log.warn(
+          { step: 'lease' },
+          sent.length === 0 ? 'alert: the lease moved on during the check; nothing sent or saved' : 'alert: the lease moved on between sends; the rest not sent, nothing saved',
+        );
+        return sent;
+      }
+      // One kind after another (each to its channels at once): no burst.
+      const answers = message === null ? null : await this.send(message);
+      const delivered = answers?.some((r) => r.ok) ?? false;
+      if (answers !== null) results.push(...answers);
+      if (message !== null && message.state !== 'test') sent.push({ kind, state: message.state, delivered });
+      writes.push(['hset', stateKey, kind, JSON.stringify(afterSend(step, delivered, now))]);
+      if (step.ended) writes.push(['del', keys.alertSent(kind)]);
+      if (delivered && step.send === 'firing') writes.push(['setex', keys.alertSent(kind), String(now)]);
+    }
+    for (const [field, value] of Object.entries(channelFields(results, now))) writes.push(['hset', keys.alertChannels(), field, value]);
+
+    if (writes.length > 0) {
+      const saved = await this.kv(fencedWrite(redis, keys.alertLease(), this.holder, writes)).catch(() => null);
+      if (saved === false) this.options.log.warn({ step: 'lease' }, 'alert: the lease moved on; the checker\'s state was not saved');
+      if (saved === null) this.options.log.warn({ step: 'state' }, 'alert: the checker\'s state was not saved');
+    }
+    return sent;
+  }
+
+  /** The time of each dead-letter stream's newest entry (its id is the time it failed). */
+  private async deadNewest(): Promise<Record<string, number | null>> {
+    const { redis, keys } = this.options;
+    const pipeline = redis.pipeline();
+    for (const name of writeBehindStreams) pipeline.xrevrange(keys.streamDead(name), '+', '-', 'COUNT', 1);
+    const replies = (await pipeline.exec()) ?? [];
+    const newest: Record<string, number | null> = {};
+    writeBehindStreams.forEach((name, i) => {
+      const [error, entries] = replies[i] ?? [new Error('no answer'), null];
+      if (error) throw error;
+      const first: unknown = Array.isArray(entries) ? (entries as unknown[])[0] : null;
+      const id: unknown = Array.isArray(first) ? (first as unknown[])[0] : null;
+      const match = typeof id === 'string' ? STREAM_ID.exec(id) : null;
+      newest[name] = match ? Number(match[1]) : null;
+    });
+    return newest;
+  }
+
+  /** Failed jobs of the last 10 minutes by queue and job name, read only where a queue's window holds more than the line. */
+  private async failedGroups(now: number): Promise<{ queue: string; name: string; count: number }[]> {
+    const { redis } = this.options;
+    const from = String(now - ALERT_JOBS_FAILED_WINDOW_MS);
+    const keyOf = (queue: string) => `${this.options.queuePrefix}:${queue}:failed`;
+    const counts = redis.pipeline();
+    for (const queue of activeQueueNames) counts.zcount(keyOf(queue), from, '+inf');
+    const replies = (await counts.exec()) ?? [];
+    const busy = activeQueueNames.filter((_, i) => {
+      const [error, count] = replies[i] ?? [new Error('no answer'), 0];
+      if (error) throw error;
+      return Number(count) > ALERT_JOBS_FAILED_LINE;
+    });
+    const groups: { queue: string; name: string; count: number }[] = [];
+    for (const queue of busy) {
+      const ids = await redis.zrevrangebyscore(keyOf(queue), '+inf', from, 'LIMIT', 0, JOBS_FAILED_SCAN);
+      const byName = new Map<string, number>();
+      for (const id of ids) byName.set(jobNameOfId(id), (byName.get(jobNameOfId(id)) ?? 0) + 1);
+      for (const [name, count] of byName) groups.push({ queue, name, count });
+    }
+    return groups;
+  }
+}
+
+function beatMsOf(raw: string | null): number | null {
+  const beat = parsed(heartbeatSchema, raw);
+  const ms = beat === null ? NaN : Date.parse(beat.at);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function infoField(info: string, name: string): number | null {
+  const value = Number(new RegExp(`^${name}:(.*)$`, 'm').exec(info)?.[1]?.trim());
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// ─── The panel ──────────────────────────────────────────────────────────────
+
+/**
+ * The alerts card: each channel (set up or not, its last send, and its last
+ * failure while that is newer than its last send) and each kind (firing
+ * since, muted until, last sent), read in one pipeline; nothing is read
+ * while no channel is set up. Rejects when Valkey does not answer.
+ */
+export async function readAlertStatus(redis: Redis, keys: KeyBuilder, settings: AlertSettings, nowMs: number): Promise<AdminSystemAlerts> {
+  const setUp = alertChannelsOf(settings);
+  if (setUp.length === 0) {
+    return { at: wireTime(nowMs), setUp: false, channels: alertChannelNames.map((name) => ({ name, setUp: false, lastSentAt: null, lastFailure: null })), kinds: [] };
+  }
+  const replies = (await redis
+    .pipeline()
+    .hgetall(keys.alertState())
+    .hgetall(keys.alertChannels())
+    .mget(...alertKinds.map((kind) => keys.alertMute(kind)))
+    .exec()) ?? [];
+  const failed = replies.find(([error]) => error !== null);
+  if (replies.length !== 3 || failed) throw failed?.[0] ?? new Error('no answer');
+  const state = replies[0]![1] as Record<string, string>;
+  const channels = replies[1]![1] as Record<string, string>;
+  const mutes = replies[2]![1] as (string | null)[];
+  const time = (ms: number | null) => (ms === null ? null : wireTime(ms));
+  return {
+    at: wireTime(nowMs),
+    setUp: true,
+    channels: alertChannelNames.map((name) => {
+      const on = setUp.includes(name);
+      const okAt = on ? msOf(channels[`${name}:okAt`]) : null;
+      const failAt = on ? msOf(channels[`${name}:failAt`]) : null;
+      const code = on ? (channels[`${name}:code`] ?? null) : null;
+      return {
+        name,
+        setUp: on,
+        lastSentAt: time(okAt),
+        // A failure shows only while it is newer than the channel's last success.
+        lastFailure: failAt !== null && code !== null && FAILURE_CODE.test(code) && (okAt === null || failAt > okAt) ? { at: wireTime(failAt), code } : null,
+      };
+    }),
+    kinds: alertKinds.map((kind, i) => {
+      const entry = parsed(entrySchema, state[kind]) ?? FINE;
+      const muteUntil = msOf(mutes[i]);
+      return {
+        kind,
+        state: entry.since === null ? ('fine' as const) : ('firing' as const),
+        since: time(entry.since),
+        mutedUntil: muteUntil !== null && muteUntil > nowMs ? wireTime(muteUntil) : null,
+        lastSentAt: time(entry.sentAt),
+      };
+    }),
+  };
+}
+
+/** Mutes a kind until `untilMs` (the key goes then). */
+export async function muteAlert(redis: Redis, keys: KeyBuilder, kind: AlertKind, untilMs: number, nowMs: number): Promise<void> {
+  await redis.set(keys.alertMute(kind), String(untilMs), 'PX', Math.max(1, untilMs - nowMs));
+}
+
+/** The panel's test message, to every channel that is set up; each channel's outcome is kept for the card (best effort). */
+export async function sendAlertTest(
+  redis: Redis,
+  keys: KeyBuilder,
+  settings: AlertSettings,
+  nowMs: number,
+  options: AlertSendOptions,
+): Promise<AlertSendResult[]> {
+  const results = await sendAlert(settings, alertTestMessage(settings.locale, nowMs), options);
+  await within(recordChannels(redis, keys, results, nowMs), KV_TIMEOUT_MS).catch(() => undefined);
+  return results;
+}

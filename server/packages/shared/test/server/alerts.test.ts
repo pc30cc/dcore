@@ -1,0 +1,923 @@
+import { Redis, ReplyError } from 'ioredis';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ALERT_DEAD_LETTER_WINDOW_MS,
+  ALERT_JOBS_FAILED_LINE,
+  ALERT_STREAM_LAG_CHECKS,
+  ALERT_STREAM_WAITING_LINE,
+  ALERT_WORKER_BEAT_MS,
+  BACKUP_LATE_MS,
+  alertKinds,
+  backupOutcome,
+} from '../../src/index.js';
+import {
+  ALERT_CLEAR_AFTER_CHECKS,
+  ALERT_KV_DOWN_EVERY_MS,
+  ALERT_REPEAT_SECONDS,
+  AlertChecker,
+  alertLocales,
+  alertMessage,
+  alertStep,
+  alertTestMessage,
+  alertText,
+  alertTime,
+  backupVerdict,
+  createKeys,
+  deadLettersVerdict,
+  jobsFailedVerdict,
+  kvMemoryVerdict,
+  muteAlert,
+  partitionsVerdict,
+  readAlertStatus,
+  sendAlert,
+  sendAlertTest,
+  streamLagVerdict,
+  workerDownVerdict,
+  type AlertCheckerOptions,
+  type AlertDbReads,
+  type AlertEntry,
+  type AlertFigure,
+  type AlertSettings,
+  type AlertTick,
+  type Fetch,
+} from '../../src/server/index.js';
+import { dropPrefix, hasRedis, testPrefix, testRedis } from './support.js';
+
+const TOKEN = '123456789:AAbbCCddEEffGGhhIIjjKKllMMnn_-0123';
+const CHAT = '-1009876543210';
+const HOOK = 'https://hooks.example.test/p/zz-very-private-path';
+const telegramOnly: AlertSettings = { telegram: { botToken: TOKEN, chatId: CHAT }, webhookUrl: null, locale: 'en' };
+const both: AlertSettings = { telegram: { botToken: TOKEN, chatId: CHAT }, webhookUrl: HOOK, locale: 'en' };
+const none: AlertSettings = { telegram: null, webhookUrl: null, locale: 'fa' };
+
+/** ioredis's error for a reply Valkey answered with an error (e.g. OOM under noeviction). */
+const OomError = ReplyError as new (message: string) => Error;
+const OOM = "OOM command not allowed when used memory > 'maxmemory'.";
+
+const T0 = Date.parse('2026-12-14T10:00:00.000Z');
+const MIN = 60_000;
+const HOUR = 3_600_000;
+
+interface Call {
+  url: string;
+  body: Record<string, unknown>;
+}
+
+/** A fake fetch: records each call, answers `status` (or never, when `hang`). */
+function fakeFetch(answer: { status?: number; hang?: boolean } = {}) {
+  const calls: Call[] = [];
+  const fetchFn: Fetch = (input, init) => {
+    calls.push({ url: String(input), body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown> });
+    if (answer.hang) return new Promise<Response>(() => undefined);
+    return Promise.resolve(new Response('{}', { status: answer.status ?? 200 }));
+  };
+  return { calls, fetch: vi.fn(fetchFn) };
+}
+
+function captureLog() {
+  const lines: { object: Record<string, unknown>; message: string }[] = [];
+  return { lines, log: { warn: (object: Record<string, unknown>, message: string) => void lines.push({ object, message }) } };
+}
+
+/** Every text a message can carry, in every language, for the figures the conditions make. */
+const FIGURES: AlertFigure[] = [
+  { kind: 'worker_down', beatAgoMs: 4 * MIN },
+  { kind: 'kv_memory', ratio: 0.83 },
+  { kind: 'backup', why: 'never', lastDoneAgoMs: null },
+  { kind: 'backup', why: 'failed', lastDoneAgoMs: 2 * HOUR },
+  { kind: 'backup', why: 'late', lastDoneAgoMs: 30 * HOUR },
+  { kind: 'dead_letters', streams: [{ name: 'msg', dead: 3 }] },
+  { kind: 'stream_lag', streams: [{ name: 'like', waiting: 12_345 }] },
+  { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] },
+  { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
+  { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
+  { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
+  { kind: 'kv_down', role: 'api', reason: 'refusing', usedRatio: null },
+];
+
+// ─── The lines ────────────────────────────────────────────────────────────────
+
+describe('the alert conditions, at and under their lines', () => {
+  it('worker_down: a beat older than 3 minutes', () => {
+    expect(workerDownVerdict(T0 - ALERT_WORKER_BEAT_MS, T0).firing).toBe(false);
+    expect(workerDownVerdict(T0 - ALERT_WORKER_BEAT_MS - 1, T0)).toEqual({ firing: true, figure: { kind: 'worker_down', beatAgoMs: ALERT_WORKER_BEAT_MS + 1 } });
+  });
+
+  it('kv_memory: 80 % of maxmemory or more; no maxmemory, no line', () => {
+    expect(kvMemoryVerdict(80, 100).firing).toBe(true);
+    expect(kvMemoryVerdict(79, 100).firing).toBe(false);
+    expect(kvMemoryVerdict(10_000, 0).firing).toBe(false);
+    expect(kvMemoryVerdict(10_000, null).firing).toBe(false);
+  });
+
+  it('backup: the newest run failed, or none succeeded in 26 hours (with no run at all, counted from when the table was first seen empty)', () => {
+    const done = backupOutcome.code('done');
+    const failed = backupOutcome.code('upload_failed');
+    expect(backupVerdict({ outcome: done, finishedAtMs: T0 - BACKUP_LATE_MS }, T0 - BACKUP_LATE_MS, T0, T0).firing).toBe(false);
+    expect(backupVerdict({ outcome: done, finishedAtMs: T0 - BACKUP_LATE_MS - 1 }, T0 - BACKUP_LATE_MS - 1, T0, T0)).toMatchObject({ firing: true, figure: { why: 'late' } });
+    expect(backupVerdict({ outcome: failed, finishedAtMs: T0 - HOUR }, T0 - 2 * HOUR, T0, T0)).toMatchObject({ firing: true, figure: { why: 'failed', lastDoneAgoMs: 2 * HOUR } });
+    expect(backupVerdict(null, null, T0, T0).firing).toBe(false);
+    expect(backupVerdict(null, null, T0, T0 - BACKUP_LATE_MS).firing).toBe(false);
+    expect(backupVerdict(null, null, T0, T0 - BACKUP_LATE_MS - 1)).toMatchObject({ firing: true, figure: { why: 'never' } });
+  });
+
+  it('dead_letters: a dead-letter stream took an entry in the last 10 minutes', () => {
+    expect(deadLettersVerdict([{ name: 'msg', dead: 1, newestMs: T0 - ALERT_DEAD_LETTER_WINDOW_MS }], T0).firing).toBe(true);
+    expect(deadLettersVerdict([{ name: 'msg', dead: 1, newestMs: T0 - ALERT_DEAD_LETTER_WINDOW_MS - 1 }], T0).firing).toBe(false);
+    expect(deadLettersVerdict([{ name: 'msg', dead: 0, newestMs: null }], T0).firing).toBe(false);
+  });
+
+  it('stream_lag: waiting above 10,000 for 5 checks running', () => {
+    expect(streamLagVerdict([{ name: 'msg', checks: ALERT_STREAM_LAG_CHECKS, waiting: ALERT_STREAM_WAITING_LINE + 1 }]).firing).toBe(true);
+    expect(streamLagVerdict([{ name: 'msg', checks: ALERT_STREAM_LAG_CHECKS - 1, waiting: ALERT_STREAM_WAITING_LINE + 1 }]).firing).toBe(false);
+  });
+
+  it('partitions: a parent with fewer than 2 periods made ahead', () => {
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 2 }]).firing).toBe(false);
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 2 }, { parent: 'likes', ahead: 1 }])).toEqual({ firing: true, figure: { kind: 'partitions', parents: [{ parent: 'likes', ahead: 1 }] } });
+  });
+
+  it('jobs_failed: more than 20 failed jobs of one name in 10 minutes', () => {
+    expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE }]).firing).toBe(false);
+    expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE + 1 }]).firing).toBe(true);
+  });
+});
+
+describe('a kind\'s step', () => {
+  const FINE: AlertEntry = { since: null, sentAt: null, told: false, clearDue: false, fine: 0 };
+  const open = { muted: false, repeatKeyHeld: false };
+  const held = { muted: false, repeatKeyHeld: true };
+
+  /** `checks` steps of one verdict, a minute apart from `at`: each step's send, and the entry after them. */
+  function steps(from: AlertEntry, firing: boolean, checks: number, at: number, options = held) {
+    const sends: (string | null)[] = [];
+    let ended = false;
+    let entry = from;
+    for (let i = 0; i < checks; i += 1) {
+      const step = alertStep(entry, firing, at + i * MIN, options);
+      sends.push(step.send);
+      ended ||= step.ended;
+      entry = step.entry;
+    }
+    return { sends, ended, entry };
+  }
+
+  it('sends when it starts, again only once its repeat key is gone, and the clear once a firing message went out and 5 fine checks followed', () => {
+    const start = alertStep(FINE, true, T0, open);
+    expect(start.send).toBe('firing');
+    expect(start.entry.since).toBe(T0);
+    const told: AlertEntry = { ...start.entry, told: true, sentAt: T0 };
+    expect(alertStep(told, true, T0 + MIN, held).send).toBeNull();
+    expect(alertStep(told, true, T0 + 6 * HOUR, open).send).toBe('firing');
+    const fine = steps(told, false, ALERT_CLEAR_AFTER_CHECKS - 1, T0 + 7 * HOUR);
+    expect(fine).toMatchObject({ sends: [null, null, null, null], ended: false, entry: { since: T0, fine: ALERT_CLEAR_AFTER_CHECKS - 1 } });
+    const cleared = alertStep(fine.entry, false, T0 + 8 * HOUR, held);
+    expect(cleared).toMatchObject({ send: 'cleared', ended: true, entry: { since: null, clearDue: true, fine: 0 } });
+  });
+
+  it('keeps a figure hovering at its line one episode: no clear and no new start, until 5 fine checks in a row', () => {
+    const told: AlertEntry = { ...alertStep(FINE, true, T0, open).entry, told: true, sentAt: T0 };
+    // Over and under the line every other minute, for an hour.
+    let entry = told;
+    for (let i = 1; i <= 60; i += 1) {
+      const step = alertStep(entry, i % 2 === 0, T0 + i * MIN, held);
+      expect(step.send, String(i)).toBeNull();
+      expect(step.ended, String(i)).toBe(false);
+      entry = step.entry;
+    }
+    expect(entry).toMatchObject({ since: T0, told: true });
+    // 4 fine checks, then firing: the same episode, no new start.
+    const four = steps(entry, false, ALERT_CLEAR_AFTER_CHECKS - 1, T0 + 2 * HOUR);
+    const again = alertStep(four.entry, true, T0 + 3 * HOUR, held);
+    expect(again).toMatchObject({ send: null, ended: false, entry: { since: T0, fine: 0 } });
+    // 5 fine checks in a row: one clear.
+    expect(steps(again.entry, false, ALERT_CLEAR_AFTER_CHECKS, T0 + 4 * HOUR)).toMatchObject({ sends: [null, null, null, null, 'cleared'], ended: true });
+  });
+
+  it('sends no clear when no firing message went out', () => {
+    expect(alertStep({ ...FINE, since: T0, fine: ALERT_CLEAR_AFTER_CHECKS - 1 }, false, T0 + MIN, open)).toMatchObject({ send: null, ended: true });
+  });
+
+  it('sends nothing while muted, and drops a clear that falls in a mute', () => {
+    expect(alertStep(FINE, true, T0, { muted: true, repeatKeyHeld: false }).send).toBeNull();
+    const told: AlertEntry = { since: T0, sentAt: T0, told: true, clearDue: false, fine: ALERT_CLEAR_AFTER_CHECKS - 1 };
+    expect(alertStep(told, false, T0 + MIN, { muted: true, repeatKeyHeld: true })).toMatchObject({ send: null, ended: true, entry: { clearDue: false } });
+  });
+});
+
+// ─── The texts ────────────────────────────────────────────────────────────────
+
+describe('the alert texts', () => {
+  it('are short, in each language, and say the kind, the figure and the time', () => {
+    for (const locale of alertLocales) {
+      for (const figure of FIGURES) {
+        const message = alertMessage(locale, figure, 'firing', T0);
+        expect(message.title.length).toBeGreaterThan(0);
+        expect(message.detail.length).toBeGreaterThan(0);
+        const text = alertText(locale, message);
+        expect(text.split('\n')).toHaveLength(3);
+        expect(text.length).toBeLessThan(300);
+      }
+    }
+    expect(alertText('en', alertMessage('en', { kind: 'kv_memory', ratio: 0.83 }, 'firing', T0))).toBe('Alert: kv-core memory is filling up\n83% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] }, 'firing', T0))).toContain('photo/process: 25 in 10 min');
+  });
+
+  it('tell kv-core refusing writes (with its used share when known) from kv-core not answering', () => {
+    const refusing = (usedRatio: number | null): AlertFigure => ({ kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio });
+    expect(alertText('en', alertMessage('en', refusing(0.995), 'firing', T0))).toBe('Alert: kv-core is refusing writes\nSeen from the worker; 99% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', refusing(null), 'firing', T0))).toBe('Alert: kv-core is refusing writes\nSeen from the worker\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null }, 'firing', T0))).toBe('Alert: kv-core is unreachable\nSeen from an API process\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', refusing(null), 'cleared', T0))).toBe('Resolved: kv-core is refusing writes\nTime: 14/12/2026, 10:00 UTC');
+    for (const locale of alertLocales) {
+      const titles = new Set([alertMessage(locale, refusing(0.9), 'firing', T0).title, alertMessage(locale, 'kv_down', 'firing', T0).title]);
+      expect(titles.size, locale).toBe(2);
+    }
+  });
+
+  it('say «برطرف شد» when a kind clears (in Persian) and Resolved in English', () => {
+    const fa = alertText('fa', alertMessage('fa', 'backup', 'cleared', T0));
+    expect(fa.startsWith('برطرف شد: ')).toBe(true);
+    expect(fa.split('\n')).toHaveLength(2);
+    expect(alertText('en', alertMessage('en', 'backup', 'cleared', T0))).toBe('Resolved: Database backups are failing\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('tr', alertMessage('tr', 'backup', 'cleared', T0)).startsWith('Giderildi: ')).toBe(true);
+  });
+
+  it('name no person, no public id and no secret', () => {
+    for (const locale of alertLocales) {
+      const texts = [...FIGURES.map((figure) => alertText(locale, alertMessage(locale, figure, 'firing', T0))), ...alertKinds.map((kind) => alertText(locale, alertMessage(locale, kind, 'cleared', T0))), alertText(locale, alertTestMessage(locale, T0))];
+      for (const text of texts) {
+        expect(text).not.toMatch(/@|https?:|\/\/|bot[0-9]/);
+        expect(text).not.toContain(TOKEN);
+        expect(text).not.toContain(CHAT);
+        // No long number but a count or the time: no id of a member, a photo or a message.
+        expect(text).not.toMatch(/[0-9۰-۹]{7,}/);
+      }
+    }
+  });
+});
+
+// ─── Sending ──────────────────────────────────────────────────────────────────
+
+describe('sending an alert', () => {
+  it('posts the text to the Telegram chat and the JSON to the webhook', async () => {
+    const { calls, fetch } = fakeFetch();
+    const { lines, log } = captureLog();
+    const results = await sendAlert(both, alertMessage('en', { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] }, 'firing', T0), { fetch, log });
+    expect(results).toEqual([
+      { channel: 'telegram', ok: true, code: null },
+      { channel: 'webhook', ok: true, code: null },
+    ]);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.url).toBe(`https://api.telegram.org/bot${TOKEN}/sendMessage`);
+    expect(calls[0]!.body).toEqual({ chat_id: CHAT, text: 'Alert: Too few partitions made ahead\nmessages: 1 ahead\nTime: 14/12/2026, 10:00 UTC', disable_web_page_preview: true });
+    expect(calls[1]!.url).toBe(HOOK);
+    expect(calls[1]!.body).toEqual({ kind: 'partitions', state: 'firing', title: 'Too few partitions made ahead', detail: 'messages: 1 ahead', at: '2026-12-14T10:00:00.000Z' });
+    expect(lines).toEqual([]);
+  });
+
+  it('gives up after its time-out, logs one line per channel with a code only, and never rejects', async () => {
+    const { calls, fetch } = fakeFetch({ hang: true });
+    const { lines, log } = captureLog();
+    const started = Date.now();
+    const results = await sendAlert(both, alertTestMessage('en', T0), { fetch, log, timeoutMs: 50 });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(calls).toHaveLength(2);
+    expect(results).toEqual([
+      { channel: 'telegram', ok: false, code: 'timeout' },
+      { channel: 'webhook', ok: false, code: 'timeout' },
+    ]);
+    expect(lines.map((line) => line.object)).toEqual([
+      { channel: 'telegram', kind: 'test', state: 'test', code: 'timeout' },
+      { channel: 'webhook', kind: 'test', state: 'test', code: 'timeout' },
+    ]);
+    const logged = JSON.stringify(lines);
+    for (const secret of [TOKEN, CHAT, HOOK, 'hooks.example.test']) expect(logged).not.toContain(secret);
+  });
+
+  it('reads a refusal or a redirect as a code, and sends nothing to a webhook that is not HTTPS', async () => {
+    const refused = fakeFetch({ status: 500 });
+    expect(await sendAlert(telegramOnly, alertTestMessage('en', T0), { fetch: refused.fetch, log: captureLog().log })).toEqual([{ channel: 'telegram', ok: false, code: 'http_500' }]);
+    const moved = fakeFetch({ status: 302 });
+    expect(await sendAlert(telegramOnly, alertTestMessage('en', T0), { fetch: moved.fetch, log: captureLog().log })).toEqual([{ channel: 'telegram', ok: false, code: 'redirect' }]);
+    const plain = fakeFetch();
+    for (const url of ['http://hooks.example.test/x', 'not a url']) {
+      const results = await sendAlert({ telegram: null, webhookUrl: url, locale: 'en' }, alertTestMessage('en', T0), { fetch: plain.fetch, log: captureLog().log });
+      expect(results, url).toEqual([{ channel: 'webhook', ok: false, code: 'insecure_transport' }]);
+    }
+    expect(plain.calls).toEqual([]);
+  });
+
+  it('compares the webhook\'s scheme after parsing it (HTTPS in any case)', async () => {
+    const { calls, fetch } = fakeFetch();
+    const results = await sendAlert({ telegram: null, webhookUrl: 'HTTPS://hooks.example.test/x', locale: 'en' }, alertTestMessage('en', T0), { fetch, log: captureLog().log });
+    expect(results).toEqual([{ channel: 'webhook', ok: true, code: null }]);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+// ─── kv_down (no Valkey needed) ───────────────────────────────────────────────
+
+describe('kv_down', () => {
+  it('is sent by a process that cannot reach kv-core, without the lease, at most once in 30 minutes', async () => {
+    // Never connects: its status stays short of ready.
+    const offline = new Redis({ host: '127.0.0.1', port: 1, lazyConnect: true, enableOfflineQueue: false, maxRetriesPerRequest: 0 });
+    const evalSpy = vi.spyOn(offline, 'eval');
+    let clock = T0;
+    const { calls, fetch } = fakeFetch();
+    const { log } = captureLog();
+    const checker = new AlertChecker({ redis: offline, keys: createKeys('t:'), settings: telegramOnly, queuePrefix: 't:q', role: 'worker', readDb: () => Promise.reject(new Error('unused')), log, fetch, now: () => clock, everyMs: 0 });
+    expect(await checker.tick()).toEqual({ checked: false, kvDown: true, sent: [{ kind: 'kv_down', state: 'firing', delivered: true }] });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body['text']).toBe('Alert: kv-core is unreachable\nSeen from the worker\nTime: 14/12/2026, 10:00 UTC');
+    clock += MIN;
+    expect((await checker.tick()).sent).toEqual([]);
+    clock = T0 + ALERT_KV_DOWN_EVERY_MS - 1;
+    expect((await checker.tick()).sent).toEqual([]);
+    clock = T0 + ALERT_KV_DOWN_EVERY_MS;
+    expect((await checker.tick()).sent).toEqual([{ kind: 'kv_down', state: 'firing', delivered: true }]);
+    expect(calls).toHaveLength(2);
+    // No lease was asked for.
+    expect(evalSpy).not.toHaveBeenCalled();
+    await checker.stop();
+    offline.disconnect();
+  });
+
+  it('is tried again on the next check when no channel took it', async () => {
+    const offline = new Redis({ host: '127.0.0.1', port: 1, lazyConnect: true, enableOfflineQueue: false, maxRetriesPerRequest: 0 });
+    let clock = T0;
+    const { calls, fetch } = fakeFetch({ status: 502 });
+    const { lines, log } = captureLog();
+    const checker = new AlertChecker({ redis: offline, keys: createKeys('t:'), settings: telegramOnly, queuePrefix: 't:q', role: 'api', readDb: () => Promise.reject(new Error('unused')), log, fetch, now: () => clock, everyMs: 0 });
+    expect((await checker.tick()).sent).toEqual([{ kind: 'kv_down', state: 'firing', delivered: false }]);
+    clock += MIN;
+    expect((await checker.tick()).sent).toEqual([{ kind: 'kv_down', state: 'firing', delivered: false }]);
+    expect(calls).toHaveLength(2);
+    expect(lines).toHaveLength(2);
+    expect(JSON.stringify(lines)).not.toContain(TOKEN);
+    offline.disconnect();
+  });
+});
+
+describe('without a channel', () => {
+  it('runs no check and reads nothing; the card says not set up', async () => {
+    const offline = new Redis({ host: '127.0.0.1', port: 1, lazyConnect: true, enableOfflineQueue: false, maxRetriesPerRequest: 0 });
+    const pipelineSpy = vi.spyOn(offline, 'pipeline');
+    const evalSpy = vi.spyOn(offline, 'eval');
+    const readDb = vi.fn(() => Promise.reject(new Error('unused')));
+    const { calls, fetch } = fakeFetch();
+    const checker = new AlertChecker({ redis: offline, keys: createKeys('t:'), settings: none, queuePrefix: 't:q', role: 'api', readDb, log: captureLog().log, fetch, everyMs: 10 });
+    expect(checker.enabled).toBe(false);
+    checker.start();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(await checker.tick()).toEqual({ checked: false, kvDown: false, sent: [] });
+    await checker.stop();
+    expect(calls).toEqual([]);
+    expect(readDb).not.toHaveBeenCalled();
+    expect(evalSpy).not.toHaveBeenCalled();
+    const status = await readAlertStatus(offline, createKeys('t:'), none, T0);
+    expect(status).toEqual({
+      at: '2026-12-14T10:00:00.000Z',
+      setUp: false,
+      channels: [
+        { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
+        { name: 'webhook', setUp: false, lastSentAt: null, lastFailure: null },
+      ],
+      kinds: [],
+    });
+    expect(pipelineSpy).not.toHaveBeenCalled();
+    offline.disconnect();
+  });
+});
+
+// ─── The checker on Valkey ────────────────────────────────────────────────────
+
+describe.skipIf(!hasRedis)('the alert checker', () => {
+  let redis: Redis;
+  let prefix: string;
+  let keys: ReturnType<typeof createKeys>;
+  let clock: number;
+  let db: AlertDbReads;
+  const checkers: AlertChecker[] = [];
+
+  beforeAll(() => {
+    redis = testRedis();
+  });
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    prefix = testPrefix();
+    keys = createKeys(prefix);
+    clock = T0;
+    db = {
+      backup: { newest: { outcome: backupOutcome.code('done'), finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - HOUR },
+      partitions: [{ parent: 'messages', ahead: 3 }],
+    };
+    await beat();
+  });
+  afterEach(async () => {
+    for (const checker of checkers.splice(0)) await checker.stop();
+    vi.restoreAllMocks();
+    await dropPrefix(redis, prefix);
+  });
+
+  /** The worker's beat, as system/heartbeat writes it. */
+  async function beat(at = clock): Promise<void> {
+    await redis.set(keys.workerHeartbeat(), JSON.stringify({ at: new Date(at).toISOString(), workerId: 'w-test' }), 'PX', 90_000);
+  }
+
+  function checker(overrides: Partial<AlertCheckerOptions> = {}) {
+    const { calls, fetch } = fakeFetch();
+    const { lines, log } = captureLog();
+    const made = new AlertChecker({
+      redis,
+      keys,
+      settings: telegramOnly,
+      queuePrefix: `${prefix}bull`,
+      role: 'api',
+      readDb: () => Promise.resolve(db),
+      log,
+      fetch,
+      now: () => clock,
+      everyMs: 0,
+      ...overrides,
+    });
+    checkers.push(made);
+    return { checker: made, calls, lines };
+  }
+
+  const texts = (calls: Call[]) => calls.map((call) => String(call.body['text']).split('\n')[0]);
+
+  /** `n` checks a minute apart (the beat kept fresh), each answering its sends. */
+  async function minutes(a: AlertChecker, n: number): Promise<AlertTick['sent'][]> {
+    const sent: AlertTick['sent'][] = [];
+    for (let i = 0; i < n; i += 1) {
+      clock += MIN;
+      await beat();
+      sent.push((await a.tick()).sent);
+    }
+    return sent;
+  }
+
+  it('sends nothing while everything is fine', async () => {
+    const { checker: a, calls } = checker();
+    expect(await a.tick()).toEqual({ checked: true, kvDown: false, sent: [] });
+    expect(calls).toEqual([]);
+    const status = await a.status(clock);
+    expect(status.setUp).toBe(true);
+    expect(status.kinds.map((k) => k.kind)).toEqual([...alertKinds]);
+    expect(status.kinds.every((k) => k.state === 'fine' && k.mutedUntil === null)).toBe(true);
+  });
+
+  it('sends a kind when it starts, again after 6 hours while it holds, and once when it clears', async () => {
+    const { checker: a, calls } = checker();
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: true }]);
+    const ttl = await redis.ttl(keys.alertSent('partitions'));
+    expect(ttl).toBeGreaterThan(ALERT_REPEAT_SECONDS - 10);
+    expect(ttl).toBeLessThanOrEqual(ALERT_REPEAT_SECONDS);
+
+    clock += MIN;
+    await beat();
+    expect((await a.tick()).sent).toEqual([]);
+
+    // Six hours on: the repeat key has gone.
+    clock += 6 * HOUR;
+    await beat();
+    await redis.del(keys.alertSent('partitions'));
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: true }]);
+
+    const firing = await a.status(clock);
+    const entry = firing.kinds.find((k) => k.kind === 'partitions')!;
+    expect(entry).toEqual({ kind: 'partitions', state: 'firing', since: new Date(T0).toISOString(), mutedUntil: null, lastSentAt: new Date(clock).toISOString() });
+    expect(firing.channels[0]).toEqual({ name: 'telegram', setUp: true, lastSentAt: new Date(clock).toISOString(), lastFailure: null });
+
+    // It clears after 5 fine checks in a row.
+    db.partitions = [{ parent: 'messages', ahead: 2 }];
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS - 1)).toEqual([[], [], [], []]);
+    expect(await redis.exists(keys.alertSent('partitions'))).toBe(1);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'partitions', state: 'cleared', delivered: true }]]);
+    expect(await redis.exists(keys.alertSent('partitions'))).toBe(0);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    expect(texts(calls)).toEqual(['Alert: Too few partitions made ahead', 'Alert: Too few partitions made ahead', 'Resolved: Too few partitions made ahead']);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'partitions')!.state).toBe('fine');
+  });
+
+  it('writes the clear in the language ALERT_LOCALE names', async () => {
+    const { checker: a, calls } = checker({ settings: { ...telegramOnly, locale: 'fa' } });
+    db.backup = { newest: { outcome: backupOutcome.code('not_written'), finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - 2 * HOUR };
+    await a.tick();
+    clock += MIN;
+    await beat();
+    db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock - 1 }, lastDoneMs: clock - 1 };
+    await a.tick();
+    await minutes(a, ALERT_CLEAR_AFTER_CHECKS - 1);
+    expect(calls).toHaveLength(2);
+    expect(String(calls[1]!.body['text']).startsWith('برطرف شد: ')).toBe(true);
+  });
+
+  it('checks each condition from what the system page reads, at and under its line', async () => {
+    const { checker: a, calls } = checker();
+    // Under every line.
+    await redis.xadd(keys.streamDead('msg'), `${T0 - ALERT_DEAD_LETTER_WINDOW_MS - 1}-0`, 'f', 'x');
+    const failedKey = `${prefix}bull:photo:failed`;
+    for (let i = 0; i < ALERT_JOBS_FAILED_LINE; i += 1) await redis.zadd(failedKey, T0 - MIN, `process.${i}`);
+    await redis.zadd(failedKey, T0 - ALERT_DEAD_LETTER_WINDOW_MS - 1, 'process.old');
+    vi.spyOn(redis, 'info').mockResolvedValue('# Memory\r\nused_memory:79\r\nmaxmemory:100\r\n');
+    await beat(T0 - ALERT_WORKER_BEAT_MS);
+    db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: T0 - BACKUP_LATE_MS }, lastDoneMs: T0 - BACKUP_LATE_MS };
+    expect(await a.tick()).toEqual({ checked: true, kvDown: false, sent: [] });
+
+    // At (or just over) every line.
+    clock += 1;
+    await redis.xadd(keys.streamDead('msg'), `${clock - ALERT_DEAD_LETTER_WINDOW_MS}-0`, 'f', 'x');
+    await redis.zadd(failedKey, clock - MIN, 'process.more');
+    vi.spyOn(redis, 'info').mockResolvedValue('# Memory\r\nused_memory:80\r\nmaxmemory:100\r\n');
+    const sent = (await a.tick()).sent;
+    expect(sent.map((s) => s.kind).sort()).toEqual(['backup', 'dead_letters', 'jobs_failed', 'kv_memory', 'worker_down']);
+    expect(sent.every((s) => s.state === 'firing' && s.delivered)).toBe(true);
+    const bodies = calls.map((call) => String(call.body['text']));
+    expect(bodies.find((text) => text.includes('jobs are failing'))).toContain('photo/process: 21 in 10 min');
+    expect(bodies.find((text) => text.includes('kv-core memory'))).toContain('80% of maxmemory used');
+    expect(bodies.find((text) => text.includes('Write-behind entries failed'))).toContain('msg: 2 failed entries');
+    expect(bodies.find((text) => text.includes('background worker'))).toContain('Last beat 3 min ago');
+    expect(bodies.find((text) => text.includes('backups'))).toContain('Last good backup 26 h ago');
+  });
+
+  it('remembers the last beat after the beat key is gone', async () => {
+    const { checker: a } = checker();
+    await a.tick();
+    await redis.del(keys.workerHeartbeat());
+    clock += ALERT_WORKER_BEAT_MS;
+    expect((await a.tick()).sent).toEqual([]);
+    clock += 1;
+    expect((await a.tick()).sent).toEqual([{ kind: 'worker_down', state: 'firing', delivered: true }]);
+  });
+
+  it('sends stream_lag once a stream waits above 10,000 for 5 checks running', async () => {
+    const stream = keys.stream('msg');
+    await redis.xgroup('CREATE', stream, 'pg', '0', 'MKSTREAM');
+    const fill = async (n: number) => {
+      const pipeline = redis.pipeline();
+      for (let i = 0; i < n; i += 1) pipeline.xadd(stream, '*', 'f', 'x');
+      await pipeline.exec();
+    };
+    await fill(ALERT_STREAM_WAITING_LINE);
+    const { checker: a } = checker();
+    for (let i = 0; i < ALERT_STREAM_LAG_CHECKS + 1; i += 1) {
+      clock += MIN;
+      await beat();
+      expect((await a.tick()).sent).toEqual([]);
+    }
+    await fill(1);
+    for (let i = 1; i < ALERT_STREAM_LAG_CHECKS; i += 1) {
+      clock += MIN;
+      await beat();
+      expect((await a.tick()).sent).toEqual([]);
+    }
+    clock += MIN;
+    await beat();
+    expect((await a.tick()).sent).toEqual([{ kind: 'stream_lag', state: 'firing', delivered: true }]);
+  });
+
+  it('sends nothing of a muted kind, not even its clear, and shows the mute', async () => {
+    const { checker: a, calls } = checker();
+    await muteAlert(redis, keys, 'partitions', clock + HOUR, clock);
+    expect(await redis.pttl(keys.alertMute('partitions'))).toBeGreaterThan(HOUR - 5_000);
+    db.partitions = [{ parent: 'messages', ahead: 0 }];
+    expect((await a.tick()).sent).toEqual([]);
+    const status = await a.status(clock);
+    expect(status.kinds.find((k) => k.kind === 'partitions')).toMatchObject({ state: 'firing', mutedUntil: new Date(clock + HOUR).toISOString(), lastSentAt: null });
+    expect(calls).toEqual([]);
+
+    // A kind told before its mute: its clear falls in the mute and is dropped.
+    db.backup = { newest: { outcome: backupOutcome.code('upload_failed'), finishedAtMs: clock }, lastDoneMs: T0 - HOUR };
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'backup', state: 'firing', delivered: true }]]);
+    await muteAlert(redis, keys, 'backup', clock + HOUR, clock);
+    db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock }, lastDoneMs: clock };
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'backup')!.state).toBe('fine');
+    expect(texts(calls)).toEqual(['Alert: Database backups are failing']);
+  });
+
+  it('runs the checks in one process at a time, under the lease', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    const first = checker();
+    const second = checker();
+    const ticks = await Promise.all([first.checker.tick(), second.checker.tick()]);
+    expect(ticks.filter((t) => t.checked)).toHaveLength(1);
+    expect(first.calls.length + second.calls.length).toBe(1);
+    expect(await redis.ttl(keys.alertLease())).toBeGreaterThan(60);
+
+    const holder = ticks[0].checked ? first : second;
+    const other = holder === first ? second : first;
+    clock += MIN;
+    await beat();
+    expect((await holder.checker.tick()).checked).toBe(true);
+    expect((await other.checker.tick()).checked).toBe(false);
+
+    // The holder stops: the other takes over where it left (no second start message).
+    await holder.checker.stop();
+    clock += MIN;
+    await beat();
+    expect(await other.checker.tick()).toEqual({ checked: true, kvDown: false, sent: [] });
+    expect(first.calls.length + second.calls.length).toBe(1);
+  });
+
+  it('tries a send that timed out again on the next check, and logs no secret', async () => {
+    const hanging = fakeFetch({ hang: true });
+    const { checker: a, lines } = checker({ fetch: hanging.fetch, sendTimeoutMs: 50, settings: both });
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: false }]);
+    expect(await redis.exists(keys.alertSent('partitions'))).toBe(0);
+    expect(lines.map((line) => line.object['code'])).toEqual(['timeout', 'timeout']);
+    const status = await a.status(clock);
+    expect(status.channels.map((c) => c.lastFailure)).toEqual([
+      { at: new Date(clock).toISOString(), code: 'timeout' },
+      { at: new Date(clock).toISOString(), code: 'timeout' },
+    ]);
+    clock += MIN;
+    await beat();
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: false }]);
+    expect(hanging.calls).toHaveLength(4);
+    const logged = JSON.stringify(lines);
+    for (const secret of [TOKEN, CHAT, HOOK, 'hooks.example.test']) expect(logged).not.toContain(secret);
+    const stored = JSON.stringify([await redis.hgetall(keys.alertState()), await redis.hgetall(keys.alertChannels())]);
+    for (const secret of [TOKEN, CHAT, HOOK]) expect(stored).not.toContain(secret);
+  });
+
+  it('says kv_down when kv-core stops answering, without the lease, and its clear once it answered 5 runs in a row', async () => {
+    const { checker: a, calls } = checker();
+    const lease = vi.spyOn(redis, 'eval').mockRejectedValueOnce(new Error('connection lost'));
+    expect(await a.tick()).toEqual({ checked: false, kvDown: true, sent: [{ kind: 'kv_down', state: 'firing', delivered: true }] });
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS - 1)).toEqual([[], [], [], []]);
+    // Down again within the 4 runs: the same episode (nothing sent within 30 minutes), the count starts again.
+    lease.mockRejectedValueOnce(new Error('connection lost'));
+    expect(await minutes(a, 1)).toEqual([[]]);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS - 1)).toEqual([[], [], [], []]);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'kv_down', state: 'cleared', delivered: true }]]);
+    expect(texts(calls)).toEqual(['Alert: kv-core is unreachable', 'Resolved: kv-core is unreachable']);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'kv_down')).toMatchObject({ state: 'fine', lastSentAt: new Date(clock).toISOString() });
+  });
+
+  it('says kv-core refuses writes when it answers the lease with an error (OOM), with its used share when INFO answers', async () => {
+    const { checker: a, calls } = checker({ role: 'worker' });
+    vi.spyOn(redis, 'eval').mockRejectedValueOnce(new OomError(OOM));
+    const info = vi.spyOn(redis, 'info').mockResolvedValueOnce('# Memory\r\nused_memory:99\r\nmaxmemory:100\r\n');
+    expect(await a.tick()).toEqual({ checked: false, kvDown: true, sent: [{ kind: 'kv_down', state: 'firing', delivered: true }] });
+    expect(calls[0]!.body['text']).toBe('Alert: kv-core is refusing writes\nSeen from the worker; 99% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
+    info.mockRestore();
+    // Once in 30 minutes per process, whatever the reason.
+    vi.spyOn(redis, 'eval').mockRejectedValueOnce(new OomError(OOM));
+    expect(await minutes(a, 1)).toEqual([[]]);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'kv_down', state: 'cleared', delivered: true }]]);
+    expect(texts(calls)).toEqual(['Alert: kv-core is refusing writes', 'Resolved: kv-core is refusing writes']);
+
+    // Another process, whose INFO does not answer either: the reason without the share.
+    const other = checker();
+    vi.spyOn(redis, 'eval').mockRejectedValueOnce(new OomError(OOM));
+    vi.spyOn(redis, 'info').mockRejectedValueOnce(new OomError('LOADING'));
+    expect((await other.checker.tick()).sent).toEqual([{ kind: 'kv_down', state: 'firing', delivered: true }]);
+    expect(other.calls[0]!.body['text']).toBe(`Alert: kv-core is refusing writes\nSeen from an API process\nTime: ${alertTime('en', clock)} UTC`);
+  });
+
+  it('sends the test message to every channel and keeps each channel\'s outcome', async () => {
+    const { calls, fetch } = fakeFetch();
+    const results = await sendAlertTest(redis, keys, both, clock, { fetch, log: captureLog().log });
+    expect(results.map((r) => r.ok)).toEqual([true, true]);
+    expect(calls.map((c) => c.url)).toEqual([`https://api.telegram.org/bot${TOKEN}/sendMessage`, HOOK]);
+    expect(calls[1]!.body).toMatchObject({ kind: 'test', state: 'test' });
+    const status = await readAlertStatus(redis, keys, both, clock);
+    expect(status.channels.map((c) => c.lastSentAt)).toEqual([new Date(clock).toISOString(), new Date(clock).toISOString()]);
+  });
+
+  it('shows a channel\'s last failure only while it is newer than its last success, each field written as it is', async () => {
+    const refused = fakeFetch({ status: 500 });
+    const ok = fakeFetch();
+    const log = captureLog().log;
+    const card = async () => (await readAlertStatus(redis, keys, telegramOnly, clock)).channels[0];
+    await sendAlertTest(redis, keys, telegramOnly, T0, { fetch: refused.fetch, log });
+    expect(await card()).toEqual({ name: 'telegram', setUp: true, lastSentAt: null, lastFailure: { at: new Date(T0).toISOString(), code: 'http_500' } });
+    await sendAlertTest(redis, keys, telegramOnly, T0 + MIN, { fetch: ok.fetch, log });
+    expect(await card()).toEqual({ name: 'telegram', setUp: true, lastSentAt: new Date(T0 + MIN).toISOString(), lastFailure: null });
+    await sendAlertTest(redis, keys, telegramOnly, T0 + 2 * MIN, { fetch: refused.fetch, log });
+    expect(await card()).toEqual({ name: 'telegram', setUp: true, lastSentAt: new Date(T0 + MIN).toISOString(), lastFailure: { at: new Date(T0 + 2 * MIN).toISOString(), code: 'http_500' } });
+    expect(await redis.hgetall(keys.alertChannels())).toEqual({ 'telegram:okAt': String(T0 + MIN), 'telegram:failAt': String(T0 + 2 * MIN), 'telegram:code': 'http_500' });
+  });
+
+  it('keeps a figure hovering at its line one episode: one start and no clear, until 5 fine checks in a row', async () => {
+    const { checker: a, calls } = checker();
+    const info = vi.spyOn(redis, 'info');
+    const used = (percent: number) => info.mockResolvedValue(`# Memory\r\nused_memory:${percent}\r\nmaxmemory:100\r\n`);
+    // Over and under the line every other minute, ending over it.
+    for (let i = 0; i <= 12; i += 1) {
+      used(i % 2 === 0 ? 80 : 79);
+      await minutes(a, 1);
+    }
+    expect(texts(calls)).toEqual(['Alert: kv-core memory is filling up']);
+    // 4 fine checks, then over again: still one episode.
+    used(79);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS - 1)).toEqual([[], [], [], []]);
+    used(81);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    used(79);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'kv_memory', state: 'cleared', delivered: true }]]);
+    expect(texts(calls)).toEqual(['Alert: kv-core memory is filling up', 'Resolved: kv-core memory is filling up']);
+  });
+
+  it('sends the kinds one after another', async () => {
+    let inFlight = 0;
+    let most = 0;
+    let posts = 0;
+    const { checker: a } = checker({
+      fetch: async () => {
+        posts += 1;
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        return new Response('{}', { status: 200 });
+      },
+    });
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    db.backup = { newest: { outcome: backupOutcome.code('upload_failed'), finishedAtMs: T0 - MIN }, lastDoneMs: T0 - HOUR };
+    vi.spyOn(redis, 'info').mockResolvedValue('# Memory\r\nused_memory:90\r\nmaxmemory:100\r\n');
+    expect((await a.tick()).sent.map((s) => s.kind)).toEqual(['kv_memory', 'backup', 'partitions']);
+    expect(posts).toBe(3);
+    expect(most).toBe(1);
+  });
+
+  it('sends backup\'s "none succeeded" with no run ever only once the table was first seen empty over 26 hours ago', async () => {
+    const { checker: a, calls } = checker();
+    db.backup = { newest: null, lastDoneMs: null };
+    expect((await a.tick()).sent).toEqual([]);
+    expect(await redis.hget(keys.alertState(), 'backup:empty')).toBe(String(T0));
+    // Exactly 26 hours on: still fine; a moment later, it fires.
+    clock = T0 + BACKUP_LATE_MS;
+    await beat();
+    expect((await a.tick()).sent).toEqual([]);
+    clock += 1;
+    await beat();
+    expect((await a.tick()).sent).toEqual([{ kind: 'backup', state: 'firing', delivered: true }]);
+    expect(String(calls[0]!.body['text'])).toContain('No backup has succeeded yet');
+    // A run recorded: the mark goes.
+    db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock }, lastDoneMs: clock };
+    await minutes(a, 1);
+    expect(await redis.hexists(keys.alertState(), 'backup:empty')).toBe(0);
+  });
+
+  it('gives stream_lag no verdict while a stream\'s waiting cannot be read: its run and its state stay as they were', async () => {
+    const stream = keys.stream('msg');
+    await redis.xgroup('CREATE', stream, 'pg', '0', 'MKSTREAM');
+    const pipeline = redis.pipeline();
+    for (let i = 0; i <= ALERT_STREAM_WAITING_LINE; i += 1) pipeline.xadd(stream, '*', 'f', 'x');
+    await pipeline.exec();
+    const { checker: a, calls } = checker();
+    const runs = await minutes(a, ALERT_STREAM_LAG_CHECKS);
+    expect(runs.at(-1)).toEqual([{ kind: 'stream_lag', state: 'firing', delivered: true }]);
+    const run = await redis.hget(keys.alertState(), 'lag:msg');
+    expect(JSON.parse(run!)).toEqual({ checks: ALERT_STREAM_LAG_CHECKS, waiting: ALERT_STREAM_WAITING_LINE + 1 });
+    // The group goes: its waiting cannot be read. No clear, and the run stays.
+    await redis.xgroup('DESTROY', stream, 'pg');
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
+    expect(await redis.hget(keys.alertState(), 'lag:msg')).toBe(run);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'stream_lag')!.state).toBe('firing');
+    expect(texts(calls)).toEqual(['Alert: A write-behind stream is backing up']);
+  });
+
+  it('sends nothing and saves nothing when the lease moved on during the reads', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    const { checker: a, calls, lines } = checker({
+      readDb: async () => {
+        await redis.set(keys.alertLease(), 'another-process', 'EX', 70);
+        return db;
+      },
+    });
+    expect(await a.tick()).toEqual({ checked: true, kvDown: false, sent: [] });
+    expect(calls).toEqual([]);
+    expect(await redis.hgetall(keys.alertState())).toEqual({});
+    expect(lines.map((line) => line.message)).toEqual(['alert: the lease moved on during the check; nothing sent or saved']);
+  });
+
+  it('refuses a late holder\'s state write: the lease moved on while its message was on its way', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    let posts = 0;
+    const { checker: a, lines } = checker({
+      fetch: async () => {
+        posts += 1;
+        await redis.set(keys.alertLease(), 'another-process', 'EX', 70);
+        return new Response('{}', { status: 200 });
+      },
+    });
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: true }]);
+    expect(posts).toBe(1);
+    expect(await redis.hgetall(keys.alertState())).toEqual({});
+    expect(await redis.hgetall(keys.alertChannels())).toEqual({});
+    expect(await redis.exists(keys.alertSent('partitions'))).toBe(0);
+    expect(await redis.get(keys.alertLease())).toBe('another-process');
+    expect(lines.map((line) => line.message)).toEqual(['alert: the lease moved on; the checker\'s state was not saved']);
+  });
+
+  it('renews the lease before each send, so a run slowed by its channels keeps it', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    db.backup = { newest: { outcome: backupOutcome.code('upload_failed'), finishedAtMs: clock }, lastDoneMs: T0 - HOUR };
+    let posts = 0;
+    const { checker: a } = checker({
+      fetch: async () => {
+        posts += 1;
+        // The first send took most of the lease's life.
+        if (posts === 1) await redis.expire(keys.alertLease(), 5);
+        return new Response('{}', { status: 200 });
+      },
+    });
+    const { sent } = await a.tick();
+    expect(sent.map((s) => s.kind).sort()).toEqual(['backup', 'partitions']);
+    expect(posts).toBe(2);
+    expect(await redis.ttl(keys.alertLease())).toBeGreaterThan(60);
+    expect(await redis.exists(keys.alertSent('backup'), keys.alertSent('partitions'))).toBe(2);
+  });
+
+  it('sends no more and saves nothing when the lease moves on between sends', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    db.backup = { newest: { outcome: backupOutcome.code('upload_failed'), finishedAtMs: clock }, lastDoneMs: T0 - HOUR };
+    let posts = 0;
+    const { checker: a, lines } = checker({
+      fetch: async () => {
+        posts += 1;
+        await redis.set(keys.alertLease(), 'another-process', 'EX', 70);
+        return new Response('{}', { status: 200 });
+      },
+    });
+    expect((await a.tick()).sent).toHaveLength(1);
+    expect(posts).toBe(1);
+    expect(await redis.hgetall(keys.alertState())).toEqual({});
+    expect(await redis.exists(keys.alertSent('backup'), keys.alertSent('partitions'))).toBe(0);
+    expect(lines.map((line) => line.message)).toEqual(['alert: the lease moved on between sends; the rest not sent, nothing saved']);
+  });
+
+  it('keeps an unreadable stream\'s run and last count while the other streams are read', async () => {
+    const msg = keys.stream('msg');
+    const like = keys.stream('like');
+    await redis.xgroup('CREATE', msg, 'pg', '0', 'MKSTREAM');
+    await redis.xgroup('CREATE', like, 'pg', '0', 'MKSTREAM');
+    await redis.xadd(like, '*', 'f', 'x');
+    const pipeline = redis.pipeline();
+    for (let i = 0; i <= ALERT_STREAM_WAITING_LINE; i += 1) pipeline.xadd(msg, '*', 'f', 'x');
+    await pipeline.exec();
+    const { checker: a, calls } = checker();
+    const runs = await minutes(a, ALERT_STREAM_LAG_CHECKS);
+    expect(runs.at(-1)).toEqual([{ kind: 'stream_lag', state: 'firing', delivered: true }]);
+    const run = await redis.hget(keys.alertState(), 'lag:msg');
+    // msg's group goes; like is still read (and under the line) every check.
+    await redis.xgroup('DESTROY', msg, 'pg');
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
+    expect(await redis.hget(keys.alertState(), 'lag:msg')).toBe(run);
+    expect(JSON.parse((await redis.hget(keys.alertState(), 'lag:like'))!)).toEqual({ checks: 0, waiting: 1 });
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'stream_lag')!.state).toBe('firing');
+    expect(texts(calls)).toEqual(['Alert: A write-behind stream is backing up']);
+  });
+
+  it('keeps the lease when it stops during a check, and sends nothing after it stopped', async () => {
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let reading!: () => void;
+    const asked = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    const { checker: a, calls } = checker({
+      readDb: async () => {
+        reading();
+        await gate;
+        return db;
+      },
+    });
+    const run = a.tick();
+    await asked;
+    const started = Date.now();
+    await a.stop();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_900);
+    expect(await redis.exists(keys.alertLease())).toBe(1);
+    open();
+    expect((await run).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: false }]);
+    expect(calls).toEqual([]);
+    expect(await a.tick()).toEqual({ checked: false, kvDown: false, sent: [] });
+    // Its state went in under its own lease: the next holder sends the start.
+    await redis.del(keys.alertLease());
+    const { checker: b, calls: next } = checker();
+    expect((await b.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: true }]);
+    expect(next).toHaveLength(1);
+  });
+
+  it('starts on a timer only with a channel, and hands its lease back when it stops', async () => {
+    const { checker: a } = checker({ everyMs: 20 });
+    a.start();
+    await vi.waitFor(async () => expect(await redis.exists(keys.alertLease())).toBe(1), { timeout: 2_000 });
+    await a.stop();
+    expect(await redis.exists(keys.alertLease())).toBe(0);
+  });
+});

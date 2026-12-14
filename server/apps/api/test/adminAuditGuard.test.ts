@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, type AuditAction } from '@app/shared';
-import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type MediaStore } from '@app/shared/server';
+import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type Fetch, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -72,16 +72,30 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let helpEditor: AdminSession;
   // The bulk actions' own admin: they take 10 requests an hour per admin.
   let bulkEditor: AdminSession;
+  // The alert writes' own admin (the superadmin's share of the global request limit is near it).
+  let alertEditor: AdminSession;
   let counter = 0;
+  // The alert test messages the webhook took.
+  let alertMessages = 0;
+  const alertFetch: Fetch = () => {
+    alertMessages += 1;
+    return Promise.resolve(new Response('{}', { status: 200 }));
+  };
 
   beforeAll(async () => {
     db = await migratedDatabase();
     await installAuditFailure(db);
     const pair = generateOriginsKeyPair();
-    h = await startAdminHarness(db, { ORIGINS_SIGNING_KEY: pair.privateKey, ORIGINS_SIGNING_KID: 'o1' }, { jobs, realtime, media, store: { verifiers: { play, bazaar } } });
+    // An alert channel (a fake webhook): the alert writes are refused without one.
+    h = await startAdminHarness(
+      db,
+      { ORIGINS_SIGNING_KEY: pair.privateKey, ORIGINS_SIGNING_KID: 'o1', ALERT_WEBHOOK_URL: 'https://hooks.example.test/guard' },
+      { jobs, realtime, media, store: { verifiers: { play, bazaar } }, alerts: { fetch: alertFetch, everyMs: 0 } },
+    );
     superadmin = await adminAs(h, 'superadmin');
     helpEditor = await adminAs(h, 'admin');
     bulkEditor = await adminAs(h, 'admin');
+    alertEditor = await adminAs(h, 'superadmin');
     await installTableDigest(db);
   }, 120_000);
 
@@ -1083,6 +1097,16 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/system/tasks/run': {
       actions: ['system.task_run'],
       prepare: async () => send('POST', '/v1/admin/system/tasks/run', { queue: 'maint', name: 'partitions' }),
+    },
+    'POST /v1/admin/system/alerts/mute': {
+      actions: ['system.alert_mute'],
+      prepare: async () => as(alertEditor, 'POST', '/v1/admin/system/alerts/mute', { kind: 'partitions', hours: 1 }),
+      unchanged: () => h.redis.get(h.app.keys.alertMute('partitions')),
+    },
+    'POST /v1/admin/system/alerts/test': {
+      actions: ['system.alert_test'],
+      prepare: async () => as(alertEditor, 'POST', '/v1/admin/system/alerts/test', {}),
+      unchanged: async () => alertMessages,
     },
   };
 

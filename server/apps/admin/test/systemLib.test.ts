@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { translate } from '../src/i18n/translate';
 import { factSeparator, formatDateTime, joinFacts, unbreakable } from '../src/lib/format';
 import {
+  alertFailureText,
   behind,
   clockOf,
   deadLetterKindText,
@@ -304,6 +305,24 @@ describe('audit rows of the jobs page', () => {
     // An "up to" delete past the scan (null), or written before the count was recorded: the stream alone.
     expect(systemAuditSubject({ action: 'system.dead_letters_delete', detail: { stream: 'msg', upTo: '9-0', lengthBefore: 12, count: null } }, t('en'))).toEqual({ kind: 'Queue', parts: [words('Messages')] });
     expect(systemAuditSubject({ action: 'system.dead_letters_delete', detail: { stream: 'match', upTo: '9-0', lengthBefore: 3 } }, t('en'))).toEqual({ kind: 'Queue', parts: [words('Matches')] });
+  });
+
+  it('name the alert muted and for how long; the test message names nothing', () => {
+    expect(systemAuditSubject({ action: 'system.alert_mute', detail: { kind: 'backup', hours: 6, until: '2026-11-28T16:00:00.000Z' } }, t('en'))).toEqual({ kind: 'Alert', parts: [words('Backups'), words('6\u00a0hours')] });
+    expect(systemAuditSubject({ action: 'system.alert_mute', detail: { kind: 'kv_down', hours: 1 } }, t('en'))).toEqual({ kind: 'Alert', parts: [words('Valkey (core) unreachable or refusing writes'), words('1\u00a0hour')] });
+    expect(systemAuditSubject({ action: 'system.alert_mute', detail: { kind: 'jobs_failed', hours: 24 } }, t('fa'))?.parts.at(-1)).toEqual(words('۲۴\u00a0ساعت'));
+    // A kind this build does not know stays its code.
+    expect(systemAuditSubject({ action: 'system.alert_mute', detail: { kind: 'disk_full', hours: 1 } }, t('en'))?.parts[0]).toEqual({ name: 'disk_full', mono: true });
+    expect(systemAuditSubject({ action: 'system.alert_mute', detail: {} }, t('en'))).toBeNull();
+    expect(systemAuditSubject({ action: 'system.alert_test', detail: { channels: ['webhook'] } }, t('en'))).toBeNull();
+  });
+
+  it('word why an alert channel did not take a message, a code without words as it is', () => {
+    expect(alertFailureText('timeout', t('en'))).toBe('no answer in time');
+    expect(alertFailureText('http_502', t('en'))).toBe('answered HTTP 502');
+    expect(alertFailureText('insecure_transport', t('tr'))).toBe(translate('tr', 'jobs.alerts.failure.insecure_transport'));
+    expect(alertFailureText('aborted', t('en'))).toBe('aborted');
+    expect(alertFailureText('toString', t('en'))).toBe('toString');
   });
 
   it('count one job or one entry in the singular, and never break a count from its noun', () => {

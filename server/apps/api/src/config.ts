@@ -1,6 +1,9 @@
 import {
+  alertConfigOf,
+  alertEnvShape,
   baseEnvShape,
   brandEnvShape,
+  checkAlertEnv,
   databaseEnvShape,
   envBoolean,
   envInt,
@@ -15,6 +18,7 @@ import {
   storagePoolFlagsOf,
   storeConfigOf,
   storeEnvShape,
+  type AlertConfig,
   type Env,
   type StorageConfig,
   type StoreConfig,
@@ -274,6 +278,8 @@ const envSchema = z
      * subscription's stop of renewal). Empty (the default): neither is offered.
      */
     BAZAAR_ADMIN_ACTIONS: envList().pipe(z.array(z.enum(['refund', 'cancel']))),
+    /** The alert channels (ALERT_*: a Telegram bot and chat, and/or an HTTPS webhook), the same as the worker's; none: no alert check runs. */
+    ...alertEnvShape,
   })
   .superRefine((env, ctx) => {
     const need = (key: keyof typeof env, why: string): void => {
@@ -356,6 +362,7 @@ const envSchema = z
     if (env.NODE_ENV === 'production' && env.LOG_PRETTY) {
       ctx.addIssue({ code: 'custom', path: ['LOG_PRETTY'], message: 'must be off in production (logs are JSON lines)' });
     }
+    checkAlertEnv(env, (path, message) => ctx.addIssue({ code: 'custom', path: [path], message }));
   });
 
 export type ApiEnv = z.output<typeof envSchema>;
@@ -463,6 +470,8 @@ export interface ApiConfig {
   store: StoreConfig;
   /** The admin actions offered for Cafe Bazaar (BAZAAR_ADMIN_ACTIONS); never beyond the documented ones. */
   bazaarAdminActions: AdminStoreActions;
+  /** The alert channels and their language; no channel: no alert check runs. Secrets: never logged or answered. */
+  alerts: AlertConfig;
 }
 
 function parseTrustProxy(value: string): TrustProxy {
@@ -589,5 +598,6 @@ export function loadConfig(source: Env = process.env): ApiConfig {
       subscription: env.BAZAAR_ADMIN_ACTIONS.includes('cancel') ? ['cancel'] : [],
       consumable: env.BAZAAR_ADMIN_ACTIONS.includes('refund') ? ['refund'] : [],
     },
+    alerts: alertConfigOf(env),
   };
 }

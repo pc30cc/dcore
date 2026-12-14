@@ -379,6 +379,24 @@ export function createKeys(prefix: string) {
     opsRuns: () => k('ops', 'runs'),
     /** The time of each such job's last success (kv-core hash; field `<queue>/<job>`, value epoch ms). */
     opsRunsOk: () => k('ops', 'runs', 'ok'),
+    /** Which process runs the alert checks (kv-core, `SET NX EX 70`, renewed by its holder each minute; value: a random holder id). */
+    alertLease: () => k('alert', 'lease'),
+    /** A kind's last firing message, start or repeat (kv-core, 6 hours: the next repeat waits for it to go; value: epoch ms). */
+    alertSent: (kind: string) => k('alert', 'sent', kind),
+    /** A kind muted from the panel (kv-core, 1, 6 or 24 hours; value: the end, epoch ms). */
+    alertMute: (kind: string) => k('alert', 'mute', kind),
+    /**
+     * The checker's state (kv-core hash, no TTL, a fixed handful of fields): `<kind>` JSON `{ since, sentAt, told,
+     * clearDue, fine }`, `beat` (the last worker beat seen, epoch ms), `lag:<stream>` JSON `{ checks, waiting }`
+     * (checks in a row above the line, the newest count read) and `backup:empty` (when no backup run was first
+     * seen, epoch ms). Written after a check only while `alert:lease` names the writer.
+     */
+    alertState: () => k('alert', 'state'),
+    /**
+     * Each channel's last outcome (kv-core hash, no TTL; fields `<channel>:okAt`, `<channel>:failAt` (epoch ms) and
+     * `<channel>:code`, each written as it is, for `telegram` and `webhook`; never a URL or token).
+     */
+    alertChannels: () => k('alert', 'channel'),
   };
 }
 

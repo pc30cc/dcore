@@ -1,4 +1,5 @@
-import { queueNames, queueRetention, writeBehindStreams, type QueueName, type QueueRetention } from '@app/shared/server';
+import { alertReads } from '@app/db';
+import { AlertChecker, queueNames, queueRetention, writeBehindStreams, type AlertCheckerOptions, type QueueName, type QueueRetention } from '@app/shared/server';
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
@@ -45,6 +46,8 @@ export interface WorkerRuntimeOptions {
   providers?: Omit<WorkerProvidersOptions, 'config' | 'services' | 'redis' | 'keys' | 'log'> | undefined;
   /** The shared channel's config announcements: with Centrifugo, always with the process's own services; with a caller's, only when given (tests). */
   announcer?: Partial<Omit<ConfigAnnouncerOptions, 'redis' | 'keys' | 'realtime' | 'log'>> | undefined;
+  /** The alert checker's fetch, clock and interval (tests); the checker runs only with a channel set up (ALERT_*). */
+  alerts?: Pick<AlertCheckerOptions, 'fetch' | 'now' | 'everyMs' | 'sendTimeoutMs'> | undefined;
 }
 
 /** A known queue keeps finished jobs as the shared table says; another (a test's) as the default queues do. */
@@ -55,6 +58,8 @@ export function retentionOf(name: string): QueueRetention {
 export interface WorkerRuntime {
   /** The BullMQ workers, one per queue (their options are what tests inspect). */
   readonly workers: readonly Worker[];
+  /** The alert checker (idle without a channel). */
+  readonly alerts: AlertChecker;
   /** Stops taking work, waits for what is running, closes connections. */
   stop(): Promise<void>;
 }
@@ -206,6 +211,24 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         })
       : null;
   announcer?.start();
+  // Alerts: once a minute here and in every API process; the lease holder checks, any process says kv_down.
+  const alerts = new AlertChecker({
+    redis: shared,
+    keys: services.keys,
+    settings: config.alerts,
+    queuePrefix: config.queuePrefix,
+    role: 'worker',
+    readDb: async (nowMs) => {
+      const reads = await alertReads(services.pg, nowMs);
+      return {
+        backup: { newest: reads.newestBackup && { outcome: reads.newestBackup.outcome, finishedAtMs: reads.newestBackup.finishedMs }, lastDoneMs: reads.lastDoneMs },
+        partitions: reads.ahead,
+      };
+    },
+    log: logger.child({ component: 'alerts' }),
+    ...options.alerts,
+  });
+  alerts.start();
 
   logger.info(
     { queues: definitions.map((q) => q.name), streams: consumerDefinitions.map((c) => c.stream) },
@@ -215,6 +238,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
   let stopping: Promise<void> | undefined;
   return {
     workers,
+    alerts,
     stop() {
       stopping ??= (async () => {
         // app: storage runs end at their next provider call and give back their permits and leases.
@@ -240,6 +264,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
 
         // system
         await announcer?.stop();
+        await alerts.stop();
 
         await closeSocialQueues(shared);
         if (owned) await owned.close().catch((error: unknown) => logger.error({ err: error }, 'closing services failed'));

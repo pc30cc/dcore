@@ -314,6 +314,8 @@ describe('env-scrub', () => {
       'CDN_SIGNING_KEY',
       'PG_ANALYST_PASSWORD',
       'BACKUP_S3_SECRET_ACCESS_KEY',
+      'ALERT_TELEGRAM_BOT_TOKEN',
+      'ALERT_WEBHOOK_URL',
     ];
     expect(stack).toEqual(expect.arrayContaining(credentials));
     const extra = ['AUTH_JWT_SECRET', 'AUTH_JWT_PREVIOUS_SECRET', 'db_password', 'api_token', 'Mail_Secret'];
@@ -454,13 +456,14 @@ describe('the keep files (deploy/env)', () => {
     }
   });
 
-  it('only the api keeps the master keys; PROVIDER_KEYS and the S3 secret only api and worker; no raw Coolify secret is kept', () => {
-    expect(keepFile('api')).toEqual(expect.arrayContaining([...MASTER_KEYS, 'PROVIDER_KEYS', 'S3_SECRET_ACCESS_KEY']));
-    expect(keepFile('worker')).toEqual(expect.arrayContaining(['PROVIDER_KEYS', 'S3_SECRET_ACCESS_KEY']));
+  it('only the api keeps the master keys; PROVIDER_KEYS, the S3 secret and the alert channels\' secrets only api and worker; no raw Coolify secret is kept', () => {
+    const apiAndWorker = ['PROVIDER_KEYS', 'S3_SECRET_ACCESS_KEY', 'ALERT_TELEGRAM_BOT_TOKEN', 'ALERT_WEBHOOK_URL'];
+    expect(keepFile('api')).toEqual(expect.arrayContaining([...MASTER_KEYS, ...apiAndWorker]));
+    expect(keepFile('worker')).toEqual(expect.arrayContaining(apiAndWorker));
     for (const service of Object.keys(composeServices())) {
       if (service !== 'api') expect(keepFile(service).filter((name) => MASTER_KEYS.includes(name)), service).toEqual([]);
       if (service !== 'api' && service !== 'worker') {
-        expect(keepFile(service).filter((name) => ['PROVIDER_KEYS', 'S3_SECRET_ACCESS_KEY'].includes(name)), service).toEqual([]);
+        expect(keepFile(service).filter((name) => apiAndWorker.includes(name)), service).toEqual([]);
       }
       expect(keepFile(service).filter((name) => /^SERVICE_(PASSWORD|USER)_/.test(name)), service).toEqual([]);
     }

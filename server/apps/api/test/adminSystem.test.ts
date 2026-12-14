@@ -1,19 +1,24 @@
 import {
+  ALERT_TESTS_PER_HOUR,
   BACKUP_LATE_MS,
+  adminAlertMutedSchema,
+  adminAlertTestResultSchema,
   adminDeadLetterPageSchema,
   adminJobGroupResultSchema,
+  adminSystemAlertsSchema,
   adminSystemBackupsSchema,
   adminSystemHealthSchema,
   adminSystemPartitionsSchema,
   adminSystemQueuesSchema,
   adminSystemStreamsSchema,
   adminTaskRunResultSchema,
+  backupOutcome,
   backupState,
   composeId,
   problemSchemaFor,
   PUBLIC_UID_PATTERN,
 } from '@app/shared';
-import { manualRunId, queuePrefix } from '@app/shared/server';
+import { manualRunId, queuePrefix, type Fetch } from '@app/shared/server';
 import { Job, Queue } from 'bullmq';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -29,7 +34,8 @@ import { deadLetter, failJobs, failedKey, waitUntil } from './systemSupport.js';
  * they find nothing to do. Failed stream entries show no person, no
  * conversation and no public id (finding 8). The backup runs pg-backup
  * records are read in one statement and carry no file name, URL, key or
- * host.
+ * host. The alerts card says whether a channel is set up (never its token
+ * or URL); muting a kind and the test message are audited system writes.
  */
 
 describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
@@ -480,9 +486,36 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
     expect((await post('/v1/admin/system/tasks/run', { queue: 'stats', name: 'rollup' })).statusCode).toBe(200);
   });
 
+  it('answers the alerts card without a channel set up, reading nothing, and refuses its writes', async () => {
+    const res = await get('/v1/admin/system/alerts');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBe(0);
+    expect(res.headers['cache-control']).toContain('no-store');
+    expect(adminSystemAlertsSchema.parse(res.json())).toMatchObject({
+      setUp: false,
+      channels: [
+        { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
+        { name: 'webhook', setUp: false, lastSentAt: null, lastFailure: null },
+      ],
+      kinds: [],
+    });
+    expect(h.app.alerts.enabled).toBe(false);
+    expect(await h.app.alerts.tick()).toEqual({ checked: false, kvDown: false, sent: [] });
+    expect(await h.redis.exists(h.app.keys.alertLease(), h.app.keys.alertState())).toBe(0);
+    for (const [url, body] of [
+      ['/v1/admin/system/alerts/mute', { kind: 'backup', hours: 1 }],
+      ['/v1/admin/system/alerts/test', {}],
+    ] as const) {
+      const refused = await post(url, body);
+      expect(refused.statusCode, url).toBe(409);
+      expect(problemSchemaFor('conflict').parse(refused.json())).toMatchObject({ reason: 'alerts_not_set_up' });
+      expect(statements(refused)).toBe(0);
+    }
+  });
+
   it('keeps the page to system.read and its actions to system.write', async () => {
     const support = await adminAs(h, 'support');
-    for (const url of ['/v1/admin/system/health', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/backups', '/v1/admin/system/streams/like/dead-letters']) {
+    for (const url of ['/v1/admin/system/health', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/backups', '/v1/admin/system/alerts', '/v1/admin/system/streams/like/dead-letters']) {
       const res = await get(url, support);
       expect(res.statusCode, url).toBe(403);
       problemSchemaFor('forbidden').parse(res.json());
@@ -493,10 +526,13 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
     const watcher = await adminAs(h, 'watcher');
     expect((await get('/v1/admin/system/queues', watcher)).statusCode).toBe(200);
     expect((await get('/v1/admin/system/backups', watcher)).statusCode).toBe(200);
+    expect((await get('/v1/admin/system/alerts', watcher)).statusCode).toBe(200);
     for (const [url, body] of [
       ['/v1/admin/system/tasks/run', { queue: 'maint', name: 'partitions' }],
       ['/v1/admin/system/jobs/remove', { queue: 'push', name: 'send' }],
       ['/v1/admin/system/dead-letters/delete', { stream: 'like', upTo: '1-0' }],
+      ['/v1/admin/system/alerts/mute', { kind: 'backup', hours: 1 }],
+      ['/v1/admin/system/alerts/test', {}],
     ] as const) {
       expect((await post(url, body, watcher)).statusCode, url).toBe(403);
     }
@@ -552,6 +588,134 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health limits and outages',
       expect(res.statusCode).not.toBe(200);
     } finally {
       await h.app.redis.connect().catch(() => undefined);
+    }
+  });
+});
+
+describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
+  const HOOK = 'https://hooks.example.test/p/zz-very-private-path';
+  let db: TestDatabase;
+  let h: AdminHarness;
+  let owner: AdminSession;
+  const sent: Record<string, unknown>[] = [];
+  let answer = 200;
+  const fetch: Fetch = (_input, init) => {
+    sent.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>);
+    return Promise.resolve(new Response('{}', { status: answer }));
+  };
+
+  beforeAll(async () => {
+    db = await migratedDatabase();
+    h = await startAdminHarness(db, { ALERT_WEBHOOK_URL: HOOK, ALERT_LOCALE: 'en' }, { alerts: { fetch, everyMs: 0 } });
+    owner = await adminAs(h, 'superadmin');
+  }, 120_000);
+
+  afterAll(async () => {
+    await h?.close();
+    await db?.drop();
+  });
+
+  const get = (url: string, session: { accessToken: string } = owner) => admin(h, url, undefined, { token: session.accessToken });
+  const post = (url: string, body: unknown, session: { accessToken: string } = owner) => admin(h, url, body, { token: session.accessToken });
+  const card = async () => {
+    const res = await get('/v1/admin/system/alerts');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBe(0);
+    expect(res.body).not.toContain('hooks.example.test');
+    return adminSystemAlertsSchema.parse(res.json());
+  };
+
+  it('shows the channel set up (never its URL) and every kind fine before a check', async () => {
+    const body = await card();
+    expect(body.setUp).toBe(true);
+    expect(body.channels).toEqual([
+      { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
+      { name: 'webhook', setUp: true, lastSentAt: null, lastFailure: null },
+    ]);
+    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down']);
+    expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
+  });
+
+  it('checks under the lease from an API process, reads the backups and partitions out of any request, and posts the start', async () => {
+    // No backup run recorded yet: nothing fires (the 26 hours count from now); the partitions the migrations made are ahead.
+    expect(await h.app.alerts.tick()).toEqual({ checked: true, kvDown: false, sent: [] });
+    expect(sent).toEqual([]);
+    expect(await h.redis.hexists(h.app.keys.alertState(), 'backup:empty')).toBe(1);
+    // A failed run: backup fires.
+    await db.sql.query(
+      `INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days)
+       VALUES (now() - interval '5 minutes', now() - interval '1 minute', $1, NULL, 0, 14)`,
+      [backupOutcome.code('upload_failed')],
+    );
+    const tick = await h.app.alerts.tick();
+    expect(tick).toMatchObject({ checked: true, kvDown: false });
+    expect(tick.sent).toEqual([{ kind: 'backup', state: 'firing', delivered: true }]);
+    expect(sent.at(-1)).toEqual({ kind: 'backup', state: 'firing', title: 'Database backups are failing', detail: 'The newest run failed', at: expect.any(String) as string });
+    expect(await h.redis.hexists(h.app.keys.alertState(), 'backup:empty')).toBe(0);
+    expect(await h.redis.ttl(h.app.keys.alertLease())).toBeGreaterThan(60);
+    const body = await card();
+    const backup = body.kinds.find((k) => k.kind === 'backup')!;
+    expect(backup.state).toBe('firing');
+    expect(backup.since).not.toBeNull();
+    expect(backup.lastSentAt).toBe(backup.since);
+    expect(body.channels[1]!.lastSentAt).toBe(backup.since);
+    // Again within the 6 hours: nothing new.
+    expect((await h.app.alerts.tick()).sent).toEqual([]);
+  });
+
+  it('mutes a kind for 1, 6 or 24 hours, audited, and shows it on the card', async () => {
+    const res = await post('/v1/admin/system/alerts/mute', { kind: 'backup', hours: 6 });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBe(1);
+    const body = adminAlertMutedSchema.parse(res.json());
+    expect(body).toMatchObject({ kind: 'backup', sideEffects: 'done' });
+    const until = Date.parse(body.mutedUntil);
+    expect(Math.abs(until - (Date.now() + 6 * 3_600_000))).toBeLessThan(10_000);
+    expect(await h.redis.pttl(h.app.keys.alertMute('backup'))).toBeGreaterThan(6 * 3_600_000 - 10_000);
+    expect(await lastAudit(db, { action: 'system.alert_mute' })).toMatchObject({ target_type: 0, detail: { kind: 'backup', hours: 6, until: body.mutedUntil } });
+    expect((await card()).kinds.find((k) => k.kind === 'backup')!.mutedUntil).toBe(body.mutedUntil);
+    for (const bad of [{ kind: 'backup', hours: 2 }, { kind: 'nope', hours: 1 }, { kind: 'backup', hours: 1, extra: true }]) {
+      const refused = await post('/v1/admin/system/alerts/mute', bad);
+      expect(refused.statusCode, JSON.stringify(bad)).toBe(400);
+      problemSchemaFor('validation_failed').parse(refused.json());
+    }
+  });
+
+  it('sends a test message to every channel set up, audited, answering each channel\'s outcome; 5 an hour per admin', async () => {
+    const tester = await adminAs(h, 'superadmin');
+    const before = sent.length;
+    const res = await post('/v1/admin/system/alerts/test', {}, tester);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBe(1);
+    expect(adminAlertTestResultSchema.parse(res.json())).toEqual({ channels: [{ name: 'webhook', ok: true, code: null }], sideEffects: 'done' });
+    expect(sent.slice(before)).toEqual([{ kind: 'test', state: 'test', title: 'Test alert', detail: 'The alert channel works.', at: expect.any(String) as string }]);
+    expect(await lastAudit(db, { action: 'system.alert_test' })).toMatchObject({ target_type: 0, detail: { channels: ['webhook'] } });
+
+    // A channel that refuses it: an answer, kept for the card as a code.
+    answer = 500;
+    try {
+      const refused = await post('/v1/admin/system/alerts/test', {}, tester);
+      expect(adminAlertTestResultSchema.parse(refused.json())).toEqual({ channels: [{ name: 'webhook', ok: false, code: 'http_500' }], sideEffects: 'done' });
+      expect((await card()).channels[1]!.lastFailure).toMatchObject({ code: 'http_500' });
+    } finally {
+      answer = 200;
+    }
+    for (let i = 2; i < ALERT_TESTS_PER_HOUR; i += 1) expect((await post('/v1/admin/system/alerts/test', {}, tester)).statusCode).toBe(200);
+    const limited = await post('/v1/admin/system/alerts/test', {}, tester);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    // Another admin still can: the limit is each admin's own.
+    expect((await post('/v1/admin/system/alerts/test', {})).statusCode).toBe(200);
+    expect((await post('/v1/admin/system/alerts/test', { channel: 'webhook' })).statusCode).toBe(400);
+  });
+
+  it('answers 503 when Valkey cannot be read', async () => {
+    const spy = vi.spyOn(h.app.alerts, 'status').mockRejectedValue(new Error('connection lost'));
+    try {
+      const res = await get('/v1/admin/system/alerts');
+      expect(res.statusCode).toBe(503);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

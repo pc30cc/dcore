@@ -151,6 +151,8 @@ export const adminConflictReasons = [
   'own_role',
   /** The role's grants changed since the panel read them (`base`). */
   'role_changed',
+  /** No alert channel is set up in the environment (nothing to mute or test). */
+  'alerts_not_set_up',
 ] as const;
 export type AdminConflictReason = (typeof adminConflictReasons)[number];
 

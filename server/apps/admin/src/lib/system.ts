@@ -7,13 +7,17 @@ import {
   type AdminDeadLetter,
   type AdminDeadLetterDelete,
   type AdminQueue,
+  type AdminAlertTestResult,
   type AdminRun,
+  type AdminSystemAlerts,
   type AdminSystemBackups,
   type AdminSystemHealth,
   type AdminSystemPartitions,
   type AdminSystemQueues,
   type AdminSystemStreams,
   type AdminTask,
+  type AlertKind,
+  type AlertMuteHours,
   type AuditEntry,
   type Locale,
   type SideEffects,
@@ -32,8 +36,9 @@ import { formatSpan } from './stats';
  * and the helpers that turn their answers into what the page shows. The
  * health, queue and stream reads cost the database nothing (one cached
  * readiness probe at most) and are polled every 30 s while the tab is
- * visible; the partitions (one catalog statement) and the backup runs (one
- * statement) every 5 minutes. A failed poll keeps the last answer.
+ * visible, and so are the alerts (Valkey only); the partitions (one catalog
+ * statement) and the backup runs (one statement) every 5 minutes. A failed
+ * poll keeps the last answer.
  */
 
 export const SYSTEM_POLL_MS = 30_000;
@@ -52,6 +57,7 @@ export const systemKeys = {
   streams: ['system', 'streams'] as const,
   partitions: ['system', 'partitions'] as const,
   backups: ['system', 'backups'] as const,
+  alerts: ['system', 'alerts'] as const,
   deadLetters: (stream: StreamName) => ['system', 'dead-letters', stream] as const,
 };
 
@@ -83,6 +89,10 @@ export function useSystemBackups() {
     queryFn: ({ signal }) => apiRequest<AdminSystemBackups>('/v1/admin/system/backups', { signal }),
     ...polled(BACKUPS_POLL_MS),
   });
+}
+
+export function useSystemAlerts() {
+  return useQuery({ queryKey: systemKeys.alerts, queryFn: ({ signal }) => apiRequest<AdminSystemAlerts>('/v1/admin/system/alerts', { signal }), ...polled(SYSTEM_POLL_MS) });
 }
 
 /** A stream's failed entries, newest first, a page at a time (read while its dialog is open). */
@@ -151,6 +161,41 @@ export function runTask(queue: string, name: string): Promise<TaskRunResult> {
   return apiRequest<TaskRunResult>('/v1/admin/system/tasks/run', { method: 'POST', body: { queue, name } });
 }
 
+export interface AlertMuted {
+  kind: AlertKind;
+  mutedUntil: string;
+  sideEffects: SideEffects;
+}
+
+export function muteAlert(kind: AlertKind, hours: AlertMuteHours): Promise<AlertMuted> {
+  return apiRequest<AlertMuted>('/v1/admin/system/alerts/mute', { method: 'POST', body: { kind, hours } });
+}
+
+/** A test message to every alert channel that is set up; each channel's answer comes back. */
+export function sendAlertTest(): Promise<AdminAlertTestResult> {
+  return apiRequest<AdminAlertTestResult>('/v1/admin/system/alerts/test', { method: 'POST', body: {} });
+}
+
+/** The words of the send failures the server names (`http_<status>` aside). */
+const ALERT_FAILURE_TEXT: Readonly<Record<string, MessageKey>> = {
+  timeout: 'jobs.alerts.failure.timeout',
+  dns: 'jobs.alerts.failure.dns',
+  refused: 'jobs.alerts.failure.refused',
+  reset: 'jobs.alerts.failure.reset',
+  tls: 'jobs.alerts.failure.tls',
+  connection: 'jobs.alerts.failure.connection',
+  redirect: 'jobs.alerts.failure.redirect',
+  insecure_transport: 'jobs.alerts.failure.insecure_transport',
+};
+
+/** Why a channel did not take a message, in words; a code this build has no words for stays a code. */
+export function alertFailureText(code: string, t: Translate): string {
+  const http = /^http_([0-9]{3})$/.exec(code);
+  if (http) return t('jobs.alerts.failure.http', { status: http[1]! });
+  const key = Object.hasOwn(ALERT_FAILURE_TEXT, code) ? ALERT_FAILURE_TEXT[code] : undefined;
+  return key ? t(key) : code;
+}
+
 // ─── Words ──────────────────────────────────────────────────────────────────
 
 /** A shown name, and whether it is a code (drawn in mono, left to right). */
@@ -201,8 +246,9 @@ export interface SystemAuditSubject {
  * The subject of a `system.*` audit row, from the detail its route writes:
  * a started task by its words; a retry or remove by its queue, job and
  * count; a delete of failed entries by its stream and count (a delete "up
- * to" written before the count was recorded names the stream alone). A
- * count never breaks from its noun. Null for any other row, or a detail
+ * to" written before the count was recorded names the stream alone); a
+ * muted alert by its condition and hours. A count never breaks from its
+ * noun. Null for any other row, or a detail
  * this build cannot read.
  */
 export function systemAuditSubject(entry: Pick<AuditEntry, 'action' | 'detail'>, t: Translate): SystemAuditSubject | null {
@@ -236,6 +282,14 @@ export function systemAuditSubject(entry: Pick<AuditEntry, 'action' | 'detail'>,
       const key = `dashboard.stream.${stream}`;
       const label = hasMessage(key) ? words(t(key)) : { name: stream, mono: true };
       return { kind: t('jobs.col.stream'), parts: [label, ...(count !== null ? [counted(count, 'jobs.audit.entries')] : [])] };
+    }
+    case 'system.alert_mute': {
+      const kind = text('kind');
+      if (!kind) return null;
+      const hours = whole('hours');
+      const key = `jobs.alerts.kind.${kind}`;
+      const label = hasMessage(key) ? words(t(key)) : { name: kind, mono: true };
+      return { kind: t('jobs.audit.alert'), parts: [label, ...(hours !== null ? [counted(hours, 'jobs.audit.hours')] : [])] };
     }
     default:
       return null;

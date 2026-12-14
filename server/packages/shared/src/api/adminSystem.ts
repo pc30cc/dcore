@@ -286,6 +286,91 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
   return nowMs - newest.finishedAtMs > BACKUP_LATE_MS ? 'late' : 'ok';
 }
 
+// ─── Alerts ─────────────────────────────────────────────────────────────────
+
+/**
+ * The conditions the alert checker watches, in the card's order. `kv_down`
+ * is sent by a process that cannot reach kv-core (no lease, no state).
+ */
+export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down'] as const;
+export type AlertKind = (typeof alertKinds)[number];
+export const alertKindSchema = z.enum(alertKinds);
+
+/** Where alerts go (each from the environment only). */
+export const alertChannelNames = ['telegram', 'webhook'] as const;
+export type AlertChannelName = (typeof alertChannelNames)[number];
+
+/** How long a kind may be muted, in hours. */
+export const alertMuteHours = [1, 6, 24] as const;
+export type AlertMuteHours = (typeof alertMuteHours)[number];
+/** Test messages one admin may send in an hour. */
+export const ALERT_TESTS_PER_HOUR = 5;
+
+/** worker_down: the worker's beat is older than this. */
+export const ALERT_WORKER_BEAT_MS = 180_000;
+/** kv_memory: kv-core uses this share of its maxmemory or more. */
+export const ALERT_KV_MEMORY_LINE = 0.8;
+/** dead_letters: a dead-letter stream took an entry this recently. */
+export const ALERT_DEAD_LETTER_WINDOW_MS = 600_000;
+/** stream_lag: a stream's waiting entries above this … */
+export const ALERT_STREAM_WAITING_LINE = 10_000;
+/** … for this many checks running. */
+export const ALERT_STREAM_LAG_CHECKS = 5;
+/** partitions: a registered parent has fewer partitions than this starting after now. */
+export const ALERT_PARTITIONS_AHEAD_MIN = 2;
+/** jobs_failed: more failed jobs of one name than this … */
+export const ALERT_JOBS_FAILED_LINE = 20;
+/** … in this window. */
+export const ALERT_JOBS_FAILED_WINDOW_MS = 600_000;
+
+/** Why a send failed: `timeout`, `dns`, `refused`, `reset`, `tls`, `connection`, `redirect`, `http_<status>`; never a host, URL or token. */
+export const alertFailureCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+
+export const adminAlertChannelSchema = z.object({
+  name: z.enum(alertChannelNames),
+  /** Its variables are set in the environment of the process that answered (never their values). */
+  setUp: z.boolean(),
+  /** The last message this channel took. */
+  lastSentAt: timeSchema.nullable(),
+  /** The last send this channel refused or did not answer in time. */
+  lastFailure: z.object({ at: timeSchema, code: alertFailureCodeSchema }).nullable(),
+});
+
+export const adminAlertKindSchema = z.object({
+  kind: alertKindSchema,
+  state: z.enum(['fine', 'firing']),
+  /** When it started holding (firing only). */
+  since: timeSchema.nullable(),
+  mutedUntil: timeSchema.nullable(),
+  /** The last message of this kind a channel took (start, repeat or clear). */
+  lastSentAt: timeSchema.nullable(),
+});
+
+export const adminSystemAlertsSchema = z.object({
+  at: timeSchema,
+  /** A channel is set up: false, no check runs (and `kinds` is empty). */
+  setUp: z.boolean(),
+  channels: z.array(adminAlertChannelSchema),
+  kinds: z.array(adminAlertKindSchema),
+});
+export type AdminSystemAlerts = z.infer<typeof adminSystemAlertsSchema>;
+
+export const adminAlertMuteSchema = z.strictObject({
+  kind: alertKindSchema,
+  hours: z.union([z.literal(1), z.literal(6), z.literal(24)]),
+});
+export type AdminAlertMute = z.infer<typeof adminAlertMuteSchema>;
+export const adminAlertMutedSchema = z.object({ kind: alertKindSchema, mutedUntil: timeSchema, sideEffects: sideEffectsSchema });
+
+/** The test message takes no options. */
+export const adminAlertTestSchema = z.strictObject({});
+export const adminAlertTestResultSchema = z.object({
+  /** Each channel that is set up, and whether it took the message. */
+  channels: z.array(z.object({ name: z.enum(alertChannelNames), ok: z.boolean(), code: alertFailureCodeSchema.nullable() })),
+  sideEffects: sideEffectsSchema,
+});
+export type AdminAlertTestResult = z.infer<typeof adminAlertTestResultSchema>;
+
 // ─── System writes ──────────────────────────────────────────────────────────
 
 export const adminDeadLetterDeleteSchema = z.union([

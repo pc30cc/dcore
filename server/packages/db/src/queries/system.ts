@@ -130,6 +130,52 @@ export const backupRunsRecent = defineQuery({ name: 'system.backups', statements
   };
 });
 
+// ─── Alerts ────────────────────────────────────────────────────────────────
+
+const alertReadsRow = z.object({
+  newest_outcome: z.number().int().nullable(),
+  newest_finished_ms: nullableBigint,
+  last_done_ms: nullableBigint,
+  ahead: z.array(z.object({ parent: z.string(), ahead: z.number().int() })),
+});
+
+export interface AlertReads {
+  /** The newest backup run (by finish, then id); null with none. */
+  newestBackup: { outcome: number; finishedMs: number } | null;
+  /** When the newest done run finished; null with none. */
+  lastDoneMs: number | null;
+  /** Partitions starting after `nowMs`, per registered parent (one with no partition at all: 0). */
+  ahead: { parent: string; ahead: number }[];
+}
+
+/**
+ * What the alert checker reads from the database once a minute, in one
+ * statement: the newest backup run and the newest done one (as the backups
+ * card reads them), and the partitions each registered parent has made
+ * ahead of `nowMs` (from `partitioned_tables`, so a parent without any
+ * partition counts 0; bounds from the catalog only, as the partitions card).
+ */
+export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1 }, async (db, nowMs: number): Promise<AlertReads> => {
+  const raw = await one(
+    db,
+    sql`SELECT n.outcome::integer AS newest_outcome, ${msOf(sql`n.finished_at`)}::text AS newest_finished_ms,
+               (SELECT ${msOf(sql`max(d.finished_at)`)}::text FROM backup_runs d WHERE d.outcome = 0) AS last_done_ms,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('parent', a.parent, 'ahead', a.ahead) ORDER BY a.parent)
+                           FROM (SELECT p.parent, count(o.from_ms) FILTER (WHERE o.from_ms > ${nowMs}::bigint)::integer AS ahead
+                                   FROM partitioned_tables p
+                                   LEFT JOIN partitions_overview() o ON o.parent = p.parent
+                                  GROUP BY p.parent) a), '[]'::jsonb) AS ahead
+          FROM (SELECT 1) one
+          LEFT JOIN LATERAL (SELECT r.outcome, r.finished_at FROM backup_runs r ORDER BY r.finished_at DESC, r.id DESC LIMIT 1) n ON true`,
+  );
+  const row = alertReadsRow.parse(raw);
+  return {
+    newestBackup: row.newest_outcome === null || row.newest_finished_ms === null ? null : { outcome: row.newest_outcome, finishedMs: row.newest_finished_ms },
+    lastDoneMs: row.last_done_ms,
+    ahead: row.ahead,
+  };
+});
+
 // ─── The role editor ───────────────────────────────────────────────────────
 
 export interface AdminRoleLocked {

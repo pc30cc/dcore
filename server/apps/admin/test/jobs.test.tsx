@@ -6,13 +6,13 @@ import { messages } from '../src/i18n/messages';
 import { formatDateTime, formatTime, unbreakable } from '../src/lib/format';
 import { formatBytes, formatPeriodLength, formatShortSpan, localMinuteOf } from '../src/lib/system';
 import { adminWith, fakeApi, isolatedIn, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
-import { backups, deadLetter, health, partitions, queues, run, streams, task } from './systemFixtures';
+import { alerts, alertsNotSetUp, backups, deadLetter, health, partitions, queues, run, streams, task } from './systemFixtures';
 
 /**
  * `/system/jobs` (`system.read`): health, saving queues and their failed
  * entries, job queues and their failed groups, scheduled tasks and Run now,
- * partitions, backups; each card read on its own; actions with `system.write`
- * only; nothing that names a person.
+ * partitions, backups, alerts; each card read on its own; actions with
+ * `system.write` only; nothing that names a person.
  */
 
 const OWNER = adminWith(expandGrants(['*']), ['superadmin']);
@@ -29,6 +29,7 @@ function api(handlers: Record<string, (call: Call) => unknown> = {}) {
     'GET /v1/admin/system/streams': () => streams(),
     'GET /v1/admin/system/partitions': () => partitions(),
     'GET /v1/admin/system/backups': () => backups(),
+    'GET /v1/admin/system/alerts': () => alerts(),
     'GET /v1/admin/system/streams/like/dead-letters': (call) =>
       call.query['cursor']
         ? { items: [deadLetter('1764320000000-0', { reason: 'malformed', kind: null })], nextCursor: null }
@@ -694,7 +695,8 @@ describe('the jobs page', () => {
     await card('Health');
     await card('Saving queues');
     await card('Backups');
-    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions', 'backups'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
+    await card('Alerts');
+    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions', 'backups', 'alerts'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => {
       for (const [path, count] of Object.entries(before)) expect(fake.of(`GET /v1/admin/system/${path}`).length, path).toBeGreaterThan(count);
@@ -871,5 +873,131 @@ describe('the backups card', () => {
     const text = b.getByRole('heading', { level: 2 }).closest('section')!.textContent;
     expect(plain(text)).not.toMatch(/[A-Za-z0-9]/);
     expect(text).toMatch(/[۰-۹]/);
+  });
+});
+
+describe('the alerts card', () => {
+  /** A fact's value (its <dd>) by its label. */
+  const fact = (scope: Awaited<ReturnType<typeof card>>, label: string) => scope.getByText(label, { selector: 'dt' }).nextElementSibling!;
+  const rowOf = (scope: Awaited<ReturnType<typeof card>>, kind: string) => scope.getByRole('table').querySelector<HTMLElement>(`tr[data-kind="${kind}"]`)!;
+
+  it('shows each channel (set up or not, its last message and failure) and each condition with its line, state, mute and last message', async () => {
+    renderPanel('/system/jobs', api());
+    const a = await card('Alerts');
+    expect(a.getByText(/^Updated /)).toBeTruthy();
+    expect(a.getByRole('button', { name: 'Refresh alerts' })).toBeTruthy();
+    expect(fact(a, 'Telegram chat').textContent).toBe('Not set up');
+    const webhook = fact(a, 'Webhook').textContent;
+    expect(webhook).toContain('Set up');
+    expect(webhook).toContain(`Last sent ${unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en'))}`);
+    expect(webhook).toContain(`Last failure ${unbreakable(formatDateTime('2026-11-28T08:00:00.000Z', 'en'))}: no answer in time`);
+    const lines: Record<string, string> = {};
+    for (const row of a.getByRole('table').querySelectorAll('tbody tr')) lines[row.getAttribute('data-kind') ?? ''] = row.querySelector('td')!.textContent;
+    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down']);
+    expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
+    expect(lines['kv_memory']).toContain('80% of its memory limit or more');
+    expect(lines['backup']).toContain('The last run failed, or none succeeded in 26 hours');
+    expect(lines['dead_letters']).toContain('New failed entries in the last 10 minutes');
+    expect(lines['stream_lag']).toContain('Over 10,000 in a queue for 5 checks running');
+    expect(lines['partitions']).toContain('Fewer than 2 periods made ahead');
+    expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
+    expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
+    const backup = rowOf(a, 'backup');
+    expect(backup.getAttribute('data-state')).toBe('firing');
+    const state = cellOf(backup, 'State');
+    expect(state.querySelector('[data-slot="badge"]')!.textContent).toBe(`Firing since ${unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en'))}`);
+    expect(state.querySelector('[data-slot="badge"]')!.className).toContain('bg-destructive-soft');
+    expect(state.textContent).toContain(`Muted until ${unbreakable(formatDateTime('2026-11-28T15:40:00.000Z', 'en'))}`);
+    expect(cellOf(backup, 'Last sent').textContent).toBe(unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en')));
+    const fine = rowOf(a, 'partitions');
+    expect(cellOf(fine, 'State').textContent).toBe('Fine');
+    expect(cellOf(fine, 'Last sent').textContent).toBe('—');
+  });
+
+  it('says alerts are not set up, naming the variables, with no table and no action', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => alertsNotSetUp() }));
+    const a = await card('Alerts');
+    expect(a.getByText('Alerts: not set up')).toBeTruthy();
+    const hint = a.getByText(wholeText('Set ALERT_TELEGRAM_BOT_TOKEN with ALERT_TELEGRAM_CHAT_ID, or ALERT_WEBHOOK_URL, on the servers and the background workers; no check runs until then.'));
+    expect(isolatedIn(hint)).toEqual(['ALERT_TELEGRAM_BOT_TOKEN', 'ALERT_TELEGRAM_CHAT_ID', 'ALERT_WEBHOOK_URL']);
+    expect(a.queryByRole('table')).toBeNull();
+    expect(a.queryByRole('button', { name: 'Send test message' })).toBeNull();
+  });
+
+  it('says «هشدار: تنظیم نشده» in Persian', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => alertsNotSetUp() }), { locale: 'fa' });
+    const a = await card('هشدارها');
+    expect(a.getByText('هشدار: تنظیم نشده')).toBeTruthy();
+  });
+
+  it('mutes a condition for 1, 6 or 24 hours after a confirmation', async () => {
+    const fake = api({ 'POST /v1/admin/system/alerts/mute': () => ({ kind: 'partitions', mutedUntil: '2026-11-29T10:00:00.000Z', sideEffects: 'done' }) });
+    const user = userEvent.setup();
+    renderPanel('/system/jobs', fake);
+    const a = await card('Alerts');
+    await user.click(a.getByRole('button', { name: 'Mute Partitions ahead' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Mute “Partitions ahead”?')).toBeTruthy();
+    expect(dialog.getByRole('radio', { name: '1 hour' }).getAttribute('aria-checked')).toBe('true');
+    expect(dialog.getByRole('radio', { name: '6 hours' })).toBeTruthy();
+    await user.click(dialog.getByRole('radio', { name: '24 hours' }));
+    const reads = fake.of('GET /v1/admin/system/alerts').length;
+    await user.click(dialog.getByRole('button', { name: 'Mute' }));
+    await waitFor(() => expect(fake.of('POST /v1/admin/system/alerts/mute')[0]?.body).toEqual({ kind: 'partitions', hours: 24 }));
+    expect(await screen.findByText(wholeText(`Muted until ${formatDateTime('2026-11-29T10:00:00.000Z', 'en')}`))).toBeTruthy();
+    await waitFor(() => expect(fake.of('GET /v1/admin/system/alerts').length).toBeGreaterThan(reads));
+  });
+
+  it('sends a test message after a confirmation, and names the channels that did not take it', async () => {
+    let answer: unknown = { channels: [{ name: 'webhook', ok: true, code: null }], sideEffects: 'done' };
+    const fake = api({ 'POST /v1/admin/system/alerts/test': () => answer });
+    const user = userEvent.setup();
+    renderPanel('/system/jobs', fake);
+    const a = await card('Alerts');
+    await user.click(a.getByRole('button', { name: 'Send test message' }));
+    let dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('A short test message goes to every channel that is set up (at most 5 an hour per admin).')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Send test message' }));
+    await waitFor(() => expect(fake.of('POST /v1/admin/system/alerts/test')[0]?.body).toEqual({}));
+    expect(await screen.findByText('Test message sent')).toBeTruthy();
+
+    answer = { channels: [{ name: 'webhook', ok: false, code: 'http_500' }], sideEffects: 'done' };
+    await user.click(a.getByRole('button', { name: 'Send test message' }));
+    dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Send test message' }));
+    expect(await screen.findByText(wholeText('Not taken by Webhook (answered HTTP 500)'))).toBeTruthy();
+
+    answer = problem(409, 'conflict', { reason: 'alerts_not_set_up' });
+    await user.click(a.getByRole('button', { name: 'Send test message' }));
+    dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Send test message' }));
+    expect(await screen.findByText('No alert channel is set up on the servers.')).toBeTruthy();
+  });
+
+  it('offers no mute and no test message to an admin who may only read it', async () => {
+    signInAs(adminWith(['system.read']));
+    renderPanel('/system/jobs', api());
+    const a = await card('Alerts');
+    expect(a.getByRole('table')).toBeTruthy();
+    expect(a.queryByRole('button', { name: /^Mute/ })).toBeNull();
+    expect(a.queryByRole('button', { name: 'Send test message' })).toBeNull();
+  });
+
+  it('reads in Persian with Persian digits and in Turkish', async () => {
+    const view = renderPanel('/system/jobs', api(), { locale: 'fa' });
+    const a = await card(messages.fa['jobs.alerts.title']);
+    const backup = rowOf(a, 'backup');
+    expect(backup.querySelector('td')!.textContent).toContain('۲۶');
+    expect(cellOf(backup, messages.fa['jobs.alerts.col.state']).querySelector('[data-slot="badge"]')!.textContent).toBe(
+      messages.fa['jobs.alerts.state.firing'].replace('{when}', unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'fa'))),
+    );
+    const text = a.getByRole('table').textContent;
+    expect(text).not.toMatch(/[0-9]/);
+    expect(rowOf(a, 'stream_lag').textContent).toContain('۱۰٬۰۰۰');
+    view.unmount();
+
+    renderPanel('/system/jobs', api(), { locale: 'tr' });
+    const tr = await card(messages.tr['jobs.alerts.title']);
+    expect(tr.getByText(messages.tr['jobs.alerts.kind.backup'])).toBeTruthy();
   });
 });

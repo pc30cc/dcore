@@ -42,12 +42,12 @@
 # keys included, so names of credentials are left out too: DATA_KEYS,
 # DATA_KEY_ID, HASH_PEPPERS, HASH_PEPPER_KID, AUTH_JWT_PRIVATE_KEY,
 # AUTH_JWT_SECRET, AUTH_JWT_PREVIOUS_SECRET, ORIGINS_SIGNING_KEY,
-# PROVIDER_KEYS and S3_SECRET_ACCESS_KEY by name, and any name (in any case)
-# holding PASSWORD, SECRET, TOKEN, PEPPER or CREDENTIAL, or ending in _KEY,
-# _KEYS or _JSON. A name ending in _FILE holds a path, never the value (the
-# MinIO base image's own ENV has such names), and stays. A service that needs
-# one of these declares it in its own keep file. The counts of names left out
-# go to stderr (names only, never values).
+# PROVIDER_KEYS, S3_SECRET_ACCESS_KEY and ALERT_WEBHOOK_URL by name, and any
+# name (in any case) holding PASSWORD, SECRET, TOKEN, PEPPER or CREDENTIAL, or
+# ending in _KEY, _KEYS or _JSON. A name ending in _FILE holds a path, never
+# the value (the MinIO base image's own ENV has such names), and stays. A
+# service that needs one of these declares it in its own keep file. The counts
+# of names left out go to stderr (names only, never values).
 #
 # Names are taken from the heads of `env` lines. A continuation line of a
 # multi-line value can yield a name that does not exist; unsetting it is
@@ -118,7 +118,7 @@ if [ "${1:-}" = --image-keep ]; then
       [Hh][Tt][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Hh][Tt][Tt][Pp][Ss]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
       [Ff][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy] | [Aa][Ll][Ll]_[Pp][Rr][Oo][Xx][Yy] | [Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]) continue ;;
       SERVICE_* | COOLIFY_*) __es_left=$((__es_left + 1)); continue ;;
-      DATA_KEYS | DATA_KEY_ID | HASH_PEPPERS | HASH_PEPPER_KID | AUTH_JWT_PRIVATE_KEY | AUTH_JWT_SECRET | AUTH_JWT_PREVIOUS_SECRET | ORIGINS_SIGNING_KEY | PROVIDER_KEYS | S3_SECRET_ACCESS_KEY)
+      DATA_KEYS | DATA_KEY_ID | HASH_PEPPERS | HASH_PEPPER_KID | AUTH_JWT_PRIVATE_KEY | AUTH_JWT_SECRET | AUTH_JWT_PREVIOUS_SECRET | ORIGINS_SIGNING_KEY | PROVIDER_KEYS | S3_SECRET_ACCESS_KEY | ALERT_WEBHOOK_URL)
         __es_cred=$((__es_cred + 1)); continue ;;
       *_[Ff][Ii][Ll][Ee]) ;;
       *[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]* | *[Ss][Ee][Cc][Rr][Ee][Tt]* | *[Tt][Oo][Kk][Ee][Nn]* | *[Pp][Ee][Pp][Pp][Ee][Rr]* | *[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*)

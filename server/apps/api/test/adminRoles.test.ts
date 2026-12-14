@@ -351,6 +351,8 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
       'POST /v1/admin/system/jobs/retry',
       'POST /v1/admin/system/jobs/remove',
       'POST /v1/admin/system/tasks/run',
+      'POST /v1/admin/system/alerts/mute',
+      'POST /v1/admin/system/alerts/test',
     ]) {
       expect(routes, route).toContain(route);
     }

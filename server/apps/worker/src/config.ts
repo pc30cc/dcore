@@ -1,7 +1,10 @@
 import { hostname } from 'node:os';
 import {
+  alertConfigOf,
+  alertEnvShape,
   baseEnvShape,
   brandEnvShape,
+  checkAlertEnv,
   databaseEnvShape,
   envBoolean,
   envInt,
@@ -14,6 +17,7 @@ import {
   storagePoolFlagsOf,
   storeConfigOf,
   storeEnvShape,
+  type AlertConfig,
   type Env,
   type StorageConfig,
   type StoragePoolFlags,
@@ -120,6 +124,8 @@ const envSchema = z
           ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'not a list of targets' });
         }
       }),
+    /** The alert channels (ALERT_*), the same as the API's; none: no alert check runs. */
+    ...alertEnvShape,
   })
   .superRefine((env, ctx) => {
     if (env.ID_PUBLIC_KEY === env.ID_BILLING_KEY) {
@@ -158,6 +164,7 @@ const envSchema = z
         ctx.addIssue({ code: 'custom', path: ['FCM_SERVICE_ACCOUNT_JSON'], message: (error as Error).message });
       }
     }
+    checkAlertEnv(env, (path, message) => ctx.addIssue({ code: 'custom', path: [path], message }));
   });
 
 export type WorkerEnv = z.output<typeof envSchema>;
@@ -207,6 +214,8 @@ export interface WorkerConfig {
   brand: { id: string; dir: string | undefined };
   /** The keys of the provider credentials from the admin panel; undefined: such credentials read `unreadable` here. */
   providerKeys: { keys: string; keyId: number } | undefined;
+  /** The alert channels and their language; no channel: no alert check runs. Secrets: never logged. */
+  alerts: AlertConfig;
 }
 
 export function loadConfig(source: Env = process.env): WorkerConfig {
@@ -253,5 +262,6 @@ export function loadConfig(source: Env = process.env): WorkerConfig {
     store: storeConfigOf(env),
     brand: { id: env.BRAND, dir: env.BRANDS_DIR },
     providerKeys: env.PROVIDER_KEYS !== undefined ? { keys: env.PROVIDER_KEYS, keyId: env.PROVIDER_KEY_ID } : undefined,
+    alerts: alertConfigOf(env),
   };
 }

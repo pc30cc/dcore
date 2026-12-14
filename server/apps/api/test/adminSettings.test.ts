@@ -470,6 +470,8 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'POST /v1/admin/system/jobs/retry',
         'POST /v1/admin/system/jobs/remove',
         'POST /v1/admin/system/tasks/run',
+        'POST /v1/admin/system/alerts/mute',
+        'POST /v1/admin/system/alerts/test',
         // users: the same action on many people at once
         'POST /v1/admin/users/bulk/warn',
         'POST /v1/admin/users/bulk/suspend',

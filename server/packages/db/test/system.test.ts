@@ -9,6 +9,7 @@ import {
   adminRoleForUpdate,
   adminRoleHolders,
   adminRoleSetGrants,
+  alertReads,
   backupRunsRecent,
   createPool,
   instrumentPool,
@@ -29,6 +30,9 @@ import { createTempDatabase, hasDatabase, type TempDatabase } from './support.js
  * the role editor's queries take one statement each. Migration 0061: the
  * backup runs, read by the API group alone and written by no application
  * role, listed newest first with the newest done run in one statement.
+ * The alert checker's read: the newest run, the newest done one and the
+ * partitions made ahead per registered parent (0 for one without any
+ * partition), in one statement.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -233,6 +237,59 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       expect(value.lastDoneMs).toBe(Number(done));
       expect((await backupRunsRecent(pool, 5)).runs).toHaveLength(5);
       await client.query('DELETE FROM backup_runs');
+    });
+  });
+
+  describe('alertReads', () => {
+    it('reads the newest backup run, the newest done one and the partitions made ahead in one statement', async () => {
+      await client.query('DELETE FROM backup_runs');
+      const now = Date.now();
+      const overview = await partitionsOverview(pool);
+      const expected = [...new Set(overview.map((r) => r.parent))].sort().map((parent) => ({ parent, ahead: overview.filter((r) => r.parent === parent && (r.fromMs ?? 0) > now).length }));
+      expect(expected.find((p) => p.parent === 'likes')?.ahead).toBe(4);
+
+      const empty = await counted(() => alertReads(pool, now));
+      expect(empty).toEqual({ value: { newestBackup: null, lastDoneMs: null, ahead: expected }, statements: 1 });
+
+      // A done run two days back, then a failed one yesterday.
+      await client.query(
+        `INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days)
+         VALUES (now() - interval '2 days 5 minutes', now() - interval '2 days', 0, 4096, 1, 14),
+                (now() - interval '1 day 5 minutes', now() - interval '1 day', 3, NULL, 0, 14)`,
+      );
+      const ms = (outcome: number) => scalar<string>(`SELECT floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS v FROM backup_runs WHERE outcome = $1`, [outcome]);
+      const { value, statements } = await counted(() => alertReads(pool, now));
+      expect(statements).toBe(1);
+      expect(value).toEqual({ newestBackup: { outcome: 3, finishedMs: Number(await ms(3)) }, lastDoneMs: Number(await ms(0)), ahead: expected });
+
+      // Seen from a year on, nothing is made ahead any more.
+      const later = await alertReads(pool, now + 400 * DAY_MS);
+      expect(later.ahead.every((p) => p.ahead === 0)).toBe(true);
+      expect(later.ahead.map((p) => p.parent)).toEqual(expected.map((p) => p.parent));
+      await client.query('DELETE FROM backup_runs');
+    });
+
+    it('counts 0 ahead for a registered parent with no partition at all, read by the API group too', async () => {
+      await client.query('CREATE TABLE alert_probe (id bigint NOT NULL) PARTITION BY RANGE (id)');
+      await client.query(`INSERT INTO partitioned_tables (parent, period, premake) VALUES ('alert_probe', 'week', 2)`);
+      try {
+        const now = Date.now();
+        expect((await partitionsOverview(pool)).some((r) => r.parent === 'alert_probe')).toBe(false);
+        const { value, statements } = await counted(() => alertReads(pool, now));
+        expect(statements).toBe(1);
+        expect(value.ahead.find((p) => p.parent === 'alert_probe')).toEqual({ parent: 'alert_probe', ahead: 0 });
+        expect(value.ahead.map((p) => p.parent)).toEqual(['alert_probe', 'audit_log', 'likes', 'messages']);
+        if (roles) {
+          const asApi = await withTransaction(pool, async (tx) => {
+            await tx.query('SET LOCAL ROLE app_rw');
+            return alertReads(tx, now);
+          });
+          expect(asApi.ahead).toEqual(value.ahead);
+        }
+      } finally {
+        await client.query(`DELETE FROM partitioned_tables WHERE parent = 'alert_probe'`);
+        await client.query('DROP TABLE alert_probe');
+      }
     });
   });
 

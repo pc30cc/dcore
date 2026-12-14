@@ -1,7 +1,12 @@
 import { backupRunsRecent, partitionsOverview, type PartitionOverviewRow } from '@app/db';
 import {
+  ALERT_TESTS_PER_HOUR,
   BACKUP_RUNS_SHOWN,
   SYSTEM_WRITES_PER_HOUR,
+  adminAlertMuteSchema,
+  adminAlertMutedSchema,
+  adminAlertTestResultSchema,
+  adminAlertTestSchema,
   adminDeadLetterDeleteSchema,
   adminDeadLetterDeletedSchema,
   adminDeadLetterPageSchema,
@@ -9,6 +14,7 @@ import {
   adminDeadLetterQuerySchema,
   adminJobGroupResultSchema,
   adminJobGroupSchema,
+  adminSystemAlertsSchema,
   adminSystemBackupsSchema,
   adminSystemHealthSchema,
   adminSystemPartitionsSchema,
@@ -35,10 +41,12 @@ import {
 } from '@app/shared';
 import {
   activeQueueNames,
+  alertChannelsOf,
   isActiveQueue,
   isRetryable,
   isRunnable,
   manualRunId,
+  muteAlert,
   readProcesses,
   runField,
   runRecordSchema,
@@ -56,7 +64,7 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { afterCommit } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
-import { fieldInvalid } from '../admin/problems.js';
+import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { gifCallsOf, gifDay } from '../services/gif/index.js';
 import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
@@ -71,10 +79,13 @@ import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
  *   GET  /v1/admin/system/streams/:stream/dead-letters    failed entries, newest first (Valkey only)
  *   GET  /v1/admin/system/partitions                      partitions of the registered parents (1 statement)
  *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first (1 statement)
+ *   GET  /v1/admin/system/alerts                          the alert channels (set up or not) and each kind's state (Valkey only)
  *   POST /v1/admin/system/dead-letters/delete             by ids, or every entry up to one
  *   POST /v1/admin/system/jobs/retry                      a failed group whose late run is harmless
  *   POST /v1/admin/system/jobs/remove                     a failed group
  *   POST /v1/admin/system/tasks/run                       a maintenance task, now (once a minute)
+ *   POST /v1/admin/system/alerts/mute                     an alert kind, for 1, 6 or 24 hours
+ *   POST /v1/admin/system/alerts/test                     a test message to the alert channels (5 an hour per admin)
  *
  * Every read is Valkey, the catalog or backup_runs; the page polls it while
  * it is open.
@@ -82,6 +93,8 @@ import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
  * audit row (target none) as its only statement, and acts on Valkey after
  * the commit; a write that finds nothing to act on writes nothing. No
  * person, job id, job data or failure message is answered or logged.
+ * The alert channels' token and URL are never answered: only whether each
+ * is set up, its last send and its last failure's code.
  */
 
 const tags = ['admin'];
@@ -600,6 +613,76 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       const sideEffects = await afterCommit(request, 'task queued', () => app.jobs.add(queue, name as JobName<typeof queue>, id, {}));
       request.log.info({ queue, task: name, jobId: id, sideEffects }, 'system: task started by hand');
       return { queued: sideEffects === 'done', already: false, jobId: id, sideEffects };
+    },
+  );
+
+  // ─── Alerts ───────────────────────────────────────────────────────────────
+
+  const notSetUp = () => adminConflict('alerts_not_set_up', 'No alert channel is set up (ALERT_* in the environment).');
+
+  app.get(
+    '/v1/admin/system/alerts',
+    {
+      preHandler: read,
+      config: { pgBudget: 0 },
+      schema: { tags, summary: 'The alert channels and each alert kind\'s state', response: { 200: adminSystemAlertsSchema } },
+    },
+    async (_request, reply) => {
+      const now = Date.now();
+      if (app.alerts.enabled && app.redis.status !== 'ready') throw unavailable(new Error(`redis is ${app.redis.status}`));
+      const body = await valkey(() => app.alerts.status(now));
+      return reply.headers(noStore).send(body);
+    },
+  );
+
+  app.post(
+    '/v1/admin/system/alerts/mute',
+    {
+      preHandler: write,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Mute an alert kind for 1, 6 or 24 hours', body: adminAlertMuteSchema, response: { 200: adminAlertMutedSchema } },
+    },
+    async (request) => {
+      if (!app.alerts.enabled) throw notSetUp();
+      const { kind, hours } = request.body;
+      await limit(request);
+      const until = Date.now() + hours * 3_600_000;
+      await adminWrite(app, request, async (_tx, trail) => {
+        trail.record({ action: 'system.alert_mute', target: 'none', detail: { kind, hours, until: wireTime(until) } });
+      });
+      const sideEffects = await afterCommit(request, 'alert muted', () => muteAlert(app.redis, app.keys, kind, until, Date.now()));
+      request.log.info({ kind, hours, sideEffects }, 'system: alert muted');
+      return { kind, mutedUntil: wireTime(until), sideEffects };
+    },
+  );
+
+  app.post(
+    '/v1/admin/system/alerts/test',
+    {
+      preHandler: write,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Send a test message to every alert channel that is set up (5 an hour per admin)', body: adminAlertTestSchema, response: { 200: adminAlertTestResultSchema } },
+    },
+    async (request) => {
+      if (!app.alerts.enabled) throw notSetUp();
+      const tests = await takeAdminLimit(app, request, 'alert_test', ALERT_TESTS_PER_HOUR);
+      try {
+        await limit(request);
+      } catch (error) {
+        await tests.refund();
+        throw error;
+      }
+      const channels = alertChannelsOf(app.config.alerts);
+      await adminWrite(app, request, async (_tx, trail) => {
+        trail.record({ action: 'system.alert_test', target: 'none', detail: { channels } });
+      });
+      let results: { name: (typeof channels)[number]; ok: boolean; code: string | null }[] = [];
+      // A channel that refuses the message is an answer, not a failed side effect: the send itself never throws.
+      const sideEffects = await afterCommit(request, 'alert test sent', async () => {
+        results = (await app.alerts.sendTest(Date.now())).map((r) => ({ name: r.channel, ok: r.ok, code: r.code }));
+      });
+      request.log.info({ channels: results.map((r) => ({ name: r.name, ok: r.ok, code: r.code })), sideEffects }, 'system: alert test sent');
+      return { channels: results, sideEffects };
     },
   );
 };

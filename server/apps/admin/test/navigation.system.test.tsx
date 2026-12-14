@@ -2,7 +2,7 @@ import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
-import { HOLDERS, ROLES, backups, health, partitions, queues, streams } from './systemFixtures';
+import { HOLDERS, ROLES, alerts, backups, health, partitions, queues, streams } from './systemFixtures';
 
 /**
  * The system area in the navigation: Roles after Admins (`admins.read`),
@@ -30,6 +30,7 @@ const api = () =>
     'GET /v1/admin/system/streams': () => streams(),
     'GET /v1/admin/system/partitions': () => partitions(),
     'GET /v1/admin/system/backups': () => backups(),
+    'GET /v1/admin/system/alerts': () => alerts(),
     'GET /v1/admin/roles': () => ({ items: ROLES }),
     'GET /v1/admin/roles/holders': () => HOLDERS,
     'GET /v1/admin/stats/live': () => ({}),

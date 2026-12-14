@@ -95,6 +95,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   // system
   own_role: 'roles.error.own',
   role_changed: 'roles.error.changed',
+  alerts_not_set_up: 'jobs.alerts.notSetUp.error',
 };
 
 /** Every reason a 403 of the admin API names (`beyond_grants` lists the permissions too). */

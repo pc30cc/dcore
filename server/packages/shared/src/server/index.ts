@@ -85,6 +85,8 @@ export * from './storage/index.js';
 // support
 
 // system
+export * from './ops/alerts.js';
+export * from './ops/alertTexts.js';
 export * from './ops/configBroadcast.js';
 export * from './ops/policy.js';
 export * from './ops/processes.js';

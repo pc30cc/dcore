@@ -363,6 +363,11 @@ services:
       - ORIGINS_SIGNING_KEY=${ORIGINS_SIGNING_KEY:?ORIGINS_SIGNING_KEY is required (Ed25519 seed from origins:keygen; its public key goes into brand.json)}
       - ORIGINS_SIGNING_KID=${ORIGINS_SIGNING_KID:-o1}
       - ORIGINS_TTL_DAYS=${ORIGINS_TTL_DAYS:-30}
+      # Operational alerts (a Telegram bot and chat, and/or an HTTPS webhook), the same four on the worker; empty: no check runs.
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - ALERT_LOCALE=${ALERT_LOCALE:-fa}
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 15s
@@ -460,6 +465,11 @@ services:
       - BAZAAR_CLIENT_ID=${BAZAAR_CLIENT_ID:-}
       - BAZAAR_CLIENT_SECRET=${BAZAAR_CLIENT_SECRET:-}
       - BAZAAR_REFRESH_TOKEN=${BAZAAR_REFRESH_TOKEN:-}
+      # Operational alerts (a Telegram bot and chat, and/or an HTTPS webhook), the same four as the api's; empty: no check runs.
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - ALERT_LOCALE=${ALERT_LOCALE:-fa}
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "node", "/app/health.mjs"]
       interval: 30s

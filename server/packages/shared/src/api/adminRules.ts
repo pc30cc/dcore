@@ -280,6 +280,8 @@ export const auditActions = [
   'system.jobs_retry',
   'system.jobs_remove',
   'system.task_run',
+  'system.alert_mute',
+  'system.alert_test',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

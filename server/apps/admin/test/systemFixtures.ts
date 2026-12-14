@@ -1,4 +1,4 @@
-import { expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
+import { alertKinds, expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
 import type { AdminRole } from '../src/lib/queries';
 
 /** The jobs page's and the roles page's answers, as the API sends them (the time the tests read them: 2026-11-28 10:00 UTC). */
@@ -119,6 +119,37 @@ export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSyste
       { startedAt: '2026-11-26T03:10:00.000Z', finishedAt: '2026-11-26T03:10:00.400Z', outcome: 'not_written', offsite: 'none' },
     ],
     ...overrides,
+  };
+}
+
+/** The alerts card: a webhook set up (its last failure a time-out), the backups firing and muted, the rest fine. */
+export function alerts(overrides: Partial<AdminSystemAlerts> = {}): AdminSystemAlerts {
+  return {
+    at: NOW,
+    setUp: true,
+    channels: [
+      { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
+      { name: 'webhook', setUp: true, lastSentAt: '2026-11-28T09:40:00.000Z', lastFailure: { at: '2026-11-28T08:00:00.000Z', code: 'timeout' } },
+    ],
+    kinds: alertKinds.map((kind) =>
+      kind === 'backup'
+        ? { kind, state: 'firing' as const, since: '2026-11-28T09:40:00.000Z', mutedUntil: '2026-11-28T15:40:00.000Z', lastSentAt: '2026-11-28T09:40:00.000Z' }
+        : { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null },
+    ),
+    ...overrides,
+  };
+}
+
+/** The alerts card with no channel set up. */
+export function alertsNotSetUp(): AdminSystemAlerts {
+  return {
+    at: NOW,
+    setUp: false,
+    channels: [
+      { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
+      { name: 'webhook', setUp: false, lastSentAt: null, lastFailure: null },
+    ],
+    kinds: [],
   };
 }
 
