@@ -225,7 +225,8 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
     expect(await scalar<number>(`SELECT count(*)::integer AS v FROM admin_name_search('Xavier Quinto', 50)`)).toBe(0);
     // A near name is found, nearest first.
     expect(await scalar<string>(`SELECT (SELECT p.display_name FROM admin_name_search('Elif Sahin 4648', 1) n JOIN profiles p USING (user_id)) AS v`)).toBe('Elif Sahin 4648');
-  });
+    // Seeding 50,000 rows takes most of the time; the assertions are on pages read, not time, so a busy runner gets longer.
+  }, 60_000);
 
   it('writes an audit row about a person only while the account is neither deleted nor purged, with the admin’s name, in one statement', async (ctx) => {
     if (!ready) ctx.skip();
