@@ -88,11 +88,14 @@ export interface PostOptions {
   origin?: string | null | undefined;
   ip?: string | undefined;
   method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** The panel's language (`accept-language`). */
+  language?: string | undefined;
 }
 
-/** A request as the panel sends it (its Origin, the bearer token, the refresh cookie). */
+/** A request as the panel sends it (its Origin, the bearer token, the refresh cookie, its language). */
 export async function admin(h: Harness, url: string, body?: unknown, options: PostOptions = {}): Promise<LightMyRequestResponse> {
   const headers: Record<string, string> = {};
+  if (options.language) headers['accept-language'] = options.language;
   if (options.origin !== null) headers['origin'] = options.origin ?? ADMIN_ORIGIN;
   if (options.token) headers['authorization'] = `Bearer ${options.token}`;
   if (options.cookie) headers['cookie'] = `${ADMIN_REFRESH_COOKIE}=${options.cookie}`;

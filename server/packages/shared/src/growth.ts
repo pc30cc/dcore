@@ -244,7 +244,14 @@ export const CAMPAIGN_LIMITS = {
   estimatesPerHour: 30,
   /** Opted-in accounts the estimate reads one by one before it samples. */
   estimateExactMax: 20_000,
+  /** Home cities an audience may name (GeoNames ids of the bundled table). */
+  citiesMax: 50,
+  /** City searches of the audience's picker one admin may make in a minute. */
+  citySearchesPerMinute: 60,
 } as const;
+
+/** The largest GeoNames id a stored segment may hold (`user_locations.home_city_id` is an integer column). */
+export const CAMPAIGN_CITY_ID_MAX = 2_147_483_647;
 
 /** Pushes a minute across sending campaigns (`campaigns.settings.rate_per_minute`); changed with `config.write` only. */
 export const CAMPAIGN_RATE = { default: 5_000, min: 600, max: 20_000 } as const;
@@ -289,6 +296,8 @@ export const campaignSegmentStoredSchema = z.object({
   plans: z.array(z.string()).optional(),
   inactive_min: z.number().int().nonnegative().nullable().optional(),
   inactive_max: z.number().int().nonnegative().nullable().optional(),
+  /** Home cities (`user_locations.home_city_id`), sorted. */
+  cities: z.array(z.number().int().positive().max(CAMPAIGN_CITY_ID_MAX)).optional(),
 });
 export type CampaignSegmentStored = z.infer<typeof campaignSegmentStoredSchema>;
 
@@ -319,6 +328,8 @@ export interface CampaignSegmentArgs {
   plans: string[] | null;
   inactiveMin: number | null;
   inactiveMax: number | null;
+  /** Home cities: the walk, the estimate and the send-time check keep only people whose home city is one of them. */
+  cities: number[] | null;
 }
 
 /**
@@ -338,6 +349,7 @@ export function campaignSegmentArgs(segment: unknown): CampaignSegmentArgs | nul
     plans: list(s.plans),
     inactiveMin: s.inactive_min ?? null,
     inactiveMax: s.inactive_max ?? null,
+    cities: list(s.cities),
   };
 }
 

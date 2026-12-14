@@ -1,4 +1,4 @@
-import { CAMPAIGN_LIMITS, campaignLanguages, type AdminCampaign, type AdminCampaignAudience, type Locale } from '@app/shared';
+import { CAMPAIGN_LIMITS, campaignLanguages, type AdminCampaign, type AdminCampaignAudience, type CampaignCity, type Locale } from '@app/shared';
 import { Ban, CalendarClock, Calculator, Clock, Copy, FlaskConical, History, Hourglass, Megaphone, MessageSquareText, Moon, Save, Send, TriangleAlert, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -66,6 +66,7 @@ import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { CampaignResults } from './CampaignResults';
 import { CampaignSummary } from './CampaignSummary';
+import { CityPicker } from './CityPicker';
 import { CountryPicker } from './CountryPicker';
 import { BackLink, CampaignStatusBadge, CheckPills, TimeSelect } from './parts';
 import { PushPreview } from './PushPreview';
@@ -85,8 +86,16 @@ export function CampaignPage() {
 }
 
 function SavedCampaign({ id }: { id: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const campaign = useCampaign(id);
+  const named = (campaign.data?.audience.cities?.length ?? 0) > 0;
+  const readIn = useRef(locale);
+  useEffect(() => {
+    // The API names the cities in the language asked: a change of the panel's language reads them again.
+    if (readIn.current === locale) return;
+    readIn.current = locale;
+    if (named) void queryClient.invalidateQueries({ queryKey: campaignKeys.one(id), exact: true });
+  }, [id, locale, named]);
   const missing = !campaignIdValid(id) || (campaign.error as ApiError | null)?.status === 404;
   if (missing || campaign.isPending || campaign.isError) {
     return (
@@ -196,7 +205,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
     setNotice(null);
     try {
       if (!campaign) {
-        const { campaign: created } = await createCampaign({ ...checked.wire });
+        const { campaign: created } = await createCampaign({ ...checked.wire }, locale);
         storeCampaign(created);
         showToast((t) => t('campaign.saved'));
         void navigate(`/growth/campaigns/${created.id}`, { replace: true });
@@ -204,7 +213,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
       }
       const body = campaignPatchBody(checked.wire, campaign);
       if (!body) return campaign;
-      const { campaign: updated } = await updateCampaign(campaign.id, body);
+      const { campaign: updated } = await updateCampaign(campaign.id, body, locale);
       storeCampaign(updated);
       showToast((t) => t('campaign.saved'));
       return updated;
@@ -229,7 +238,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
       const current = dirty ? await save() : campaign;
       if (!current) return;
       try {
-        const answer = await scheduleCampaign(current.id, current.rev);
+        const answer = await scheduleCampaign(current.id, current.rev, locale);
         storeCampaign(answer.campaign);
         showToast((t) => t(answer.sideEffects === 'failed' ? 'campaign.scheduledLate' : 'campaign.scheduled'));
       } catch (error) {
@@ -241,7 +250,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
     run('cancel', async () => {
       if (!campaign) return;
       try {
-        const answer = await cancelCampaign(campaign.id, campaign.rev);
+        const answer = await cancelCampaign(campaign.id, campaign.rev, locale);
         storeCampaign(answer.campaign);
         showToast((t) => t('campaign.cancelled'));
       } catch (error) {
@@ -254,7 +263,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
       if (!campaign) return;
       try {
         const name = t('campaign.copyName', { name: campaign.name }).slice(0, CAMPAIGN_LIMITS.nameMax);
-        const { campaign: copy } = await createCampaign({ name, copyFrom: campaign.id });
+        const { campaign: copy } = await createCampaign({ name, copyFrom: campaign.id }, locale);
         storeCampaign(copy);
         showToast((t) => t('campaign.duplicated'));
         void navigate(`/growth/campaigns/${copy.id}`);
@@ -349,7 +358,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
           {editable || !campaign ? (
             <fieldset disabled={!editable || busy !== null} className="grid min-w-0 gap-6">
               <MessageCard form={form} set={set} language={language} setLanguage={setLanguage} err={err} problems={problems} />
-              <AudienceCard form={form} set={set} err={err} saved={saved} writer={writer} dirty={dirty && campaign !== null} />
+              <AudienceCard form={form} set={set} err={err} saved={saved} names={campaign?.cities} writer={writer} dirty={dirty && campaign !== null} />
               <TimingCard form={form} set={set} err={err} />
             </fieldset>
           ) : (
@@ -592,7 +601,24 @@ function ChoiceLabel({ id, label, everyone }: { id: string; label: string; every
   );
 }
 
-function AudienceCard({ form, set, err, saved, writer, dirty }: { form: CampaignForm; set: Set; err: ProblemOf; saved: AdminCampaign | null; writer: boolean; dirty: boolean }) {
+function AudienceCard({
+  form,
+  set,
+  err,
+  saved,
+  names,
+  writer,
+  dirty,
+}: {
+  form: CampaignForm;
+  set: Set;
+  err: ProblemOf;
+  saved: AdminCampaign | null;
+  /** The campaign's cities as last read (named in the panel's language). */
+  names: readonly CampaignCity[] | undefined;
+  writer: boolean;
+  dirty: boolean;
+}) {
   const { t, locale } = useI18n();
   const plans = usePlanChoices(form.plans, locale, useCampaignSettings().data?.plans);
   return (
@@ -606,6 +632,7 @@ function AudienceCard({ form, set, err, saved, writer, dirty }: { form: Campaign
           <Segmented label={t('campaign.store')} value={form.store} options={campaignStores} text={(store) => t(`store.${store}`)} onChange={(store) => set({ store })} className="w-full sm:w-80" />
         </div>
         <CountryPicker id="campaign-countries" label={t('campaign.countries')} value={form.countries} onChange={(countries) => set({ countries })} />
+        <CityPicker id="campaign-cities" label={t('campaign.cities')} value={form.cities} countries={form.countries} names={names} error={err('cities')} onChange={(cities) => set({ cities })} />
         <div className="grid gap-2">
           <ChoiceLabel id="campaign-genders" label={t('campaign.genders')} everyone={form.genders.length === 0} />
           <CheckPills label={t('campaign.genders')} options={campaignGenders} value={form.genders} text={(g) => t(`gender.${g}`)} onChange={(genders) => set({ genders })} />

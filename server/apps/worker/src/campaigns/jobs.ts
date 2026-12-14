@@ -49,7 +49,7 @@ import { cityZones } from './zones.js';
  *   stored audience that does not parse ends the campaign as failed.
  * - `send`: pops due people in batches of 500 (paced by `rate_per_minute`
  *   shared by the sending campaigns), checks them again (one statement a
- *   batch), counts the person's local day against the daily cap, samples
+ *   batch; the base rule and the segment's home cities), counts the person's local day against the daily cap, samples
  *   those not active today (at most 20,000, to measure who came back), and
  *   pushes to each device in its language (else the account's). A batch
  *   whose checks fail before any push goes back on the queue with its caps
@@ -399,7 +399,8 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
     try {
       const fresh = batch.filter(([, due]) => due + ttlMs > now).map(([uid]) => uid);
       add('late', batch.length - fresh.length);
-      const targets = (await campaignTargets(services.pg, fresh, store, false)).filter((t) => t.d.length > 0);
+      // The home cities again: someone who moved since the walk is skipped.
+      const targets = (await campaignTargets(services.pg, fresh, store, false, args.cities)).filter((t) => t.d.length > 0);
       add('skipped', fresh.length - targets.length);
       const people = targets.map((t) => ({ userId: t.u, day: localDayKey(now, zones.zoneOf(t.c, t.co)) }));
       const allowed = await takeDailyCaps(redis, k, people, row.dailyCap);
@@ -507,7 +508,7 @@ export async function campaignTest(context: JobContext, data: { campaignId: stri
   const args = campaignSegmentArgs(row.segment);
   if (!args) return { outcome: 'bad_segment', devices: 0 };
   // Only the devices of the campaign's store: its texts were checked for that build alone.
-  const [target] = await campaignTargets(services.pg, [data.userId], args.store, true);
+  const [target] = await campaignTargets(services.pg, [data.userId], args.store, true, null);
   if (!target || target.d.length === 0) return { outcome: 'no_devices', devices: 0 };
   const message = row.message as Message;
   const fallback = Object.values(message).find((t) => t && t.title.trim() !== '' && t.body.trim() !== '');

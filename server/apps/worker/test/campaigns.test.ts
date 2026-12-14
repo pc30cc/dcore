@@ -19,7 +19,8 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * the tick starts a scheduled campaign, the walk queues exactly the eligible
  * opted-in people (one statement per 5,000 index entries; test accounts,
  * withdrawn consents, offers off, other stores, inactive accounts and
- * countries out of the segment are not), sends go once per person per
+ * countries or home cities out of the segment are not; who moved home city
+ * after the walk is skipped at send time), sends go once per person per
  * device in their language with the destination and TTL, the per-person
  * daily cap holds across campaigns, a cancel stops the next batch, results
  * count who came back from a sample, a lost set of counters ends the
@@ -156,6 +157,15 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     return { id, token };
   }
 
+  /** The person's home city (the cell and point are any valid ones). */
+  async function home(id: string, city: number, country: string): Promise<void> {
+    await db.admin.query(
+      `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo)
+       VALUES ($1, '608692970769612799', $2, 2, $3, ST_SetSRID(ST_MakePoint(-9.15, 38.72), 4326)::geography)`,
+      [id, city, country],
+    );
+  }
+
   async function campaign(segment: Record<string, unknown>, options: { dailyCap?: number; message?: Record<string, unknown> } = {}): Promise<string> {
     const r = await db.admin.query<{ id: string }>(
       `INSERT INTO push_campaigns (name, status, starts_at, segment, message, deeplink, send_mode, daily_cap, ttl_hours)
@@ -257,6 +267,36 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     await redis.sadd(keys.activeDay(utcDay(Date.now())), fa.id);
     expect(await campaignResults(context, { campaignId: id, k: 4 })).toEqual({ outcome: 'final', found: 1 });
     expect((await status(id)).stats).toMatchObject({ returned: 1, final: true });
+  });
+
+  it('walks and sends to the named home cities only, and skips at send time who moved home city since the walk', async () => {
+    await fresh();
+    const LISBON = 2267057;
+    const PORTO = 2735943;
+    const stays = await person({ country: 'PT' });
+    const moves = await person({ country: 'PT' });
+    const elsewhere = await person({ country: 'PT' });
+    await person({ country: 'PT' });
+    await home(stays.id, LISBON, 'PT');
+    await home(moves.id, LISBON, 'PT');
+    await home(elsewhere.id, PORTO, 'PT');
+    const id = await campaign({ store: 2, countries: ['PT'], cities: [LISBON] });
+    expect((await tick()).started).toBe(1);
+
+    const { result: prepared, tally: walked } = await statementCounter.measure(() => campaignPrepare(context, { campaignId: id, n: 0 }));
+    expect(prepared).toEqual({ outcome: 'prepared', chunks: 1 });
+    // The campaign and one chunk, as without cities.
+    expect(walked.statements).toBe(2);
+    expect(await redis.hget(keys.campaignCounters(id), 'targeted')).toBe('2');
+    expect((await redis.zrange(keys.campaignQueue(id), '0', '-1')).sort()).toEqual([stays.id, moves.id].sort());
+
+    // One of them moves home before the send: the batch's one check leaves them out.
+    await db.admin.query('UPDATE user_locations SET home_city_id = $2 WHERE user_id = $1', [moves.id, PORTO]);
+    const { result: sent, tally: checked } = await statementCounter.measure(() => campaignSend(context, { campaignId: id }));
+    expect(sent).toMatchObject({ outcome: 'sent', popped: 2, skipped: 1, sent: 1 });
+    // The campaign and one check of the batch, as without cities.
+    expect(checked.statements).toBe(2);
+    expect(pushesOf(id).map((p) => p.token)).toEqual([stays.token]);
   });
 
   it('stops at the next batch once cancelled, and never sends again when Valkey lost a campaign', async () => {

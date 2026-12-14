@@ -16,6 +16,8 @@ export interface RequestOptions {
   method?: HttpMethod;
   body?: unknown;
   signal?: AbortSignal | undefined;
+  /** The panel's language, for an answer that names things in it. */
+  language?: string | undefined;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
   /** {@link apiFile} only: the type asked for (an export's CSV unless said). */
@@ -55,6 +57,7 @@ function sendOptions(token: string, options: RequestOptions) {
     ...(options.method ? { method: options.method } : {}),
     ...(options.body === undefined ? {} : { body: options.body }),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.language ? { language: options.language } : {}),
     ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
   };
 }

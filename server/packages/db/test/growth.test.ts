@@ -8,10 +8,15 @@ import { createTempDatabase, hasDatabase, type TempDatabase } from './support.js
 /**
  * Growth's SQL: the campaign walk over the opted-in index (eligibility,
  * chunk boundaries, one statement each), the estimate, the send-time check,
- * the campaign table's rules and the 200-flag cap.
+ * home-city segments in all three, the campaign table's rules and the
+ * 200-flag cap.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
+const CELL = '608692970769612799';
+const POINT = 'ST_SetSRID(ST_MakePoint(-122.42, 37.77), 4326)::geography';
+const TEHRAN = 112931;
+const TABRIZ = 113646;
 
 describe.skipIf(!hasDatabase)('growth SQL', () => {
   let db: TempDatabase;
@@ -64,7 +69,12 @@ describe.skipIf(!hasDatabase)('growth SQL', () => {
     return id;
   }
 
-  const segment = { store: 2, countries: null, genders: null, plans: null, inactiveMin: null, inactiveMax: null };
+  const segment = { store: 2, countries: null, genders: null, plans: null, inactiveMin: null, inactiveMax: null, cities: null };
+
+  /** The person's home: a city of the bundled table (the cell and point are any valid ones). */
+  async function home(id: string, city: number): Promise<void> {
+    await client.query(`INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo) VALUES ($1, $2, $3, 1, 'IR', ${POINT})`, [id, CELL, city]);
+  }
 
   it('walks only opted-in eligible people of the store, in chunks by id, one statement each', async () => {
     const a = await person();
@@ -91,14 +101,59 @@ describe.skipIf(!hasDatabase)('growth SQL', () => {
     const estimate = await campaignEstimate(pool, segment, 20_000);
     expect(estimate).toEqual({ exact: true, matched: 3, reachable: 2, fa: 2, en: 0, tr: 0 });
 
-    const targets = await campaignTargets(pool, [a, b, c], 2, false);
+    const targets = await campaignTargets(pool, [a, b, c], 2, false, null);
     expect(targets.map((t) => [t.u, t.d.length])).toEqual([
       [a, 1],
       [b, 0],
       [c, 1],
     ]);
     await client.query(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1`, [a]);
-    expect((await campaignTargets(pool, [a], 2, false)).map((t) => t.u)).toEqual([]);
+    expect((await campaignTargets(pool, [a], 2, false, null)).map((t) => t.u)).toEqual([]);
+  });
+
+  it('keeps only people of the named home cities in the walk, the estimate and the send-time check, in the statements they already run', async () => {
+    const inTehran = await person();
+    const inTabriz = await person();
+    const unplaced = await person();
+    const visiting = await person();
+    await home(inTehran, TEHRAN);
+    await home(inTabriz, TABRIZ);
+    // At home in Tabriz, on a stay in Tehran: only the home city counts.
+    await home(visiting, TABRIZ);
+    await client.query(
+      `UPDATE user_locations SET travel_until = now() + interval '1 day', travel_h3 = home_h3, travel_geo = home_geo, travel_country = 'IR', travel_city_id = $2 WHERE user_id = $1`,
+      [visiting, TEHRAN],
+    );
+    const tehran = { ...segment, cities: [TEHRAN] };
+
+    const { result: walk, tally: walked } = await statementCounter.measure(() => campaignChunk(pool, tehran, '0', 1_000));
+    expect(walked.statements).toBe(1);
+    expect(walk.rows.map((r) => [r.u, r.c])).toEqual([[inTehran, TEHRAN]]);
+    // The scan still reads every opted-in index entry: the city is a condition on the people it finds.
+    const everyone = await campaignChunk(pool, segment, '0', 1_000);
+    expect(walk.scanned).toBe(everyone.scanned);
+    expect(everyone.rows.map((r) => r.u)).toEqual(expect.arrayContaining([inTehran, inTabriz, unplaced, visiting]));
+    expect((await campaignChunk(pool, { ...segment, cities: [TABRIZ, TEHRAN] }, '0', 1_000)).rows.map((r) => r.u)).toEqual([inTehran, inTabriz, visiting]);
+    // With the countries: both conditions hold.
+    expect((await campaignChunk(pool, { ...tehran, countries: ['TR'] }, '0', 1_000)).rows).toEqual([]);
+    expect((await campaignChunk(pool, { ...tehran, countries: ['IR'] }, '0', 1_000)).rows.map((r) => r.u)).toEqual([inTehran]);
+
+    const { result: exact, tally: estimated } = await statementCounter.measure(() => campaignEstimate(pool, tehran, 20_000));
+    expect(estimated.statements).toBe(1);
+    expect(exact).toEqual({ exact: true, matched: 1, reachable: 1, fa: 1, en: 0, tr: 0 });
+    // Sampled (exact up to 2 here): the same buckets as without a city, then only the city's people.
+    const reltuples = Number((await client.query<{ n: number }>(`SELECT reltuples AS n FROM pg_class WHERE relname = 'users_offers_idx'`)).rows[0]!.n);
+    const k = Math.min(1024, Math.max(1, Math.ceil((1024 * 2) / Math.max(reltuples, 3))));
+    const kept = (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM unnest($1::bigint[]) id WHERE (hashint8(id) & 1023) < $2`, [[inTehran], k])).rows[0]!.n;
+    expect(await campaignEstimate(pool, tehran, 2)).toMatchObject({ exact: false, matched: Math.round((kept * 1024) / k), reachable: Math.round((kept * 1024) / k) });
+
+    const { result: still, tally: checked } = await statementCounter.measure(() => campaignTargets(pool, [inTehran, inTabriz, unplaced, visiting], 2, false, [TEHRAN]));
+    expect(checked.statements).toBe(1);
+    expect(still.map((t) => t.u)).toEqual([inTehran]);
+    // Moved home since the walk: the check at send time leaves them out.
+    await client.query(`UPDATE user_locations SET home_city_id = $2 WHERE user_id = $1`, [inTehran, TABRIZ]);
+    expect(await campaignTargets(pool, [inTehran], 2, false, [TEHRAN])).toEqual([]);
+    expect((await campaignTargets(pool, [inTehran], 2, false, null)).map((t) => t.u)).toEqual([inTehran]);
   });
 
   it('samples the estimate on the opted-in index above its exact size, scaled by the buckets kept', async () => {

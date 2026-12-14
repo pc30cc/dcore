@@ -109,6 +109,8 @@ export interface SendOptions {
   /** The refresh cookie travels only to the sign-in routes (its Path is /v1/admin/auth). */
   withCookie?: boolean;
   signal?: AbortSignal | undefined;
+  /** The panel's language, for an answer that names things in it (`accept-language`). */
+  language?: string | undefined;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
 }
@@ -126,6 +128,7 @@ async function request(path: string, options: SendOptions, accept: string): Prom
   const headers: Record<string, string> = { accept };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.language) headers['accept-language'] = options.language;
   const fetchFn = options.fetchFn ?? defaultFetch ?? fetch;
   let response: Response;
   try {

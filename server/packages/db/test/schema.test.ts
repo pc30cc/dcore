@@ -169,12 +169,17 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
     }
     // The campaign functions read push tokens and every opted-in person: the API and worker group only.
     for (const fn of [
-      'campaign_chunk(smallint, text[], smallint[], text[], integer, integer, bigint, integer)',
-      'campaign_estimate(smallint, text[], smallint[], text[], integer, integer, integer)',
-      'campaign_targets(bigint[], smallint, boolean)',
+      'campaign_chunk(smallint, text[], smallint[], text[], integer, integer, bigint, integer, integer[])',
+      'campaign_estimate(smallint, text[], smallint[], text[], integer, integer, integer, integer[])',
+      'campaign_targets(bigint[], smallint, boolean, integer[])',
     ]) {
       expect(await execute('app_ro', fn), fn).toBe(false);
       expect(await execute('app_rw', fn), fn).toBe(true);
+      expect(await execute('public', fn), fn).toBe(false);
+    }
+    // The signatures before the home-city argument are gone (0065), so no overload keeps 0044's body.
+    for (const old of ['campaign_chunk', 'campaign_estimate', 'campaign_targets']) {
+      expect(await scalar<number>(client, `SELECT count(*)::int AS v FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, [old]), old).toBe(1);
     }
   });
 

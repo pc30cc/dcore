@@ -14,6 +14,7 @@ import {
   type AdminFlag,
   type AdminFlagRules,
   type CampaignAudience,
+  type CampaignCity,
   type CampaignHold,
   type CampaignMessage,
   type CampaignResults,
@@ -37,6 +38,7 @@ const COUNTRIES = new Set<string>(countryCodes);
 
 export const DEFAULT_AUDIENCE: CampaignAudience = { store: 'play', countries: [], genders: [], plans: [], inactiveDays: { min: null, max: null } };
 
+/** The audience of a stored segment; `cities` only when it names some (kept as stored: never widened to every city). */
 export function audienceOf(segment: unknown): CampaignAudience {
   const parsed = campaignSegmentStoredSchema.safeParse(segment);
   if (!parsed.success) return DEFAULT_AUDIENCE;
@@ -47,10 +49,11 @@ export function audienceOf(segment: unknown): CampaignAudience {
     genders: (s.genders ?? []).map((code) => gender.nameOrUndefined(code)).filter((g): g is CampaignAudience['genders'][number] => g !== undefined),
     plans: s.plans ?? [],
     inactiveDays: { min: s.inactive_min ?? null, max: s.inactive_max ?? null },
+    ...(s.cities && s.cities.length > 0 ? { cities: s.cities } : {}),
   };
 }
 
-/** The stored segment of an audience (lists sorted, so the same choice stores the same value). */
+/** The stored segment of an audience (lists sorted, so the same choice stores the same value; no cities: no member). */
 export function segmentOf(a: CampaignAudience): Record<string, unknown> {
   return {
     store: a.store === 'bazaar' ? 2 : 1,
@@ -59,8 +62,12 @@ export function segmentOf(a: CampaignAudience): Record<string, unknown> {
     ...(a.plans.length > 0 ? { plans: [...a.plans].sort() } : {}),
     inactive_min: a.inactiveDays.min,
     inactive_max: a.inactiveDays.max,
+    ...(a.cities && a.cities.length > 0 ? { cities: [...a.cities].sort((x, y) => x - y) } : {}),
   };
 }
+
+/** A city of the in-memory table by id, named for the reader (null: the table does not hold it). */
+export type CityNamer = (id: number) => CampaignCity | null;
 
 export function timingOf(row: Pick<CampaignRow, 'sendMode' | 'scheduledAtMs' | 'localDate' | 'localMinute'>): CampaignTiming {
   if (row.sendMode === campaignSendMode.code('at') && row.scheduledAtMs !== null) return { mode: 'at', at: wireTime(row.scheduledAtMs) };
@@ -149,8 +156,14 @@ export function resultsOf(row: Pick<CampaignRow, 'status' | 'stats'>, live: Live
   };
 }
 
-export function campaignOf(row: CampaignRow, live: LiveResults | null, hold: CampaignHold | null): AdminCampaign {
+/**
+ * A campaign on the admin wire. With `cities`, an audience that names home cities comes with each of them the table
+ * holds, named, so the page draws them without a search.
+ */
+export function campaignOf(row: CampaignRow, live: LiveResults | null, hold: CampaignHold | null, cities?: CityNamer): AdminCampaign {
   const link = campaignLinkOf(row.deeplink);
+  const audience = audienceOf(row.segment);
+  const named = cities && audience.cities ? audience.cities.map(cities).filter((city): city is CampaignCity => city !== null) : null;
   return {
     id: row.id,
     rev: row.rev,
@@ -158,10 +171,11 @@ export function campaignOf(row: CampaignRow, live: LiveResults | null, hold: Cam
     status: campaignStatus.name(row.status),
     message: messageOf(row.message),
     link: link.plan ? { to: link.to, plan: link.plan } : { to: link.to },
-    audience: audienceOf(row.segment),
+    audience,
     timing: timingOf(row),
     dailyCap: Math.min(Math.max(row.dailyCap, 1), CAMPAIGN_LIMITS.dailyCapMax),
     ttlHours: Math.min(Math.max(row.ttlHours, 1), CAMPAIGN_LIMITS.ttlHoursMax),
+    ...(named ? { cities: named } : {}),
     createdAt: wireTime(row.createdAtMs),
     updatedAt: wireTime(row.updatedAtMs),
     ...(row.startsAtMs !== null ? { startsAt: wireTime(row.startsAtMs) } : {}),

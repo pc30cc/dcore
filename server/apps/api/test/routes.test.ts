@@ -308,6 +308,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/campaigns/{id}/test', '202', true],
   ['GET', '/v1/admin/campaign-settings', '200', true],
   ['PUT', '/v1/admin/campaign-settings', '200', true],
+  ['GET', '/v1/admin/cities', '200', true],
   ['GET', '/v1/admin/flags', '200', true],
   ['PUT', '/v1/admin/flags/{key}', '200', true],
   ['DELETE', '/v1/admin/flags/{key}', '204', false],

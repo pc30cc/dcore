@@ -202,11 +202,15 @@ export interface CampaignSegmentArgs {
   plans: readonly string[] | null;
   inactiveMin: number | null;
   inactiveMax: number | null;
+  /** Home cities (`user_locations.home_city_id`). */
+  cities: readonly number[] | null;
 }
 
 const segmentArgs = (s: CampaignSegmentArgs) =>
   sql`${s.store}::smallint, ${s.countries ? [...s.countries] : null}::text[], ${s.genders ? [...s.genders] : null}::smallint[],
       ${s.plans ? [...s.plans] : null}::text[], ${s.inactiveMin}::integer, ${s.inactiveMax}::integer`;
+
+const citiesArg = (cities: readonly number[] | null) => sql`${cities ? [...cities] : null}::integer[]`;
 
 const estimateRow = z.object({
   exact: z.boolean(),
@@ -222,7 +226,7 @@ export type CampaignEstimateRow = z.infer<typeof estimateRow>;
 export const campaignEstimate = defineQuery(
   { name: 'growth.campaignEstimate', statements: 1 },
   async (db, segment: CampaignSegmentArgs, exactMax: number): Promise<CampaignEstimateRow> => {
-    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_estimate(${segmentArgs(segment)}, ${exactMax}::integer) AS r`);
+    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_estimate(${segmentArgs(segment)}, ${exactMax}::integer, ${citiesArg(segment.cities)}) AS r`);
     return estimateRow.parse(row.r);
   },
 );
@@ -247,7 +251,7 @@ export type CampaignChunk = z.infer<typeof chunkRow>;
 export const campaignChunk = defineQuery(
   { name: 'growth.campaignChunk', statements: 1 },
   async (db, segment: CampaignSegmentArgs, afterId: string, scan: number): Promise<CampaignChunk> => {
-    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_chunk(${segmentArgs(segment)}, ${afterId}::bigint, ${scan}::integer) AS r`);
+    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_chunk(${segmentArgs(segment)}, ${afterId}::bigint, ${scan}::integer, ${citiesArg(segment.cities)}) AS r`);
     return chunkRow.parse(row.r);
   },
 );
@@ -261,12 +265,15 @@ const targetRow = z.object({
 });
 export type CampaignTarget = z.infer<typeof targetRow>;
 
-/** The people of `ids` still eligible, with their push devices of `store` (null: either) and tokens; `test`: test accounts only. */
+/**
+ * The people of `ids` still eligible, with their push devices of `store` (null: either) and tokens; `test`: test
+ * accounts only. `cities`: only those whose home city is one of them now (null: any).
+ */
 export const campaignTargets = defineQuery(
   { name: 'growth.campaignTargets', statements: 1 },
-  async (db, ids: readonly string[], store: number | null, test: boolean): Promise<CampaignTarget[]> => {
+  async (db, ids: readonly string[], store: number | null, test: boolean, cities: readonly number[] | null): Promise<CampaignTarget[]> => {
     if (ids.length === 0) return [];
-    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_targets(${[...ids]}::bigint[], ${store}::smallint, ${test}::boolean) AS r`);
+    const row = await one<{ r: unknown }>(db, sql`SELECT campaign_targets(${[...ids]}::bigint[], ${store}::smallint, ${test}::boolean, ${citiesArg(cities)}) AS r`);
     return z.array(targetRow).parse(row.r);
   },
 );

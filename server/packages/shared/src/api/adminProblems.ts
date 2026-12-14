@@ -343,6 +343,10 @@ export const adminFieldCodes = [
   'text_pair',
   /** "At least" inactive days above "at most". */
   'inactive_range',
+  /** An audience's city outside the countries it names. */
+  'city_country',
+  /** A city the bundled table does not hold. */
+  'city_unknown',
   /** A send time in the past (for a local time: already past in every zone). */
   'time_past',
   /** A send time more than 30 days ahead. */

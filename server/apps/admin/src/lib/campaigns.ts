@@ -9,7 +9,9 @@ import {
   type AdminCampaignAudience,
   type AdminCampaignSettings,
   type AdminCampaignSummary,
+  type AdminCityList,
   type CampaignAudience,
+  type CampaignCity,
   type CampaignLinkTarget,
   type CampaignMessage,
   type CampaignTiming,
@@ -20,8 +22,10 @@ import {
   type Locale,
   type SideEffects,
 } from '@app/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
+import type { Translate } from '@/i18n/translate';
+import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from './api';
 import { inDigitsOf, typedNumber } from './appConfigForm';
 import { asciiDigits, formatDate, formatPlain, localized } from './format';
@@ -31,7 +35,8 @@ import { useSession } from './useSession';
 
 /**
  * The push campaigns' reads and writes (`/v1/admin/campaigns*`,
- * `/v1/admin/campaign-settings`) and the rules the editor shares with the
+ * `/v1/admin/campaign-settings`, the audience's city search
+ * `/v1/admin/cities`) and the rules the editor shares with the
  * API: what a draft's form holds (numbers as typed, in any digits), the body
  * a save sends (only what changed), the checks the API makes again, and
  * where each refusal of the API lands in the form.
@@ -53,6 +58,7 @@ export const campaignKeys = {
   one: (id: string) => ['campaign', id] as const,
   audience: (id: string, rev: number) => ['campaign', id, 'audience', rev] as const,
   settings: ['campaignSettings'] as const,
+  cities: (q: string, country: string | null, locale: Locale) => ['campaignCities', q, country, locale] as const,
 };
 
 export function isCampaignFilter(value: string | null): value is CampaignFilter {
@@ -89,12 +95,38 @@ export function campaignPoll(campaign: AdminCampaign | undefined): number | fals
   return false;
 }
 
+/** A campaign, its cities named in the panel's language (read again when the language changes). */
 export function useCampaign(id: string, enabled = true) {
+  const { locale } = useI18n();
   return useQuery({
     queryKey: campaignKeys.one(id),
     enabled: enabled && campaignIdValid(id),
-    queryFn: ({ signal }) => apiRequest<{ campaign: AdminCampaign }>(`/v1/admin/campaigns/${id}`, { signal }).then((answer) => answer.campaign),
+    queryFn: ({ signal }) => apiRequest<{ campaign: AdminCampaign }>(`/v1/admin/campaigns/${id}`, { signal, language: locale }).then((answer) => answer.campaign),
     refetchInterval: (query) => campaignPoll(query.state.data),
+  });
+}
+
+/**
+ * Cities whose name starts with what was typed (at least one letter), at
+ * most 20, named in the panel's language; within `country` when one is
+ * given. The API allows 60 searches a minute per admin: a field asks only
+ * once the typing pauses.
+ */
+export function useCitySearch(q: string, country: string | null, enabled = true) {
+  const { locale } = useI18n();
+  const query = q.trim();
+  return useQuery<CampaignCity[], Error, CampaignCity[], ReturnType<typeof campaignKeys.cities>>({
+    queryKey: campaignKeys.cities(query, country, locale),
+    enabled: enabled && query !== '',
+    staleTime: 600_000,
+    retry: false,
+    // While a new search runs, the last one's matches stay.
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ q: query });
+      if (country) params.set('country', country);
+      return apiRequest<AdminCityList>(`/v1/admin/cities?${params.toString()}`, { signal, language: locale }).then((answer) => answer.items);
+    },
   });
 }
 
@@ -124,20 +156,22 @@ export interface CampaignResult {
   sideEffects?: SideEffects;
 }
 
-export function createCampaign(body: Record<string, unknown>): Promise<CampaignResult> {
-  return apiRequest<CampaignResult>('/v1/admin/campaigns', { method: 'POST', body });
+// Each answers the campaign with its cities named in `language` (the panel's).
+
+export function createCampaign(body: Record<string, unknown>, language: Locale): Promise<CampaignResult> {
+  return apiRequest<CampaignResult>('/v1/admin/campaigns', { method: 'POST', body, language });
 }
 
-export function updateCampaign(id: string, body: Record<string, unknown>): Promise<CampaignResult> {
-  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}`, { method: 'PATCH', body });
+export function updateCampaign(id: string, body: Record<string, unknown>, language: Locale): Promise<CampaignResult> {
+  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}`, { method: 'PATCH', body, language });
 }
 
-export function scheduleCampaign(id: string, baseRev: number): Promise<CampaignResult> {
-  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/schedule`, { method: 'POST', body: { baseRev } });
+export function scheduleCampaign(id: string, baseRev: number, language: Locale): Promise<CampaignResult> {
+  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/schedule`, { method: 'POST', body: { baseRev }, language });
 }
 
-export function cancelCampaign(id: string, baseRev: number): Promise<CampaignResult> {
-  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/cancel`, { method: 'POST', body: { baseRev } });
+export function cancelCampaign(id: string, baseRev: number, language: Locale): Promise<CampaignResult> {
+  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/cancel`, { method: 'POST', body: { baseRev }, language });
 }
 
 export function sendCampaignTest(id: string, user: string): Promise<{ queued: true }> {
@@ -169,6 +203,8 @@ export interface CampaignForm {
   plan: string;
   store: CampaignStore;
   countries: CountryCode[];
+  /** Home cities as chosen (each with the name and country it was shown with); none is every city. */
+  cities: CampaignCity[];
   genders: Gender[];
   plans: string[];
   /** Days as typed, '' for no bound. */
@@ -193,6 +229,7 @@ export function newCampaignForm(locale: Locale): CampaignForm {
     plan: '',
     store: 'play',
     countries: [],
+    cities: [],
     genders: [],
     plans: [],
     inactiveMin: '',
@@ -237,6 +274,7 @@ export function campaignFormOf(campaign: AdminCampaign, locale: Locale): Campaig
     plan: campaign.link.plan ?? '',
     store: campaign.audience.store,
     countries: [...campaign.audience.countries],
+    cities: campaignCitiesOf(campaign),
     genders: [...campaign.audience.genders],
     plans: [...campaign.audience.plans],
     inactiveMin: plain(campaign.audience.inactiveDays.min),
@@ -247,6 +285,25 @@ export function campaignFormOf(campaign: AdminCampaign, locale: Locale): Campaig
     dailyCap: plain(campaign.dailyCap),
     ttlHours: plain(campaign.ttlHours),
   };
+}
+
+/**
+ * A campaign's cities in its order, each with the name and country the API
+ * answered (in the language it was read in); a city the answer does not
+ * name (no longer in the table) keeps its id with no name or country.
+ */
+export function campaignCitiesOf(campaign: AdminCampaign): CampaignCity[] {
+  return (campaign.audience.cities ?? []).map((id) => campaign.cities?.find((city) => city.id === id) ?? { id, name: '', country: '' });
+}
+
+/** A city's chip: its name, or its number when the table no longer holds it. */
+export function cityLabel(city: CampaignCity, locale: Locale, t: Translate): string {
+  return city.name !== '' ? city.name : t('campaign.cities.unknown', { id: formatPlain(city.id, locale) });
+}
+
+/** Whether a city falls outside the chosen countries (none chosen: every city is inside). */
+export function cityOutside(city: CampaignCity, countries: readonly string[]): boolean {
+  return countries.length > 0 && city.country !== '' && !countries.includes(city.country);
 }
 
 /** The form's numbers redrawn in `locale`'s digits (a change of the panel's language). */
@@ -267,6 +324,7 @@ export type CampaignField =
   | `message.${Locale}`
   | `message.${Locale}.${'title' | 'body'}`
   | 'linkPlan'
+  | 'cities'
   | 'plans'
   | 'inactive'
   | 'timing'
@@ -316,6 +374,7 @@ export function campaignWire(form: CampaignForm): { wire: CampaignWire } | { pro
   }
   const min = days(form.inactiveMin);
   const max = days(form.inactiveMax);
+  if (form.cities.some((city) => cityOutside(city, form.countries))) problems.cities = { key: 'campaign.error.cityCountry' };
   if (min === undefined || max === undefined) problems.inactive = { key: 'campaign.error.days', values: { max: CAMPAIGN_LIMITS.inactiveDaysMax } };
   else if (min !== null && max !== null && min > max) problems.inactive = { key: 'campaign.error.inactiveRange' };
   const cap = typedNumber(form.dailyCap);
@@ -340,6 +399,7 @@ export function campaignWire(form: CampaignForm): { wire: CampaignWire } | { pro
       audience: {
         store: form.store,
         countries: [...form.countries].sort(),
+        ...(form.cities.length > 0 ? { cities: cityIds(form.cities.map((city) => city.id)) } : {}),
         genders: campaignGenders.filter((g) => form.genders.includes(g)),
         plans: [...form.plans].sort(),
         inactiveDays: { min: min ?? null, max: max ?? null },
@@ -351,6 +411,9 @@ export function campaignWire(form: CampaignForm): { wire: CampaignWire } | { pro
   };
 }
 
+/** City ids as the API stores them: ascending. */
+const cityIds = (ids: readonly number[]): number[] => [...ids].sort((a, b) => a - b);
+
 /** A value compared as the API stores it (lists sorted, keys in one order). */
 function same(a: unknown, b: unknown): boolean {
   const norm = (v: unknown): unknown => {
@@ -361,15 +424,17 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }
 
-/** The stored draft in the wire's shape (lists sorted as a save sends them). */
+/** The stored draft in the wire's shape (lists sorted as a save sends them; no cities member for every city). */
 export function campaignWireOf(campaign: AdminCampaign): CampaignWire {
+  const { cities, ...audience } = campaign.audience;
   return {
     name: campaign.name,
     message: campaign.message,
     link: campaign.link.plan ? { to: campaign.link.to, plan: campaign.link.plan } : { to: campaign.link.to },
     audience: {
-      ...campaign.audience,
+      ...audience,
       countries: [...campaign.audience.countries].sort(),
+      ...(cities && cities.length > 0 ? { cities: cityIds(cities) } : {}),
       genders: campaignGenders.filter((g) => campaign.audience.genders.includes(g)),
       plans: [...campaign.audience.plans].sort(),
     },
@@ -400,6 +465,8 @@ const FIELD_OF_CODE: Readonly<Record<string, MessageKey>> = {
   store_named: 'campaign.error.storeNamed',
   unknown_plan: 'campaign.error.planUnknown',
   inactive_range: 'campaign.error.inactiveRange',
+  city_country: 'campaign.error.cityCountry',
+  city_unknown: 'campaign.error.cityUnknown',
   time_past: 'campaign.error.timePast',
   time_far: 'campaign.error.timeFar',
   in_quiet_hours: 'campaign.error.quietHours',
@@ -415,7 +482,7 @@ export function campaignFieldOf(pointer: string): CampaignField | null {
     return part === 'title' || part === 'body' ? `message.${code}.${part}` : `message.${code}`;
   }
   if (top === 'link') return 'linkPlan';
-  if (top === 'audience') return sub === 'plans' ? 'plans' : sub === 'inactiveDays' ? 'inactive' : null;
+  if (top === 'audience') return sub === 'plans' ? 'plans' : sub === 'cities' ? 'cities' : sub === 'inactiveDays' ? 'inactive' : null;
   if (top === 'timing') return 'timing';
   if (top === 'dailyCap') return 'dailyCap';
   if (top === 'ttlHours') return 'ttlHours';

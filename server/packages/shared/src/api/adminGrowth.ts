@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { announcementKind, announcementStatus, campaignSendMode, campaignStatus, gender } from '../codes.js';
 import {
   ANNOUNCEMENT_LIMITS,
+  CAMPAIGN_CITY_ID_MAX,
   CAMPAIGN_DAY,
   CAMPAIGN_LIMITS,
   CAMPAIGN_RATE,
@@ -19,7 +20,7 @@ import {
 import { localeSchema } from '../locale.js';
 import { pageSchema } from '../pagination.js';
 import { adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
-import { dateSchema, idSchema, planKeySchema, publicUidSchema, timeSchema } from './common.js';
+import { countrySchema, dateSchema, idSchema, planKeySchema, publicUidSchema, timeSchema } from './common.js';
 import { settingsVersionSchema } from './adminSettings.js';
 
 /**
@@ -89,15 +90,41 @@ export type CampaignLinkWire = z.infer<typeof campaignLinkSchema>;
 
 const inactiveDays = z.number().int().min(0).max(CAMPAIGN_LIMITS.inactiveDaysMax).nullable();
 
-/** Who gets it: one store's build, then filters (an empty list is everyone). */
+/** A city of the bundled table (its GeoNames id). */
+export const campaignCityIdSchema = z.number().int().positive().max(CAMPAIGN_CITY_ID_MAX);
+
+/**
+ * Who gets it: one store's build, then filters (an empty list is everyone).
+ * `cities`: home cities (absent or empty: every city); each in one of
+ * `countries` when those are named.
+ */
 export const campaignAudienceSchema = z.strictObject({
   store: campaignStoreSchema,
   countries: z.array(countryCodeSchema).max(250).refine(unique, 'a country is listed twice'),
   genders: z.array(gender.schema).max(3).refine(unique, 'a gender is listed twice'),
   plans: z.array(planKeySchema).max(20).refine(unique, 'a plan is listed twice'),
   inactiveDays: z.strictObject({ min: inactiveDays, max: inactiveDays }),
+  cities: z.array(campaignCityIdSchema).max(CAMPAIGN_LIMITS.citiesMax).refine(unique, 'a city is listed twice').optional(),
 });
 export type CampaignAudience = z.infer<typeof campaignAudienceSchema>;
+
+/** A city as the panel draws it: its name in the admin's language (else English) and its country. */
+export const campaignCitySchema = z.object({
+  id: campaignCityIdSchema,
+  name: z.string().min(1),
+  country: countrySchema,
+});
+export type CampaignCity = z.infer<typeof campaignCitySchema>;
+
+/** `GET /v1/admin/cities`: the audience's city picker (the app's city search: the same table and matching). */
+export const adminCitiesQuerySchema = z.object({
+  q: z.string().trim().min(1).max(80),
+  country: countryCodeSchema.optional(),
+});
+export type AdminCitiesQuery = z.infer<typeof adminCitiesQuerySchema>;
+/** At most 20, best match first. */
+export const adminCityListSchema = z.object({ items: z.array(campaignCitySchema) });
+export type AdminCityList = z.infer<typeof adminCityListSchema>;
 
 /** When: as soon as scheduled, at an instant, or at a wall time in each person's own zone (their city's, else their country's, else UTC). */
 export const campaignTimingSchema = z.discriminatedUnion('mode', [
@@ -145,6 +172,8 @@ export const adminCampaignSchema = z.object({
   timing: campaignTimingSchema,
   dailyCap: z.number().int().min(1).max(CAMPAIGN_LIMITS.dailyCapMax),
   ttlHours: z.number().int().min(1).max(CAMPAIGN_LIMITS.ttlHoursMax),
+  /** With `audience.cities`: those the table holds, in the same order, named (no search needed to draw them). */
+  cities: z.array(campaignCitySchema).optional(),
   createdAt: timeSchema,
   updatedAt: timeSchema,
   /** The first instant a push may go (scheduled campaigns). */

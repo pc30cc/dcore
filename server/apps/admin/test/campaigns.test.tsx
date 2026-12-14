@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { AdminCampaign } from '@app/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { audienceOf, campaignOf, drafter, growthReader, marketer, MINA, resultsOf, settingsOf, summaryOf, TESTER, VERSION, VERSION2 } from './growthFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
@@ -10,7 +11,9 @@ import { zoneName } from '../src/lib/campaigns';
  * rules, a draft's editor (a save sends only what changed, with the
  * revision read; a refusal lands at its field; a change meanwhile reloads),
  * scheduling and cancelling behind a confirmation, the results, the test
- * push, and the read-only summary of a campaign that no longer changes.
+ * push, the read-only summary of a campaign that no longer changes, and an
+ * audience's home cities (searched in the panel's language, at most 50,
+ * within the chosen countries, kept by a copy).
  */
 
 beforeEach(() => {
@@ -29,6 +32,11 @@ function api(handlers: Record<string, Handler> = {}) {
 
 const dialog = () => within(screen.getByRole('dialog'));
 const alertDialog = () => within(screen.getByRole('alertdialog'));
+
+const TEHRAN = { id: 112931, name: 'Tehran', country: 'IR' };
+const TABRIZ = { id: 113646, name: 'Tabriz', country: 'IR' };
+const ISTANBUL = { id: 745044, name: 'Istanbul', country: 'TR' };
+const AUDIENCE: AdminCampaign['audience'] = { store: 'play', countries: [], genders: [], plans: [], inactiveDays: { min: null, max: null } };
 
 describe('the campaign list', () => {
   it('lists campaigns with their state, store and figures, each opening its page', async () => {
@@ -460,6 +468,140 @@ describe('a saved draft', () => {
   });
 });
 
+describe('home cities', () => {
+  it('chooses cities by a search in the panel’s language within the one chosen country, sorted on the wire; the estimate waits for the save', async () => {
+    let rev = 2;
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { rev, audience: { ...AUDIENCE, countries: ['IR'] } }) }),
+      'GET /v1/admin/cities': (call) => ({ items: [TABRIZ, TEHRAN].filter((city) => city.name.toLowerCase().startsWith(call.query['q']!)) }),
+      'GET /v1/admin/campaigns/8/audience': () => audienceOf(),
+      'PATCH /v1/admin/campaigns/8': (call) => {
+        rev = 3;
+        return { campaign: campaignOf('8', { ...(call.body as object), rev, cities: [TEHRAN, TABRIZ] }) };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    expect(await screen.findByText('All cities')).toBeTruthy();
+    expect(fake.of('GET /v1/admin/campaigns/8')[0]!.language).toBe('en');
+    await user.click(screen.getByRole('button', { name: 'Estimate' }));
+    await screen.findByText('About 1,840 people');
+    const search = screen.getByRole('searchbox', { name: 'Search cities' });
+    await user.type(search, 'tab');
+    await user.click(await screen.findByRole('button', { name: 'Add Tabriz (Iran)' }));
+    // One search once the typing paused, in the panel's language, within the chosen country.
+    expect(fake.of('GET /v1/admin/cities').map((call) => [call.query, call.language])).toEqual([[{ q: 'tab', country: 'IR' }, 'en']]);
+    expect(screen.getByText('Save to estimate.')).toBeTruthy();
+    await user.type(search, 'te');
+    await user.click(await screen.findByRole('button', { name: 'Add Tehran (Iran)' }));
+    expect(screen.getByRole('button', { name: 'Remove Tabriz' })).toBeTruthy();
+    expect(screen.queryByText('All cities')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(1));
+    const patch = fake.of('PATCH /v1/admin/campaigns/8')[0]!;
+    expect(patch.body).toEqual({ baseRev: 2, audience: { ...AUDIENCE, countries: ['IR'], cities: [TEHRAN.id, TABRIZ.id] } });
+    expect(patch.language).toBe('en');
+    // The saved revision is estimated again on request.
+    await user.click(await screen.findByRole('button', { name: 'Estimate' }));
+    await waitFor(() => expect(fake.of('GET /v1/admin/campaigns/8/audience')).toHaveLength(2));
+  });
+
+  it('removes a city from its chip; with none left, a save sends no cities (every city)', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: [TEHRAN.id] }, cities: [TEHRAN] }) }),
+      'PATCH /v1/admin/campaigns/8': (call) => ({ campaign: campaignOf('8', { ...(call.body as object), rev: 3 }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    await user.click(await screen.findByRole('button', { name: 'Remove Tehran' }));
+    expect(screen.getByText('All cities')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(1));
+    expect(fake.of('PATCH /v1/admin/campaigns/8')[0]!.body).toEqual({ baseRev: 2, audience: AUDIENCE });
+  });
+
+  it('searches every country when several are chosen and offers only cities in them', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, countries: ['DE', 'IR'] } }) }),
+      'GET /v1/admin/cities': () => ({ items: [ISTANBUL, TABRIZ] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    await user.type(await screen.findByRole('searchbox', { name: 'Search cities' }), 'i');
+    expect(await screen.findByRole('button', { name: 'Add Tabriz (Iran)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Istanbul/ })).toBeNull();
+    expect(fake.of('GET /v1/admin/cities')[0]!.query).toEqual({ q: 'i' });
+  });
+
+  it('reads the cities again, named in the new language, when the panel’s language changes', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': (call) => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: [TABRIZ.id] }, cities: [{ ...TABRIZ, name: call.language === 'fa' ? 'تبریز' : 'Tabriz' }] }) }),
+    });
+    renderPanel('/growth/campaigns/8', fake);
+    expect(await screen.findByRole('button', { name: 'Remove Tabriz' })).toBeTruthy();
+    const before = fake.of('GET /v1/admin/campaigns/8').length;
+    expect(fake.of('GET /v1/admin/campaigns/8').every((call) => call.language === 'en')).toBe(true);
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'fa' } });
+    expect(await screen.findByRole('button', { name: 'حذف تبریز' })).toBeTruthy();
+    expect(fake.of('GET /v1/admin/campaigns/8').slice(before).map((call) => call.language)).toEqual(['fa']);
+  });
+
+  it('takes no city past 50', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => i + 1);
+    const fake = api({ 'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: ids }, cities: ids.map((id) => ({ id, name: `Town ${id}`, country: 'IR' })) }) }) });
+    renderPanel('/growth/campaigns/8', fake);
+    expect(await screen.findByText('At most 50 cities.')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search cities' }).disabled).toBe(true);
+    expect(screen.getAllByRole('button', { name: /^Remove Town / })).toHaveLength(50);
+  });
+
+  it('marks a city outside the chosen countries and sends nothing', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, countries: ['IR', 'TR'], cities: [ISTANBUL.id] }, cities: [ISTANBUL] }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    await user.click(await screen.findByRole('button', { name: 'Remove Türkiye' }));
+    expect(screen.getByText('(outside the chosen countries)')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('A city is outside the chosen countries.')).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search cities' }).getAttribute('aria-invalid')).toBe('true');
+    expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(0);
+  });
+
+  it('puts the server’s refusal of a city at the cities', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: [5] } }) }),
+      'PATCH /v1/admin/campaigns/8': () => problem(422, 'field_invalid', { errors: [{ pointer: '/audience/cities/0', code: 'city_unknown', message: 'No such city.' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    // A city the answer does not name shows by its number.
+    expect(await screen.findByText('City 5 (no longer listed)')).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: 'Name (admins only)' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('That city is no longer listed.')).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search cities' }).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('opens a copy with the cities of the campaign copied', async () => {
+    const copy = campaignOf('40', { name: 'Voice notes (copy)', rev: 1, audience: { ...AUDIENCE, countries: ['IR'], cities: [TEHRAN.id, TABRIZ.id] }, cities: [TEHRAN, TABRIZ] });
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: copy.audience, cities: copy.cities! }) }),
+      'POST /v1/admin/campaigns': () => [201, { campaign: copy }],
+      'GET /v1/admin/campaigns/40': () => ({ campaign: copy }),
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/growth/campaigns/8', fake);
+    await user.click(await screen.findByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/growth/campaigns/40'));
+    expect(fake.of('POST /v1/admin/campaigns')[0]!.language).toBe('en');
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name (admins only)' }).value).toBe('Voice notes (copy)'));
+    expect(screen.getByRole('button', { name: 'Remove Tehran' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Tabriz' })).toBeTruthy();
+  });
+});
+
 describe('a scheduled or sent campaign', () => {
   const sending = campaignOf('5', {
     status: 'sending',
@@ -480,6 +622,12 @@ describe('a scheduled or sent campaign', () => {
     expect(screen.getByText('3 to 30 days')).toBeTruthy();
     expect(screen.getByText("In each person's local time")).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
+  });
+
+  it('names its home cities in the summary, a city no longer listed by its number', async () => {
+    const named = { ...sending, audience: { ...sending.audience, countries: ['IR' as const], cities: [5, TEHRAN.id, TABRIZ.id] }, cities: [TEHRAN, TABRIZ] };
+    renderPanel('/growth/campaigns/5', api({ 'GET /v1/admin/campaigns/5': () => ({ campaign: named }) }));
+    expect(await screen.findByText('City 5 (no longer listed), Tehran, and Tabriz')).toBeTruthy();
   });
 
   it('dates a local-time campaign’s start by its own day and hour in the history', async () => {
@@ -613,5 +761,20 @@ describe('in Persian', () => {
     expect(time.value).toBe('19:30');
     expect(time.selectedOptions[0]!.textContent).toBe('۱۹:۳۰');
     expect(await screen.findByText('ساعت‌های بی‌صدا: ۲۲:۰۰ تا ۰۹:۰۰ به وقت محلی')).toBeTruthy();
+  });
+
+  it('reads the cities and searches them in Persian', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: [TABRIZ.id] }, cities: [{ ...TABRIZ, name: 'تبریز' }] }) }),
+      'GET /v1/admin/cities': () => ({ items: [{ ...TEHRAN, name: 'تهران' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake, { locale: 'fa' });
+    expect(await screen.findByRole('button', { name: 'حذف تبریز' })).toBeTruthy();
+    expect(fake.of('GET /v1/admin/campaigns/8')[0]!.language).toBe('fa');
+    await user.type(screen.getByRole('searchbox', { name: /^جست.وجوی شهر$/ }), 'ته');
+    await user.click(await screen.findByRole('button', { name: 'افزودن تهران (ایران)' }));
+    expect(fake.of('GET /v1/admin/cities').map((call) => [call.query, call.language])).toEqual([[{ q: 'ته' }, 'fa']]);
+    expect(screen.getByRole('button', { name: 'حذف تهران' })).toBeTruthy();
   });
 });

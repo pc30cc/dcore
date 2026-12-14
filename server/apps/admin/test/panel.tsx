@@ -31,6 +31,8 @@ export interface Call {
   body: unknown;
   credentials: RequestCredentials | undefined;
   authorization: string | null;
+  /** The panel's language the request named (`accept-language`), if any. */
+  language: string | null;
 }
 
 /** A JSON body, `[status, body]`, or a Response (or a promise of one). */
@@ -52,6 +54,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       credentials: init?.credentials,
       authorization: headers.get('authorization'),
+      language: headers.get('accept-language'),
     };
     calls.push(call);
     const handler = handlers[`${call.method} ${call.path}`];

@@ -29,6 +29,8 @@ import {
   adminCampaignTestResultSchema,
   adminCampaignTestSchema,
   adminCampaignUpdateSchema,
+  adminCitiesQuerySchema,
+  adminCityListSchema,
   appConfigSchemas,
   campaignDeeplink,
   campaignIdFits,
@@ -51,6 +53,7 @@ import {
   type CampaignLinkWire,
   type CampaignMessage,
   type CampaignTiming,
+  type Locale,
 } from '@app/shared';
 import { CAMPAIGN_WORK_TTL_SECONDS, jobId, zonedInstant } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -71,6 +74,7 @@ import {
   resultsOf,
   segmentOf,
   timingOf,
+  type CityNamer,
   type LiveResults,
 } from '../admin/growth.js';
 import { takeAdminLimit } from '../admin/limits.js';
@@ -91,10 +95,14 @@ import { HttpProblem } from '../lib/problem.js';
  *   POST  /v1/admin/campaigns/{id}/test          campaigns.write  one push to a test account (20 an hour)
  *   GET   /v1/admin/campaign-settings            campaigns.read
  *   PUT   /v1/admin/campaign-settings            campaigns.send   (the rate also needs config.write)
+ *   GET   /v1/admin/cities                       campaigns.read   the audience's city search (60 a minute per admin)
  *
  * A campaign reaches one store's build, so its texts may name that store
- * only. Only a draft changes; a stale `baseRev` answers 409 `stale`. The
- * worker reads scheduled campaigns from `cmp:due` (added after the commit;
+ * only. An audience may name home cities of the in-memory city table (each
+ * in one of its countries, when it names countries); a campaign answers
+ * them named in the admin's language (else English), as the city search
+ * does, with no statement. Only a draft changes; a stale `baseRev` answers
+ * 409 `stale`. The worker reads scheduled campaigns from `cmp:due` (added after the commit;
  * the hourly sweep re-adds what a failed add left out). No recipient is
  * ever stored: results are Valkey counters until they are kept in the row.
  */
@@ -189,6 +197,14 @@ function checkDraft(app: FastifyInstance, d: DraftWire, schedule: { nowMs: numbe
   });
   const { min, max } = d.audience.inactiveDays;
   if (min !== null && max !== null && min > max) problems.push({ pointer: '/audience/inactiveDays', code: 'inactive_range', message: '"At least" is above "at most".' });
+  const countries: readonly string[] = d.audience.countries;
+  (d.audience.cities ?? []).forEach((id, i) => {
+    const city = app.cities.get(id);
+    if (!city) problems.push({ pointer: `/audience/cities/${i}`, code: 'city_unknown', message: 'No such city.' });
+    else if (countries.length > 0 && !countries.includes(city.country)) {
+      problems.push({ pointer: `/audience/cities/${i}`, code: 'city_country', message: 'The city is in none of the chosen countries.' });
+    }
+  });
   if (schedule) {
     const now = schedule.nowMs;
     if (campaignLanguages(message).length === 0) {
@@ -240,6 +256,14 @@ async function liveOf(app: FastifyInstance, row: CampaignRow): Promise<{ live: L
     // Valkey away: the stored figures (if any) are shown.
     return { live: null, hold: null };
   }
+}
+
+/** The audience's cities named in the reader's language, else English (the in-memory table, no statement). */
+function cityNamer(app: FastifyInstance, locale: Locale): CityNamer {
+  return (id) => {
+    const city = app.cities.get(id);
+    return city ? { id: city.id, name: app.cities.nameOf(city, locale), country: city.country } : null;
+  };
 }
 
 function settingsOf(app: FastifyInstance, row: ConfigValueRow | undefined): AdminCampaignSettings {
@@ -331,7 +355,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!row) throw notFound();
       const { live, hold } = await liveOf(app, row);
       reply.header('cache-control', 'no-store');
-      return { campaign: campaignOf(row, live, hold) };
+      return { campaign: campaignOf(row, live, hold, cityNamer(app, request.locale)) };
     },
   );
 
@@ -371,7 +395,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         });
         return row;
       });
-      return reply.code(201).send({ campaign: campaignOf(created, null, null) });
+      return reply.code(201).send({ campaign: campaignOf(created, null, null, cityNamer(app, request.locale)) });
     },
   );
 
@@ -410,7 +434,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         });
         return updated;
       });
-      return { campaign: campaignOf(out, null, null) };
+      return { campaign: campaignOf(out, null, null, cityNamer(app, request.locale)) };
     },
   );
 
@@ -477,7 +501,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         return scheduled;
       });
       const sideEffects = await afterCommit(request, () => app.redis.zadd(app.keys.campaignDue(), out.startsAtMs ?? nowMs, out.id), 'arming the tick');
-      return { campaign: campaignOf(out, null, null), sideEffects };
+      return { campaign: campaignOf(out, null, null, cityNamer(app, request.locale)), sideEffects };
     },
   );
 
@@ -507,7 +531,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         'stopping the sends',
       );
       const { live } = await liveOf(app, out);
-      return { campaign: campaignOf(out, live, null), sideEffects };
+      return { campaign: campaignOf(out, live, null, cityNamer(app, request.locale)), sideEffects };
     },
   );
 
@@ -542,6 +566,24 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new HttpProblem('service_unavailable', { detail: 'The test push could not be queued; try again.', headers: { 'retry-after': '30' }, cause: error });
       }
       return reply.code(202).send({ queued: true as const });
+    },
+  );
+
+  // ─── The audience's city picker ───
+
+  app.get(
+    '/v1/admin/cities',
+    {
+      preHandler: read,
+      // The in-memory city table (the app's search); the limit is in Valkey.
+      config: { pgBudget: 0 },
+      schema: { tags, summary: 'Search the city table for an audience', querystring: adminCitiesQuerySchema, response: { 200: adminCityListSchema } },
+    },
+    async (request, reply) => {
+      await takeAdminLimit(app, request, 'campaign-cities', CAMPAIGN_LIMITS.citySearchesPerMinute, 60_000);
+      const { q, country } = request.query;
+      reply.header('cache-control', 'no-store');
+      return { items: app.cities.search(q, request.locale, country) };
     },
   );
 

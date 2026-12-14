@@ -6,7 +6,7 @@ import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { localeNames } from '@/i18n/localeNames';
 import { useI18n } from '@/i18n/useI18n';
-import { campaignLocales, localDayText, useCampaignSettings, usePlanChoices, wallTimeText } from '@/lib/campaigns';
+import { campaignCitiesOf, campaignLocales, cityLabel, localDayText, useCampaignSettings, usePlanChoices, wallTimeText } from '@/lib/campaigns';
 import { formatDateTime, formatNumber, listOf, regionName } from '@/lib/format';
 import { PushCard } from './PushPreview';
 
@@ -29,6 +29,7 @@ export function CampaignSummary({ campaign }: { campaign: AdminCampaign }) {
   const { t, locale } = useI18n();
   const { audience, timing } = campaign;
   const plans = usePlanChoices([...audience.plans, ...(campaign.link.plan ? [campaign.link.plan] : [])], locale, useCampaignSettings().data?.plans);
+  const cities = campaignCitiesOf(campaign);
   const written = campaignLanguages(campaign.message);
   const languages = campaignLocales.filter((code) => written.includes(code));
   const n = (value: number) => formatNumber(value, locale);
@@ -75,6 +76,7 @@ export function CampaignSummary({ campaign }: { campaign: AdminCampaign }) {
           <dl>
             <Row label={t('campaign.store')}>{t(`store.${audience.store}`)}</Row>
             <Row label={t('campaign.countries')}>{audience.countries.length === 0 ? t('campaign.countries.all') : listOf(audience.countries.map((code) => regionName(code, locale)), locale)}</Row>
+            <Row label={t('campaign.cities')}>{cities.length === 0 ? t('campaign.cities.all') : listOf(cities.map((city) => cityLabel(city, locale, t)), locale)}</Row>
             <Row label={t('campaign.genders')}>{audience.genders.length === 0 ? t('campaign.any') : listOf(audience.genders.map((g) => t(`gender.${g}`)), locale)}</Row>
             <Row label={t('campaign.plans')}>{audience.plans.length === 0 ? t('campaign.any') : listOf(audience.plans.map(plans.name), locale)}</Row>
             <Row label={t('campaign.inactive')}>{inactive}</Row>

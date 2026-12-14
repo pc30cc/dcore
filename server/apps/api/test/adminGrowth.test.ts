@@ -9,11 +9,15 @@ import { hasInfrastructure } from './support.js';
 
 /**
  * The growth area: campaigns (drafts, checks, scheduling, cancel, test
- * sends, the estimate, the sending rules), feature flags (writes and their
- * effect on `GET /v1/me`, plans rule included), the deck's settings and
- * preview, the app's open report, and the marketing consent that turns the
- * offers switch on with it.
+ * sends, the estimate, home-city audiences and their city search, the
+ * sending rules), feature flags (writes and their effect on `GET /v1/me`,
+ * plans rule included), the deck's settings and preview, the app's open
+ * report, and the marketing consent that turns the offers switch on with it.
  */
+
+const TEHRAN = 112931;
+const TABRIZ = 113646;
+const ISTANBUL = 745044;
 
 describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () => {
   let db: TestDatabase;
@@ -59,6 +63,17 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     await db.sql.query(`UPDATE devices SET push_token = $2::text, push_token_hash = sha256(convert_to($2::text, 'UTF8')) WHERE id = $1`, [user.deviceId, `token-${user.id}`]);
     return user;
   }
+
+  /** The person's home city (the cell and point are any valid ones). */
+  async function home(user: SeededUser, city: number): Promise<void> {
+    await db.sql.query(
+      `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo)
+       VALUES ($1, '608692970769612799', $2, 2, 'IR', ST_SetSRID(ST_MakePoint(-122.42, 37.77), 4326)::geography)`,
+      [user.id, city],
+    );
+  }
+
+  const audience = (extra: Record<string, unknown> = {}) => ({ store: 'bazaar', countries: ['IR'], genders: [], plans: [], inactiveDays: { min: null, max: null }, ...extra });
 
   async function waitFor(check: () => boolean): Promise<void> {
     for (let i = 0; i < 300 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -160,6 +175,89 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(statements(res)).toBe(2);
     const again = await as(chief, 'GET', `/v1/admin/campaigns/${c.id}/audience`);
     expect(statements(again)).toBe(1);
+  });
+
+  it('names home cities beside countries: stored sorted, answered named, checked against the table and the countries, copied', async () => {
+    const res = await as(marketing, 'POST', '/v1/admin/campaigns', { name: unique('Cities '), audience: audience({ cities: [TABRIZ, TEHRAN] }) });
+    expect(res.statusCode, res.body).toBe(201);
+    type Named = { id: string; rev: number; audience: { cities?: number[] }; cities?: { id: number; name: string; country: string }[] };
+    const c = res.json<{ campaign: Named }>().campaign;
+    expect(c.audience.cities).toEqual([TEHRAN, TABRIZ]);
+    expect(c.cities).toEqual([
+      { id: TEHRAN, name: 'Tehran', country: 'IR' },
+      { id: TABRIZ, name: 'Tabriz', country: 'IR' },
+    ]);
+    expect((await row<{ segment: Record<string, unknown> }>(db, 'SELECT segment FROM push_campaigns WHERE id = $1', [c.id])).segment['cities']).toEqual([TEHRAN, TABRIZ]);
+
+    // The page draws them in the admin's language without a search, in the one statement of the read.
+    const read = await admin(h, `/v1/admin/campaigns/${c.id}`, undefined, { token: marketing.accessToken, language: 'fa' });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(statements(read)).toBe(1);
+    expect(read.json<{ campaign: Named }>().campaign.cities?.map((city) => city.name)).toEqual(['تهران', 'تبریز']);
+
+    // A city outside the named countries, and one the table does not hold, at their place in the list.
+    const wrong = await as(marketing, 'PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: c.rev, audience: audience({ countries: ['TR'], cities: [ISTANBUL, TEHRAN, 999_999_999] }) });
+    expect(wrong.statusCode, wrong.body).toBe(422);
+    expect((json(wrong)['errors'] as { pointer: string; code: string }[]).map((e) => `${e.pointer} ${e.code}`)).toEqual(['/audience/cities/1 city_country', '/audience/cities/2 city_unknown']);
+    // A repeat, or more than 50, is refused by the schema.
+    const repeated = await as(marketing, 'PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: c.rev, audience: audience({ cities: [TEHRAN, TEHRAN] }) });
+    expect(repeated.statusCode).toBe(400);
+    const many = Array.from({ length: 51 }, (_, i) => 1_000 + i);
+    expect((await as(marketing, 'PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: c.rev, audience: audience({ cities: many }) })).statusCode).toBe(400);
+    // Without countries, any city of the table.
+    const anywhere = await as(marketing, 'PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: c.rev, audience: audience({ countries: [], cities: [ISTANBUL, TEHRAN] }) });
+    expect(anywhere.statusCode, anywhere.body).toBe(200);
+    const moved = anywhere.json<{ campaign: Named }>().campaign;
+    expect(moved.cities?.map((city) => city.country)).toEqual(['IR', 'TR']);
+
+    // Copying a campaign copies its cities.
+    const copy = await as(marketing, 'POST', '/v1/admin/campaigns', { name: unique('Cities copy '), copyFrom: c.id });
+    expect(copy.statusCode, copy.body).toBe(201);
+    expect(copy.json<{ campaign: Named }>().campaign).toMatchObject({ audience: { countries: [], cities: [TEHRAN, ISTANBUL] }, cities: [{ id: TEHRAN }, { id: ISTANBUL }] });
+
+    // No cities (or an empty list) is every city: nothing stored, nothing answered, as before.
+    const none = await as(marketing, 'PATCH', `/v1/admin/campaigns/${c.id}`, { baseRev: moved.rev, audience: audience({ cities: [] }) });
+    expect(none.statusCode, none.body).toBe(200);
+    const plain = none.json<{ campaign: Named }>().campaign;
+    expect(plain.audience).not.toHaveProperty('cities');
+    expect(plain).not.toHaveProperty('cities');
+    expect((await row<{ segment: Record<string, unknown> }>(db, 'SELECT segment FROM push_campaigns WHERE id = $1', [c.id])).segment).not.toHaveProperty('cities');
+  });
+
+  it('estimates a city audience from the home cities only, in the same statements', async () => {
+    const tabriz = [await optedIn({ country: 'IR' }), await optedIn({ country: 'IR' })];
+    const tehran = await optedIn({ country: 'IR' });
+    // Opted in, in the country, without a home city: never in a city audience.
+    await optedIn({ country: 'IR' });
+    for (const person of tabriz) await home(person, TABRIZ);
+    await home(tehran, TEHRAN);
+    const c = await draft(chief, { audience: audience({ cities: [TABRIZ] }) });
+    const res = await as(chief, 'GET', `/v1/admin/campaigns/${c.id}/audience`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ estimate: 2, reachable: 2, exact: true, byLanguage: { fa: 0, en: 2, tr: 0 } });
+    expect(statements(res)).toBe(2);
+    const both = await draft(chief, { audience: audience({ cities: [TABRIZ, TEHRAN] }) });
+    expect((await as(chief, 'GET', `/v1/admin/campaigns/${both.id}/audience`)).json()).toMatchObject({ estimate: 3, exact: true });
+  });
+
+  it("searches the city table for the audience's picker: the app's matching, at most 20, in the admin's language, no statement, 60 a minute", async () => {
+    const searcher = await adminAs(h, 'marketing');
+    const persian = await admin(h, '/v1/admin/cities?q=tabr', undefined, { token: searcher.accessToken, language: 'fa' });
+    expect(persian.statusCode, persian.body).toBe(200);
+    expect(statements(persian)).toBe(0);
+    expect(persian.json<{ items: unknown[] }>().items[0]).toEqual({ id: TABRIZ, name: 'تبریز', country: 'IR' });
+    const wide = await as(searcher, 'GET', '/v1/admin/cities?q=a');
+    expect(wide.json<{ items: unknown[] }>().items).toHaveLength(20);
+    expect(wide.json<{ items: unknown[] }>().items).toEqual(h.app.cities.search('a', 'en'));
+    const turkey = await as(searcher, 'GET', '/v1/admin/cities?q=a&country=TR');
+    expect(turkey.json<{ items: { country: string }[] }>().items.every((city) => city.country === 'TR')).toBe(true);
+    expect((await as(searcher, 'GET', '/v1/admin/cities?q=')).statusCode).toBe(400);
+    expect((await as(support, 'GET', '/v1/admin/cities?q=a')).statusCode).toBe(403);
+    // Three searches counted above (a refused query never reaches the limit).
+    for (let i = 3; i < 60; i += 1) expect((await as(searcher, 'GET', '/v1/admin/cities?q=teh')).statusCode).toBe(200);
+    const limited = await as(searcher, 'GET', '/v1/admin/cities?q=teh');
+    expect(limited.statusCode).toBe(429);
+    expect(statements(limited)).toBe(0);
   });
 
   it('holds estimates to 30 an hour per admin on a cache miss, and fails closed without Valkey', async () => {

@@ -245,6 +245,8 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   text_required: 'campaign.error.textRequired',
   text_pair: 'campaign.error.textPair',
   inactive_range: 'campaign.error.inactiveRange',
+  city_country: 'campaign.error.cityCountry',
+  city_unknown: 'campaign.error.cityUnknown',
   time_past: 'campaign.error.timePast',
   time_far: 'campaign.error.timeFar',
   in_quiet_hours: 'campaign.error.quietHours',
