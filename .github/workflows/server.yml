@@ -75,8 +75,10 @@ jobs:
           grep -q 'applied 0 file(s)' /tmp/second-up.txt
           pnpm --filter @app/db migrate:dev status
 
-      - name: Test
-        run: pnpm test
-
+      # Before the tests: the admin panel's vite config imports @app/shared and @app/config,
+      # whose default entries are their dist/ outputs (the admin bundle test builds the panel).
       - name: Build
         run: pnpm --filter @app/shared --filter @app/config --filter @app/db --filter @app/api --filter @app/worker build
+
+      - name: Test
+        run: pnpm test
