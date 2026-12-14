@@ -9,6 +9,7 @@ import {
   STATS_TEST_IDS_NONE,
   TestAccounts,
   announceTestAccount,
+  apiLatencyLastComplete,
   createKeys,
   createPublicIds,
   messageEntryFields,
@@ -488,6 +489,14 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     await redis.xadd(like, '*', 'k', '1');
     await redis.xreadgroup('GROUP', 'pg', 'c1', 'COUNT', 1, 'STREAMS', like, '>');
     centrifugoAnswer = () => ({ status: 200, body: { result: { nodes: [{ num_users: 3 }, { num_users: 2 }] } } });
+    // The API's response time: one complete minute of the app's (another API process's counts added to the same hash).
+    const minute = apiLatencyLastComplete(Date.now());
+    const latency = keys.apiLatency('app', minute);
+    await redis.hincrby(latency, 'n', 7);
+    await redis.hincrby(latency, 'e', 1);
+    await redis.hincrby(latency, 'b3', 6);
+    await redis.hincrby(latency, 'b10', 1);
+    await redis.expire(latency, 7_200);
     const first = await statsLiveJob(context);
     expect(first).toEqual({ leased: true, online: 5, testActive: 1 });
     // The test-account ids for the API's exact subtraction (and the member that keeps the set when it has none).
@@ -500,6 +509,15 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     expect(snapshot.streams[1]).toMatchObject({ name: 'match', waiting: null });
     await redis.del(like);
     expect(snapshot.jobs.map((j) => j.queue)).toContain('stats');
+    // The minute is among the 60 (and the last 5) whether or not a minute turned meanwhile; the panel's minutes have none.
+    const [app, admin] = snapshot.api!.surfaces;
+    expect(app!.surface).toBe('app');
+    expect(app!.minutes).toHaveLength(60);
+    expect(app!.minutes.filter((m) => m.requests > 0)).toEqual([{ at: new Date(minute * 60_000).toISOString(), requests: 7, p95: 860, capped: false, serverErrors: 1 }]);
+    expect(app!.last5).toMatchObject({ requests: 7, serverErrors: 1, throttled: 0, capped: false });
+    expect(admin).toMatchObject({ surface: 'admin', last5: null });
+    expect(admin!.minutes.every((m) => m.requests === 0 && m.p95 === null)).toBe(true);
+    await redis.del(latency);
     expect(await redis.ttl(keys.statsLive())).toBeGreaterThan(500);
     expect((await statsLiveJob(context)).leased).toBe(false);
 

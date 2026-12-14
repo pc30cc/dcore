@@ -3,6 +3,8 @@ import { csvText } from '../src/lib/csv';
 import { factsOf } from '../src/lib/format';
 import {
   addMicros,
+  apiCsvName,
+  apiReading,
   axisTicks,
   bucketDays,
   cohortLines,
@@ -10,7 +12,9 @@ import {
   csvName,
   formatCount,
   formatDayCount,
+  formatErrorShare,
   formatMoney,
+  formatMs,
   formatPercent,
   formatRatio,
   formatSpan,
@@ -299,5 +303,71 @@ describe('mixed-direction facts and ratios', () => {
     expect(statsCsvRows(table)).toEqual([['plus، ۱ ماه', 0.7812]]);
     expect(statsCellText(0.781234, table.columns[1]!, 'fa')).toBe('۰٫۷۸');
     expect(formatRatio(1.5, 'en')).toBe('1.50');
+  });
+});
+
+describe('the API’s response time', () => {
+  const last5 = { requests: 1000, p50: 40, p95: 180, p99: 400, capped: false, serverErrors: 0, throttled: 0 };
+  const surface = (over: Partial<typeof last5> | null) => ({ surface: 'app' as const, last5: over === null ? null : { ...last5, ...over }, minutes: [] });
+
+  it('is amber from a 95 % time of 800 ms or 1 % server errors, red from 2 s or 5 %, without colour under 50 requests', () => {
+    expect(apiReading(surface({ p95: 799 })).level).toBe('ok');
+    expect(apiReading(surface({ p95: 800 })).level).toBe('amber');
+    expect(apiReading(surface({ p95: 1999 })).level).toBe('amber');
+    expect(apiReading(surface({ p95: 2000 })).level).toBe('red');
+    expect(apiReading(surface({ serverErrors: 9 })).level).toBe('ok');
+    expect(apiReading(surface({ serverErrors: 10 })).level).toBe('amber');
+    expect(apiReading(surface({ serverErrors: 50 })).level).toBe('red');
+    expect(apiReading(surface({ requests: 50, p95: 5000 })).level).toBe('red');
+    const few = apiReading(surface({ requests: 49, p95: 5000 }));
+    expect(few.level).toBe('few');
+    // The figures keep their own level (the table's), the row has no colour.
+    expect(few.figures).toMatchObject({ perMinute: 9.8, p95Level: 'red' });
+    expect(apiReading(surface(null)).level).toBe('none');
+    expect(apiReading(surface({ requests: 0 })).level).toBe('none');
+    expect(apiReading(null)).toEqual({ level: 'waiting', figures: null });
+    expect(apiReading(undefined).level).toBe('waiting');
+  });
+
+  it('decides on the figures as shown: the share of server errors to one decimal, p95 in whole ms', () => {
+    // 0.996 % shows "1.0%": amber; 0.949 % shows "0.9%": no colour.
+    const amber = apiReading(surface({ requests: 25_000, serverErrors: 249 }));
+    expect(amber.figures).toMatchObject({ errorRate: 0.01, errorsLevel: 'amber' });
+    expect(formatErrorShare(amber.figures!.errorRate, 'en')).toBe('1.0%');
+    expect(apiReading(surface({ requests: 10_000, serverErrors: 94 })).figures).toMatchObject({ errorRate: 0.009, errorsLevel: 'ok' });
+    // 0.95 % exactly rounds up, from the whole counts.
+    expect(apiReading(surface({ requests: 2_000, serverErrors: 19 })).figures).toMatchObject({ errorRate: 0.01, errorsLevel: 'amber' });
+    // 4.96 % shows "5.0%": red; 4.94 % shows "4.9%": amber.
+    const red = apiReading(surface({ requests: 2_500, serverErrors: 124 }));
+    expect(red.figures).toMatchObject({ errorRate: 0.05, errorsLevel: 'red' });
+    expect(formatErrorShare(red.figures!.errorRate, 'en')).toBe('5.0%');
+    expect(apiReading(surface({ requests: 5_000, serverErrors: 247 })).figures).toMatchObject({ errorRate: 0.049, errorsLevel: 'amber' });
+    expect(apiReading(surface({ p95: 799.4 })).figures).toMatchObject({ p95: 799, p95Level: 'ok' });
+    expect(apiReading(surface({ p95: 799.5 })).figures).toMatchObject({ p95: 800, p95Level: 'amber' });
+    expect(apiReading(surface({ p95: 1_999.4 })).figures).toMatchObject({ p95: 1_999, p95Level: 'amber' });
+    expect(apiReading(surface({ p95: 1_999.5 })).figures).toMatchObject({ p95: 2_000, p95Level: 'red' });
+  });
+
+  it('writes the share of server errors with one decimal always, in the panel’s digits', () => {
+    expect(formatErrorShare(0.01, 'en')).toBe('1.0%');
+    expect(formatErrorShare(0, 'en')).toBe('0.0%');
+    expect(formatErrorShare(0.123, 'en')).toBe('12.3%');
+    expect(formatErrorShare(0.01, 'fa')).not.toMatch(/[0-9]/);
+  });
+
+  it('writes a duration in whole ms under a second, else in seconds to one place, cut so it never reads as a threshold it is under', () => {
+    expect(formatMs(42, 'en')).toBe('42 ms');
+    expect(formatMs(999.4, 'en')).toBe('999 ms');
+    expect(formatMs(999.6, 'en')).toBe('1 sec');
+    expect(formatMs(1000, 'en')).toBe('1 sec');
+    expect(formatMs(1250, 'en')).toBe('1.2 sec');
+    expect(formatMs(1_999, 'en')).toBe('1.9 sec');
+    expect(formatMs(2_000, 'en')).toBe('2 sec');
+    expect(formatMs(10_000, 'en')).toBe('10 sec');
+    expect(formatMs(42, 'fa')).not.toMatch(/[0-9]/);
+  });
+
+  it('names the minutes’ CSV by its surface, first and last minute', () => {
+    expect(apiCsvName('admin', [{ at: '2026-11-27T08:59:00.000Z' }, { at: '2026-11-27T09:58:00.000Z' }])).toBe('api-admin-20261127T0859Z-20261127T0958Z.csv');
   });
 });

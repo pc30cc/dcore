@@ -9,14 +9,15 @@ export interface HealthRoutesOptions {
 /**
  * Probes. /healthz answers from memory (is the process alive?); /readyz asks
  * PostgreSQL and Redis with short timeouts (should traffic come here?).
- * Neither is rate limited, and both log only problems.
+ * Neither is rate limited, both log only problems, and neither counts in
+ * the API's response time (`latency: false`).
  */
 export const healthRoutes: FastifyPluginAsyncZod<HealthRoutesOptions> = async (app, { readiness }) => {
   app.get(
     '/healthz',
     {
       logLevel: 'warn',
-      config: { rateLimit: false, pgBudget: 0 },
+      config: { rateLimit: false, pgBudget: 0, latency: false },
       schema: { tags: ['health'], summary: 'Liveness: the process is up', response: { 200: livenessSchema } },
     },
     async () => ({ status: 'ok' as const }),
@@ -27,7 +28,7 @@ export const healthRoutes: FastifyPluginAsyncZod<HealthRoutesOptions> = async (a
     {
       logLevel: 'warn',
       // One `SELECT 1`, shared by every probe inside READINESS_CACHE_MS.
-      config: { rateLimit: false, pgBudget: 1 },
+      config: { rateLimit: false, pgBudget: 1, latency: false },
       schema: {
         tags: ['health'],
         summary: 'Readiness: PostgreSQL and Redis answer',

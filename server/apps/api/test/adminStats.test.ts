@@ -168,6 +168,43 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect(plain.likesToday).toBe(4);
   });
 
+  it('passes the API’s response time on as the snapshot carries it; one written before it was recorded, or of a shape it refuses, reads null', async () => {
+    const k = h.app.keys;
+    await h.redis.set(k.workerHeartbeat(), JSON.stringify({ at: new Date(now - 5_000).toISOString(), workerId: 'w1' }), 'PX', 90_000);
+    await h.redis.set(k.statsLive(), snapshot(today), 'EX', 600);
+    let res = await get(superAdmin, '/v1/admin/stats/live');
+    expect(adminStatsLiveSchema.parse(res.json()).api).toBeNull();
+
+    const minute = (i: number) => new Date(Date.parse('2026-11-27T08:59:00.000Z') + i * 60_000).toISOString();
+    const api = {
+      surfaces: [
+        {
+          surface: 'app',
+          last5: { requests: 3100, p50: 42, p95: 180, p99: 420, capped: false, serverErrors: 4, throttled: 12 },
+          // Minute 20 over 10 s (its p95 a floor), server errors in minute 57.
+          minutes: Array.from({ length: 60 }, (_, i) => ({ at: minute(i), requests: 600, p95: i === 20 ? 10_000 : 180, capped: i === 20, serverErrors: i === 57 ? 3 : 0 })),
+        },
+        { surface: 'admin', last5: null, minutes: Array.from({ length: 60 }, (_, i) => ({ at: minute(i), requests: 0, p95: null, capped: false, serverErrors: 0 })) },
+      ],
+    };
+    // Yesterday's snapshot too: the response time does not belong to a day.
+    await h.redis.set(k.statsLive(), snapshot(back(1), { api }), 'EX', 600);
+    res = await get(superAdmin, '/v1/admin/stats/live');
+    expect(statements(res)).toBe(0);
+    const live = adminStatsLiveSchema.parse(res.json());
+    expect(live.api).toEqual(api);
+    expect(adminStatsLiveSchema.parse((await get(moderator, '/v1/admin/stats/live')).json()).api).toEqual(api);
+
+    // Figures of a surface this API does not know: only they read null, the rest of the snapshot stands.
+    await h.redis.set(k.statsLive(), snapshot(today, { api: { surfaces: [{ ...api.surfaces[0], surface: 'web' }, api.surfaces[1]] } }), 'EX', 600);
+    const refused = adminStatsLiveSchema.parse((await get(superAdmin, '/v1/admin/stats/live')).json());
+    expect(refused.api).toBeNull();
+    expect(refused.snapshotAt).not.toBeNull();
+    expect(refused.queues?.reports.count).toBe(4);
+    expect(refused.streams?.map((stream) => stream.name)).toEqual(['like', 'match', 'msg']);
+    expect(refused.jobs).not.toBeNull();
+  });
+
   it('reads a snapshot of another shape as none, one of yesterday for its queues only, and a missing beat as a stopped worker', async () => {
     const k = h.app.keys;
     await h.redis.set(k.statsLive(), '{"at": 1}', 'EX', 600);
@@ -391,9 +428,20 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect(body.places[0]).toMatchObject({ code: String(city.id), country: 'IR', women: 7, men: 6, nonBinary: null, total: 13 });
     expect(body.places[0]!.names?.en.length).toBeGreaterThan(0);
     expect(body.places[0]!.names?.fa.length).toBeGreaterThan(0);
+    // The city's centre from the city table, to 2 decimals (about a kilometre).
+    const record = h.app.cities.get(city.id)!;
+    const at = body.places[0]!.at!;
+    for (const [value, exact] of [
+      [at.lat, record.lat],
+      [at.lng, record.lng],
+    ] as const) {
+      expect(Math.abs(value * 100 - Math.round(value * 100))).toBeLessThan(1e-6);
+      expect(Math.abs(value - exact)).toBeLessThanOrEqual(0.005 + 1e-9);
+    }
     // Other's men and non-binary cells were withheld (no row): null, never 0 or a number to subtract from.
     expect(body.other).toEqual({ women: 13, men: null, nonBinary: null, total: 13 });
     const countries = adminStatsPlacesSchema.parse((await get(superAdmin, `/v1/admin/stats/places?by=country&day=${back(1)}`)).json());
+    // Countries unchanged: no centre.
     expect(countries.places).toEqual([{ code: 'TR', country: 'TR', women: 20, men: 10, nonBinary: null, total: 30 }]);
     expect(countries.other).toEqual({ women: null, men: null, nonBinary: null, total: 0 });
 

@@ -17,6 +17,7 @@ import {
   type AdminStatsSeries,
   type AdminStatsSources,
   type Locale,
+  type StatsApiSurface,
   type StatsInstallSource,
   type StatsSeriesMetric,
 } from '@app/shared';
@@ -24,7 +25,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useSyncExternalStore } from 'react';
 import { apiRequest } from './api';
 import type { CsvCell } from './csv';
-import { formatNumber } from './format';
+import { formatNumber, formatTime } from './format';
 
 /**
  * The dashboard's and the statistics page's reads (`GET /v1/admin/stats/*`)
@@ -500,6 +501,88 @@ export function currencyName(code: string, locale: Locale): string {
   }
 }
 
+// ─── The API's response time (`/`) ───────────────────────────────────────
+
+/** Under this many requests in the 5 minutes, the figures get no colour ("Few requests"). */
+export const API_FEW_REQUESTS = 50;
+/** p95 from which a surface is amber, and red. */
+export const API_P95_AMBER_MS = 800;
+export const API_P95_RED_MS = 2_000;
+/** The share of 5xx answers from which a surface is amber, and red. */
+export const API_ERRORS_AMBER = 0.01;
+export const API_ERRORS_RED = 0.05;
+/** The minutes the summary covers. */
+export const API_RECENT_MINUTES = 5;
+/** The last bucket's floor: a percentile in it reads "over 10 sec" (the server sends 10000 with `capped`). */
+export const API_CAP_MS = 10_000;
+
+/** `waiting`: no figures (no snapshot, or one an older background service wrote); `none`: no request in the 5 minutes. */
+export type ApiLevel = 'waiting' | 'none' | 'few' | 'ok' | 'amber' | 'red';
+export type ApiFigureLevel = 'ok' | 'amber' | 'red';
+
+export interface ApiReading {
+  level: ApiLevel;
+  /**
+   * The 5 minutes' requests, their average a minute, the percentiles in
+   * whole ms and the share of 5xx to one decimal of a percent (the figures
+   * as the card shows them, which its colours are decided on); null without
+   * figures.
+   */
+  figures: { requests: number; perMinute: number; p50: number; p95: number; capped: boolean; errorRate: number; p95Level: ApiFigureLevel; errorsLevel: ApiFigureLevel } | null;
+}
+
+const levelOf = (value: number, amber: number, red: number): ApiFigureLevel => (value >= red ? 'red' : value >= amber ? 'amber' : 'ok');
+
+/**
+ * One surface's last 5 minutes as the health card shows them: amber at p95
+ * ≥ 800 ms or 5xx ≥ 1 %, red at p95 ≥ 2000 ms or 5xx ≥ 5 %, and no colour
+ * under 50 requests (`few`; the figures keep their level for the table).
+ * The colours are decided on the figures as shown: p95 in whole ms, the
+ * share of 5xx rounded to one decimal (0.996 % shows "1.0 %" and is amber).
+ */
+export function apiReading(surface: StatsApiSurface | null | undefined): ApiReading {
+  if (!surface) return { level: 'waiting', figures: null };
+  const last5 = surface.last5;
+  if (!last5 || last5.requests === 0) return { level: 'none', figures: null };
+  const p95 = Math.round(last5.p95);
+  // To a tenth of a percent from the whole counts (no ratio rounded twice): 19 of 2,000 (0.95 %) shows and counts as 1.0 %.
+  const errorRate = Math.round((last5.serverErrors * 1_000) / last5.requests) / 1_000;
+  const p95Level = levelOf(p95, API_P95_AMBER_MS, API_P95_RED_MS);
+  const errorsLevel = levelOf(errorRate, API_ERRORS_AMBER, API_ERRORS_RED);
+  const worst: ApiFigureLevel = p95Level === 'red' || errorsLevel === 'red' ? 'red' : p95Level === 'amber' || errorsLevel === 'amber' ? 'amber' : 'ok';
+  return {
+    level: last5.requests < API_FEW_REQUESTS ? 'few' : worst,
+    figures: { requests: last5.requests, perMinute: last5.requests / API_RECENT_MINUTES, p50: Math.round(last5.p50), p95, capped: last5.capped, errorRate, p95Level, errorsLevel },
+  };
+}
+
+/** The share of server errors as the card shows it: always one decimal ("1.0%", "0.1%", "0.0%"). */
+export function formatErrorShare(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
+}
+
+/**
+ * A duration in ms in the panel's language: whole ms under a second ("180
+ * ms"), else seconds to one place, cut rather than rounded ("1.9 sec" for
+ * 1,999 ms), so a figure never reads as a threshold (2 sec) it is under.
+ */
+export function formatMs(ms: number, locale: Locale): string {
+  const whole = Math.round(ms);
+  if (whole < 1_000) return new Intl.NumberFormat(locale, { style: 'unit', unit: 'millisecond', unitDisplay: 'short', maximumFractionDigits: 0 }).format(whole);
+  return new Intl.NumberFormat(locale, { style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 1 }).format(Math.floor(whole / 100) / 10);
+}
+
+/** A rate a minute: whole from 10, else to one place ("0.4"). */
+export function formatPerMinute(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value);
+}
+
+/** The minutes' CSV file's name: `api-<surface>-<first minute>-<last minute>.csv`, the minutes as `YYYYMMDDTHHMMZ`. */
+export function apiCsvName(surface: StatsApiSurface['surface'], minutes: readonly { at: string }[]): string {
+  const compact = (iso: string | undefined) => `${(iso ?? '').slice(0, 16).replace(/[-:]/g, '')}Z`;
+  return `api-${surface}-${compact(minutes[0]?.at)}-${compact(minutes.at(-1)?.at)}.csv`;
+}
+
 // ─── Words ───────────────────────────────────────────────────────────────
 
 const DAY_STYLES = {
@@ -622,7 +705,7 @@ export function axisTicks(max: number, format: (value: number) => string, whole 
 
 // ─── Tables (a card's "Show table" and its CSV) ──────────────────────────
 
-export type StatsColumnKind = 'day' | 'month' | 'count' | 'percent' | 'ratio' | 'money' | 'span' | 'text';
+export type StatsColumnKind = 'day' | 'month' | 'time' | 'count' | 'percent' | 'ratio' | 'money' | 'span' | 'ms' | 'text';
 
 export interface StatsColumn {
   label: string;
@@ -633,7 +716,7 @@ export interface StatsColumn {
   narrow?: 'sm' | 'md';
 }
 
-/** A cell: a day, a count, a ratio (percent), decimal micros (money), seconds (span) or text; a string in a count column is shown as it is ("<5"). */
+/** A cell: a day, a time (ISO, shown as the time of day), a count, a ratio (percent), decimal micros (money), seconds (span), ms or text; a string in a count column is shown as it is ("<5"). */
 export type StatsCellValue = string | number | null;
 
 export interface StatsTable {
@@ -644,12 +727,14 @@ export interface StatsTable {
 /** A cell as the page shows it (the panel's digits and calendar); null is a dash. */
 export function statsCellText(value: StatsCellValue, column: StatsColumn, locale: Locale): string {
   if (value === null) return '—';
-  if (typeof value === 'string' && column.kind !== 'day' && column.kind !== 'month' && column.kind !== 'money' && column.kind !== 'text') return value;
+  if (typeof value === 'string' && column.kind !== 'day' && column.kind !== 'month' && column.kind !== 'time' && column.kind !== 'money' && column.kind !== 'text') return value;
   switch (column.kind) {
     case 'day':
       return formatStatsDay(String(value), locale);
     case 'month':
       return formatStatsMonth(String(value), locale);
+    case 'time':
+      return formatTime(String(value), locale);
     case 'count':
       return formatNumber(Number(value), locale);
     case 'percent':
@@ -660,6 +745,8 @@ export function statsCellText(value: StatsCellValue, column: StatsColumn, locale
       return formatMoney(String(value), column.currency ?? 'XXX', locale);
     case 'span':
       return formatSpan(Number(value), locale);
+    case 'ms':
+      return formatMs(Number(value), locale);
     case 'text':
       return String(value);
   }

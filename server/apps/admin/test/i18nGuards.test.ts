@@ -372,6 +372,7 @@ describe('server values the panel shows have words in every language', () => {
 const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
   fa: [
     'hosts.role.api',
+    'dashboard.api.app',
     'hosts.role.cdn',
     'devices.ios',
     'authority.ncmec',
@@ -389,6 +390,7 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
   ],
   tr: [
     'hosts.role.api',
+    'dashboard.api.app',
     'hosts.role.cdn',
     'devices.ios',
     'devices.android',
@@ -467,6 +469,7 @@ const NAMES_THE_API: readonly MessageKey[] = [
   'hosts.form.help',
   'hosts.role.api',
   'hosts.issue.api_required',
+  'dashboard.api.app',
   'providers.field.apiKey',
   'providers.field.apiSecret',
 ];

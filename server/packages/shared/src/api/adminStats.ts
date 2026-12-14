@@ -67,6 +67,27 @@ export const statsJobsSchema = z.object({ queue: z.string(), waiting: int, activ
 /** One provider's calls today: `ok` and `failed` (a provider that never answered, or answered 5xx, 429, 401 or 403). */
 export const providerTodaySchema = z.object({ name: providerHealthNameSchema, ok: int, failed: int });
 
+/**
+ * The API's response time of one surface (`app`: every matched route but the
+ * panel's, webhooks included; `admin`: the panel's `/v1/admin/` routes), from
+ * the 60 last complete UTC minutes. Durations in ms; a percentile over 10 s
+ * reads 10 000.
+ */
+export const statsApiSurfaceSchema = z.object({
+  surface: z.enum(['app', 'admin']),
+  /** The 5 last complete minutes; null: no request in them. `capped`: a percentile is over 10 s (its figure is a floor). */
+  last5: z
+    .object({ requests: int, p50: int, p95: int, p99: int, capped: z.boolean(), serverErrors: int, throttled: int })
+    .nullable(),
+  /**
+   * One per minute, oldest first; `at` the minute's start; `p95` null in a
+   * minute without a request; `capped`: that minute's p95 is over 10 s (its
+   * figure, 10 000, is a floor).
+   */
+  minutes: z.array(z.object({ at: timeSchema, requests: int, p95: int.nullable(), capped: z.boolean(), serverErrors: int })),
+});
+export type StatsApiSurface = z.infer<typeof statsApiSurfaceSchema>;
+
 export const adminStatsLiveSchema = z.object({
   at: timeSchema,
   day: statsDaySchema,
@@ -103,6 +124,8 @@ export const adminStatsLiveSchema = z.object({
   streams: z.array(statsStreamSchema).nullable(),
   jobs: z.array(statsJobsSchema).nullable(),
   providers: z.array(providerTodaySchema),
+  /** The API's response time (the background service's fold of the last hour); null: no snapshot, or one an older service wrote. */
+  api: z.object({ surfaces: z.array(statsApiSurfaceSchema) }).nullable(),
   /** Only with `dashboard.revenue`: today's payments per currency, by currency code (amounts of different currencies are never compared). */
   revenueToday: z.array(z.object({ currency: currencySchema, amountMicros: microsSchema, estimated: z.boolean() })).optional(),
   /** Only for the owner: pending storage deletes past a day, the deployment store's notices and recent storage changes. */
@@ -169,6 +192,8 @@ export const adminStatsPlacesSchema = z.object({
       country: countrySchema,
       /** City names (cities only, when the city table knows the id). */
       names: z.object({ en: z.string(), fa: z.string(), tr: z.string() }).optional(),
+      /** The city's centre in the city table, rounded to 2 decimals (cities only, when the table knows the id): public data, never a person's position. */
+      at: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
       women: cellSchema,
       men: cellSchema,
       nonBinary: cellSchema,

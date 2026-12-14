@@ -36,6 +36,7 @@ import { ClientPolicyHolder, clientPlugin } from './plugins/client.js';
 import { clientIpPlugin } from './plugins/clientIp.js';
 import { denyListPlugin } from './plugins/denyList.js';
 import { activityPlugin, type ActivityPluginOptions } from './plugins/activity.js';
+import { apiLatencyPlugin, type ApiLatencyPluginOptions } from './plugins/apiLatency.js';
 import { ApiLogController, errorsPlugin } from './plugins/errors.js';
 import { openapiPlugin } from './plugins/openapi.js';
 import { originsPlugin, type OriginsOptions } from './plugins/origins.js';
@@ -173,6 +174,8 @@ export interface AppDependencies {
   adminSystem?: AdminSystemRoutesOptions | undefined;
   /** The GIF provider's fetch, timeouts and clock (tests). */
   gif?: GifOptions | undefined;
+  /** The response-time histogram's clock and flush interval (tests). */
+  apiLatency?: ApiLatencyPluginOptions | undefined;
 }
 
 /** Inbound ids are kept only when they look like ids: they end up in every log line. */
@@ -333,6 +336,9 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
 
   await app.register(errorsPlugin);
   await app.register(bodyPlugin);
+  // Before every route (the CORS plugin's preflight included), so its onRoute hook sees them all, and
+  // before every other plugin's hooks, so its onRequest hook runs before any that could wait or answer.
+  await app.register(apiLatencyPlugin, deps.apiLatency ?? {});
   // First of the hooks, so that every later hook and handler runs inside the request's tally.
   await app.register(pgBudgetPlugin, { mode: config.pgBudget, counter: statementCounter });
   await app.register(securityPlugin, { adminOrigins: config.corsAdminOrigins });

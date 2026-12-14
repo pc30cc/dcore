@@ -246,6 +246,8 @@ export function createKeys(prefix: string) {
     statsLastDay: () => k('stats', 'last'),
     /** A revenue read for its parameters and the newest rolled-up day (JSON, kv-cache, 5 min). */
     statsRevenue: (lastDay: string, from: string, to: string, currency: string) => k('stats', 'rev', lastDay, from, to, currency),
+    /** The API's response-time histogram of a surface (`app`, `admin`) and UTC minute (minutes since the epoch): a hash, kv-core, 2 hours. */
+    apiLatency: (surface: string, minute: number) => k('apilat', surface, minute),
     /** The system/heartbeat beat (`{at, workerId}`, kv-core, 90 s); the same name as the worker's `heartbeatKey(prefix)`. */
     workerHeartbeat: () => k('worker', 'heartbeat'),
 

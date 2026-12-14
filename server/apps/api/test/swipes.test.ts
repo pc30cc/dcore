@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { conversationSchema, likesPageSchema, quickPassesPageSchema, swipesResponseSchema, viewsPageSchema, type Conversation } from '@app/shared';
 import { DECISIONS_TTL_SECONDS, FakeRealtimePublisher, likeWeek, nudgeMember, readShowCounts, replaceShadowbanned, showBucket, spamHour, utcDay } from '@app/shared/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -5,6 +6,9 @@ import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, row, rows, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { eventsOf, startPipeline, type Pipeline } from './socialSupport.js';
 import { hasInfrastructure } from './support.js';
+
+/** The counting script's source, as `@app/shared/server` reads it (Valkey names a script by the SHA-1 of its source). */
+const DECISIONS_SCRIPT_SOURCE = readFileSync(new URL('../../../packages/shared/src/server/deck/pq.lua', import.meta.url), 'utf8');
 
 /**
  * The swipe path end to end: the API (quotas, the like script, the match
@@ -70,6 +74,9 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
     const response = await call(h, '/v1/conversations', { token: user.token });
     expect(response.statusCode).toBe(200);
     await swipe(user, [{ target: h.app.publicIds.user.encode(h.app.ids.nextId()), action: 'pass' }]);
+    // The pass above is on no dealt card, so it runs no counting script: load it here, as an earlier batch would
+    // have on a running server, so a fresh server's first counted batch is not an EVAL fallback's extra trip.
+    await h.app.redis.script('LOAD', DECISIONS_SCRIPT_SOURCE);
   }
 
   async function setPlanFeature(plan: string, feature: string, value: unknown): Promise<void> {

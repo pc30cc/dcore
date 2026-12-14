@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { statsApiSurfaceSchema } from '../../api/adminStats.js';
 
 /**
  * The stats/live snapshot in Valkey (`stats:live`, JSON, 10 minutes), written
@@ -7,6 +8,10 @@ import { z } from 'zod';
  */
 
 const int = z.number().int().nonnegative();
+
+/** The API's response time of each surface (`GET /stats/live` passes it on as it is). */
+export const statsApiSnapshotSchema = z.object({ surfaces: z.array(statsApiSurfaceSchema) });
+export type StatsApiSnapshot = z.infer<typeof statsApiSnapshotSchema>;
 
 export const statsLiveSnapshotSchema = z.object({
   at: z.string(),
@@ -42,6 +47,13 @@ export const statsLiveSnapshotSchema = z.object({
     }),
   ),
   jobs: z.array(z.object({ queue: z.string(), waiting: int, active: int, delayed: int, failed: int })),
+  /**
+   * The API's response time; null in a snapshot written before it was
+   * recorded, and in one whose figures this schema refuses (a newer or older
+   * worker's shape): only these figures are lost, never the rest of the
+   * snapshot.
+   */
+  api: statsApiSnapshotSchema.nullable().default(null).catch(null),
 });
 export type StatsLiveSnapshot = z.infer<typeof statsLiveSnapshotSchema>;
 

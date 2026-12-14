@@ -1,15 +1,29 @@
 import type { AdminStatsPlaces } from '@app/shared';
 import { MapPin } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState, type ComponentType } from 'react';
 import { StackBar } from '@/components/charts/HBars';
 import { StatsCard } from '@/components/charts/StatsCard';
 import { ChartLegend } from '@/components/charts/TimeChart';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useI18n } from '@/i18n/useI18n';
 import { factsOf, formatNumber, regionName } from '@/lib/format';
 import { cardState, formatRatio, formatStatsDay, placeKinds, placesCsvName, useStatsPlaces, type PlaceKind } from '@/lib/stats';
 import { cn } from '@/lib/utils';
+import type { PlacesMapProps } from './PlacesMap';
+
+/**
+ * The map, its libraries and its shapes in a chunk of their own, asked for
+ * by this card only (never in the panel's first load). Should the chunk not
+ * load, the card keeps its table.
+ */
+const PlacesMap = lazy(() =>
+  import('./PlacesMap').then(
+    (module) => ({ default: module.PlacesMap }),
+    (): { default: ComponentType<PlacesMapProps> } => ({ default: () => null }),
+  ),
+);
 
 const SHOWN = 20;
 const GENDERS = ['women', 'men', 'nonBinary'] as const;
@@ -43,10 +57,11 @@ function restOf(other: Counts, places: readonly Counts[]): Counts {
  * under 10 is in Other, and a withheld cell (under 5, or one that would
  * let a smaller group be worked out) reads "Hidden"; so does an Other cell
  * the server withheld. The women to men ratio comes from published cells
- * only.
+ * only. A map of the same places is drawn above the table (PlacesMap).
  */
 export function PlacesCard({ className }: { className?: string | undefined }) {
-  const { t, locale } = useI18n();
+  const i18n = useI18n();
+  const { t, locale } = i18n;
   const [kind, setKind] = useState<PlaceKind>('city');
   const query = useStatsPlaces(kind);
   const data = query.data;
@@ -104,6 +119,9 @@ export function PlacesCard({ className }: { className?: string | undefined }) {
     >
       {data && rest && (
         <>
+          <Suspense fallback={<Skeleton aria-hidden="true" className="mx-auto aspect-[2.28/1] w-full max-w-[880px]" />}>
+            <PlacesMap i18n={i18n} kind={shownKind} places={data.places} name={name} />
+          </Suspense>
           <ChartLegend series={GENDERS.map((g) => ({ key: g, label: genderLabel[g], slot: SLOT[g] }))} bars />
           <div className="overflow-x-auto rounded-lg border">
             <Table>

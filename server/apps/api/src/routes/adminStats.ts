@@ -62,7 +62,7 @@ import { alertMembers } from '../services/storagePool.js';
  *   GET /v1/admin/stats/daily        ?metrics&from&to: one value per metric and day
  *   GET /v1/admin/stats/retention    ?from&to (sign-up days): day 1, 7 and 30 retention
  *   GET /v1/admin/stats/funnel       ?from&to (sign-up days): the furthest step reached
- *   GET /v1/admin/stats/places       ?by=city|country&day: active profiles by place and gender
+ *   GET /v1/admin/stats/places       ?by=city|country&day: active profiles by place and gender (a city with its centre)
  *   GET /v1/admin/stats/revenue      ?from&to&currency (dashboard.revenue): kept 5 minutes per newest day
  *   GET /v1/admin/stats/conversion   ?from&to (dashboard.revenue): paying within 7 and 30 days of signing up
  *   GET /v1/admin/stats/sources      ?from&to (dashboard.revenue): sign-ups by install source
@@ -107,6 +107,9 @@ function requireRevenue(app: FastifyInstance, request: FastifyRequest): void {
 }
 
 const cap = (n: number, limit: number) => ({ count: Math.min(n, limit), more: n > limit });
+
+/** A coordinate rounded to 2 decimals (about a kilometre). */
+const roundTo2 = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * A snapshot older than this, or one without a living worker, is not shown:
@@ -204,6 +207,8 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
       : null,
     streams: snapshot?.streams ?? null,
     jobs: snapshot?.jobs ?? null,
+    // As the worker folded it; null in a snapshot an older worker wrote.
+    api: snapshot?.api ?? null,
     providers: providerHealthNames.map((name) => ({
       name,
       ok: counters.get(providerHealth[name].ok) ?? 0,
@@ -405,7 +410,15 @@ export const adminStatsRoutes: FastifyPluginAsyncZod<{ now?: (() => number) | un
         .map(([code, counts]) => {
           if (by === 'country') return { code, country: code, ...counts };
           const city = app.cities.get(Number(code));
-          return { code, country: city?.country ?? 'ZZ', ...(city ? { names: { en: city.en || city.name, fa: city.fa || city.en || city.name, tr: city.tr || city.en || city.name } } : {}), ...counts };
+          if (!city) return { code, country: 'ZZ', ...counts };
+          return {
+            code,
+            country: city.country,
+            names: { en: city.en || city.name, fa: city.fa || city.en || city.name, tr: city.tr || city.en || city.name },
+            // The city table's centre (public data), never a person's position.
+            at: { lat: roundTo2(city.lat), lng: roundTo2(city.lng) },
+            ...counts,
+          };
         });
       // Places past the top 50 are counted in "other" too.
       const shown = new Set(listed.map((p) => p.code));

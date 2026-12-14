@@ -45,6 +45,7 @@ import { formatMoney, formatPercent, formatSpan, ratio, useStatsLive } from '@/l
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { StorageHealth } from '@/pages/app/storage/StorageCard';
+import { ApiHealth } from './ApiHealth';
 
 /** A table row's header cell (a code attribute, kept out of the JSX). */
 const ROW = 'row';
@@ -371,6 +372,8 @@ function HealthCard({ data }: { data: AdminStatsLive }) {
         </div>
         {/* Storage lines for the owner (the server sends them to owner sessions only). */}
         {data.storage && <StorageHealth storage={data.storage} />}
+        {/* Without a snapshot the card says once, below, that it waits for the background service. */}
+        <ApiHealth api={data.api} cardWaits={data.snapshotAt === null} />
         {data.snapshotAt === null ? (
           <Waiting />
         ) : (

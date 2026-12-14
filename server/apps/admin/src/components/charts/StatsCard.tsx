@@ -140,7 +140,7 @@ const NARROW_SHOWN = { sm: 'sm:hidden', md: 'md:hidden' } as const;
  */
 export function StatsTableView({ table, caption, className }: { table: StatsTable; caption: string; className?: string | undefined }) {
   const { locale } = useI18n();
-  const numeric = (column: StatsColumn) => column.kind !== 'day' && column.kind !== 'month' && column.kind !== 'text';
+  const numeric = (column: StatsColumn) => column.kind !== 'day' && column.kind !== 'month' && column.kind !== 'time' && column.kind !== 'text';
   const tucked = table.columns.map((column, i) => ({ column, i })).filter(({ column, i }) => i > 0 && column.narrow);
   return (
     <Table containerClassName={cn(SCROLL_BOX, 'max-h-96', className)}>

@@ -1,13 +1,18 @@
 import { expandGrants } from '@app/shared';
 import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '../src/i18n/messages';
-import { LIVE_POLL_MS } from '../src/lib/stats';
+import { saveBlob } from '../src/lib/download';
+import { formatTime } from '../src/lib/format';
+import { formatMs, LIVE_POLL_MS } from '../src/lib/stats';
 import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs } from './panel';
 
 /** The owner as the API describes it: every permission (`*` expanded). */
 const theOwner = { ...owner, permissions: expandGrants(['*']) };
-import { live, liveWaiting } from './statsFixtures';
+import { API_NORMAL, apiLive, live, liveWaiting } from './statsFixtures';
+
+vi.mock('../src/lib/download', async (original) => ({ ...(await original<object>()), saveBlob: vi.fn() }));
 
 /**
  * `/`: today's figures from `GET /v1/admin/stats/live` (no database read),
@@ -288,6 +293,208 @@ describe('the dashboard', () => {
     });
     expect(await screen.findByText('Not updated; trying again')).toBeTruthy();
     expect(screen.getByText('1,384')).toBeTruthy();
+  });
+});
+
+describe('the API’s response time on the health card', () => {
+  const CHART = 'API: the time 95% of requests stay under, a column a minute over the last hour';
+
+  /** The app's row (`app`) or the panel's line (`admin`) of the health card. */
+  async function surfaceOf(surface: 'app' | 'admin', title = 'System health'): Promise<HTMLElement> {
+    return (await cardOf(title)).querySelector<HTMLElement>(`[data-api-surface="${surface}"]`)!;
+  }
+  const figure = (row: HTMLElement, key: string) => row.querySelector<HTMLElement>(`[data-figure="${key}"] dd`)!;
+
+  it('shows the app’s last 5 minutes (requests a minute, median, 95 % under, server errors), then the panel’s on a smaller line', async () => {
+    renderPanel('/', liveApi());
+    const row = await surfaceOf('app');
+    expect(row.dataset['level']).toBe('ok');
+    expect(within(row).getByText('API')).toBeTruthy();
+    expect(within(row).getByText('Normal').className).toContain('text-success');
+    expect(figure(row, 'rate').textContent).toBe('620');
+    expect(figure(row, 'p50').textContent).toBe('42 ms');
+    expect(figure(row, 'p95').textContent).toBe('180 ms');
+    // The share keeps its one decimal.
+    expect(figure(row, 'errors').textContent).toBe('0.1%');
+    expect(within(row).getByText('Requests a minute')).toBeTruthy();
+    expect(within(row).getByText('95% under')).toBeTruthy();
+    expect(row.querySelector('[data-alert]')).toBeNull();
+    const card = await cardOf('System health');
+    expect(within(card).getByRole('heading', { level: 3, name: 'Response time · last 5 minutes' })).toBeTruthy();
+    // The panel's own requests: under 50 in the 5 minutes, so no colour.
+    const panel = await surfaceOf('admin');
+    expect(panel.dataset['level']).toBe('few');
+    expect(within(panel).getByText('Panel')).toBeTruthy();
+    expect(within(panel).getByText('Few requests').className).toContain('text-muted-foreground');
+    expect(panel.textContent).toContain('Requests a minute 8');
+    expect(panel.textContent).toContain('95% under 95 ms');
+    expect(panel.textContent).toContain('Server errors 0.0%');
+  });
+
+  it.each([
+    ['a 95 % time of 800 ms or more', { p95: 950 }, 'amber', 'Needs a look', 'text-warning', { p95: 'amber' }],
+    ['1 % server errors', { requests: 2000, serverErrors: 20 }, 'amber', 'Needs a look', 'text-warning', { errors: 'amber' }],
+    ['a 95 % time of 2 s or more', { p95: 2400 }, 'red', 'Problem', 'text-destructive', { p95: 'red' }],
+    ['5 % server errors', { requests: 1000, serverErrors: 50, p95: 900 }, 'red', 'Problem', 'text-destructive', { p95: 'amber', errors: 'red' }],
+  ] as const)('turns %s %s, the figure past its line in a pill with a sign', async (_what, last5, level, word, ink, alerts) => {
+    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
+    const row = await surfaceOf('app');
+    expect(row.dataset['level']).toBe(level);
+    expect(within(row).getByText(word).className).toContain(ink);
+    for (const key of ['rate', 'p50', 'p95', 'errors']) {
+      const alert = figure(row, key).querySelector<HTMLElement>('[data-alert]');
+      const expected = (alerts as Readonly<Record<string, string>>)[key];
+      expect(alert?.dataset['alert'], key).toBe(expected);
+      // Not by colour alone: a warning sign beside the figure.
+      if (expected) expect(alert!.querySelector('svg'), key).not.toBeNull();
+    }
+  });
+
+  it.each([
+    ['0.996 % of server errors', { requests: 25_000, serverErrors: 249 }, 'errors', '1.0%', 'amber'],
+    ['0.94 % of server errors', { requests: 5_000, serverErrors: 47 }, 'errors', '0.9%', 'ok'],
+    ['0.95 % of server errors', { requests: 2_000, serverErrors: 19 }, 'errors', '1.0%', 'amber'],
+    ['4.96 % of server errors', { requests: 2_500, serverErrors: 124 }, 'errors', '5.0%', 'red'],
+    ['4.94 % of server errors', { requests: 5_000, serverErrors: 247 }, 'errors', '4.9%', 'amber'],
+    ['a 95 % time of 799 ms', { p95: 799 }, 'p95', '799 ms', 'ok'],
+    ['a 95 % time of 800 ms', { p95: 800 }, 'p95', '800 ms', 'amber'],
+    ['a 95 % time of 1,999 ms', { p95: 1_999 }, 'p95', '1.9 sec', 'amber'],
+    ['a 95 % time of 2,000 ms', { p95: 2_000 }, 'p95', '2 sec', 'red'],
+  ] as const)('decides its colour on the figure as shown: %s reads %s', async (_what, last5, key, shown, level) => {
+    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
+    const row = await surfaceOf('app');
+    expect(figure(row, key).textContent).toBe(shown);
+    expect(row.dataset['level']).toBe(level);
+    expect(figure(row, key).querySelector<HTMLElement>('[data-alert]')?.dataset['alert']).toBe(level === 'ok' ? undefined : level);
+  });
+
+  it('gives no colour under 50 requests, and says when there was no request', async () => {
+    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, requests: 30, p95: 3000, serverErrors: 10 }, null) })));
+    const few = await surfaceOf('app');
+    expect(few.dataset['level']).toBe('few');
+    expect(within(few).getByText('Few requests').className).toContain('text-muted-foreground');
+    expect(few.querySelector('[data-alert]')).toBeNull();
+    expect(figure(few, 'p95').textContent).toBe('3 sec');
+    const none = await surfaceOf('admin');
+    expect(none.dataset['level']).toBe('none');
+    expect(within(none).getByText('No requests')).toBeTruthy();
+    expect(none.textContent).toContain('—');
+  });
+
+  it('reads a 95 % time over 10 s as “over 10 sec”', async () => {
+    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, p95: 10_000, p99: 10_000, capped: true }, API_NORMAL) })));
+    const row = await surfaceOf('app');
+    expect(figure(row, 'p95').textContent).toBe('over 10 sec');
+    expect(figure(row, 'p50').textContent).toBe('42 ms');
+    expect(row.dataset['level']).toBe('red');
+  });
+
+  it('shows the app’s row with no request as 0 a minute and dashes', async () => {
+    renderPanel('/', liveApi(() => live({ api: apiLive(null) })));
+    const row = await surfaceOf('app');
+    expect(row.dataset['level']).toBe('none');
+    expect(within(row).getByText('No requests').className).toContain('text-muted-foreground');
+    expect(figure(row, 'rate').textContent).toBe('0');
+    expect(figure(row, 'p50').textContent).toBe('—');
+    expect(figure(row, 'errors').textContent).toBe('—');
+  });
+
+  it.each([
+    ['an older background service writes none', () => live({ api: null }), true],
+    ['there is no snapshot', () => liveWaiting(), false],
+  ])('shows dashes and says once that it waits for the background service when %s', async (_when, answer, rowSaysIt) => {
+    renderPanel('/', liveApi(answer));
+    const row = await surfaceOf('app');
+    expect(row.dataset['level']).toBe('waiting');
+    for (const key of ['rate', 'p50', 'p95', 'errors']) expect(figure(row, key).textContent, key).toBe('—');
+    expect((await surfaceOf('admin')).textContent).toContain('—');
+    const card = await cardOf('System health');
+    // Once in the card: in the API's row when only its figures are missing, else where the card says it for everything.
+    expect(within(card).getAllByText('Waiting for the background service')).toHaveLength(1);
+    expect(within(row).queryByText('Waiting for the background service') !== null).toBe(rowSaysIt);
+    expect(within(card).queryByRole('button', { name: 'Last hour' })).toBeNull();
+  });
+
+  it('opens the last hour: a column a minute of the 95 % time, minutes with server errors marked (not by colour alone), its table and CSV', async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveBlob).mockClear();
+    renderPanel('/', liveApi());
+    const card = await cardOf('System health');
+    const toggle = within(card).getByRole('button', { name: 'Last hour' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // It names what it opens only while that is there.
+    expect(toggle.hasAttribute('aria-controls')).toBe(false);
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeNull();
+    const chart = within(card).getByRole('img', { name: CHART });
+    expect(chart.getAttribute('dir')).toBe('ltr');
+    // 60 minutes, one without a request (no column).
+    expect(chart.querySelectorAll('[data-minute]')).toHaveLength(59);
+    const marked = [...chart.querySelectorAll('[data-marked]')];
+    expect(marked.map((column) => column.getAttribute('data-minute'))).toEqual(['2026-11-27T09:56:00.000Z']);
+    expect(marked[0]!.querySelector('[data-mark]')).not.toBeNull();
+    expect(within(card).getByText('Minute with server errors')).toBeTruthy();
+
+    // The keyboard reads a minute.
+    chart.focus();
+    await user.keyboard('{End}');
+    const tip = document.getElementById(chart.getAttribute('aria-describedby')!)!;
+    expect(within(tip).getByText(formatTime('2026-11-27T09:58:00.000Z', 'en'))).toBeTruthy();
+    expect(within(tip).getByText('239 ms')).toBeTruthy();
+    expect(within(tip).getByText('659')).toBeTruthy();
+    // A minute whose 95 % time is over 10 s.
+    await user.keyboard('{Home}{ArrowRight>20/}');
+    expect(within(tip).getByText(formatTime('2026-11-27T09:19:00.000Z', 'en'))).toBeTruthy();
+    expect(within(tip).getByText('over 10 sec')).toBeTruthy();
+
+    const tableToggle = within(card).getByRole('button', { name: 'Show table' });
+    expect(tableToggle.hasAttribute('aria-controls')).toBe(false);
+    await user.click(tableToggle);
+    expect(document.getElementById(tableToggle.getAttribute('aria-controls')!)).not.toBeNull();
+    const table = within(card).getByRole('table', { name: CHART });
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(61);
+    expect(within(rows[0]!).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Minute', 'Requests', '95% under', 'Server errors']);
+    expect(within(rows[1]!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([formatTime('2026-11-27T08:59:00.000Z', 'en'), '600', '180 ms', '0']);
+    expect(within(rows[11]!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([formatTime('2026-11-27T09:09:00.000Z', 'en'), '0', '—', '0']);
+    expect(within(rows[21]!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([formatTime('2026-11-27T09:19:00.000Z', 'en'), '620', 'over 10 sec', '0']);
+
+    await user.click(within(card).getByRole('button', { name: 'Download CSV' }));
+    expect(saveBlob).toHaveBeenCalledTimes(1);
+    const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+    expect(name).toBe('api-app-20261127T0859Z-20261127T0958Z.csv');
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines[0]).toBe('Minute,Requests,95% under,Server errors');
+    expect(lines[1]).toBe('2026-11-27T08:59:00.000Z,600,180,0');
+    expect(lines[11]).toBe('2026-11-27T09:09:00.000Z,0,,0');
+    // Over 10 s: the words, not the floor as a figure.
+    expect(lines[21]).toBe('2026-11-27T09:19:00.000Z,620,over 10 sec,0');
+    expect(lines[58]).toBe('2026-11-27T09:56:00.000Z,657,237,3');
+
+    // The panel's minutes.
+    await user.click(within(card).getByRole('radio', { name: 'Panel' }));
+    const panelChart = within(card).getByRole('img', { name: 'Panel: the time 95% of requests stay under, a column a minute over the last hour' });
+    expect(panelChart.querySelectorAll('[data-marked]')).toHaveLength(0);
+  });
+
+  it('writes the figures in Persian digits in Persian, and a minute over 10 s in its words', async () => {
+    const user = userEvent.setup();
+    renderPanel('/', liveApi(), { locale: 'fa' });
+    const row = await surfaceOf('app', messages.fa['dashboard.health.title']);
+    expect(figure(row, 'rate').textContent).toBe('۶۲۰');
+    expect(figure(row, 'p50').textContent).not.toMatch(/[0-9]/);
+    expect(figure(row, 'errors').textContent).toBe(new Intl.NumberFormat('fa', { style: 'percent', minimumFractionDigits: 1 }).format(0.001));
+    expect(within(row).getByText(messages.fa['dashboard.api.state.ok'])).toBeTruthy();
+    const card = await cardOf(messages.fa['dashboard.health.title']);
+    const toggle = within(card).getByRole('button', { name: messages.fa['dashboard.api.lastHour'] });
+    await user.click(toggle);
+    const hour = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    await user.click(within(hour).getByRole('button', { name: messages.fa['stats.table.show'] }));
+    const rows = within(within(hour).getByRole('table')).getAllByRole('row');
+    const over = messages.fa['dashboard.api.over'].replace('{value}', formatMs(10_000, 'fa'));
+    expect(within(rows[21]!).getAllByRole('cell')[2]!.textContent).toBe(over);
+    expect(over).toMatch(/^بیش از ۱۰ /);
   });
 });
 

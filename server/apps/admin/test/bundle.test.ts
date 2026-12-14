@@ -14,6 +14,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const root = path.resolve(import.meta.dirname, '..');
 const ENTRY_MAX_BYTES = 450_000;
 const ZOD = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?zod[\\/]/;
+/** The places map's libraries and shapes (d3-geo with its d3-array, topojson-client, world-atlas). */
+const MAP_LIBS = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:d3-geo|d3-array|topojson-client|world-atlas)[\\/]/;
+const PLACES_MAP = /[\\/]src[\\/]pages[\\/]dashboard[\\/]stats[\\/]PlacesMap\.tsx$/;
 
 type Chunk = { fileName: string; isEntry: boolean; bytes: number; moduleIds: string[] };
 type Built = { chunks: Chunk[]; pages: Record<string, string> };
@@ -67,6 +70,23 @@ describe('production bundle', () => {
       expect(chunk.moduleIds.filter((id) => ZOD.test(id)), chunk.fileName).toEqual([]);
       expect(chunk.moduleIds.filter(sharedOnZod), chunk.fileName).toEqual([]);
     }
+  });
+
+  it.each(['index.fa.html', 'index.en.html', 'index.html'])('%s preloads none of the map’s libraries or shapes', (page) => {
+    for (const chunk of firstLoad(page)) {
+      expect(chunk.moduleIds.filter((id) => MAP_LIBS.test(id) || PLACES_MAP.test(id)), chunk.fileName).toEqual([]);
+    }
+  });
+
+  it('puts the places map, its libraries and its shapes in one chunk of their own, apart from the statistics page', () => {
+    const withMap = built.chunks.filter((chunk) => chunk.moduleIds.some((id) => MAP_LIBS.test(id) || PLACES_MAP.test(id)));
+    expect(withMap.map((chunk) => chunk.fileName)).toHaveLength(1);
+    const map = withMap[0]!;
+    expect(map.isEntry).toBe(false);
+    for (const lib of ['d3-geo', 'topojson-client', 'world-atlas']) expect(map.moduleIds.some((id) => id.includes(`${path.sep}${lib}${path.sep}`)), lib).toBe(true);
+    expect(map.moduleIds.some((id) => PLACES_MAP.test(id))).toBe(true);
+    // The card that asks for it is not in it.
+    expect(map.moduleIds.some((id) => /[\\/]PlacesCard\.tsx$/.test(id) || /[\\/]StatsPage\.tsx$/.test(id))).toBe(false);
   });
 
   it('still bundles zod for the pages that read the wire', () => {

@@ -208,9 +208,16 @@ describe('the statistics page', () => {
     expect(within(rows[1]!).getByText('۰٫۷۸')).toBeTruthy();
     expect(within(rows[2]!).getByText('۰٫۷۵')).toBeTruthy();
     expect(within(placesCard).getByRole('columnheader', { name: messages.fa['stats.places.ratio'] })).toBeTruthy();
+    // The map (its own chunk, loaded by the card) above the table: a dot per city, left to right in Persian too.
+    const map = await within(placesCard).findByRole('img');
+    expect(map.getAttribute('dir')).toBe('ltr');
+    expect(map.getAttribute('aria-label')).toContain('تهران');
+    expect(map.querySelectorAll('circle[data-city]')).toHaveLength(2);
+    expect(map.compareDocumentPosition(within(placesCard).getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const user = userEvent.setup();
     await user.click(within(placesCard).getByRole('radio', { name: messages.fa['stats.places.countries'] }));
     expect(await within(placesCard).findByText('ایران')).toBeTruthy();
+    expect((await within(placesCard).findByRole('img')).querySelector('path[data-code="IR"]')).not.toBeNull();
   });
 
   it('shows revenue in one currency, never converted, and reads another when picked', async () => {

@@ -11,6 +11,7 @@ import type {
   AdminStatsRevenue,
   AdminStatsSeries,
   AdminStatsSources,
+  StatsApiSurface,
   StatsSeriesMetric,
 } from '@app/shared';
 import { signupStageKeys, statsAddDays, statsDaysBetween } from '@app/shared';
@@ -21,6 +22,36 @@ import type { Call } from './panel';
 export const NOW = '2026-11-27T10:00:00.000Z';
 /** Yesterday (UTC) of {@link NOW}: the newest closed day. */
 export const LAST_DAY = '2026-11-26';
+
+/** The app's last 5 minutes, normal: 620 requests a minute, p95 180 ms, 0.1 % server errors. */
+export const API_NORMAL: NonNullable<StatsApiSurface['last5']> = { requests: 3100, p50: 42, p95: 180, p99: 420, capped: false, serverErrors: 4, throttled: 12 };
+/** The panel's own requests over the same minutes: fewer than 50, so without colour. */
+export const API_PANEL: NonNullable<StatsApiSurface['last5']> = { requests: 40, p50: 31, p95: 95, p99: 140, capped: false, serverErrors: 0, throttled: 0 };
+/** The first of the 60 minutes: the last complete one at {@link NOW} is 09:58 (UTC). */
+export const API_FIRST_MINUTE = '2026-11-27T08:59:00.000Z';
+
+/**
+ * One surface's hour as the background service folds it: minute 10 without
+ * a request, server errors in the minutes `errorsAt`, a 95 % time over 10 s
+ * (10 000, capped) in the minutes `cappedAt`.
+ */
+export function apiSurface(surface: StatsApiSurface['surface'], last5: StatsApiSurface['last5'], errorsAt: readonly number[] = [], cappedAt: readonly number[] = []): StatsApiSurface {
+  const first = Date.parse(API_FIRST_MINUTE);
+  return {
+    surface,
+    last5,
+    minutes: Array.from({ length: 60 }, (_, i) => {
+      const requests = i === 10 ? 0 : 600 + i;
+      const capped = cappedAt.includes(i);
+      return { at: new Date(first + i * 60_000).toISOString(), requests, p95: requests === 0 ? null : capped ? 10_000 : 180 + i, capped, serverErrors: errorsAt.includes(i) ? 3 : 0 };
+    }),
+  };
+}
+
+/** The live answer's `api`: the app (a minute over 10 s at 09:19, minute 20; server errors at 09:56, minute 57) and the panel. */
+export function apiLive(app: StatsApiSurface['last5'] = API_NORMAL, admin: StatsApiSurface['last5'] = API_PANEL): NonNullable<AdminStatsLive['api']> {
+  return { surfaces: [apiSurface('app', app, [57], [20]), apiSurface('admin', admin)] };
+}
 
 export function live(overrides: Partial<AdminStatsLive> = {}): AdminStatsLive {
   return {
@@ -58,6 +89,7 @@ export function live(overrides: Partial<AdminStatsLive> = {}): AdminStatsLive {
       { queue: 'push', waiting: 41, active: 4, delayed: 12, failed: 2 },
       { queue: 'maint', waiting: 0, active: 0, delayed: 0, failed: 0 },
     ],
+    api: apiLive(),
     providers: [
       { name: 'sms', ok: 271, failed: 6 },
       { name: 'push', ok: 18402, failed: 77 },
@@ -85,6 +117,7 @@ export function liveWaiting(): AdminStatsLive {
     queues: null,
     streams: null,
     jobs: null,
+    api: null,
     revenueToday: [],
   });
 }
@@ -148,8 +181,8 @@ export function places(call: Call): AdminStatsPlaces {
     kind: 'city',
     windowDays: 7,
     places: [
-      { code: '112931', country: 'IR', names: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, women: 812, men: 1043, nonBinary: 18, total: 1873 },
-      { code: '124665', country: 'IR', names: { en: 'Mashhad', fa: 'مشهد', tr: 'Meşhed' }, women: 233, men: 311, nonBinary: null, total: 544 },
+      { code: '112931', country: 'IR', names: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, at: { lat: 35.69, lng: 51.42 }, women: 812, men: 1043, nonBinary: 18, total: 1873 },
+      { code: '124665', country: 'IR', names: { en: 'Mashhad', fa: 'مشهد', tr: 'Meşhed' }, at: { lat: 36.3, lng: 59.61 }, women: 233, men: 311, nonBinary: null, total: 544 },
     ],
     other: { women: 236, men: 318, nonBinary: null, total: 554 },
   };

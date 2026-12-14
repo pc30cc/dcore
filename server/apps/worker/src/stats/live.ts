@@ -16,15 +16,17 @@ import type { Redis } from 'ioredis';
 import { takeLease } from '../lease.js';
 import type { JobContext } from '../queues/types.js';
 import { testAccountsOf } from '../services.js';
+import { readApiLatency } from './apiLatency.js';
 import { queueCounts } from './queueCounts.js';
 
 /**
  * `stats/live` (every minute, under a 50 s lease): the dashboard's snapshot
  * `stats:live` (10 minutes): today's counts and the review queues from
  * PostgreSQL (one statement), the people connected to Centrifugo, how many
- * of today's active set are test accounts, the write-behind streams and the
- * job queues. The API adds its real-time counters to it on each read. It
- * also keeps the test-account ids in `stats:testids`, so the API leaves them
+ * of today's active set are test accounts, the write-behind streams, the
+ * job queues and the API's response time of the last hour (`apilat:`, one
+ * pipeline; stats/apiLatency.ts). The API adds its real-time counters to it
+ * on each read. It also keeps the test-account ids in `stats:testids`, so the API leaves them
  * out of today's active people the moment they open the app (a flip moves
  * that set itself, at once; see `announceTestAccount`).
  */
@@ -107,8 +109,9 @@ export async function statsLiveJob(context: JobContext, now: number = Date.now()
 
   const streams = (await streamHealth(redis, keys, now)).map((h) => ({ name: h.name, length: h.length, waiting: streamWaiting(h), pending: h.pending, dead: h.dead, lagMs: h.lagMs }));
   const jobs = await queueCounts(redis, config.queuePrefix);
+  const api = await readApiLatency(redis, keys, now);
   const { day, ...counts } = db;
-  const snapshot: StatsLiveSnapshot = { at: new Date(now).toISOString(), day, online, testActive, db: counts, streams, jobs };
+  const snapshot: StatsLiveSnapshot = { at: new Date(now).toISOString(), day, online, testActive, db: counts, streams, jobs, api };
   await redis.set(keys.statsLive(), JSON.stringify(snapshot), 'EX', STATS_LIVE_TTL_SECONDS);
   return { leased: true, online, testActive };
 }

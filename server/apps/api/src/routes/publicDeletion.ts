@@ -158,9 +158,9 @@ export const publicDeletionRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.code(202).send(body);
   }
 
-  // Preflights of a script on the website (the forms need none).
+  // Preflights of a script on the website (the forms need none); a preflight is not the API's response time.
   for (const path of Object.values(accountDeletionRoutes)) {
-    app.options(path, { config: { cors, pgBudget: 0, rateLimit: false }, schema: { hide: true } }, async (_request, reply) => reply.code(204).send());
+    app.options(path, { config: { cors, pgBudget: 0, rateLimit: false, latency: false }, schema: { hide: true } }, async (_request, reply) => reply.code(204).send());
   }
 
   // ─── start ───────────────────────────────────────────────────────────────
