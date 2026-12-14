@@ -81,7 +81,7 @@ describe.skipIf(!hasInfrastructure)('admin: provider credentials', () => {
     const { res, body } = await list();
     expect(res.statusCode).toBe(200);
     expect(statements(res)).toBe(1);
-    expect(body!.items.map((item) => item.kind)).toEqual(['kavenegar', 'smsir', 'telnyx', 'play', 'bazaar', 'fcm']);
+    expect(body!.items.map((item) => item.kind)).toEqual(['kavenegar', 'smsir', 'telnyx', 'play', 'bazaar', 'fcm', 'gif']);
     expect(body!.items.find((item) => item.kind === 'fcm')!.env.known).toBe(false);
     expect((await list(adminRole)).res.statusCode).toBe(403);
     expect((await put('kavenegar', { enabled: true, settings: { template: 'otp' }, secrets: { apiKey: 'admin-role-key-1' } }, adminRole)).statusCode).toBe(403);

@@ -1,4 +1,4 @@
-import { providerSecretFields, type AdminProvider, type AdminProviderUpdate, type FieldIssue, type ProviderApplied, type ProviderKind, type ProviderSource, type SecretView } from '@app/shared';
+import { GIF_LOCALE_PATTERN, gifAdapters, gifRatings, providerSecretFields, type AdminProvider, type AdminProviderUpdate, type FieldIssue, type ProviderApplied, type ProviderKind, type ProviderSource, type SecretView } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
 import { asciiDigits } from './format';
 
@@ -11,9 +11,14 @@ import { asciiDigits } from './format';
 export interface SettingField {
   name: string;
   label: MessageKey;
-  input: 'text' | 'number' | 'email' | 'textarea';
+  /** `choice`: one of `choices`, drawn as a segmented control. */
+  input: 'text' | 'number' | 'email' | 'textarea' | 'choice';
+  choices?: readonly { value: string; label: MessageKey }[];
   /** Empty: null (only fields the API takes as null). */
   optional?: boolean;
+  /** A filled value must match it (the API's own pattern). */
+  pattern?: RegExp;
+  hint?: MessageKey;
   /** Shown only with this Bazaar access kind. */
   auth?: BazaarAuth;
 }
@@ -36,7 +41,11 @@ export const providerName: Readonly<Record<ProviderKind, MessageKey>> = {
   play: 'store.play',
   bazaar: 'store.bazaar',
   fcm: 'provider.fcm',
+  gif: 'provider.gif',
 };
+
+const GIF_ADAPTER_NAME = { klipy: 'providers.gif.klipy', giphy: 'providers.gif.giphy', tenor: 'providers.gif.tenor' } as const satisfies Record<(typeof gifAdapters)[number], MessageKey>;
+const GIF_RATING_NAME = { g: 'providers.field.rating.g', pg: 'providers.field.rating.pg' } as const satisfies Record<(typeof gifRatings)[number], MessageKey>;
 
 export const settingFields: Readonly<Record<ProviderKind, readonly SettingField[]>> = {
   kavenegar: [{ name: 'template', label: 'providers.field.template', input: 'text' }],
@@ -101,7 +110,34 @@ export const settingFields: Readonly<Record<ProviderKind, readonly SettingField[
       optional: true,
     },
   ],
+  gif: [
+    {
+      name: 'adapter',
+      label: 'providers.field.gifService',
+      input: 'choice',
+      choices: gifAdapters.map((value) => ({ value, label: GIF_ADAPTER_NAME[value] })),
+    },
+    {
+      name: 'rating',
+      label: 'providers.field.rating',
+      input: 'choice',
+      choices: gifRatings.map((value) => ({ value, label: GIF_RATING_NAME[value] })),
+    },
+    {
+      name: 'locale',
+      label: 'providers.field.locale',
+      input: 'text',
+      optional: true,
+      pattern: GIF_LOCALE_PATTERN,
+      hint: 'providers.field.locale.hint',
+    },
+  ],
 };
+
+/** A choice field's words for a stored value (the value itself when it is not one of the choices). */
+export function choiceLabel(field: SettingField, value: unknown): MessageKey | null {
+  return field.choices?.find((choice) => choice.value === value)?.label ?? null;
+}
 
 export const secretFields: Readonly<Record<ProviderKind, readonly SecretField[]>> = {
   kavenegar: [{ name: 'apiKey', label: 'providers.field.apiKey' }],
@@ -138,6 +174,7 @@ export const secretFields: Readonly<Record<ProviderKind, readonly SecretField[]>
       multiline: true,
     },
   ],
+  gif: [{ name: 'apiKey', label: 'providers.field.apiKey' }],
 };
 
 /** What a new entry starts from when neither the panel nor the deployment has one. */
@@ -148,6 +185,7 @@ const DEFAULTS: Readonly<Record<ProviderKind, Readonly<Record<string, string>>>>
   play: { packageName: '', rtdnAudience: '', rtdnPushServiceAccountEmail: '' },
   bazaar: { packageName: '', rsaPublicKey: '', auth: 'pishkhan', clientId: '' },
   fcm: { projectId: '' },
+  gif: { adapter: 'klipy', rating: 'g', locale: '' },
 };
 
 export interface ProviderForm {
@@ -214,6 +252,8 @@ export function settingProblems(kind: ProviderKind, form: ProviderForm): Record<
     if (!text) {
       if (!field.optional || (kind === 'bazaar' && field.name === 'clientId')) problems[`settings/${field.name}`] = 'form.required';
     } else if (field.input === 'number' && !/^\d{1,10}$/.test(asciiDigits(text))) {
+      problems[`settings/${field.name}`] = 'appConfig.error.invalid';
+    } else if ((field.pattern && !field.pattern.test(text)) || (field.choices && !choiceLabel(field, text))) {
       problems[`settings/${field.name}`] = 'appConfig.error.invalid';
     }
   }

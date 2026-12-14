@@ -34,6 +34,8 @@ export const deckPreviewStoredSchema = z.discriminatedUnion('status', [
     seenDropped: z.number().int(),
     filteredOut: z.number().int(),
     likersHidden: z.number().int(),
+    /** Absent in a result stored before the daily show cap. */
+    capped: z.number().int().default(0),
     current: z.array(entry),
     proposed: z.array(entry).nullable(),
   }),

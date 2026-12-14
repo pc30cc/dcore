@@ -147,6 +147,19 @@ export const deletedVia = codes('users', 'deleted_via', {
 });
 export type DeletedVia = (typeof deletedVia.names)[number];
 
+/**
+ * users.install_source (0064): where the install that made the account came
+ * from, mapped by the API from the installer the sign-up names; NULL (no
+ * installer named) is `unknown` in the statistics.
+ */
+export const installSource = codes('users', 'install_source', {
+  play: [1, 'Google Play'],
+  bazaar: [2, 'Cafe Bazaar'],
+  direct: [3, 'direct'],
+  other: [4, 'other'],
+});
+export type InstallSource = (typeof installSource.names)[number];
+
 /** users.flags bits. */
 export const userFlags = codes('users', 'flags', { test_account: [1, 'test account'] });
 
@@ -202,6 +215,19 @@ export const integrity = codes('devices', 'integrity', {
   strong: [3, 'strong'],
   failed: [4, 'failed'],
 });
+
+/**
+ * sessions.integrity: the tier of the Play Integrity verdict sent with the
+ * code request a phone sign-in made its session from (0058). `none`: no
+ * verdict was read; NULL in SQL (no tier) for sessions made any other way.
+ */
+export const sessionIntegrity = codes('sessions', 'integrity', {
+  none: [0, 'none'],
+  failed: [1, 'failed'],
+  basic: [2, 'basic'],
+  strong: [3, 'strong'],
+});
+export type SessionIntegrity = (typeof sessionIntegrity.names)[number];
 
 export const revokeReason = codes('sessions', 'revoke_reason', {
   logout: [1, 'logout'],
@@ -320,6 +346,7 @@ export const matchSource = codes('matches', 'source', {
   super_like: [2, 'super like'],
   request: [3, 'message request accepted'],
   item_like: [4, 'like on a photo or prompt'],
+  social: [5, 'social mode'],
 });
 export type ConversationSource = (typeof matchSource.names)[number];
 
@@ -366,6 +393,10 @@ export const messageFlags = codes('messages', 'flags', {
   hidden: [2, 'hidden by moderation'],
   warned: [4, 'sent after an "are you sure?" warning'],
   body_removed: [8, 'body removed after an unsend'],
+  view_once: [16, 'view-once photo'],
+  view_once_opened: [32, 'view-once photo opened'],
+  view_once_cleared: [64, 'view-once file deleted'],
+  harsh: [128, 'offensive term let through'],
 });
 
 export const reportContext = codes('reports', 'context', {
@@ -615,6 +646,8 @@ export const auditTarget = codes('audit_log', 'target_type', {
   support_reply: [21, 'support reply'],
   support_tag: [22, 'support tag'],
   storage: [23, 'storage'],
+  announcement: [24, 'announcement'],
+  help_article: [25, 'help article'],
 });
 export type AuditTarget = (typeof auditTarget.names)[number];
 
@@ -753,6 +786,25 @@ export const NOTIFY_FLAGS_DEFAULT = 15;
 // dashboard
 
 // content
+/** help_articles.topic: the help page's sections, in the order the app shows them. */
+export const helpTopic = codes('help_articles', 'topic', {
+  account: [1, 'account'],
+  profile: [2, 'profile'],
+  matching: [3, 'matching'],
+  chat_calls: [4, 'chat and calls'],
+  safety: [5, 'safety'],
+  subscriptions: [6, 'subscriptions'],
+  privacy: [7, 'privacy'],
+  sign_in: [8, 'sign in'],
+});
+export type HelpTopic = (typeof helpTopic.names)[number];
+
+/** help_articles.status: a draft is the panel's own; a published one is served. */
+export const helpArticleStatus = codes('help_articles', 'status', {
+  draft: [1, 'draft'],
+  published: [2, 'published'],
+});
+export type HelpArticleStatus = (typeof helpArticleStatus.names)[number];
 
 // revenue
 
@@ -775,6 +827,59 @@ export const campaignSendMode = codes('push_campaigns', 'send_mode', {
   local: [3, 'local'],
 });
 export type CampaignSendMode = (typeof campaignSendMode.names)[number];
+
+/** announcements.kind: how the app shows an announcement. */
+export const announcementKind = codes('announcements', 'kind', {
+  banner: [1, 'banner'],
+  dialog: [2, 'dialog'],
+});
+export type AnnouncementKind = (typeof announcementKind.names)[number];
+
+/** announcements.status: a draft and a published one change; an ended one is kept as it was. */
+export const announcementStatus = codes('announcements', 'status', {
+  draft: [1, 'draft'],
+  published: [2, 'published'],
+  ended: [3, 'ended'],
+});
+export type AnnouncementStatus = (typeof announcementStatus.names)[number];
+
+/** referrals.status: a claim waits for the invitee to qualify, then is rewarded, refused or expired. */
+export const referralStatus = codes('referrals', 'status', {
+  pending: [1, 'pending'],
+  rewarded: [2, 'rewarded'],
+  refused: [3, 'refused'],
+  expired: [4, 'expired'],
+});
+export type ReferralStatus = (typeof referralStatus.names)[number];
+
+/** referrals.refuse_reason: why a claim earned the inviter nothing. */
+export const referralRefuseReason = codes('referrals', 'refuse_reason', {
+  self: [1, 'self'],
+  same_device: [2, 'same device'],
+  inviter_inactive: [3, 'inviter not active'],
+  cap_reached: [4, 'cap reached'],
+  invitee_left: [5, 'invitee left'],
+});
+export type ReferralRefuseReason = (typeof referralRefuseReason.names)[number];
+
+/** social_plans.status: open, full at capacity, cancelled by the host, ended (6 h after the start), removed by the panel. */
+export const socialPlanStatus = codes('social_plans', 'status', {
+  open: [1, 'open'],
+  full: [2, 'full'],
+  cancelled: [3, 'cancelled'],
+  ended: [4, 'ended'],
+  removed: [5, 'removed'],
+});
+export type SocialPlanStatusName = (typeof socialPlanStatus.names)[number];
+
+/** social_plan_requests.status. */
+export const socialPlanRequestStatus = codes('social_plan_requests', 'status', {
+  pending: [1, 'pending'],
+  accepted: [2, 'accepted'],
+  declined: [3, 'declined'],
+  withdrawn: [4, 'withdrawn'],
+});
+export type SocialPlanRequestStatusName = (typeof socialPlanRequestStatus.names)[number];
 
 // app
 /** A new profile's review while the account waits (`pending_review`, 0038). */
@@ -896,18 +1001,38 @@ export const supportMessageKind = codes('support_messages', 'kind', {
 export type SupportMessageKind = (typeof supportMessageKind.names)[number];
 
 // system
+/** backup_runs.outcome: how a pg-backup run ended (where it stopped). */
+export const backupOutcome = codes('backup_runs', 'outcome', {
+  done: [0, 'done'],
+  not_written: [1, 'not written'],
+  upload_failed: [2, 'upload failed'],
+  offsite_settings: [3, 'off-site settings unusable'],
+  offsite_kept: [4, 'off-site copies kept'],
+  prune_failed: [5, 'prune failed'],
+});
+export type BackupOutcome = (typeof backupOutcome.names)[number];
+
+/** backup_runs.offsite: whether a run's file went off-site. */
+export const backupOffsite = codes('backup_runs', 'offsite', {
+  none: [0, 'not set up'],
+  uploaded: [1, 'uploaded'],
+  not_uploaded: [2, 'not uploaded'],
+});
+export type BackupOffsite = (typeof backupOffsite.names)[number];
 
 /** Every table, for the test that holds them against the SQL comments. */
 export const codeTables: readonly CodeTable<string>[] = [
   accountStatus,
   gender,
   deletedVia,
+  installSource,
   userFlags,
   consentKind,
   authProvider,
   platform,
   store,
   integrity,
+  sessionIntegrity,
   revokeReason,
   fieldType,
   promptKind,
@@ -965,12 +1090,20 @@ export const codeTables: readonly CodeTable<string>[] = [
   // dashboard
 
   // content
+  helpTopic,
+  helpArticleStatus,
 
   // revenue
 
   // growth
   campaignStatus,
   campaignSendMode,
+  announcementKind,
+  announcementStatus,
+  referralStatus,
+  referralRefuseReason,
+  socialPlanStatus,
+  socialPlanRequestStatus,
 
   // app
   profileReviewState,
@@ -990,4 +1123,6 @@ export const codeTables: readonly CodeTable<string>[] = [
   supportMessageKind,
 
   // system
+  backupOutcome,
+  backupOffsite,
 ];

@@ -1,5 +1,5 @@
 import { createHash, createPublicKey } from 'node:crypto';
-import { providerKinds, providerSecretFields, providerSecretSchemas, providerSettingsSchemas, type ProviderKind, type ProviderSource } from '@app/shared';
+import { providerKinds, providerSecretFields, providerSecretSchemas, providerSettingsSchemas, type GifAdapter, type GifRating, type ProviderKind, type ProviderSource } from '@app/shared';
 import { z } from 'zod';
 import { GOOGLE_TOKEN_URI, parseGoogleServiceAccount, type BazaarStoreConfig, type GoogleServiceAccount, type PlayStoreConfig } from './store.js';
 
@@ -35,6 +35,14 @@ export interface FcmAccount {
   privateKeyId?: string | undefined;
 }
 
+/** GIF search: the adapter, the content rating it is asked for, and its locale (null: the adapter's default). */
+export interface GifProviderConfig {
+  adapter: GifAdapter;
+  rating: GifRating;
+  locale: string | null;
+  apiKey: string;
+}
+
 /** Each kind's configuration as its client takes it. */
 export interface ProviderConfigs {
   kavenegar: { apiKey: string; template: string };
@@ -43,6 +51,7 @@ export interface ProviderConfigs {
   play: PlayStoreConfig;
   bazaar: BazaarStoreConfig;
   fcm: FcmAccount;
+  gif: GifProviderConfig;
 }
 
 /** What the deployment's environment gives, per kind (absent: not set). */
@@ -118,6 +127,7 @@ export function mainFingerprint<K extends ProviderKind>(kind: K, config: Provide
     case 'kavenegar':
     case 'smsir':
     case 'telnyx':
+    case 'gif':
       return providerFingerprint((config as ProviderConfigs['kavenegar']).apiKey);
     case 'play':
       return providerFingerprint((config as PlayStoreConfig).serviceAccount.privateKey);
@@ -239,6 +249,15 @@ export function providerConfigOf<K extends ProviderKind>(kind: K, settingsIn: Re
         if (error instanceof ProviderSettingsError) throw error;
         throw new ProviderSettingsError('/secrets/serviceAccountJson', 'credentials_invalid', 'not a service account');
       }
+    }
+    case 'gif': {
+      const gif: GifProviderConfig = {
+        adapter: settings['adapter'] as GifAdapter,
+        rating: settings['rating'] as GifRating,
+        locale: (settings['locale'] as string | null | undefined) ?? null,
+        apiKey: required(secrets, 'apiKey'),
+      };
+      return gif as ProviderConfigs[K];
     }
   }
   throw new Error(`unknown provider kind ${String(kind)}`);

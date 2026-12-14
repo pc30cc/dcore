@@ -1,0 +1,57 @@
+{
+  "data": [
+    {
+      "type": "gif",
+      "id": "xT4uQulxzV39haRFjG",
+      "url": "https://giphy.com/gifs/dance-happy-xT4uQulxzV39haRFjG",
+      "slug": "dance-happy-xT4uQulxzV39haRFjG",
+      "bitly_url": "https://gph.is/2z9TtX7",
+      "embed_url": "https://giphy.com/embed/xT4uQulxzV39haRFjG",
+      "username": "",
+      "source": "",
+      "title": "Happy Dance GIF",
+      "rating": "g",
+      "content_url": "",
+      "import_datetime": "2017-10-05 19:03:11",
+      "trending_datetime": "2026-12-10 08:15:02",
+      "images": {
+        "original": { "height": "480", "width": "480", "size": "3612880", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy.gif?cid=790b7611&rid=giphy.gif&ct=g", "mp4_size": "812345", "mp4": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy.mp4?cid=790b7611&rid=giphy.mp4&ct=g", "webp_size": "1543210", "webp": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy.webp?cid=790b7611&rid=giphy.webp&ct=g", "frames": "60", "hash": "2e0b0e4b2c9a1f3c" },
+        "fixed_width": { "height": "200", "width": "200", "size": "612331", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200w.gif?cid=790b7611&rid=200w.gif&ct=g", "mp4_size": "98764", "mp4": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200w.mp4?cid=790b7611&rid=200w.mp4&ct=g", "webp_size": "301442", "webp": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200w.webp?cid=790b7611&rid=200w.webp&ct=g" },
+        "fixed_width_still": { "height": "200", "width": "200", "size": "21544", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200w_s.gif?cid=790b7611&rid=200w_s.gif&ct=g" },
+        "fixed_width_small": { "height": "100", "width": "100", "size": "187220", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/100w.gif?cid=790b7611&rid=100w.gif&ct=g", "webp_size": "91220", "webp": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/100w.webp?cid=790b7611&rid=100w.webp&ct=g" },
+        "fixed_width_small_still": { "height": "100", "width": "100", "size": "7442", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/100w_s.gif?cid=790b7611&rid=100w_s.gif&ct=g" },
+        "fixed_height": { "height": "200", "width": "200", "size": "612331", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200.gif?cid=790b7611&rid=200.gif&ct=g", "webp_size": "301442", "webp": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200.webp?cid=790b7611&rid=200.webp&ct=g" },
+        "fixed_height_still": { "height": "200", "width": "200", "size": "21544", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/200_s.gif?cid=790b7611&rid=200_s.gif&ct=g" },
+        "downsized_still": { "height": "480", "width": "480", "size": "61022", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy_s.gif?cid=790b7611&rid=giphy_s.gif&ct=g" },
+        "original_still": { "height": "480", "width": "480", "size": "61022", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy_s.gif?cid=790b7611&rid=giphy_s.gif&ct=g" },
+        "preview_webp": { "height": "150", "width": "150", "size": "48812", "url": "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/xT4uQulxzV39haRFjG/giphy-preview.webp?cid=790b7611&rid=giphy-preview.webp&ct=g" }
+      },
+      "analytics_response_payload": "e=Z2lmX2lkPXhUNHVR",
+      "alt_text": "Happy dance"
+    },
+    {
+      "type": "gif",
+      "id": "3o7TKSjRrfIPjeiVyM",
+      "url": "https://giphy.com/gifs/3o7TKSjRrfIPjeiVyM",
+      "title": "Wave GIF",
+      "rating": "g",
+      "images": {
+        "fixed_width": { "height": "150", "width": "200", "size": "2250112", "url": "https://media0.giphy.com/media/3o7TKSjRrfIPjeiVyM/200w.gif?cid=790b7611&rid=200w.gif&ct=g", "webp_size": "1300450", "webp": "https://media0.giphy.com/media/3o7TKSjRrfIPjeiVyM/200w.webp?cid=790b7611&rid=200w.webp&ct=g" },
+        "fixed_width_still": { "height": "150", "width": "200", "size": "18210", "url": "https://media0.giphy.com/media/3o7TKSjRrfIPjeiVyM/200w_s.gif?cid=790b7611&rid=200w_s.gif&ct=g" },
+        "fixed_width_small": { "height": "75", "width": "100", "size": "520884", "url": "https://media0.giphy.com/media/3o7TKSjRrfIPjeiVyM/100w.gif?cid=790b7611&rid=100w.gif&ct=g", "webp_size": "260112", "webp": "https://media0.giphy.com/media/3o7TKSjRrfIPjeiVyM/100w.webp?cid=790b7611&rid=100w.webp&ct=g" }
+      }
+    },
+    {
+      "type": "gif",
+      "id": "l0HlBO7eyXzSZkJri",
+      "title": "Stickerless",
+      "rating": "g",
+      "images": {
+        "fixed_width": { "height": "200", "width": "200", "size": "412331", "url": "https://media.example.org/l0HlBO7eyXzSZkJri/200w.gif", "webp_size": "201442", "webp": "https://media.example.org/l0HlBO7eyXzSZkJri/200w.webp" },
+        "fixed_width_still": { "height": "200", "width": "200", "size": "21544", "url": "https://media.example.org/l0HlBO7eyXzSZkJri/200w_s.gif" }
+      }
+    }
+  ],
+  "pagination": { "total_count": 4999, "count": 3, "offset": 0 },
+  "meta": { "status": 200, "msg": "OK", "response_id": "f2c1aa3b6f0e7d1c" }
+}

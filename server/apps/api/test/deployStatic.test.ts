@@ -130,12 +130,41 @@ function objectStore(state: { up: boolean }): Server {
   });
 }
 
+/**
+ * Stands in for the API's GIF route behind the media origin: `kl:down` drops
+ * the connection (nginx's 502), `kl:gone` is not found, any other id answers
+ * a small WebP with the API's caching and the forwarding headers it saw.
+ */
+function gifApi(): Server {
+  return createHttpServer((req, res) => {
+    if (req.url?.startsWith('/gif/kl:down/')) {
+      req.socket.destroy();
+      return;
+    }
+    if (req.url?.startsWith('/gif/kl:gone/')) {
+      res.writeHead(404, { 'content-type': 'application/problem+json' }).end('{}');
+      return;
+    }
+    res
+      .writeHead(200, {
+        'content-type': 'image/webp',
+        'cache-control': 'public, max-age=60',
+        'set-cookie': 'a=b',
+        'x-seen-forwarded-for': String(req.headers['x-forwarded-for'] ?? ''),
+        'x-seen-cookie': String(req.headers.cookie ?? ''),
+        'x-seen-path': req.url ?? '',
+      })
+      .end('RIFF');
+  });
+}
+
 describe.skipIf(!available)('the static sites and the media origin on nginx (no-transform)', () => {
   const work = mkdtempSync(join(tmpdir(), 'static-nginx-'));
   const ports = { admin: 0, web: 0, media: 0 };
   let nginx: ChildProcess | undefined;
   const storeState = { up: false };
   const store = objectStore(storeState);
+  const gif = gifApi();
 
   function write(path: string, text: string): void {
     mkdirSync(dirname(join(work, path)), { recursive: true });
@@ -149,6 +178,9 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     await new Promise<void>((resolve) => store.listen(0, '127.0.0.1', resolve));
     const storeAddress = store.address();
     const storePort = typeof storeAddress === 'object' && storeAddress ? storeAddress.port : 0;
+    await new Promise<void>((resolve) => gif.listen(0, '127.0.0.1', resolve));
+    const gifAddress = gif.address();
+    const gifPort = typeof gifAddress === 'object' && gifAddress ? gifAddress.port : 0;
     const paths: [string, string][] = [
       ['/etc/nginx/snippets/', `${work}/snippets/`],
       ['/tmp/runtime/', `${work}/runtime/`],
@@ -179,6 +211,7 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     write('runtime/config.json', '{}\n');
     write('web/en/index.html', '<!doctype html><title>en</title>');
     write('web/404.html', '<!doctype html><title>404</title>');
+    write('web/i/index.html', '<!doctype html><title>invite</title>');
     write('web/_astro/a.css', 'body{}\n');
     write('web/media/a.png', 'png');
     write('web/.well-known/assetlinks.json', '[]\n');
@@ -202,6 +235,8 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
       ['@ORIGIN@', `127.0.0.1:${storePort}`],
       ['@BUCKET@', 'media'],
       ['@ORIGIN_SECRET@', 'x'.repeat(32)],
+      ['@API@', `127.0.0.1:${gifPort}`],
+      ['@RESOLVER@', '127.0.0.1'],
     ]);
     write('admin.conf', admin);
     write('web.conf', web);
@@ -248,6 +283,7 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
   afterAll(() => {
     nginx?.kill('SIGTERM');
     store.close();
+    gif.close();
     rmSync(work, { recursive: true, force: true });
   });
 
@@ -273,12 +309,24 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     ['web', 'GET', '/en', 301],
     ['web', 'POST', '/en/', 405],
     ['web', 'GET', '/%', 400],
+    // Every invite link is the one invite page; anything deeper is a miss.
+    ['web', 'GET', '/i/K7M2Q9TX', 200],
+    ['web', 'GET', '/i/k7m2q9tx/', 200],
+    ['web', 'GET', '/i/', 200],
+    ['web', 'GET', '/i/K7M2Q9TX/more', 404],
+    ['web', 'GET', '/i/.env', 404],
+    ['web', 'POST', '/i/K7M2Q9TX', 405],
     ['media', 'GET', '/a/b.jpg', 404],
     ['media', 'POST', '/a/b.jpg', 404],
     ['media', 'GET', '/%', 400],
     // The store down: nginx's own 502 page, not cached for the location's lifetime.
     ['media', 'GET', '/signed/a.jpg', 502],
     ['media', 'GET', '/bootstrap/origins.json', 502],
+    // GIFs: the API down or the id unknown, never cached; any other path under /gif/ is an unsigned miss.
+    ['media', 'GET', '/gif/kl:down/anim', 502],
+    ['media', 'GET', '/gif/kl:gone/still', 404],
+    ['media', 'POST', '/gif/kl:abc/anim', 404],
+    ['media', 'GET', '/gif/kl:abc/other', 404],
   ];
 
   it.each(html)('%s %s %s: HTML with a single Cache-Control that forbids transformation', async (site, method, path, status) => {
@@ -366,6 +414,7 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
       ['/missing/', 404],
       ['/_astro/', 404],
       ['/en', 301],
+      ['/i/K7M2Q9TX', 200],
     ] as const) {
       const answer = await fetchRaw(ports.web, path);
       expect(answer.status, path).toBe(status);
@@ -414,6 +463,33 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     } finally {
       storeState.up = false;
     }
+  });
+
+  it('serves a GIF from the API for good, with the edge\'s forwarding headers and without cookies', async () => {
+    const answer = await new Promise<{ status: number; headers: Record<string, string | string[] | undefined> }>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: ports.media,
+          path: '/gif/kl:abc-1_Z/anim',
+          headers: { 'x-forwarded-for': '203.0.113.7', cookie: 'session=x', authorization: 'Bearer x' },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers }));
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.headers['content-type']).toBe('image/webp');
+    expect(answer.headers['cache-control']).toBe('public, max-age=2592000, immutable');
+    expect(answer.headers['x-content-type-options']).toBe('nosniff');
+    expect(answer.headers['set-cookie']).toBeUndefined();
+    expect(answer.headers['x-seen-forwarded-for']).toBe('203.0.113.7');
+    expect(answer.headers['x-seen-cookie']).toBe('');
+    expect(answer.headers['x-seen-path']).toBe('/gif/kl:abc-1_Z/anim');
   });
 
   it('serves the health checks uncached', async () => {

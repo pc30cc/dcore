@@ -11,6 +11,10 @@ map $status $media_origins_cache {
     ~^(200|206|304)$ "public, max-age=300";
     default "no-store, no-transform";
 }
+map $status $media_gif_cache {
+    ~^(200|304)$ "public, max-age=2592000, immutable";
+    default "no-store, no-transform";
+}
 
 upstream media_store {
     server @ORIGIN@;
@@ -72,6 +76,37 @@ server {
         proxy_ignore_headers Set-Cookie;
 
         add_header Cache-Control $media_origins_cache always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # GIF files (`/gif/<id>/<still|anim>`): the API fetches each from the
+    # provider once and serves it; public, no link signature. The forwarding
+    # headers the edge set go on unchanged, so the API's per-address limit
+    # counts the client, not this proxy. The API is resolved per request, so
+    # this origin starts while the API is still down.
+    location ~ "^/gif/[a-z]{2}:[A-Za-z0-9_-]{1,64}/(still|anim)$" {
+        limit_except GET HEAD {
+            deny all;
+        }
+        resolver @RESOLVER@ valid=30s;
+        set $media_api "@API@";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header Range "";
+        proxy_pass http://$media_api$uri;
+
+        proxy_intercept_errors on;
+        error_page 400 403 404 = @missing;
+        error_page 500 502 503 504 = @unavailable;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Server;
+        proxy_ignore_headers Set-Cookie;
+
+        # A GIF never changes under its id.
+        add_header Cache-Control $media_gif_cache always;
         add_header X-Content-Type-Options "nosniff" always;
     }
 

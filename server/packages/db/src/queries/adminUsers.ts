@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
+import { accountViewSchema } from './account.js';
 import { moderationEffectSchema, revokeOutcomeSchema, type ModerationInput } from './safety.js';
 
 /**
@@ -39,6 +40,7 @@ export const adminUserSummaryRowSchema = adminUserRefRowSchema.extend({
   country: z.string().nullable(),
   createdAtMs: epochMs,
   lastActiveOn: z.string().nullable(),
+  locale: z.string(),
 });
 export type AdminUserSummaryRow = z.infer<typeof adminUserSummaryRowSchema>;
 
@@ -74,11 +76,13 @@ const promptRow = z.object({
   answer: z.string().nullable(),
   status: z.number().int().min(1).max(3),
   rejectReason: z.number().int().nullable(),
+  /** A voice prompt's recording and its length (0047). */
+  audioId: z.string().nullable().optional(),
+  audioMs: z.number().int().nullable().optional(),
 });
 export type AdminPromptRow = z.infer<typeof promptRow>;
 
 export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
-  locale: z.string(),
   gender: z.number().int().nullable(),
   birthDate: z.string().nullable(),
   deletedAtMs: epochMs.nullable(),
@@ -87,6 +91,9 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
   deletedVia: z.number().int().nullable(),
   restoreStatus: z.number().int().nullable(),
   onboardingStep: z.number().int(),
+  /** users.install_source and users.install_campaign (0064); absent from a view that predates them. */
+  installSource: z.number().int().nullable().optional(),
+  installCampaign: z.string().nullable().optional(),
   phoneOnFile: z.boolean(),
   googleOnFile: z.boolean(),
   heldNow: z.boolean(),
@@ -100,6 +107,9 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
       intention: z.number().int().nullable(),
       completeness: z.number().int(),
       version: z.number().int().positive(),
+      /** profiles.instagram and profiles.spotify (0057); absent from a view that predates them. */
+      instagram: z.string().nullable().optional(),
+      spotify: z.string().nullable().optional(),
       prompts: z.array(promptRow),
     })
     .nullable(),
@@ -168,7 +178,7 @@ export const adminUserList = defineQuery({ name: 'adminUsers.list', statements: 
   return rows.map((r) => adminUserSummaryRowSchema.parse(r.s));
 });
 
-export type AdminUserMatch = 'id' | 'phone' | 'order' | 'token' | 'name';
+export type AdminUserMatch = 'id' | 'phone' | 'order' | 'token' | 'name' | 'device';
 export interface AdminUserHit {
   summary: AdminUserSummaryRow;
   matchedBy: AdminUserMatch;
@@ -226,6 +236,56 @@ export const adminUserSearchByText = defineQuery(
            LIMIT 50`,
     );
     return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: r.by }));
+  },
+);
+
+const deviceUse = z.object({ id, lastUsedAtMs: epochMs });
+export interface AdminDeviceHit extends AdminUserHit {
+  device: z.infer<typeof deviceUse>;
+}
+
+/**
+ * A device id (the primary key): its account, and every account with a
+ * device of the same key (devices_fingerprint_idx, the newest 200 devices
+ * kept: the index holds the key only, so every device of that key is read
+ * and sorted, bounded by the size of the group), each with its device of
+ * that key last used. A device's last use
+ * is the later of its own last write and its sessions' last refresh
+ * (sessions_user_idx). The device's own account comes first (with the
+ * device asked for), then the others by last use; purged accounts are left
+ * out. One statement.
+ */
+export const adminUserSearchByDevice = defineQuery(
+  { name: 'adminUsers.searchByDevice', statements: 1 },
+  async (db, deviceId: string): Promise<AdminDeviceHit[]> => {
+    const rows = await many<{ s: unknown; device: unknown }>(
+      db,
+      sql`WITH target AS (
+            SELECT d.id, d.user_id, d.fingerprint_hash FROM devices d WHERE d.id = ${deviceId}::bigint),
+          seen AS (
+            SELECT t.id, 0 AS rank FROM target t
+            UNION ALL
+            (SELECT o.id, 1
+               FROM target t JOIN devices o ON o.fingerprint_hash = t.fingerprint_hash
+              WHERE t.fingerprint_hash IS NOT NULL AND o.fingerprint_hash IS NOT NULL AND o.id <> t.id
+              ORDER BY o.id DESC
+              LIMIT 200)),
+          used AS (
+            SELECT d.user_id, d.id, s.rank,
+                   greatest(d.updated_at, (SELECT max(se.refreshed_at) FROM sessions se WHERE se.user_id = d.user_id AND se.device_id = d.id)) AS last_used
+              FROM seen s JOIN devices d ON d.id = s.id),
+          best AS (
+            SELECT DISTINCT ON (x.user_id) x.user_id, x.id, x.rank, x.last_used
+              FROM used x
+             ORDER BY x.user_id, x.rank, x.last_used DESC, x.id DESC)
+          SELECT admin_user_summary(u) AS s,
+                 jsonb_build_object('id', b.id::text, 'lastUsedAtMs', ${ms(sql`b.last_used`)}) AS device
+            FROM best b JOIN users u ON u.id = b.user_id
+           WHERE u.status <> 8
+           ORDER BY b.rank, b.last_used DESC, u.id DESC
+           LIMIT 50`,
+    );
+    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: 'device', device: deviceUse.parse(r.device) }));
   },
 );
 
@@ -288,6 +348,9 @@ const reportRow = z.object({
   resolution: z.number().int().nullable(),
   resolvedAtMs: epochMs.nullable(),
   filed: z.boolean(),
+  reporterNotified: z.boolean(),
+  /** The automatic detector that filed it (`evidence.detector`; reporter NULL), while its evidence is kept. */
+  detector: z.string().nullable(),
 });
 export type AdminReportRow = z.infer<typeof reportRow>;
 
@@ -301,7 +364,9 @@ export const adminReportRowSql = sql`jsonb_build_object(
   'collecting', r.evidence_at IS NULL,
   'resolution', r.resolution,
   'resolvedAtMs', ${ms(sql`r.resolved_at`)},
-  'filed', EXISTS (SELECT 1 FROM report_filings f WHERE f.report_id = r.id))`;
+  'filed', EXISTS (SELECT 1 FROM report_filings f WHERE f.report_id = r.id),
+  'reporterNotified', r.reporter_notified,
+  'detector', CASE WHEN r.reporter_id IS NULL THEN r.evidence ->> 'detector' END)`;
 
 export function parseAdminReportRow(value: unknown): AdminReportRow {
   return reportRow.parse(value);
@@ -497,6 +562,8 @@ const sessionRow = z.object({
   store: z.number().int(),
   appVersion: z.number().int().nullable(),
   deviceId: id.nullable(),
+  /** sessions.integrity; null: no tier (not a phone sign-in, or older). */
+  integrity: z.number().int().nullable(),
 });
 export type AdminUserSessionRow = z.infer<typeof sessionRow>;
 
@@ -510,7 +577,7 @@ export const adminUserSessions = defineQuery({ name: 'adminUsers.sessions', stat
                                           'id', s.id::text, 'createdAtMs', ${ms(sql`id_time(s.id)`)}, 'refreshedAtMs', ${ms(sql`s.refreshed_at`)},
                                           'expiresAtMs', ${ms(sql`s.expires_at`)}, 'revokedAtMs', ${ms(sql`s.revoked_at`)},
                                           'revokeReason', s.revoke_reason, 'store', s.store, 'appVersion', s.app_version,
-                                          'deviceId', s.device_id::text) AS item
+                                          'deviceId', s.device_id::text, 'integrity', s.integrity) AS item
                                    FROM sessions s WHERE s.user_id = ${userId}::bigint
                                   ORDER BY s.id DESC
                                   LIMIT 50) x), '[]'::jsonb) AS items`,
@@ -541,6 +608,196 @@ export const adminUserConsents = defineQuery({ name: 'adminUsers.consents', stat
   return { found: row.found, value: z.array(consentRow).parse(row.items) };
 });
 
+// ─── The details tab ──────────────────────────────────────────────────────
+
+const detailsRow = z.object({
+  status: z.number().int().min(1).max(7),
+  locale: z.string(),
+  country: z.string().optional(),
+  notifyFlags: z.number().int(),
+  /** The profile's switches; absent before onboarding created the profile. */
+  profile: z
+    .object({
+      incognito: z.boolean(),
+      hideAge: z.boolean(),
+      hideDistance: z.boolean(),
+      showOnline: z.boolean(),
+      acceptCalls: z.boolean(),
+      modeMatch: z.boolean(),
+      uiTemplate: z.number().int().optional(),
+    })
+    .optional(),
+  preferences: accountViewSchema.shape.preferences,
+  location: accountViewSchema.shape.location,
+  fields: accountViewSchema.shape.fields,
+});
+export type AdminUserDetailsRow = z.infer<typeof detailsRow>;
+
+/**
+ * The details tab: the settings, discovery preferences, place and profile
+ * answers as account_view() reads them (any status but purged: null then,
+ * or for no account), in one statement. The place is the stored city and
+ * country (the travel stay only while it runs), never a cell or a point:
+ * neither is read here.
+ */
+export const adminUserDetails = defineQuery({ name: 'adminUsers.details', statements: 1 }, async (db, userId: string): Promise<AdminUserDetailsRow | null> => {
+  const row = await maybeOne<{ v: unknown }>(
+    db,
+    sql`SELECT jsonb_strip_nulls(jsonb_build_object(
+               'status', u.status,
+               'locale', u.locale,
+               'country', u.country,
+               'notifyFlags', u.notify_flags,
+               'profile', (
+                 SELECT jsonb_build_object(
+                          'incognito', p.incognito, 'hideAge', p.hide_age, 'hideDistance', p.hide_distance,
+                          'showOnline', p.show_online, 'acceptCalls', p.accept_calls, 'modeMatch', p.mode_match,
+                          'uiTemplate', p.ui_template)
+                   FROM profiles p WHERE p.user_id = u.id),
+               'preferences', (
+                 SELECT jsonb_build_object(
+                          'interestedIn', pr.interested_in, 'ageMin', pr.age_min, 'ageMax', pr.age_max,
+                          'maxDistanceKm', pr.max_distance_km, 'intents', pr.intents, 'flags', pr.flags,
+                          'filters', pr.filters, 'activeWithin', pr.active_within)
+                   FROM preferences pr WHERE pr.user_id = u.id),
+               'location', (
+                 SELECT jsonb_build_object(
+                          'cityId', l.home_city_id, 'country', l.country, 'source', l.source,
+                          'travel', CASE WHEN l.travel_until > now() THEN jsonb_build_object(
+                                      'cityId', l.travel_city_id, 'country', l.travel_country,
+                                      'untilMs', ${ms(sql`l.travel_until`)}) END)
+                   FROM user_locations l WHERE l.user_id = u.id),
+               'fields', coalesce((
+                 SELECT jsonb_agg(jsonb_build_object(
+                          'fieldId', v.field_id, 'option', v.opt, 'options', v.opts, 'number', v.num, 'text', v.txt)
+                        ORDER BY v.field_id)
+                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb))) AS v
+          FROM users u
+         WHERE u.id = ${userId}::bigint AND u.status <> 8`,
+  );
+  return row ? detailsRow.parse(row.v) : null;
+});
+
+const count = z.number().int().nonnegative();
+/** Rows per code of one column (only the codes that have rows). */
+const codeCounts = z.array(z.object({ code: z.number().int(), n: count }));
+
+const statsRow = z.object({
+  likes: z.object({ received: count, superReceived: count }),
+  matches: z.object({
+    total: count,
+    active: count,
+    sources: codeCounts,
+    /** Unmatched by the person, or by the other side (state 2, by `ended_by` against the person's side). */
+    endedByThem: count,
+    endedByOther: count,
+    /** States 3, 4 and 5. */
+    endedByBlock: count,
+    endedByAccount: count,
+    endedByAdmin: count,
+  }),
+  requests: z.object({ sent: codeCounts, received: codeCounts }),
+  conversations: z.object({
+    /** The matches looked at. */
+    matches: count,
+    withMessages: count,
+    bothWrote: count,
+    startedByThem: count,
+    /** Of the matches the other side wrote in first, the share the person wrote in too; null when there is none. */
+    replyRate: z.number().min(0).max(1).nullable(),
+  }),
+});
+export type AdminUserStatsRow = z.infer<typeof statsRow>;
+
+export interface AdminUserStatsWindows {
+  /** Likes received from `id_floor(now() - days)` on. */
+  likesDays: number;
+  /** The conversations: the newest `conversationMatches` matches made from `id_floor(now() - conversationDays)` on. */
+  conversationDays: number;
+  conversationMatches: number;
+}
+
+/** The message kinds a conversation figure counts: text, image, voice, GIF and the like note. */
+const SPOKEN_KINDS = sql`(1, 2, 3, 4, 6)`;
+
+/**
+ * A person's activity in figures, in one statement:
+ *
+ * - likes received within the window, from `likes` by `target_id` (the
+ *   primary key's prefix; partitions before the window pruned);
+ * - every match of the person, both sides (`matches_pair_key`,
+ *   `matches_hi_idx`), by state, source and who ended it;
+ * - message requests sent (`message_requests_from_idx`) and received
+ *   (`message_requests_to_idx`) by status, among the rows still stored;
+ * - over the newest matches of the window: who wrote first (the first
+ *   message of a counted kind) and whether the other side wrote too. Each
+ *   match's messages are read by `(match_id, id)` from the match's id on,
+ *   so partitions older than the match are pruned at run time, and the scan
+ *   stops at the first row that answers.
+ *
+ * Stored rows only: messages still in the write-behind stream are not here.
+ */
+export function adminUserStatsStatement(userId: string, windows: AdminUserStatsWindows): SqlFragment {
+  return sql`WITH mine AS (
+        SELECT m.id, m.state, m.source, m.ended_by, 1 AS side FROM matches m WHERE m.user_lo = ${userId}::bigint
+        UNION ALL
+        SELECT m.id, m.state, m.source, m.ended_by, 2 AS side FROM matches m WHERE m.user_hi = ${userId}::bigint
+      ), recent AS (
+        SELECT r.id FROM mine r
+         WHERE r.id >= id_floor(now() - make_interval(days => ${windows.conversationDays}::integer))
+         ORDER BY r.id DESC
+         LIMIT ${windows.conversationMatches}::integer
+      ), talk AS MATERIALIZED (
+        SELECT r.id, f.sender_id AS first_sender,
+               f.sender_id IS NOT NULL AND EXISTS (SELECT 1 FROM messages y
+                                                    WHERE y.match_id = r.id AND y.id >= r.id AND y.kind IN ${SPOKEN_KINDS}
+                                                      AND y.sender_id <> f.sender_id) AS both_wrote
+          FROM recent r
+          LEFT JOIN LATERAL (SELECT x.sender_id FROM messages x
+                              WHERE x.match_id = r.id AND x.id >= r.id AND x.kind IN ${SPOKEN_KINDS}
+                              ORDER BY x.id
+                              LIMIT 1) f ON true
+      )
+      SELECT ${exists(userId)} AS found,
+             jsonb_build_object(
+               'likes', (SELECT jsonb_build_object('received', count(l.id), 'superReceived', count(l.id) FILTER (WHERE l.kind = 2))
+                           FROM likes l
+                          WHERE l.target_id = ${userId}::bigint
+                            AND l.id >= id_floor(now() - make_interval(days => ${windows.likesDays}::integer))),
+               'matches', (SELECT jsonb_build_object(
+                                    'total', count(x.id), 'active', count(x.id) FILTER (WHERE x.state = 1),
+                                    'endedByThem', count(x.id) FILTER (WHERE x.state = 2 AND x.ended_by = x.side),
+                                    'endedByOther', count(x.id) FILTER (WHERE x.state = 2 AND x.ended_by <> x.side),
+                                    'endedByBlock', count(x.id) FILTER (WHERE x.state = 3),
+                                    'endedByAccount', count(x.id) FILTER (WHERE x.state = 4),
+                                    'endedByAdmin', count(x.id) FILTER (WHERE x.state = 5))
+                             FROM mine x)
+                          || jsonb_build_object('sources', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', s.source, 'n', s.n) ORDER BY s.source), '[]'::jsonb)
+                                                              FROM (SELECT x.source, count(x.id) AS n FROM mine x GROUP BY x.source) s)),
+               'requests', jsonb_build_object(
+                             'sent', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', s.status, 'n', s.n) ORDER BY s.status), '[]'::jsonb)
+                                        FROM (SELECT q.status, count(q.id) AS n FROM message_requests q
+                                               WHERE q.from_id = ${userId}::bigint GROUP BY q.status) s),
+                             'received', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', s.status, 'n', s.n) ORDER BY s.status), '[]'::jsonb)
+                                            FROM (SELECT q.status, count(q.id) AS n FROM message_requests q
+                                                   WHERE q.to_id = ${userId}::bigint GROUP BY q.status) s)),
+               'conversations', (SELECT jsonb_build_object(
+                                          'matches', count(t.id), 'withMessages', count(t.first_sender),
+                                          'bothWrote', count(t.id) FILTER (WHERE t.both_wrote),
+                                          'startedByThem', count(t.id) FILTER (WHERE t.first_sender = ${userId}::bigint),
+                                          'replyRate', (count(t.id) FILTER (WHERE t.first_sender <> ${userId}::bigint AND t.both_wrote))::float8
+                                                       / nullif(count(t.id) FILTER (WHERE t.first_sender <> ${userId}::bigint), 0))
+                                   FROM talk t)) AS stats`;
+}
+
+export const adminUserStats = defineQuery(
+  { name: 'adminUsers.stats', statements: 1 },
+  async (db, userId: string, windows: AdminUserStatsWindows): Promise<Found<AdminUserStatsRow>> => {
+    const row = await one<{ found: boolean; stats: unknown }>(db, adminUserStatsStatement(userId, windows));
+    return { found: row.found, value: statsRow.parse(row.stats) };
+  },
+);
+
 /** An audit row's target: an id, or 0 (the storage pool's deployment store is member 0). */
 const auditTargetId = z.string().regex(/^(0|[1-9][0-9]{0,18})$/);
 
@@ -567,11 +824,13 @@ export function parseAdminAuditRow(value: unknown): AdminAuditRow {
 
 /**
  * The audit rows (alias `l`) a caller who may not see shadowbans reads: not a
- * shadowban, not the lift of one, not an export filtered on shadowbans. In
- * the statement, so a page and an export's row count hold only rows it shows.
+ * shadowban, not the lift of one, not a bulk shadowban's summary, not an
+ * export filtered on shadowbans. In the statement, so a page and an export's
+ * row count hold only rows it shows.
  */
 export const auditWithoutShadowbansSql = sql`l.action <> 'user.shadowban'
   AND NOT (l.action = 'user.lift' AND l.detail ->> 'kind' IS NOT DISTINCT FROM 'shadowban')
+  AND NOT (l.action = 'user.bulk' AND l.detail ->> 'kind' IS NOT DISTINCT FROM 'shadowban')
   AND NOT (l.action = 'audit.export' AND l.detail #>> '{filters,action}' IS NOT DISTINCT FROM 'user.shadowban')`;
 
 /** The audit rows about the person (target user; audit_log_target_idx), newest first; `withShadowbans` false: {@link auditWithoutShadowbansSql}. */
@@ -648,6 +907,32 @@ export const adminSetTestAccount = defineQuery(
     };
   },
 );
+
+/** A person as one step of a bulk action reads them: their reference, state and language. */
+export interface AdminBulkStateRow {
+  ref: AdminUserRefRow;
+  status: number;
+  shadowbanned: boolean;
+  locale: string;
+}
+
+/**
+ * The person a step of a bulk action is about, read in that step's
+ * transaction with the row locked (the write that follows takes the same
+ * lock), so the state it decides on holds until the commit; null when there
+ * is no such account.
+ */
+export const adminBulkState = defineQuery({ name: 'adminUsers.bulkState', statements: 1 }, async (db, userId: string): Promise<AdminBulkStateRow | null> => {
+  const row = await maybeOne<{ ref: unknown; status: number; shadowbanned: boolean; locale: string }>(
+    db,
+    sql`SELECT admin_user_ref(u) AS ref, u.status, u.is_shadowbanned AS shadowbanned, u.locale
+          FROM users u
+         WHERE u.id = ${userId}::bigint
+           FOR UPDATE`,
+  );
+  if (!row) return null;
+  return { ref: adminUserRefRowSchema.parse(row.ref), status: row.status, shadowbanned: row.shadowbanned, locale: row.locale };
+});
 
 /** The person a report is about; null when there is no such report. */
 export const adminReportTarget = defineQuery({ name: 'adminUsers.reportTarget', statements: 1 }, async (db, reportId: string): Promise<string | null> => {
@@ -780,6 +1065,109 @@ export const adminRenameUser = defineQuery(
     if (row.renamed !== null) return { outcome: 'renamed', before: row.before ?? '', version: row.renamed, actionId: input.actionId, view };
     if (row.version !== input.version) return { outcome: 'stale', version: row.version };
     return { outcome: 'unchanged', view };
+  },
+);
+
+export type AdminLinksClearOutcome =
+  | { outcome: 'missing' }
+  | { outcome: 'unchanged'; view: AdminUserDetailRow }
+  | { outcome: 'cleared'; before: { instagram: boolean; spotify: boolean }; actionId: string; view: AdminUserDetailRow };
+
+/**
+ * An admin's removal of both profile links (profiles.instagram and
+ * profiles.spotify): the profile row locked, both set to NULL and a kind-7
+ * record (note `profile_links`) with the text reason's code, in one
+ * statement; nothing is written when neither is set. `before` says which
+ * were set (never their values). The view is read in the same statement
+ * (the caller sets the links on it from the outcome).
+ */
+export const adminClearProfileLinks = defineQuery(
+  { name: 'adminUsers.clearLinks', statements: 1 },
+  async (
+    db,
+    input: { userId: string; reasonCode: number; reasonText: string; actionId: string; adminId: number | null },
+  ): Promise<AdminLinksClearOutcome> => {
+    const row = await one<{ found: boolean; instagram: boolean | null; spotify: boolean | null; cleared: boolean; view: unknown }>(
+      db,
+      sql`WITH p AS (
+            SELECT x.user_id, x.instagram IS NOT NULL AS instagram, x.spotify IS NOT NULL AS spotify
+              FROM profiles x JOIN users u ON u.id = x.user_id
+             WHERE x.user_id = ${input.userId}::bigint AND u.status <> 8
+               FOR UPDATE OF x),
+          upd AS (
+            UPDATE profiles x SET instagram = NULL, spotify = NULL
+              FROM p
+             WHERE x.user_id = p.user_id AND (p.instagram OR p.spotify)
+            RETURNING x.user_id),
+          ins AS (
+            INSERT INTO moderation_actions (id, user_id, admin_id, kind, reason_code, reason_text, note)
+            SELECT ${input.actionId}::bigint, ${input.userId}::bigint, ${input.adminId}::integer, 7, ${input.reasonCode}::smallint,
+                   ${input.reasonText}::text, 'profile_links'
+              FROM upd
+            RETURNING id)
+          SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ${input.userId}::bigint AND u.status <> 8) AS found,
+                 (SELECT p.instagram FROM p) AS instagram, (SELECT p.spotify FROM p) AS spotify,
+                 EXISTS (SELECT 1 FROM ins) AS cleared,
+                 admin_user_view(${input.userId}::bigint) AS view`,
+    );
+    const view = viewOrNull.parse(row.view);
+    if (!row.found || view === null) return { outcome: 'missing' };
+    if (!row.cleared) return { outcome: 'unchanged', view };
+    return { outcome: 'cleared', before: { instagram: row.instagram === true, spotify: row.spotify === true }, actionId: input.actionId, view };
+  },
+);
+
+export type AdminBasicsOutcome =
+  | { outcome: 'missing' }
+  | { outcome: 'not_editable'; status: number }
+  | { outcome: 'not_their_ticket' }
+  | { outcome: 'unchanged'; view: AdminUserDetailRow }
+  | { outcome: 'changed'; before: { birthDate: string | null; gender: number | null }; view: AdminUserDetailRow };
+
+/**
+ * An admin's correction of the birth date or the gender (null: kept): the
+ * users row locked and written while the account is in status 2-6 and the
+ * support request named (if any) is the person's, in one statement. The
+ * triggers on users carry the values to discovery and social_discovery and
+ * move the profile's version. The view is read in the same statement,
+ * before those triggers run: the caller sets the new values on it and the
+ * profile's version one up. A purged account is `not_editable` (its
+ * tombstone row is there).
+ */
+export const adminUserBasics = defineQuery(
+  { name: 'adminUsers.basics', statements: 1 },
+  async (db, input: { userId: string; birthDate: string | null; gender: number | null; ticketId: string | null }): Promise<AdminBasicsOutcome> => {
+    const row = await one<{ status: number | null; birth_date: string | null; gender: number | null; ticket_ok: boolean; changed: boolean; view: unknown }>(
+      db,
+      sql`WITH u0 AS (
+            SELECT u.id, u.status, u.birth_date, u.gender FROM users u WHERE u.id = ${input.userId}::bigint FOR UPDATE),
+          ok AS (
+            SELECT ${input.ticketId}::bigint IS NULL
+                   OR EXISTS (SELECT 1 FROM support_tickets st
+                               WHERE st.id = ${input.ticketId}::bigint AND st.user_id = ${input.userId}::bigint) AS ticket),
+          upd AS (
+            UPDATE users x
+               SET birth_date = coalesce(${input.birthDate}::date, x.birth_date),
+                   gender = coalesce(${input.gender}::smallint, x.gender)
+              FROM u0, ok
+             WHERE x.id = u0.id AND u0.status BETWEEN 2 AND 6 AND ok.ticket
+               AND (coalesce(${input.birthDate}::date, x.birth_date), coalesce(${input.gender}::smallint, x.gender))
+                   IS DISTINCT FROM (x.birth_date, x.gender)
+            RETURNING x.id)
+          SELECT (SELECT u0.status FROM u0) AS status,
+                 (SELECT to_char(u0.birth_date, 'YYYY-MM-DD') FROM u0) AS birth_date,
+                 (SELECT u0.gender FROM u0) AS gender,
+                 (SELECT ok.ticket FROM ok) AS ticket_ok,
+                 EXISTS (SELECT 1 FROM upd) AS changed,
+                 admin_user_view(${input.userId}::bigint) AS view`,
+    );
+    if (row.status === null) return { outcome: 'missing' };
+    if (row.status < 2 || row.status > 6) return { outcome: 'not_editable', status: row.status };
+    if (!row.ticket_ok) return { outcome: 'not_their_ticket' };
+    const view = viewOrNull.parse(row.view);
+    if (view === null) return { outcome: 'missing' };
+    if (!row.changed) return { outcome: 'unchanged', view };
+    return { outcome: 'changed', before: { birthDate: row.birth_date, gender: row.gender }, view };
   },
 );
 

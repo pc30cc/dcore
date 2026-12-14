@@ -83,7 +83,11 @@ export const adminChatMessageSchema = z.object({
   id: idSchema,
   from: adminChatSideSchema,
   kind: messageKind.schema,
-  /** `messageFlags` names: risky, hidden, warned, body_removed. */
+  /**
+   * `messageFlags` names: risky, hidden, warned, body_removed, view_once
+   * (a view-once photo: shown as a card, never its file), view_once_opened,
+   * view_once_cleared, harsh.
+   */
   flags: z.array(z.string()),
   /**
    * As stored: a hidden or unsent message keeps its text while it exists.

@@ -23,9 +23,11 @@ import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys, useSessions, type AdminSession } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { PasskeysCard } from './PasskeysCard';
 
 /**
- * `/me/security`: the signed-in admin's sessions (sign out one, or everywhere) and their password.
+ * `/me/security`: the signed-in admin's sessions (sign out one, or everywhere), their password and, once
+ * the authenticator is set up and where the browser can use them, their passkeys.
  * While the API requires no second factor it says so first, and marks the sessions the password alone opened.
  */
 export function SecurityPage() {
@@ -112,6 +114,8 @@ export function SecurityPage() {
       </Card>
 
       <PasswordCard email={me?.email ?? ''} />
+
+      {me?.totpEnabled === true && <PasskeysCard />}
 
       <ConfirmDialog
         open={confirmAll}

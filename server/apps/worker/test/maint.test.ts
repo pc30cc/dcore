@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
-import { FakeRealtimePublisher, IdGenerator, createKeys, createPublicIds, utcDay } from '@app/shared/server';
+import { FakeRealtimePublisher, IdGenerator, cellCentre, createKeys, createPublicIds, homeCell, utcDay } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type JobContext } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
+import { TRAVEL_EXPIRE_CHUNK, travelExpireJob } from '../src/deck/travelExpire.js';
 import { ACTIVE_BATCH, activeDrainJob, PartitionsDeferredError, partitionsJob, previousDay, sessionsCleanupJob } from '../src/queues/maint.js';
 import type { WorkerServices } from '../src/services.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
@@ -180,5 +181,63 @@ describe.skipIf(!hasDatabase || !hasRedis)('maintenance jobs (PostgreSQL, Valkey
     expect(rows.map((r) => r.id)).not.toContain(oldRevoked);
     expect(rows.map((r) => r.id)).not.toContain(oldExpired);
     expect((await sessionsCleanupJob(context)).leased).toBe(false);
+  });
+  it('clears stays that have ended, in chunks, and refreshes the views, cards and decks of the people cleared', async () => {
+    // Home Tehran, travel Istanbul: r7 cells and their centres, as the API writes them.
+    const home = homeCell({ lat: 35.6892, lng: 51.389 });
+    const away = homeCell({ lat: 41.0138, lng: 28.9497 });
+    const [homeAt, awayAt] = [cellCentre(home), cellCentre(away)];
+    const person = async (travelEndsInMinutes: number | null): Promise<string> => {
+      const id = ids.nextId();
+      await db.admin.query(`INSERT INTO users (id, status, birth_date, gender, country, onboarding_step) VALUES ($1, 3, DATE '1990-01-01', 1, 'IR', 30)`, [id]);
+      const travels = travelEndsInMinutes !== null;
+      await db.admin.query(
+        `INSERT INTO user_locations (user_id, home_h3, home_geo, home_city_id, source, country, travel_h3, travel_geo, travel_city_id, travel_country, travel_until)
+         VALUES ($1, $2::bigint, ST_SetSRID(ST_MakePoint($3::float8, $4::float8), 4326)::geography, 112931, 1, 'IR',
+                 $5::bigint, CASE WHEN $5::bigint IS NOT NULL THEN ST_SetSRID(ST_MakePoint($6::float8, $7::float8), 4326)::geography END,
+                 CASE WHEN $5::bigint IS NOT NULL THEN 745044 END, CASE WHEN $5::bigint IS NOT NULL THEN 'TR' END,
+                 CASE WHEN $5::bigint IS NOT NULL THEN now() + make_interval(mins => $8::integer) END)`,
+        [id, home, homeAt.lng, homeAt.lat, travels ? away : null, awayAt.lng, awayAt.lat, travelEndsInMinutes ?? 0],
+      );
+      await redis.set(keys.raw('deck', id), 'x');
+      await redis.set(keys.raw('deckm', id), 'x');
+      return id;
+    };
+    const ended = await person(-10);
+    const endedLongAgo = await person(-60 * 24);
+    const running = await person(60);
+    const atHome = await person(null);
+    const crowd = await Promise.all(Array.from({ length: TRAVEL_EXPIRE_CHUNK }, () => person(-1)));
+
+    const { result, tally } = await statementCounter.measure(() => travelExpireJob(context));
+    expect(result).toEqual({ leased: true, ended: TRAVEL_EXPIRE_CHUNK + 2 });
+    // One statement a chunk: a full one, then the rest.
+    expect(tally.statements).toBe(2);
+    const { rows } = await db.admin.query<{ user_id: string; travel_h3: string | null; travel_until: Date | null }>(
+      `SELECT user_id::text, travel_h3::text, travel_until FROM user_locations WHERE user_id = ANY ($1::bigint[])`,
+      [[ended, endedLongAgo, running, atHome]],
+    );
+    const byId = new Map(rows.map((r) => [r.user_id, r]));
+    for (const id of [ended, endedLongAgo, atHome]) expect(byId.get(id), id).toMatchObject({ travel_h3: null, travel_until: null });
+    expect(byId.get(running)!.travel_h3).toBe(away);
+    const { rows: left } = await db.admin.query<{ n: string }>(`SELECT count(*)::text AS n FROM user_locations WHERE travel_until <= now()`);
+    expect(left[0]!.n).toBe('0');
+
+    for (const id of [ended, endedLongAgo, crowd[0]!]) {
+      expect(Number(await redis.get(keys.meVersion(id))), id).toBeGreaterThan(0);
+      expect(await redis.zscore(keys.profilesChanged(), id), id).not.toBeNull();
+      expect(await redis.exists(keys.raw('deck', id), keys.raw('deckm', id)), id).toBe(0);
+    }
+    for (const id of [running, atHome]) {
+      expect(await redis.get(keys.meVersion(id)), id).toBeNull();
+      expect(await redis.exists(keys.raw('deck', id)), id).toBe(1);
+    }
+
+    // Under its lease a second trigger does nothing; once it is free, nothing is due.
+    expect((await travelExpireJob(context)).leased).toBe(false);
+    await redis.del(keys.jobLease('maint-travel-expire'));
+    const idle = await statementCounter.measure(() => travelExpireJob(context));
+    expect(idle.result).toEqual({ leased: true, ended: 0 });
+    expect(idle.tally.statements).toBe(1);
   });
 });

@@ -30,6 +30,9 @@ import { HttpProblem } from '../lib/problem.js';
  *   GET /v1/admin/config?keys=a,b   config.read; every key of `adminConfigKeys`, or the ones named
  *   PUT /v1/admin/config/{key}      the key's own permission (config.write, config.legal, config.providers)
  *
+ * The keys written with `content.write` (the Explore tabs and collections)
+ * are read with `content.read` too, when the read names only such keys.
+ *
  * A write is one transaction: the row locked, its version compared with
  * `baseVersion` (409 `settings_changed` when it moved), the value checked
  * with its schema and the key's rules (422 at the field), written, and its
@@ -43,6 +46,19 @@ import { HttpProblem } from '../lib/problem.js';
  */
 
 const MAX_KEYS = 30;
+
+/** The keys the content writers own: readable with `content.read` when a read names only them. */
+const CONTENT_KEYS: ReadonlySet<string> = new Set(adminConfigKeyList.filter((key) => adminConfigKeys[key].write === 'content.write'));
+
+/** Whether `keys` (the query's list) names content keys only. */
+function namesContentOnly(keys: string | undefined): boolean {
+  if (keys === undefined) return false;
+  const named = keys
+    .split(',')
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0);
+  return named.length > 0 && named.every((k) => CONTENT_KEYS.has(k));
+}
 
 function itemOf(key: AdminConfigKey, row: ConfigValueRow | undefined): AdminConfigItem {
   const value = row?.value ?? null;
@@ -63,11 +79,18 @@ function storedOrNull<K extends AdminConfigKey>(key: K, value: unknown): AppConf
 
 export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
   const tags = ['admin'];
+  const configRead = app.requirePermission('config.read');
+  const contentRead = app.requirePermission('content.read');
 
   app.get(
     '/v1/admin/config',
     {
-      preHandler: app.requirePermission('config.read'),
+      preHandler: async (request, reply) => {
+        const principal = request.principal;
+        const roles = principal?.kind === 'admin' ? principal.roles : [];
+        const contentOnly = namesContentOnly(request.query.keys) && app.adminAuth.roles.allows(roles, 'config.read') !== true;
+        await (contentOnly ? contentRead : configRead)(request, reply);
+      },
       config: { pgBudget: 1 },
       schema: { tags, summary: 'The app settings the panel edits', querystring: adminConfigQuerySchema, response: { 200: adminConfigListSchema } },
     },
@@ -117,7 +140,7 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
           throw adminConflict('settings_changed', 'The setting was changed meanwhile; load it again and save from there.');
         }
         const before = storedOrNull(key, stored.value);
-        checkConfigRules(key, before, value, { production });
+        checkConfigRules(key, before, value, { production, field: (fieldKey) => app.cfg.get().fieldsByKey.get(fieldKey) });
         if (stored.exists && stableJson(stored.value) === stableJson(value)) {
           trail.unchanged();
           return { changed: false as const, value: stored.value };

@@ -16,6 +16,21 @@ import {
   likeWeeks,
   parseLikeEntry,
   parseMatchEntry,
+  markPriorityLike,
+  passLikers,
+  PRIORITY_LIKES_CAP,
+  QUICK_PASSES_CAP,
+  QUICK_PASSES_TTL_SECONDS,
+  readPassedLikers,
+  readQuickPasses,
+  readPriorityLikers,
+  readViewers,
+  recordViews,
+  forgetViews,
+  PROFILE_VIEWS_CAP,
+  PROFILE_VIEWS_TTL_SECONDS,
+  SECOND_LOOK_CAP,
+  SECOND_LOOK_TTL_SECONDS,
   countPendingLikes,
   MATCH_ENDED_TTL_SECONDS,
   quotaPeriod,
@@ -95,6 +110,10 @@ describe('like comments', () => {
     expect(swipe('esc\u001b[2J').success).toBe(false);
     expect(swipe('del\u007f').success).toBe(false);
     expect(swipe('two\nlines\tand a tab').success).toBe(true);
+    // A quick pass is a flag that is only ever true.
+    expect(swipeSchema.safeParse({ target: 'aaaaaaaaaaaaa', action: 'pass', quick: true }).success).toBe(true);
+    expect(swipeSchema.safeParse({ target: 'aaaaaaaaaaaaa', action: 'pass', quick: false }).success).toBe(false);
+    expect(swipeSchema.safeParse({ target: 'aaaaaaaaaaaaa', action: 'like', quick: true }).success).toBe(true);
     expect(isStorableText('a\u0000', 300)).toBe(false);
     expect(isStorableText('\u{1F600}'.repeat(300), 300)).toBe(true);
     expect(isStorableText('\u{1F600}'.repeat(301), 300)).toBe(false);
@@ -141,7 +160,8 @@ describe.skipIf(!hasRedis)('likes, matches and quotas in Valkey (Lua, prefixed k
 
   it('gives every key to the script under the deployment prefix', () => {
     const list = likeScriptKeys(keys, '1', '2', now);
-    expect(list).toHaveLength(32);
+    expect(list).toHaveLength(35);
+    expect(list.at(-1)).toBe(keys.quickPasses('1'));
     expect(list.every((k) => k.startsWith(prefix))).toBe(true);
   });
 
@@ -272,6 +292,26 @@ describe.skipIf(!hasRedis)('likes, matches and quotas in Valkey (Lua, prefixed k
     expect((await readConversationList(redis, keys, lo, 10)).items.map((i) => i.id)).toContain(other.id);
   });
 
+  it('arms both people’s first-message reminders with the announcement, keeping the first time on a repeat', async () => {
+    const [lo, hi] = [id(), id()];
+    const match = { id: id(), lo, hi, state: 1, flags: 3, source: 1, createdMs: now };
+    const due = keys.nudgeDue();
+    expect(await announceMatch(redis, keys, match, { nudgeDueMs: now + 1_000 })).toBe(true);
+    expect(Number(await redis.zscore(due, `${match.id}:${lo}:m`))).toBe(now + 1_000);
+    expect(Number(await redis.zscore(due, `${match.id}:${hi}:m`))).toBe(now + 1_000);
+    expect(await announceMatch(redis, keys, match, { nudgeDueMs: now + 9_000 })).toBe(true);
+    expect(Number(await redis.zscore(due, `${match.id}:${lo}:m`))).toBe(now + 1_000);
+    // Reminders off: nothing armed.
+    const quiet = { ...match, id: id() };
+    expect(await announceMatch(redis, keys, quiet)).toBe(true);
+    expect(await redis.zscore(due, `${quiet.id}:${lo}:m`)).toBeNull();
+    // An ended conversation is not announced, and arms nothing.
+    const ended = { ...match, id: id() };
+    await forgetMatch(redis, keys, ended);
+    expect(await announceMatch(redis, keys, ended, { nudgeDueMs: now })).toBe(false);
+    expect(await redis.zscore(due, `${ended.id}:${hi}:m`)).toBeNull();
+  });
+
   it('keeps super likers apart and drops a passed liker', async () => {
     const [a, b, c] = [id(), id(), id()];
     expect(await runLikeScript(redis, keys, like(a, c, { kind: 2 }))).toBe('liked');
@@ -284,6 +324,156 @@ describe.skipIf(!hasRedis)('likes, matches and quotas in Valkey (Lua, prefixed k
     const after = await readPendingLikes(redis, keys, c, now);
     expect(after.total).toBe(1);
     expect(after.buckets[0]!.superLikers).toEqual([]);
+  });
+
+  it('keeps a passed liker for Second Look: a like back is a match, a second pass forgets them', async () => {
+    const [me, liker, superLiker, stranger] = [id(), id(), id(), id()];
+    expect(await runLikeScript(redis, keys, like(liker, me))).toBe('liked');
+    expect(await runLikeScript(redis, keys, like(superLiker, me, { kind: 2 }))).toBe('liked');
+    // Only the two who liked are kept; a pass on someone who never liked keeps nothing.
+    expect(await passLikers(redis, keys, me, [liker, superLiker, stranger], now)).toBe(2);
+    expect((await readPendingLikes(redis, keys, me, now)).total).toBe(0);
+    expect((await readPassedLikers(redis, keys, me, now)).map((p) => p.id).sort()).toEqual([liker, superLiker].sort());
+    expect(await redis.ttl(keys.likesPassed(me))).toBeGreaterThan(SECOND_LOOK_TTL_SECONDS - 10);
+
+    // A like from Second Look is a match, and the liker leaves it.
+    const back = like(me, liker);
+    expect(await runLikeScript(redis, keys, back)).toBe('match');
+    expect((await streamFields('match')).filter((e) => e['m'] === back.matchId)).toHaveLength(1);
+    expect((await readPassedLikers(redis, keys, me, now)).map((p) => p.id)).toEqual([superLiker]);
+
+    // A second pass, from Second Look, is final: the like that follows is an ordinary one.
+    expect(await passLikers(redis, keys, me, [superLiker], now)).toBe(0);
+    expect(await readPassedLikers(redis, keys, me, now)).toEqual([]);
+    expect(await runLikeScript(redis, keys, like(me, superLiker))).toBe('liked');
+  });
+
+  it('forgets a pass once the liker likes again, after its keep window, past its cap and on a block', async () => {
+    const [me, again, old, blocked] = [id(), id(), id(), id()];
+    for (const liker of [again, old, blocked]) expect(await runLikeScript(redis, keys, like(liker, me))).toBe('liked');
+    const long = now - SECOND_LOOK_TTL_SECONDS * 1000 - 1000;
+    expect(await passLikers(redis, keys, me, [old], now)).toBe(1);
+    // Passed long ago.
+    await redis.zadd(keys.likesPassed(me), long, old);
+    // The old pass is outside the window: not listed and no match, and the next pass trims it away.
+    expect(await readPassedLikers(redis, keys, me, now)).toEqual([]);
+    expect(await runLikeScript(redis, keys, like(me, old))).toBe('liked');
+    expect(await passLikers(redis, keys, me, [again, blocked], now)).toBe(2);
+    expect(await redis.zscore(keys.likesPassed(me), old)).toBeNull();
+    expect((await readPassedLikers(redis, keys, me, now)).map((p) => p.id).sort()).toEqual([again, blocked].sort());
+
+    // Liked again after the pass: a pending like once more, not a Second Look one.
+    expect(await runLikeScript(redis, keys, like(again, me))).toBe('liked');
+    expect(await isLikePending(redis, keys, again, me, now)).toBe(true);
+    expect((await readPassedLikers(redis, keys, me, now)).map((p) => p.id)).toEqual([blocked]);
+
+    await clearPairLikes(redis, keys, me, blocked, now);
+    expect(await readPassedLikers(redis, keys, me, now)).toEqual([]);
+
+    // The newest passes are kept up to the cap.
+    const many = Array.from({ length: SECOND_LOOK_CAP + 5 }, () => id());
+    const capped = id();
+    for (const liker of many) await redis.sadd(keys.likesIn(capped, likeWeek(now)), liker);
+    for (const [i, liker] of many.entries()) await passLikers(redis, keys, capped, [liker], now + i);
+    const kept = await readPassedLikers(redis, keys, capped, now + many.length);
+    expect(kept).toHaveLength(SECOND_LOOK_CAP);
+    expect(kept[0]!.id).toBe(many.at(-1));
+    expect(kept.map((p) => p.id)).not.toContain(many[0]);
+  });
+
+  it('keeps a quick pass only on someone who was not a liker, newest first', async () => {
+    const [me, stranger, liker, plain] = [id(), id(), id(), id()];
+    expect(await runLikeScript(redis, keys, like(liker, me))).toBe('liked');
+    // The liker goes to Second Look whatever the flag; the stranger joins the quick passes; a pass without the flag keeps nothing.
+    expect(await passLikers(redis, keys, me, [stranger, liker, plain], now, new Set([stranger, liker]))).toBe(1);
+    expect(await readQuickPasses(redis, keys, me, now)).toEqual([{ id: stranger, at: now }]);
+    expect((await readPassedLikers(redis, keys, me, now)).map((p) => p.id)).toEqual([liker]);
+    const ttl = await redis.ttl(keys.quickPasses(me));
+    expect(ttl).toBeGreaterThan(QUICK_PASSES_TTL_SECONDS - 10);
+    expect(ttl).toBeLessThanOrEqual(QUICK_PASSES_TTL_SECONDS);
+
+    // A quick pass from Second Look is its second no: final, and not a quick pass either.
+    expect(await passLikers(redis, keys, me, [liker], now + 1, new Set([liker]))).toBe(0);
+    expect(await readPassedLikers(redis, keys, me, now)).toEqual([]);
+    expect((await readQuickPasses(redis, keys, me, now + 1)).map((p) => p.id)).toEqual([stranger]);
+
+    // Without a quick pass the key is never written.
+    const other = id();
+    expect(await passLikers(redis, keys, other, [stranger], now)).toBe(0);
+    expect(await redis.exists(keys.quickPasses(other))).toBe(0);
+  });
+
+  it('removes a quick pass on a like, a later pass, a match and a block, and keeps the newest within seven days', async () => {
+    const [me, liked, passed, matched, blocked] = [id(), id(), id(), id(), id()];
+    expect(await passLikers(redis, keys, me, [liked, passed, matched, blocked], now, new Set([liked, passed, matched, blocked]))).toBe(0);
+    expect((await readQuickPasses(redis, keys, me, now)).map((p) => p.id).sort()).toEqual([liked, passed, matched, blocked].sort());
+
+    // A like from anywhere (the like script).
+    expect(await runLikeScript(redis, keys, like(me, liked))).toBe('liked');
+    // A later pass that was not quick.
+    await passLikers(redis, keys, me, [passed], now + 1);
+    // A match made by the like script: the other liked first, then the passer liked back.
+    expect(await runLikeScript(redis, keys, like(matched, me))).toBe('liked');
+    expect(await runLikeScript(redis, keys, like(me, matched))).toBe('match');
+    expect((await readQuickPasses(redis, keys, me, now + 1)).map((p) => p.id)).toEqual([blocked]);
+    // A block (and a match made elsewhere) clears the pair both ways.
+    await clearPairLikes(redis, keys, blocked, me, now);
+    expect(await readQuickPasses(redis, keys, me, now + 1)).toEqual([]);
+
+    // Seven days: an older pass is not read, and the next quick pass trims it.
+    const old = id();
+    await redis.zadd(keys.quickPasses(me), now - QUICK_PASSES_TTL_SECONDS * 1000 - 1000, old);
+    expect(await readQuickPasses(redis, keys, me, now)).toEqual([]);
+    const fresh = id();
+    await passLikers(redis, keys, me, [fresh], now, new Set([fresh]));
+    expect(await redis.zscore(keys.quickPasses(me), old)).toBeNull();
+
+    // The newest passes are kept up to the cap.
+    const many = Array.from({ length: QUICK_PASSES_CAP + 5 }, () => id());
+    const capped = id();
+    for (const [i, person] of many.entries()) await passLikers(redis, keys, capped, [person], now + i, new Set([person]));
+    const kept = await readQuickPasses(redis, keys, capped, now + many.length);
+    expect(kept).toHaveLength(QUICK_PASSES_CAP);
+    expect(kept[0]!.id).toBe(many.at(-1));
+    expect(kept.map((p) => p.id)).not.toContain(many[0]);
+    // Several in one call: each with its own flag.
+    const [q1, q2, n1] = [id(), id(), id()];
+    const batch = id();
+    await passLikers(redis, keys, batch, [q1, n1, q2], now, new Set([q1, q2]));
+    expect((await readQuickPasses(redis, keys, batch, now)).map((p) => p.id).sort()).toEqual([q1, q2].sort());
+  });
+
+  it('keeps priority likes newest first, within the buckets\' lifetime and the cap', async () => {
+    const [me, a, b] = [id(), id(), id()];
+    await markPriorityLike(redis, keys, a, me, now - 1000);
+    await markPriorityLike(redis, keys, b, me, now);
+    expect([...(await readPriorityLikers(redis, keys, me, now)).keys()].sort()).toEqual([a, b].sort());
+    expect((await readPriorityLikers(redis, keys, me, now)).get(b)).toBe(now);
+    expect(await redis.ttl(keys.likesPriority(me))).toBeGreaterThan(0);
+    // Older than the buckets: not read.
+    expect([...(await readPriorityLikers(redis, keys, me, now + 37 * 86_400_000)).keys()]).toEqual([]);
+    const popular = id();
+    for (let i = 0; i < PRIORITY_LIKES_CAP + 3; i += 1) await markPriorityLike(redis, keys, id(), popular, now + i);
+    expect(await redis.zcard(keys.likesPriority(popular))).toBe(PRIORITY_LIKES_CAP);
+  });
+
+  it('keeps profile views, the latest first, within the window and the cap, never one\'s own, and forgets a blocked pair', async () => {
+    const [me, a, b] = [id(), id(), id()];
+    await recordViews(redis, keys, a, [me, a], now - 2000);
+    await recordViews(redis, keys, b, [me], now - 1000);
+    // A second view moves the viewer up.
+    await recordViews(redis, keys, a, [me], now);
+    expect(await readViewers(redis, keys, me, now)).toEqual([
+      { id: a, at: now },
+      { id: b, at: now - 1000 },
+    ]);
+    expect(await redis.exists(keys.profileViews(a))).toBe(0);
+    expect(await readViewers(redis, keys, me, now + PROFILE_VIEWS_TTL_SECONDS * 1000 + 1)).toEqual([]);
+    await forgetViews(redis, keys, me, a);
+    expect((await readViewers(redis, keys, me, now)).map((v) => v.id)).toEqual([b]);
+    const popular = id();
+    for (let i = 0; i < PROFILE_VIEWS_CAP + 2; i += 1) await recordViews(redis, keys, id(), [popular], now + i);
+    expect(await redis.zcard(keys.profileViews(popular))).toBe(PROFILE_VIEWS_CAP);
   });
 
   it('answers check while the buckets are incomplete, and flags the entry for the writer', async () => {

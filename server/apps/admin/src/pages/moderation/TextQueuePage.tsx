@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { UserRef } from '@/components/UserRef';
+import { PromptAnswer } from '@/components/moderation/VoiceAnswer';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
@@ -191,7 +192,7 @@ export function TextQueuePage() {
                   )}
                   {item.prompts.map((prompt) => (
                     <Part key={prompt.position} label={promptLabel(prompt)} state={prompt.status} reason={prompt.rejectReason}>
-                      {prompt.answer ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
+                      <PromptAnswer prompt={prompt} label={promptLabel(prompt)} />
                     </Part>
                   ))}
                 </dl>
@@ -222,7 +223,7 @@ export function TextQueuePage() {
             prompts: rejecting.prompts.map((p) => ({
               position: p.position,
               label: promptLabel(p),
-              hasText: p.answer !== null,
+              hasText: p.answer !== null || p.voice !== undefined,
               waiting: p.status === 'checking',
               state: p.status,
             })),

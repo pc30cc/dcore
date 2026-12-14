@@ -1,4 +1,4 @@
-import { acceptMessageRequest, declineMessageRequest, requestBox, sendMessageRequest, withdrawMessageRequest } from '@app/db';
+import { acceptMessageRequest, declineMessageRequest, requestBox, requestSender, sendMessageRequest, withdrawMessageRequest } from '@app/db';
 import {
   decodeCursor,
   encodeCursor,
@@ -10,14 +10,17 @@ import {
   type Conversation,
   type MessageRequestCreate,
   type MessageRequestsPage,
+  type RequestPeer,
   type SentRequest,
 } from '@app/shared';
 import {
   announceMatch,
   chatKeys,
+  earlyLinkText,
   holdDirectWrites,
   isoWeek,
   jobId,
+  keepSentRequest,
   KIND,
   largestIdAt,
   messageOf,
@@ -29,15 +32,20 @@ import {
   SEND_RECORD_TTL_SECONDS,
   useCounter,
   utcDay,
+  type CardSource,
   type EntitlementBase,
+  type PeerRenderContext,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
+import { cardAge, cardDistance } from './cards.js';
 import { ConversationService, type ListedPeer } from './conversations.js';
+import { gifOriginOf } from './gif/index.js';
 import { planLimit, sessionPlan } from './plans.js';
+import { SpamDetectors } from './spam.js';
 
 /**
  * Message requests (`/v1/message-requests`): a first message to someone not
@@ -50,7 +58,17 @@ import { planLimit, sessionPlan } from './plans.js';
  * included; a refusal gives the counted quota back. A request sent again
  * with the same client id within 15 minutes gets the same answer. The
  * recipient hears `request` and gets a push, unless they may not see the
- * sender (it then waits unseen, as in the inbox).
+ * sender (it then waits unseen, as in the inbox). The event's sender is the
+ * inbox's: one read once the send has committed (`requestSender()`), never
+ * inside the send's statement; that read checks the visibility again, and a
+ * sender hidden from the recipient meanwhile sends no event. A text with a
+ * link or a contact adds its target to the sender's early-links count in the
+ * step that keeps the retry record (no statement).
+ *
+ * The inbox shows each sender with what their card would show the
+ * recipient: the age and the rounded distance by the card's own rules
+ * ({@link cardAge}, {@link cardDistance}), and `superliked` for a pending
+ * super like; the sent box and the send's answer show plain summaries.
  *
  * A decline is never revealed: the sender's box shows it as pending, then
  * as expired; a new request to the same person is answered as for a
@@ -68,6 +86,27 @@ const cursorSchema = z.object({ i: z.string().regex(/^[1-9][0-9]{0,18}$/) });
 
 function nextUtcMidnight(now: number): number {
   return (Math.floor(now / DAY_MS) + 1) * DAY_MS;
+}
+
+function budget(request: FastifyRequest, statements: number): void {
+  if (request.pgTally?.budget !== undefined) request.pgTally.budget += statements;
+}
+
+/** A request's sender as the recipient sees them: the summary, the card's age and distance, and a pending super like. */
+function requestPeerOf(
+  ctx: PeerRenderContext,
+  senderId: string,
+  card: CardSource,
+  extras: { distanceM: number | null; superliked: boolean },
+): RequestPeer {
+  const age = cardAge(card);
+  const distance = cardDistance(card, extras.distanceM === null ? null : extras.distanceM / 1_000);
+  return {
+    ...peerSummaryOf(ctx, senderId, card),
+    ...(age !== undefined ? { age } : {}),
+    ...(distance ? { distance } : {}),
+    ...(extras.superliked ? { superliked: true as const } : {}),
+  };
 }
 
 export class RequestService {
@@ -172,24 +211,46 @@ export class RequestService {
       status: 'pending',
       at: wireTime(idTime(requestId)),
     };
-    await app.redis.set(onceKey, JSON.stringify(sent), 'EX', SEND_RECORD_TTL_SECONDS).catch((error: unknown) => this.log.warn({ err: error }, 'request: record not kept'));
-    if (outcome.told) await this.tell(userId, targetId, sent);
+    // The record and, for a text with a link or a contact (never a test account's), the target joining the
+    // sender's early-links count: one step. A failure is logged; the request is sent.
+    const early = !account.test && earlyLinkText(body.body);
+    const earlyCount = await keepSentRequest(app.redis, app.keys, { key: onceKey, value: JSON.stringify(sent), ttlSeconds: SEND_RECORD_TTL_SECONDS }, early ? { userId, targetId } : undefined).catch(
+      (error: unknown) => {
+        this.log.warn({ err: error }, 'request: record or early-links count not kept');
+        return 0;
+      },
+    );
+    if (outcome.told) await this.tell(userId, targetId, sent, cfg.app['likes.window_days']);
+    // Early links are looked at only when this request took the count to a new target at or past the threshold.
+    if (earlyCount > 0) await new SpamDetectors(app, this.request).earlyLinks(userId, earlyCount, body.body);
     return { request: sent, replayed: false };
   }
 
-  /** The recipient hears `request` and gets a push. */
-  private async tell(userId: string, targetId: string, sent: SentRequest): Promise<void> {
+  /**
+   * The recipient hears `request` (the sender as the inbox shows them: one
+   * statement) and gets a push. The read checks the visibility again (a block,
+   * ban or deletion may have landed since the send committed): a sender the
+   * recipient may no longer see sends no event at all, as their inbox no
+   * longer lists the request.
+   */
+  private async tell(userId: string, targetId: string, sent: SentRequest, likesWindowDays: number): Promise<void> {
     const { app } = this;
-    try {
-      const me = (await new ConversationService(app, this.request).peerSummaries([userId])).get(userId);
-      if (me && app.realtime) {
-        await app.realtime.publish(
-          userChannel(app.publicIds.user.encode(targetId)),
-          realtimeEnvelope('request', sent.id, Date.now(), { request: { id: sent.id, from: me.summary, body: sent.body, at: sent.at } }),
-        );
+    if (app.realtime) {
+      try {
+        budget(this.request, 1);
+        const sender = await requestSender(app.pg, userId, targetId, likesWindowDays);
+        const card = sender.visible ? parseCardSource(sender.card) : null;
+        if (card) {
+          await app.realtime.publish(
+            userChannel(app.publicIds.user.encode(targetId)),
+            realtimeEnvelope('request', sent.id, Date.now(), {
+              request: { id: sent.id, from: requestPeerOf(this.render(), userId, card, sender), body: sent.body, at: sent.at },
+            }),
+          );
+        }
+      } catch (error) {
+        this.log.warn({ err: error }, 'request: not published');
       }
-    } catch (error) {
-      this.log.warn({ err: error }, 'request: not published');
     }
     await app.jobs
       .add('push', 'send', jobId('send', 'request', sent.id), { type: 'request', userId: targetId, requestId: sent.id }, { attempts: 3, backoffMs: 5_000 })
@@ -204,7 +265,7 @@ export class RequestService {
       if (!decoded) throw new HttpProblem('bad_request', { detail: 'The cursor is not valid.' });
       before = decoded.i;
     }
-    const rows = await requestBox(app.pg, userId, box, limit, before);
+    const rows = await requestBox(app.pg, userId, box, limit, before, app.cfg.get().app['likes.window_days']);
     // Paged on the rows scanned: a hidden sender (a block, a shadowban) shortens the page, never ends the box.
     const page = rows.slice(0, limit);
     const items: MessageRequestsPage['items'] = [];
@@ -213,7 +274,7 @@ export class RequestService {
       if (!card) continue;
       items.push({
         id: row.id,
-        peer: peerSummaryOf(this.render(), row.peerId, card),
+        peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row) : peerSummaryOf(this.render(), row.peerId, card),
         body: row.body,
         status: requestStatus.name(row.status),
         at: wireTime(idTime(row.id)),
@@ -286,7 +347,7 @@ export class RequestService {
         if (first) {
           await app.realtime.broadcast(
             [userId, fromId].map((uid) => userChannel(app.publicIds.user.encode(uid))),
-            realtimeEnvelope('message', first.id, idTime(first.id), messageOf({ publicIds: app.publicIds }, first)),
+            realtimeEnvelope('message', first.id, idTime(first.id), messageOf({ publicIds: app.publicIds, gifOrigin: gifOriginOf(app) }, first)),
           );
         }
       } catch (error) {

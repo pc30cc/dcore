@@ -2,15 +2,22 @@ import {
   statsAddDays,
   statsDay,
   statsDaysBetween,
+  statsInstallSources,
+  statsLtvDays,
+  type AdminStatsArppu,
   type AdminStatsConversion,
   type AdminStatsFunnel,
   type AdminStatsLive,
+  type AdminStatsLtv,
   type AdminStatsModeration,
   type AdminStatsPlaces,
+  type AdminStatsRenewals,
   type AdminStatsRetention,
   type AdminStatsRevenue,
   type AdminStatsSeries,
+  type AdminStatsSources,
   type Locale,
+  type StatsInstallSource,
   type StatsSeriesMetric,
 } from '@app/shared';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -67,6 +74,10 @@ export const statsKeys = {
   places: (kind: PlaceKind) => ['stats', 'places', kind] as const,
   revenue: (range: StatsRange, currency: string | null) => ['stats', 'revenue', range.from, range.to, currency ?? ''] as const,
   conversion: (range: StatsRange) => ['stats', 'conversion', range.from, range.to] as const,
+  sources: (range: StatsRange) => ['stats', 'sources', range.from, range.to] as const,
+  ltv: (range: StatsRange, currency: string | null) => ['stats', 'ltv', range.from, range.to, currency ?? ''] as const,
+  arppu: (range: StatsRange) => ['stats', 'arppu', range.from, range.to] as const,
+  renewals: (range: StatsRange) => ['stats', 'renewals', range.from, range.to] as const,
   moderation: (range: StatsRange) => ['stats', 'moderation', range.from, range.to] as const,
 };
 
@@ -142,6 +153,50 @@ export function useStatsConversion(range: StatsRange, enabled: boolean) {
   return useQuery({
     queryKey: statsKeys.conversion(range),
     queryFn: ({ signal }) => apiRequest<AdminStatsConversion>(`/v1/admin/stats/conversion?${rangeQuery(range)}`, { signal }),
+    enabled,
+    staleTime: DAILY_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Sign-ups by install source (`dashboard.revenue`): never requested without it. */
+export function useStatsSources(range: StatsRange, enabled: boolean) {
+  return useQuery({
+    queryKey: statsKeys.sources(range),
+    queryFn: ({ signal }) => apiRequest<AdminStatsSources>(`/v1/admin/stats/sources?${rangeQuery(range)}`, { signal }),
+    enabled,
+    staleTime: DAILY_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Cohort LTV in one currency (`dashboard.revenue`): never requested without it. */
+export function useStatsLtv(range: StatsRange, currency: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: statsKeys.ltv(range, currency),
+    queryFn: ({ signal }) => apiRequest<AdminStatsLtv>(`/v1/admin/stats/ltv?${rangeQuery(range)}${currency ? `&currency=${currency}` : ''}`, { signal }),
+    enabled,
+    staleTime: DAILY_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Net per paying person by month (`dashboard.revenue`): never requested without it. */
+export function useStatsArppu(range: StatsRange, enabled: boolean) {
+  return useQuery({
+    queryKey: statsKeys.arppu(range),
+    queryFn: ({ signal }) => apiRequest<AdminStatsArppu>(`/v1/admin/stats/arppu?${rangeQuery(range)}`, { signal }),
+    enabled,
+    staleTime: DAILY_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Failed and recovered renewals (`dashboard.revenue`): never requested without it. */
+export function useStatsRenewals(range: StatsRange, enabled: boolean) {
+  return useQuery({
+    queryKey: statsKeys.renewals(range),
+    queryFn: ({ signal }) => apiRequest<AdminStatsRenewals>(`/v1/admin/stats/renewals?${rangeQuery(range)}`, { signal }),
     enabled,
     staleTime: DAILY_STALE_MS,
     placeholderData: keepPreviousData,
@@ -288,6 +343,60 @@ export function cohortTable(lines: readonly CohortLine[]): CohortLine[] {
 
 export const cellRate = (cell: CohortCell | null | undefined): number | null => (cell ? ratio(cell.reached, cell.base) : null);
 
+// ─── LTV ─────────────────────────────────────────────────────────────────
+
+/** Net micros and the sign-ups they were measured on. */
+export interface LtvCell {
+  net: string;
+  signups: number;
+}
+
+export interface LtvLine {
+  /** The first day of the week (or of the range, for its oldest, short week). */
+  day: string;
+  source: StatsInstallSource;
+  signups: number;
+  /** At 7, 30 and 90 days: the cohorts measured so far; null: none old enough. */
+  cells: (LtvCell | null)[];
+}
+
+/** Net per sign-up in micros (rounded down); null: nothing measured. */
+export function ltvPerSignup(cell: LtvCell | null | undefined): string | null {
+  return cell && cell.signups > 0 ? (BigInt(cell.net) / BigInt(cell.signups)).toString() : null;
+}
+
+function addCell(into: LtvCell | null, net: string | null, signups: number): LtvCell | null {
+  if (net === null) return into;
+  return { net: addMicros(into?.net ?? '0', net), signups: (into?.signups ?? 0) + signups };
+}
+
+/**
+ * The sign-up days of the range in weeks counted back from its last day (only
+ * the oldest may be short), one line per week and install source, newest
+ * first; each window over the days of the week measured at it.
+ */
+export function ltvLines(cohorts: AdminStatsLtv['cohorts'], range: StatsRange): LtvLine[] {
+  const count = statsDaysBetween(range.from, range.to);
+  const lines = new Map<string, LtvLine>();
+  for (const cohort of cohorts) {
+    const index = statsDaysBetween(range.from, cohort.day) - 1;
+    if (index < 0 || index >= count) continue;
+    const start = Math.max(0, count - 7 * (Math.floor((count - 1 - index) / 7) + 1));
+    const day = statsAddDays(range.from, start);
+    const key = `${day}|${cohort.source}`;
+    const line = lines.get(key) ?? { day, source: cohort.source, signups: 0, cells: statsLtvDays.map(() => null) };
+    line.signups += cohort.signups;
+    line.cells = [cohort.d7, cohort.d30, cohort.d90].map((net, i) => addCell(line.cells[i] ?? null, net, cohort.signups));
+    lines.set(key, line);
+  }
+  return [...lines.values()].sort((a, b) => b.day.localeCompare(a.day) || statsInstallSources.indexOf(a.source) - statsInstallSources.indexOf(b.source));
+}
+
+/** Every line merged: each window over the cohorts measured at it. */
+export function ltvTotal(lines: readonly LtvLine[]): (LtvCell | null)[] {
+  return statsLtvDays.map((_, i) => lines.reduce<LtvCell | null>((sum, line) => addCell(sum, line.cells[i]?.net ?? null, line.cells[i]?.signups ?? 0), null));
+}
+
 // ─── Subscriptions ───────────────────────────────────────────────────────
 
 /** Fewer days of snapshots than this give no churn rate (too noisy). */
@@ -415,6 +524,28 @@ export function formatStatsSpan(from: string, to: string, locale: Locale): strin
   return new Intl.DateTimeFormat(locale, DAY_STYLES.medium).formatRange(start, end);
 }
 
+/** Whether the panel's language counts in the Gregorian calendar (en and tr do; fa counts in the Persian one). */
+function gregorianIn(locale: Locale): boolean {
+  try {
+    return new Intl.DateTimeFormat(locale).resolvedOptions().calendar === 'gregory';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A row of one Gregorian UTC month (`month`, its first day) as the page
+ * shows it: the month's name where the panel's calendar is Gregorian ("Nov
+ * 2026"), else its exact span («۱۰ آبان تا ۹ آذر ۱۴۰۵»): a month of another
+ * calendar would name other days.
+ */
+export function formatStatsMonth(month: string, locale: Locale): string {
+  const first = `${month.slice(0, 7)}-01`;
+  if (gregorianIn(locale) || Number.isNaN(Date.parse(`${first}T00:00:00.000Z`))) return formatStatsDay(month, locale, 'month');
+  const last = statsAddDays(`${statsAddDays(first, 31).slice(0, 7)}-01`, -1);
+  return formatStatsSpan(first, last, locale);
+}
+
 /** A number of days in words ("2 days", «۲ روز», "2 gün"). */
 export function formatDayCount(count: number, locale: Locale): string {
   return new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(count);
@@ -491,7 +622,7 @@ export function axisTicks(max: number, format: (value: number) => string, whole 
 
 // ─── Tables (a card's "Show table" and its CSV) ──────────────────────────
 
-export type StatsColumnKind = 'day' | 'count' | 'percent' | 'ratio' | 'money' | 'span' | 'text';
+export type StatsColumnKind = 'day' | 'month' | 'count' | 'percent' | 'ratio' | 'money' | 'span' | 'text';
 
 export interface StatsColumn {
   label: string;
@@ -513,10 +644,12 @@ export interface StatsTable {
 /** A cell as the page shows it (the panel's digits and calendar); null is a dash. */
 export function statsCellText(value: StatsCellValue, column: StatsColumn, locale: Locale): string {
   if (value === null) return '—';
-  if (typeof value === 'string' && column.kind !== 'day' && column.kind !== 'money' && column.kind !== 'text') return value;
+  if (typeof value === 'string' && column.kind !== 'day' && column.kind !== 'month' && column.kind !== 'money' && column.kind !== 'text') return value;
   switch (column.kind) {
     case 'day':
       return formatStatsDay(String(value), locale);
+    case 'month':
+      return formatStatsMonth(String(value), locale);
     case 'count':
       return formatNumber(Number(value), locale);
     case 'percent':

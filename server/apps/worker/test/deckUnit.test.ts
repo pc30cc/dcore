@@ -1,7 +1,7 @@
 import { cellCentre, haversineKm, homeCell, parentCell } from '@app/shared/server';
 import { describe, expect, it } from 'vitest';
 import { compileFilters, passesFilters } from '../src/deck/filters.js';
-import { previewList, previewPartsOf, weightsFor, type PreviewCandidate, type PreviewEntry } from '../src/deck/refill.js';
+import { idleLimitOf, idleWalkOf, likersSooner, placeDraw, previewList, previewPartsOf, weightsFor, type PreviewCandidate, type PreviewEntry } from '../src/deck/refill.js';
 import { DIVERSITY_PENALTY, diversify, inboundLoad, intentOverlap, jaccard, proximity, recency, scoreOf, scoreParts, type ScoreInput } from '../src/deck/score.js';
 import { decodePoolCursor, deckArea, deckSeed, diskRings, encodePoolCursor, searchFingerprint } from '../src/deck/search.js';
 import { DEFAULT_WEIGHTS, planHas, type DeckSettings, type DeckWeights, type FilterField } from '../src/deck/settings.js';
@@ -410,5 +410,72 @@ describe('a preview list', () => {
     const list = previewList(all, weights, radiusKm, 30);
     const penalty = DIVERSITY_PENALTY[0] + DIVERSITY_PENALTY[1];
     for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) expect(list[j]!.score).toBeLessThanOrEqual(list[i]!.score + penalty + 1e-9);
+  });
+});
+
+describe('the activity walk', () => {
+  it('widens through the panel’s steps up to max_idle_days, or stops at the person’s "active recently" days', () => {
+    expect(idleWalkOf([3, 14], idleLimitOf(45, undefined))).toEqual([3, 14, 45]);
+    expect(idleWalkOf([3, 14], idleLimitOf(45, null))).toEqual([3, 14, 45]);
+    expect(idleWalkOf([3, 14], idleLimitOf(45, 0))).toEqual([3, 14, 45]);
+    // Steps at or above the cut are dropped, and the cut is the last step.
+    expect(idleWalkOf([3, 14], idleLimitOf(45, 7))).toEqual([3, 7]);
+    expect(idleWalkOf([3, 14], idleLimitOf(45, 3))).toEqual([3]);
+    expect(idleWalkOf([3, 14], idleLimitOf(45, 1))).toEqual([1]);
+    // Never past the panel's limit.
+    expect(idleLimitOf(5, 7)).toBe(5);
+    expect(idleWalkOf([3, 14], idleLimitOf(5, 7))).toEqual([3, 5]);
+  });
+});
+
+describe('likers sooner', () => {
+  const ordered = ['n1', 'n2', 'L1', 'n3', 'L2', 'n4', 'n5', 'L3', 'n6'];
+  const isLiker = (id: string) => id.startsWith('L');
+  const SEED = '-4242424242424242';
+
+  it('draws a fixed number in [0, 1) for each place of a seed (splitmix64, as an independent implementation gives)', () => {
+    expect(placeDraw(SEED, 0)).toBe(0.9332756654986843);
+    expect(placeDraw(SEED, 2)).toBe(0.039958976293627435);
+    expect(placeDraw(SEED, 5)).toBe(0.46244060935861875);
+    expect(placeDraw('0', 0)).toBe(0.8833108082136426);
+    expect(placeDraw('9223372036854775807', 3)).toBe(0.12549123740300183);
+    const draws = Array.from({ length: 20_000 }, (_, place) => placeDraw('99', place));
+    expect(draws.every((d) => d >= 0 && d < 1)).toBe(true);
+    expect(draws.reduce((a, b) => a + b, 0) / draws.length).toBeCloseTo(0.5, 1);
+    expect(draws.filter((d) => d < 0.3).length / draws.length).toBeCloseTo(0.3, 1);
+  });
+
+  it('keeps the order at 0, and the room', () => {
+    expect(likersSooner(ordered, isLiker, 20, 0, SEED)).toEqual(ordered);
+    expect(likersSooner(ordered, isLiker, 4, 0, SEED)).toEqual(ordered.slice(0, 4));
+    expect(likersSooner(ordered, isLiker, 0, 1, SEED)).toEqual([]);
+  });
+
+  it('puts every liker first at 1, each in its own order, then the rest in theirs', () => {
+    expect(likersSooner(ordered, isLiker, 20, 1, SEED)).toEqual(['L1', 'L2', 'L3', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6']);
+    expect(likersSooner(ordered, isLiker, 2, 1, SEED)).toEqual(['L1', 'L2']);
+    expect(likersSooner(ordered, () => false, 20, 1, SEED)).toEqual(ordered);
+  });
+
+  it('takes a liker at a place only when that place draws under the chance; a liker left over keeps its place', () => {
+    // The draws of the places: 0.93, 0.80, 0.04, 0.91, 0.96, 0.46, 0.91, 0.37, 0.11.
+    expect(likersSooner(ordered, isLiker, 20, 0.5, SEED)).toEqual(['n1', 'n2', 'L1', 'n3', 'L2', 'L3', 'n4', 'n5', 'n6']);
+    expect(likersSooner(ordered, isLiker, 5, 0.5, SEED)).toEqual(['n1', 'n2', 'L1', 'n3', 'L2']);
+    // At 0.2 only place 2 draws under it, where L1 already stands: the order as by score.
+    expect(likersSooner(ordered, isLiker, 20, 0.2, SEED)).toEqual(ordered);
+    // The same seed and chance give the same places; another day's seed may not.
+    expect(likersSooner(ordered, isLiker, 20, 0.5, SEED)).toEqual(likersSooner(ordered, isLiker, 20, 0.5, SEED));
+    const many = Array.from({ length: 200 }, (_, i) => (i % 10 === 9 ? `L${i}` : `n${i}`));
+    const a = likersSooner(many, isLiker, 200, 0.3, SEED);
+    expect(a).not.toEqual(likersSooner(many, isLiker, 200, 0.3, '17'));
+    // Every place follows its own draw.
+    const left = [...many];
+    a.forEach((id, place) => {
+      const firstLiker = left.find(isLiker);
+      const expected = firstLiker !== undefined && placeDraw(SEED, place) < 0.3 ? firstLiker : left[0];
+      expect(id, `place ${place}`).toBe(expected);
+      left.splice(left.indexOf(id), 1);
+    });
+    expect([...a].sort()).toEqual([...many].sort());
   });
 });

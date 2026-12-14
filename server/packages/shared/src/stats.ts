@@ -11,7 +11,12 @@
  * `conv_d30` by store code, `churn`, `cancels`, `subs`, `subs_renewing` by
  * `<store>:<plan id>`, `mrr` by `<store>:<currency>`, `active_city` by
  * `<city id>:<gender>` (city 0 = other), `active_country` by
- * `<country>:<gender>` (ZZ = other).
+ * `<country>:<gender>` (ZZ = other), `signups_src` by install source
+ * ({@link statsInstallSources}), `ltv_d7`, `ltv_d30`, `ltv_d90` by
+ * `<currency>:<install source>` (net micros of the sign-up day's cohort)
+ * and `''` (value 0: the marker of a window computed; never summed),
+ * `payers_m` by currency (on the month's first day), `renew_failed` and
+ * `renew_recovered` by store code.
  */
 
 /** The longest range a statistics read covers. */
@@ -42,7 +47,9 @@ export const STATS_REVENUE_CACHE_SECONDS = 300;
 /**
  * Counters in Valkey (`ev:<name>:<yyyymmdd>`, 45 days), counted where the
  * event happens: swipes by the API, messages by the wb:msg writer, provider
- * calls by the API and the worker. The rollup copies them into stats_daily.
+ * calls by the API and the worker, the integrity tier of each sign-in code
+ * request (`integrity_<tier>`, sessions.integrity's names) by the API. The
+ * rollup copies them into stats_daily.
  */
 export const statsCounterNames = [
   'like',
@@ -55,6 +62,10 @@ export const statsCounterNames = [
   'push_fail',
   'store_ok',
   'store_err',
+  'integrity_none',
+  'integrity_failed',
+  'integrity_basic',
+  'integrity_strong',
 ] as const;
 export type StatsCounterName = (typeof statsCounterNames)[number];
 
@@ -70,6 +81,10 @@ export const statsCounterMetrics = {
   push_fail: 'push_fail',
   store_ok: 'store_ok',
   store_err: 'store_err',
+  integrity_none: 'integrity_none',
+  integrity_failed: 'integrity_failed',
+  integrity_basic: 'integrity_basic',
+  integrity_strong: 'integrity_strong',
 } as const satisfies Record<StatsCounterName, string>;
 
 /** Providers whose calls are counted for the health card (SMS codes, FCM pushes, store APIs). */
@@ -135,6 +150,23 @@ export const signupStages = [
 ] as const;
 export const signupStageKeys = signupStages.map((stage) => stage.key) as [(typeof signupStages)[number]['key'], ...(typeof signupStages)[number]['key'][]];
 export type SignupStage = (typeof signupStages)[number]['key'];
+
+/**
+ * The install sources of `signups_src` and of the `ltv_d*` dims: the names of
+ * users.install_source (codes `installSource`), and `unknown` for an account
+ * whose sign-up named no installer.
+ */
+export const statsInstallSources = ['play', 'bazaar', 'direct', 'other', 'unknown'] as const;
+export type StatsInstallSource = (typeof statsInstallSources)[number];
+
+/**
+ * The LTV windows in days: `ltv_d<N>` of a sign-up day is the net of the
+ * cohort's purchases paid within N days, written once by the rollup of the
+ * sign-up day + N (the cohort N + 1 days old) with the window's marker (dim
+ * `''`); a later refund is not taken back.
+ */
+export const statsLtvDays = [7, 30, 90] as const;
+export type StatsLtvDays = (typeof statsLtvDays)[number];
 
 /** Queue decisions counted per moderator (the audit actions of each kind). */
 export const moderationDecisionKinds = ['photos', 'texts', 'reports', 'appeals'] as const;

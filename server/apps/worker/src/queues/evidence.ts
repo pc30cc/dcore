@@ -1,13 +1,17 @@
-import { configNumber, deleteDecidedRequests, expireMessageRequests, fileReport, isTransientDatabaseError, writeChatEvidence } from '@app/db';
-import { idTime, realtimeEnvelope, userChannel } from '@app/shared';
+import { chatEvidenceRecordings, configNumber, deleteDecidedRequests, expireMessageRequests, fileReport, isTransientDatabaseError, writeChatEvidence } from '@app/db';
+import { idTime, realtimeEnvelope, reportContext, reportCopiesChat, userChannel } from '@app/shared';
 import {
   ACCOUNT_QUEUE,
   applyBlockKv,
+  CHAT_MEDIA_MAX_BYTES,
   chatJobIds,
+  chatMediaKey,
   EVIDENCE_CONTEXT_MESSAGES,
+  evidenceMediaKey,
   EVIDENCE_MAX_WAIT_MS,
   evidenceJobNames,
   jobId,
+  mediaMimeOf,
   parseMessageEntry,
   readWatermark,
   reportEvidenceJobSchema,
@@ -23,14 +27,19 @@ import type { JobContext } from './types.js';
 /**
  * The chat side of reports (queue `safety`):
  *
- * - `report-evidence`: a chat report's messages, copied into the report.
+ * - `report-evidence`: a chat report's messages (a social report's when it
+ *   names its conversation), copied into the report.
  *   The messages are usually seconds old and may still be in `wb:msg`, so
  *   the job waits (checking every two seconds) until the stream's
  *   watermark has passed the filing, then one statement copies the
  *   messages the filing names and the conversation's last 50 before it
  *   (`report_chat_evidence()`, once per filing). If the watermark does not
  *   pass within ten minutes, what is still in the stream from the ten
- *   minutes before the filing is read too and copied with them.
+ *   minutes before the filing is read too and copied with them. The
+ *   voice messages copied keep their recordings: each file is copied to
+ *   the report (`e/<report>/<mediaId>`), so the report can be listened to
+ *   whatever happens to the conversation; a recording already gone (taken
+ *   back, purged) is not there to copy.
  * - `report-file`: a report accepted while PostgreSQL could not take it,
  *   filed with its own id once it can (its block's Valkey side and events
  *   follow, as the API does them; then its evidence).
@@ -116,7 +125,29 @@ async function pendingRows(context: JobContext, data: ReportEvidenceJob): Promis
   return rows.reverse();
 }
 
-export type ReportEvidenceResult = { outcome: 'copied' | 'gone'; messages: number; waitedMs: number; fromStream: number };
+export type ReportEvidenceResult = { outcome: 'copied' | 'gone'; messages: number; waitedMs: number; fromStream: number; recordings?: number };
+
+/**
+ * The files of the voice and photo messages one filing's snapshot holds,
+ * copied to the report. Safe to run again (a retry of the job): a copy already
+ * there is left as it is. Returns how many were copied now.
+ */
+async function copyEvidenceRecordings(context: JobContext, reportId: string, filingId: string): Promise<number> {
+  const media = context.services.media;
+  if (!media) return 0;
+  const recordings = await chatEvidenceRecordings(context.services.pg, reportId, filingId);
+  let copied = 0;
+  for (const r of recordings) {
+    const target = evidenceMediaKey(reportId, r.mediaId);
+    if (await media.storage.headObject(media.privateBucket, target)) continue;
+    const bytes = await media.storage.getObject(media.privateBucket, chatMediaKey(r.matchId, r.mediaId), { maxBytes: CHAT_MEDIA_MAX_BYTES });
+    if (!bytes) continue;
+    const mime = mediaMimeOf(r.body) ?? 'application/octet-stream';
+    await media.storage.putObject(media.privateBucket, target, bytes, { contentType: mime });
+    copied += 1;
+  }
+  return copied;
+}
 
 export async function reportEvidenceJob(job: Job, context: JobContext, now: () => number = Date.now): Promise<ReportEvidenceResult> {
   const { services, redis, log } = context;
@@ -141,7 +172,16 @@ export async function reportEvidenceJob(job: Job, context: JobContext, now: () =
     if (isTransientDatabaseError(error)) return later(job, context, OUTAGE_RECHECK_MS);
     throw error;
   }
-  return { outcome: copied < 0 ? 'gone' : 'copied', messages: Math.max(0, copied), waitedMs: waited, fromStream: pending.length };
+  if (copied < 0) return { outcome: 'gone', messages: 0, waitedMs: waited, fromStream: pending.length };
+  // Asked again on a retry (the snapshot is copied once; its recordings may not all have been).
+  let recordings: number;
+  try {
+    recordings = await copyEvidenceRecordings(context, data.reportId, data.filingId);
+  } catch (error) {
+    if (isTransientDatabaseError(error)) return later(job, context, OUTAGE_RECHECK_MS);
+    throw error;
+  }
+  return { outcome: 'copied', messages: copied, waitedMs: waited, fromStream: pending.length, ...(recordings > 0 ? { recordings } : {}) };
 }
 
 export type ReportFileResult = { outcome: 'filed' | 'not_found'; reportId?: string };
@@ -198,7 +238,7 @@ export async function reportFileJob(job: Job, context: JobContext): Promise<Repo
       });
     }
   }
-  if (data.context === 2) {
+  if (reportCopiesChat(reportContext.nameOrUndefined(data.context), data.conversationId)) {
     await queueJob(redis, context.config.queuePrefix, {
       queue: 'safety',
       name: evidenceJobNames.reportEvidence,

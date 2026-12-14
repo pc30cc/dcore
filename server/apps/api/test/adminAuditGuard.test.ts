@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, type AuditAction } from '@app/shared';
-import { FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair } from '@app/shared/server';
+import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, type AuditAction } from '@app/shared';
+import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -20,6 +20,7 @@ import {
   type SignedIn,
 } from './adminSupport.js';
 import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedTexts } from './moderationSupport.js';
+import { SoftAuthenticator, seedPasskey } from './passkeySupport.js';
 import { seedPurchase, type SeededPurchase } from './revenueSupport.js';
 import { createStorage, recordTest, s3Member, setState, snapshotHas, storageMember } from './storageSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -29,10 +30,11 @@ import { deadLetter, failJobs, failedKey } from './systemSupport.js';
  * AC2, the guard: every admin route that writes (POST, PUT, PATCH, DELETE
  * under /v1/admin, the sign-in routes aside: their suite covers them) is in
  * AUDITED_WRITES with the action(s) it audits, and one parametrised test
- * runs each with its audit row refused: the answer is a 500, every table of
- * the database reads as before, and nothing reached the realtime side, the
- * job queue or the deny list. The same call without the refusal then
- * succeeds and writes its row, so the 500 was the audit row's.
+ * runs each with its audit row refused: the answer is a 500 (a bulk action:
+ * 200 with each person `failed` and no summary row), every table of the
+ * database reads as before, and nothing reached the realtime side, the job
+ * queue or the deny list. The same call without the refusal then succeeds
+ * and writes its row, so the 500 was the audit row's.
  */
 
 type Send = () => Promise<LightMyRequestResponse>;
@@ -46,6 +48,11 @@ interface AuditedWrite {
    * and after the refused call, which must leave it as it was.
    */
   unchanged?: () => Promise<unknown>;
+  /**
+   * The answer of the refused call when it is not a 500: a bulk action
+   * answers 200 with each person `failed` and its summary unrecorded.
+   */
+  refused?: (response: LightMyRequestResponse) => void;
 }
 
 const SIGN_IN_PREFIX = '/v1/admin/auth/';
@@ -58,15 +65,23 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   // Stores for the purchase actions (every admin action offered).
   const play = new FakeStoreVerifier('play');
   const bazaar = new FakeStoreVerifier('bazaar');
+  // Storage for a report's kept recordings (the listen route).
+  const media: MediaStore = { storage: new FakeObjectStorage(), privateBucket: 'uploads', mediaBucket: 'media', urls: null };
   let superadmin: AdminSession;
+  // The help entries' own editor: the global request limit is per admin, and the superadmin's share is near it.
+  let helpEditor: AdminSession;
+  // The bulk actions' own admin: they take 10 requests an hour per admin.
+  let bulkEditor: AdminSession;
   let counter = 0;
 
   beforeAll(async () => {
     db = await migratedDatabase();
     await installAuditFailure(db);
     const pair = generateOriginsKeyPair();
-    h = await startAdminHarness(db, { ORIGINS_SIGNING_KEY: pair.privateKey, ORIGINS_SIGNING_KID: 'o1' }, { jobs, realtime, store: { verifiers: { play, bazaar } } });
+    h = await startAdminHarness(db, { ORIGINS_SIGNING_KEY: pair.privateKey, ORIGINS_SIGNING_KID: 'o1' }, { jobs, realtime, media, store: { verifiers: { play, bazaar } } });
     superadmin = await adminAs(h, 'superadmin');
+    helpEditor = await adminAs(h, 'admin');
+    bulkEditor = await adminAs(h, 'admin');
     await installTableDigest(db);
   }, 120_000);
 
@@ -80,6 +95,24 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   }
   const send = (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(superadmin, method, url, body);
   const unique = (word: string) => `${word}${(counter += 1)}`;
+  const sendHelp = (method: 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(helpEditor, method, url, body);
+
+  /** A bulk action on two people; the same request id twice (the refused call wrote nobody, so it is given back). */
+  function bulkWrite(kind: string, action: AuditAction, extra: Record<string, unknown> = {}): AuditedWrite {
+    return {
+      actions: [action, 'user.bulk'],
+      prepare: async () => {
+        const users = [(await person()).publicUid, (await person()).publicUid];
+        return as(bulkEditor, 'POST', `/v1/admin/users/bulk/${kind}`, { requestId: randomUUID(), users, confirm: 2, ...extra });
+      },
+      refused: (response) => {
+        expect(response.statusCode, response.body).toBe(200);
+        const body = adminBulkResultSchema.parse(response.json());
+        expect(body.results.map((r) => r.outcome)).toEqual(['failed', 'failed']);
+        expect(body.summaryRecorded).toBe(false);
+      },
+    };
+  }
 
   async function digest(): Promise<Record<string, string>> {
     return tableDigest(db);
@@ -123,6 +156,79 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         chat: [{ filingId: '1', conversationId: matchId, takenAtMs: nowMs, messages: [{ id: '1', senderId: reported.id, kind: 1, flags: 0, body: 'A message', atMs: nowMs - 1_000 }] }],
       },
     });
+  }
+
+  /** A chat report whose evidence kept a voice message's recording: [report, message]. */
+  async function photoReport(): Promise<[string, string]> {
+    const reported = await person();
+    const reporter = await person();
+    const matchId = await seedMatch(h, reported.id, reporter.id);
+    const nowMs = Date.now();
+    const reportId = await seedEvidenceReport(h, {
+      targetId: reported.id,
+      reporterId: reporter.id,
+      matchId,
+      evidence: {
+        v: 1,
+        items: [],
+        chat: [
+          {
+            filingId: '1',
+            conversationId: matchId,
+            takenAtMs: nowMs,
+            messages: [{ id: '8', senderId: reported.id, kind: 2, refId: '80', flags: 0, body: '{"v":1,"mt":"image/webp","w":40,"h":30,"bh":"LEHV6nWB2yk8"}', atMs: nowMs - 1_000 }],
+          },
+        ],
+      },
+    });
+    await media.storage.putObject('uploads', `e/${reportId}/80`, new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), { contentType: 'image/webp' });
+    return [reportId, '8'];
+  }
+
+  async function voiceReport(): Promise<[string, string]> {
+    const reported = await person();
+    const reporter = await person();
+    const matchId = await seedMatch(h, reported.id, reporter.id);
+    const nowMs = Date.now();
+    const reportId = await seedEvidenceReport(h, {
+      targetId: reported.id,
+      reporterId: reporter.id,
+      matchId,
+      evidence: {
+        v: 1,
+        items: [],
+        chat: [
+          {
+            filingId: '1',
+            conversationId: matchId,
+            takenAtMs: nowMs,
+            messages: [{ id: '7', senderId: reported.id, kind: 3, refId: '70', flags: 0, body: '{"v":1,"mt":"audio/mp4","ms":2000}', atMs: nowMs - 1_000 }],
+          },
+        ],
+      },
+    });
+    await media.storage.putObject('uploads', `e/${reportId}/70`, new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), { contentType: 'audio/mp4' });
+    return [reportId, '7'];
+  }
+
+  async function announcement(publish = false): Promise<{ id: string; rev: number }> {
+    const res = await send('POST', '/v1/admin/announcements', { name: unique('Guard notice '), texts: { en: { title: 'Hello', body: 'Something new' } } })();
+    if (res.statusCode !== 201) throw new Error(`announcement ${res.statusCode}: ${res.body}`);
+    const draft = res.json<{ announcement: { id: string; rev: number } }>().announcement;
+    if (!publish) return draft;
+    const published = await send('POST', `/v1/admin/announcements/${draft.id}/publish`, { baseRev: draft.rev })();
+    if (published.statusCode !== 200) throw new Error(`publish ${published.statusCode}: ${published.body}`);
+    return published.json<{ announcement: { id: string; rev: number } }>().announcement;
+  }
+
+  async function helpArticle(publish = false, topic = 'account'): Promise<{ id: string; rev: number }> {
+    const res = await sendHelp('POST', '/v1/admin/help', { topic, texts: { en: { question: unique('Guard question '), answer: 'An answer.' } } })();
+    if (res.statusCode !== 201) throw new Error(`help article ${res.statusCode}: ${res.body}`);
+    const draft = res.json<{ article: { id: string; rev: number } }>().article;
+    if (!publish) return draft;
+    const published = await sendHelp('POST', `/v1/admin/help/${draft.id}/publish`, { baseRev: draft.rev })();
+    if (published.statusCode !== 200) throw new Error(`help publish ${published.statusCode}: ${published.body}`);
+    return published.json<{ article: { id: string; rev: number } }>().article;
   }
 
   async function campaign(): Promise<{ id: string; rev: number }> {
@@ -226,6 +332,35 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return as(await signIn(h, account), 'PUT', '/v1/admin/me/password', { currentPassword: account.password, newPassword: 'a brand new guard password' });
       },
     },
+    'POST /v1/admin/me/passkeys': {
+      actions: ['admin.passkey_add'],
+      prepare: async () => {
+        const account = await seedAdmin(h, { roles: ['support'] });
+        const session = await signIn(h, account);
+        const key = new SoftAuthenticator();
+        // Each call asks for options first (a challenge is used once).
+        return async () => {
+          const options = await as(session, 'POST', '/v1/admin/me/passkeys/options', { currentPassword: account.password })();
+          return as(session, 'POST', '/v1/admin/me/passkeys', { name: 'Guard key', credential: key.create(options.json()) })();
+        };
+      },
+    },
+    'PATCH /v1/admin/me/passkeys/{id}': {
+      actions: ['admin.passkey_rename'],
+      prepare: async () => {
+        const account = await seedAdmin(h, { roles: ['support'] });
+        const id = await seedPasskey(db, account.id, { name: 'Before' });
+        return as(await signIn(h, account), 'PATCH', `/v1/admin/me/passkeys/${id}`, { name: 'After' });
+      },
+    },
+    'DELETE /v1/admin/me/passkeys/{id}': {
+      actions: ['admin.passkey_remove'],
+      prepare: async () => {
+        const account = await seedAdmin(h, { roles: ['support'] });
+        const id = await seedPasskey(db, account.id);
+        return as(await signIn(h, account), 'DELETE', `/v1/admin/me/passkeys/${id}`, { currentPassword: account.password });
+      },
+    },
     'POST /v1/admin/admins': { actions: ['admin.create'], prepare: async () => send('POST', '/v1/admin/admins', { email: `${unique('guard')}@example.com`, displayName: 'Guard', roles: ['support'] }) },
     'PATCH /v1/admin/admins/{id}': { actions: ['admin.update'], prepare: async () => send('PATCH', `/v1/admin/admins/${await staff()}`, { displayName: 'Renamed by guard' }) },
     'POST /v1/admin/admins/{id}/disable': { actions: ['admin.disable'], prepare: async () => send('POST', `/v1/admin/admins/${await staff()}/disable`) },
@@ -238,6 +373,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       },
     },
     'POST /v1/admin/admins/{id}/reset-totp': { actions: ['admin.totp_reset'], prepare: async () => send('POST', `/v1/admin/admins/${await staff()}/reset-totp`) },
+    'DELETE /v1/admin/admins/{id}/passkeys': {
+      actions: ['admin.passkey_reset'],
+      prepare: async () => {
+        const id = await staff();
+        await seedPasskey(db, id);
+        await seedPasskey(db, id);
+        return send('DELETE', `/v1/admin/admins/${id}/passkeys`);
+      },
+    },
     'POST /v1/admin/admins/{id}/reset-password': { actions: ['admin.password_reset'], prepare: async () => send('POST', `/v1/admin/admins/${await staff()}/reset-password`) },
     // ─── Plans and store products ───
     'POST /v1/admin/plans': { actions: ['plan.create'], prepare: async () => send('POST', '/v1/admin/plans', { key: unique('guardplan'), names: { en: 'Guard' } }) },
@@ -294,6 +438,18 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return send('POST', `/v1/admin/users/${user.publicUid}/reveal-phone`);
       },
     },
+    'POST /v1/admin/users/{id}/export': (() => {
+      let userId = '0';
+      return {
+        actions: ['user.export'],
+        prepare: async () => {
+          const user = await person();
+          userId = user.id;
+          return send('POST', `/v1/admin/users/${user.publicUid}/export`);
+        },
+        unchanged: () => h.redis.mget(...adminExportKeysOf(h.app.keys, userId)),
+      } satisfies AuditedWrite;
+    })(),
     'POST /v1/admin/users/{id}/test-account': { actions: ['user.test_account'], prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/test-account`, { test: true }) },
     'POST /v1/admin/users/{id}/warn': { actions: ['user.warn'], prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/warn`, { reason: 'spam', reasonText: 'No spam.' }) },
     'POST /v1/admin/users/{id}/suspend': {
@@ -311,6 +467,11 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       },
     },
     'POST /v1/admin/users/{id}/revoke-sessions': { actions: ['user.revoke_sessions'], prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/revoke-sessions`) },
+    'POST /v1/admin/users/bulk/warn': bulkWrite('warn', 'user.warn', { reason: 'spam' }),
+    'POST /v1/admin/users/bulk/suspend': bulkWrite('suspend', 'user.suspend', { reason: 'harassment', endsAt: new Date(Date.now() + 7 * 86_400_000).toISOString() }),
+    'POST /v1/admin/users/bulk/ban': bulkWrite('ban', 'user.ban', { reason: 'scam' }),
+    'POST /v1/admin/users/bulk/shadowban': bulkWrite('shadowban', 'user.shadowban', { reason: 'spam' }),
+    'POST /v1/admin/users/bulk/revoke-sessions': bulkWrite('revoke-sessions', 'user.revoke_sessions'),
     'POST /v1/admin/users/{id}/delete': { actions: ['user.delete'], prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/delete`) },
     'PATCH /v1/admin/users/{id}/profile': {
       actions: ['user.rename'],
@@ -319,6 +480,32 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return send('PATCH', `/v1/admin/users/${user.publicUid}/profile`, { displayName: 'Renamed Person', reason: 'offensive', version: await profileVersion(h, user.id) });
       },
     },
+    // The users row and its copies (discovery, the profile's version) roll back with the refused row; the own view's version stays.
+    'PATCH /v1/admin/users/{id}/basics': (() => {
+      let userId = '0';
+      return {
+        actions: ['user.basics'],
+        prepare: async () => {
+          const user = await person();
+          userId = user.id;
+          return send('PATCH', `/v1/admin/users/${user.publicUid}/basics`, { birthDate: '1990-03-04', gender: 'woman', reason: 'Asked through support.' });
+        },
+        unchanged: () => h.redis.get(h.app.keys.meVersion(userId)),
+      } satisfies AuditedWrite;
+    })(),
+    'POST /v1/admin/users/{id}/links/clear': (() => {
+      let userId = '0';
+      return {
+        actions: ['profile.links_clear'],
+        prepare: async () => {
+          const user = await person();
+          userId = user.id;
+          await db.sql.query(`UPDATE profiles SET instagram = 'guard.person', spotify = 'user:guard' WHERE user_id = $1`, [user.id]);
+          return send('POST', `/v1/admin/users/${user.publicUid}/links/clear`, { reason: 'contact_details' });
+        },
+        unchanged: () => h.redis.get(h.app.keys.meVersion(userId)),
+      } satisfies AuditedWrite;
+    })(),
     // ─── Moderation ───
     'POST /v1/admin/moderation/texts/{id}/approve': {
       actions: ['text.approve'],
@@ -345,6 +532,20 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => send('POST', `/v1/admin/moderation/photos/${await seedPhoto(h, (await person()).id, { status: 2 })}/reject`, { reason: 'nudity' }),
     },
     'POST /v1/admin/reports/{id}/evidence': { actions: ['report.view_chat'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/evidence`) },
+    'POST /v1/admin/reports/{id}/evidence/{messageId}/recording': {
+      actions: ['report.listen_recording'],
+      prepare: async () => {
+        const [reportId, messageId] = await voiceReport();
+        return send('POST', `/v1/admin/reports/${reportId}/evidence/${messageId}/recording`);
+      },
+    },
+    'POST /v1/admin/reports/{id}/evidence/{messageId}/photo': {
+      actions: ['report.view_photo'],
+      prepare: async () => {
+        const [reportId, messageId] = await photoReport();
+        return send('POST', `/v1/admin/reports/${reportId}/evidence/${messageId}/photo`);
+      },
+    },
     'POST /v1/admin/reports/{id}/assign': { actions: ['report.assign'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/assign`, { to: String(superadmin.account.id), from: null }) },
     'POST /v1/admin/reports/{id}/resolve': { actions: ['report.resolve'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/resolve`, { resolution: 'content_removed' }) },
     'POST /v1/admin/reports/{id}/dismiss': { actions: ['report.dismiss'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/dismiss`, { resolution: 'no_violation' }) },
@@ -507,6 +708,134 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         const read = (await admin(h, '/v1/admin/campaign-settings', undefined, { token: superadmin.accessToken })).json<{ version: string; quietHours: unknown; ratePerMinute: number; maxPerDay: number }>();
         return send('PUT', '/v1/admin/campaign-settings', { baseVersion: read.version, quietHours: read.quietHours, ratePerMinute: read.ratePerMinute, maxPerDay: read.maxPerDay === 3 ? 4 : 3 });
       },
+    },
+    'PUT /v1/admin/referrals/settings': {
+      actions: ['referral.settings'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/referrals/settings', undefined, { token: superadmin.accessToken })).json<Record<string, unknown> & { version: string; capPer30Days: number }>();
+        const { version, verificationAvailable: _shown, ...fields } = read;
+        return send('PUT', '/v1/admin/referrals/settings', { ...fields, baseVersion: version, capPer30Days: read.capPer30Days === 10 ? 11 : 10 });
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'PUT /v1/admin/social/settings': {
+      actions: ['social.settings'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/social/settings', undefined, { token: superadmin.accessToken })).json<Record<string, unknown> & { version: string; dailyWaves: number }>();
+        const { version, ...fields } = read;
+        return send('PUT', '/v1/admin/social/settings', { ...fields, baseVersion: version, dailyWaves: read.dailyWaves === 40 ? 41 : 40 });
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'POST /v1/admin/users/{id}/social/clear-line': {
+      actions: ['user.social_line_clear'],
+      prepare: async () => {
+        const user = await person();
+        await db.sql.query("INSERT INTO social_profiles (user_id, purposes, line) VALUES ($1, 1, 'Coffee after work?')", [user.id]);
+        return send('POST', `/v1/admin/users/${user.publicUid}/social/clear-line`, { reason: 'contact_details' });
+      },
+      unchanged: () => h.redis.zrange(`${h.prefix}soc:lc`, '0', '-1'),
+    },
+    'POST /v1/admin/users/{id}/social/plans/{planId}/remove': {
+      actions: ['social.plan_remove'],
+      prepare: async () => {
+        const user = await person();
+        await db.sql.query("INSERT INTO social_profiles (user_id, purposes) VALUES ($1, 1)", [user.id]);
+        const planId = String(h.app.ids.nextId());
+        await db.sql.query(
+          `INSERT INTO social_plans (id, host_id, purpose, title, starts_at, h3_r7, country, geo, capacity)
+           VALUES ($1, $2, 1, 'Guard walk', now() + interval '2 hours', $3, 'IR', ST_SetSRID(ST_MakePoint(51.389, 35.6892), 4326)::geography, 2)`,
+          [planId, user.id, homeCell({ lat: 35.6892, lng: 51.389 })],
+        );
+        return send('POST', `/v1/admin/users/${user.publicUid}/social/plans/${planId}/remove`, { reason: 'offensive' });
+      },
+    },
+    'POST /v1/admin/announcements': {
+      actions: ['announcement.create'],
+      prepare: async () => send('POST', '/v1/admin/announcements', { name: unique('Guard notice ') }),
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'PATCH /v1/admin/announcements/{id}': {
+      actions: ['announcement.update'],
+      prepare: async () => {
+        const a = await announcement(true);
+        return send('PATCH', `/v1/admin/announcements/${a.id}`, { baseRev: a.rev, name: unique('Guard renamed ') });
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'POST /v1/admin/announcements/{id}/publish': {
+      actions: ['announcement.publish'],
+      prepare: async () => {
+        const a = await announcement();
+        return send('POST', `/v1/admin/announcements/${a.id}/publish`, { baseRev: a.rev });
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'POST /v1/admin/announcements/{id}/end': {
+      actions: ['announcement.end'],
+      prepare: async () => {
+        const a = await announcement(true);
+        return send('POST', `/v1/admin/announcements/${a.id}/end`, { baseRev: a.rev });
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'DELETE /v1/admin/announcements/{id}': {
+      actions: ['announcement.delete'],
+      prepare: async () => {
+        const a = await announcement();
+        return send('DELETE', `/v1/admin/announcements/${a.id}`);
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
+    'POST /v1/admin/help': {
+      actions: ['help.create'],
+      prepare: async () => sendHelp('POST', '/v1/admin/help', { topic: 'profile' }),
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
+    },
+    'PATCH /v1/admin/help/{id}': {
+      actions: ['help.update'],
+      prepare: async () => {
+        const a = await helpArticle(true);
+        return sendHelp('PATCH', `/v1/admin/help/${a.id}`, { baseRev: a.rev, topic: 'privacy' });
+      },
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
+    },
+    'POST /v1/admin/help/{id}/publish': {
+      actions: ['help.publish'],
+      prepare: async () => {
+        const a = await helpArticle();
+        return sendHelp('POST', `/v1/admin/help/${a.id}/publish`, { baseRev: a.rev });
+      },
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
+    },
+    'POST /v1/admin/help/{id}/unpublish': {
+      actions: ['help.unpublish'],
+      prepare: async () => {
+        const a = await helpArticle(true);
+        return sendHelp('POST', `/v1/admin/help/${a.id}/unpublish`, { baseRev: a.rev });
+      },
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
+    },
+    'POST /v1/admin/help/order': {
+      actions: ['help.order'],
+      prepare: async () => {
+        const a = await helpArticle(false, 'safety');
+        const b = await helpArticle(false, 'safety');
+        const listed = await admin(h, '/v1/admin/help?topic=safety', undefined, { token: helpEditor.accessToken });
+        const ids = listed.json<{ items: { id: string }[] }>().items.map((i) => i.id);
+        expect(ids).toContain(a.id);
+        expect(ids).toContain(b.id);
+        return sendHelp('POST', '/v1/admin/help/order', { topic: 'safety', ids: ids.reverse() });
+      },
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
+    },
+    'DELETE /v1/admin/help/{id}': {
+      actions: ['help.delete'],
+      prepare: async () => {
+        const a = await helpArticle();
+        return sendHelp('DELETE', `/v1/admin/help/${a.id}`);
+      },
+      unchanged: () => h.redis.get(h.app.keys.helpVersion()),
     },
     'PUT /v1/admin/flags/{key}': {
       actions: ['flag.create'],
@@ -811,6 +1140,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       .filter((route) => /^(POST|PUT|PATCH|DELETE) /.test(route))
       // A read that takes its search text in a body (no row is written).
       .filter((route) => route !== 'POST /v1/admin/device-bans/search')
+      // A password check that answers a passkey's options (its challenge is kept in Valkey, no row is written).
+      .filter((route) => route !== 'POST /v1/admin/me/passkeys/options')
       .sort();
     expect(Object.keys(AUDITED_WRITES).sort()).toEqual(writes);
     for (const entry of Object.values(AUDITED_WRITES)) for (const action of entry.actions) expect(auditActions).toContain(action);
@@ -827,7 +1158,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     const denied = await denyKeys();
     const outside = await entry.unchanged?.();
     const refused = await call();
-    expect(refused.statusCode, refused.body).toBe(500);
+    if (entry.refused) entry.refused(refused);
+    else expect(refused.statusCode, refused.body).toBe(500);
     expect(await digest()).toEqual(before);
     expect(realtime.published.length).toBe(published);
     expect(realtime.disconnected.length).toBe(disconnected);

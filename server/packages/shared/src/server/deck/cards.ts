@@ -39,7 +39,7 @@ export const cardSourceSchema = z.object({
   /** Show online: presence and "active recently" only when true. */
   so: z.boolean().optional(),
   photos: z.array(z.object({ id, w: z.number().int().optional(), h: z.number().int().optional(), bh: z.string().optional(), bv: z.number().int() })),
-  prompts: z.array(z.object({ p: z.number().int(), a: z.string().optional(), ms: z.number().int().optional() })),
+  prompts: z.array(z.object({ p: z.number().int(), a: z.string().optional(), ms: z.number().int().optional(), m: z.string().optional() })),
   fields: z.array(
     z.object({
       f: z.number().int(),

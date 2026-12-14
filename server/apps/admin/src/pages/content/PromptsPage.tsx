@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/icon-chip';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Segmented } from '@/components/ui/segmented';
 import { focusFirstInput } from '@/lib/dialogFocus';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
@@ -57,8 +58,7 @@ export function PromptsPage() {
   const [turningOff, setTurningOff] = useState<AdminPrompt | null>(null);
   const [switching, setSwitching] = useState<number | null>(null);
   const textOf = (prompt: AdminPrompt) => contentName(prompt.texts, locale, t('common.none'));
-  // Voice prompts are not offered yet: existing ones are shown, not changed.
-  const editable = (prompt: AdminPrompt) => writer && prompt.kind === 'text';
+  const editable = (_prompt: AdminPrompt) => writer;
 
   async function setActive(prompt: AdminPrompt, active: boolean) {
     setSwitching(prompt.id);
@@ -212,7 +212,9 @@ export function PromptsPage() {
   );
 }
 
-/** A prompt's texts in three languages and its switch: a new one (text answers) or an edit; read-only for a reader. */
+const PROMPT_KINDS = ['text', 'voice'] as const;
+
+/** A prompt's texts in three languages, how it is answered and its switch: a new one or an edit; read-only for a reader. */
 function PromptDialog({ prompt, writer, onClose, onSaved }: { prompt: AdminPrompt | null; writer: boolean; onClose: () => void; onSaved: (result: PromptResult) => void }) {
   const { t } = useI18n();
   const id = useId();
@@ -304,6 +306,21 @@ function PromptDialog({ prompt, writer, onClose, onSaved }: { prompt: AdminPromp
                 {t(problem)}
               </p>
             )}
+          </FormSection>
+          <FormSection title={t('content.prompts.kind')}>
+            {base === null && !readOnly ? (
+              <Segmented
+                label={t('content.prompts.kind')}
+                value={form.kind}
+                options={PROMPT_KINDS}
+                text={(kind) => t(`promptKind.${kind}`)}
+                icon={(kind) => (kind === 'voice' ? Mic : Type)}
+                onChange={(kind) => setForm((current) => ({ ...current, kind }))}
+              />
+            ) : (
+              <p className="text-sm">{t(`promptKind.${form.kind}`)}</p>
+            )}
+            <p className="text-sm text-muted-foreground">{t(form.kind === 'voice' ? 'content.prompts.kindVoice' : 'content.prompts.kindText')}</p>
           </FormSection>
           <SwitchRow id={`${id}-active`} label={t('content.prompts.active')} checked={form.active} disabled={readOnly} onCheckedChange={(active) => setForm((current) => ({ ...current, active }))} />
           {formProblem && (

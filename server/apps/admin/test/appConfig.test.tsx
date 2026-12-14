@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { translate } from '../src/i18n/translate';
 import { closedBySave, countriesCheck, inDigitsOf, legalCheck, limitsCheck, maintenanceValue, raisedRequired, serverProblems, typedNumber, versionsCheck } from '../src/lib/appConfigForm';
+import { regionName } from '../src/lib/format';
 import { configList, configSaved, STORED, v } from './appFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 
@@ -296,6 +297,358 @@ describe('/app/config', () => {
       },
       baseVersion: v('app.maintenance'),
     });
+  });
+
+  it('turns GIF search on with a daily cap, refusing one out of range before asking', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/chat.gif': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const gifs = await card('GIFs in chat');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('chat.gif');
+    expect(gifs.getByText('GIFs show in the app only while a GIF service is also set up in Providers.')).toBeTruthy();
+    const cap = gifs.getByRole<HTMLInputElement>('textbox', { name: 'Searches sent to the service a day' });
+    expect(cap.value).toBe('20000');
+    await user.click(gifs.getByRole('switch', { name: 'GIF search' }));
+    await user.clear(cap);
+    await user.type(cap, '1000001');
+    await user.click(gifs.getByRole('button', { name: 'Save' }));
+    expect(gifs.getByText('Use a number from 0 to 1000000.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(cap);
+    await user.type(cap, '5000');
+    await user.click(gifs.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: true, dailySearchCap: 5_000 }, baseVersion: v('chat.gif') });
+  });
+
+  it('shows the API\'s refusal of the GIF cap at its field', async () => {
+    const fake = api({
+      'PUT /v1/admin/config/chat.gif': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/dailySearchCap', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const gifs = await card('GIFs in chat');
+    await user.click(gifs.getByRole('switch', { name: 'GIF search' }));
+    await user.click(gifs.getByRole('button', { name: 'Save' }));
+    expect(await gifs.findByText('Use a number from 0 to 1000000.')).toBeTruthy();
+  });
+
+  it('saves the days a view-once photo waits to be opened, as a bare number in the API\'s bounds', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/chat.view_once_days': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const viewOnce = await card('View-once photos');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('chat.view_once_days');
+    expect(viewOnce.getByText('Its recipient opens a view-once photo once, for a minute; its file is deleted a day after it was opened.')).toBeTruthy();
+    const days = viewOnce.getByRole<HTMLInputElement>('textbox', { name: 'Days to open one' });
+    expect(days.value).toBe('14');
+    await user.clear(days);
+    await user.type(days, '31');
+    await user.click(viewOnce.getByRole('button', { name: 'Save' }));
+    expect(viewOnce.getByText('Use a number from 1 to 30.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(days);
+    await user.type(days, '۷');
+    await user.click(viewOnce.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: 7, baseVersion: v('chat.view_once_days') });
+  });
+
+  it('shows the API\'s refusal of the view-once days at their field', async () => {
+    const fake = api({
+      'PUT /v1/admin/config/chat.view_once_days': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const viewOnce = await card('View-once photos');
+    const days = viewOnce.getByRole<HTMLInputElement>('textbox', { name: 'Days to open one' });
+    await user.clear(days);
+    await user.type(days, '20');
+    await user.click(viewOnce.getByRole('button', { name: 'Save' }));
+    expect(await viewOnce.findByText('Use a number from 1 to 30.')).toBeTruthy();
+  });
+
+  it('saves the reminders of quiet chats: the switch and the hours, in the API\'s bounds', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/chat.nudge': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const nudge = await card('Reminders of quiet chats');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('chat.nudge');
+    const hours = nudge.getByRole<HTMLInputElement>('textbox', { name: 'Hours before the reminder' });
+    expect(hours.value).toBe('24');
+    expect(nudge.getByRole('switch', { name: 'Send reminders' }).getAttribute('aria-checked')).toBe('true');
+    await user.clear(hours);
+    await user.type(hours, '73');
+    await user.click(nudge.getByRole('button', { name: 'Save' }));
+    expect(nudge.getByText('Use a number from 6 to 72.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(hours);
+    await user.type(hours, '۱۲');
+    await user.click(nudge.getByRole('switch', { name: 'Send reminders' }));
+    await user.click(nudge.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: false, afterHours: 12 }, baseVersion: v('chat.nudge') });
+  });
+
+  it('shows the API\'s refusal of the reminder hours at their field', async () => {
+    const fake = api({
+      'PUT /v1/admin/config/chat.nudge': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/afterHours', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const nudge = await card('Reminders of quiet chats');
+    await user.click(nudge.getByRole('switch', { name: 'Send reminders' }));
+    await user.click(nudge.getByRole('button', { name: 'Save' }));
+    expect(await nudge.findByText('Use a number from 6 to 72.')).toBeTruthy();
+  });
+
+  it('saves the quick-pass window as a bare number of milliseconds, starting from 1500 when nothing is stored', async () => {
+    const puts: Call[] = [];
+    const list = configList();
+    const fake = api({
+      // No stored row: the API answers the key with a null value.
+      'GET /v1/admin/config': (call: Call) => ({
+        items: list(call).items.map((entry) => (entry.key === 'deck.quick_pass_ms' ? { ...entry, value: null, version: v('none') } : entry)),
+      }),
+      'PUT /v1/admin/config/deck.quick_pass_ms': configSaved(puts),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const quick = await card('Quick passes');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('deck.quick_pass_ms');
+    const ms = quick.getByRole<HTMLInputElement>('textbox', { name: 'Quick within (milliseconds)' });
+    expect(ms.value).toBe('1500');
+    expect(quick.getByText(/0 turns quick passes off\./)).toBeTruthy();
+    await user.clear(ms);
+    await user.type(ms, '5001');
+    await user.click(quick.getByRole('button', { name: 'Save' }));
+    expect(quick.getByText('Use a number from 0 to 5000.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(ms);
+    await user.type(ms, '۰');
+    await user.click(quick.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: 0, baseVersion: v('none') });
+  });
+
+  it('shows the stored quick-pass window and the API\'s refusal at its field', async () => {
+    const fake = api({
+      'GET /v1/admin/config': configList({ 'deck.quick_pass_ms': 800 }),
+      'PUT /v1/admin/config/deck.quick_pass_ms': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const quick = await card('Quick passes');
+    const ms = quick.getByRole<HTMLInputElement>('textbox', { name: 'Quick within (milliseconds)' });
+    expect(ms.value).toBe('800');
+    await user.clear(ms);
+    await user.type(ms, '1200');
+    await user.click(quick.getByRole('button', { name: 'Save' }));
+    expect(await quick.findByText('Use a number from 0 to 5000.')).toBeTruthy();
+    expect(fake.of('PUT /v1/admin/config/deck.quick_pass_ms')[0]!.body).toEqual({ value: 1200, baseVersion: v('deck.quick_pass_ms') });
+  });
+
+  it('saves the automatic spam reports: the like burst (its share in percent), copied messages and the shadowban switch', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/spam': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const spam = await card('Automatic spam reports');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('spam');
+    const swipes = spam.getByRole<HTMLInputElement>('textbox', { name: 'Swipes in an hour' });
+    const ratio = spam.getByRole<HTMLInputElement>('textbox', { name: 'Share of likes (%)' });
+    const conversations = spam.getByRole<HTMLInputElement>('textbox', { name: 'Conversations' });
+    expect([swipes.value, ratio.value, conversations.value]).toEqual(['200', '95', '8']);
+    expect(spam.getByRole('switch', { name: 'Shadowban on a like burst' }).getAttribute('aria-checked')).toBe('false');
+    // The bounds the API holds, before asking it.
+    await user.clear(ratio);
+    await user.type(ratio, '79');
+    await user.clear(conversations);
+    await user.type(conversations, '51');
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    expect(spam.getByText('Use a number from 80 to 100.')).toBeTruthy();
+    expect(spam.getByText('Use a number from 3 to 50.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(ratio);
+    await user.type(ratio, '۹۰');
+    await user.clear(conversations);
+    await user.type(conversations, '12');
+    await user.clear(swipes);
+    await user.type(swipes, '300');
+    await user.click(spam.getByRole('switch', { name: 'Shadowban on a like burst' }));
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    // A value stored before the early-links and shared-device thresholds is saved with their defaults.
+    expect(puts[0]!.body).toEqual({
+      value: { likeBurst: { minSwipes: 300, ratio: 0.9 }, copied: { conversations: 12 }, earlyLinks: { conversations: 4, hours: 48 }, sharedDevice: { accounts: 3, days: 30 }, autoShadowban: true },
+      baseVersion: v('spam'),
+    });
+  });
+
+  it('saves the early-links and shared-device thresholds within their bounds, their defaults shown for a value stored without them', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/spam': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const spam = await card('Automatic spam reports');
+    const early = within(spam.getByRole('group', { name: 'Links in new conversations' }));
+    const shared = within(spam.getByRole('group', { name: 'Accounts on one phone' }));
+    const conversations = early.getByRole<HTMLInputElement>('textbox', { name: 'New conversations' });
+    const hours = early.getByRole<HTMLInputElement>('textbox', { name: 'New for (hours)' });
+    const accounts = shared.getByRole<HTMLInputElement>('textbox', { name: 'Accounts' });
+    const days = shared.getByRole<HTMLInputElement>('textbox', { name: 'Within (days)' });
+    expect([conversations.value, hours.value, accounts.value, days.value]).toEqual(['4', '48', '3', '30']);
+    // The bounds the API holds, before asking it.
+    const set = async (input: HTMLInputElement, value: string) => {
+      await user.clear(input);
+      await user.type(input, value);
+    };
+    await set(conversations, '1');
+    await set(hours, '169');
+    await set(accounts, '21');
+    await set(days, '0');
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    expect(early.getByText('Use a number from 2 to 20.')).toBeTruthy();
+    expect(early.getByText('Use a number from 1 to 168.')).toBeTruthy();
+    expect(shared.getByText('Use a number from 2 to 20.')).toBeTruthy();
+    expect(shared.getByText('Use a number from 1 to 365.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await set(conversations, '۵');
+    await set(hours, '24');
+    await set(accounts, '4');
+    await set(days, '60');
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({
+      value: { likeBurst: { minSwipes: 200, ratio: 0.95 }, copied: { conversations: 8 }, earlyLinks: { conversations: 5, hours: 24 }, sharedDevice: { accounts: 4, days: 60 }, autoShadowban: false },
+      baseVersion: v('spam'),
+    });
+  });
+
+  it('shows the stored early-links and shared-device thresholds, and the API\'s refusal of one at its field', async () => {
+    const stored = { likeBurst: { minSwipes: 200, ratio: 0.95 }, copied: { conversations: 8 }, earlyLinks: { conversations: 6, hours: 12 }, sharedDevice: { accounts: 5, days: 90 }, autoShadowban: false };
+    const fake = api({
+      'GET /v1/admin/config': configList({ spam: stored }),
+      'PUT /v1/admin/config/spam': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/sharedDevice/days', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const spam = await card('Automatic spam reports');
+    const values = ['New conversations', 'New for (hours)', 'Accounts', 'Within (days)'].map((name) => spam.getByRole<HTMLInputElement>('textbox', { name }).value);
+    expect(values).toEqual(['6', '12', '5', '90']);
+    const days = spam.getByRole<HTMLInputElement>('textbox', { name: 'Within (days)' });
+    await user.clear(days);
+    await user.type(days, '91');
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    expect(await spam.findByText('Use a number from 1 to 365.')).toBeTruthy();
+    expect(days.getAttribute('aria-invalid')).toBe('true');
+    expect(fake.of('PUT /v1/admin/config/spam')[0]!.body).toEqual({ value: { ...stored, sharedDevice: { accounts: 5, days: 91 } }, baseVersion: v('spam') });
+  });
+
+  it('keeps a stored share that is not a whole percent when only the switch changes', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'GET /v1/admin/config': configList({ spam: { likeBurst: { minSwipes: 200, ratio: 0.955 }, copied: { conversations: 8 }, autoShadowban: false } }), 'PUT /v1/admin/config/spam': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const spam = await card('Automatic spam reports');
+    await user.click(spam.getByRole('switch', { name: 'Shadowban on a like burst' }));
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect((puts[0]!.body as { value: { likeBurst: { ratio: number } } }).value.likeBurst.ratio).toBe(0.955);
+  });
+
+  it('shows the API\'s refusal of the spam share at its field', async () => {
+    const user = userEvent.setup();
+    const refused = api({
+      'PUT /v1/admin/config/spam': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/likeBurst/ratio', code: 'out_of_range', message: 'x' }] }),
+    });
+    renderPanel('/app/config', refused);
+    const again = await card('Automatic spam reports');
+    await user.click(again.getByRole('switch', { name: 'Shadowban on a like burst' }));
+    await user.click(again.getByRole('button', { name: 'Save' }));
+    expect(await again.findByText('Use a number from 80 to 100.')).toBeTruthy();
+    expect(again.getByRole('textbox', { name: 'Share of likes (%)' }).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('lists the emergency numbers by country and saves them whole, with the fallback and the version read', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/safety.emergency': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const emergency = await card('Emergency numbers');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('safety.emergency');
+    expect(emergency.getByText('2 of 60 countries')).toBeTruthy();
+    expect(emergency.getAllByRole<HTMLInputElement>('textbox', { name: 'Country code' }).map((input) => input.value)).toEqual(['IR', 'TR']);
+    const iran = within(emergency.getByRole('listitem', { name: 'Iran' }));
+    expect(iran.getAllByRole<HTMLSelectElement>('combobox', { name: 'Kind of number in Iran' }).map((select) => select.value)).toEqual(['police', 'ambulance', 'fire']);
+    expect(iran.getAllByRole<HTMLInputElement>('textbox', { name: 'Number in Iran' }).map((input) => input.value)).toEqual(['110', '115', '125']);
+    expect(within(iran.getAllByRole('combobox')[0]!).getAllByRole('option').map((option) => option.textContent)).toEqual(['Emergency', 'Police', 'Ambulance', 'Fire', 'Helpline']);
+    const fallback = within(emergency.getByRole('group', { name: 'Every other country' }));
+    // The last number of a list stays: a list is never empty.
+    expect(fallback.getByRole<HTMLButtonElement>('button', { name: 'Remove a number in every other country' }).disabled).toBe(true);
+
+    await user.click(emergency.getByRole('button', { name: 'Add country' }));
+    const codes = emergency.getAllByRole<HTMLInputElement>('textbox', { name: 'Country code' });
+    await user.type(codes[2]!, 'de');
+    const germany = within(emergency.getByRole('listitem', { name: 'Germany' }));
+    await user.type(germany.getByRole('textbox', { name: 'Number in Germany' }), '11a');
+    await user.click(fallback.getByRole('button', { name: 'Add number' }));
+    await user.selectOptions(fallback.getAllByRole('combobox', { name: 'Kind of number in every other country' })[1]!, 'helpline');
+    await user.type(fallback.getAllByRole('textbox', { name: 'Number in every other country' })[1]!, '1480');
+    await user.click(emergency.getByRole('button', { name: 'Save' }));
+    expect(emergency.getByText('Use 2 to 15 digits, +, * or #.')).toBeTruthy();
+    expect(germany.getByRole('textbox', { name: 'Number in Germany' }).getAttribute('aria-invalid')).toBe('true');
+    expect(puts).toHaveLength(0);
+
+    await user.clear(germany.getByRole('textbox', { name: 'Number in Germany' }));
+    // Digits of any language are saved as Latin ones.
+    await user.type(germany.getByRole('textbox', { name: 'Number in Germany' }), '۱۱۲');
+    await user.click(emergency.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({
+      value: {
+        numbers: { ...STORED['safety.emergency'].numbers, DE: [{ kind: 'emergency', number: '112' }] },
+        fallback: [
+          { kind: 'emergency', number: '112' },
+          { kind: 'helpline', number: '1480' },
+        ],
+      },
+      baseVersion: v('safety.emergency'),
+    });
+  });
+
+  it('removes a country and shows the API\'s refusal at the number it names', async () => {
+    const puts: Call[] = [];
+    const fake = api({
+      'PUT /v1/admin/config/safety.emergency': (call) => {
+        puts.push(call);
+        return problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/numbers/IR/1/number', code: 'invalid_format', message: 'x' }] });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const emergency = await card('Emergency numbers');
+    await user.click(emergency.getByRole('button', { name: `Remove ${regionName('TR', 'en')}` }));
+    expect(emergency.getAllByRole<HTMLInputElement>('textbox', { name: 'Country code' }).map((input) => input.value)).toEqual(['IR']);
+    await user.click(emergency.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect((puts[0]!.body as { value: { numbers: object } }).value.numbers).toEqual({ IR: STORED['safety.emergency'].numbers['IR'] });
+    const iran = within(emergency.getByRole('listitem', { name: 'Iran' }));
+    expect(await iran.findByText('Check this value.')).toBeTruthy();
+    expect(iran.getAllByRole('textbox', { name: 'Number in Iran' })[1]!.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('shows a reader the emergency numbers without a way to change them', async () => {
+    signInAs(READER);
+    renderPanel('/app/config', api());
+    const emergency = await card('Emergency numbers');
+    expect(emergency.getByText('Read only')).toBeTruthy();
+    expect(emergency.queryByRole('button', { name: 'Add country' })).toBeNull();
+    expect(emergency.queryByRole('button', { name: 'Add number' })).toBeNull();
+    expect(emergency.getAllByRole<HTMLInputElement>('textbox', { name: 'Number in Iran' }).every((input) => input.readOnly)).toBe(true);
   });
 
   it('confirms turning a call kind off', async () => {

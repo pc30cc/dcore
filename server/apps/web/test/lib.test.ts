@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { brandSchema, type Brand, type PublicBrand } from '@app/shared';
+import { brandSchema, REFERRAL_CODE_PATTERN, type Brand, type PublicBrand } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { assetLinks } from '../src/lib/assetLinks';
 import { brand, brandConfig, lightColor, lightGradient } from '../src/lib/brand';
 import { contentSecurityPolicy, scriptHash } from '../src/lib/csp';
+import { INVITE_LOGIC, inviteData, type InviteData } from '../src/lib/invite';
 import { readSettings, SettingsError } from '../src/lib/settings';
 import { PLAY_SUBSCRIPTIONS_URL, liveStores, storeOrder, subscriptionCentres } from '../src/lib/stores';
 
@@ -149,5 +150,49 @@ describe('brand colours on a light page', () => {
     // The template brand names all three.
     expect(lightGradient()).toEqual({ start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' });
     expect(lightGradient({})).toEqual({ start: brand.colors.brand.light, mid: brand.colors.brand.light, end: brand.colors.brand.light });
+  });
+});
+
+describe('the invite page', () => {
+  type Invite = (
+    data: InviteData,
+    path: string,
+    langs: readonly string[],
+    android: boolean,
+  ) => { locale: string; code: string; stores: { id: string; href: string }[]; opens: { href: string }[] };
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the page's logic, as the page runs it
+  const make = new Function(`${INVITE_LOGIC}\nreturn invite;`) as () => Invite;
+  const invite = make();
+  const live = (listingUrl: string) => ({ live: true, listingUrl });
+
+  it('takes the stores, application ids and links host from the brand only', () => {
+    const config = brandSchema.parse({
+      ...brandConfig,
+      domains: { ...brandConfig.domains, links: 'go.brand.test' },
+      android: { ...brandConfig.android, applicationId: { play: 'test.app', bazaar: 'test.app' } },
+      stores: { play: live('https://play.example/details?id=test.app'), bazaar: live('https://bazaar.example/app/test.app') },
+    });
+    const data = inviteData(config);
+    expect(data.linksHost).toBe('go.brand.test');
+    expect(data.pattern).toBe(REFERRAL_CODE_PATTERN.source);
+    expect(data.locales.en?.stores.map((store) => [store.id, store.package, store.referrer])).toEqual([
+      ['play', 'test.app', true],
+      ['bazaar', 'test.app', false],
+    ]);
+    // One application id for both stores: one open, falling back to the first store of the language.
+    const result = invite(data, '/i/K7M2Q9TX', ['en'], true);
+    expect(result.opens.map((open) => open.href)).toEqual([
+      `intent://go.brand.test/i/K7M2Q9TX#Intent;scheme=https;package=test.app;S.browser_fallback_url=${encodeURIComponent('https://play.example/details?id=test.app&referrer=ref_K7M2Q9TX')};end`,
+    ]);
+    expect(invite(data, '/i/K7M2Q9TX', ['fa'], true).opens).toHaveLength(1);
+  });
+
+  it('starts the referrer with `?` on a listing without a query, and offers nothing to open without a live store', () => {
+    const config = brandSchema.parse({ ...brandConfig, stores: { play: live('https://play.example/app') } });
+    expect(invite(inviteData(config), '/i/K7M2Q9TX', ['en'], true).stores).toEqual([
+      { id: 'play', label: 'Get it on Google Play', href: 'https://play.example/app?referrer=ref_K7M2Q9TX' },
+    ]);
+    const none = invite(inviteData(brandConfig), '/i/K7M2Q9TX', ['en'], true);
+    expect([none.code, none.stores, none.opens]).toEqual(['K7M2Q9TX', [], []]);
   });
 });

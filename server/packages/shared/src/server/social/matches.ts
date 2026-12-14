@@ -29,7 +29,7 @@ export const MATCH_STATE_TTL_SECONDS = 3_600;
 /** How long an ended conversation's tombstone stops late announcements (well past any announcement's read). */
 export const MATCH_ENDED_TTL_SECONDS = 3_600;
 
-const announceScript = luaScript(new URL('./matchAnnounce.lua', import.meta.url), 'match-announce', 5);
+const announceScript = luaScript(new URL('./matchAnnounce.lua', import.meta.url), 'match-announce', 6);
 export const CONVERSATION_LIST_TTL_SECONDS = 30 * 86_400;
 /** The member that marks a complete conversation list. */
 export const LIST_COMPLETE = '0';
@@ -178,6 +178,11 @@ export function matchStateOf(id: string, h: Record<string, string>): MatchState 
   };
 }
 
+export interface AnnounceOptions {
+  /** When both people's match reminders are due (`nudge:due`, `<m>:<uid>:m`), armed with the announcement; absent arms none. */
+  nudgeDueMs?: number | undefined;
+}
+
 /**
  * A new match is in PostgreSQL: cache its state, add it to both people's
  * lists, mark the pair as matched for the like script (a match made from a
@@ -187,11 +192,18 @@ export function matchStateOf(id: string, h: Record<string, string>): MatchState 
  * worker both call it). Returns false when nothing was announced: the
  * caller then tells nobody about the match.
  */
-export async function announceMatch(core: Redis, keys: KeyBuilder, match: MatchState): Promise<boolean> {
+export async function announceMatch(core: Redis, keys: KeyBuilder, match: MatchState, options: AnnounceOptions = {}): Promise<boolean> {
   const reply = await runScript(
     core,
     announceScript,
-    [keys.matchState(match.id), keys.matchEnded(match.id), keys.likesMatched(match.lo, match.hi), keys.conversationList(match.lo), keys.conversationList(match.hi)],
+    [
+      keys.matchState(match.id),
+      keys.matchEnded(match.id),
+      keys.likesMatched(match.lo, match.hi),
+      keys.conversationList(match.lo),
+      keys.conversationList(match.hi),
+      keys.nudgeDue(),
+    ],
     [
       match.lo,
       match.hi,
@@ -203,6 +215,7 @@ export async function announceMatch(core: Redis, keys: KeyBuilder, match: MatchS
       MATCH_STATE_TTL_SECONDS,
       MATCHED_PAIR_TTL_SECONDS,
       CONVERSATION_LIST_TTL_SECONDS,
+      options.nudgeDueMs === undefined ? '' : Math.round(options.nudgeDueMs),
     ],
   );
   if (Number(reply) !== 1) return false;

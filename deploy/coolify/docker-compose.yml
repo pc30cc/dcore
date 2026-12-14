@@ -319,6 +319,8 @@ services:
       - ADMIN_TOTP_REQUIRED=${ADMIN_TOTP_REQUIRED:-true}
       # With NODE_ENV=production the API refuses ADMIN_TOTP_REQUIRED=false unless this is exactly test-stack-only (no default).
       - ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK:-}
+      # Admin passkeys' relying party id; empty: the admin panel's own host.
+      - ADMIN_PASSKEY_RP_ID=${ADMIN_PASSKEY_RP_ID:-}
       - AUTH_JWT_ALG=EdDSA
       - AUTH_JWT_ISSUER=${AUTH_JWT_ISSUER:-app-api}
       - AUTH_JWT_KID=${AUTH_JWT_KID:-k1}
@@ -348,6 +350,8 @@ services:
       - PLAY_SERVICE_ACCOUNT_JSON=${PLAY_SERVICE_ACCOUNT_JSON:-}
       - PLAY_RTDN_AUDIENCE=${PLAY_RTDN_AUDIENCE:-}
       - PLAY_RTDN_PUSH_SA_EMAIL=${PLAY_RTDN_PUSH_SA_EMAIL:-}
+      - PLAY_INTEGRITY_ENABLED=${PLAY_INTEGRITY_ENABLED:-}
+      - PLAY_CERT_SHA256=${PLAY_CERT_SHA256:-}
       - BAZAAR_PACKAGE_NAME=${BAZAAR_PACKAGE_NAME:-}
       - BAZAAR_RSA_PUBLIC_KEY=${BAZAAR_RSA_PUBLIC_KEY:-}
       - BAZAAR_PISHKHAN_API_TOKEN=${BAZAAR_PISHKHAN_API_TOKEN:-}

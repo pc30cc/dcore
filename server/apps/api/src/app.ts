@@ -49,6 +49,7 @@ import { accountRoutes } from './routes/account.js';
 import { adminAccountRoutes } from './routes/adminAccounts.js';
 import { adminAppearanceRoutes } from './routes/adminAppearance.js';
 import { adminAuthRoutes } from './routes/adminAuth.js';
+import { adminPasskeyRoutes } from './routes/adminPasskeys.js';
 import { adminCatalogRoutes } from './routes/adminCatalog.js';
 import { adminOriginsRoutes } from './routes/adminOrigins.js';
 import { adminRtcRoutes } from './routes/adminRtc.js';
@@ -60,6 +61,8 @@ import { adminReportRoutes } from './routes/adminReports.js';
 import { adminTermRoutes } from './routes/adminTerms.js';
 import { adminTextRoutes } from './routes/adminTexts.js';
 import { adminUserActionRoutes } from './routes/adminUserActions.js';
+import { adminUserBulkRoutes } from './routes/adminUserBulk.js';
+import { adminUserExportRoutes } from './routes/adminUserExport.js';
 import { adminUserRoutes } from './routes/adminUsers.js';
 import { adminUserChatRoutes, type AdminUserChatRoutesOptions } from './routes/adminUserChats.js';
 import { dashboardAreaRoutes } from './routes/areas/dashboard.js';
@@ -72,10 +75,12 @@ import { systemAreaRoutes } from './routes/areas/system.js';
 import type { AdminSystemRoutesOptions } from './routes/adminSystem.js';
 import { callRoutes } from './routes/calls.js';
 import { livekitWebhookRoutes } from './routes/livekitWebhook.js';
+import { helpRoutes } from './routes/help.js';
 import { originsRoutes } from './routes/origins.js';
 import { authRoutes } from './routes/auth.js';
 import { dataExportRoutes } from './routes/dataExport.js';
 import { deckRoutes } from './routes/deck.js';
+import { exploreRoutes } from './routes/explore.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { healthRoutes } from './routes/health.js';
 import { photoRoutes } from './routes/photos.js';
@@ -87,6 +92,8 @@ import { swipeRoutes } from './routes/swipes.js';
 import { BullJobProducer, type JobProducer } from './services/jobs.js';
 import { chatPlugin, type ChatOptions } from './plugins/chat.js';
 import { chatRoutes } from './routes/chat.js';
+import { gifRoutes } from './routes/gifs.js';
+import type { GifOptions } from './services/gif/index.js';
 import { requestRoutes } from './routes/requests.js';
 import { storeRoutes } from './routes/store.js';
 import { storePurchaseRoutes } from './routes/storePurchases.js';
@@ -164,6 +171,8 @@ export interface AppDependencies {
   providers?: ProvidersOptions | undefined;
   /** The system routes' hourly write count (tests). */
   adminSystem?: AdminSystemRoutesOptions | undefined;
+  /** The GIF provider's fetch, timeouts and clock (tests). */
+  gif?: GifOptions | undefined;
 }
 
 /** Inbound ids are kept only when they look like ids: they end up in every log line. */
@@ -174,8 +183,20 @@ export function createLogger(config: ApiConfig): Logger {
     level: config.log.level,
     base: { service: 'api' },
     redact: {
-      // A storage member's typed secrets and pasted certificate fingerprint, should a body ever be logged.
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.body.secrets', 'req.body.settings.certSha256'],
+      // A storage member's typed secrets and pasted certificate fingerprint, an admin passkey's credential (and its
+      // ceremony's challenge and user handle), should a body or such a value ever be logged.
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'res.headers["set-cookie"]',
+        'req.body.secrets',
+        'req.body.settings.certSha256',
+        'req.body.credential',
+        'req.body.mfaToken',
+        'credential',
+        'challenge',
+        'passkeyHandle',
+      ],
       censor: '[redacted]',
     },
     ...(config.log.pretty ? { transport: { target: 'pino-pretty', options: { singleLine: true } } } : {}),
@@ -347,11 +368,13 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(healthRoutes, { readiness });
   await app.register(accountRoutes);
   await app.register(deckRoutes);
+  await app.register(exploreRoutes);
   await app.register(swipeRoutes);
   await app.register(likeRoutes);
   await app.register(chatPlugin, deps.chat ?? {});
   await app.register(conversationRoutes);
   await app.register(chatRoutes);
+  await app.register(gifRoutes, deps.gif ?? {});
   await app.register(requestRoutes);
   await app.register(safetyRoutes);
   await app.register(authRoutes);
@@ -362,6 +385,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(callRoutes);
   await app.register(livekitWebhookRoutes);
   await app.register(adminAuthRoutes);
+  await app.register(adminPasskeyRoutes);
   await app.register(adminAccountRoutes);
   await app.register(adminCatalogRoutes);
   await app.register(adminAppearanceRoutes);
@@ -369,6 +393,8 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(adminUserRoutes);
   await app.register(adminUserChatRoutes, deps.adminChats ?? {});
   await app.register(adminUserActionRoutes);
+  await app.register(adminUserBulkRoutes);
+  await app.register(adminUserExportRoutes);
   await app.register(adminTextRoutes);
   await app.register(adminPhotoRoutes);
   await app.register(adminReportRoutes);
@@ -384,6 +410,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(supportAreaRoutes);
   await app.register(systemAreaRoutes, deps.adminSystem ?? {});
   await app.register(originsRoutes);
+  await app.register(helpRoutes);
   await app.register(adminOriginsRoutes);
   await app.register(storeRoutes);
   await app.register(storePurchaseRoutes);

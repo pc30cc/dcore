@@ -9,10 +9,14 @@ import {
   adminReportChat,
   adminReportDetail,
   adminReportList,
+  adminRevokeModeration,
+  evidenceRecordingOf,
   type AdminEvidenceItem,
   type AdminReportCursor,
   type ChatSnapshot,
   type EvidencePhotoRow,
+  type ModerationEffect,
+  type ToldReporter,
 } from '@app/db';
 import {
   ACTION_RESOLUTIONS,
@@ -42,26 +46,58 @@ import {
   reportResolution,
   reportStatus,
   requestStatus,
+  spamDetectorSchema,
   textState,
   wireTime,
   type AdminEvidence,
   type AdminReportDetail,
   type AdminReportFiling,
   type EvidenceRole,
+  type ReporterOutcome,
   type ReportResolution,
 } from '@app/shared';
-import { decodeCallLineBody, KIND } from '@app/shared/server';
+import {
+  CHAT_IMAGE_MAX_BYTES,
+  decodeCallLineBody,
+  decodeGifBody,
+  decodeImageBody,
+  decodeVoiceBody,
+  evidenceMediaKey,
+  FLAG,
+  gifMediaUrl,
+  isViewOnce,
+  jobId,
+  KIND,
+  quietDetector,
+  VOICE_RECORDING_MAX_BYTES,
+} from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { exactTimeKeySchema, pageOf, readCursorKey } from '../admin/cursors.js';
-import { withIdLease } from '../admin/effects.js';
+import { adminModeration, afterCommit, withIdLease } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
-import { actionOf, actionVisible, adminRefOf, filingOf, holdOf, messageFlagNames, photoUrls, promptQuestion, reportSummaryOf, resolutionVisible, userReadScope } from '../admin/refs.js';
+import {
+  accountStateOf,
+  actionOf,
+  actionVisible,
+  adminRefOf,
+  filingOf,
+  holdOf,
+  messageFlagNames,
+  photoUrls,
+  promptQuestion,
+  removedBanAuditOf,
+  reportSummaryOf,
+  resolutionVisible,
+  userReadScope,
+} from '../admin/refs.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
+import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
+import { gifOriginOf } from '../services/gif/index.js';
 import { adminIdOf } from './adminAuth.js';
 
 /**
@@ -70,6 +106,8 @@ import { adminIdOf } from './adminAuth.js';
  *   GET  /v1/admin/reports?view=queue|mine|unassigned|resolved
  *   GET  /v1/admin/reports/{id}                  the report's page (never chat messages)
  *   POST /v1/admin/reports/{id}/evidence         the chat snapshots, audited (reports.view_chat; 60/h per admin)
+ *   POST /v1/admin/reports/{id}/evidence/{messageId}/recording
+ *                                                the copy of a voice message the report kept, audited (reports.view_chat; 120/h per admin)
  *   POST /v1/admin/reports/{id}/assign           { to, from }
  *   POST /v1/admin/reports/{id}/resolve          { resolution (with an action), note?, sameTarget? }
  *   POST /v1/admin/reports/{id}/dismiss          { resolution (without one), note?, sameTarget? }
@@ -78,13 +116,19 @@ import { adminIdOf } from './adminAuth.js';
  *   POST /v1/admin/holds                         { user?, conversationId?, reportId?, kind, authorityRef? }
  *   POST /v1/admin/holds/{id}/release            { reason }
  *
- * Each write is one statement and its audit rows. The reporter is not told
- * of the outcome; the reported person hears only of an action an admin
- * takes on them (the user routes, with `reportId`). A hold changes nothing
- * the person sees: every purge path asks legal_hold_active() first.
+ * Each write is one statement and its audit rows. A close that ends a
+ * person's report as actioned or dismissed marks it told in the same
+ * statement (reporter_notified, once; never a duplicate close or a
+ * detector's report), and after the commit each newly told report gets one
+ * push job (`send.report.<reportId>`) saying only whether something was
+ * done: a failed enqueue is logged and the close stands. The reported
+ * person hears only of an action an admin takes on them (the user routes,
+ * with `reportId`). A hold changes nothing the person sees: every purge
+ * path asks legal_hold_active() first.
  */
 
 const reportParams = z.object({ id: idSchema });
+const recordingParams = z.object({ id: idSchema, messageId: idSchema });
 const holdParams = z.object({ id: idSchema });
 const openCursor = z.object({ p: z.number().int().min(0).max(100), id: idSchema });
 const closedCursor = z.object({ at: exactTimeKeySchema, id: idSchema });
@@ -93,6 +137,10 @@ const idCursor = z.object({ id: idSchema });
 const noSuchReport = () => new HttpProblem('not_found', { detail: 'No such report.' });
 /** Audited chat views per admin and hour (the other sensitive view, the phone, allows 20). */
 export const VIEW_CHAT_PER_HOUR = 60;
+/** Audited recordings played per admin and hour (a chat can hold several). */
+export const LISTEN_PER_HOUR = 120;
+/** Photos of reports' evidence one admin may open an hour. */
+export const PHOTOS_PER_HOUR = 120;
 
 /** The filings of a report's evidence (its chat aside), with the photos they name as they are now. */
 function filingsOf(app: FastifyInstance, cfg: ConfigSnapshot, items: readonly AdminEvidenceItem[], photos: ReadonlyMap<string, EvidencePhotoRow>): AdminReportFiling[] {
@@ -145,7 +193,18 @@ function evidencePhotoIds(items: readonly AdminEvidenceItem[]): string[] {
   return [...ids];
 }
 
-function chatOf(snapshots: readonly ChatSnapshot[], reporterId: string | null, targetId: string, named: ReadonlySet<string>): AdminEvidence['chat'] {
+/** A photo message of the evidence: its size, and for a view-once photo that it is one and whether its file was gone when the evidence was taken. */
+function photoOf(m: { kind: number; flags?: number | undefined; body?: string | null | undefined }, photo: { width: number; height: number }): NonNullable<AdminEvidence['chat'][number]['messages'][number]['photo']> {
+  const out: NonNullable<AdminEvidence['chat'][number]['messages'][number]['photo']> = { width: photo.width, height: photo.height };
+  const flags = m.flags ?? 0;
+  if (isViewOnce({ kind: m.kind, flags, body: m.body ?? null })) {
+    out.viewOnce = true;
+    if ((flags & FLAG.viewOnceCleared) !== 0) out.cleared = true;
+  }
+  return out;
+}
+
+function chatOf(snapshots: readonly ChatSnapshot[], reporterId: string | null, targetId: string, named: ReadonlySet<string>, gifOrigin: string | null): AdminEvidence['chat'] {
   // The raw sender never leaves: who wrote it, as the report sees them.
   const role = (senderId: string): EvidenceRole => (senderId === reporterId ? 'reporter' : senderId === targetId ? 'reported' : 'other');
   return snapshots.map((s) => ({
@@ -153,15 +212,31 @@ function chatOf(snapshots: readonly ChatSnapshot[], reporterId: string | null, t
     conversationId: s.conversationId ?? null,
     takenAt: wireTime(s.takenAtMs),
     messages: (s.messages ?? []).map((m) => {
-      // A call line's body is its stored summary, never text: it goes as `call`.
+      // A call line's body is its stored summary, never text: it goes as `call`; a voice message's, as `voice`; a photo's, as `photo`.
       const line = m.kind === KIND.call ? decodeCallLineBody(m.body ?? null) : null;
+      const voice = m.kind === KIND.voice ? decodeVoiceBody(m.body ?? null) : null;
+      const photo = m.kind === KIND.image ? decodeImageBody(m.body ?? null) : null;
+      // A GIF keeps its id (the body's first part); the panel shows it through the media route the app reads.
+      const gif = m.kind === KIND.gif ? decodeGifBody(m.body ?? null) : null;
+      const noText = m.kind === KIND.call || m.kind === KIND.voice || m.kind === KIND.image;
       return {
         id: m.id,
         from: role(m.senderId),
         kind: messageKind.nameOrUndefined(m.kind) ?? 'text',
         flags: messageFlagNames(m.flags),
-        body: m.kind === KIND.call ? null : (m.body ?? null),
+        body: noText ? null : gif ? gif.id : (m.body ?? null),
         ...(line ? { call: { kind: line.kind, outcome: line.outcome, durationSeconds: line.durationSeconds } } : {}),
+        ...(voice ? { voice: { durationMs: voice.durationMs } } : {}),
+        ...(photo ? { photo: photoOf(m, photo) } : {}),
+        ...(gif
+          ? {
+              gif: {
+                id: gif.id,
+                ...(gifOrigin ? { url: gifMediaUrl(gifOrigin, gif.id, 'anim') } : {}),
+                ...(gif.w !== undefined && gif.h !== undefined ? { width: gif.w, height: gif.h } : {}),
+              },
+            }
+          : {}),
         at: wireTime(m.atMs),
         late: m.fromStream === true,
         named: named.has(m.id),
@@ -194,7 +269,7 @@ async function closeReport(app: FastifyInstance, request: FastifyRequest, report
   const adminId = adminIdOf(request);
   const note = body.note ? body.note : null;
   const sameTarget = body.sameTarget ?? false;
-  const reports = await adminWrite(app, request, async (tx, trail) => {
+  const result = await adminWrite(app, request, async (tx, trail) => {
     const closed = await adminCloseReports(tx, {
       reportId,
       status,
@@ -216,9 +291,61 @@ async function closeReport(app: FastifyInstance, request: FastifyRequest, report
         detail: { status: reportStatus.name(status), resolution: body.resolution, note, sameTarget },
       });
     }
-    return closed.reports;
+    // A detector's shadowban holds until its report is decided: any close but a shadowban lifts it, as the close.
+    const lifted: ModerationEffect[] = [];
+    if (body.resolution !== 'shadowban') {
+      for (const actionId of closed.automaticShadowbans) {
+        if (request.pgTally?.budget !== undefined) request.pgTally.budget += 1;
+        const written = await adminRevokeModeration(tx, actionId, nextId(app), { adminId });
+        const outcome = written.outcome;
+        if (outcome.outcome !== 'revoked' || outcome.already) continue;
+        for (const ban of outcome.deviceBans) trail.record(removedBanAuditOf(app, outcome.userId, actionId, ban, 'lift'));
+        trail.record({
+          action: 'user.lift',
+          target: 'user',
+          targetId: outcome.userId,
+          detail: {
+            actionId,
+            kind: 'shadowban',
+            liftId: null,
+            reasonText: null,
+            reportId,
+            automatic: true,
+            before: accountStateOf(outcome.before),
+            after: accountStateOf(outcome.after),
+            deviceBansRemoved: outcome.deviceBans.length,
+          },
+        });
+        lifted.push(outcome);
+      }
+    }
+    return { ...closed, lifted };
   });
-  return { items: reports.map((row) => reportSummaryOf(app, row, scope)) };
+  await tellReporters(app, request, result.told);
+  for (const effect of result.lifted) {
+    await afterCommit(request, 'moderation effects', () => adminModeration(app).effects(effect), { reportId });
+  }
+  // A detector's report closed with no violation: that detector stays quiet on the person for a while.
+  if (body.resolution === 'no_violation') {
+    for (const row of result.reports) {
+      const detector = spamDetectorSchema.safeParse(row.detector);
+      if (detector.success) await afterCommit(request, 'detector quiet', () => quietDetector(app.redis, app.keys, detector.data, row.reported.id), { reportId: row.id });
+    }
+  }
+  return { items: result.reports.map((row) => reportSummaryOf(app, row, scope)) };
+}
+
+/** After the commit: one push job per report the close marked told, under the report's own id (added at most once). */
+async function tellReporters(app: FastifyInstance, request: FastifyRequest, told: readonly ToldReporter[]): Promise<void> {
+  for (const report of told) {
+    const outcome: ReporterOutcome = report.status === 3 ? 'actioned' : 'reviewed';
+    await afterCommit(
+      request,
+      'report_outcome',
+      () => app.jobs.add('push', 'send', jobId('send', 'report', report.reportId), { type: 'report_outcome', userId: report.reporterId, reportId: report.reportId, outcome }, { attempts: 3, backoffMs: 5_000 }),
+      { reportId: report.reportId },
+    );
+  }
 }
 
 export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -296,24 +423,113 @@ export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
         evidence = await adminWrite(app, request, async (tx, trail) => {
           const found = await adminReportChat(tx, reportId);
           if (!found) throw noSuchReport();
-          if (found.chat.length === 0) {
+          if (found.chat.length === 0 && found.sample === null) {
             // Nothing to show is nothing seen: no row.
             trail.unchanged();
           } else {
             const messages = found.chat.reduce((n, s) => n + (s.messages?.length ?? 0) + (s.requests?.length ?? 0), 0);
-            trail.record({ action: 'report.view_chat', target: 'report', targetId: reportId, detail: { snapshots: found.chat.length, messages } });
+            trail.record({
+              action: 'report.view_chat',
+              target: 'report',
+              targetId: reportId,
+              detail: { snapshots: found.chat.length, messages, ...(found.sample !== null ? { sample: true } : {}) },
+            });
           }
           return found;
         });
       } finally {
         // Counted only once committed with its audit row (a 404, a refused row or nothing to show gives it back).
-        if (!evidence || evidence.chat.length === 0) await ticket.refund();
+        if (!evidence || (evidence.chat.length === 0 && evidence.sample === null)) await ticket.refund();
       }
       reply.header('cache-control', 'no-store');
       return {
         evidenceAt: evidence.evidenceAtMs === null ? null : wireTime(evidence.evidenceAtMs),
-        chat: chatOf(evidence.chat, evidence.reporterId, evidence.targetId, new Set(evidence.named)),
+        ...(evidence.sample !== null ? { sample: evidence.sample } : {}),
+        chat: chatOf(evidence.chat, evidence.reporterId, evidence.targetId, new Set(evidence.named), gifOriginOf(app)),
       };
+    },
+  );
+
+  app.post(
+    '/v1/admin/reports/:id/evidence/:messageId/recording',
+    {
+      preHandler: app.requirePermission('reports.view_chat'),
+      config: { pgBudget: 2 },
+      schema: { tags, summary: "A voice message's recording kept with a report's chat evidence (each play is audited)", params: recordingParams },
+    },
+    async (request, reply) => {
+      const { id: reportId, messageId } = request.params;
+      const store = app.media;
+      if (!store) throw new HttpProblem('service_unavailable', { detail: 'Recordings are not available; try again shortly.', headers: { 'retry-after': '30' } });
+      const ticket = await takeAdminLimit(app, request, 'admin_listen', LISTEN_PER_HOUR);
+      let played: { bytes: Uint8Array; mime: string } | null = null;
+      try {
+        played = await adminWrite(app, request, async (tx, trail) => {
+          const found = await evidenceRecordingOf(tx, reportId, messageId);
+          // The report kept no such message (or it is a photo), or its copy is gone (the evidence swept, or never copied).
+          if (!found || decodeImageBody(found.body)) throw new HttpProblem('not_found', { detail: 'The report keeps no such recording.' });
+          let bytes: Uint8Array | null;
+          try {
+            bytes = await store.storage.getObject(store.privateBucket, evidenceMediaKey(reportId, found.mediaId), { maxBytes: VOICE_RECORDING_MAX_BYTES });
+          } catch (error) {
+            throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '30' }, cause: error });
+          }
+          if (!bytes) throw new HttpProblem('not_found', { detail: 'The report keeps no such recording.' });
+          trail.record({ action: 'report.listen_recording', target: 'report', targetId: reportId, detail: { messageId } });
+          return { bytes, mime: decodeVoiceBody(found.body)?.mime ?? 'application/octet-stream' };
+        });
+      } finally {
+        // Counted only once committed with its audit row.
+        if (!played) await ticket.refund();
+      }
+      return reply
+        .code(200)
+        .header('content-type', played.mime)
+        .header('cache-control', 'no-store')
+        .header('content-disposition', 'inline')
+        .send(Buffer.from(played.bytes.buffer, played.bytes.byteOffset, played.bytes.byteLength));
+    },
+  );
+
+  app.post(
+    '/v1/admin/reports/:id/evidence/:messageId/photo',
+    {
+      preHandler: app.requirePermission('reports.view_chat'),
+      config: { pgBudget: 2 },
+      schema: { tags, summary: "A photo message's photo kept with a report's chat evidence (each view is audited)", params: recordingParams },
+    },
+    async (request, reply) => {
+      const { id: reportId, messageId } = request.params;
+      const store = app.media;
+      if (!store) throw new HttpProblem('service_unavailable', { detail: 'Photos are not available; try again shortly.', headers: { 'retry-after': '30' } });
+      const ticket = await takeAdminLimit(app, request, 'admin_evidence_photo', PHOTOS_PER_HOUR);
+      let shown: Uint8Array | null = null;
+      try {
+        shown = await adminWrite(app, request, async (tx, trail) => {
+          const found = await evidenceRecordingOf(tx, reportId, messageId);
+          // The report kept no such message (or it is a recording), or its copy is gone (the evidence swept, or never copied).
+          if (!found || !decodeImageBody(found.body)) throw new HttpProblem('not_found', { detail: 'The report keeps no such photo.' });
+          let bytes: Uint8Array | null;
+          try {
+            bytes = await store.storage.getObject(store.privateBucket, evidenceMediaKey(reportId, found.mediaId), { maxBytes: CHAT_IMAGE_MAX_BYTES });
+          } catch (error) {
+            throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '30' }, cause: error });
+          }
+          if (!bytes) throw new HttpProblem('not_found', { detail: 'The report keeps no such photo.' });
+          trail.record({ action: 'report.view_photo', target: 'report', targetId: reportId, detail: { messageId } });
+          return bytes;
+        });
+      } finally {
+        // Counted only once committed with its audit row.
+        if (!shown) await ticket.refund();
+      }
+      return reply
+        .code(200)
+        // Only the send's own re-encoded copy is ever kept (WebP, no metadata).
+        .header('content-type', 'image/webp')
+        .header('cache-control', 'no-store')
+        .header('content-disposition', 'inline')
+        .send(Buffer.from(shown.buffer, shown.byteOffset, shown.byteLength));
     },
   );
 

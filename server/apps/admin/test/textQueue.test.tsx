@@ -35,6 +35,22 @@ describe('the text queue', () => {
     expect(screen.getByText('Person 1 of 2', LIVE)).toBeTruthy();
   });
 
+  it('plays a voice answer from its link, says its length, and offers it in the rejection', async () => {
+    const spoken = textItem(1, {
+      about: null,
+      prompts: [{ position: 1, promptId: 6, question: { en: 'In my voice' }, answer: null, voice: { durationMs: 12_400, url: 'https://cdn.test.invalid/vp/u1/9?sig=x' }, status: 'checking' }],
+    });
+    renderPanel('/moderation/texts', fakeApi({ 'GET /v1/admin/moderation/texts': () => page([spoken]) }));
+    expect(await screen.findByText('Voice answer, 0:12')).toBeTruthy();
+    const player = screen.getByLabelText('Play the answer to In my voice');
+    expect(player.tagName).toBe('AUDIO');
+    expect(player.getAttribute('src')).toBe('https://cdn.test.invalid/vp/u1/9?sig=x');
+    expect(player.getAttribute('preload')).toBe('none');
+    key('KeyR', 'r');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: 'In my voice' })).toHaveProperty('checked', true);
+  });
+
   it('approves every waiting part of the focused person with A, with the version read', async () => {
     const api = queueApi();
     renderPanel('/moderation/texts', api);

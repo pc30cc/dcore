@@ -14,15 +14,20 @@
 -- KEYS[26]     lkm:<lo>:<hi>                 the pair matched (set here on a match, and by every announcement)
 -- KEYS[27..31] lkin:<target>:<w-4..w>:s      super likers of the target, by week
 -- KEYS[32]     lkb:<lo>:<hi>                 one of the two blocks the other
+-- KEYS[33]     lk2:<actor>                   likers the actor passed (Second Look)
+-- KEYS[34]     lk2:<target>                  likers the target passed: a new like leaves it
+-- KEYS[35]     qp:<actor>                    the actor's quick passes: a like of the target leaves them
 --
 -- ARGV[1] target, ARGV[2] actor, ARGV[3] like id, ARGV[4] kind (1 like, 2 super
 -- like), ARGV[5] item kind (0 profile, 1 photo, 2 prompt), ARGV[6] item ref (''
 -- for none), ARGV[7] comment ('' for none), ARGV[8] bucket lifetime in seconds,
 -- ARGV[9] bucket cap, ARGV[10] match id, ARGV[11] note id 1, ARGV[12] note id 2,
 -- ARGV[13] '1' when the like row is already in PostgreSQL (paid from the wallet),
--- ARGV[14] lifetime of the matched-pair marker in seconds.
+-- ARGV[14] lifetime of the matched-pair marker in seconds, ARGV[15] the oldest
+-- pass (ms) Second Look still keeps.
 --
--- Returns 'match' (the target liked the actor: the match is appended to
+-- Returns 'match' (the target liked the actor, pending or passed and kept
+-- for Second Look: the match is appended to
 -- wb:match with the pre-minted ids), 'duplicate' (the actor's like of the
 -- target is still pending, in the target's buckets or among their super
 -- likers when a bucket was at its cap, or the pair has matched: a like sent
@@ -44,9 +49,12 @@ end
 
 if redis.call('EXISTS', KEYS[26]) == 1 then return 'duplicate' end
 if redis.call('EXISTS', KEYS[32]) == 1 then return 'liked' end
+redis.call('ZREM', KEYS[35], ARGV[1])
 
+local passed_at = redis.call('ZSCORE', KEYS[33], ARGV[1])
+local passed = passed_at ~= false and tonumber(passed_at) >= tonumber(ARGV[15])
 for i = 1, 5 do
-  if redis.call('SISMEMBER', KEYS[i], ARGV[1]) == 1 then
+  if passed or redis.call('SISMEMBER', KEYS[i], ARGV[1]) == 1 then
     -- The target liked the actor: a match. It is durable before the caller's
     -- INSERT, so a crash, a timeout or a database outage after this point
     -- loses nothing: the stream writer creates it with the same id.
@@ -54,6 +62,7 @@ for i = 1, 5 do
       redis.call('SREM', KEYS[j], ARGV[1])
       redis.call('SREM', KEYS[18 + j], ARGV[1])
     end
+    redis.call('ZREM', KEYS[33], ARGV[1])
     append_like('0', '1')
     redis.call('SET', KEYS[26], 1, 'EX', tonumber(ARGV[14]))
     redis.call('XADD', KEYS[12], '*', 'm', ARGV[10], 'a', ARGV[2], 't', ARGV[1], 's', ARGV[4],
@@ -76,6 +85,8 @@ for i = 14, 18 do
 end
 
 append_like(check and '1' or '0', '0')
+-- Liked again after a pass: a pending like once more, no longer one for Second Look.
+redis.call('ZREM', KEYS[34], ARGV[2])
 local ttl = tonumber(ARGV[8])
 if redis.call('EXISTS', KEYS[13]) == 0 then
   if redis.call('SCARD', KEYS[10]) >= tonumber(ARGV[9]) then

@@ -6,6 +6,7 @@ import {
   accountJobIds,
   accountJobNames,
   bumpVersion,
+  chatMediaJobIds,
   deletionFanoutDataSchema,
   EXPORT_JOB,
   MATCH_ENDED_TTL_SECONDS,
@@ -19,15 +20,19 @@ import {
   type MediaStore,
   type PurgeData,
   type RealtimeEndData,
+  type ReferralCheckData,
 } from '@app/shared/server';
 import { DelayedError, Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
-import { exportJob, type ExportResult } from '../export/job.js';
+import { exportJob, removeAdminExports, type ExportResult } from '../export/job.js';
 import { takeLease } from '../lease.js';
+import { queueJobsBulk } from '../social/jobs.js';
 import { deleteOwedMembers } from '../storage/common.js';
 import { wakeDeletes } from '../storage/deletes.js';
+import { referralCheckJob, referralSweepJob, type ReferralCheckResult, type ReferralSweepResult } from './referral.js';
 import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
+import { purgeVoicePrompts } from './voicePrompts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -38,14 +43,15 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   (`cl:`, `unr:`, `mt:`, `lm:`, read and delivered pointers), each peer
  *   hears `conversation_end` (it looks the same as an unmatch), the person
  *   is put in `vis:out` (deck queues built before skip them), their card,
- *   deck queue and presence go, and every connection of theirs to
+ *   deck queue and presence go, every data export an admin asked for of
+ *   them goes (archives and keys), and every connection of theirs to
  *   Centrifugo is closed. One read. When the account was restored before
  *   it ran, the conversations still end (they ended in the database) but
- *   the person is not hidden.
+ *   the person is not hidden and the exports stay.
  * - `purge` (delayed to the purge time): `account_purge()` (the tombstone,
- *   one statement), then the Valkey keys of the account, then the photo
- *   blobs of every version and the uploads, then the photo rows (a second
- *   statement). Not due yet (the grace was lengthened, or a deletion after
+ *   one statement), then the Valkey keys of the account and any admin
+ *   export left, then the photo blobs of every version and the uploads,
+ *   then the photo rows (a second statement). Not due yet (the grace was lengthened, or a deletion after
  *   a restore): back to the delayed set until it is. A legal hold on the
  *   account, or on one of its conversations: looked at again a day later.
  * - `deletion-sweep` (every 30 minutes, under a lease): queues a purge for
@@ -57,6 +63,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   waiting for the person closed after the quiet days, open ones of erased
  *   accounts closed, closed ones deleted after their retention
  *   (`supportSweep.ts`).
+ * - `referral` (queued when something may qualify an invited account) and
+ *   `referral-sweep` (daily, 03:17 UTC, under a lease): invite claims
+ *   decided, expired or checked again (`referral.ts`).
  * - `realtime-end` (queued by the API when its own kick failed): expires
  *   every Centrifugo connection of the person; a failure throws, so BullMQ
  *   retries it. No statement.
@@ -143,6 +152,8 @@ export async function deletionFanoutJob(job: Job<DeletionFanoutData>, context: J
       cached.push(keys.raw('card', data.userId, target.profileVersion, catalogue));
     }
     await services.cache.del(...cached);
+    // The data exports admins asked for (archives and keys) go with the account's data; a link can no longer be signed.
+    await removeAdminExports(context, data.userId);
   }
   // The peers' conversation lists changed: their list versions move (ETags).
   for (const peerId of new Set(target.ended.map((e) => e.peerId))) await bumpVersion(context.redis, services.keys.raw('cv', peerId));
@@ -239,7 +250,16 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
 
   const { keys } = services;
   const pipeline = context.redis.pipeline();
-  pipeline.del(keys.location(data.userId), keys.raw('cl', data.userId), keys.raw('unr', data.userId));
+  // Second Look, quick passes, priority likes and profile views name other people: the lists go with the account (the like buckets expire).
+  pipeline.del(
+    keys.location(data.userId),
+    keys.raw('cl', data.userId),
+    keys.raw('unr', data.userId),
+    keys.likesPassed(data.userId),
+    keys.likesPriority(data.userId),
+    keys.profileViews(data.userId),
+    keys.quickPasses(data.userId),
+  );
   for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId));
   for (const sessionId of outcome.sessionIds) pipeline.del(keys.refreshGrace(sessionId));
   const replies = await pipeline.exec();
@@ -247,10 +267,29 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
   if (failed) throw failed;
   // kv-cache: the entitlements of both stores.
   await services.cache.del(keys.entitlements(data.userId, 1), keys.entitlements(data.userId, 2));
+  // The purged conversations' recordings, one job each (their rows are gone; the jobs need no database).
+  if (outcome.matchIds.length > 0 && services.media) {
+    await queueJobsBulk(
+      context.redis,
+      context.config.queuePrefix,
+      outcome.matchIds.map((matchId) => ({
+        queue: 'chat' as const,
+        name: 'media-purge' as const,
+        id: chatMediaJobIds.purge(matchId),
+        data: { matchId },
+        attempts: 10,
+        backoffMs: 60_000,
+      })),
+    );
+  }
   // The own-account view: a cached copy of the deleted form must not outlive the account.
   await bumpVersion(context.redis, keys.meVersion(data.userId));
 
   let objects = 0;
+  // Any data export an admin asked for that the deletion left (archives and keys).
+  objects += await removeAdminExports(context, data.userId);
+  // The voice prompts' files (no ledger: the mirrors hold photos only).
+  if (services.media) objects += await purgeVoicePrompts(services.media, services.publicIds, data.userId);
   if (outcome.photos.length > 0) {
     const media = services.media;
     // The rows stay until their blobs are gone, so nothing is lost while storage is not configured or fails.
@@ -258,7 +297,7 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
       log.warn({ photos: outcome.photos.length }, 'purge: no object storage configured; the photos wait');
       return later(job, context, STORAGE_WAIT_MS);
     }
-    objects = await deleteBlobs(media, outcome.photos);
+    objects += await deleteBlobs(media, outcome.photos);
     // The rows go with the ledger's heads (account_purge_photos): every store that may hold a copy owes its delete.
     await purgePhotos(services.pg, data.userId, outcome.photos.map((p) => p.id));
     await wakeLedger(context);
@@ -315,8 +354,16 @@ export async function deletionSweepJob(context: JobContext, now: () => number): 
 export function accountQueue(
   options: AccountQueueOptions = {},
 ): QueueDefinition<
-  DeletionFanoutData | PurgeData | RealtimeEndData | Record<string, never>,
-  FanoutResult | PurgeResult | SweepResult | UnmatchPurgeResult | ExportResult | RealtimeEndResult | SupportSweepResult
+  DeletionFanoutData | PurgeData | RealtimeEndData | ReferralCheckData | Record<string, never>,
+  | FanoutResult
+  | PurgeResult
+  | SweepResult
+  | UnmatchPurgeResult
+  | ExportResult
+  | RealtimeEndResult
+  | SupportSweepResult
+  | ReferralCheckResult
+  | ReferralSweepResult
 > {
   const now = options.now ?? Date.now;
   return {
@@ -331,6 +378,13 @@ export function accountQueue(
         repeat: { pattern: '47 2 * * *', tz: 'UTC' },
         opts: { attempts: 3, backoff: { type: 'exponential', delay: 600_000 } },
       },
+      // Invite claims: expired, refused when the invitee left, checked again.
+      {
+        id: accountJobNames.referralSweep,
+        name: accountJobNames.referralSweep,
+        repeat: { pattern: '17 3 * * *', tz: 'UTC' },
+        opts: { attempts: 3, backoff: { type: 'exponential', delay: 600_000 } },
+      },
     ],
     async process(job, context) {
       if (job.name === accountJobNames.fanout) return deletionFanoutJob(job as Job<DeletionFanoutData>, context);
@@ -340,6 +394,8 @@ export function accountQueue(
       if (job.name === 'unmatch-purge') return unmatchPurgeJob(job, context);
       if (job.name === EXPORT_JOB) return exportJob(job, context);
       if (job.name === accountJobNames.supportSweep) return supportSweepJob(context);
+      if (job.name === accountJobNames.referral) return referralCheckJob(job as Job<ReferralCheckData>, context, now);
+      if (job.name === accountJobNames.referralSweep) return referralSweepJob(context, { now });
       throw new Error(`the account queue has no job named "${job.name}"`);
     },
   };

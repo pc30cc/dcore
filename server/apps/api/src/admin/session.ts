@@ -20,6 +20,7 @@ import { nextId } from '../auth/sessions.js';
 import { adminConflict } from './problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { auditedTransaction, type AdminActor } from './audit.js';
+import { passkeyRpIdOf } from './relyingParty.js';
 import { TOTP_SECRET_PURPOSE, base32Encode, checkTotp, generateTotpSecret, otpauthUri } from './totp.js';
 
 /**
@@ -42,7 +43,9 @@ import { TOTP_SECRET_PURPOSE, base32Encode, checkTotp, generateTotpSecret, otpau
  *    own address's.
  * 2. `totp` (or, without TOTP yet, `enroll` then `confirm`): the code must
  *    be of a step after the last one that signed in (no replay). Then the
- *    session opens in one transaction with its audit row.
+ *    session opens in one transaction with its audit row. An account with
+ *    TOTP and a passkey of the panel's host may use the passkey instead
+ *    (`passkeys.ts`): the same ticket, limits and lockout.
  * 3. The access token (admin audience, `roles`, 10 minutes) is in the
  *    panel's memory; the refresh token is a cookie only the auth routes get
  *    (`Path=/v1/admin/auth`, HttpOnly, Secure, SameSite=Strict), rotated on
@@ -74,7 +77,7 @@ export const MFA_TTL_SECONDS = 300;
 const GRACE_PURPOSE = 'admin.refresh_grace';
 
 const LOGIN_IP_LIMIT = { cap: 20, windowMs: 15 * 60_000 };
-const TOTP_IP_LIMIT = { cap: 30, windowMs: 15 * 60_000 };
+export const TOTP_IP_LIMIT = { cap: 30, windowMs: 15 * 60_000 };
 const REFRESH_IP_LIMIT = { cap: 240, windowMs: 15 * 60_000 };
 const REFRESH_SESSION_LIMIT = { cap: 120, windowMs: 3_600_000 };
 const WAIT_STEP_MS = 50;
@@ -136,7 +139,7 @@ function cookieToken(request: FastifyRequest): string | null {
 
 // ─── Limits, the MFA ticket, the actor ─────────────────────────────────────
 
-async function takeIpLimit(
+export async function takeIpLimit(
   app: FastifyInstance,
   request: FastifyRequest,
   route: string,
@@ -157,7 +160,7 @@ async function takeIpLimit(
   }
 }
 
-interface MfaTicket {
+export interface MfaTicket {
   adminId: number;
   /** No TOTP yet: only enrolment and its confirmation take this ticket. */
   enroll: boolean;
@@ -165,7 +168,7 @@ interface MfaTicket {
 
 const mfaKey = (app: FastifyInstance, token: string) => app.keys.adminMfa(sha256(token).toString('hex'));
 
-function valkeyDown(error: unknown): HttpProblem {
+export function valkeyDown(error: unknown): HttpProblem {
   return new HttpProblem('service_unavailable', { detail: 'Admin sign-in is unavailable right now.', headers: { 'retry-after': '30' }, cause: error });
 }
 
@@ -179,7 +182,7 @@ async function openMfa(app: FastifyInstance, ticket: MfaTicket): Promise<{ token
   return { token, expiresAt: new Date(Date.now() + MFA_TTL_SECONDS * 1_000) };
 }
 
-async function readMfa(app: FastifyInstance, token: string): Promise<MfaTicket | null> {
+export async function readMfa(app: FastifyInstance, token: string): Promise<MfaTicket | null> {
   let raw: string | null;
   try {
     raw = await app.redis.get(mfaKey(app, token));
@@ -195,7 +198,7 @@ async function readMfa(app: FastifyInstance, token: string): Promise<MfaTicket |
   }
 }
 
-async function closeMfa(app: FastifyInstance, request: FastifyRequest, token: string): Promise<void> {
+export async function closeMfa(app: FastifyInstance, request: FastifyRequest, token: string): Promise<void> {
   await app.redis.del(mfaKey(app, token)).catch((error: unknown) => request.log.warn({ err: error }, 'admin: mfa ticket not removed; it expires on its own'));
 }
 
@@ -203,11 +206,11 @@ function refused(): HttpProblem {
   return new HttpProblem('unauthorized', { detail: LOGIN_REFUSED });
 }
 
-function mfaRefused(): HttpProblem {
+export function mfaRefused(): HttpProblem {
   return new HttpProblem('unauthorized', { detail: MFA_REFUSED });
 }
 
-function userAgentOf(request: FastifyRequest): string | null {
+export function userAgentOf(request: FastifyRequest): string | null {
   const agent = request.headers['user-agent'];
   return typeof agent === 'string' && agent.length > 0 ? agent.slice(0, 512) : null;
 }
@@ -261,7 +264,7 @@ export async function adminLogin(app: FastifyInstance, request: FastifyRequest, 
   const passwords = runtime.passwords;
   const normalized = email.trim().toLowerCase();
   // Looked up whatever its shape (the schema bounds its length), so a malformed address costs what a real one does.
-  const found = await adminCredentials(app.pg, normalized);
+  const found = await adminCredentials(app.pg, normalized, passkeyRpIdOf(app, request));
   const account = EMAIL.test(normalized) ? found : null;
   if (!account?.passwordHash) {
     await passwords.burn(password);
@@ -280,7 +283,8 @@ export async function adminLogin(app: FastifyInstance, request: FastifyRequest, 
   if (!runtime.totpRequired) return passwordSignIn(app, request, reply, { id: account.id, passwordHash: account.passwordHash, totpEnabled: account.totpEnabled }, rehash?.newHash ?? null);
   if (!(await adminAcceptPassword(app.pg, account.id, rehash))) throw refused();
   const mfa = await openMfa(app, { adminId: account.id, enroll: !account.totpEnabled });
-  return { mfaToken: mfa.token, enrollRequired: !account.totpEnabled, expiresAt: wireTime(mfa.expiresAt) };
+  // A passkey stands in for an enrolled code only (an account without TOTP enrols first).
+  return { mfaToken: mfa.token, enrollRequired: !account.totpEnabled, expiresAt: wireTime(mfa.expiresAt), passkey: account.totpEnabled && account.passkey };
 }
 
 /**
@@ -324,7 +328,7 @@ async function passwordSignIn(
   reply.header('set-cookie', refreshCookie(refresh.token, (signed.expiresAtMs - Date.now()) / 1_000));
   request.log.info({ adminId: account.id, mfa: false }, 'admin signed in without a second factor');
   const session = await issueAdminAccess(app, account.id, sessionId, signed.roles, false);
-  return mfa ? { mfaToken: mfa.token, enrollRequired: true, expiresAt: wireTime(mfa.expiresAt), session } : { enrollRequired: false, session };
+  return mfa ? { mfaToken: mfa.token, enrollRequired: true, expiresAt: wireTime(mfa.expiresAt), session, passkey: false } : { enrollRequired: false, session };
 }
 
 // ─── 2. TOTP ───────────────────────────────────────────────────────────────

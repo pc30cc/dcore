@@ -37,3 +37,10 @@ export class DailyMarks {
 
 /** How long `la:<yyyymmdd>` is kept: the drain (00:23 UTC) and the rollup (00:41) read yesterday's, a missed night is caught up once. */
 export const ACTIVE_DAY_TTL_SECONDS = 3 * 86_400;
+
+/** `act:<uid>` (when a person last used the app, unix seconds to the minute) is written at most once per this slot per process. */
+export const RECENTLY_ACTIVE_SLOT_MS = 5 * 60_000;
+/** How long `act:<uid>` is kept: Explore's online tab reads only the last minutes. */
+export const RECENTLY_ACTIVE_TTL_SECONDS = 3_600;
+/** Explore's online tab: noted within this long (the slot above plus a margin). */
+export const ONLINE_WINDOW_MS = 15 * 60_000;

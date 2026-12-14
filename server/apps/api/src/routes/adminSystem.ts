@@ -1,5 +1,6 @@
-import { partitionsOverview, type PartitionOverviewRow } from '@app/db';
+import { backupRunsRecent, partitionsOverview, type PartitionOverviewRow } from '@app/db';
 import {
+  BACKUP_RUNS_SHOWN,
   SYSTEM_WRITES_PER_HOUR,
   adminDeadLetterDeleteSchema,
   adminDeadLetterDeletedSchema,
@@ -8,12 +9,16 @@ import {
   adminDeadLetterQuerySchema,
   adminJobGroupResultSchema,
   adminJobGroupSchema,
+  adminSystemBackupsSchema,
   adminSystemHealthSchema,
   adminSystemPartitionsSchema,
   adminSystemQueuesSchema,
   adminSystemStreamsSchema,
   adminTaskRunResultSchema,
   adminTaskRunSchema,
+  backupOffsite,
+  backupOutcome,
+  backupState,
   decodeCursor,
   deadLetterReasons,
   encodeCursor,
@@ -22,6 +27,7 @@ import {
   messageKind,
   wireTime,
   type AdminDeadLetter,
+  type AdminSystemBackups,
   type AdminSystemHealth,
   type AdminSystemPartitions,
   type AdminTask,
@@ -52,23 +58,26 @@ import { afterCommit } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
+import { gifCallsOf, gifDay } from '../services/gif/index.js';
 import { OpsQueues, OpsUnavailableError } from '../services/ops.js';
 
 /**
  * The jobs and health page (`system.read`), and its actions (`system.write`
  * and the second factor):
  *
- *   GET  /v1/admin/system/health                          database, Valkey, workers, API processes (≤ 1 statement)
+ *   GET  /v1/admin/system/health                          database, Valkey, workers, API processes, the day's GIF calls (≤ 1 statement)
  *   GET  /v1/admin/system/queues                          BullMQ counts, failed groups, scheduled tasks (Valkey only)
  *   GET  /v1/admin/system/streams                         write-behind streams (Valkey only)
  *   GET  /v1/admin/system/streams/:stream/dead-letters    failed entries, newest first (Valkey only)
  *   GET  /v1/admin/system/partitions                      partitions of the registered parents (1 statement)
+ *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first (1 statement)
  *   POST /v1/admin/system/dead-letters/delete             by ids, or every entry up to one
  *   POST /v1/admin/system/jobs/retry                      a failed group whose late run is harmless
  *   POST /v1/admin/system/jobs/remove                     a failed group
  *   POST /v1/admin/system/tasks/run                       a maintenance task, now (once a minute)
  *
- * Every read is Valkey and the catalog; the page polls it while it is open.
+ * Every read is Valkey, the catalog or backup_runs; the page polls it while
+ * it is open.
  * Every write takes the admin's hourly `system_write` count, writes its
  * audit row (target none) as its only statement, and acts on Valkey after
  * the commit; a write that finds nothing to act on writes nothing. No
@@ -231,7 +240,10 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       let heartbeat: AdminSystemHealth['heartbeat'] = null;
       let processes: ProcessEntry[] = [];
       let version: number | null = null;
+      const gifDayNow = gifDay(now);
+      let gifCalls: number | null = null;
       if (core.status === 'up') {
+        gifCalls = await gifCallsOf(app, gifDayNow).catch(() => null);
         const [beatRaw, versionRaw] = await Promise.all([
           app.redis.get(app.keys.workerHeartbeat()).catch(() => null),
           app.redis.get(app.keys.configVersion()).catch(() => null),
@@ -267,6 +279,8 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
         ),
         config: { version, loaded: app.cfg.peek()?.version ?? null },
       };
+      const gifSetting = app.cfg.peek()?.app['chat.gif'];
+      if (gifSetting) body.gif = { day: gifDayNow, calls: gifCalls, cap: gifSetting.dailySearchCap, enabled: gifSetting.enabled };
       return reply.headers(noStore).send(body);
     },
   );
@@ -420,6 +434,33 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       const now = Date.now();
       const rows = await partitionsOverview(app.pg);
       return reply.headers(noStore).send({ at: wireTime(now), parents: partitionsView(rows, now) });
+    },
+  );
+
+  app.get(
+    '/v1/admin/system/backups',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'The newest backup runs and the backups\' state', response: { 200: adminSystemBackupsSchema } },
+    },
+    async (_request, reply) => {
+      const now = Date.now();
+      const { runs, lastDoneMs } = await backupRunsRecent(app.pg, BACKUP_RUNS_SHOWN);
+      const newest = runs[0];
+      const body: AdminSystemBackups = {
+        keepDays: app.config.storagePool.backupKeepDays,
+        state: backupState(newest && { outcome: backupOutcome.name(newest.outcome), finishedAtMs: newest.finishedMs }, now),
+        ...(lastDoneMs === null ? {} : { lastSuccessAt: wireTime(lastDoneMs) }),
+        runs: runs.map((run) => ({
+          startedAt: wireTime(run.startedMs),
+          finishedAt: wireTime(run.finishedMs),
+          outcome: backupOutcome.name(run.outcome),
+          ...(run.sizeBytes === null ? {} : { sizeBytes: run.sizeBytes }),
+          offsite: backupOffsite.name(run.offsite),
+        })),
+      };
+      return reply.headers(noStore).send(body);
     },
   );
 

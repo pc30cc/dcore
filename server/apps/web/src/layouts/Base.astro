@@ -2,7 +2,7 @@
 import type { Locale } from '@app/shared';
 import LanguageSwitcher from '../components/LanguageSwitcher.astro';
 import { ui } from '../content/ui';
-import { brand, siteOrigin } from '../lib/brand';
+import { brand, brandStyle, siteOrigin } from '../lib/brand';
 import { contentSecurityPolicy } from '../lib/csp';
 import { dir, fill, footerPageIds, homePath, isAppFacing, pagePath, type PageId } from '../lib/i18n';
 import '../styles/global.css';
@@ -30,14 +30,6 @@ const appFacing = page === undefined || isAppFacing(page);
 const pageTitle = `${fill(locale, title)} · ${brand.appName}`;
 const canonical = page === undefined ? undefined : `${siteOrigin}${pagePath(locale, page)}`;
 const csp = contentSecurityPolicy({ inlineScripts, formAction, google });
-const brandStyle = [
-  `--brand-light:${brand.colors.brand.light}`,
-  `--brand-dark:${brand.colors.brand.dark}`,
-  `--on-brand-light:${brand.colors.onBrand.light}`,
-  `--on-brand-dark:${brand.colors.onBrand.dark}`,
-  `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
-  `--font-persian:${JSON.stringify(brand.fonts.persian)}`,
-].join(';');
 const footerPages = appFacing ? footerPageIds : (['download', ...footerPageIds] as const);
 ---
 <!doctype html>

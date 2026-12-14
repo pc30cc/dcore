@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { adminAppTextRoutes } from '../adminAppTexts.js';
 import { adminFieldRoutes } from '../adminFields.js';
+import { adminHelpRoutes } from '../adminHelp.js';
 import { adminPromptRoutes } from '../adminPrompts.js';
 
 /**
@@ -13,4 +14,5 @@ export const contentAreaRoutes: FastifyPluginAsync = async (app) => {
   await app.register(adminFieldRoutes);
   await app.register(adminPromptRoutes);
   await app.register(adminAppTextRoutes);
+  await app.register(adminHelpRoutes);
 };

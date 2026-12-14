@@ -43,7 +43,7 @@ import { adminRefOf } from '../admin/refs.js';
  * Provider credentials in the admin panel (`config.providers`, restricted: superadmin;
  * a second factor while one is required):
  *
- *   GET    /v1/admin/providers          the six kinds: the panel's entry, the deployment's values, what each
+ *   GET    /v1/admin/providers          the seven kinds: the panel's entry, the deployment's values, what each
  *                                       process applied (secrets as fingerprints only), and the read-only
  *                                       storage, LiveKit and photo-moderation state
  *   PUT    /v1/admin/providers/{kind}   { kind, baseVersion, enabled, settings, secrets? } (secrets not sent are kept)
@@ -119,6 +119,8 @@ function appliedOf(kind: ProviderKind, entries: readonly AppliedEntry[]): Provid
 /** The deployment's values of a kind as the panel shows them. */
 function envView(kind: ProviderKind, env: EnvProviders): AdminProvider['env'] {
   if (kind === 'fcm') return { known: false, set: false };
+  // GIF search is set in the panel only.
+  if (kind === 'gif') return { known: true, set: false };
   const present = { known: true, set: true } as const;
   switch (kind) {
     case 'kavenegar': {

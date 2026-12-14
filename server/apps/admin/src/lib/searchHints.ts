@@ -10,6 +10,8 @@ import { useWide } from './useWide';
  */
 export const SEARCH_HINTS = {
   users: { full: 'users.search.placeholder', short: 'users.search.placeholderShort' },
+  /** The users search by a device id (a role holding moderation.read). */
+  usersDevice: { full: 'users.search.device', short: 'users.search.deviceShort' },
   support: { full: 'support.search.placeholder', short: 'support.search.placeholderShort' },
   purchases: { full: 'purchases.search.placeholder', short: 'purchases.search.placeholderShort' },
   terms: { full: 'terms.search', short: 'terms.searchShort' },

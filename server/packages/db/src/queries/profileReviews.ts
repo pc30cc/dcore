@@ -29,7 +29,15 @@ const reviewItemRow = z.object({
   about: z.string().nullable(),
   job: z.string().nullable(),
   prompts: z.array(
-    z.object({ position: z.number().int(), promptId: z.number().int(), answer: z.string().nullable(), status: z.number().int(), rejectReason: z.number().int().nullable() }),
+    z.object({
+      position: z.number().int(),
+      promptId: z.number().int(),
+      answer: z.string().nullable(),
+      status: z.number().int(),
+      rejectReason: z.number().int().nullable(),
+      audioId: z.string().nullable().optional(),
+      audioMs: z.number().int().nullable().optional(),
+    }),
   ),
   photos: z.array(z.object({ id, position: z.number().int(), status: z.number().int().min(1).max(4), blobVer: z.number().int().positive() })),
   decision: z.object({ kind: z.number().int().min(2).max(3), reasonText: z.string(), decidedAtMs: z.number().int(), decidedBy: adminRefRow.nullable() }).nullable(),
@@ -51,7 +59,8 @@ export function profileReviewQueueStatement(options: { state: number; afterId?: 
       'about', p.about,
       'job', p.job_title,
       'prompts', coalesce((SELECT jsonb_agg(jsonb_build_object('position', pp.position, 'promptId', pp.prompt_id, 'answer', pp.answer,
-                                                               'status', pp.status, 'rejectReason', pp.reject_reason) ORDER BY pp.position)
+                                                               'status', pp.status, 'rejectReason', pp.reject_reason,
+                                                               'audioId', pp.audio_id::text, 'audioMs', pp.audio_ms) ORDER BY pp.position)
                              FROM profile_prompts pp WHERE pp.user_id = u.id), '[]'::jsonb),
       'photos', coalesce((SELECT jsonb_agg(jsonb_build_object('id', ph.id::text, 'position', ph.position, 'status', ph.status, 'blobVer', ph.blob_ver)
                                            ORDER BY ph.position)

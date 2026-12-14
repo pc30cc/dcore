@@ -1,0 +1,48 @@
+{
+  "results": [
+    {
+      "id": "15734823364567296431",
+      "title": "",
+      "media_formats": {
+        "gif": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAAC/excited-happy.gif", "duration": 2.1, "preview": "", "dims": [498, 280], "size": 1958330 },
+        "tinygif": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAAM/excited-happy.gif", "duration": 2.1, "preview": "", "dims": [220, 124], "size": 190331 },
+        "tinywebp": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAA1/excited-happy.webp", "duration": 2.1, "preview": "", "dims": [220, 124], "size": 98443 },
+        "webp": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAAx/excited-happy.webp", "duration": 2.1, "preview": "", "dims": [498, 280], "size": 851112 },
+        "nanowebp": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAA2/excited-happy.webp", "duration": 2.1, "preview": "", "dims": [161, 90], "size": 41020 },
+        "tinygifpreview": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAAF/excited-happy.png", "duration": 0, "preview": "", "dims": [220, 124], "size": 14001 },
+        "gifpreview": { "url": "https://media.tenor.com/2l0aHb3ZAZsAAAAe/excited-happy.png", "duration": 0, "preview": "", "dims": [498, 280], "size": 51012 }
+      },
+      "created": 1612216891.264471,
+      "content_description": "Excited Happy GIF",
+      "itemurl": "https://tenor.com/view/excited-happy-gif-15734823364567296431",
+      "url": "https://tenor.com/bR8Ky.gif",
+      "tags": ["excited", "happy"],
+      "flags": [],
+      "hasaudio": false,
+      "content_description_source": "GENERATED_BY_AI"
+    },
+    {
+      "id": "9001246633184530917",
+      "title": "",
+      "media_formats": {
+        "tinygif": { "url": "https://media.tenor.com/fM7lN5wHq0kAAAAM/wave-hello.gif", "duration": 1.6, "preview": "", "dims": [220, 165], "size": 401200 },
+        "tinygifpreview": { "url": "https://media.tenor.com/fM7lN5wHq0kAAAAF/wave-hello.png", "duration": 0, "preview": "", "dims": [220, 165], "size": 12011 }
+      },
+      "created": 1599034122.1,
+      "content_description": "Wave Hello GIF",
+      "itemurl": "https://tenor.com/view/wave-hello-gif-9001246633184530917",
+      "url": "https://tenor.com/aA1.gif",
+      "tags": ["wave"],
+      "flags": [],
+      "hasaudio": false
+    },
+    {
+      "id": "1111",
+      "media_formats": {
+        "tinywebp": { "url": "http://media.tenor.com/insecure/x.webp", "dims": [220, 124], "size": 1000 },
+        "tinygifpreview": { "url": "https://media.tenor.com/insecure/x.png", "dims": [220, 124], "size": 1000 }
+      }
+    }
+  ],
+  "next": "CAgQpIGj_8WN_gIaHgoKAD-_3_LuRf5W7hIQ4nEjrQ4tTyipYbtmAAAAADAI"
+}

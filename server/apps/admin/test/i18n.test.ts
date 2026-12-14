@@ -52,7 +52,7 @@ describe('plurals', () => {
   it('reads the count from a value already written as text (grouping, any digits)', () => {
     expect(translate('en', 'plans.count', { count: '1', archived: '2' })).toBe('1 plan · 2 archived');
     expect(translate('en', 'plans.count', { count: '1,204', archived: '0' })).toBe('1,204 plans · 0 archived');
-    expect(translate('en', 'stats.cohort.base', { count: '⁨1⁩' })).toBe('of ⁨1⁩ sign-up');
+    expect(translate('en', 'stats.cohort.base', { count: '\u20681\u2069' })).toBe('of \u20681\u2069 sign-up');
     expect(formatMessage('{n, plural, one {# day} other {# days}}', 'en', { n: '—' })).toBe('— days');
   });
 

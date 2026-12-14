@@ -8,6 +8,7 @@ import { I18nProvider } from '../src/i18n/I18nProvider';
 import { hasMessage } from '../src/i18n/translate';
 import { messages } from '../src/i18n/messages';
 import { saveBlob } from '../src/lib/download';
+import { formatMoney, formatStatsDay, formatStatsSpan } from '../src/lib/stats';
 import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs } from './panel';
 import { LAST_DAY, NOW, revenue, series, statsHandlers } from './statsFixtures';
 
@@ -61,6 +62,9 @@ async function card(title: string): Promise<HTMLElement> {
   return section;
 }
 
+/** The value of the figure labelled `label` in a card. */
+const figure = (section: HTMLElement, label: string) => [...section.querySelectorAll('dt')].find((dt) => dt.textContent === label)?.nextElementSibling?.textContent;
+
 describe('the statistics page', () => {
   it('reads the last 30 closed days by default, every card once, money included for the owner', async () => {
     const api = statsApi();
@@ -72,7 +76,7 @@ describe('the statistics page', () => {
       expect(call.query, call.path).toMatchObject({ from: '2026-10-28', to: LAST_DAY });
     }
     expect(new Set(api.calls.map((c) => c.path))).toEqual(
-      new Set(['daily', 'retention', 'funnel', 'places', 'revenue', 'conversion', 'moderation'].map((name) => `/v1/admin/stats/${name}`)),
+      new Set(['daily', 'retention', 'funnel', 'places', 'revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals', 'moderation'].map((name) => `/v1/admin/stats/${name}`)),
     );
     // Active people, engagement, calls and providers: four daily reads of up to 8 metrics.
     const daily = api.of('GET /v1/admin/stats/daily').map((c) => c.query['metrics']!);
@@ -249,6 +253,175 @@ describe('the statistics page', () => {
         .getAllByText(fact)
         .filter((element) => element.tagName === 'BDI' && element.closest('span.whitespace-nowrap'));
       expect(kept, fact).toHaveLength(1);
+    }
+  });
+
+  it('shows sign-ups by install source beside the sign-up steps, with their table and CSV', async () => {
+    renderPanel('/stats?days=7', statsApi());
+    const sources = await card('Sign-ups by install source');
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(titles.indexOf('Sign-ups by install source')).toBe(titles.indexOf('Sign-up steps') + 1);
+    const labels = within(sources).getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent);
+    expect(labels).toEqual(['Google Play', 'Cafe Bazaar', 'Direct download', 'Another installer', 'Unknown']);
+    // 7 days of 10 Play sign-ups of 19 a day.
+    const share = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(70 / 133);
+    expect(within(sources).getAllByText(`70 · ${share}`).length).toBeGreaterThan(0);
+    await userEvent.setup().click(within(sources).getByRole('button', { name: 'Download CSV' }));
+    const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+    expect(name).toBe(`stats-install-sources-2026-11-20-${LAST_DAY}.csv`);
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines[0]).toBe('Day,Google Play,Cafe Bazaar,Direct download,Another installer,Unknown');
+    expect(lines[1]).toBe('2026-11-20,10,5,2,1,1');
+  });
+
+  it('shows LTV per sign-up week and install source in one currency, a dash until the cohort is old enough, and says a later refund is not taken back', async () => {
+    const api = statsApi();
+    renderPanel('/stats', api);
+    const ltvCard = await card('Lifetime value by install source');
+    // As the page shows an amount: its no-break spaces may break.
+    const unit = formatMoney('500000000000', 'IRR', 'en').replace(/\u00a0/g, ' ');
+    // 7 days: the weeks of 13-19 Nov and older are old enough; 30 and 90 days: none of the range.
+    expect(figure(ltvCard, 'Within 7 days')).toBe(unit);
+    expect(figure(ltvCard, 'Within 30 days')).toBe('—');
+    expect(figure(ltvCard, 'Within 90 days')).toBe('—');
+    const table = within(ltvCard).getByRole('table', { name: 'Lifetime value by install source' });
+    const cells = (week: string, source: string) =>
+      within(table)
+        .getAllByRole('row')
+        .map((row) => within(row).queryAllByRole('cell').map((cell) => cell.textContent))
+        .find((row) => row[0] === formatStatsDay(week, 'en') && row[1] === source);
+    expect(cells('2026-11-20', 'Google Play')).toEqual([formatStatsDay('2026-11-20', 'en'), 'Google Play', '70', '—', '—', '—']);
+    expect(cells('2026-11-13', 'Cafe Bazaar')).toEqual([formatStatsDay('2026-11-13', 'en'), 'Cafe Bazaar', '35', unit, '—', '—']);
+    // The oldest week is short: the two days the range starts with.
+    expect(cells('2026-10-28', 'Google Play')?.[2]).toBe('20');
+    expect(within(ltvCard).getByText(messages.en['stats.ltv.note'])).toBeTruthy();
+    await userEvent.setup().click(within(ltvCard).getByRole('button', { name: 'Download CSV' }));
+    const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+    expect(name).toBe(`stats-ltv-IRR-2026-10-28-${LAST_DAY}.csv`);
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines[0]).toBe('Week from,Install source,Sign-ups,Within 7 days,Within 30 days,Within 90 days');
+    expect(lines).toContain('2026-11-13,Google Play,70,500000,,');
+    expect(lines).toContain('2026-11-20,Google Play,70,,,');
+    await userEvent.setup().selectOptions(within(ltvCard).getByRole('combobox', { name: 'Currency' }), 'USD');
+    await waitFor(() => expect(api.of('GET /v1/admin/stats/ltv').at(-1)?.query['currency']).toBe('USD'));
+    await waitFor(() => expect(figure(ltvCard, 'Within 7 days')).toBe('$2.00'));
+  });
+
+  it('shows revenue per paying person by month in one currency, the newest month first', async () => {
+    const api = statsApi();
+    renderPanel('/stats', api);
+    const arppuCard = await card('Revenue per paying person');
+    expect(figure(arppuCard, 'Per paying person')).toBe(formatMoney('1500000000000', 'IRR', 'en').replace(/\u00a0/g, ' '));
+    expect(figure(arppuCard, 'Paying people')).toBe('100');
+    const table = within(arppuCard).getByRole('table', { name: 'Revenue per paying person' });
+    const months = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+    // A Gregorian calendar names the months themselves.
+    expect(months).toEqual(['Nov 2026', 'Oct 2026']);
+    await userEvent.setup().click(within(arppuCard).getByRole('button', { name: 'Download CSV' }));
+    const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+    expect(name).toBe(`stats-arppu-IRR-2026-10-28-${LAST_DAY}.csv`);
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines.slice(0, 2)).toEqual(['Month,Net,Paying people,Per paying person', '2026-11-01,150000000,100,1500000']);
+    // Another currency is shown from the same answer: the read names none.
+    await userEvent.setup().selectOptions(within(arppuCard).getByRole('combobox', { name: 'Currency' }), 'USD');
+    expect(figure(arppuCard, 'Per paying person')).toBe('$5.00');
+    expect(api.of('GET /v1/admin/stats/arppu').map((c) => c.query['currency'] ?? null)).not.toContain('USD');
+  });
+
+  it('labels each month of revenue per paying person by its days in the Persian calendar, its CSV cell ISO', async () => {
+    renderPanel('/stats', statsApi(), { locale: 'fa' });
+    const arppuCard = await card(messages.fa['stats.arppu.title']);
+    const table = within(arppuCard).getByRole('table', { name: messages.fa['stats.arppu.title'] });
+    const months = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+    // Gregorian months: «آبان ۱۴۰۵» would name other days.
+    const november = formatStatsSpan('2026-11-01', '2026-11-30', 'fa');
+    expect(months).toEqual([november, formatStatsSpan('2026-10-01', '2026-10-31', 'fa')]);
+    expect(november.replace(/\s/g, ' ')).toBe('۱۰ آبان تا ۹ آذر ۱۴۰۵');
+    // The newest month's figure is labelled the same way.
+    const sub = [...arppuCard.querySelectorAll('dt')].find((dt) => dt.textContent === messages.fa['stats.arppu.value'])?.parentElement?.querySelectorAll('dd')[1];
+    expect(sub?.textContent).toBe(november);
+    expect(within(arppuCard).queryByText(formatStatsDay('2026-11-01', 'fa', 'month'))).toBeNull();
+    await userEvent.setup().click(within(arppuCard).getByRole('button', { name: messages.fa['stats.csv'] }));
+    const [blob] = vi.mocked(saveBlob).mock.calls[0]!;
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines[1]).toBe('2026-11-01,150000000,100,1500000');
+  });
+
+  it('shows failed and recovered renewals per day by store', async () => {
+    renderPanel('/stats?days=7', statsApi());
+    const renewalsCard = await card('Failed renewals');
+    expect(figure(renewalsCard, 'Failed')).toBe('21');
+    expect(figure(renewalsCard, 'Recovered')).toBe('7');
+    expect(figure(renewalsCard, 'Recovered of failed')).toBe(
+      new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(7 / 21),
+    );
+    for (const fact of ['Google Play: 14', 'Cafe Bazaar: 7', 'Google Play: 7', 'Cafe Bazaar: 0']) expect(within(renewalsCard).getAllByText(fact).length, fact).toBeGreaterThan(0);
+    expect(within(renewalsCard).getByRole('img', { name: /^Failed renewals, / })).toBeTruthy();
+    await userEvent.setup().click(within(renewalsCard).getByRole('button', { name: 'Show table' }));
+    const table = within(renewalsCard).getByRole('table', { name: 'Failed renewals' });
+    expect(within(table).getAllByRole('row')).toHaveLength(8);
+    for (const name of ['Failed, Google Play', 'Failed, Cafe Bazaar', 'Recovered, Google Play', 'Recovered, Cafe Bazaar']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeTruthy();
+    }
+  });
+
+  it('lists the LTV cohorts when none paid: a dash for a window not computed, a plain 0 for one computed', async () => {
+    const range = (call: { query: Record<string, string> }) => ({ from: call.query['from'], to: call.query['to'], lastDay: LAST_DAY });
+    const api = statsApi({
+      'GET /v1/admin/stats/ltv': (call) => ({
+        ...range(call),
+        currencies: [],
+        currency: null,
+        cohorts: [
+          { day: '2026-11-13', source: 'play', signups: 4, d7: '0', d30: null, d90: null },
+          { day: '2026-11-22', source: 'bazaar', signups: 2, d7: null, d30: null, d90: null },
+        ],
+      }),
+    });
+    renderPanel('/stats', api);
+    const ltvCard = await card('Lifetime value by install source');
+    expect(within(ltvCard).queryByText('No figures yet')).toBeNull();
+    expect(figure(ltvCard, 'Within 7 days')).toBe('0');
+    expect(figure(ltvCard, 'Within 30 days')).toBe('—');
+    expect(figure(ltvCard, 'Within 90 days')).toBe('—');
+    expect(within(ltvCard).queryByRole('combobox', { name: 'Currency' })).toBeNull();
+    const table = within(ltvCard).getByRole('table', { name: 'Lifetime value by install source' });
+    const rows = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      [formatStatsDay('2026-11-20', 'en'), 'Cafe Bazaar', '2', '—', '—', '—'],
+      [formatStatsDay('2026-11-13', 'en'), 'Google Play', '4', '0', '—', '—'],
+    ]);
+    await userEvent.setup().click(within(ltvCard).getByRole('button', { name: 'Download CSV' }));
+    const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+    expect(name).toBe(`stats-ltv-2026-10-28-${LAST_DAY}.csv`);
+    const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
+    expect(lines.slice(1, 3)).toEqual(['2026-11-20,Cafe Bazaar,2,,,', '2026-11-13,Google Play,4,0,,']);
+  });
+
+  it('says there are no figures yet on the money cards that have none', async () => {
+    const range = (call: { query: Record<string, string> }) => ({ from: call.query['from'], to: call.query['to'], lastDay: LAST_DAY });
+    renderPanel(
+      '/stats',
+      statsApi({
+        'GET /v1/admin/stats/sources': (call) => ({ ...range(call), total: { play: 0, bazaar: 0, direct: 0, other: 0, unknown: 0 }, days: [] }),
+        'GET /v1/admin/stats/ltv': (call) => ({ ...range(call), currencies: [], currency: null, cohorts: [] }),
+        'GET /v1/admin/stats/arppu': (call) => ({ ...range(call), months: [] }),
+        'GET /v1/admin/stats/renewals': (call) => ({ ...range(call), lastDay: null, days: [] }),
+      }),
+    );
+    for (const title of ['Sign-ups by install source', 'Lifetime value by install source', 'Revenue per paying person', 'Failed renewals']) {
+      const section = await card(title);
+      expect(within(section).getByText('No figures yet'), title).toBeTruthy();
+      expect(within(section).queryByRole('button', { name: 'Download CSV' }), title).toBeNull();
     }
   });
 
@@ -490,9 +663,11 @@ describe('the statistics page', () => {
     renderPanel('/stats', api);
     await card('Moderators');
     await card('Providers');
-    expect(screen.queryByRole('heading', { name: 'Revenue' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Paying sign-ups' })).toBeNull();
-    expect(api.calls.filter((c) => c.path === '/v1/admin/stats/revenue' || c.path === '/v1/admin/stats/conversion')).toHaveLength(0);
+    for (const name of ['Revenue', 'Paying sign-ups', 'Sign-ups by install source', 'Lifetime value by install source', 'Revenue per paying person', 'Failed renewals']) {
+      expect(screen.queryByRole('heading', { name }), name).toBeNull();
+    }
+    const money = ['revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals'].map((name) => `/v1/admin/stats/${name}`);
+    expect(api.calls.filter((c) => money.includes(c.path))).toHaveLength(0);
   });
 
   it('is for dashboard.read: without it, no request and no access', async () => {

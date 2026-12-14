@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/select';
+import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
+import type { AnnouncementPhase } from '@/lib/announcements';
 import { wallTimeText } from '@/lib/campaigns';
 import { cn } from '@/lib/utils';
 
@@ -23,6 +25,24 @@ export function CampaignStatusBadge({ status, className }: { status: AdminCampai
   return (
     <Badge variant={STATUS_VARIANT[status]} dot className={className}>
       {t(`campaignStatus.${status}`)}
+    </Badge>
+  );
+}
+
+/** Where an announcement stands as a pill: a draft grey, waiting blue, showing green, past its end or ended plain. */
+const PHASE: Readonly<Record<AnnouncementPhase, { variant: 'muted' | 'info' | 'success' | 'outline'; word: MessageKey }>> = {
+  draft: { variant: 'muted', word: 'announcementPhase.draft' },
+  scheduled: { variant: 'info', word: 'announcementPhase.scheduled' },
+  live: { variant: 'success', word: 'announcementPhase.live' },
+  over: { variant: 'outline', word: 'announcementPhase.over' },
+  ended: { variant: 'outline', word: 'announcementPhase.ended' },
+};
+
+export function AnnouncementPhaseBadge({ phase, className }: { phase: AnnouncementPhase; className?: string }) {
+  const { t } = useI18n();
+  return (
+    <Badge variant={PHASE[phase].variant} dot className={className}>
+      {t(PHASE[phase].word)}
     </Badge>
   );
 }

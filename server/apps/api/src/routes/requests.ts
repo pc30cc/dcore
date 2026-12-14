@@ -7,6 +7,7 @@ import {
   sentRequestBodySchema,
 } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { HttpProblem } from '../lib/problem.js';
 import { activeAccount } from '../services/active.js';
 import { RequestService } from '../services/requests.js';
 import { requireScope, sessionOf } from '../services/session.js';
@@ -14,20 +15,30 @@ import { requireScope, sessionOf } from '../services/session.js';
 /**
  * Message requests (to someone not matched yet), for active accounts:
  *
- * - `POST /v1/message-requests`: one statement (a cold plan one more); the
- *   free quota, the week's gift, then the wallet; 20 a day at most.
+ * - `POST /v1/message-requests`: one statement (a cold plan one more, and
+ *   one read after it for the recipient's `request` event); the free quota,
+ *   the week's gift, then the wallet; 20 a day at most.
  * - `GET /v1/message-requests?box=inbox|sent`: one statement (the requests
- *   and the other side's visibility and card).
+ *   and the other side's visibility and card; in the inbox also the
+ *   distance between the two cells and a pending super like).
  * - `POST /:id/accept`: one statement; 201 with the new conversation.
  * - `POST /:id/decline` (the sender is never told), `DELETE /:id` (the
  *   sender takes it back): one statement each, 204 whatever the state.
  */
+/** Bodies that asked for a view-once photo, which a request (text only) never carries: refused once the session is checked. */
+const askedViewOnce = new WeakSet<object>();
+
 export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
   const fullOnly = requireScope(app, app.account, ['full']);
 
   app.post(
     '/v1/message-requests',
     {
+      // The body schema drops unknown keys: a view-once ask is noted on the raw body.
+      preValidation: async (request) => {
+        const raw: unknown = request.body;
+        if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, 'viewOnce')) askedViewOnce.add(request);
+      },
       preHandler: fullOnly,
       config: { pgBudget: 1, rateLimit: { max: 60, timeWindow: 3_600_000 } },
       schema: {
@@ -38,6 +49,10 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
+      if (askedViewOnce.has(request)) {
+        const message = 'A message request is text only; a view-once photo is sent in a conversation.';
+        throw new HttpProblem('field_invalid', { detail: message, errors: [{ in: 'body', pointer: '/viewOnce', code: 'field_invalid', message }] });
+      }
       const account = await activeAccount(app, request);
       const sent = await new RequestService(app, request).send(account, request.body);
       return reply.code(sent.replayed ? 200 : 201).send({ request: sent.request });

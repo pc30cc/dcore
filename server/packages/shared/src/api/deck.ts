@@ -9,8 +9,8 @@ export const deckQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(DECK_PAGE_MAX).default(10),
 });
 
-/** What the app can offer when nobody is left: a wider distance, a wider age range, a boost. */
-export const deckSuggestionSchema = z.enum(['widen_distance', 'widen_age', 'boost']);
+/** What the app can offer when nobody is left: no activity window, a wider distance, a wider age range, a boost. */
+export const deckSuggestionSchema = z.enum(['widen_active', 'widen_distance', 'widen_age', 'boost']);
 export type DeckSuggestion = z.infer<typeof deckSuggestionSchema>;
 
 /**

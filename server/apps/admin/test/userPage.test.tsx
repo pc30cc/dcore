@@ -216,6 +216,25 @@ describe('the user page: review fixes', () => {
     expect(screen.getAllByText('Turkish (Germany)').length).toBeGreaterThan(0);
   });
 
+  it('shows where the app was installed from and its campaign, as read-only lines', async () => {
+    const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ installSource: 'bazaar', installCampaign: { source: 'site', name: 'spring_26' } }) }));
+    await screen.findByText('Installed from', { selector: 'dt' });
+    expect(value('Installed from')?.textContent).toBe('Cafe Bazaar');
+    const campaign = value('Install campaign');
+    expect(campaign?.textContent).toBe('site / — / spring_26');
+    expect(campaign?.querySelector('[dir="ltr"]')).not.toBeNull();
+    expect(campaign?.querySelector('button, input, a')).toBeNull();
+    expect(value('Installed from')?.querySelector('button, input, a')).toBeNull();
+  });
+
+  it('shows an account without an install source as Unknown, and no campaign as a dash', async () => {
+    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ installSource: null, installCampaign: null }) }));
+    const label = await screen.findByText('Installed from', { selector: 'dt' });
+    expect(label.nextElementSibling?.textContent).toBe('Unknown');
+    expect(screen.getByText('Install campaign', { selector: 'dt' }).nextElementSibling?.textContent).toBe('—');
+  });
+
   it('shows the plan key alone to a role that does not read billing, and reads no plans', async () => {
     signInAs(adminWith(READ, ['support']));
     const api = pageApi({
@@ -272,6 +291,43 @@ describe('the user page: review fixes', () => {
     expect(await screen.findByText('ایران')).toBeTruthy();
     await user.click(await screen.findByRole('tab', { name: 'دستگاه‌ها' }));
     expect(await screen.findByText('۱۲۰')).toBeTruthy();
+  });
+});
+
+describe('the user page’s sessions', () => {
+  const session = (id: string, integrity: 'strong' | 'basic' | 'failed' | 'none' | null) => ({
+    id,
+    createdAt: '2026-11-20T10:00:00.000Z',
+    refreshedAt: '2026-11-21T10:00:00.000Z',
+    expiresAt: '2027-02-19T10:00:00.000Z',
+    revokedAt: null,
+    revokeReason: null,
+    store: 'play',
+    appVersion: 120,
+    deviceId: '5',
+    integrity,
+  });
+
+  it.each([
+    ['en', 'Device check', ['Strong', 'Basic', 'Failed', 'Not checked', 'Not checked']],
+    ['fa', 'بررسی دستگاه', ['قوی', 'پایه', 'ناموفق', 'بررسی\u200cنشده', 'بررسی\u200cنشده']],
+    ['tr', 'Cihaz kontrolü', ['Güçlü', 'Temel', 'Başarısız', 'Kontrol edilmedi', 'Kontrol edilmedi']],
+  ] as const)('shows each session’s device check (%s), a session without one as not checked', async (locale, column, words) => {
+    const api = pageApi({
+      [`GET /v1/admin/users/${SARA}/sessions`]: () => ({
+        items: [session('15', 'strong'), session('14', 'basic'), session('13', 'failed'), session('12', 'none'), session('11', null)],
+      }),
+    });
+    renderPanel(`/users/${SARA}?tab=sessions`, api, { locale });
+    const header = await screen.findByRole('columnheader', { name: column });
+    const table = header.closest('table');
+    if (!table) throw new Error('no sessions table');
+    const at = within(table).getAllByRole('columnheader').indexOf(header);
+    const cells = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[at]?.textContent);
+    expect(cells).toEqual(words);
   });
 });
 

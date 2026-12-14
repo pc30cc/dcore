@@ -93,6 +93,10 @@ export const hashDomains = {
   device: 'device',
   /** An OTP code, bound to its challenge. */
   otp: 'otp',
+  /** A GIF search's cache key (adapter, rating, locale, query, cursor), so no key name holds the query text. */
+  gifQuery: 'gifq',
+  /** A sent text, normalised, for the copied-messages detector's key (`sp:cp:<uid>:<hash>`), so no key name holds the text. */
+  copiedText: 'spamtext',
 } as const;
 export type HashDomain = (typeof hashDomains)[keyof typeof hashDomains];
 

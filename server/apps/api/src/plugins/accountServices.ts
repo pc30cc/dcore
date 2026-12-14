@@ -4,6 +4,7 @@ import fp from 'fastify-plugin';
 import { authSettingsFromConfig } from '../auth/settings.js';
 import { AccountStore } from '../services/account.js';
 import { ConfigService } from '../services/cfg.js';
+import { gifOriginOf, gifProviderOf } from '../services/gif/index.js';
 import { CityIndex } from '../services/cities.js';
 import type { OwnPhotoUrl } from '../services/me.js';
 
@@ -55,6 +56,9 @@ export const accountServicesPlugin = fp<AccountServicesOptions>(
       log: app.log.child({ component: 'cfg' }),
       // Listed only when the server can verify Google's tokens.
       googleSignIn: () => app.config.google.webClientId !== undefined,
+      // The provider runtime's sealer (registered later, read when the configuration loads); no media host, no GIFs.
+      gifAdapter: (providers) =>
+        gifOriginOf({ config: app.config, brand }) ? (gifProviderOf(providers, app.hasDecorator('providers') ? app.providers.sealer : null)?.adapter ?? null) : null,
       pollMs: options.configPollMs,
     });
     const account = new AccountStore({ pool: app.pg, redis: app.redis, cache: app.cache, keys: app.keys, log: app.log.child({ component: 'account' }) });

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import { entitlementFeatureKeys, wireTime, type Entitlements } from '../../api/common.js';
+import { entitlementFeatureKeys, wireTime, type BoostKind, type Entitlements } from '../../api/common.js';
 import { store as storeCodes, walletItem } from '../../codes.js';
 import { realtimeEnvelope, type RealtimeEnvelope } from '../../realtime.js';
 import { utcDay, type KeyBuilder } from '../kv/keys.js';
@@ -12,7 +12,7 @@ import { FREE_PLAN_KEY } from '../../plans.js';
  * What a session may use: its plan (the best of its store's subscription
  * and the admin grants, every store's with `billing.cross_store_entitlements`),
  * the plan's features and quotas, the wallet it may spend (its store's
- * balance and store 0's, every store's with the flag), and a running boost.
+ * balance and store 0's, every store's with the flag), and what runs (a boost or a spotlight).
  *
  * Cached per person and session store in kv-cache as `ent:<uid>:<st>`
  * (1 h, never past the earliest expiry it counts): the rows the
@@ -199,13 +199,38 @@ export function quotaKeys(keys: KeyBuilder, userId: string, now: number = Date.n
   };
 }
 
+/** What runs on a person (`boost:<uid>`): its end (epoch ms) and its kind. */
+export interface RunningBoost {
+  endsMs: number;
+  kind: BoostKind;
+}
+
+const SPOTLIGHT_STAMP = ':s';
+
+/** The value of `boost:<uid>` for what starts: the end, followed by `:s` for a spotlight. */
+export function boostStamp(endMs: number, kind: BoostKind): string {
+  return kind === 'spotlight' ? `${endMs}${SPOTLIGHT_STAMP}` : String(endMs);
+}
+
+/** Reads `boost:<uid>`: null when absent, ended or not a stamp; a bare number is a boost (values written before spotlights had a stamp). */
+export function parseBoostStamp(value: string | null | undefined, now: number = Date.now()): RunningBoost | null {
+  if (!value) return null;
+  const spotlight = value.endsWith(SPOTLIGHT_STAMP);
+  const digits = spotlight ? value.slice(0, -SPOTLIGHT_STAMP.length) : value;
+  if (!/^[0-9]{1,16}$/.test(digits)) return null;
+  const endsMs = Number(digits);
+  return endsMs > now ? { endsMs, kind: spotlight ? 'spotlight' : 'boost' } : null;
+}
+
 export interface QuotaCounters {
   likes: number;
   superlikes: number;
   dm: number;
   boosts: number;
-  /** A running boost's end (epoch ms), or null. */
+  /** What runs: its end (epoch ms), or null. */
   boostEndsMs: number | null;
+  /** What runs until `boostEndsMs` (null with it); a stamp without a kind is a boost. */
+  boostKind: BoostKind | null;
   /** `entv:<uid>`; null when kv-core could not be read (the cache is then not trusted). */
   version: number | null;
   /** `entwv:<uid>`. */
@@ -217,7 +242,7 @@ function count(value: string | null | undefined): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-/** The counters, the boost and the version in one round trip to kv-core. */
+/** The counters, what runs (`boost:<uid>`) and the version in one round trip to kv-core. */
 export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<QuotaCounters> {
   const q = quotaKeys(keys, userId, now);
   const [likes, superlikes, dm, boosts, boost, version, walletVersion] = await redis.mget(
@@ -229,13 +254,14 @@ export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: strin
     keys.entitlementsVersion(userId),
     keys.entitlementsWalletVersion(userId),
   );
-  const ends = Number(boost ?? 0);
+  const running = parseBoostStamp(boost, now);
   return {
     likes: count(likes),
     superlikes: count(superlikes),
     dm: count(dm),
     boosts: count(boosts),
-    boostEndsMs: Number.isFinite(ends) && ends > now ? ends : null,
+    boostEndsMs: running?.endsMs ?? null,
+    boostKind: running?.kind ?? null,
     version: count(version),
     walletVersion: count(walletVersion),
   };
@@ -338,22 +364,24 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
       boosts: { limit: planLimitOf(plan, 'monthly_boosts'), used: use.boosts, resetsAt: wireTime(month.resetsAtMs) },
     },
     wallet: { ...base.wallet },
-    ...(use.boostEndsMs !== null && use.boostEndsMs > now ? { boostEndsAt: wireTime(use.boostEndsMs) } : {}),
+    ...(use.boostEndsMs !== null && use.boostEndsMs > now ? { boostEndsAt: wireTime(use.boostEndsMs), boostKind: use.boostKind ?? 'boost' } : {}),
   };
 }
 
 /** Moves when the wire object gains or changes a field, so a 304 never keeps a body of an older shape. */
-const ENTITLEMENTS_WIRE_FORMAT = 3;
+const ENTITLEMENTS_WIRE_FORMAT = 4;
 
 /**
  * The ETag of the entitlements a base and the counters give, decided
  * without building the body: the wire format, the version and digest of the
  * rows, the configuration (plan features), the counters and their periods,
- * the boost.
+ * what runs (its end and kind).
  */
 export function entitlementsEtag(base: EntitlementBase, configFingerprint: string, use: QuotaCounters, now: number = Date.now()): string {
   const h = createHash('sha256')
-    .update([ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.boosts, use.boostEndsMs ?? 0].join('|'))
+    .update(
+      [ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.boosts, use.boostEndsMs ?? 0, use.boostKind ?? ''].join('|'),
+    )
     .update([utcDay(now), isoWeek(now), boostPeriod(now).period].join('|'))
     .digest('base64url')
     .slice(0, 16);

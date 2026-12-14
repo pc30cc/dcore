@@ -3,7 +3,12 @@ import { providerConfigKeys, providersHash } from '@app/config';
 import { configSnapshot, statementCounter, type ConfigSnapshotRows, type Pool } from '@app/db';
 import {
   FREE_PLAN_KEY,
+  announcementAudienceStoredSchema,
+  announcementKind,
+  announcementTextsStoredSchema,
   appStores,
+  campaignLinkSchema,
+  configAnnouncementSchema,
   configSchema,
   fieldType,
   intention,
@@ -19,10 +24,13 @@ import {
   storagePreset,
   supportCategory,
   uiSettingsOf,
+  wireTime,
   type AppConfig,
   type AppStore,
   type Brand,
   type Config,
+  type ConfigAnnouncement,
+  type GifAdapter,
   type Locale,
   type StorageCopies,
   type StorageKind,
@@ -38,14 +46,17 @@ import { HttpProblem } from '../lib/problem.js';
 import { clientPolicyFromConfig, type ClientPolicyHolder } from '../plugins/client.js';
 import { BannedTerms } from './bannedTerms.js';
 import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, supportCategoryLabels } from './labels.js';
+import { GIF_ATTRIBUTION } from './gif/index.js';
+import { socialConfigOf } from './socialMode.js';
 import { textCatalogue } from './textCatalogue.js';
 import { welcomeFor } from './welcome.js';
 
 /**
  * The run-time configuration in process memory. One statement
  * (`config.snapshot`) loads app_config, the active brand's overrides, the
- * panel's strings, the catalogues, plans, banned terms and feature flags;
- * request paths only read the snapshot, never PostgreSQL.
+ * panel's strings, the catalogues, plans, banned terms, feature flags and
+ * the live announcements; request paths only read the snapshot, never
+ * PostgreSQL.
  *
  * The admin panel bumps `cfg:v` and publishes the new version on
  * `cfg:changed` after every save ({@link ConfigService.announce}). Each
@@ -121,6 +132,22 @@ export interface FeatureFlagDefinition {
   rules: Record<string, unknown>;
 }
 
+/** A published announcement not past its end when the snapshot was loaded (the counting route's live list). */
+export interface LiveAnnouncement {
+  id: number;
+  kind: ConfigAnnouncement['kind'];
+  /** The store code (null: both builds). */
+  store: number | null;
+  texts: Partial<Record<Locale, { title: string; body: string; action?: string | undefined }>>;
+  link: ConfigAnnouncement['link'] | null;
+  plans: ConfigAnnouncement['plans'];
+  minVersion: number | null;
+  maxVersion: number | null;
+  startsAtMs: number;
+  endsAtMs: number;
+  dismissible: boolean;
+}
+
 export interface ConfigDocument {
   body: string;
   etag: string;
@@ -160,6 +187,8 @@ export interface ConfigSnapshot {
   providersHash: string;
   /** The storage pool's members (no secrets): the moderation route's copies and wakes, the dashboard's names. */
   storage: StoragePoolSnapshot;
+  /** The published announcements not past their end at the load, newest start first, by id. */
+  announcements: ReadonlyMap<number, LiveAnnouncement>;
 }
 
 /** A storage pool member as the API keeps it: names and switches, never a location, a secret or a fingerprint. */
@@ -227,6 +256,8 @@ export interface ConfigServiceOptions {
   log: FastifyBaseLogger;
   /** Whether Google sign-in is configured (the play build lists it as a method). */
   googleSignIn: () => boolean;
+  /** The GIF adapter the stored provider entries apply in this API (null: none); without it the document's `gif` is off. */
+  gifAdapter?: ((providers: Readonly<Record<string, unknown>>) => GifAdapter | null) | undefined;
   /** How often `cfg:v` is compared with the loaded version. */
   pollMs?: number | undefined;
   /** How long start-up waits for the first load before going on without it. */
@@ -342,20 +373,90 @@ export function appStrings(strings: Readonly<Record<string, string>>, store: App
   return out;
 }
 
+/**
+ * Decodes the snapshot's announcements; one whose stored values do not
+ * parse (a row written by hand) is left out and logged, never failing the
+ * load.
+ */
+export function liveAnnouncementsOf(rows: ConfigSnapshotRows['announcements'], log: FastifyBaseLogger): LiveAnnouncement[] {
+  const out: LiveAnnouncement[] = [];
+  for (const row of rows) {
+    const kind = announcementKind.nameOrUndefined(row.kind);
+    const texts = announcementTextsStoredSchema.safeParse(row.texts);
+    const audience = announcementAudienceStoredSchema.safeParse(row.audience);
+    const link = row.link === null ? null : campaignLinkSchema.safeParse(row.link);
+    if (!kind || !texts.success || !audience.success || (link !== null && !link.success) || (row.store !== null && row.store !== 1 && row.store !== 2)) {
+      log.warn({ announcementId: row.id }, 'config: an announcement whose stored values do not parse is left out');
+      continue;
+    }
+    out.push({
+      id: row.id,
+      kind,
+      store: row.store,
+      texts: texts.data,
+      link: link === null ? null : link.data,
+      plans: audience.data.plans,
+      minVersion: audience.data.minVersion,
+      maxVersion: audience.data.maxVersion,
+      startsAtMs: row.startsAtMs,
+      endsAtMs: row.endsAtMs,
+      dismissible: row.dismissible,
+    });
+  }
+  return out;
+}
+
+/**
+ * The announcements a document carries: those of its store (or both) with
+ * a title and a text in its locale, in the snapshot's order (newest start
+ * first). One the contract does not accept is left out and logged.
+ */
+export function documentAnnouncements(live: readonly LiveAnnouncement[], store: AppStore, locale: Locale, log: FastifyBaseLogger): ConfigAnnouncement[] {
+  const code = storeCodes.code(store);
+  const out: ConfigAnnouncement[] = [];
+  for (const a of live) {
+    if (a.store !== null && a.store !== code) continue;
+    const text = a.texts[locale];
+    if (!text || text.title === '' || text.body === '') continue;
+    const entry = configAnnouncementSchema.safeParse({
+      id: a.id,
+      kind: a.kind,
+      title: text.title,
+      body: text.body,
+      ...(text.action ? { action: text.action } : {}),
+      ...(a.link ? { link: a.link } : {}),
+      startsAt: wireTime(a.startsAtMs),
+      endsAt: wireTime(a.endsAtMs),
+      dismissible: a.dismissible,
+      plans: a.plans,
+      ...(a.minVersion !== null ? { minVersion: a.minVersion } : {}),
+      ...(a.maxVersion !== null ? { maxVersion: a.maxVersion } : {}),
+    });
+    if (entry.success) out.push(entry.data);
+    else log.warn({ announcementId: a.id, locale }, 'config: an announcement the document does not accept is left out');
+  }
+  return out;
+}
+
 export interface BuiltSnapshotInput {
   rows: ConfigSnapshotRows;
   version: number;
   brand: Brand;
   googleSignIn: boolean;
   log: FastifyBaseLogger;
+  /** As {@link ConfigServiceOptions.gifAdapter}. */
+  gifAdapter?: ((providers: Readonly<Record<string, unknown>>) => GifAdapter | null) | undefined;
 }
 
 /** Turns the loaded rows into a snapshot (pure; throws on an app_config value that does not parse). */
-export function buildSnapshot({ rows, version, brand, googleSignIn, log }: BuiltSnapshotInput): ConfigSnapshot {
+export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdapter }: BuiltSnapshotInput): ConfigSnapshot {
   const { config: app, unknown: unknownAll } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
   // providers.<kind> (the panel's credentials) and providers.rtc are read by their own holders.
   const unknown = unknownAll.filter((key) => !key.startsWith('providers.'));
   const providers = Object.fromEntries(providerConfigKeys.filter((key) => rows.appConfig[key] !== undefined).map((key) => [key, rows.appConfig[key]]));
+  // GIFs are offered while the switch is on and a provider is applied (its line credits it).
+  const gifInUse = app['chat.gif'].enabled ? (gifAdapter?.(providers) ?? null) : null;
+  const gif: Config['gif'] = gifInUse ? { enabled: true, attribution: GIF_ATTRIBUTION[gifInUse] } : { enabled: false };
   const effective = effectiveBrand(brand, rows.brand, log);
   const strings = mergeStrings(rows.strings, rows.brand?.id);
   const fields: FieldDefinition[] = rows.fields.map((f) => ({
@@ -384,6 +485,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
   const ui = uiSettingsOf(app['ui.templates']);
   const bannedTerms = new BannedTerms(rows.bannedTerms);
   if (bannedTerms.invalid.length > 0) log.warn({ ids: bannedTerms.invalid }, 'config: banned terms skipped (pattern does not compile)');
+  const announcements = liveAnnouncementsOf(rows.announcements, log);
 
   const documents = new Map<string, ConfigDocument>();
   for (const store of appStores) {
@@ -449,11 +551,19 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
           aboutMax: 500,
           messageMax: app['chat.max_body_chars'],
           commentMax: 300,
+          quickPassMs: app['deck.quick_pass_ms'],
         },
         calls: app['calls.enabled'],
         strings: appStrings(own, store),
         ...(welcome ? { welcome } : {}),
         ui: { defaultTemplate: ui.defaultTemplate, templates: [...ui.templates] },
+        announcements: documentAnnouncements(announcements, store, locale, log),
+        referral: { enabled: app['referral.settings'].enabled },
+        social: socialConfigOf(app['social.settings'], locale),
+        gif,
+        // The same numbers for everyone: the app picks the phone's country.
+        safety: app['safety.emergency'],
+        profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.
       const checked = configSchema.parse(document);
@@ -487,6 +597,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log }: Built
     providers,
     providersHash: providersHash(providers),
     storage: storagePoolOf(rows.storage, log),
+    announcements: new Map(announcements.map((a) => [a.id, a])),
   };
 }
 
@@ -673,7 +784,7 @@ export class ConfigService {
   }
 
   private async load(): Promise<void> {
-    const { pool, brand, googleSignIn, log, clientPolicy } = this.options;
+    const { pool, brand, googleSignIn, log, clientPolicy, gifAdapter } = this.options;
     // The version is read before the rows: a save that lands in between is picked up by its message.
     let version: number;
     try {
@@ -683,7 +794,7 @@ export class ConfigService {
       version = this.current?.version ?? 0;
     }
     const rows = await configSnapshot(pool);
-    const snapshot = buildSnapshot({ rows, version, brand, googleSignIn: googleSignIn(), log });
+    const snapshot = buildSnapshot({ rows, version, brand, googleSignIn: googleSignIn(), log, gifAdapter });
     this.current = snapshot;
     clientPolicy.set(clientPolicyFromConfig(snapshot.app));
     for (const listener of this.listeners) this.notify(listener, snapshot);

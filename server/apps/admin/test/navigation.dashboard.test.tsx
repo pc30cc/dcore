@@ -12,7 +12,7 @@ import { statsHandlers } from './statsFixtures';
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'dashboard.revenue'],
+  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],

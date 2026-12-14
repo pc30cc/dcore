@@ -90,6 +90,10 @@ export interface ProfileWrite {
   about: Change<string | null>;
   jobTitle: Change<string | null>;
   intention: Change<number | null>;
+  /** profiles.instagram, already reduced to a handle (null removes it). */
+  instagram?: Change<string | null> | undefined;
+  /** profiles.spotify, already reduced to `<type>:<id>` (null removes it). */
+  spotify?: Change<string | null> | undefined;
   modeMatch?: boolean | undefined;
   /** When about or the job title changed: the moderation state of the texts. */
   textState?: number | undefined;
@@ -102,7 +106,10 @@ export interface ProfileWrite {
   fields?:
     | { remove: number[]; set: { fieldId: number; num: number | null; opt: number | null; opts: number[] | null; txt: string | null }[]; sensitiveConsent: number }
     | undefined;
-  prompts?: { remove: number[]; set: { position: number; promptId: number; answer: string; status: number }[] } | undefined;
+  /** A row holds an answer or a recording (`audio`: its media id, type code and length). */
+  prompts?:
+    | { remove: number[]; set: { position: number; promptId: number; answer: string | null; audio?: { id: string; mt: number; ms: number } | undefined; status: number }[] }
+    | undefined;
 }
 
 export function noChange<T>(): Change<T> {
@@ -116,16 +123,27 @@ export function noChange<T>(): Change<T> {
  */
 export const writeProfile = defineQuery({ name: 'me.writeProfile', statements: 1 }, async (db, userId: string, w: ProfileWrite) => {
   const parts: SqlFragment[] = [];
+  const ig = w.instagram ?? keep;
+  const sp = w.spotify ?? keep;
   const touchesProfile =
-    w.displayName !== undefined || w.about.set || w.jobTitle.set || w.intention.set || w.modeMatch !== undefined || w.textState !== undefined;
+    w.displayName !== undefined ||
+    w.about.set ||
+    w.jobTitle.set ||
+    w.intention.set ||
+    ig.set ||
+    sp.set ||
+    w.modeMatch !== undefined ||
+    w.textState !== undefined;
   if (touchesProfile) {
     const about = w.about.set ? w.about.value : null;
     const job = w.jobTitle.set ? w.jobTitle.value : null;
     const intent = w.intention.set ? w.intention.value : null;
+    const instagram = ig.set ? ig.value : null;
+    const spotify = sp.set ? sp.value : null;
     parts.push(sql`profile AS (
   -- The proposed row needs a name even when it only updates (NOT NULL is checked before the conflict).
-  INSERT INTO profiles AS p (user_id, display_name, about, job_title, intention, mode_match, text_state)
-  SELECT ${userId}::bigint, n.name, ${about}::text, ${job}::text, ${intent}::smallint,
+  INSERT INTO profiles AS p (user_id, display_name, about, job_title, intention, instagram, spotify, mode_match, text_state)
+  SELECT ${userId}::bigint, n.name, ${about}::text, ${job}::text, ${intent}::smallint, ${instagram}::text, ${spotify}::text,
          coalesce(${w.modeMatch ?? null}::boolean, true), coalesce(${w.textState ?? null}::smallint, 1)
     FROM (SELECT coalesce(${w.displayName ?? null}::text,
                           (SELECT x.display_name FROM profiles x WHERE x.user_id = ${userId}::bigint)) AS name) n
@@ -138,14 +156,18 @@ export const writeProfile = defineQuery({ name: 'me.writeProfile', statements: 1
      about = CASE WHEN ${w.about.set} THEN ${about}::text ELSE p.about END,
      job_title = CASE WHEN ${w.jobTitle.set} THEN ${job}::text ELSE p.job_title END,
      intention = CASE WHEN ${w.intention.set} THEN ${intent}::smallint ELSE p.intention END,
+     instagram = CASE WHEN ${ig.set} THEN ${instagram}::text ELSE p.instagram END,
+     spotify = CASE WHEN ${sp.set} THEN ${spotify}::text ELSE p.spotify END,
      mode_match = coalesce(${w.modeMatch ?? null}::boolean, p.mode_match),
      text_state = coalesce(${w.textState ?? null}::smallint, p.text_state)
-   WHERE (p.display_name, p.about, p.job_title, p.intention, p.mode_match, p.text_state)
+   WHERE (p.display_name, p.about, p.job_title, p.intention, p.instagram, p.spotify, p.mode_match, p.text_state)
          IS DISTINCT FROM
          (coalesce(${w.displayName ?? null}::text, p.display_name),
           CASE WHEN ${w.about.set} THEN ${about}::text ELSE p.about END,
           CASE WHEN ${w.jobTitle.set} THEN ${job}::text ELSE p.job_title END,
           CASE WHEN ${w.intention.set} THEN ${intent}::smallint ELSE p.intention END,
+          CASE WHEN ${ig.set} THEN ${instagram}::text ELSE p.instagram END,
+          CASE WHEN ${sp.set} THEN ${spotify}::text ELSE p.spotify END,
           coalesce(${w.modeMatch ?? null}::boolean, p.mode_match),
           coalesce(${w.textState ?? null}::smallint, p.text_state))
   RETURNING p.user_id
@@ -189,10 +211,12 @@ export const writeProfile = defineQuery({ name: 'me.writeProfile', statements: 1
 )`);
     if (rows.length > 0) {
       parts.push(sql`prompts_set AS (
-  INSERT INTO profile_prompts (user_id, position, prompt_id, status, answer)
-  SELECT ${userId}::bigint, x.pos, x.pid, x.st, x.a
+  INSERT INTO profile_prompts (user_id, position, prompt_id, status, answer, audio_id, audio_mt, audio_ms)
+  SELECT ${userId}::bigint, x.pos, x.pid, x.st, x.a, x.aid, x.amt, x.ams
     FROM unnest(${rows.map((r) => r.position)}::smallint[], ${rows.map((r) => r.promptId)}::smallint[],
-                ${rows.map((r) => r.status)}::smallint[], ${rows.map((r) => r.answer)}::text[]) AS x(pos, pid, st, a)
+                ${rows.map((r) => r.status)}::smallint[], ${rows.map((r) => r.answer)}::text[],
+                ${rows.map((r) => r.audio?.id ?? null)}::bigint[], ${rows.map((r) => r.audio?.mt ?? null)}::smallint[],
+                ${rows.map((r) => r.audio?.ms ?? null)}::integer[]) AS x(pos, pid, st, a, aid, amt, ams)
    CROSS JOIN (SELECT coalesce(max(d.position), 0) AS after_delete FROM prompts_removed d) AS ordered
 )`);
     }
@@ -244,6 +268,8 @@ export interface PreferencesWrite {
   flagsClear: number;
   flagsSet: number;
   filters?: Record<string, number[]> | undefined;
+  /** Days of the "active recently" cut (1, 3 or 7); null clears it; undefined leaves it. */
+  activeWithin?: number | null | undefined;
 }
 
 export const preferencesRowSchema = z.object({
@@ -254,12 +280,14 @@ export const preferencesRowSchema = z.object({
   intents: z.number().int(),
   flags: z.number().int(),
   filters: z.record(z.string(), z.unknown()),
+  active_within: z.number().int().nullable(),
 });
 export type PreferencesRow = z.infer<typeof preferencesRowSchema>;
 
 /** Upserts the preferences (the first write needs interestedIn) and returns the row as it is afterwards. */
 export const writePreferences = defineQuery({ name: 'me.writePreferences', statements: 1 }, async (db, userId: string, w: PreferencesWrite) => {
   const filters = w.filters === undefined ? null : JSON.stringify(w.filters);
+  const setActive = w.activeWithin !== undefined;
   const row = await maybeOne<{ row: unknown }>(
     db,
     sql`
@@ -272,20 +300,21 @@ WITH cur AS (
          coalesce(${w.maxDistanceKm ?? null}::smallint, cur.max_distance_km, 50::smallint) AS max_distance_km,
          coalesce(${w.intents ?? null}::smallint, cur.intents, 0::smallint) AS intents,
          ((coalesce(cur.flags, 0::smallint) & ~${w.flagsClear}::smallint) | ${w.flagsSet}::smallint)::smallint AS flags,
-         coalesce(${filters}::jsonb, cur.filters, '{}'::jsonb) AS filters
+         coalesce(${filters}::jsonb, cur.filters, '{}'::jsonb) AS filters,
+         CASE WHEN ${setActive}::boolean THEN ${w.activeWithin ?? null}::smallint ELSE cur.active_within END AS active_within
     FROM (SELECT 1) one LEFT JOIN cur ON true
 ), up AS (
-  INSERT INTO preferences AS p (user_id, interested_in, age_min, age_max, max_distance_km, intents, flags, filters)
-  SELECT ${userId}::bigint, n.interested_in, n.age_min, n.age_max, n.max_distance_km, n.intents, n.flags, n.filters
+  INSERT INTO preferences AS p (user_id, interested_in, age_min, age_max, max_distance_km, intents, flags, filters, active_within)
+  SELECT ${userId}::bigint, n.interested_in, n.age_min, n.age_max, n.max_distance_km, n.intents, n.flags, n.filters, n.active_within
     FROM next n WHERE n.interested_in IS NOT NULL
   ON CONFLICT (user_id) DO UPDATE SET
      interested_in = EXCLUDED.interested_in, age_min = EXCLUDED.age_min, age_max = EXCLUDED.age_max,
      max_distance_km = EXCLUDED.max_distance_km, intents = EXCLUDED.intents, flags = EXCLUDED.flags,
-     filters = EXCLUDED.filters, updated_at = now()
-   WHERE (p.interested_in, p.age_min, p.age_max, p.max_distance_km, p.intents, p.flags, p.filters)
+     filters = EXCLUDED.filters, active_within = EXCLUDED.active_within, updated_at = now()
+   WHERE (p.interested_in, p.age_min, p.age_max, p.max_distance_km, p.intents, p.flags, p.filters, p.active_within)
          IS DISTINCT FROM
          (EXCLUDED.interested_in, EXCLUDED.age_min, EXCLUDED.age_max, EXCLUDED.max_distance_km, EXCLUDED.intents,
-          EXCLUDED.flags, EXCLUDED.filters)
+          EXCLUDED.flags, EXCLUDED.filters, EXCLUDED.active_within)
   RETURNING p.user_id
 )
 SELECT to_jsonb(n.*) AS row, EXISTS (SELECT 1 FROM up) AS written FROM next n WHERE n.interested_in IS NOT NULL`,

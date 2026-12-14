@@ -25,6 +25,16 @@ export const brandDir = path.join(brandsDir, brandConfig.id);
 /** The site's origin, from the brand's legal domain. */
 export const siteOrigin = `https://${brand.legalDomain}`;
 
+/** The brand's colours and faces as the stylesheet's custom properties (the `style` of a page's <html>). */
+export const brandStyle = [
+  `--brand-light:${brand.colors.brand.light}`,
+  `--brand-dark:${brand.colors.brand.dark}`,
+  `--on-brand-light:${brand.colors.onBrand.light}`,
+  `--on-brand-dark:${brand.colors.onBrand.dark}`,
+  `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
+  `--font-persian:${JSON.stringify(brand.fonts.persian)}`,
+].join(';');
+
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /**

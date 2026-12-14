@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
-import { FakeRealtimePublisher, IdGenerator, createKeys, createPublicIds, safetyJobNames } from '@app/shared/server';
+import { FakeObjectStorage, FakeRealtimePublisher, IdGenerator, chatMediaJobIds, createKeys, createPublicIds, queuePrefix, safetyJobNames, type MediaStore } from '@app/shared/server';
+import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type JobContext } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
+import { evidenceMediaPurgeJob } from '../src/queues/chatMedia.js';
 import { EVIDENCE_SWEEP_BATCH, evidenceSweepJob, safetyQueue } from '../src/queues/safety.js';
 import type { WorkerServices } from '../src/services.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
@@ -115,6 +117,39 @@ describe.skipIf(!hasDatabase || !hasRedis)('evidence sweep (PostgreSQL as app_rw
     await freeLease();
     expect(await evidenceSweepJob(context)).toEqual({ leased: true, purged: 1 });
     expect(await report(onHeldAccount)).toMatchObject({ cleared: true });
+  });
+
+  it('queues the deletion of the recordings a swept report kept, and that job deletes only them', async () => {
+    const storage = new FakeObjectStorage();
+    const media: MediaStore = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
+    const withMedia: JobContext = { ...context, services: { ...context.services, media } };
+    const target = await person();
+    const voiced = ids.nextId();
+    await db.admin.query(
+      `INSERT INTO reports (id, target_id, context, reason, status, resolution, resolved_at, evidence_at, evidence_purge_at, evidence)
+       VALUES ($1, $2, 2, 6, 3, 3, now() - interval '400 days', now(), now() - interval '1 day', $3::jsonb)`,
+      [voiced, target, JSON.stringify({ v: 1, chat: [{ filingId: '1', takenAtMs: 1, messages: [{ id: '5', kind: 3, refId: '7001', flags: 0, atMs: 1, body: '{"v":1,"mt":"audio/mp4","ms":900}' }] }] })],
+    );
+    const plain = await closedReport(target, -1);
+    const later = await closedReport(target, 10);
+    const bytes = new Uint8Array([1, 2, 3]);
+    await storage.putObject('uploads', `e/${voiced}/7001`, bytes, { contentType: 'audio/mp4' });
+    await storage.putObject('uploads', `e/${later}/7002`, bytes, { contentType: 'audio/mp4' });
+    await freeLease();
+    expect(await evidenceSweepJob(withMedia)).toEqual({ leased: true, purged: 2, recordings: 1 });
+    const chat = new Queue('chat', { connection: redis, prefix: queuePrefix(prefix) });
+    try {
+      const job = await chat.getJob(chatMediaJobIds.evidencePurge(voiced));
+      expect(job).toMatchObject({ name: 'evidence-media-purge', data: { reportId: voiced }, opts: { attempts: 10 } });
+      expect(await chat.getJob(chatMediaJobIds.evidencePurge(plain))).toBeUndefined();
+      expect(await evidenceMediaPurgeJob(job!, withMedia)).toEqual({ outcome: 'purged', objects: 1 });
+      expect(storage.keys('uploads', 'e/')).toEqual([`e/${later}/7002`]);
+      // Without a store there is nothing to delete.
+      expect(await evidenceMediaPurgeJob(job!, context)).toEqual({ outcome: 'no_store' });
+    } finally {
+      await chat.obliterate({ force: true });
+      await chat.close();
+    }
   });
 
   it('goes on in batches until the backlog is done, one statement each', async () => {

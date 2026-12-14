@@ -1,55 +1,108 @@
 import { chatEligibility, historyPage, isTransientDatabaseError, messageSender, setConversationFlags } from '@app/db';
 import {
+  GIF_ID_PATTERN,
   idFloor,
   idTime,
   isStorableText,
+  VIEW_ONCE_LINK_SECONDS,
   messageKind,
   realtimeEnvelope,
   userChannel,
   type Conversation,
+  wireTime,
+  type ChatMediaLink,
+  type ChatMediaTicket,
+  type ChatMediaUpload,
   type Message,
   type MessagesPage,
   type MessagesQuery,
   type SendMessage,
 } from '@app/shared';
 import {
+  audioContainerMatches,
   bumpVersion,
+  copiedTextCounts,
+  earlyConversation,
+  earlyLinkText,
+  hashDomains,
+  normaliseCopiedText,
   cachedPlanIds,
   cacheChatState,
   chatJobIds,
   chatKeys,
+  chatMediaJobIds,
+  chatMediaKey,
+  chatMediaKeys,
+  CHAT_IMAGE_MAX_BYTES,
+  encodeGifBody,
+  encodeImageBody,
+  encodeVoiceBody,
   FLAG,
+  GIF_META_TTL_SECONDS,
+  imageFormatOf,
+  isVoiceIntent,
   jobId,
   KIND,
   largestIdAt,
   listEffectOf,
+  MEDIA_INTENT_TTL_SECONDS,
+  MEDIA_LINK_TTL_SECONDS,
+  MEDIA_ORPHAN_DELAY_MS,
+  MEDIA_SEND_WINDOW_MS,
+  MEDIA_SNIFF_BYTES,
+  MEDIA_UPLOAD_TTL_SECONDS,
   messageOf,
   messagePushDue,
   moveReceipts,
   noteSeen,
+  nudgeDueAt,
   parseCardSource,
+  parseGifMeta,
+  parseMediaIntent,
   parseMessageEntry,
+  parseViewOnceRecord,
   peerSummaryOf,
   randomToken,
   readMessageDurability,
   readOpenChatState,
+  readViewOnceMarks,
   receiptAllowed,
+  riskyPattern,
   sendMessage,
   sidesVisible,
   typingAllowed,
+  VIEW_ONCE_EXPIRED_MARK,
+  VIEW_ONCE_MARK_TTL_SECONDS,
+  VIEW_ONCE_RECORD_TTL_SECONDS,
+  viewOnceDueMember,
+  viewOnceJobIds,
+  viewOnceJobNames,
+  viewOnceKeys,
+  viewOnceOpenedAt,
   writeChangedMatchState,
   type ChatState,
+  type ImageIntent,
+  type ImageSummary,
+  type MediaIntent,
+  type MessageRenderContext,
+  type VoiceIntent,
   type SendRecord,
   type StoredMessage,
+  type ViewOnceOpenedJob,
+  type ViewOnceRecord,
+  type VoiceSummary,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { AccountView } from './account.js';
 import type { ConfigSnapshot } from './cfg.js';
+import { ChatImageError, ChatImagePreparer, type PreparedChatImage } from './chatImages.js';
 import { ConversationService, laterId } from './conversations.js';
+import { gifOriginOf } from './gif/index.js';
 import { bestPlan, planFeature, sessionPlan } from './plans.js';
 import type { AppSession } from './session.js';
+import { SpamDetectors } from './spam.js';
 
 /**
  * A conversation's messages: send, history, receipts, typing and the
@@ -93,17 +146,36 @@ function codePoints(text: string): number {
   return [...text].length;
 }
 
-/** Links, e-mail addresses, phone numbers and money: flagged for review, never refused for it. */
-const RISKY = [
-  /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]{2,}\.(com|net|org|ir|me|io|app|link|ly|to|gg)\b/i,
-  /[^\s@]+@[^\s@]+\.[a-z]{2,}/i,
-  /(?:[+۰-۹0-9][\s.-]?){9,}/,
-  /\b(usdt|bitcoin|btc|crypto|wallet|iban|paypal|western union|gift ?card)\b/i,
-];
-
-export function riskyPattern(text: string): boolean {
-  return RISKY.some((pattern) => pattern.test(text));
+/** The upload a media send names is not there: the app uploads the file again. */
+function uploadMissing(message: string): HttpProblem {
+  return new HttpProblem('upload_missing', { detail: message, errors: [{ in: 'body', pointer: '/mediaId', code: 'upload_missing', message }] });
 }
+
+/** A send naming an upload of the other kind (a photo's for a voice message, or the other way round). */
+function wrongMediaKind(message: string): HttpProblem {
+  return new HttpProblem('field_invalid', { detail: message, errors: [{ in: 'body', pointer: '/mediaId', code: 'field_invalid', message }] });
+}
+
+function voiceSummaryOf(intent: VoiceIntent): VoiceSummary {
+  return { mime: intent.mt, durationMs: intent.ms };
+}
+
+/**
+ * The end of the link a view-once photo's `vo:` mark allows: null when it
+ * was never opened; 410 `view_once_opened` once the 60 s after the opening
+ * are over, `view_once_expired` for the sweep's mark.
+ */
+function openedUntil(mark: string | null | undefined, now: number): number | null {
+  if (mark === null || mark === undefined) return null;
+  const openedAt = mark === VIEW_ONCE_EXPIRED_MARK ? null : viewOnceOpenedAt(mark);
+  if (openedAt === null) throw new HttpProblem('view_once_expired');
+  const until = openedAt + VIEW_ONCE_LINK_SECONDS * 1_000;
+  if (now >= until) throw new HttpProblem('view_once_opened');
+  return until;
+}
+
+/** The photo preparer of this process (a few photos at a time). */
+const chatImages = new ChatImagePreparer();
 
 export interface SentResult {
   message: Message;
@@ -126,6 +198,11 @@ export class ChatService {
 
   private publicUid(userId: string): string {
     return this.app.publicIds.user.encode(userId);
+  }
+
+  /** What a message is drawn with: public ids, the media host of GIF files and how view-once photos read (`vo:` marks). */
+  private renderCtx(marks?: ReadonlyMap<string, string>): MessageRenderContext {
+    return { publicIds: this.app.publicIds, gifOrigin: gifOriginOf(this.app), viewOnce: { marks, days: this.app.cfg.peek()?.app['chat.view_once_days'] } };
   }
 
   // ─── Eligibility ────────────────────────────────────────────────────────
@@ -185,9 +262,6 @@ export class ChatService {
     const { app } = this;
     const cfg = app.cfg.get();
     const userId = session.userId;
-    if (body.kind === 'image' || body.kind === 'voice') {
-      throw new HttpProblem('field_invalid', { detail: 'Photo and voice messages are not available yet.' });
-    }
     // A retry of a message already made gets it back, whatever changed since (a confirm used up, a term added).
     const prior = await app.redis.get(this.c.sendOnce(userId, body.clientId)).catch((error: unknown) => {
       throw unavailable(error);
@@ -209,27 +283,89 @@ export class ChatService {
       text = null;
     }
     const member = await this.member(userId, matchId);
-    if (kind === KIND.unsend) await this.checkOwnMessage(matchId, body.refId!, userId);
+    let refId = body.refId ?? null;
+    let withdrawn: string | null = null;
+    if (kind === KIND.unsend) {
+      const target = await this.checkOwnMessage(matchId, body.refId!, userId);
+      if ((target.kind === KIND.voice || target.kind === KIND.image) && target.refId) withdrawn = target.refId;
+    }
+    let media: { mediaId: string; intent: MediaIntent } | null = null;
+    if (kind === KIND.voice) {
+      const voice = await this.checkRecording(userId, matchId, body.mediaId!);
+      media = voice;
+      refId = voice.mediaId;
+      text = encodeVoiceBody(voiceSummaryOf(voice.intent));
+    } else if (kind === KIND.gif) {
+      text = await this.checkGif(body.body ?? '');
+    } else if (kind === KIND.image) {
+      const photo = await this.checkPhoto(userId, matchId, body.mediaId!);
+      media = photo;
+      refId = photo.mediaId;
+      if (body.viewOnce === true) flags |= FLAG.viewOnce;
+      text = encodeImageBody(body.viewOnce === true ? { ...photo.summary, viewOnce: true } : photo.summary);
+    }
 
-    const message: StoredMessage = { id: nextId(app), matchId, senderId: userId, refId: body.refId ?? null, kind, flags, body: text };
+    const message: StoredMessage = { id: nextId(app), matchId, senderId: userId, refId, kind, flags, body: text };
+    const viewOnce = (flags & FLAG.viewOnce) !== 0 ? refId : null;
+    // Before the append: once the message exists, its photo is never served by the media link.
+    if (viewOnce) await this.noteViewOnce(viewOnce, { m: matchId, i: message.id, s: userId });
     // The script checks the send against the state just checked here when no copy is cached (one read while a
     // change's fence stands, or a copy that expired since): nothing is read again between the id and its append.
-    const outcome = await this.append(member.state, message, body.clientId, member.seenByPeer);
-    if (outcome.outcome === 'replay') return this.replay(session, matchId, body.clientId, outcome.record);
+    // A text joins its copied-messages count in the same script (keyed hash of the normalised text), and a text
+    // flagged for a link or a contact in a new conversation (the match id carries its time) its early-links count.
+    const copiedKey = kind === KIND.text && text !== null && copiedTextCounts(text) ? this.copiedKey(userId, text) : undefined;
+    const early =
+      kind === KIND.text && text !== null && (flags & FLAG.risky) !== 0 && earlyLinkText(text) && earlyConversation(matchId, cfg.app.spam.earlyLinks.hours);
+    const outcome = await this.append(member.state, message, body.clientId, member.seenByPeer, nudgeDueAt(cfg.app['chat.nudge'], Date.now()), copiedKey, early);
+    if (outcome.outcome === 'replay') {
+      // The message kept is the earlier send's: the record names it again (or goes, when that one is no view-once photo).
+      if (viewOnce) await this.renoteViewOnce(viewOnce, matchId, userId, message.id, outcome.record);
+      return this.replay(session, matchId, body.clientId, outcome.record);
+    }
+    // Not sent (the conversation ended, or the person left it): nothing is there to open.
+    if (outcome.outcome !== 'sent' && viewOnce) await this.forgetViewOnce(viewOnce, matchId, message.id);
     if (outcome.outcome !== 'sent') throw new HttpProblem('not_found');
 
+    if (media) await this.markRecordingSent(media.mediaId, media.intent, message.id);
+    // A taken-back recording or photo is refused to its link at once (its file goes with the body, later).
+    if (withdrawn) await this.withdrawRecording(withdrawn, cfg);
+    if (withdrawn) await this.withdrawViewOnce(matchId, withdrawn, body.refId!);
     await this.waitForReplica();
-    const wire = messageOf({ publicIds: app.publicIds }, message, { clientId: body.clientId });
+    const wire = messageOf(this.renderCtx(), message, { clientId: body.clientId });
     await this.publishMessage(userId, member.peerId, member.seenByPeer, wire);
     if (member.seenByPeer && listEffectOf(kind) === 'news') await this.queuePush(member.state, member.peerId, message, userId);
     if (kind === KIND.unsend) await this.queueUnsendClear(matchId, body.refId!, userId, cfg);
+    // A detector's count that failed failed alone: the message is sent.
+    if (outcome.detectorError !== undefined) this.log.warn({ err: outcome.detectorError }, 'chat: a detector count failed');
+    // Copied messages and early links are looked at only when this send took a count to a new conversation at or
+    // past its threshold.
+    if (copiedKey !== undefined && text !== null && outcome.copies > 0) await new SpamDetectors(app, this.request).sent(userId, outcome.copies, text);
+    if (early && text !== null && outcome.early > 0) await new SpamDetectors(app, this.request).earlyLinks(userId, outcome.early, text);
     await noteSeen(app.cache, app.keys, userId).catch(() => undefined);
     return { message: wire, replayed: false };
   }
 
-  private async append(state: ChatState, message: StoredMessage, clientId: string, deliver: boolean) {
+  /** The copied-messages key of a text (`sp:cp:<uid>:<hash>`): the keyed hash names it, never the text. */
+  private copiedKey(userId: string, text: string): string {
+    return this.app.keys.spamCopied(userId, this.app.secrets.hasher.hex(hashDomains.copiedText, normaliseCopiedText(text)).slice(0, 32));
+  }
+
+  /**
+   * The append, in one script; with `nudgeDueMs` (reminders on) it also moves the quiet-turn reminder to the
+   * recipient, with `copiedKey` the text's conversation joins its copied-messages count, and with `early` the
+   * sender's early-links count.
+   */
+  private async append(state: ChatState, message: StoredMessage, clientId: string, deliver: boolean, nudgeDueMs: number | null, copiedKey?: string, early = false) {
     try {
-      return await sendMessage(this.app.redis, this.app.keys, state.lo, state.hi, { message, clientId, deliver, checked: state });
+      return await sendMessage(this.app.redis, this.app.keys, state.lo, state.hi, {
+        message,
+        clientId,
+        deliver,
+        checked: state,
+        nudgeDueMs: nudgeDueMs ?? undefined,
+        copiedKey,
+        earlyLinks: early,
+      });
     } catch (error) {
       throw unavailable(error);
     }
@@ -249,19 +385,21 @@ export class ChatService {
       flags: record.f,
       body: record.b ?? null,
     };
-    return { message: messageOf({ publicIds: this.app.publicIds }, message, { clientId }), replayed: true };
+    return { message: messageOf(this.renderCtx(await this.viewOnceMarks([message])), message, { clientId }), replayed: true };
   }
 
   /**
    * Banned terms (in memory): severity 3 refuses, 2 lets it through
-   * flagged for review, 1 asks "are you sure?" once (a token bound to this
-   * person and client id, kept 10 minutes); a link, an e-mail, a phone
-   * number or money talk only flags it.
+   * flagged for review (risky and harsh), 1 asks "are you sure?" once (a
+   * token bound to this person and client id, kept 10 minutes; confirmed:
+   * warned and risky); a risky pattern (`riskyPattern`: money, a link, a
+   * phone number or an e-mail address) only flags it.
    */
   private async screen(userId: string, clientId: string, text: string, confirm: string | undefined, cfg: ConfigSnapshot): Promise<number> {
     const severity = cfg.bannedTerms.severity(text, 'messages', this.request.locale);
     if (severity >= 3) throw new HttpProblem('message_refused');
-    let flags = riskyPattern(text) || severity === 2 ? FLAG.risky : 0;
+    let flags = riskyPattern(text) ? FLAG.risky : 0;
+    if (severity === 2) flags |= FLAG.risky | FLAG.harsh;
     if (severity === 1) {
       const key = this.app.keys.raw('cnf', userId, clientId);
       const issued = await this.app.redis.get(key).catch(() => null);
@@ -282,10 +420,10 @@ export class ChatService {
    * may still be in the stream (looked up there first, around its time);
    * an older one is read by its primary key (one statement).
    */
-  private async checkOwnMessage(matchId: string, targetId: string, userId: string): Promise<void> {
+  private async checkOwnMessage(matchId: string, targetId: string, userId: string): Promise<{ kind: number; refId: string | null }> {
     const { app } = this;
     const at = idTime(targetId).getTime();
-    let sender: string | null = null;
+    let found: { senderId: string; kind: number; refId: string | null } | null = null;
     try {
       const entries = (await app.redis.xrange(app.keys.stream('msg'), String(Math.max(0, at - STREAM_SEARCH_MS)), String(at + STREAM_SEARCH_MS), 'COUNT', STREAM_SEARCH_COUNT)) as [
         string,
@@ -295,18 +433,392 @@ export class ChatService {
         const fields: Record<string, string> = {};
         for (let i = 0; i + 1 < flat.length; i += 2) fields[flat[i]!] = flat[i + 1]!;
         if (fields['id'] === targetId && fields['m'] === matchId) {
-          sender = parseMessageEntry(fields).senderId;
+          found = parseMessageEntry(fields);
           break;
         }
       }
     } catch (error) {
       this.log.warn({ err: error }, 'unsend: stream not searched');
     }
-    if (sender === null) {
+    if (found === null) {
       budget(this.request, 1);
-      sender = await messageSender(app.pg, matchId, targetId);
+      found = await messageSender(app.pg, matchId, targetId);
     }
-    if (sender !== userId) throw new HttpProblem('not_found');
+    if (found?.senderId !== userId) throw new HttpProblem('not_found');
+    return { kind: found.kind, refId: found.refId };
+  }
+
+  // ─── Recordings and photos ──────────────────────────────────────────────
+
+  private mediaStore() {
+    if (!this.app.media) {
+      throw new HttpProblem('service_unavailable', { detail: 'Voice and photo messages are not available; try again shortly.', headers: { 'retry-after': '30' } });
+    }
+    return this.app.media;
+  }
+
+  /**
+   * A presigned PUT for one recording or photo of this conversation, held
+   * to its type, size and (a recording's) length: the send checks the file
+   * against them. A file never sent is deleted by `chat/media-orphan`.
+   */
+  async uploadRecording(session: AppSession, matchId: string, req: ChatMediaUpload): Promise<ChatMediaTicket> {
+    const { app } = this;
+    const store = this.mediaStore();
+    const userId = session.userId;
+    await this.member(userId, matchId);
+    const mediaId = nextId(app);
+    const now = Date.now();
+    const intent: MediaIntent =
+      req.kind === 'voice'
+        ? { u: userId, m: matchId, mt: req.mime, b: req.bytes, ms: req.durationMs, t: now }
+        : { u: userId, m: matchId, mt: req.mime, b: req.bytes, t: now };
+    await app.redis.set(chatMediaKeys(app.keys).intent(mediaId), JSON.stringify(intent), 'EX', MEDIA_INTENT_TTL_SECONDS).catch((error: unknown) => {
+      throw unavailable(error);
+    });
+    const upload = await store.storage.presignPut({
+      bucket: store.privateBucket,
+      key: chatMediaKey(matchId, mediaId),
+      contentType: req.mime,
+      contentLength: req.bytes,
+      expiresInSeconds: MEDIA_UPLOAD_TTL_SECONDS,
+    });
+    await app.jobs
+      .add('chat', 'media-orphan', chatMediaJobIds.orphan(mediaId), { matchId, mediaId }, { delayMs: MEDIA_ORPHAN_DELAY_MS, attempts: 5, backoffMs: 60_000 })
+      // Not fatal: a file never sent then waits for its conversation's purge.
+      .catch((error: unknown) => this.log.error({ err: error, matchId }, 'recording: orphan check not queued'));
+    return { mediaId, upload: { url: upload.url, method: 'PUT', headers: upload.headers, expiresAt: wireTime(upload.expiresAt.getTime()) } };
+  }
+
+  /**
+   * The recording a voice message names: uploaded by the sender for this
+   * conversation, not sent yet and within its send window; the stored
+   * file has the size announced and starts as its type's container does.
+   * A file that is something else is deleted with its intent.
+   */
+  private async checkRecording(userId: string, matchId: string, mediaId: string): Promise<{ mediaId: string; intent: VoiceIntent }> {
+    const { app } = this;
+    const store = this.mediaStore();
+    const intentKey = chatMediaKeys(app.keys).intent(mediaId);
+    const intent = await this.unsentIntent(userId, matchId, mediaId, 'recording');
+    if (!isVoiceIntent(intent)) throw wrongMediaKind('This upload is a photo, not a recording.');
+    const key = chatMediaKey(matchId, mediaId);
+    let head: Uint8Array | null;
+    try {
+      const info = await store.storage.headObject(store.privateBucket, key);
+      if (!info) throw uploadMissing('The recording has not been uploaded yet.');
+      head = info.size === intent.b ? await store.storage.getObject(store.privateBucket, key, { firstBytes: MEDIA_SNIFF_BYTES }) : null;
+    } catch (error) {
+      if (error instanceof HttpProblem) throw error;
+      throw unavailable(error);
+    }
+    if (!head || !audioContainerMatches(intent.mt, head)) {
+      await store.storage.deleteObject(store.privateBucket, key).catch((error: unknown) => this.log.warn({ err: error }, 'recording: refused file not deleted'));
+      await app.redis.del(intentKey).catch(() => undefined);
+      throw new HttpProblem('unsupported_media_type', { detail: 'The file is not a recording of the type announced.' });
+    }
+    return { mediaId, intent };
+  }
+
+  /** The intent of an upload of this sender's, for this conversation, within its send window and not sent yet. */
+  private async unsentIntent(userId: string, matchId: string, mediaId: string, what: 'recording' | 'photo'): Promise<MediaIntent> {
+    const intent = parseMediaIntent(
+      await this.app.redis.get(chatMediaKeys(this.app.keys).intent(mediaId)).catch((error: unknown) => {
+        throw unavailable(error);
+      }),
+    );
+    if (intent?.u !== userId || intent.m !== matchId || Date.now() - intent.t > MEDIA_SEND_WINDOW_MS) {
+      throw uploadMissing(`Upload the ${what} first (an upload is sent within 100 minutes).`);
+    }
+    if (intent.s !== undefined) throw new HttpProblem('conflict', { detail: `This ${what} was sent already.` });
+    return intent;
+  }
+
+  /**
+   * The photo a photo message names, checked as a recording is (the
+   * sender's, this conversation's, within its window, the size announced,
+   * the format its type names), then re-encoded ({@link prepareChatImage}):
+   * the copy takes the upload's place, so the other person only ever
+   * fetches pixels this server wrote. A file that is not a usable photo is
+   * deleted with its intent (415).
+   *
+   * The intent notes the copy (`p`: its size and summary) before the copy
+   * is written, so a send retried after the copy was written finds it and
+   * does not prepare it again; a send retried after a failed write still
+   * finds the upload (its size) and prepares it again.
+   */
+  /**
+   * A GIF send names an id an answer of `GET /v1/gifs` listed (its meta,
+   * kept another 30 days now); the stored body is `<id> <w>x<h>`. Else 422
+   * `gif_unknown`.
+   */
+  private async checkGif(id: string): Promise<string> {
+    const unknown = () => new HttpProblem('gif_unknown', { detail: 'This GIF is not one a search listed; search again.', errors: [{ in: 'body', pointer: '/body', code: 'gif_unknown', message: 'not a listed GIF' }] });
+    if (!GIF_ID_PATTERN.test(id)) throw unknown();
+    let raw: string | null;
+    try {
+      raw = await this.app.cache.getex(this.app.keys.gifMeta(id), 'EX', GIF_META_TTL_SECONDS);
+    } catch (error) {
+      throw unavailable(error);
+    }
+    const meta = parseGifMeta(raw);
+    if (!meta) throw unknown();
+    return encodeGifBody(id, meta.w, meta.h);
+  }
+
+  private async checkPhoto(userId: string, matchId: string, mediaId: string): Promise<{ mediaId: string; intent: ImageIntent; summary: ImageSummary }> {
+    const { app } = this;
+    const store = this.mediaStore();
+    const intentKey = chatMediaKeys(app.keys).intent(mediaId);
+    const intent = await this.unsentIntent(userId, matchId, mediaId, 'photo');
+    if (isVoiceIntent(intent)) throw wrongMediaKind('This upload is a recording, not a photo.');
+    const key = chatMediaKey(matchId, mediaId);
+    const refuse = async (detail: string): Promise<never> => {
+      await store.storage.deleteObject(store.privateBucket, key).catch((error: unknown) => this.log.warn({ err: error }, 'photo: refused file not deleted'));
+      await app.redis.del(intentKey).catch(() => undefined);
+      throw new HttpProblem('unsupported_media_type', { detail });
+    };
+    let bytes: Uint8Array | null = null;
+    try {
+      const info = await store.storage.headObject(store.privateBucket, key);
+      if (!info) throw uploadMissing('The photo has not been uploaded yet.');
+      const prepared = intent.p;
+      if (prepared?.b === info.size && info.contentType === 'image/webp') {
+        return { mediaId, intent, summary: { mime: 'image/webp', width: prepared.w, height: prepared.h, blurhash: prepared.bh } };
+      }
+      if (info.size === intent.b) bytes = await store.storage.getObject(store.privateBucket, key, { maxBytes: CHAT_IMAGE_MAX_BYTES });
+    } catch (error) {
+      if (error instanceof HttpProblem) throw error;
+      throw unavailable(error);
+    }
+    if (bytes?.length !== intent.b || imageFormatOf(bytes.subarray(0, 16)) !== intent.mt) {
+      return refuse('The file is not a photo of the type announced.');
+    }
+    let prepared: PreparedChatImage | null;
+    try {
+      prepared = await chatImages.prepare(bytes);
+    } catch (error) {
+      if (error instanceof ChatImageError) {
+        this.log.info({ reason: error.reason }, 'photo: refused');
+        return refuse(error.reason === 'too_small' ? 'The photo is too small.' : error.reason === 'too_large' ? 'The photo is too large.' : 'The file is not a usable photo.');
+      }
+      throw error;
+    }
+    if (!prepared) throw new HttpProblem('service_unavailable', { detail: 'Too many photos at once; try again shortly.', headers: { 'retry-after': '5' } });
+    const summary: ImageSummary = { mime: prepared.mime, width: prepared.width, height: prepared.height, blurhash: prepared.blurhash };
+    const noted: ImageIntent = { ...intent, p: { b: prepared.body.length, w: prepared.width, h: prepared.height, bh: prepared.blurhash } };
+    try {
+      await app.redis.set(intentKey, JSON.stringify(noted), 'KEEPTTL');
+      await store.storage.putObject(store.privateBucket, key, prepared.body, { contentType: 'image/webp' });
+    } catch (error) {
+      throw unavailable(error);
+    }
+    return { mediaId, intent: noted, summary };
+  }
+
+  private async markRecordingSent(mediaId: string, intent: MediaIntent, messageId: string): Promise<void> {
+    await this.app.redis
+      .set(chatMediaKeys(this.app.keys).intent(mediaId), JSON.stringify({ ...intent, s: messageId }), 'KEEPTTL')
+      // The orphan check also looks for the message before it deletes anything.
+      .catch((error: unknown) => this.log.warn({ err: error }, 'recording: not marked sent'));
+  }
+
+  private async withdrawRecording(mediaId: string, cfg: ConfigSnapshot): Promise<void> {
+    const seconds = cfg.app['retention.unsent_body_hours'] * 3_600 + 86_400;
+    await this.app.redis
+      .set(chatMediaKeys(this.app.keys).withdrawn(mediaId), '1', 'EX', seconds)
+      .catch((error: unknown) => this.log.warn({ err: error }, 'recording: withdrawal not noted (the file goes with the body)'));
+  }
+
+  /**
+   * A short-lived link to one of the conversation's recordings, for its
+   * members while it is active. Refused (404) for a recording taken back,
+   * uploaded by the other person and not sent, or a view-once photo (its
+   * record: opened only through {@link openViewOnce}).
+   */
+  async recordingLink(session: AppSession, matchId: string, mediaId: string): Promise<ChatMediaLink> {
+    const { app } = this;
+    const store = this.mediaStore();
+    const userId = session.userId;
+    await this.member(userId, matchId);
+    const k = chatMediaKeys(app.keys);
+    const [rawIntent, withdrawn, viewOnce] = await app.redis.mget(k.intent(mediaId), k.withdrawn(mediaId), viewOnceKeys(app.keys).record(mediaId)).catch((error: unknown) => {
+      throw unavailable(error);
+    });
+    const intent = parseMediaIntent(rawIntent);
+    if (withdrawn !== null && withdrawn !== undefined) throw new HttpProblem('not_found');
+    if (viewOnce !== null && viewOnce !== undefined) throw new HttpProblem('not_found');
+    if (intent && (intent.m !== matchId || (intent.s === undefined && intent.u !== userId))) throw new HttpProblem('not_found');
+    const link = await store.storage.presignGet({ bucket: store.privateBucket, key: chatMediaKey(matchId, mediaId), expiresInSeconds: MEDIA_LINK_TTL_SECONDS });
+    return { url: link.url, expiresAt: wireTime(link.expiresAt.getTime()) };
+  }
+
+  // ─── View-once photos ───────────────────────────────────────────────────
+
+  /**
+   * The record a view-once photo is opened by (`vom:<mediaId>`) and its
+   * place in the expiry sweep (`vo:due`), written before the append. A
+   * send that ends in a replay names the kept message (`stale`: the id this
+   * send minted, taken out of the sweep).
+   */
+  private async noteViewOnce(mediaId: string, record: ViewOnceRecord, stale?: string): Promise<void> {
+    const { app } = this;
+    const v = viewOnceKeys(app.keys);
+    const tx = app.redis
+      .multi()
+      .set(v.record(mediaId), JSON.stringify(record), 'EX', VIEW_ONCE_RECORD_TTL_SECONDS)
+      .zadd(v.due(), idTime(record.i).getTime(), viewOnceDueMember(record.m, mediaId, record.i));
+    if (stale) tx.zrem(v.due(), viewOnceDueMember(record.m, mediaId, stale));
+    try {
+      const replies = await tx.exec();
+      const failed = replies?.find(([error]) => error)?.[0];
+      if (failed) throw failed;
+    } catch (error) {
+      throw unavailable(error);
+    }
+  }
+
+  /** After a replay: the kept message's record, or none when it is not a view-once photo of this upload. */
+  private async renoteViewOnce(mediaId: string, matchId: string, senderId: string, minted: string, kept: SendRecord): Promise<void> {
+    if (kept.m === matchId && kept.k === KIND.image && kept.r === mediaId && (kept.f & FLAG.viewOnce) !== 0) {
+      await this.noteViewOnce(mediaId, { m: matchId, i: kept.i, s: senderId }, minted);
+    } else {
+      await this.forgetViewOnce(mediaId, matchId, minted);
+    }
+  }
+
+  /** A record written for a send that made no message. */
+  private async forgetViewOnce(mediaId: string, matchId: string, minted: string): Promise<void> {
+    const v = viewOnceKeys(this.app.keys);
+    await this.app.redis
+      .multi()
+      .del(v.record(mediaId))
+      .zrem(v.due(), viewOnceDueMember(matchId, mediaId, minted))
+      .exec()
+      .catch((error: unknown) => this.log.warn({ err: error }, 'view-once: record of an unsent photo not removed'));
+  }
+
+  /** An unsent view-once photo: its record says so (the open is refused for good) and the sweep forgets it. */
+  private async withdrawViewOnce(matchId: string, mediaId: string, messageId: string): Promise<void> {
+    const { app } = this;
+    const v = viewOnceKeys(app.keys);
+    try {
+      const record = parseViewOnceRecord(await app.redis.get(v.record(mediaId)));
+      if (record?.m !== matchId || record.i !== messageId) return;
+      await app.redis
+        .multi()
+        .set(v.record(mediaId), JSON.stringify({ ...record, u: 1 }), 'KEEPTTL')
+        .zrem(v.due(), viewOnceDueMember(matchId, mediaId, messageId))
+        .exec();
+    } catch (error) {
+      // The withdrawal mark (`cmx:`) refuses the open until the file is deleted with the body.
+      this.log.warn({ err: error }, 'view-once: unsend not noted');
+    }
+  }
+
+  /**
+   * A view-once photo opened by its recipient (the other member; its
+   * sender and anyone else get 404, as for the media link): the first
+   * opening sets `vo:<mediaId>` (NX, 30 days) and gets a link valid 60 s;
+   * the recipient asking again within those 60 s gets a link that ends at
+   * the same moment, later 410 `view_once_opened`. Unopened past
+   * `chat.view_once_days`, swept, or with its file gone: 410
+   * `view_once_expired`. No statement: the record and the marks are in
+   * kv-core. After the first opening (and once the mark is on a replica,
+   * where one is configured), both members hear `message_opened` and
+   * `chat/view-once` marks the row.
+   */
+  async openViewOnce(session: AppSession, matchId: string, mediaId: string): Promise<ChatMediaLink> {
+    const { app } = this;
+    const store = this.mediaStore();
+    const userId = session.userId;
+    const member = await this.member(userId, matchId);
+    const v = viewOnceKeys(app.keys);
+    const [rawRecord, withdrawn, mark] = await app.redis.mget(v.record(mediaId), chatMediaKeys(app.keys).withdrawn(mediaId), v.mark(mediaId)).catch((error: unknown) => {
+      throw unavailable(error);
+    });
+    const record = parseViewOnceRecord(rawRecord);
+    // Only the other member's photo of this conversation, while it is not taken back.
+    if (record?.m !== matchId || record.s !== member.peerId || record.u === 1 || (withdrawn !== null && withdrawn !== undefined)) {
+      throw new HttpProblem('not_found');
+    }
+    const now = Date.now();
+    const shown = openedUntil(mark, now);
+    if (shown !== null) return this.viewOnceLink(matchId, mediaId, shown, now);
+    if (now - idTime(record.i).getTime() >= app.cfg.get().app['chat.view_once_days'] * 86_400_000) throw new HttpProblem('view_once_expired');
+    try {
+      if (!(await store.storage.headObject(store.privateBucket, chatMediaKey(matchId, mediaId)))) throw new HttpProblem('view_once_expired');
+    } catch (error) {
+      if (error instanceof HttpProblem) throw error;
+      throw unavailable(error);
+    }
+    const won = await app.redis.set(v.mark(mediaId), String(now), 'EX', VIEW_ONCE_MARK_TTL_SECONDS, 'NX').catch((error: unknown) => {
+      throw unavailable(error);
+    });
+    if (won !== 'OK') {
+      // Opened (or swept) a moment ago by another request: its mark decides.
+      const current = await app.redis.get(v.mark(mediaId)).catch((error: unknown) => {
+        throw unavailable(error);
+      });
+      const at = Date.now();
+      const until = openedUntil(current, at);
+      if (until === null) throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '1' } });
+      return this.viewOnceLink(matchId, mediaId, until, at);
+    }
+    const link = await this.viewOnceLink(matchId, mediaId, now + VIEW_ONCE_LINK_SECONDS * 1_000, now);
+    await app.redis.zrem(v.due(), viewOnceDueMember(matchId, mediaId, record.i)).catch((error: unknown) => this.log.warn({ err: error }, 'view-once: not taken out of the sweep'));
+    await this.waitForReplica();
+    try {
+      // The list's newest message may be this photo: both lists' versions move.
+      await bumpVersion(app.redis, app.keys.conversationVersion(userId));
+      if (member.seenByPeer) await bumpVersion(app.redis, app.keys.conversationVersion(member.peerId));
+    } catch (error) {
+      this.log.warn({ err: error }, 'view-once: list versions not moved');
+    }
+    await this.publishOpened(userId, member.peerId, member.seenByPeer, matchId, record.i);
+    const job: ViewOnceOpenedJob = { matchId, messageId: record.i, mediaId, openedAtMs: now };
+    await app.jobs
+      .add('chat', viewOnceJobNames.opened, viewOnceJobIds.opened(mediaId), job, { attempts: 10, backoffMs: 30_000 })
+      // Not fatal: the mark says opened for 30 days; the file then waits for the conversation's purge.
+      .catch((error: unknown) => this.log.error({ err: error, matchId }, 'view-once: opened job not queued'));
+    return link;
+  }
+
+  /** A presigned GET of the photo that ends at `until` (its own life rounded up to whole seconds). */
+  private async viewOnceLink(matchId: string, mediaId: string, until: number, now: number): Promise<ChatMediaLink> {
+    const store = this.mediaStore();
+    const seconds = Math.max(1, Math.ceil((until - now) / 1_000));
+    try {
+      const link = await store.storage.presignGet({ bucket: store.privateBucket, key: chatMediaKey(matchId, mediaId), expiresInSeconds: seconds });
+      return { url: link.url, expiresAt: wireTime(until) };
+    } catch (error) {
+      throw unavailable(error);
+    }
+  }
+
+  /** `message_opened` to both members (the sender only while they may see the opener). */
+  private async publishOpened(openerId: string, senderId: string, toSender: boolean, matchId: string, messageId: string): Promise<void> {
+    const { app } = this;
+    if (!app.realtime) return;
+    const channels = (toSender ? [openerId, senderId] : [openerId]).map((id) => userChannel(this.publicUid(id)));
+    await app.realtime
+      .broadcast(channels, realtimeEnvelope('message_opened', nextId(app), Date.now(), { conversationId: matchId, messageId }))
+      .catch((error: unknown) => this.log.warn({ err: error }, 'view-once: opening not published; the history read brings it'));
+  }
+
+  /**
+   * The `vo:` marks of the view-once photos among these messages whose row
+   * does not say yet that they were opened or cleared (one MGET; none
+   * without such a photo). Unreadable: none (they read as the row says).
+   */
+  private async viewOnceMarks(messages: readonly StoredMessage[]): Promise<Map<string, string>> {
+    const settled = FLAG.viewOnceOpened | FLAG.viewOnceCleared;
+    const ids = messages.filter((m) => m.kind === KIND.image && m.refId && (m.flags & FLAG.viewOnce) !== 0 && (m.flags & settled) === 0).map((m) => m.refId!);
+    if (ids.length === 0) return new Map();
+    return readViewOnceMarks(this.app.redis, this.app.keys, ids).catch((error: unknown) => {
+      this.log.warn({ err: error }, 'view-once: marks not read');
+      return new Map<string, string>();
+    });
   }
 
   private async waitForReplica(): Promise<void> {
@@ -345,6 +857,7 @@ export class ChatService {
       const view = await this.ownView(senderId).catch(() => null);
       const first = view?.profile?.name.trim().split(/\s+/)[0];
       const preview = message.kind === KIND.text && message.body ? [...message.body].slice(0, 100).join('') : undefined;
+      const viewOnce = message.kind === KIND.image && (message.flags & FLAG.viewOnce) !== 0;
       await app.jobs.add(
         'push',
         'send',
@@ -356,6 +869,7 @@ export class ChatService {
           messageId: message.id,
           ...(first ? { senderName: first } : {}),
           ...(preview ? { preview } : {}),
+          ...(viewOnce ? { viewOnce: true } : {}),
         },
         { attempts: 3, backoffMs: 5_000 },
       );
@@ -411,7 +925,8 @@ export class ChatService {
     const peerDelivered = laterId(delivered[peerSide], null);
 
     // A body its sender took back comes without it from the query itself (on any page), until the clear job removes it.
-    const items = page.items.map((m) => messageOf({ publicIds: app.publicIds }, m));
+    const ctx = this.renderCtx(await this.viewOnceMarks(page.items));
+    const items = page.items.map((m) => messageOf(ctx, m));
     const result: MessagesPage = {
       items,
       hasMore: page.hasMore,

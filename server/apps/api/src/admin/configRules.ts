@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { ADMIN_CONFIG_BOUNDS, appConfigSchemas, type AdminConfigKey, type AdminFieldCode, type AppConfig } from '@app/shared';
+import {
+  ADMIN_CONFIG_BOUNDS,
+  appConfigSchemas,
+  collectionFieldProblem,
+  collectionOptionProblem,
+  type AdminConfigKey,
+  type AdminFieldCode,
+  type AppConfig,
+  type CollectionFieldProblem,
+  type CollectionFieldView,
+  type CollectionOptionProblem,
+} from '@app/shared';
 import type { z } from 'zod';
 import { fieldInvalid } from './problems.js';
 
@@ -7,7 +18,8 @@ import { fieldInvalid } from './problems.js';
  * The admin panel's rules for the app_config keys it writes, beyond the
  * stored schemas (which stay as they are, so values already stored keep
  * loading): bounds, legal versions that only go up, no test SMS provider in
- * production. Each refusal is a 422 `field_invalid` naming the field
+ * production, an Explore collection's field and options as the field
+ * catalogue has them. Each refusal is a 422 `field_invalid` naming the field
  * (`/value/...`) and the admin field code. The bounds are checked on the
  * value as sent, before its schema: where a stored schema has a range of its
  * own (the same or wider), a number outside the bounds still answers
@@ -58,6 +70,24 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
       return (['terms', 'privacy', 'guidelines'] as const).map((field) => [[field], { min: 1, max: ADMIN_CONFIG_BOUNDS.legalVersionMax }] as const);
     case 'limits.rates':
       return (Object.keys(ADMIN_CONFIG_BOUNDS.limits) as (keyof typeof ADMIN_CONFIG_BOUNDS.limits)[]).map((field) => [[field], ADMIN_CONFIG_BOUNDS.limits[field]] as const);
+    case 'chat.gif':
+      return [[['dailySearchCap'], ADMIN_CONFIG_BOUNDS.gifDailySearchCap]];
+    case 'chat.view_once_days':
+      return [[[], ADMIN_CONFIG_BOUNDS.viewOnceDays]];
+    case 'chat.nudge':
+      return [[['afterHours'], ADMIN_CONFIG_BOUNDS.nudgeAfterHours]];
+    case 'deck.quick_pass_ms':
+      return [[[], ADMIN_CONFIG_BOUNDS.quickPassMs]];
+    case 'spam':
+      return [
+        [['likeBurst', 'minSwipes'], ADMIN_CONFIG_BOUNDS.spam.likeBurstMinSwipes],
+        [['likeBurst', 'ratio'], ADMIN_CONFIG_BOUNDS.spam.likeBurstRatio],
+        [['copied', 'conversations'], ADMIN_CONFIG_BOUNDS.spam.copiedConversations],
+        [['earlyLinks', 'conversations'], ADMIN_CONFIG_BOUNDS.spam.earlyLinksConversations],
+        [['earlyLinks', 'hours'], ADMIN_CONFIG_BOUNDS.spam.earlyLinksHours],
+        [['sharedDevice', 'accounts'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceAccounts],
+        [['sharedDevice', 'days'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceDays],
+      ];
     default:
       return [];
   }
@@ -101,10 +131,43 @@ function refuse(pointer: string, code: AdminFieldCode, message: string): never {
   throw fieldInvalid(pointer, code, message);
 }
 
+const COLLECTION_FIELD_TEXT: Readonly<Record<CollectionFieldProblem, string>> = {
+  unknown_field: 'No profile field has this key.',
+  field_not_choice: 'A collection is made from a single or multiple choice field.',
+  field_private: 'A private field cannot make a collection.',
+  field_sensitive: 'A sensitive field cannot make a collection.',
+  field_off: 'This field is turned off.',
+};
+
+const COLLECTION_OPTION_TEXT: Readonly<Record<CollectionOptionProblem, string>> = {
+  unknown_option: 'The field has no such option.',
+  option_off: 'This option is turned off.',
+};
+
+export interface ConfigRuleOptions {
+  production: boolean;
+  /** The field catalogue by key (an Explore collection's field is checked against it). */
+  field?: (key: string) => CollectionFieldView | undefined;
+}
+
 /** The key's own rules beyond its bounds (which {@link parseConfigValue} checked); `before` is the stored value (null when none parses). */
-export function checkConfigRules<K extends AdminConfigKey>(key: K, before: AppConfig[K] | null, after: AppConfig[K], options: { production: boolean }): void {
+export function checkConfigRules<K extends AdminConfigKey>(key: K, before: AppConfig[K] | null, after: AppConfig[K], options: ConfigRuleOptions): void {
   const name: AdminConfigKey = key;
   switch (name) {
+    case 'explore.collections': {
+      // Every collection, saved before or not: a field changed in the catalogue since stops the save until it is fixed.
+      const value = after as AppConfig['explore.collections'];
+      value.forEach((collection, i) => {
+        const field = options.field?.(collection.field);
+        const problem = collectionFieldProblem(field);
+        if (problem || !field) refuse(`/value/${i}/field`, problem ?? 'unknown_field', COLLECTION_FIELD_TEXT[problem ?? 'unknown_field']);
+        collection.options.forEach((option, j) => {
+          const optionProblem = collectionOptionProblem(field, option);
+          if (optionProblem) refuse(`/value/${i}/options/${j}`, optionProblem, COLLECTION_OPTION_TEXT[optionProblem]);
+        });
+      });
+      return;
+    }
     case 'legal.versions': {
       const value = after as AppConfig['legal.versions'];
       const was = before as AppConfig['legal.versions'] | null;

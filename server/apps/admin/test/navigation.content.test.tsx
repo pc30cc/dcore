@@ -7,14 +7,14 @@ import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
 
 /**
  * The content area in the navigation: Profile fields, Prompts and App texts
- * in the Product group after Appearance, for the roles holding
- * `content.read` (the owner, admin, marketing); `/content` opens the fields.
+ * in the Product group after Appearance, and Collections and Help, for the roles
+ * holding `content.read` (the owner, admin, marketing); `/content` opens the fields.
  * Each address refuses the others without asking the API.
  */
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'dashboard.revenue'],
+  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
@@ -55,6 +55,11 @@ describe('the content area in the navigation', () => {
     ]);
     // The placeholder is gone.
     expect(all.find(([, href]) => href === '/content')).toBeUndefined();
+    // Explore's weekly collections, for content.read; the Explore tabs, a setting of the app, for config.read.
+    expect(all).toContainEqual(['Collections', '/content/collections']);
+    // The app's help page, for content.read.
+    expect(all).toContainEqual(['Help', '/content/help']);
+    expect(all.some(([, href]) => href === '/content/explore')).toBe(role !== 'marketing');
   });
 
   it('opens the fields at /content', async () => {
@@ -78,7 +83,7 @@ describe('the content area in the navigation', () => {
     renderPanel('/content/i18n', fake);
     expect(await screen.findByText('No access')).toBeTruthy();
     const hrefs = links().map(([, href]) => href);
-    for (const path of ['/content/fields', '/content/prompts', '/content/i18n']) expect(hrefs).not.toContain(path);
+    for (const path of ['/content/fields', '/content/prompts', '/content/i18n', '/content/collections', '/content/help']) expect(hrefs).not.toContain(path);
     await waitFor(() => expect(fake.of('GET /v1/admin/i18n')).toHaveLength(0));
     expect(fake.of('GET /v1/admin/fields')).toHaveLength(0);
   });

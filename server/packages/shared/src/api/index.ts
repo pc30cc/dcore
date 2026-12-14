@@ -15,13 +15,17 @@ export * from './dataExport.js';
 export * from './deck.js';
 export * from './deletion.js';
 export * from './devices.js';
+export * from './explore.js';
+export * from './gif.js';
 export * from './me.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './realtime.js';
+export * from './referral.js';
 export * from './registry.js';
 export * from './safety.js';
 export * from './social.js';
+export * from './socialMode.js';
 export * from './store.js';
 
 // dashboard
@@ -29,12 +33,15 @@ export * from './adminStats.js';
 
 // content
 export * from './adminContent.js';
+export * from './help.js';
 
 // revenue
 export * from './adminRevenue.js';
 
 // growth
 export * from './adminGrowth.js';
+export * from './adminReferrals.js';
+export * from './adminSocial.js';
 
 // app
 export * from './adminSettings.js';

@@ -721,7 +721,7 @@ describe.skipIf(!hasDatabase)('migration 0035: statistics', () => {
     expect(await select('app_ro', 'stats_moderation_daily')).toBe(false);
     expect(await json<boolean>(client, `SELECT has_table_privilege('app_ro', 'stats_daily', 'INSERT') AS v`)).toBe(false);
     const execute = (role: string, fn: string) => json<boolean>(client, `SELECT has_function_privilege($1, $2, 'EXECUTE') AS v`, [role, fn]);
-    for (const fn of ['stats_put(jsonb)', 'stats_live(integer)', 'stats_rollup_people(date)', 'stats_rollup_social(date)', 'stats_rollup_money(date,boolean)', 'stats_rollup_places(date)', 'stats_rollup_moderation(date)']) {
+    for (const fn of ['stats_put(jsonb)', 'stats_live(integer)', 'stats_rollup_people(date)', 'stats_rollup_social(date)', 'stats_rollup_money(date,boolean)', 'stats_rollup_places(date)', 'stats_rollup_moderation(date)', 'stats_rollup_depth(date)']) {
       expect(await execute('app_maint', fn), fn).toBe(true);
       expect(await execute('app_rw', fn), fn).toBe(false);
       expect(await execute('app_ro', fn), fn).toBe(false);

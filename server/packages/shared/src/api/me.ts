@@ -20,6 +20,8 @@ import {
   timeSchema,
 } from './common.js';
 import { authUserSchema } from './auth.js';
+import { VOICE_MIN_BYTES, voiceMimeSchema } from './chat.js';
+import { uploadTargetSchema } from './photos.js';
 
 /** The account itself: `/v1/me` and the own-profile edits. */
 
@@ -30,8 +32,11 @@ export const consentKindSchema = consentKind.schema;
 export const accountLocationSchema = z.object({
   city: citySchema.pick({ id: true, name: true }).optional(),
   country: countrySchema.optional(),
+  /** How the home location was last set: a GPS fix, a city picked by hand, or the network's country. */
+  source: z.enum(['gps', 'city', 'network']).optional(),
   travel: z.object({ city: citySchema.pick({ id: true, name: true }), until: timeSchema }).optional(),
 });
+export type AccountLocation = z.infer<typeof accountLocationSchema>;
 
 /**
  * The review of a new profile while the account waits (`pending_review`):
@@ -118,12 +123,56 @@ export const fieldEditSchema = z.object({
   text: z.string().max(200).nullable().optional(),
 });
 
-/** A prompt in a position; `answer: null` removes the prompt from that position. */
-export const promptEditSchema = z.object({
-  position: z.number().int().min(0).max(2),
-  promptId: z.number().int().positive(),
-  answer: z.string().min(1).max(300).nullable(),
+/**
+ * A voice prompt's recording: `POST /v1/me/prompts/voice` hands out a
+ * presigned PUT for one file (its type, size and length are what the
+ * profile edit is held to), the app uploads it, then sets the prompt with
+ * `audio: { mediaId }`. It waits for a moderator before other people hear it.
+ */
+export const VOICE_PROMPT_MIN_MS = 1_000;
+export const VOICE_PROMPT_MAX_MS = 30_000;
+/** Thirty seconds at up to 128 kbit/s, with the container's own bytes. */
+export const VOICE_PROMPT_MAX_BYTES = 640_000;
+
+export const voicePromptUploadSchema = z.object({
+  mime: voiceMimeSchema,
+  bytes: z.number().int().min(VOICE_MIN_BYTES).max(VOICE_PROMPT_MAX_BYTES),
+  durationMs: z.number().int().min(VOICE_PROMPT_MIN_MS).max(VOICE_PROMPT_MAX_MS),
 });
+export type VoicePromptUpload = z.infer<typeof voicePromptUploadSchema>;
+
+export const voicePromptTicketSchema = z.object({
+  mediaId: idSchema,
+  upload: uploadTargetSchema,
+});
+export type VoicePromptTicket = z.infer<typeof voicePromptTicketSchema>;
+
+/**
+ * A prompt in a position: a text prompt takes `answer`, a voice prompt
+ * `audio` (an uploaded recording); `answer: null` removes the prompt from
+ * that position.
+ */
+export const promptEditSchema = z
+  .object({
+    position: z.number().int().min(0).max(2),
+    promptId: z.number().int().positive(),
+    answer: z.string().min(1).max(300).nullable().optional(),
+    audio: z.object({ mediaId: idSchema }).optional(),
+  })
+  .refine((e) => (e.answer === undefined) !== (e.audio === undefined), { message: 'an answer or a recording, not both', path: ['answer'] });
+
+/**
+ * The links of a profile edit, each as typed (a handle, `@handle`, an
+ * address or a `spotify:` URI): `null` removes that one, an absent key
+ * leaves it as it is. The server keeps the reduced form (`profileLinks`),
+ * and answers 422 `field_invalid` at `/links/<kind>` for anything else or
+ * for a kind the configuration has off.
+ */
+export const profileLinksPatchSchema = z.object({
+  instagram: z.string().nullable().optional(),
+  spotify: z.string().nullable().optional(),
+});
+export type ProfileLinksPatch = z.infer<typeof profileLinksPatchSchema>;
 
 /** `PATCH /v1/me/profile`: only the fields present change. */
 export const profilePatchSchema = z.object({
@@ -136,6 +185,7 @@ export const profilePatchSchema = z.object({
   onboardingStep: z.number().int().min(0).max(50).optional(),
   fields: z.array(fieldEditSchema).max(64).optional(),
   prompts: z.array(promptEditSchema).max(3).optional(),
+  links: profileLinksPatchSchema.optional(),
 });
 export type ProfilePatch = z.infer<typeof profilePatchSchema>;
 
@@ -191,6 +241,28 @@ export const locationResultSchema = z.object({
   city: citySchema.pick({ id: true, name: true }).optional(),
   country: countrySchema,
 });
+
+/** How long a stay may last, and the length the app offers first. */
+export const TRAVEL_MAX_DAYS = 14;
+export const TRAVEL_DEFAULT_DAYS = 7;
+
+/**
+ * `PUT /v1/me/travel` (the `travel_mode` plan feature): until the stay ends,
+ * the account is placed at the city's centre for the deck and for everyone
+ * else's, and its card says it is travelling there. `days` from now, 1 to
+ * {@link TRAVEL_MAX_DAYS} ({@link TRAVEL_DEFAULT_DAYS} when absent). A new
+ * stay replaces the running one; `DELETE /v1/me/travel` ends it.
+ */
+export const travelUpdateSchema = z
+  .object({
+    cityId: z.number().int().positive(),
+    days: z.number().int().min(1).max(TRAVEL_MAX_DAYS).optional(),
+  })
+  .strict();
+export type TravelUpdate = z.infer<typeof travelUpdateSchema>;
+
+/** The answer of `PUT` and `DELETE /v1/me/travel`: the account's location as `/v1/me` now tells it. */
+export const travelResultSchema = accountLocationSchema.extend({ country: countrySchema });
 
 export const citiesQuerySchema = z.object({
   q: z.string().trim().min(1).max(80),

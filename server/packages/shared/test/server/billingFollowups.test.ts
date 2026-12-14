@@ -27,7 +27,7 @@ const plans: PlanLike[] = [
   { id: 2, key: 'plus', rank: 1, features: { see_likes: true } },
   { id: 3, key: 'premium', rank: 2, features: { see_likes: true } },
 ];
-const use: QuotaCounters = { likes: 0, superlikes: 0, dm: 0, boosts: 0, boostEndsMs: null, version: 1, walletVersion: 1 };
+const use: QuotaCounters = { likes: 0, superlikes: 0, dm: 0, boosts: 0, boostEndsMs: null, boostKind: null, version: 1, walletVersion: 1 };
 
 function template(): Record<string, unknown> & { android: { applicationId: Record<string, string> }; stores: Record<string, Record<string, unknown>> } {
   return JSON.parse(readFileSync(new URL('../../../../../brands/_template/brand.json', import.meta.url), 'utf8')) as ReturnType<typeof template>;

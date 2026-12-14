@@ -3,8 +3,9 @@ import { localeSchema } from '../locale.js';
 import { accountStatusSchema, deviceInfoSchema, publicUidSchema, timeSchema } from './common.js';
 
 /**
- * Sign-in, refresh and sign-out (`/v1/auth/*`) and adding or changing the
- * phone of a signed-in account (`/v1/me/phone/*`).
+ * Sign-in, refresh and sign-out (`/v1/auth/*`), adding or changing the
+ * phone of a signed-in account (`/v1/me/phone/*`), and its sign-in
+ * methods (`/v1/me/sign-in`, `/v1/me/google`).
  */
 
 /** E.164: `+`, country code, subscriber number, 8-15 digits in all. */
@@ -104,3 +105,14 @@ export const logoutRequestSchema = z.object({
 
 export const phoneStartRequestSchema = otpStartRequestSchema.pick({ phone: true, channel: true, locale: true, smsAppHash: true });
 export const phoneVerifyRequestSchema = z.object({ challengeId: challengeIdSchema, code: otpCodeSchema });
+
+/** `GET /v1/me/sign-in`: the account's ways in; the number only as its last two digits, Google only as a flag. */
+export const signInMethodsSchema = z.object({
+  phone: z.object({ last2: z.string().regex(/^[0-9]{2}$/) }).nullable(),
+  google: z.boolean(),
+});
+export type SignInMethods = z.infer<typeof signInMethodsSchema>;
+
+/** `POST /v1/me/google`: an ID token bound to a nonce of `POST /v1/auth/google/nonce`. */
+export const googleLinkRequestSchema = googleSignInRequestSchema.pick({ idToken: true, nonceId: true });
+export type GoogleLinkRequest = z.infer<typeof googleLinkRequestSchema>;

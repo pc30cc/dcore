@@ -1,33 +1,39 @@
 import { createMatch, matchOfPair, mutualLikeExists, refundSuperLike, spendSuperLike, withTransaction, type MatchRow } from '@app/db';
 import { idTime, wireTime, type Conversation, type PeerSummary, type Swipe, type SwipeResult, type SwipesResponse } from '@app/shared';
 import {
-  countEvents,
+  countSwipes,
   addSeen,
   announceMatch,
   appendMatch,
   clearPairLikes,
   conversationOf,
   dropFromDeck,
-  dropPendingLikers,
   isLikeAnswered,
+  markPriorityLike,
   matchSourceOf,
+  nudgeDueAt,
   parseCardSource,
+  passLikers,
   peerSummaryOf,
   quotaPeriod,
   readQuotas,
+  recordViews,
   runLikeScript,
   useHourlySwipes,
   useQuota,
   type EntitlementBase,
+  type HourOfSwipes,
   type LikeScriptOutcome,
   type MatchEntry,
+  type SwipeCounts,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
 import type { ConfigSnapshot } from './cfg.js';
-import { planLimit, sessionPlan } from './plans.js';
+import { planFeature, planLimit, sessionPlan } from './plans.js';
+import { SpamDetectors } from './spam.js';
 
 /**
  * `POST /v1/swipes`: passes, likes and super likes, in the order sent.
@@ -35,9 +41,18 @@ import { planLimit, sessionPlan } from './plans.js';
  * - Every swipe that took effect leaves the person's deck queue (`LREM`) and
  *   goes into their seen filter (kv-cache); a pass on someone who liked them
  *   also drops that like from their buckets. A pass costs no statement.
+ * - With the daily show cap on (`deck.refill.daily_show_cap`), the same
+ *   pipeline counts one show of each person swiped (`shw:<day>:<bucket>`);
+ *   an error there is logged, never answered.
+ * - A pass sent as `quick` (while `deck.quick_pass_ms` is above 0) on
+ *   someone who was not a liker joins the passer's quick passes (`qp:<uid>`)
+ *   in the pass script; any other pass removes the person from them.
  * - A like: the daily quota (Valkey), then the like script (mutual-like
  *   detection, the append to `wb:like`, the target's bucket). No statement;
  *   the worker inserts likes in batches.
+ * - With `priority_likes`, a like that waits for an answer also enters
+ *   `lkp:<target>`, which puts it first (after super likes) in the target's
+ *   likes and deck.
  * - A super like: the weekly quota, else one from the wallet: the debit, its
  *   ledger row and the like row in one transaction (three statements), so a
  *   paid like is durable before anything else happens.
@@ -91,6 +106,8 @@ export class SwipeService {
   private readonly me: string;
   /** The session's entitlements base (the plan's read), for the event after a wallet use. */
   private base: EntitlementBase | null = null;
+  /** The plan has `priority_likes`: the likes sent are shown first. */
+  private priority = false;
 
   constructor(env: SwipeEnvironment) {
     this.app = env.app;
@@ -122,6 +139,7 @@ export class SwipeService {
 
     const planned = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: this.log }, this.request, cfg, me, this.account.session.storeCode);
     const plan = planned.plan;
+    this.priority = planFeature(plan, 'priority_likes') && !this.account.test;
     this.base = planned.base;
     // Test accounts are left out of quotas.
     const likeLimit = this.account.test ? -1 : planLimit(plan, 'daily_likes');
@@ -138,6 +156,9 @@ export class SwipeService {
     const results: SwipeResult[] = [];
     const swiped: string[] = [];
     const passed: string[] = [];
+    // Quick passes are kept only while the panel's threshold is on; the flag means nothing on a like.
+    const quickOn = cfg.app['deck.quick_pass_ms'] > 0;
+    const quick = new Set<string>();
     for (const { swipe, userId } of targets) {
       if (userId === null) {
         results.push({ target: swipe.target, result: 'skipped' });
@@ -145,6 +166,7 @@ export class SwipeService {
       }
       if (swipe.action === 'pass') {
         passed.push(userId);
+        if (quickOn && swipe.quick === true) quick.add(userId);
         swiped.push(userId);
         results.push({ target: swipe.target, result: 'passed' });
         continue;
@@ -154,10 +176,16 @@ export class SwipeService {
       results.push(result);
     }
 
-    // The deck and the seen filter are kv-cache (losing them is tolerated): a failure is logged, not answered.
+    // The deck, the seen filter and the day's show counts are kv-cache (losing them is tolerated): a failure is
+    // logged, not answered. The show counts ride in the deck's pipeline, and only while the panel's cap is on.
     if (swiped.length > 0) {
+      const showsAt = cfg.app['deck.refill'].daily_show_cap > 0 ? this.now : undefined;
       await Promise.all([
-        dropFromDeck(app.cache, app.keys, me, swiped).catch((error: unknown) => this.log.warn({ err: error }, 'swipes: deck not updated')),
+        dropFromDeck(app.cache, app.keys, me, swiped, showsAt)
+          .then(({ showsError }) => {
+            if (showsError) this.log.warn({ err: showsError }, 'swipes: shows not counted');
+          })
+          .catch((error: unknown) => this.log.warn({ err: error }, 'swipes: deck not updated')),
         addSeen(app.cache, app.keys, me, swiped, { returnDays: cfg.app['deck.pass_return_days'], now: this.now })
           .then((added) => {
             if (added.full) this.log.warn('swipes: the seen filter of this period is full');
@@ -165,10 +193,14 @@ export class SwipeService {
           .catch((error: unknown) => this.log.warn({ err: error }, 'swipes: seen filter not updated')),
       ]);
     }
-    if (passed.length > 0) await dropPendingLikers(app.redis, app.keys, me, passed, this.now);
-    this.count(targets, results);
-
-    const used = await readQuotas(app.redis, app.keys, me, this.now);
+    // A liker passed is kept for Second Look; one passed again there is gone for good. A quick pass on anyone
+    // else is kept among the quick passes.
+    if (passed.length > 0) await passLikers(app.redis, app.keys, me, passed, this.now, quick);
+    await this.viewed(targets, results);
+    // The counters (one MULTI) go with the quota read: no round trip of their own.
+    const [counted, used] = await Promise.all([this.count(targets, results), readQuotas(app.redis, app.keys, me, this.now)]);
+    // A like burst is looked at only when this batch took the hour over the line.
+    if (counted) await new SpamDetectors(app, this.request).swiped(me, counted.hour, counted.batch);
     return {
       results,
       quotas: {
@@ -179,19 +211,38 @@ export class SwipeService {
   }
 
   /**
-   * The dashboard's day counters: accepted likes, super likes and passes
-   * (a resend, a quota refusal and a skipped target are not swipes); test
-   * accounts count nothing. Never awaited into the answer.
+   * Profile views: the cards whose whole profile was opened before a swipe
+   * that took effect; never those of a viewer in incognito. kv-core; a
+   * failure is logged.
    */
-  private count(targets: readonly Target[], results: readonly SwipeResult[]): void {
-    if (this.account.test) return;
-    const counts = { like: 0, superlike: 0, pass: 0 };
+  private async viewed(targets: readonly Target[], results: readonly SwipeResult[]): Promise<void> {
+    if (this.account.view.profile?.incognito === true) return;
+    const opened = targets.flatMap(({ swipe, userId }, i) => (swipe.opened && userId !== null && results[i]?.result !== 'skipped' ? [userId] : []));
+    if (opened.length === 0) return;
+    await recordViews(this.app.redis, this.app.keys, this.me, opened, this.now).catch((error: unknown) => this.log.warn({ err: error }, 'swipes: profile views not kept'));
+  }
+
+  /**
+   * The dashboard's day counters and the person's hour for the like-burst
+   * detector: accepted likes, super likes and passes (a resend, a quota
+   * refusal and a skipped target are not swipes); test accounts count
+   * nothing. A failure only undercounts (logged): it never reaches the answer.
+   */
+  private async count(targets: readonly Target[], results: readonly SwipeResult[]): Promise<{ hour: HourOfSwipes; batch: SwipeCounts } | null> {
+    if (this.account.test) return null;
+    const batch: SwipeCounts = { like: 0, superlike: 0, pass: 0 };
     targets.forEach(({ swipe }, i) => {
       const result = results[i]?.result;
-      if (result === 'passed') counts.pass += 1;
-      else if (result === 'liked' || result === 'matched') counts[swipe.action === 'superlike' ? 'superlike' : 'like'] += 1;
+      if (result === 'passed') batch.pass += 1;
+      else if (result === 'liked' || result === 'matched') batch[swipe.action === 'superlike' ? 'superlike' : 'like'] += 1;
     });
-    countEvents(this.app.redis, this.app.keys, counts, this.now).catch((error: unknown) => this.log.warn({ err: error }, 'swipes: not counted'));
+    try {
+      const hour = await countSwipes(this.app.redis, this.app.keys, this.me, batch, this.now);
+      return hour ? { hour, batch } : null;
+    } catch (error) {
+      this.log.warn({ err: error }, 'swipes: not counted');
+      return null;
+    }
   }
 
   private async like(swipe: Swipe, targetId: string, limit: number): Promise<SwipeResult> {
@@ -267,7 +318,7 @@ export class SwipeService {
     if (outcome === 'check') {
       budget(this.request, 1);
       const mutual = await mutualLikeExists(app.pg, me, targetId, this.cfg.app['likes.window_days']);
-      if (!mutual) return { target: swipe.target, result: 'liked' };
+      if (!mutual) return this.liked(swipe, targetId);
       // The other like is in PostgreSQL: the match becomes durable in wb:match first, as the script does it.
       const entry: MatchEntry = { matchId, actorId: me, targetId, kind, noteIds, likeId, itemKind, itemRef: itemRef ?? null, comment: comment ?? null };
       await appendMatch(app.redis, app.keys, entry);
@@ -278,6 +329,14 @@ export class SwipeService {
       if (conversation) return { target: swipe.target, result: 'matched', conversation };
       // The pair may not match (one side is hidden, or they matched before): the like stands, nothing is revealed.
       return { target: swipe.target, result: conversation === null ? 'liked' : 'skipped' };
+    }
+    return this.liked(swipe, targetId);
+  }
+
+  /** A like that waits for an answer; with `priority_likes` it goes first in the target's lists (kv-core; a failure is logged). */
+  private async liked(swipe: Swipe, targetId: string): Promise<SwipeResult> {
+    if (this.priority) {
+      await markPriorityLike(this.app.redis, this.app.keys, this.me, targetId, this.now).catch((error: unknown) => this.log.warn({ err: error }, 'swipes: priority like not marked'));
     }
     return { target: swipe.target, result: 'liked' };
   }
@@ -341,7 +400,9 @@ export class SwipeService {
     const state = { id: row.id, lo: row.lo, hi: row.hi, state: row.state, flags: row.flags, source: row.source, createdMs: idTime(row.id).getTime() };
     try {
       // False: the conversation ended in the moment since the INSERT (an unmatch, a block): it is not shown.
-      if (!(await announceMatch(app.redis, app.keys, state))) return undefined;
+      // Both people's first-message reminders are armed with it (kv-core only).
+      const nudgeDueMs = nudgeDueAt(app.cfg.get().app['chat.nudge'], Date.now()) ?? undefined;
+      if (!(await announceMatch(app.redis, app.keys, state, { nudgeDueMs }))) return undefined;
       await clearPairLikes(app.redis, app.keys, me, targetId, this.now);
     } catch (error) {
       // The worker announces it again from wb:match.

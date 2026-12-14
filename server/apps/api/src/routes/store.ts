@@ -24,7 +24,7 @@ import { notModified } from './me.js';
  * - `POST /v1/store/restore`: up to 20 tokens; 0 statements for tokens the
  *   server has recorded, one read for a recorded token whose cache entry is
  *   gone, a verification and one statement for a new one.
- * - `POST /v1/boosts`: 0 statements from the month's allowance, one from the wallet.
+ * - `POST /v1/boosts`: 0 statements from the month's allowance or while one runs, one from the wallet.
  *
  * Products, entitlements and restore serve suspended and banned accounts too.
  */
@@ -119,7 +119,7 @@ export const storeRoutes: FastifyPluginAsyncZod = async (app) => {
       const account = await activeAccount(app, request);
       const started = await app.store.boosts.start(request, account, request.body.kind);
       reply.code(201);
-      return { endsAt: started.endsAt };
+      return { endsAt: started.endsAt, kind: started.kind };
     },
   );
 };

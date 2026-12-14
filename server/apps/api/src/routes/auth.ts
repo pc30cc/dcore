@@ -5,6 +5,7 @@ import {
   challengeIdSchema,
   deviceInfoSchema,
   deviceKeySchema,
+  googleLinkRequestSchema,
   googleNonceSchema,
   googleSignInRequestSchema,
   installIdSchema,
@@ -14,6 +15,7 @@ import {
   otpCodeSchema,
   otpStartRequestSchema,
   problemSchema,
+  signInMethodsSchema,
   tokenPairSchema,
   type Problem,
 } from '@app/shared';
@@ -21,18 +23,26 @@ import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { googleNonce, googleSignIn } from '../auth/google.js';
+import { linkGoogle, readSignInMethods, unlinkGoogle } from '../auth/googleLink.js';
 import { phoneHashes, startOtp, verifyOtp } from '../auth/otp.js';
 import { accountStateProblem, logout, nextId, refresh, signIn } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
+import { requireScope } from '../services/session.js';
+import { afterSignUp } from '../services/spam.js';
 
 /**
- * `/v1/auth/*` (sign-in, refresh, sign-out) and `/v1/me/phone/*` (adding
- * or changing a signed-in account's number). Budgets (PostgreSQL
+ * `/v1/auth/*` (sign-in, refresh, sign-out), `/v1/me/phone/*` (adding
+ * or changing a signed-in account's number) and the account's sign-in
+ * methods (`/v1/me/sign-in`, `/v1/me/google`). Budgets (PostgreSQL
  * statements per request): starting a code and the Google nonce 0; a
  * refresh 1; a sign-in 1 read plus a transaction of 3 (existing account) or
- * 4 (new account), declared with the rare path where two first sign-ins of
- * one account race (the loser's account is rolled back after at most 4 and
- * it signs in to the winner's: at most 9).
+ * 4 (new account), a new account then 1 read (the shared-device check) and
+ * 1 insert when it files a report, declared with the rare path where two
+ * first sign-ins of one account race (the loser's account is rolled back
+ * after at most 4 and it signs in to the winner's: at most 9); the sign-in methods read 1;
+ * adding Google 1 read plus a transaction of 1 (2 over a purged account's
+ * identity), and 1 read again only when something was written in between;
+ * removing it 1.
  */
 
 /** The number is checked by the route (`phone_invalid`), not by the schema (`validation_failed`). */
@@ -84,9 +94,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request) => {
       const { challengeId, code, ...device } = request.body;
-      const { e164, review } = await verifyOtp(app, request, { challengeId, code, purpose: 'signin' });
+      const { e164, review, integrity } = await verifyOtp(app, request, { challengeId, code, purpose: 'signin' });
       const sealed = app.secrets.sealer.seal(e164, 'auth_identities.subject_enc');
-      return signIn(app, request, { provider: 1, hashes: phoneHashes(app, e164), sealed, testAccount: review }, device);
+      return signIn(app, request, { provider: 1, hashes: phoneHashes(app, e164), sealed, testAccount: review, integrity }, device, afterSignUp(app, request));
     },
   );
 
@@ -191,6 +201,48 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           throw error;
         }
       }
+      return reply.code(204).send();
+    },
+  );
+
+  app.get(
+    '/v1/me/sign-in',
+    {
+      config: { pgBudget: 1 },
+      preHandler: requireScope(app, app.account, ['full', 'restricted']),
+      schema: { tags: ['auth'], summary: "This account's ways in: the number's last two digits and whether Google is added", response: { 200: signInMethodsSchema } },
+    },
+    async (request, reply) => {
+      const answer = await readSignInMethods(app, request, userIdOf(app, request.principal?.subject));
+      reply.header('cache-control', 'no-store');
+      return answer;
+    },
+  );
+
+  app.post(
+    '/v1/me/google',
+    {
+      // The Google account's holder, this account's other Google identity and the bans (1), then the identity (1, or 2 when a
+      // purged account held it); only when something was written in between, the holder read again (1).
+      config: { pgBudget: 4 },
+      preHandler: [app.requireUser, requireFullSession],
+      schema: { tags: ['auth'], summary: 'Add a Google account as another way in (play build)', body: googleLinkRequestSchema },
+    },
+    async (request, reply) => {
+      await linkGoogle(app, request, userIdOf(app, request.principal?.subject), request.body);
+      return reply.code(204).send();
+    },
+  );
+
+  app.delete(
+    '/v1/me/google',
+    {
+      config: { pgBudget: 1 },
+      preHandler: [app.requireUser, requireFullSession],
+      schema: { tags: ['auth'], summary: "Remove this account's Google account (a phone number must stay)" },
+    },
+    async (request, reply) => {
+      await unlinkGoogle(app, userIdOf(app, request.principal?.subject));
       return reply.code(204).send();
     },
   );

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { many, maybeOne, one, sql } from '../query.js';
+import { msOf } from './adminShared.js';
 import { defineQuery } from './define.js';
 
 /**
  * The admin panel's system area (0039): the partitions overview, read from
- * the catalog in one statement, and the role editor's writes on the small
+ * the catalog in one statement, the backup runs pg-backup records (0061, one
+ * statement), and the role editor's writes on the small
  * role tables (`admin_roles`, `admin_role_permissions`, `admin_user_roles`,
  * `admin_sessions` of the role's holders). The role rules live in the
  * database too (`admin_role_rules()`), which refuses with check_violation and
@@ -74,6 +76,58 @@ export const partitionsOverview = defineQuery({ name: 'system.partitions', state
       xidAge: row.xid_age,
     };
   });
+});
+
+// ─── Backups ───────────────────────────────────────────────────────────────
+
+const backupRunRow = z.object({
+  started_ms: bigintText,
+  finished_ms: bigintText,
+  outcome: z.number().int(),
+  size_bytes: nullableBigint,
+  offsite: z.number().int(),
+  last_done_ms: nullableBigint,
+});
+
+export interface BackupRunRow {
+  startedMs: number;
+  finishedMs: number;
+  /** backup_runs.outcome (codes: backupOutcome). */
+  outcome: number;
+  /** The encrypted file; null when the run wrote none. */
+  sizeBytes: number | null;
+  /** backup_runs.offsite (codes: backupOffsite). */
+  offsite: number;
+}
+
+export interface BackupRuns {
+  /** Newest first (by finish, then id), at most the limit asked for. */
+  runs: BackupRunRow[];
+  /** When the newest done run (outcome 0) of every row kept finished, also when it is older than the runs listed; null with none. */
+  lastDoneMs: number | null;
+}
+
+/**
+ * The newest backup runs and the newest done one, in one statement (the
+ * table keeps about a hundred rows: pg-backup deletes the ones older than
+ * 90 days). The done run's time rides on every row: with no row there is
+ * no done run either.
+ */
+export const backupRunsRecent = defineQuery({ name: 'system.backups', statements: 1 }, async (db, limit: number): Promise<BackupRuns> => {
+  const rows = await many(
+    db,
+    sql`SELECT ${msOf(sql`r.started_at`)}::text AS started_ms, ${msOf(sql`r.finished_at`)}::text AS finished_ms,
+               r.outcome::integer AS outcome, r.size_bytes::text AS size_bytes, r.offsite::integer AS offsite,
+               (SELECT ${msOf(sql`max(d.finished_at)`)}::text FROM backup_runs d WHERE d.outcome = 0) AS last_done_ms
+          FROM backup_runs r
+         ORDER BY r.finished_at DESC, r.id DESC
+         LIMIT ${limit}::integer`,
+  );
+  const parsed = rows.map((raw) => backupRunRow.parse(raw));
+  return {
+    runs: parsed.map((row) => ({ startedMs: row.started_ms, finishedMs: row.finished_ms, outcome: row.outcome, sizeBytes: row.size_bytes, offsite: row.offsite })),
+    lastDoneMs: parsed[0]?.last_done_ms ?? null,
+  };
 });
 
 // ─── The role editor ───────────────────────────────────────────────────────

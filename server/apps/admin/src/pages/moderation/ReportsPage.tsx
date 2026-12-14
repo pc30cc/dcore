@@ -1,4 +1,4 @@
-import type { AdminReportSummary, AdminReportView } from '@app/shared';
+import type { AdminReportSummary, AdminReportView, SpamDetector } from '@app/shared';
 import { Bot, CheckCheck, ChevronDown, Flag } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listState } from '@/lib/listState';
@@ -14,7 +14,7 @@ import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatNumber } from '@/lib/format';
-import { isReportView, priorityTone, reportViews } from '@/lib/moderation';
+import { detectorWord, isReportView, priorityTone, reportViews } from '@/lib/moderation';
 import { useReports } from '@/lib/queries';
 import { RefreshButton } from './QueueParts';
 
@@ -88,15 +88,15 @@ export function ReasonBadge({ reason, className }: { reason: AdminReportSummary[
   );
 }
 
-/** A report the server filed by itself: a quiet round mark where a reporter's face would be, and the word. */
-function Automatic() {
+/** A report the server filed by itself: a quiet round mark where a reporter's face would be, and the word (with its detector, when one filed it). */
+function Automatic({ detector }: { detector: SpamDetector | undefined }) {
   const { t } = useI18n();
   return (
     <span className="flex items-center gap-3 text-sm text-muted-foreground">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent" aria-hidden="true">
         <Bot className="size-[18px]" strokeWidth={1.75} />
       </span>
-      {t('common.automatic')}
+      {t(detector ? detectorWord[detector] : 'common.automatic')}
     </span>
   );
 }
@@ -157,7 +157,7 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
               <UserRef user={report.reported} />
             </TableCell>
             <TableCell className="hidden max-w-56 md:table-cell">
-              {report.reporter ? <UserRef user={report.reporter} /> : <Automatic />}
+              {report.reporter ? <UserRef user={report.reporter} /> : <Automatic detector={report.detector} />}
             </TableCell>
             <TableCell className="hidden text-sm lg:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
             <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>

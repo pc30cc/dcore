@@ -50,6 +50,7 @@ export async function deckPreviewJob(context: JobContext, raw: unknown): Promise
         seenDropped: out.seenDropped,
         filteredOut: out.filteredOut,
         likersHidden: out.likersHidden,
+        capped: out.capped,
         current: out.current.map(entry),
         proposed: out.proposed ? out.proposed.map(entry) : null,
       };

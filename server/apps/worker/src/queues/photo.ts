@@ -14,17 +14,22 @@ import {
   photoUploadKey,
   photoVariantKey,
   photoVariantKeys,
+  referralMayWait,
   storageJobAttempts,
   storageJobIds,
   type MediaStore,
+  type VoicePromptSweepJob,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { processImage, UnreadableImageError, type ProcessedImage } from '../photos/image.js';
 import type { ModerationVerdict } from '../photos/moderation.js';
 import { addStorageJob, addStorageJobs, deleteOwedMembers, mirrorsOn, VARIANT_MAX_BYTES } from '../storage/common.js';
 import { wakeDeletes } from '../storage/deletes.js';
+import { queueJob } from '../social/jobs.js';
 import { copyJobsFor } from '../storage/fanout.js';
+import { referralCheckJobOf } from './referral.js';
 import type { JobContext, QueueDefinition } from './types.js';
+import { voicePromptSweepJob, type VoicePromptSweepResult } from './voicePrompts.js';
 
 /**
  * The photo pipeline (queue `photo`):
@@ -281,6 +286,12 @@ export async function processPhotoJob(job: Job<ProcessJobData>, context: JobCont
   }
   await media.storage.deleteObject(media.privateBucket, uploadKey);
   await announce(context, finished.userId, photoId, finished.status);
+  // An approved photo may qualify an invited account (a young one only); the daily sweep catches a lost check.
+  if (finished.status === photoStatus.code('approved') && referralMayWait(finished.userId)) {
+    await queueJob(context.redis, config.queuePrefix, referralCheckJobOf(finished.userId, Date.now())).catch((error: unknown) =>
+      log.warn({ err: error }, 'photo: the invite check was not queued; the daily sweep makes it'),
+    );
+  }
   const status = photoStatus.name(finished.status);
   log.info({ status, modFlags: finished.modFlags }, 'photo: processed');
   // Copies to the mirrors, from the view read now (a mirror turned on while this ran gets it too).
@@ -323,13 +334,14 @@ export async function deletePhotoJob(job: Job<DeleteJobData>, context: JobContex
   return { outcome: 'deleted', objects: variants.length + 1 };
 }
 
-export function photoQueue(concurrency: number): QueueDefinition<ProcessJobData | DeleteJobData, PhotoJobResult> {
+export function photoQueue(concurrency: number): QueueDefinition<ProcessJobData | DeleteJobData | VoicePromptSweepJob, PhotoJobResult | VoicePromptSweepResult> {
   return {
     name: PHOTO_QUEUE,
     concurrency,
     async process(job, context) {
       if (job.name === 'process') return processPhotoJob(job as Job<ProcessJobData>, context);
       if (job.name === 'delete') return deletePhotoJob(job as Job<DeleteJobData>, context);
+      if (job.name === 'voice-prompt-sweep') return voicePromptSweepJob(job, context);
       throw new Error(`the photo queue has no job named "${job.name}"`);
     },
   };

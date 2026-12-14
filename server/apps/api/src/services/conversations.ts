@@ -7,7 +7,9 @@ import {
   encodeCard,
   decodeCard,
   endConversations,
+  FLAG,
   jobId,
+  KIND,
   lastSeenOf,
   messageOf,
   onlineOf,
@@ -17,6 +19,7 @@ import {
   readConversationTails,
   readMatchStates,
   readVersion,
+  readViewOnceMarks,
   seedConversationTails,
   seedUnread,
   storeConversationList,
@@ -24,6 +27,7 @@ import {
   type ConversationTailState,
   type LastMessageState,
   type MatchState,
+  type ViewOnceRead,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -31,6 +35,7 @@ import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import { endCallsOf } from './calls.js';
 import type { ConfigSnapshot } from './cfg.js';
+import { gifOriginOf } from './gif/index.js';
 import { planFeature, sessionPlan } from './plans.js';
 import { sessionOf } from './session.js';
 
@@ -107,12 +112,12 @@ export function laterId(a: string | null | undefined, b: string | null | undefin
 
 const BODY_KINDS = new Set([1, 4, 5, 6, 7]);
 
-/** `lm:<m>` as the wire's `lastMessage` (null: no message yet). */
-export function lastMessageOf(app: FastifyInstance, matchId: string, last: LastMessageState | null): Message | null {
+/** `lm:<m>` as the wire's `lastMessage` (null: no message yet); a view-once photo reads its `vo:` mark from `viewOnce`. */
+export function lastMessageOf(app: FastifyInstance, matchId: string, last: LastMessageState | null, viewOnce?: ViewOnceRead): Message | null {
   if (!last || last.id === '0' || !last.senderId) return null;
   try {
     return messageOf(
-      { publicIds: app.publicIds },
+      { publicIds: app.publicIds, gifOrigin: gifOriginOf(app), viewOnce },
       { id: last.id, matchId, senderId: last.senderId, refId: last.refId, kind: last.kind, flags: last.flags, body: BODY_KINDS.has(last.kind) ? last.preview : null },
     );
   } catch {
@@ -128,10 +133,29 @@ export interface ConversationExtras {
 }
 
 export class ConversationService {
+  /** The `vo:` marks of the view-once photos that are the newest messages of the tails read so far. */
+  private readonly viewOnceMarks = new Map<string, string>();
+
   constructor(
     private readonly app: FastifyInstance,
     private readonly request: FastifyRequest,
   ) {}
+
+  /** Reads the `vo:` marks of the view-once photos among these newest messages that their flags do not settle yet (one MGET). */
+  private async loadViewOnceMarks(tails: Iterable<ConversationTailState>): Promise<void> {
+    const settled = FLAG.viewOnceOpened | FLAG.viewOnceCleared;
+    const ids: string[] = [];
+    for (const t of tails) {
+      const last = t.last;
+      if (last?.kind === KIND.image && last.refId && (last.flags & FLAG.viewOnce) !== 0 && (last.flags & settled) === 0) ids.push(last.refId);
+    }
+    if (ids.length === 0) return;
+    try {
+      for (const [id, mark] of await readViewOnceMarks(this.app.redis, this.app.keys, ids)) this.viewOnceMarks.set(id, mark);
+    } catch (error) {
+      this.log.warn({ err: error }, 'conversations: view-once marks not read');
+    }
+  }
 
   private get log() {
     return this.request.log;
@@ -257,6 +281,7 @@ export class ConversationService {
     }
     const peerOf = (m: MatchState) => (m.lo === userId ? m.hi : m.lo);
     const extras = await this.extras(userId, listed.map(peerOf), peers);
+    await this.loadViewOnceMarks(listed.map((m) => tails.get(m.id)).filter((t): t is ConversationTailState => t !== undefined));
     const items = listed.map((m) => this.render(m, userId, peers.get(peerOf(m))!, tails.get(m.id), extras(peerOf(m))));
     const last = page.at(-1);
     return { items, nextCursor: ordered.length > limit && last ? encodeCursor({ s: last.score, i: last.row.id }) : null };
@@ -270,7 +295,10 @@ export class ConversationService {
     const { app } = this;
     const tails = await readConversationTails(app.redis, app.keys, userId, matchIds);
     const expired = matchIds.filter((id) => tails.get(id)?.last === null);
-    if (expired.length === 0) return tails;
+    if (expired.length === 0) {
+      await this.loadViewOnceMarks(tails.values());
+      return tails;
+    }
     budget(this.request, 1);
     const rows = await conversationTails(app.pg, expired, null);
     for (const t of rows) {
@@ -286,6 +314,7 @@ export class ConversationService {
       app.keys,
       rows.map((t) => ({ matchId: t.matchId, last: t.last, loReadId: t.loReadId, hiReadId: t.hiReadId })),
     ).catch((error: unknown) => this.log.warn({ err: error }, 'conversations: chat state not kept'));
+    await this.loadViewOnceMarks(tails.values());
     return tails;
   }
 
@@ -332,7 +361,11 @@ export class ConversationService {
       myReadId: tail?.read[side] ?? undefined,
       unread: tail?.unread ?? 0,
     });
-    conversation.lastMessage = lastMessageOf(this.app, m.id, tail?.last ?? null);
+    conversation.lastMessage = lastMessageOf(this.app, m.id, tail?.last ?? null, {
+      marks: this.viewOnceMarks,
+      days: this.app.cfg.peek()?.app['chat.view_once_days'],
+      listCopy: true,
+    });
     const peerRead = tail?.read[peerSide] ?? null;
     if (extras.readReceipts && peerRead) conversation.peerReadId = peerRead;
     const peerDelivered = laterId(tail?.delivered[peerSide], null);

@@ -2,12 +2,15 @@ import {
   blockListSchema,
   conversationsPageSchema,
   deckPageSchema,
+  idTime,
   likesPageSchema,
   moderationHistorySchema,
+  myReportsSchema,
   realtimePayloads,
   reportReceiptSchema,
   swipesResponseSchema,
   userChannel,
+  wireTime,
   type RealtimeEnvelope,
 } from '@app/shared';
 import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, cellCentre, homeCell, writeDeck, type MediaStore } from '@app/shared/server';
@@ -403,6 +406,38 @@ describe.skipIf(!hasInfrastructure)('safety (PostgreSQL, Valkey)', () => {
       expect(blockListSchema.parse((await call(h, '/v1/blocks', { token: reporter.token })).json()).items.map((i) => i.user.id)).toEqual([target.publicUid]);
     });
 
+    it('files a report from social mode, with its conversation’s messages when it names one', async () => {
+      const reporter = await viewer('Social reporter');
+      const target = await person('Social reported');
+      const evidenceOf = (reportId: string) => jobs.jobs.filter((j) => j.queue === 'safety' && j.name === 'report-evidence' && j.data['reportId'] === reportId);
+      const post = (body: Record<string, unknown>) =>
+        call(h, '/v1/reports', { method: 'POST', token: reporter.token, body: { target: target.publicUid, context: 'social', reason: 'harassment', ...body } });
+
+      const plain = await post({});
+      expect(plain.statusCode, plain.body).toBe(202);
+      expect(statements(plain)).toBe(1);
+      const first = reportReceiptSchema.strict().parse(plain.json()).reportId;
+      expect(evidenceOf(first)).toEqual([]);
+      const stored = await row<{ context: number; evidence_at: Date | null }>(db, `SELECT context, evidence_at FROM reports WHERE id = $1`, [first]);
+      expect(stored.context).toBe(5);
+      expect(stored.evidence_at).not.toBeNull();
+
+      // Naming the conversation adds to the open report, and its messages are copied by the job.
+      const conversation = await matchOf(reporter, target);
+      const named = await post({ conversationId: conversation, messageIds: ['1287390234923417600'] });
+      expect(named.statusCode, named.body).toBe(202);
+      expect(statements(named)).toBe(1);
+      const reportId = reportReceiptSchema.parse(named.json()).reportId;
+      expect(reportId).toBe(first);
+      expect(evidenceOf(reportId)).toHaveLength(1);
+      expect(evidenceOf(reportId)[0]!.data).toMatchObject({ reporterId: reporter.id, targetId: target.id, conversationId: conversation, messageIds: ['1287390234923417600'] });
+      // The report waits for the job's copy.
+      expect((await row<{ evidence_at: Date | null }>(db, `SELECT evidence_at FROM reports WHERE id = $1`, [reportId])).evidence_at).toBeNull();
+
+      const mine = myReportsSchema.parse((await call(h, '/v1/me/reports', { token: reporter.token })).json());
+      expect(mine.items.map((r) => [r.context, r.reason])).toEqual([['social', 'harassment']]);
+    });
+
     it('answers 404 for a photo that is not the person’s, a conversation that is not theirs, nobody and oneself; refuses an invalid body', async () => {
       const reporter = await viewer('Careful');
       const target = await person('Somebody');
@@ -418,6 +453,72 @@ describe.skipIf(!hasInfrastructure)('safety (PostgreSQL, Valkey)', () => {
       expect((await post({ context: 'profile', messageIds: ['1287390234923417600'] })).statusCode).toBe(400);
       const own = await row<{ id: string }>(db, `SELECT id::text FROM photos WHERE user_id = $1 LIMIT 1`, [target.id]);
       expect((await post({ context: 'photo', photoId: own.id })).statusCode).toBe(202);
+    });
+
+    it('lists the person’s own reports newest first with where each stands, never whom they named nor anyone else’s', async () => {
+      const reporter = await viewer('Own reports');
+      const [t1, t2, t3, t4, t5] = [await person('Own R1'), await person('Own R2'), await person('Own R3'), await person('Own R4'), await person('Own R5')];
+      const file = async (body: Record<string, unknown>) => {
+        const response = await call(h, '/v1/reports', { method: 'POST', token: reporter.token, body });
+        expect(response.statusCode, response.body).toBe(202);
+        return reportReceiptSchema.parse(response.json()).reportId;
+      };
+      const open = await file({ target: t1.publicUid, context: 'profile', reason: 'fake' });
+      const photo = await row<{ id: string }>(db, `SELECT id::text FROM photos WHERE user_id = $1 LIMIT 1`, [t2.id]);
+      const actioned = await file({ target: t2.publicUid, context: 'photo', reason: 'inappropriate', photoId: photo.id });
+      // Closed by the panel (and one in review), as the admin routes leave them.
+      const seed = async (target: Person, status: number, context: number, reason: number) => {
+        const id = h.app.ids.nextId();
+        await db.sql.query(
+          `INSERT INTO reports (id, target_id, reporter_id, context, reason, status, resolved_at, evidence_at)
+           VALUES ($1, $2, $3, $4, $5, $6::smallint, CASE WHEN $6::smallint IN (3, 4, 5) THEN now() - interval '1 hour' END, now())`,
+          [id, target.id, reporter.id, context, reason, status],
+        );
+        return id;
+      };
+      await db.sql.query(`UPDATE reports SET status = 3, resolved_at = now() - interval '2 hours', reporter_notified = true WHERE id = $1`, [actioned]);
+      const dismissed = await seed(t3, 4, 2, 2);
+      const duplicate = await seed(t4, 5, 4, 7);
+      const inReview = await seed(t5, 2, 5, 99);
+      // Someone else's report on the same person is never listed.
+      const other = await viewer('Other reporter');
+      await call(h, '/v1/reports', { method: 'POST', token: other.token, body: { target: t1.publicUid, context: 'profile', reason: 'spam' } });
+
+      const response = await call(h, '/v1/me/reports', { token: reporter.token });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(statements(response)).toBe(1);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      const body = myReportsSchema.strict().parse(response.json());
+      expect(body.items.map((r) => [r.id, r.context, r.reason, r.state])).toEqual([
+        [inReview, 'social', 'other', 'open'],
+        [duplicate, 'call', 'spam', 'reviewed'],
+        [dismissed, 'chat', 'harassment', 'reviewed'],
+        [actioned, 'photo', 'inappropriate', 'actioned'],
+        [open, 'profile', 'fake', 'open'],
+      ]);
+      const resolved = await row<{ ms: string }>(db, `SELECT floor(extract(epoch FROM resolved_at) * 1000)::bigint AS ms FROM reports WHERE id = $1`, [actioned]);
+      expect(body.items[3]).toEqual({ id: actioned, filedAt: wireTime(idTime(actioned)), context: 'photo', reason: 'inappropriate', state: 'actioned', decidedAt: wireTime(Number(resolved.ms)) });
+      for (const item of body.items) expect('decidedAt' in item, item.id).toBe(item.state !== 'open');
+      // Whom a report named never appears.
+      for (const t of [t1, t2, t3, t4, t5]) expect(response.body).not.toContain(t.publicUid);
+
+      const two = await call(h, '/v1/me/reports?limit=2', { token: reporter.token });
+      expect(myReportsSchema.parse(two.json()).items.map((r) => r.id)).toEqual([inReview, duplicate]);
+      expect(myReportsSchema.parse((await call(h, '/v1/me/reports', { token: other.token })).json()).items.map((r) => r.reason)).toEqual(['spam']);
+      for (const limit of ['0', '51', 'x']) expect((await call(h, `/v1/me/reports?limit=${limit}`, { token: reporter.token })).statusCode, limit).toBe(400);
+      expect((await call(h, '/v1/me/reports')).statusCode).toBe(401);
+    });
+
+    it('refuses a restricted session the list, as the other full-session routes do', async () => {
+      const suspended = await seedUser(h, { name: 'Suspended reporter', status: 5, scope: 'restricted' });
+      rawIds.push(suspended.id);
+      await db.sql.query(
+        `INSERT INTO moderation_actions (id, user_id, kind, reason_code, reason_text, ends_at) VALUES ($1, $2, 2, 1, 'Spam.', now() + interval '7 days')`,
+        [h.app.ids.nextId(), suspended.id],
+      );
+      const refused = await call(h, '/v1/me/reports', { token: suspended.token });
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(json(refused)).toMatchObject({ code: 'account_suspended', reasonText: 'Spam.' });
     });
 
     it('takes at most ten reports a day from one person', async () => {

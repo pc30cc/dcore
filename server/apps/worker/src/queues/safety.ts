@@ -1,8 +1,9 @@
-import { dueModeration, settleModeration, sweepReportEvidence, type ActionView } from '@app/db';
+import { dueModeration, settleModeration, sweepReportEvidenceRows, type ActionView } from '@app/db';
 import {
   SAFETY_QUEUE,
   applyModerationEffects,
   blockDeckDataSchema,
+  chatMediaJobIds,
   dropPairFromDecks,
   moderationEndDataSchema,
   plannedEventIds,
@@ -16,6 +17,7 @@ import {
 import { Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
 import { releaseLease, takeLease } from '../lease.js';
+import { queueJobsBulk } from '../social/jobs.js';
 import {
   reportEvidenceJob,
   reportFileJob,
@@ -52,7 +54,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   retention is over (`evidence_purge_at`) lose their evidence and the
  *   reporter's words, 500 per statement, at most 20 statements a run; a
  *   report a legal hold names keeps them until the hold is released. The
- *   report row keeps its reason, context, status and resolution.
+ *   report row keeps its reason, context, status and resolution. The
+ *   report's copies of recordings go too (`chat/evidence-media-purge`, one
+ *   job per report whose evidence had a voice message).
  */
 
 export const MODERATION_SWEEP_EVERY_MS = 10 * 60_000;
@@ -143,6 +147,8 @@ const EVIDENCE_SWEEP_LEASE_MS = 30 * 60_000;
 export interface EvidenceSweepResult {
   leased: boolean;
   purged: number;
+  /** Reports whose recordings were queued for deletion. */
+  recordings?: number;
 }
 
 export async function evidenceSweepJob(context: JobContext): Promise<EvidenceSweepResult> {
@@ -152,19 +158,37 @@ export async function evidenceSweepJob(context: JobContext): Promise<EvidenceSwe
     return { leased: false, purged: 0 };
   }
   let purged = 0;
+  let recordings = 0;
   try {
     for (let batch = 0; batch < EVIDENCE_SWEEP_BATCHES; batch += 1) {
-      const ids = await sweepReportEvidence(services.pg, EVIDENCE_SWEEP_BATCH);
-      purged += ids.length;
-      if (ids.length < EVIDENCE_SWEEP_BATCH) break;
+      const rows = await sweepReportEvidenceRows(services.pg, EVIDENCE_SWEEP_BATCH);
+      purged += rows.length;
+      const voiced = services.media ? rows.filter((r) => r.recordings) : [];
+      if (voiced.length > 0) {
+        // The evidence rows are already emptied: the files go by jobs that retry on their own.
+        await queueJobsBulk(
+          context.redis,
+          config.queuePrefix,
+          voiced.map((r) => ({
+            queue: 'chat' as const,
+            name: 'evidence-media-purge' as const,
+            id: chatMediaJobIds.evidencePurge(r.id),
+            data: { reportId: r.id },
+            attempts: 10,
+            backoffMs: 60_000,
+          })),
+        );
+        recordings += voiced.length;
+      }
+      if (rows.length < EVIDENCE_SWEEP_BATCH) break;
     }
   } catch (error) {
     // Given back, so the queue's retry (minutes later, well inside the lease's time) runs instead of finding it held.
     await releaseLease(context.redis, lease, config.workerId).catch((released: unknown) => log.warn({ err: released }, 'evidence sweep: the lease was not given back'));
     throw error;
   }
-  log.info({ purged }, 'evidence sweep: done');
-  return { leased: true, purged };
+  log.info({ purged, recordings }, 'evidence sweep: done');
+  return { leased: true, purged, ...(recordings > 0 ? { recordings } : {}) };
 }
 
 export async function blockDeckJob(job: Job<BlockDeckData>, context: JobContext): Promise<{ refilling: boolean }> {

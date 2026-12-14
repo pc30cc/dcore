@@ -1,0 +1,136 @@
+import type { AdminUserDetail, AdminUserExportState } from '@app/shared';
+import { Download, FileArchive, RefreshCw } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { LoadError } from '@/components/QueryState';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import type { MessageKey } from '@/i18n/messages';
+import { useI18n } from '@/i18n/useI18n';
+import { openSignedLink } from '@/lib/download';
+import { formatDateTime } from '@/lib/format';
+import { asApiError } from '@/lib/http';
+import { problemText } from '@/lib/problemText';
+import { can } from '@/lib/session';
+import { showToast } from '@/lib/toast';
+import { askUserExport, userExportLink, useUserExport } from '@/lib/userExport';
+import { useSession } from '@/lib/useSession';
+import { SectionCard } from './SectionCard';
+
+const STATE: Record<Exclude<AdminUserExportState, 'none'>, { word: MessageKey; tone: 'secondary' | 'success' | 'destructive' }> = {
+  pending: { word: 'user.export.state.pending', tone: 'secondary' },
+  ready: { word: 'user.export.state.ready', tone: 'success' },
+  failed: { word: 'user.export.state.failed', tone: 'destructive' },
+};
+
+/**
+ * The latest data export of a person on their page (for a holder of
+ * `users.export`), once one was asked for: being prepared, ready with
+ * "Download" (a fresh link each time, which the API audits), or failed with
+ * "Try again". An archive that holds the person's messages downloads only
+ * for a role that reads chats, one that holds their support requests only
+ * for a role that reads support requests.
+ */
+export function ExportCard({ user }: { user: AdminUserDetail }) {
+  const { t, locale } = useI18n();
+  const { me } = useSession();
+  const state = useUserExport(user.id, true);
+  const [busy, setBusy] = useState(false);
+
+  async function run(step: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await step();
+    } catch (error) {
+      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (state.isPending) return null;
+  if (state.isError) {
+    return (
+      <SectionCard icon={FileArchive} title={t('user.export.title')}>
+        <LoadError error={state.error} onRetry={() => void state.refetch()} />
+      </SectionCard>
+    );
+  }
+  const e = state.data;
+  if (e.status === 'none') return null;
+  const { word, tone } = STATE[e.status];
+  const chatsOnly = e.messages === true && !can(me, 'users.chats');
+  const supportOnly = e.support === true && !can(me, 'support.read');
+  const download = e.status === 'ready' && !chatsOnly && !supportOnly;
+
+  let action: ReactNode = null;
+  if (download) {
+    action = (
+      <Button
+        size="sm"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            const url = await userExportLink(user.id);
+            if (url) openSignedLink(url);
+          })
+        }
+      >
+        <Download aria-hidden="true" />
+        {t('user.export.download')}
+      </Button>
+    );
+  } else if (e.status === 'failed' && user.status !== 'deleted') {
+    action = (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            await askUserExport(user.id);
+          })
+        }
+      >
+        <RefreshCw aria-hidden="true" />
+        {t('common.retry')}
+      </Button>
+    );
+  }
+
+  return (
+    <SectionCard icon={FileArchive} title={t('user.export.title')} flush>
+      <dl className="grid px-5 py-2 text-sm">
+        <Row label={t('user.export.status')}>
+          <Badge variant={tone} dot>
+            {t(word)}
+          </Badge>
+        </Row>
+        {e.requestedAt && <Row label={t('user.export.askedAt')}>{formatDateTime(e.requestedAt, locale)}</Row>}
+        {e.requestedBy && (
+          <Row label={t('user.export.askedBy')}>
+            <bdi>{e.requestedBy.displayName || t('common.none')}</bdi>
+          </Row>
+        )}
+        {e.messages !== undefined && <Row label={t('user.export.messages')}>{t(e.messages ? 'user.export.messages.in' : 'user.export.messages.out')}</Row>}
+        {e.support !== undefined && <Row label={t('user.export.support')}>{t(e.support ? 'user.export.support.in' : 'user.export.support.out')}</Row>}
+        {e.expiresAt && <Row label={t('user.export.until')}>{formatDateTime(e.expiresAt, locale)}</Row>}
+      </dl>
+      <div className="grid gap-3 border-t px-5 py-4 text-sm">
+        {e.status === 'pending' && <p className="text-muted-foreground">{t('user.export.preparing')}</p>}
+        {e.status === 'failed' && <p className="text-muted-foreground">{t('user.export.failed')}</p>}
+        {e.status === 'ready' && chatsOnly && <p className="text-muted-foreground">{t('user.export.chatsOnly')}</p>}
+        {e.status === 'ready' && supportOnly && <p className="text-muted-foreground">{t('user.export.supportOnly')}</p>}
+        {action && <div className="flex justify-end">{action}</div>}
+      </div>
+    </SectionCard>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4 border-b py-2 last:border-b-0">
+      <dt className="shrink-0 text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-end font-medium">{children}</dd>
+    </div>
+  );
+}

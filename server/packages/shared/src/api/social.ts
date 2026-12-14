@@ -7,6 +7,7 @@ import {
   likeKindSchema,
   profileCardSchema,
   publicUidSchema,
+  timeSchema,
 } from './common.js';
 
 /** Swipes, likes received, profiles opened from a list, and the conversation list. */
@@ -53,6 +54,10 @@ export const swipeSchema = z
       .max(LIKE_COMMENT_MAX)
       .refine((text) => !CONTROL_CHARACTERS.test(text), { message: 'a comment holds no control characters' })
       .optional(),
+    /** The card's whole profile was opened before the swipe: a profile view. */
+    opened: z.literal(true).optional(),
+    /** A pass made within `limits.quickPassMs` of the card reaching the top (ignored on likes and while that is 0). */
+    quick: z.literal(true).optional(),
   })
   .refine((swipe) => swipe.action !== 'pass' || (swipe.item === undefined && swipe.comment === undefined), {
     message: 'a pass carries no item and no comment',
@@ -116,7 +121,48 @@ export const likesPageSchema = z.object({
 });
 export type LikesPage = z.infer<typeof likesPageSchema>;
 
+/** `GET /v1/likes/second-look`: `kind` `likers` (the default) or `quick`. */
+export const secondLookQuerySchema = likesQuerySchema.extend({
+  kind: z.enum(['likers', 'quick']).optional(),
+});
+
+/** Someone passed quickly. With `second_look`, the card; else only a blurred placeholder. `at`: the pass. */
+export const quickPassItemSchema = z.object({
+  card: profileCardSchema.optional(),
+  blurhash: z.string().max(64).optional(),
+  at: timeSchema,
+});
+export type QuickPassItem = z.infer<typeof quickPassItemSchema>;
+
+/** `GET /v1/likes/second-look?kind=quick`: newest pass first. */
+export const quickPassesPageSchema = z.object({
+  total: z.number().int().nonnegative(),
+  items: z.array(quickPassItemSchema),
+  nextCursor: cursorSchema.nullable(),
+});
+export type QuickPassesPage = z.infer<typeof quickPassesPageSchema>;
+
 export const profileParamsSchema = z.object({ publicUid: z.string().min(1).max(40) });
+
+export const viewsQuerySchema = likesQuerySchema;
+
+/**
+ * Someone who opened the account's profile. With `profile_views`, the card;
+ * else only a blurred placeholder. `at`: the last view.
+ */
+export const viewItemSchema = z.object({
+  viewer: profileCardSchema.optional(),
+  blurhash: z.string().max(64).optional(),
+  at: timeSchema,
+});
+export type ViewItem = z.infer<typeof viewItemSchema>;
+
+export const viewsPageSchema = z.object({
+  total: z.number().int().nonnegative(),
+  items: z.array(viewItemSchema),
+  nextCursor: cursorSchema.nullable(),
+});
+export type ViewsPage = z.infer<typeof viewsPageSchema>;
 
 export const conversationsQuerySchema = z.object({
   cursor: cursorSchema.optional(),

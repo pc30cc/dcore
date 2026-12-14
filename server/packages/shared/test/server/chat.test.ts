@@ -9,6 +9,7 @@ import {
   VIS_LO,
   cacheChatState,
   cacheMatchState,
+  EARLY_LINKS_WINDOW_SECONDS,
   endConversations,
   matchStateFence,
   MATCH_STATE_FENCE_SECONDS,
@@ -24,6 +25,10 @@ import {
   messageOf,
   messagePushDue,
   moveReceipts,
+  nudgeDueAt,
+  nudgeJobId,
+  nudgeMember,
+  parseNudgeMember,
   noteMessage,
   onlineOf,
   parseMessageEntry,
@@ -225,6 +230,91 @@ describe.skipIf(!hasRedis)('chat state in Valkey (with a key prefix)', () => {
     expect(await redis.hget(c.unread(s.hi), s.id)).toBeNull();
     expect(await redis.zscore(keys.conversationList(s.hi), s.id)).toBeNull();
     expect(await redis.zscore(keys.conversationList(s.lo), s.id)).not.toBeNull();
+  });
+
+  it('adds the other person of a new conversation to the sender’s early-links count in the same step, and a count that fails never fails the send', async () => {
+    const s = conversation();
+    await cacheChatState(redis, keys, s);
+    const first = await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo), clientId: 'e1', deliver: true, earlyLinks: true });
+    expect(first).toMatchObject({ outcome: 'sent', side: 'lo', copies: 0, early: 1 });
+    expect(Object.keys(first).sort()).toEqual(['copies', 'early', 'outcome', 'side', 'streamId']);
+    // The same conversation again is not a new one; a send without the mark leaves the count alone.
+    expect(await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo), clientId: 'e2', deliver: true, earlyLinks: true })).toMatchObject({ outcome: 'sent', early: 0 });
+    const t = conversation({ lo: s.lo, hi: String(Number(s.hi) + 2) });
+    await cacheChatState(redis, keys, t);
+    expect(await sendMessage(redis, keys, t.lo, t.hi, { message: message(t, t.lo), clientId: 'e3', deliver: true })).toMatchObject({ outcome: 'sent', early: 0 });
+    expect(await redis.pfcount(keys.spamEarlyLinks(s.lo))).toBe(1);
+    expect(await sendMessage(redis, keys, t.lo, t.hi, { message: message(t, t.lo), clientId: 'e4', deliver: true, earlyLinks: true })).toMatchObject({ outcome: 'sent', early: 2 });
+    expect(await redis.ttl(keys.spamEarlyLinks(s.lo))).toBeGreaterThan(EARLY_LINKS_WINDOW_SECONDS - 10);
+    // The count holds people, not conversations: the other person's id is in it, and another conversation with the
+    // same person (a request's target, a second match of the pair) adds nothing.
+    expect(await redis.pfadd(keys.spamEarlyLinks(s.lo), s.hi, t.hi)).toBe(0);
+    const again = conversation({ lo: s.lo, hi: s.hi });
+    await cacheChatState(redis, keys, again);
+    expect(await sendMessage(redis, keys, again.lo, again.hi, { message: message(again, again.lo), clientId: 'e4b', deliver: true, earlyLinks: true })).toMatchObject({
+      outcome: 'sent',
+      early: 0,
+    });
+    expect(await redis.pfcount(keys.spamEarlyLinks(s.lo))).toBe(2);
+    // The other side of a conversation counts the first one.
+    expect(await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.hi), clientId: 'e4c', deliver: true, earlyLinks: true })).toMatchObject({ outcome: 'sent', early: 1 });
+    expect(await redis.pfadd(keys.spamEarlyLinks(s.hi), s.lo)).toBe(0);
+
+    // A count that cannot be kept: the message is appended and the lists move all the same; the error is answered.
+    const u = conversation();
+    await cacheChatState(redis, keys, u);
+    await redis.set(keys.spamEarlyLinks(u.hi), 'not a count');
+    const m = message(u, u.hi);
+    const sent = await sendMessage(redis, keys, u.lo, u.hi, { message: m, clientId: 'e5', deliver: true, earlyLinks: true });
+    expect(sent).toMatchObject({ outcome: 'sent', early: 0 });
+    expect(sent.outcome === 'sent' ? sent.detectorError : undefined).toMatch(/WRONGTYPE/);
+    expect((await entries()).filter((e) => e['m'] === u.id)).toHaveLength(1);
+    expect(await redis.hget(c.lastMessage(u.id), 'id')).toBe(m.id);
+    expect(await redis.hget(c.unread(u.lo), u.id)).toBe('1');
+  });
+
+  it('arms the recipient’s reminder with the message and takes the sender’s, in the same step', async () => {
+    const s = conversation();
+    await cacheChatState(redis, keys, s);
+    const due = keys.nudgeDue();
+    const at = Date.now() + 86_400_000;
+    // A match armed both people's first-message reminders.
+    await redis.zadd(due, at - 1_000, nudgeMember(s.id, s.lo, 'm'), at - 1_000, nudgeMember(s.id, s.hi, 'm'));
+    await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo), clientId: 'z1', deliver: true, nudgeDueMs: at });
+    expect(Number(await redis.zscore(due, nudgeMember(s.id, s.hi, 't')))).toBe(at);
+    for (const gone of [nudgeMember(s.id, s.lo, 't'), nudgeMember(s.id, s.lo, 'm'), nudgeMember(s.id, s.hi, 'm')]) expect(await redis.zscore(due, gone), gone).toBeNull();
+    // The answer moves the turn back.
+    await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.hi), clientId: 'z2', deliver: true, nudgeDueMs: at + 5 });
+    expect(Number(await redis.zscore(due, nudgeMember(s.id, s.lo, 't')))).toBe(at + 5);
+    expect(await redis.zscore(due, nudgeMember(s.id, s.hi, 't'))).toBeNull();
+    // A kind that moves no turn (a reaction) leaves the set alone, even with a time.
+    await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo, { kind: 7, refId: s.id, body: '❤️' }), clientId: 'z3', deliver: true, nudgeDueMs: at + 9 });
+    expect(Number(await redis.zscore(due, nudgeMember(s.id, s.lo, 't')))).toBe(at + 5);
+    // Without a time (reminders off) nothing is armed or taken.
+    await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo), clientId: 'z4', deliver: true });
+    expect(Number(await redis.zscore(due, nudgeMember(s.id, s.lo, 't')))).toBe(at + 5);
+    expect(await redis.zscore(due, nudgeMember(s.id, s.hi, 't'))).toBeNull();
+  });
+
+  it('arms nobody for a hidden sender, and still takes the sender’s own reminder', async () => {
+    const s = conversation({ vis: VIS_HI });
+    await cacheChatState(redis, keys, s);
+    const due = keys.nudgeDue();
+    const at = Date.now() + 3_600_000;
+    await redis.zadd(due, at, nudgeMember(s.id, s.lo, 't'));
+    await sendMessage(redis, keys, s.lo, s.hi, { message: message(s, s.lo), clientId: 'h1', deliver: false, nudgeDueMs: at });
+    expect(await redis.zscore(due, nudgeMember(s.id, s.hi, 't'))).toBeNull();
+    expect(await redis.zscore(due, nudgeMember(s.id, s.lo, 't'))).toBeNull();
+  });
+
+  it('names reminders by conversation, person and kind, and their push job by the day', () => {
+    expect(nudgeMember('12', '34', 't')).toBe('12:34:t');
+    expect(parseNudgeMember('12:34:m')).toEqual({ matchId: '12', userId: '34', kind: 'm' });
+    for (const bad of ['12:34', '12:34:x', '12:34:t:1', 'a:34:t', '12::t', '012:34:t']) expect(parseNudgeMember(bad), bad).toBeNull();
+    expect(nudgeJobId('12', '34', '20261212')).toBe('send.nudge.12.34.20261212');
+    expect(nudgeDueAt({ enabled: true, afterHours: 24 }, 1_000)).toBe(1_000 + 86_400_000);
+    expect(nudgeDueAt({ enabled: false, afterHours: 24 }, 1_000)).toBeNull();
+    expect(nudgeDueAt(undefined, 1_000)).toBeNull();
   });
 
   it('moves read and delivered pointers only forward, clamps them, clears unread at the newest, flags the flush', async () => {

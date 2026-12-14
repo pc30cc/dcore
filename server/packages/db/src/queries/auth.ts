@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { many, maybeOne, one, query, sql, type Queryable } from '../query.js';
+import { many, maybeOne, one, query, sql, type Queryable, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -9,7 +9,8 @@ import { defineQuery } from './define.js';
  *
  * Codes: auth_identities.provider 1 phone, 2 Google; device_bans.kind 1
  * device key, 2 phone, 3 Google account; sessions.revoke_reason as in
- * 0002's comment. Times leave as epoch milliseconds.
+ * 0002's comment, sessions.integrity as in 0058's. Times leave as epoch
+ * milliseconds.
  */
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
@@ -153,6 +154,8 @@ export interface SessionInput {
   idleDays: number;
   store: number;
   appVersion: number;
+  /** sessions.integrity (0 to 3) of a phone sign-in; absent or null: NULL. */
+  integrity?: number | null | undefined;
 }
 
 export interface CreatedSession {
@@ -205,9 +208,9 @@ async function upsertDevice(tx: Queryable, userId: string, device: DeviceInput):
 async function insertSession(tx: Queryable, userId: string, deviceId: string, session: SessionInput): Promise<CreatedSession> {
   const row = await one<{ expires_ms: string }>(
     tx,
-    sql`INSERT INTO sessions (id, user_id, device_id, expires_at, store, refresh_hash, app_version)
+    sql`INSERT INTO sessions (id, user_id, device_id, expires_at, store, refresh_hash, app_version, integrity)
         VALUES (${session.id}::bigint, ${userId}::bigint, ${deviceId}::bigint, now() + make_interval(days => ${session.idleDays}),
-                ${session.store}, ${session.refreshHash}, ${session.appVersion})
+                ${session.store}, ${session.refreshHash}, ${session.appVersion}, ${session.integrity ?? null}::smallint)
         RETURNING (extract(epoch FROM expires_at) * 1000)::bigint::text AS expires_ms`,
   );
   return { sessionId: session.id, deviceId, expiresAtMs: Number(row.expires_ms) };
@@ -225,6 +228,9 @@ export interface NewAccountInput {
   /** users.flags (1 test account). */
   flags: number;
   locale: string;
+  /** users.install_source and users.install_campaign (0064): written here only, never changed; null when the sign-up named none. */
+  installSource?: number | null | undefined;
+  installCampaign?: string | null | undefined;
   device: DeviceInput;
   session: SessionInput;
 }
@@ -239,7 +245,8 @@ export class IdentityTakenError extends Error {
 
 /**
  * Creates an account and signs it in, inside the caller's transaction (4
- * statements): users, the identity, the device, the session. A purged
+ * statements): users (with the install source and campaign, written only
+ * here), the identity, the device, the session. A purged
  * account's identity of the same subject is moved to the new account; a
  * live account's makes it throw {@link IdentityTakenError} (two first
  * sign-ins at once: the caller rolls back and signs in to the winner).
@@ -247,7 +254,8 @@ export class IdentityTakenError extends Error {
 export const createAccount = defineQuery({ name: 'auth.createAccount', statements: 4 }, async (tx, input: NewAccountInput): Promise<CreatedSession> => {
   await query(
     tx,
-    sql`INSERT INTO users (id, status, flags, locale) VALUES (${input.userId}::bigint, 1, ${input.flags}, ${input.locale})`,
+    sql`INSERT INTO users (id, status, flags, locale, install_source, install_campaign)
+        VALUES (${input.userId}::bigint, 1, ${input.flags}, ${input.locale}, ${input.installSource ?? null}::smallint, ${input.installCampaign ?? null}::text)`,
   );
   const identity = await maybeOne<{ id: string }>(
     tx,
@@ -394,7 +402,12 @@ export const attachPhone = defineQuery(
   { name: 'auth.attachPhone', statements: 2 },
   async (tx, input: { userId: string; newIdentityId: string; subject: HashedValue; sealed: Buffer; purgedIdentityId: string | null }): Promise<void> => {
     if (input.purgedIdentityId !== null) {
-      await query(tx, sql`DELETE FROM auth_identities WHERE id = ${input.purgedIdentityId}::bigint AND provider = 1`);
+      // Only while its account is still purged: a sign-up taking the row over meanwhile keeps it.
+      await query(
+        tx,
+        sql`DELETE FROM auth_identities ai USING users u
+             WHERE ai.id = ${input.purgedIdentityId}::bigint AND ai.provider = 1 AND u.id = ai.user_id AND u.status = 8`,
+      );
     }
     await query(
       tx,
@@ -408,6 +421,119 @@ export const attachPhone = defineQuery(
           SELECT ${input.newIdentityId}::bigint, ${input.userId}::bigint, now(), 1, ${input.subject.kid}, ${input.subject.hash}, ${input.sealed}
            WHERE NOT EXISTS (SELECT 1 FROM changed)`,
     );
+  },
+);
+
+// ─── Sign-in methods ───────────────────────────────────────────────────────
+
+export interface SignInMethodRows {
+  /** The phone identity's sealed number (`subject_enc`); null when there is none. */
+  phone: { sealed: Buffer | null } | null;
+  google: boolean;
+}
+
+/** The statement of {@link signInMethods} (its plan is tested): the account's identity rows, by `auth_identities_user_idx`. */
+export function signInMethodsStatement(userId: string): SqlFragment {
+  return sql`SELECT provider::integer AS provider, CASE WHEN provider = 1 THEN subject_enc END AS sealed
+               FROM auth_identities
+              WHERE user_id = ${userId}::bigint AND provider IN (1, 2)
+              ORDER BY id`;
+}
+
+/** One statement: the account's phone (sealed) and whether it has a Google identity. */
+export const signInMethods = defineQuery({ name: 'auth.signInMethods', statements: 1 }, async (db, userId: string): Promise<SignInMethodRows> => {
+  const found = await many<{ provider: number; sealed: Buffer | null }>(db, signInMethodsStatement(userId));
+  const phone = found.find((r) => r.provider === 1);
+  return { phone: phone ? { sealed: phone.sealed } : null, google: found.some((r) => r.provider === 2) };
+});
+
+export interface GoogleProbe {
+  /** Who holds the Google account now: null, this user, another live account, or a purged one. */
+  holder: { userId: string; identityId: string; purged: boolean } | null;
+  /** `userId` already has a Google identity of another Google account. */
+  otherLinked: boolean;
+  /** A Google-account ban (device_bans kind 3) refuses it. */
+  banned: boolean;
+}
+
+/** One statement: the Google account's holder, the caller's other Google identity, and whether a ban refuses it. */
+export const googleProbe = defineQuery(
+  { name: 'auth.googleProbe', statements: 1 },
+  async (db, input: { userId: string; hashes: readonly Buffer[] }): Promise<GoogleProbe> => {
+    const row = await one<{ holder: { userId: string; identityId: string; purged: boolean } | null; other_linked: boolean; banned: boolean }>(
+      db,
+      sql`SELECT
+            (SELECT jsonb_build_object('userId', ai.user_id::text, 'identityId', ai.id::text, 'purged', u.status = 8)
+               FROM auth_identities ai JOIN users u ON u.id = ai.user_id
+              WHERE ai.provider = 2 AND ai.subject_hash = ANY(${input.hashes}::bytea[])
+              ORDER BY (u.status = 8), ai.id
+              LIMIT 1) AS holder,
+            EXISTS (SELECT 1 FROM auth_identities ai
+                     WHERE ai.user_id = ${input.userId}::bigint AND ai.provider = 2 AND ai.subject_hash <> ALL(${input.hashes}::bytea[])) AS other_linked,
+            EXISTS (SELECT 1 FROM device_bans b
+                     WHERE b.kind = 3 AND b.value_hash = ANY(${input.hashes}::bytea[]) AND (b.expires_at IS NULL OR b.expires_at > now())) AS banned`,
+    );
+    return { holder: row.holder, otherLinked: row.other_linked, banned: row.banned };
+  },
+);
+
+/**
+ * Gives `userId` the Google identity `subject` (no e-mail is stored),
+ * inside the caller's transaction: 1 statement, or 2 when a purged
+ * account's identity of the same Google account is removed first. Returns
+ * false, writing nothing, when `userId` has a Google identity by then; a
+ * live account taking the Google account meanwhile fails on the unique key
+ * (23505).
+ */
+export const attachGoogle = defineQuery(
+  { name: 'auth.attachGoogle', statements: 2 },
+  async (tx, input: { userId: string; newIdentityId: string; subject: HashedValue; purgedIdentityId: string | null }): Promise<boolean> => {
+    if (input.purgedIdentityId !== null) {
+      // Only while its account is still purged: a sign-up taking the row over meanwhile keeps it.
+      await query(
+        tx,
+        sql`DELETE FROM auth_identities ai USING users u
+             WHERE ai.id = ${input.purgedIdentityId}::bigint AND ai.provider = 2 AND u.id = ai.user_id AND u.status = 8`,
+      );
+    }
+    const added = await maybeOne<{ id: string }>(
+      tx,
+      sql`INSERT INTO auth_identities (id, user_id, last_used_at, provider, hash_kid, subject_hash, subject_enc)
+          SELECT ${input.newIdentityId}::bigint, ${input.userId}::bigint, now(), 2, ${input.subject.kid}, ${input.subject.hash}, NULL
+           WHERE NOT EXISTS (SELECT 1 FROM auth_identities WHERE user_id = ${input.userId}::bigint AND provider = 2)
+          RETURNING id::text`,
+    );
+    return added !== null;
+  },
+);
+
+/**
+ * Removes `userId`'s Google identities, in one statement, unless the
+ * account has no phone identity to sign in with, or only a banned number
+ * (then nothing changes). `google`: it had one; `phone`: it has a number
+ * sign-in accepts.
+ */
+export const detachGoogle = defineQuery(
+  { name: 'auth.detachGoogle', statements: 1 },
+  async (db, userId: string): Promise<{ google: boolean; phone: boolean }> => {
+    const row = await one<{ google: boolean; phone: boolean }>(
+      db,
+      sql`WITH own AS (
+            SELECT EXISTS (SELECT 1 FROM auth_identities WHERE user_id = ${userId}::bigint AND provider = 2) AS google,
+                   -- A banned number (device_bans kind 2, the same keyed hash) is no way in: sign-in refuses it.
+                   EXISTS (SELECT 1 FROM auth_identities ai
+                            WHERE ai.user_id = ${userId}::bigint AND ai.provider = 1
+                              AND NOT EXISTS (SELECT 1 FROM device_bans b
+                                               WHERE b.kind = 2 AND b.value_hash = ai.subject_hash
+                                                 AND (b.expires_at IS NULL OR b.expires_at > now()))) AS phone
+          ), removed AS (
+            DELETE FROM auth_identities ai
+             USING own
+             WHERE ai.user_id = ${userId}::bigint AND ai.provider = 2 AND own.phone
+          )
+          SELECT own.google, own.phone FROM own`,
+    );
+    return row;
   },
 );
 
@@ -434,7 +560,8 @@ export interface UnderAgeResult {
 /**
  * An under-age sign-up, inside the caller's transaction (4 statements):
  * the account becomes a tombstone at once (status 8, `deleted_via` 4; no
- * birth date or gender was ever stored); its phone and Google identities
+ * birth date or gender was ever stored; the install campaign is cleared and
+ * the install source kept, as `account_purge()` does); its phone and Google identities
  * and this build's device key are refused for a year (the server's own
  * `device_bans` row of each, renewed by upsert, so an earlier expired ban
  * never blocks it and a permanent one is never shortened); then its sessions, devices and
@@ -446,7 +573,8 @@ export interface UnderAgeResult {
 export const closeUnderAge = defineQuery({ name: 'auth.closeUnderAge', statements: 4 }, async (tx, input: UnderAgeInput): Promise<UnderAgeResult> => {
   const closed = await maybeOne<{ id: string }>(
     tx,
-    sql`UPDATE users SET status = 8, deleted_at = now(), deleted_via = 4, birth_date = NULL, gender = NULL, country = NULL
+    sql`UPDATE users SET status = 8, deleted_at = now(), deleted_via = 4, birth_date = NULL, gender = NULL, country = NULL,
+                         install_campaign = NULL
          WHERE id = ${input.userId}::bigint AND status = 1 AND birth_date IS NULL
         RETURNING id::text`,
   );

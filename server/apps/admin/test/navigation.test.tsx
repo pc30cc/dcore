@@ -6,15 +6,15 @@ import { detail, SARA } from './userFixtures';
 
 /**
  * The panel's navigation for each seeded role: the W7d pages each one sees
- * (the grants as migrations 0002, 0024, 0026 and 0033 seed them, expanded
+ * (the grants as migrations 0002, 0024, 0026, 0033 and 0062 seed them, expanded
  * as the API expands them), `/moderation`, which opens the first moderation
  * page the role may open, and the user page's tabs that depend on the role.
  */
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
-  // users.chats is restricted (users.* does not cover it): 0033 grants it by name.
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'dashboard.revenue'],
+  // users.chats and users.bulk are restricted (users.* does not cover them): 0033 and 0062 grant them by name.
+  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],

@@ -1,13 +1,14 @@
 import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { campaignOf, deckOf, flagListOf, growthReader, settingsOf, summaryOf } from './growthFixtures';
+import { announcementOf, announcementSummaryOf, campaignOf, deckOf, flagListOf, growthReader, settingsOf, summaryOf } from './growthFixtures';
 import { page } from './moderationFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
 
 /**
- * The growth area in the navigation: Push campaigns for the roles holding
- * `campaigns.read` (the owner, admin, marketing), Feature flags and Deck
+ * The growth area in the navigation: Push campaigns and Announcements for
+ * the roles holding `campaigns.read` (the owner, admin, marketing), Feature
+ * flags and Deck
  * for `config.read` (the owner, admin), after the content pages in the
  * Product group and without the "Soon" placeholder; each address refuses
  * the other roles without asking the API, and `/growth` opens the first
@@ -17,7 +18,7 @@ import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'dashboard.revenue'],
+  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
@@ -32,6 +33,8 @@ const api = () =>
     'GET /v1/admin/campaigns': () => ({ items: [summaryOf('8')], nextCursor: null }),
     'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8') }),
     'GET /v1/admin/campaign-settings': () => settingsOf(),
+    'GET /v1/admin/announcements': () => ({ items: [announcementSummaryOf('8')], nextCursor: null }),
+    'GET /v1/admin/announcements/8': () => ({ announcement: announcementOf('8') }),
     'GET /v1/admin/flags': () => flagListOf([]),
     'GET /v1/admin/deck': () => deckOf(),
     'GET /v1/admin/plans': () => ({ items: [], catalog: { flags: [], quotas: [] } }),
@@ -43,21 +46,22 @@ const links = () =>
     .getAllByRole('link')
     .map((link) => [link.textContent?.trim(), link.getAttribute('href')] as const);
 
-const growthCalls = (fake: ReturnType<typeof api>) => fake.calls.filter((call) => /^\/v1\/admin\/(campaigns|campaign-settings|flags|deck)/.test(call.path));
+const growthCalls = (fake: ReturnType<typeof api>) => fake.calls.filter((call) => /^\/v1\/admin\/(campaigns|campaign-settings|announcements|flags|deck)/.test(call.path));
 
 beforeEach(() => {
   resetPanel();
 });
 
 describe('the growth area in the navigation', () => {
-  it.each(['superadmin', 'admin'])('gives a %s all three pages, after the content pages and before the app settings', async (role) => {
+  it.each(['superadmin', 'admin'])('gives a %s all four pages, after the content pages and before the app settings', async (role) => {
     as(role);
     renderPanel('/growth/campaigns', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Push campaigns' })).toBeTruthy();
     const all = links();
     const at = all.findIndex(([, href]) => href === '/growth/campaigns');
-    expect(all.slice(at, at + 3)).toEqual([
+    expect(all.slice(at, at + 4)).toEqual([
       ['Push campaigns', '/growth/campaigns'],
+      ['Announcements', '/growth/announcements'],
       ['Feature flags', '/growth/flags'],
       ['Deck', '/growth/deck'],
     ]);
@@ -67,13 +71,14 @@ describe('the growth area in the navigation', () => {
     expect(all.find(([, href]) => href === '/growth')).toBeUndefined();
   });
 
-  it('gives marketing the campaigns only, and refuses the flags and the deck without asking the API', async () => {
+  it('gives marketing the campaigns and the announcements only, and refuses the flags and the deck without asking the API', async () => {
     as('marketing');
     const fake = api();
     renderPanel('/growth/campaigns', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'Push campaigns' })).toBeTruthy();
     const hrefs = links().map(([, href]) => href);
     expect(hrefs).toContain('/growth/campaigns');
+    expect(hrefs).toContain('/growth/announcements');
     expect(hrefs).not.toContain('/growth/flags');
     expect(hrefs).not.toContain('/growth/deck');
     for (const path of ['/growth/flags', '/growth/deck']) {
@@ -87,7 +92,7 @@ describe('the growth area in the navigation', () => {
 
   it.each(['moderator', 'support', 'finance', 'analyst'])('hides it from a %s and refuses its addresses without asking the API', async (role) => {
     const fake = api();
-    for (const path of ['/growth', '/growth/campaigns', '/growth/campaigns/new', '/growth/campaigns/8', '/growth/flags', '/growth/deck']) {
+    for (const path of ['/growth', '/growth/campaigns', '/growth/campaigns/new', '/growth/campaigns/8', '/growth/announcements', '/growth/announcements/new', '/growth/announcements/8', '/growth/flags', '/growth/deck']) {
       resetPanel();
       as(role);
       renderPanel(path, fake);
@@ -121,6 +126,14 @@ describe('the growth area in the navigation', () => {
     renderPanel('/growth/campaigns/new', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'New campaign' })).toBeTruthy();
     expect(fake.calls.filter((call) => call.path === '/v1/admin/campaigns/new')).toHaveLength(0);
+  });
+
+  it('matches "new" before an announcement’s id', async () => {
+    as('marketing');
+    const fake = api();
+    renderPanel('/growth/announcements/new', fake);
+    expect(await screen.findByRole('heading', { level: 1, name: 'New announcement' })).toBeTruthy();
+    expect(fake.calls.filter((call) => call.path === '/v1/admin/announcements/new')).toHaveLength(0);
   });
 
   it('names it in Persian', async () => {

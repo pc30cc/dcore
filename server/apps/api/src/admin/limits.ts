@@ -3,8 +3,9 @@ import { HttpProblem } from '../lib/problem.js';
 import { adminIdOf } from '../routes/adminAuth.js';
 
 /**
- * Per-admin hourly limits of the sensitive views and lookups (a phone shown,
- * a chat shown, a phone or purchase looked up, an audit export). They fail
+ * Per-admin limits of the sensitive views and lookups (a phone shown, a chat
+ * shown, a phone or purchase looked up, an audit export), hourly unless the
+ * caller names another window (a person's data export: daily). They fail
  * closed: Valkey unreachable answers 503, a spent limit 429 with
  * `retry-after`. `refund()` gives the count back (a view that showed
  * nothing); it never throws, so a Valkey failure there cannot turn the
@@ -17,11 +18,11 @@ export interface AdminLimitTicket {
 
 const HOUR_MS = 3_600_000;
 
-export async function takeAdminLimit(app: FastifyInstance, request: FastifyRequest, name: string, cap: number): Promise<AdminLimitTicket> {
+export async function takeAdminLimit(app: FastifyInstance, request: FastifyRequest, name: string, cap: number, windowMs: number = HOUR_MS): Promise<AdminLimitTicket> {
   const key = app.keys.signInIpLimit(name, String(adminIdOf(request)));
   let verdict;
   try {
-    verdict = await app.limits.take([{ name, key, cap, windowMs: HOUR_MS }]);
+    verdict = await app.limits.take([{ name, key, cap, windowMs }]);
   } catch (error) {
     throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '30' }, cause: error });
   }

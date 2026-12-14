@@ -1,4 +1,4 @@
-import { errorCodeStatus, problem, type ErrorCode, type Problem, type ProblemInit } from '@app/shared';
+import { adminErrorCodeStatus, adminProblem, errorCodeStatus, isAdminErrorCode, problem, type AdminErrorCode, type ErrorCode, type Problem, type ProblemInit } from '@app/shared';
 
 export interface HttpProblemInit extends ProblemInit {
   /** Response headers that belong to the error, e.g. WWW-Authenticate or Retry-After. */
@@ -15,22 +15,24 @@ export interface HttpProblemInit extends ProblemInit {
 /**
  * An error that becomes an `application/problem+json` response. Throw it from
  * a handler or hook; the error handler renders it. `statusCode` makes Fastify
- * and its plugins treat it like their own HTTP errors.
+ * and its plugins treat it like their own HTTP errors. The code is one of the
+ * shared catalogue's or, from an admin route, one only the admin API sends.
  */
 export class HttpProblem extends Error {
-  readonly code: ErrorCode;
+  readonly code: ErrorCode | AdminErrorCode;
   readonly statusCode: number;
   readonly init: HttpProblemInit;
 
-  constructor(code: ErrorCode, init: HttpProblemInit = {}) {
+  constructor(code: ErrorCode | AdminErrorCode, init: HttpProblemInit = {}) {
     super(init.detail ?? code, init.cause === undefined ? undefined : { cause: init.cause });
     this.name = 'HttpProblem';
     this.code = code;
-    this.statusCode = init.status ?? errorCodeStatus[code];
+    this.statusCode = init.status ?? (isAdminErrorCode(code) ? adminErrorCodeStatus(code) : errorCodeStatus[code]);
     this.init = init;
   }
 
   toProblem(requestId: string, instance?: string): Problem {
-    return problem(this.code, { ...this.init, requestId, instance });
+    const init = { ...this.init, requestId, instance };
+    return isAdminErrorCode(this.code) ? adminProblem(this.code, init) : problem(this.code, init);
   }
 }

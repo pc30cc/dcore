@@ -15,12 +15,19 @@ import { requireScope, sessionOf } from '../services/session.js';
  * centre (never for the position). Nothing here logs the body. `loc:<uid>`
  * holds what was last written (cell, source, city, country): a report from
  * the same cell costs no statement and counts against no limit; a new cell
- * is one statement, at most one a minute.
+ * is one statement, at most one a minute. A city picked by hand after
+ * sign-up is held to one a week ({@link MANUAL_CITY_CHANGE_SECONDS}).
  */
 
 /** What was last written for the account, so an unchanged cell writes nothing. */
 const LOCATION_TTL_SECONDS = 30 * 24 * 3_600;
 export const LOCATION_CHANGE_SECONDS = 60;
+/**
+ * Once sign-up is over, a city picked by hand moves the home at most once in
+ * this long (a stay elsewhere is the `travel_mode` feature's); a position
+ * from the phone is never held back by it. Sign-up and its review pick freely.
+ */
+export const MANUAL_CITY_CHANGE_SECONDS = 7 * 24 * 3_600;
 
 export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
   const fullOnly = requireScope(app, app.account, ['full']);
@@ -81,6 +88,25 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       if (known === stamp) return result;
 
+      // A city by hand after sign-up: once a week (the own view, warm on any request after the first, says which).
+      const manualKey = app.keys.raw('rl', 'locm', session.userId);
+      let manualHeld = false;
+      if (body.source === 'city') {
+        const tally = request.pgTally;
+        if (tally?.budget !== undefined) tally.budget += 1;
+        const loaded = await scrubbed(() => app.account.load(session.userId));
+        if (loaded.cached && tally?.budget !== undefined) tally.budget -= 1;
+        const status = loaded.result.kind === 'account' ? loaded.result.view.status : undefined;
+        manualHeld = status === accountStatus.code('active') || status === accountStatus.code('snoozed');
+        if (manualHeld) {
+          const ttl = await app.redis.ttl(manualKey).catch((error: unknown) => {
+            request.log.warn({ err: error }, 'location: manual change limiter unavailable');
+            return -2;
+          });
+          if (ttl > 0) throw new HttpProblem('rate_limited', { detail: 'A city picked by hand changes at most once a week.', retryAfterSeconds: ttl });
+        }
+      }
+
       try {
         const allowed = await app.redis.set(app.keys.raw('rl', 'loc', session.userId), '1', 'EX', LOCATION_CHANGE_SECONDS, 'NX');
         if (allowed === null) {
@@ -94,7 +120,12 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
 
       await scrubbed(() => writeHomeLocation(app.pg, session.userId, { cell, centre, cityId: cityId ?? null, source, country }));
       await app.redis.set(key, stamp, 'EX', LOCATION_TTL_SECONDS).catch((error: unknown) => request.log.warn({ err: error }, 'location: last cell not cached'));
+      if (manualHeld) {
+        await app.redis.set(manualKey, '1', 'EX', MANUAL_CITY_CHANGE_SECONDS).catch((error: unknown) => request.log.warn({ err: error }, 'location: manual change not noted'));
+      }
       await app.account.changed(session.userId);
+      // The prepared deck was built around the old cell; the next page is built around the new one.
+      await app.cache.del(app.keys.raw('deck', session.userId), app.keys.raw('deckm', session.userId)).catch((error: unknown) => request.log.warn({ err: error }, 'location: deck queue not cleared'));
       return result;
     },
   );

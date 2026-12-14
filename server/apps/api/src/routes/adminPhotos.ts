@@ -27,6 +27,7 @@ import { personLocale, photoUrls, userRefOf } from '../admin/refs.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { rejectText } from '../services/me.js';
+import { queueReferralCheck } from '../services/referrals.js';
 import { adminIdOf } from './adminAuth.js';
 
 /**
@@ -151,6 +152,8 @@ async function decide(
     },
     { photoId },
   );
+  // An approved photo may qualify an invited account (best effort: the daily sweep checks it too).
+  if (outcome.outcome === 'decided' && current.status === photoStatus.code('approved')) await queueReferralCheck(app, request.log, outcome.userId);
   return { photo: { id: photoId, ...after }, sideEffects: worst(sideEffects, storage) };
 }
 

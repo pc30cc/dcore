@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConfigError, type ConfigIssue } from './env.js';
+import { ConfigError, envBoolean, envList, type ConfigIssue } from './env.js';
 
 /**
  * Store credentials (API and worker). Every variable is optional: a store
@@ -14,6 +14,10 @@ import { ConfigError, type ConfigIssue } from './env.js';
  * Cafe Bazaar: the package name, the app's RSA public key (base64 DER, as
  * Pishkhan shows it) and either the Pishkhan API token or the older OAuth
  * client with its refresh token.
+ *
+ * Play Integrity (API only, {@link playIntegrityEnvShape}): a switch that
+ * needs the Play package and service account, and an optional list of the
+ * app's signing-certificate digests.
  */
 
 const packageName = z
@@ -43,6 +47,20 @@ export const storeEnvShape = {
   BAZAAR_REFRESH_TOKEN: z.string().min(8).optional(),
 };
 
+/** A SHA-256 certificate digest as a Play Integrity verdict reports it: base64url, 43 characters (a trailing `=` is dropped). */
+const certificateDigest = z
+  .string()
+  .transform((value) => value.replace(/=$/, ''))
+  .pipe(z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'must be base64url SHA-256 certificate digests (43 characters each), as Play Integrity reports them'));
+
+/** Play Integrity on the sign-in code request; the API reads these, the worker does not. */
+export const playIntegrityEnvShape = {
+  /** Decode the play build's integrity token on a code request; needs PLAY_PACKAGE_NAME and PLAY_SERVICE_ACCOUNT_JSON. */
+  PLAY_INTEGRITY_ENABLED: envBoolean(false),
+  /** The release signing certificates' SHA-256 digests, comma-separated; empty: any certificate. */
+  PLAY_CERT_SHA256: envList().pipe(z.array(certificateDigest).max(10, 'lists at most 10 digests')),
+};
+
 type StoreEnv = {
   PLAY_PACKAGE_NAME?: string | undefined;
   PLAY_SERVICE_ACCOUNT_JSON?: string | undefined;
@@ -54,6 +72,8 @@ type StoreEnv = {
   BAZAAR_CLIENT_ID?: string | undefined;
   BAZAAR_CLIENT_SECRET?: string | undefined;
   BAZAAR_REFRESH_TOKEN?: string | undefined;
+  PLAY_INTEGRITY_ENABLED?: boolean | undefined;
+  PLAY_CERT_SHA256?: readonly string[] | undefined;
 };
 
 /** A Google service account: what signs the OAuth assertion of the Play Developer API. */
@@ -83,9 +103,17 @@ export interface BazaarStoreConfig {
   auth: BazaarAuth;
 }
 
+/** Play Integrity on the sign-in code request (with the Play store's package and service account). */
+export interface PlayIntegrityConfig {
+  /** Accepted signing-certificate digests (base64url, no padding); empty: any. */
+  certDigests: readonly string[];
+}
+
 export interface StoreConfig {
   play: PlayStoreConfig | undefined;
   bazaar: BazaarStoreConfig | undefined;
+  /** Undefined: switched off (PLAY_INTEGRITY_ENABLED), every code request's tier is `none`. */
+  playIntegrity?: PlayIntegrityConfig | undefined;
 }
 
 /** Google's OAuth token endpoint, where a service account exchanges its signed assertion for a token. */
@@ -116,7 +144,14 @@ export function parseGoogleServiceAccount(raw: string, variable: string): Google
 }
 
 /** The variables of each store, for checks and docs. */
-export const PLAY_ENV = ['PLAY_PACKAGE_NAME', 'PLAY_SERVICE_ACCOUNT_JSON', 'PLAY_RTDN_AUDIENCE', 'PLAY_RTDN_PUSH_SA_EMAIL'] as const;
+export const PLAY_ENV = [
+  'PLAY_PACKAGE_NAME',
+  'PLAY_SERVICE_ACCOUNT_JSON',
+  'PLAY_RTDN_AUDIENCE',
+  'PLAY_RTDN_PUSH_SA_EMAIL',
+  'PLAY_INTEGRITY_ENABLED',
+  'PLAY_CERT_SHA256',
+] as const;
 export const BAZAAR_ENV = [
   'BAZAAR_PACKAGE_NAME',
   'BAZAAR_RSA_PUBLIC_KEY',
@@ -140,6 +175,9 @@ export function storeConfigOf(env: StoreEnv): StoreConfig {
   }
   if (rtdn.every((v) => v !== undefined) && env.PLAY_PACKAGE_NAME === undefined) {
     issues.push({ variable: 'PLAY_PACKAGE_NAME', message: 'required with PLAY_RTDN_AUDIENCE' });
+  }
+  if (env.PLAY_INTEGRITY_ENABLED === true && playCore.some((v) => v === undefined)) {
+    issues.push({ variable: 'PLAY_INTEGRITY_ENABLED', message: 'requires PLAY_PACKAGE_NAME and PLAY_SERVICE_ACCOUNT_JSON' });
   }
   if (env.PLAY_PACKAGE_NAME !== undefined && env.PLAY_SERVICE_ACCOUNT_JSON !== undefined) {
     try {
@@ -177,5 +215,7 @@ export function storeConfigOf(env: StoreEnv): StoreConfig {
     bazaar = { packageName: env.BAZAAR_PACKAGE_NAME, rsaPublicKey: env.BAZAAR_RSA_PUBLIC_KEY, auth };
   }
   if (issues.length > 0) throw new ConfigError(issues);
-  return { play, bazaar };
+  const playIntegrity: PlayIntegrityConfig | undefined =
+    env.PLAY_INTEGRITY_ENABLED === true && play !== undefined ? { certDigests: [...new Set(env.PLAY_CERT_SHA256 ?? [])] } : undefined;
+  return { play, bazaar, playIntegrity };
 }

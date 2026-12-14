@@ -1,16 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
+import type { BoostKind } from '../../api/common.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
-import { boostPeriod } from './entitlements.js';
+import { boostPeriod, boostStamp, parseBoostStamp, type RunningBoost } from './entitlements.js';
 
 /**
- * Boosts in Valkey (kv-core), never in PostgreSQL unless the wallet pays:
+ * Boosts and spotlights in Valkey (kv-core), never in PostgreSQL unless the
+ * wallet pays:
  *
- * - `boost:<uid>`: the running boost's end (epoch ms), expiring with it;
- * - `bst:<h3_r5>`: the boosted people of a cell (uid → end ms), trimmed of
- *   ended boosts in the same MULTI that adds one; the deck worker reads
- *   `ZRANGEBYSCORE bst:<cell> <now> +inf` over the viewer's cells;
+ * - `boost:<uid>`: what runs, expiring with it: `<end ms>` for a boost,
+ *   `<end ms>:s` for a spotlight (a bare number is a boost, so a value
+ *   written before spotlights had their own stamp reads as one). One runs at
+ *   a time, either kind;
+ * - `bst:<h3_r5>`: the boosted people of a cell (uid → end ms), and
+ *   `spt:<h3_r5>` the spotlighted ones, each trimmed of ended entries in the
+ *   same MULTI that adds one; the deck worker reads
+ *   `ZRANGEBYSCORE bst:<cell> <now> +inf` and `spt:<cell>` over the
+ *   viewer's cells;
  * - `q:boost:<uid>:<yyyymm>`: the month's allowance used (the plan's
  *   `monthly_boosts`), counted with the shared quota script;
  * - `boost:lock:<uid>`: one start at a time, so two taps never spend twice.
@@ -21,10 +28,9 @@ const LOCK_MS = 15_000;
 
 const quotaScript = luaScript(new URL('../social/quota.lua', import.meta.url), 'quota', 1);
 
-/** The running boost's end, or null. */
-export async function runningBoost(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<number | null> {
-  const value = Number((await redis.get(keys.boostActive(userId))) ?? 0);
-  return Number.isFinite(value) && value > now ? value : null;
+/** What runs on the person, or null. */
+export async function runningBoost(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<RunningBoost | null> {
+  return parseBoostStamp(await redis.get(keys.boostActive(userId)), now);
 }
 
 /** Counts one boost of the month's allowance when it fits under `limit` (-1 unlimited, 0 none). */
@@ -42,12 +48,24 @@ export async function giveBackBoostAllowance(redis: Redis, keys: KeyBuilder, use
   await runScript(redis, quotaScript, [keys.quota('boost', userId, period.period)], [-1, period.ttlSeconds, -1]);
 }
 
-/** Starts a boost: its end on the person and, when the person's r5 cell is known, in that cell's zset (trimmed in the same MULTI). */
-export async function startBoost(redis: Redis, keys: KeyBuilder, userId: string, cellR5: string | null, endMs: number, now: number = Date.now()): Promise<void> {
+/**
+ * Starts a boost or a spotlight: its stamp on the person and, when the
+ * person's r5 cell is known, the person in that cell's zset of its kind
+ * (`bst:` or `spt:`), trimmed of ended entries in the same MULTI.
+ */
+export async function startBoost(
+  redis: Redis,
+  keys: KeyBuilder,
+  userId: string,
+  kind: BoostKind,
+  cellR5: string | null,
+  endMs: number,
+  now: number = Date.now(),
+): Promise<void> {
   const ttl = Math.max(1, endMs - now);
-  const multi = redis.multi().set(keys.boostActive(userId), String(endMs), 'PX', ttl);
+  const multi = redis.multi().set(keys.boostActive(userId), boostStamp(endMs, kind), 'PX', ttl);
   if (cellR5 !== null) {
-    const cell = keys.boosted(cellR5);
+    const cell = kind === 'spotlight' ? keys.spotlighted(cellR5) : keys.boosted(cellR5);
     multi.zadd(cell, endMs, userId).zremrangebyscore(cell, '-inf', now).pexpire(cell, ttl + 60_000, 'GT').pexpire(cell, ttl + 60_000, 'NX');
   }
   const replies = await multi.exec();

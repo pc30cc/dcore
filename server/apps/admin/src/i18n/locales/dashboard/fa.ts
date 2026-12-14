@@ -183,6 +183,28 @@ export const fa = {
   'stats.conversion.d30': 'تا ۳۰ روز',
   'stats.conversion.store': '{store}: {count}',
 
+  'stats.sources.title': 'ثبت\u200cنام به تفکیک منبع نصب',
+  'stats.sources.col.source': 'منبع نصب',
+  'stats.sources.row': '{count}، {share}',
+
+  'stats.ltv.title': 'ارزش طول عمر به تفکیک منبع نصب',
+  'stats.ltv.d7': 'تا ۷ روز',
+  'stats.ltv.d30': 'تا ۳۰ روز',
+  'stats.ltv.d90': 'تا ۹۰ روز',
+  'stats.ltv.note':
+    'درآمد خالص فروشگاه (پرداخت\u200cها منهای بازگشت وجه) به ازای هر ثبت\u200cنام، از خریدهایی که تا این تعداد روز پس از ثبت\u200cنام پرداخت شده\u200cاند. هر رقم یک بار نوشته می\u200cشود، وقتی گروه به اندازه\u200cی کافی قدیمی شده باشد: بازگشت وجه بعد از آن کم نمی\u200cشود.',
+
+  'stats.arppu.title': 'درآمد به ازای هر پرداخت\u200cکننده',
+  'stats.arppu.col.month': 'ماه',
+  'stats.arppu.payers': 'پرداخت\u200cکنندگان',
+  'stats.arppu.value': 'به ازای هر پرداخت\u200cکننده',
+
+  'stats.renewals.title': 'تمدیدهای ناموفق',
+  'stats.renewals.failed': 'ناموفق',
+  'stats.renewals.recovered': 'بازیابی\u200cشده',
+  'stats.renewals.share': 'بازیابی\u200cشده از ناموفق',
+  'stats.renewals.col': '{what}، {store}',
+
   'stats.moderation.title': 'ناظران',
   'stats.moderation.col.admin': 'مدیر',
   'stats.moderation.col.decisions': 'تصمیم‌ها',

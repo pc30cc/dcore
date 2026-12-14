@@ -3,6 +3,8 @@ import { utcDay } from '@app/shared/server';
 import type { Job } from 'bullmq';
 import { FIELDS_RESYNC_EVERY_MS, fieldsResyncJob } from '../content/fieldsResync.js';
 import { lkRebuildJob } from '../deck/likeBuckets.js';
+import { SOCIAL_MAP_EVERY_MS, socialMapJob, socialSweepJob } from '../deck/socialMap.js';
+import { TRAVEL_EXPIRE_EVERY_MS, travelExpireJob } from '../deck/travelExpire.js';
 import { takeLease } from '../lease.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -29,6 +31,11 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   filter columns walked again, unconsented answers of a field made
  *   sensitive deleted, a held-back card version bump applied
  *   (`content/fieldsResync.ts`).
+ * - `travel-expire` (every 5 minutes): stays elsewhere that have ended are
+ *   cleared, so discovery goes back home (`deck/travelExpire.ts`).
+ * - `social-map` (every 5 minutes): the social map's snapshot; `social-sweep`
+ *   (hourly): waves older than 30 days deleted, plans 6 h past their start
+ *   ended and deleted 30 days later (`deck/socialMap.ts`).
  */
 
 export const MAINT_QUEUE = 'maint';
@@ -196,6 +203,24 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
       repeat: { every: FIELDS_RESYNC_EVERY_MS },
       opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
     },
+    {
+      id: 'travel-expire',
+      name: 'travel-expire',
+      repeat: { every: TRAVEL_EXPIRE_EVERY_MS },
+      opts: { attempts: 2, backoff: { type: 'fixed', delay: 60_000 } },
+    },
+    {
+      id: 'social-map',
+      name: 'social-map',
+      repeat: { every: SOCIAL_MAP_EVERY_MS },
+      opts: { attempts: 2, backoff: { type: 'fixed', delay: 60_000 } },
+    },
+    {
+      id: 'social-sweep',
+      name: 'social-sweep',
+      repeat: { pattern: '37 * * * *', tz: 'UTC' },
+      opts: { attempts: 3, backoff: { type: 'exponential', delay: 10 * 60_000 } },
+    },
   ],
   async process(job: Job<{ day?: string }>, context) {
     switch (job.name) {
@@ -209,6 +234,12 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
         return lkRebuildJob(context);
       case 'fields-resync':
         return fieldsResyncJob(context, job);
+      case 'travel-expire':
+        return travelExpireJob(context);
+      case 'social-map':
+        return socialMapJob(context);
+      case 'social-sweep':
+        return socialSweepJob(context);
       default:
         throw new Error(`the maint queue has no job named "${job.name}"`);
     }

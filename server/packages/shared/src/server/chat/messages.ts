@@ -1,8 +1,11 @@
 import { messageSchema, wireTime, type Message } from '../../api/common.js';
-import { MESSAGE_BODY_MAX } from '../../api/chat.js';
+import { MESSAGE_BODY_MAX, VIEW_ONCE_DAYS } from '../../api/chat.js';
 import { isStorableText } from '../../api/social.js';
 import { messageFlags, messageKind } from '../../codes.js';
 import { callLineOf, decodeCallLineBody } from '../calls/callLine.js';
+import { cautionOf } from './cautions.js';
+import { decodeGifBody, gifMediaUrl } from './gif.js';
+import { decodeImageBody, decodeVoiceBody } from './media.js';
 import { idTime } from '../../ids.js';
 import type { PublicIds } from '../ids/publicId.js';
 import { StreamEntryError } from '../social/streams.js';
@@ -36,6 +39,10 @@ export const FLAG = {
   hidden: messageFlags.code('hidden'),
   warned: messageFlags.code('warned'),
   bodyRemoved: messageFlags.code('body_removed'),
+  viewOnce: messageFlags.code('view_once'),
+  viewOnceOpened: messageFlags.code('view_once_opened'),
+  viewOnceCleared: messageFlags.code('view_once_cleared'),
+  harsh: messageFlags.code('harsh'),
 } as const;
 
 /** One message as the database row holds it (ids as decimal strings). */
@@ -112,12 +119,61 @@ export function parseMessageEntry(fields: Record<string, string>): StoredMessage
 
 export interface MessageRenderContext {
   publicIds: Pick<PublicIds, 'user'>;
+  /** The media origin GIF files are served from (`https://host`); absent or null: a GIF carries its id only. */
+  gifOrigin?: string | null | undefined;
+  /** How view-once photos read; absent: the row's own marks, `VIEW_ONCE_DAYS` and the clock. */
+  viewOnce?: ViewOnceRead | undefined;
+}
+
+// ─── View-once photos ─────────────────────────────────────────────────────
+
+/** The `vo:<mediaId>` value the expiry sweep writes (an opening writes its time in ms). */
+export const VIEW_ONCE_EXPIRED_MARK = 'x';
+
+export interface ViewOnceRead {
+  /** `vo:<mediaId>` values read for these messages, by media id (absent: none read). */
+  marks?: ReadonlyMap<string, string> | undefined;
+  /** `chat.view_once_days`. */
+  days?: number | undefined;
+  /** The clock, ms. */
+  now?: number | undefined;
+  /** The messages are the list's copies (`lm:`), which keep no photo's body: the flag alone says view-once. */
+  listCopy?: boolean | undefined;
+}
+
+/** Whether a stored message is a view-once photo: flag 16, or `"vo":1` in its body. */
+export function isViewOnce(m: Pick<StoredMessage, 'kind' | 'flags' | 'body'>): boolean {
+  if (m.kind !== KIND.image) return false;
+  return (m.flags & FLAG.viewOnce) !== 0 || decodeImageBody(m.body)?.viewOnce === true;
+}
+
+export type ViewOnceState = 'new' | 'opened' | 'expired';
+
+/** The opening time a `vo:` value records, or null (none, or the sweep's mark). */
+export function viewOnceOpenedAt(mark: string | null | undefined): number | null {
+  if (!mark || !/^[1-9][0-9]{0,15}$/.test(mark)) return null;
+  return Number(mark);
+}
+
+/**
+ * Where a view-once photo stands. Opened: flag 32, or a `vo:` mark holding
+ * a time. Expired: never opened, and swept (flag 64 or the `x` mark) or
+ * older than `chat.view_once_days`.
+ */
+export function viewOnceStateOf(m: Pick<StoredMessage, 'id' | 'flags' | 'refId'>, read: ViewOnceRead = {}): ViewOnceState {
+  const mark = m.refId ? read.marks?.get(m.refId) : undefined;
+  if ((m.flags & FLAG.viewOnceOpened) !== 0 || viewOnceOpenedAt(mark) !== null) return 'opened';
+  if ((m.flags & FLAG.viewOnceCleared) !== 0 || mark === VIEW_ONCE_EXPIRED_MARK) return 'expired';
+  const days = read.days ?? VIEW_ONCE_DAYS;
+  const now = read.now ?? Date.now();
+  return now - idTime(m.id).getTime() >= days * 86_400_000 ? 'expired' : 'new';
 }
 
 /**
  * A stored message as either member reads it. A message hidden by
  * moderation, or whose body was removed after an unsend, keeps no text; a
- * call line becomes its `call` part.
+ * call line becomes its `call` part; a text message may carry a `caution`
+ * ({@link cautionOf}, from its flags and the body given here).
  */
 export function messageOf(ctx: MessageRenderContext, m: StoredMessage, extra: { clientId?: string | undefined } = {}): Message {
   const kind = messageKind.name(m.kind);
@@ -136,9 +192,43 @@ export function messageOf(ctx: MessageRenderContext, m: StoredMessage, extra: { 
     // The call line's summary (the calls module writes it); a body that is not one shows as a plain call line.
     const line = decodeCallLineBody(m.body);
     if (line && m.refId) message.call = callLineOf(m.refId, line, message.senderId);
+  } else if (m.kind === KIND.voice) {
+    // The recording is named by `media.id` (the row's ref), never as a reply; a removed one has no media.
+    delete message.refId;
+    const voice = hidden ? null : decodeVoiceBody(m.body);
+    if (voice && m.refId) message.media = { id: m.refId, mime: voice.mime, durationMs: voice.durationMs };
+  } else if (m.kind === KIND.image) {
+    // The photo is named by `media.id` (the row's ref), never as a reply; a removed one has no media.
+    delete message.refId;
+    const image = hidden ? null : decodeImageBody(m.body);
+    // A history page gives a taken-back photo without its body (no media), a list's copy never has one.
+    if (!hidden && m.refId && isViewOnce(m) && (image !== null || ctx.viewOnce?.listCopy === true)) {
+      // Its size and placeholder stay on the server; the file is opened once, through its own route.
+      const state = viewOnceStateOf(m, ctx.viewOnce);
+      message.media = { id: m.refId, mime: 'image/webp', viewOnce: true };
+      if (state === 'opened') message.media.opened = true;
+      if (state === 'expired') message.media.expired = true;
+    } else if (image && m.refId) {
+      message.media = { id: m.refId, mime: image.mime, w: image.width, h: image.height, blurhash: image.blurhash };
+    }
+  } else if (m.kind === KIND.gif) {
+    // The body is the id; the file is the media host's (`/gif/<id>/anim`), sized by the stored `<w>x<h>`.
+    // A body sent before ids were checked is shown as it was stored.
+    const gif = hidden ? null : decodeGifBody(m.body);
+    if (gif) {
+      message.body = gif.id;
+      if (ctx.gifOrigin) {
+        const size = gif.w !== undefined && gif.h !== undefined ? { w: gif.w, h: gif.h } : {};
+        message.media = { url: gifMediaUrl(ctx.gifOrigin, gif.id, 'anim'), mime: 'image/webp', ...size };
+      }
+    } else if (!hidden && m.body !== null) {
+      message.body = m.body;
+    }
   } else if (!hidden && m.body !== null) {
     message.body = m.body;
   }
+  const caution = cautionOf(m);
+  if (caution) message.caution = caution;
   return messageSchema.parse(message);
 }
 
@@ -146,9 +236,10 @@ export function messageOf(ctx: MessageRenderContext, m: StoredMessage, extra: { 
 export const PREVIEW_CHARS = 64;
 
 export function previewOf(m: Pick<StoredMessage, 'kind' | 'body'>): string {
-  if (m.body === null) return '';
-  // A call line's summary is short and the list renders it whole.
-  if (m.kind === KIND.call) return m.body;
+  // A recording's summary is not text: the list names the kind.
+  if (m.body === null || m.kind === KIND.voice || m.kind === KIND.image) return '';
+  // A call line's summary is short and the list renders it whole; so is a GIF's `<id> <w>x<h>`, which the list's media needs.
+  if (m.kind === KIND.call || m.kind === KIND.gif) return m.body;
   const chars = [...m.body];
   return chars.length <= PREVIEW_CHARS ? m.body : chars.slice(0, PREVIEW_CHARS).join('');
 }

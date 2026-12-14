@@ -5,7 +5,7 @@ import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, type PushDevice } from '../push/deliver.js';
 import { deckSettingsOf } from '../deck/settings.js';
-import { likeText, matchText, messageText, pushLocale, pushOverridesOf, requestText, supportText } from '../push/texts.js';
+import { likeText, matchText, messageText, nudgeText, pushLocale, pushOverridesOf, referralRewardText, reportOutcomeText, requestText, socialText, supportText } from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -14,7 +14,14 @@ import type { JobContext, QueueDefinition } from './types.js';
  * no-op (a like push waits half a minute and collapses a burst of likes into
  * one; a burst of messages is collapsed before its job is added, by the
  * sender's `push:m:` window). A support answer (`send.support.<messageId>`)
- * says only that the team answered and follows no push switch. The job reads where the push goes (one
+ * says only that the team answered and follows no push switch; an invite's reward
+ * (`send.referral.<inviteeId>`) names nobody and follows none either, nor
+ * does a closed report's outcome to its reporter (`send.report.<reportId>`:
+ * whether something was done, never what or to whom); social
+ * mode's pushes (a wave, a plan's request, acceptance, cancellation or
+ * removal) name nobody and follow the matches switch; a reminder of a quiet turn or of a new match nobody wrote in
+ * (`send.nudge.<conversationId>.<uid>.<day>`, queued by the chat sweep) follows the messages or the matches switch and
+ * names the other person only with previews. The job reads where the push goes (one
  * statement: the person's push switches, language and devices with a live
  * session), builds the text in each device's language and sends it through
  * FCM. Nothing is stored about the push itself.
@@ -50,10 +57,31 @@ export const pushJobSchema = z.discriminatedUnion('type', [
     messageId: ID,
     senderName: z.string().max(200).optional(),
     preview: z.string().max(400).optional(),
+    /** A view-once photo: with previews, the push names it as one. */
+    viewOnce: z.literal(true).optional(),
   }),
   z.object({ type: z.literal('request'), userId: ID, requestId: ID }),
+  // A quiet turn (`turn`) or a new match nobody wrote in (`match`), queued by `chat/nudge-sweep`
+  // (`send.nudge.<conversationId>.<uid>.<day>`); `peerName` is said only with previews on.
+  z.object({ type: z.literal('nudge'), userId: ID, conversationId: ID, kind: z.enum(['turn', 'match']), peerName: z.string().max(200).optional() }),
   // An answer from the support team: generic words only, never the answer.
   z.object({ type: z.literal('support'), userId: ID, ticketId: ID }),
+  // An invite's reward reached the inviter's wallet: generic words, naming nobody.
+  z.object({ type: z.literal('referral_reward'), userId: ID }),
+  // A report the person filed was closed (`send.report.<reportId>`): whether something was done, never what or to whom.
+  z.object({ type: z.literal('report_outcome'), userId: ID, reportId: ID, outcome: z.enum(['actioned', 'reviewed']) }),
+  // Social mode, naming nobody: a wave received (`send.social.<uid>.<hour>`, one an hour at most); a request to join
+  // the person's plan (`send.social.plan.<planId>.<hour>`, one an hour at most per plan); the host accepted the
+  // person (`send.social.accepted.<planId>.<uid>`); a plan the person was going to was cancelled
+  // (`send.social.cancelled.<planId>.<uid>`); with `reason` (the panel's words of it in each language), the person's
+  // own plan was removed by the team (`send.social.removed.<planId>`).
+  z.object({
+    type: z.literal('social'),
+    userId: ID,
+    kind: z.enum(['wave', 'plan_request', 'plan_accepted', 'plan_cancelled']),
+    planId: ID.optional(),
+    reason: z.object({ en: z.string().min(1).max(300), fa: z.string().min(1).max(300), tr: z.string().min(1).max(300) }).optional(),
+  }),
 ]);
 export type PushJob = z.infer<typeof pushJobSchema>;
 
@@ -75,14 +103,22 @@ export interface PushJobOptions {
   settleMs?: number | undefined;
 }
 
-/** The push switch each type follows; a support answer follows none (the person asked; the phone's account channel can be muted). */
+/**
+ * The push switch each type follows; a support answer, an invite's reward and a report's outcome follow none (the phone's
+ * account channel can be muted). A reminder follows the switch of its channel: messages for a turn, matches for a match.
+ */
 const FLAG = {
   like: notifyFlags.code('likes'),
   match: notifyFlags.code('matches'),
   message: notifyFlags.code('messages'),
   request: notifyFlags.code('messages'),
   support: null,
+  referral_reward: null,
+  report_outcome: null,
+  // A wave is the start of a match: the matches switch.
+  social: notifyFlags.code('matches'),
 } as const;
+const NUDGE_FLAG = { turn: notifyFlags.code('messages'), match: notifyFlags.code('matches') } as const;
 const PREVIEWS = notifyFlags.code('previews');
 
 export class PushRetryError extends Error {
@@ -132,7 +168,7 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
 }
 
 /** The job data's words a push would have shown: never kept with a job that failed for good. */
-export const PUSH_TEXT_FIELDS = ['preview', 'senderName', 'peerName', 'peerPhotoUrl'] as const;
+export const PUSH_TEXT_FIELDS = ['preview', 'senderName', 'peerName', 'peerPhotoUrl', 'reason'] as const;
 
 /**
  * Runs a push job's attempt; when it fails and no attempt is left (and it was
@@ -190,7 +226,7 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
 
   const target = await pushTargetsOf(services.pg, data.userId);
   if (!target) return { outcome: 'skipped', reason: 'no_account' };
-  const flag = FLAG[data.type];
+  const flag = data.type === 'nudge' ? NUDGE_FLAG[data.kind] : FLAG[data.type];
   if (flag !== null && (target.notifyFlags & flag) === 0) return { outcome: 'skipped', reason: 'switched_off' };
   if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
   const previews = (target.notifyFlags & PREVIEWS) !== 0;
@@ -208,12 +244,20 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload(
           'message',
           { conversationId: data.conversationId, messageId: data.messageId },
-          { text: messageText(locale, previews, data.senderName, data.preview, own) },
+          { text: messageText(locale, previews, data.senderName, data.preview, own, data.viewOnce === true) },
         );
       case 'request':
         return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale, own) });
+      case 'nudge':
+        return pushPayload('nudge', { conversationId: data.conversationId, kind: data.kind }, { text: nudgeText(locale, data.kind, previews, data.peerName, own) });
       case 'support':
         return pushPayload('support', { ticketId: data.ticketId }, { text: supportText(locale, own) });
+      case 'referral_reward':
+        return pushPayload('referral_reward', {}, { text: referralRewardText(locale, own) });
+      case 'report_outcome':
+        return pushPayload('report_outcome', { reportId: data.reportId, outcome: data.outcome }, { text: reportOutcomeText(locale, data.outcome, own) });
+      case 'social':
+        return pushPayload('social', { kind: data.kind, ...(data.planId ? { planId: data.planId } : {}) }, { text: socialText(locale, data.kind, own, data.reason?.[locale]) });
     }
   };
 

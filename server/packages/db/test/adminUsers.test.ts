@@ -1,13 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accountView, adminDecideTexts, adminUserListStatement, createPool, runMigrations, sql, type Pool } from '../src/index.js';
+import { accountView, adminBulkState, adminDecideTexts, adminUserListStatement, createPool, insertPersonAuditRow, instrumentPool, runMigrations, sql, statementCounter, type Pool } from '../src/index.js';
 import { createTempDatabase, hasDatabase, requireSetup, type TempDatabase } from './support.js';
 
 /**
  * Migration 0026 on the real migrations: profile_text_decide() in every
  * case, the reject codes in account_view(), and the plans of the user list's
- * filters and the name search (each from its index, never a scan of users).
+ * filters and the name search (each from its index, never a scan of users);
+ * then an audit row about a person, written only while the account stands.
+ * Migration 0062: users.bulk on the admin role by name, the person's
+ * language in the list's summary, and the state a bulk step reads.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -56,12 +60,16 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
     ]);
     for (const [position, answer, status] of options.prompts ?? []) {
       const prompt = await scalar<number>(`INSERT INTO prompt_defs (i18n) VALUES ('{"en": "Q"}') RETURNING id AS v`);
-      await client.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, answer, audio_ms, status) VALUES ($1, $2, $3, $4, $5, $6)`, [
+      // A null answer is a voice answer: a recording, its type and its length (0047).
+      const voice = answer === null;
+      await client.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, answer, audio_id, audio_mt, audio_ms, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [
         id,
         position,
         prompt,
         answer,
-        answer === null ? 5_000 : null,
+        voice ? 900_000 + position : null,
+        voice ? 1 : null,
+        voice ? 5_000 : null,
         status,
       ]);
     }
@@ -217,5 +225,62 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
     expect(await scalar<number>(`SELECT count(*)::integer AS v FROM admin_name_search('Xavier Quinto', 50)`)).toBe(0);
     // A near name is found, nearest first.
     expect(await scalar<string>(`SELECT (SELECT p.display_name FROM admin_name_search('Elif Sahin 4648', 1) n JOIN profiles p USING (user_id)) AS v`)).toBe('Elif Sahin 4648');
+  });
+
+  it('writes an audit row about a person only while the account is neither deleted nor purged, with the admin’s name, in one statement', async (ctx) => {
+    if (!ready) ctx.skip();
+    const counted = instrumentPool(createPool({ connectionString: db.url, applicationName: 'db-test-audit', max: 1 }), statementCounter);
+    try {
+      const adminId = await scalar<number>(`INSERT INTO admin_users (email, display_name, password_hash) VALUES ('export@example.com', 'Export Admin', '$argon2id$x') RETURNING id AS v`);
+      const row = (targetId: string) => ({ id: null, adminId, sessionId: null, ip: null, targetType: 1, targetId, action: 'user.export', detail: { exportId: '1', messages: false } });
+      const rows = (targetId: string) => scalar<number>(`SELECT count(*)::integer AS v FROM audit_log WHERE target_id = $1::bigint AND action = 'user.export'`, [targetId]);
+
+      const live = await person();
+      const { result, tally } = await statementCounter.measure(() => insertPersonAuditRow(counted, live, row(live)));
+      expect(result).toEqual({ written: true, adminName: 'Export Admin' });
+      expect(tally.statements).toBe(1);
+      expect(await rows(live)).toBe(1);
+
+      const deleted = await person();
+      await client.query(`UPDATE users SET status = 7, deleted_at = now() WHERE id = $1`, [deleted]);
+      const purged = await scalar<string>(`INSERT INTO users (id, status, deleted_at) VALUES (id_next(), 8, now()) RETURNING id::text AS v`);
+      const missing = await newId();
+      for (const userId of [deleted, purged, missing]) {
+        expect(await insertPersonAuditRow(counted, userId, row(userId))).toEqual({ written: false, adminName: null });
+        expect(await rows(userId)).toBe(0);
+      }
+    } finally {
+      await counted.end();
+    }
+  });
+
+  it('grants users.bulk to the admin role by name, to no other role, and re-runs as a no-op', async (ctx) => {
+    if (!ready) ctx.skip();
+    const holders = async () =>
+      (await client.query<{ key: string }>(`SELECT r.key FROM admin_role_permissions p JOIN admin_roles r ON r.id = p.role_id WHERE p.permission = 'users.bulk' ORDER BY r.key`)).rows.map(
+        (r) => r.key,
+      );
+    expect(await holders()).toEqual(['admin']);
+    const before = await scalar<string>(`SELECT count(*)::text AS v FROM admin_role_permissions`);
+    await client.query(readFileSync(new URL('../migrations/0062_admin_user_bulk.sql', import.meta.url), 'utf8'));
+    expect(await holders()).toEqual(['admin']);
+    expect(await scalar<string>(`SELECT count(*)::text AS v FROM admin_role_permissions`)).toBe(before);
+    expect(await scalar<string[]>(`SELECT array_agg(p.permission ORDER BY p.permission) AS v FROM admin_role_permissions p JOIN admin_roles r ON r.id = p.role_id WHERE r.key = 'superadmin'`)).toEqual(['*']);
+  });
+
+  it("carries the person's language in the list's summary, and reads a bulk step's state in one statement", async (ctx) => {
+    if (!ready) ctx.skip();
+    const counted = instrumentPool(createPool({ connectionString: db.url, applicationName: 'db-test-bulk', max: 1 }), statementCounter);
+    try {
+      const id = await person({ name: 'Bulk State' });
+      await client.query(`UPDATE users SET locale = 'tr', is_shadowbanned = true WHERE id = $1`, [id]);
+      expect(await scalar<string>(`SELECT admin_user_summary(u) ->> 'locale' AS v FROM users u WHERE u.id = $1`, [id])).toBe('tr');
+      const { result, tally } = await statementCounter.measure(() => adminBulkState(counted, id));
+      expect(tally.statements).toBe(1);
+      expect(result).toEqual({ ref: { id, status: 3, name: 'Bulk State', photo: null }, status: 3, shadowbanned: true, locale: 'tr' });
+      expect(await adminBulkState(counted, await newId())).toBeNull();
+    } finally {
+      await counted.end();
+    }
   });
 });

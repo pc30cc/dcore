@@ -21,6 +21,14 @@ import {
   markHiddenFromDecks,
   markProfilesChanged,
   cardChangedSince,
+  idBucket,
+  flagBucket,
+  readShowCounts,
+  SHOW_BUCKETS,
+  SHOW_COUNTS_TTL_SECONDS,
+  showBucket,
+  showBucketsOf,
+  utcDay,
   PROFILE_CHANGE_SLACK_MS,
   readDeck,
   readDeckHead,
@@ -214,6 +222,53 @@ describe.skipIf(!hasRedis)('deck state in Valkey (prefixed keys)', () => {
     await dropFromDeck(redis, keys, '77', ['99', '20']);
     expect(await redis.lrange(keys.deckQueue('77'), 0, -1)).toEqual(['40']);
     expect(await redis.hexists(keys.deckMeta('77'), '20')).toBe(0);
+  });
+
+  it('counts the day\'s shows in the deck pipeline only when asked, in buckets that live two days', async () => {
+    const now = Date.UTC(2026, 11, 12, 10);
+    const day = utcDay(now);
+    await redis.rpush(keys.deckQueue('88'), '501', '502', '503');
+    await redis.hset(keys.deckMeta('88'), { '501': '1::0', '502': '1::0', '503': '1::0' });
+    // Without a day nothing is counted.
+    expect(await dropFromDeck(redis, keys, '88', ['501'])).toEqual({ showsError: null });
+    expect((await readShowCounts(redis, keys, ['501'], now)).size).toBe(0);
+    expect(await redis.exists(keys.showCounts(day, showBucket('501')))).toBe(0);
+
+    expect(await dropFromDeck(redis, keys, '88', ['502', '503'], now)).toEqual({ showsError: null });
+    expect(await redis.lrange(keys.deckQueue('88'), 0, -1)).toEqual([]);
+    await dropFromDeck(redis, keys, '99', ['502'], now + 1_000);
+    const counts = await readShowCounts(redis, keys, ['501', '502', '503', '504'], now);
+    expect(Object.fromEntries(counts)).toEqual({ '502': 2, '503': 1 });
+    const ttl = await redis.ttl(keys.showCounts(day, showBucket('502')));
+    expect(ttl).toBeGreaterThan(SHOW_COUNTS_TTL_SECONDS - 10);
+    expect(ttl).toBeLessThanOrEqual(SHOW_COUNTS_TTL_SECONDS);
+    // NX: a later count does not push the bucket's life out.
+    await redis.expire(keys.showCounts(day, showBucket('502')), 100);
+    await dropFromDeck(redis, keys, '99', ['502'], now);
+    expect(await redis.ttl(keys.showCounts(day, showBucket('502')))).toBeLessThanOrEqual(100);
+    // The next UTC day starts from nothing.
+    expect((await readShowCounts(redis, keys, ['502'], now + 86_400_000)).size).toBe(0);
+
+    // A broken bucket is answered, never thrown, and the queue is still updated.
+    const broken = '777';
+    await redis.set(keys.showCounts(day, showBucket(broken)), 'not a hash');
+    await redis.rpush(keys.deckQueue('88'), broken);
+    const answer = await dropFromDeck(redis, keys, '88', [broken], now);
+    expect(answer.showsError).toBeInstanceOf(Error);
+    expect(await redis.lrange(keys.deckQueue('88'), 0, -1)).toEqual([]);
+  });
+
+  it('spreads ids over 64 stable buckets, apart from the feature flags\' buckets', () => {
+    const ids = Array.from({ length: 2_000 }, (_, i) => String(10_000 + i));
+    const buckets = new Set(ids.map(showBucket));
+    expect(SHOW_BUCKETS).toBe(64);
+    expect(buckets.size).toBe(SHOW_BUCKETS);
+    expect([...buckets].every((b) => b >= 0 && b < SHOW_BUCKETS)).toBe(true);
+    expect(showBucket('12345')).toBe(showBucket('12345'));
+    expect(showBucket('12345')).toBe(idBucket('shw', '12345', 64));
+    expect(flagBucket('deck.trial', '12345')).toBe(idBucket('deck.trial', '12345', 100));
+    const groups = showBucketsOf(ids);
+    expect([...groups.values()].flat().sort()).toEqual([...ids].sort());
   });
 
   it('remembers hides for the life of a queue only, trimmed in the same write', async () => {

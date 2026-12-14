@@ -138,19 +138,31 @@ export interface AdminCredentials {
   disabled: boolean;
   locked: boolean;
   totpEnabled: boolean;
+  /** The account has a passkey of the relying party id asked about (false when none was named). */
+  passkey: boolean;
 }
 
-/** What a password check needs, by e-mail (lower case); null when there is no such admin. */
-export const adminCredentials = defineQuery({ name: 'admin.credentials', statements: 1 }, async (db, email: string): Promise<AdminCredentials | null> => {
-  const row = await maybeOne<{ id: number; password_hash: string | null; disabled: boolean; locked: boolean; totp_enabled: boolean }>(
-    db,
-    sql`SELECT u.id, u.password_hash, u.disabled_at IS NOT NULL AS disabled,
-               coalesce(u.locked_until > now(), false) AS locked, u.totp_enabled_at IS NOT NULL AS totp_enabled
-          FROM admin_users u
-         WHERE u.email = ${email}::text`,
-  );
-  return row ? { id: Number(row.id), passwordHash: row.password_hash, disabled: row.disabled, locked: row.locked, totpEnabled: row.totp_enabled } : null;
-});
+/**
+ * What a password check needs, by e-mail (lower case); null when there is no
+ * such admin. `passkeyRpId`: whether the account has a passkey of that
+ * relying party id is read in the same statement.
+ */
+export const adminCredentials = defineQuery(
+  { name: 'admin.credentials', statements: 1 },
+  async (db, email: string, passkeyRpId: string | null = null): Promise<AdminCredentials | null> => {
+    const row = await maybeOne<{ id: number; password_hash: string | null; disabled: boolean; locked: boolean; totp_enabled: boolean; passkey: boolean }>(
+      db,
+      sql`SELECT u.id, u.password_hash, u.disabled_at IS NOT NULL AS disabled,
+                 coalesce(u.locked_until > now(), false) AS locked, u.totp_enabled_at IS NOT NULL AS totp_enabled,
+                 EXISTS (SELECT 1 FROM admin_passkeys p WHERE p.admin_id = u.id AND p.rp_id = ${passkeyRpId}::text) AS passkey
+            FROM admin_users u
+           WHERE u.email = ${email}::text`,
+    );
+    return row
+      ? { id: Number(row.id), passwordHash: row.password_hash, disabled: row.disabled, locked: row.locked, totpEnabled: row.totp_enabled, passkey: row.passkey }
+      : null;
+  },
+);
 
 export interface LockPolicy {
   /** Failures (wrong password or wrong code) that lock the account. */

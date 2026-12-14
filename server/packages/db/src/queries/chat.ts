@@ -133,7 +133,7 @@ export const historyPage = defineQuery({ name: 'chat.historyPage', statements: 1
                CASE WHEN g.state = 1 AND g.visible THEN
                  (SELECT coalesce(jsonb_agg(jsonb_build_array(r.id::text, r.sender_id::text, r.ref_id::text, r.kind, r.flags,
                            -- A body its sender took back reads as gone on every page, before the clear job removes it.
-                           CASE WHEN r.body IS NOT NULL AND r.kind IN (1, 4, 6, 7)
+                           CASE WHEN r.body IS NOT NULL AND r.kind IN (1, 2, 3, 4, 6, 7)
                                      AND EXISTS (SELECT 1 FROM messages u
                                                   WHERE u.match_id = ${q.matchId}::bigint AND u.kind = 8 AND u.ref_id = r.id
                                                     AND u.sender_id = r.sender_id
@@ -162,13 +162,32 @@ export const historyPage = defineQuery({ name: 'chat.historyPage', statements: 1
   };
 });
 
-/** Who sent a message (the unsend check, when the message is durable already); null when there is no such message. */
-export const messageSender = defineQuery({ name: 'chat.messageSender', statements: 1 }, async (db, matchId: string, messageId: string): Promise<string | null> => {
-  const row = await maybeOne<{ sender: string }>(
+export interface MessageOrigin {
+  senderId: string;
+  kind: number;
+  refId: string | null;
+}
+
+/** Who sent a message, its kind and ref (the unsend check, when the message is durable already); null when there is no such message. */
+export const messageSender = defineQuery({ name: 'chat.messageSender', statements: 1 }, async (db, matchId: string, messageId: string): Promise<MessageOrigin | null> => {
+  const row = await maybeOne<{ sender: string; kind: number; ref: string | null }>(
     db,
-    sql`SELECT y.sender_id::text AS sender FROM messages y WHERE y.match_id = ${matchId}::bigint AND y.id = ${messageId}::bigint`,
+    sql`SELECT y.sender_id::text AS sender, y.kind::integer AS kind, y.ref_id::text AS ref
+          FROM messages y WHERE y.match_id = ${matchId}::bigint AND y.id = ${messageId}::bigint`,
   );
-  return row?.sender ?? null;
+  return row ? { senderId: row.sender, kind: Number(row.kind), refId: row.ref ?? null } : null;
+});
+
+/** Whether a voice or photo message names this file (the orphan check, once the stream is durable past its send window). */
+export const recordingSent = defineQuery({ name: 'chat.recordingSent', statements: 1 }, async (db, matchId: string, mediaId: string): Promise<boolean> => {
+  const row = await one<{ yes: boolean }>(
+    db,
+    sql`SELECT EXISTS (SELECT 1 FROM messages y
+                        WHERE y.match_id = ${matchId}::bigint AND y.kind IN (2, 3) AND y.ref_id = ${mediaId}::bigint
+                          -- Sent after its upload: older partitions are skipped.
+                          AND y.id > ${mediaId}::bigint) AS yes`,
+  );
+  return row.yes === true;
 });
 
 // ─── The write-behind writer ──────────────────────────────────────────────
@@ -292,6 +311,89 @@ export const conversationTails = defineQuery(
   },
 );
 
+// ─── Quiet-turn reminders ─────────────────────────────────────────────────
+
+export interface NudgeCandidate {
+  matchId: string;
+  /** Whom the reminder is for. */
+  userId: string;
+  /** Read the conversation's newest message too (Valkey holds no copy of it). */
+  withLast: boolean;
+}
+
+export interface NudgeFactsRow {
+  matchId: string;
+  userId: string;
+  peerId: string;
+  lo: string;
+  hi: string;
+  state: number;
+  flags: number;
+  /** can_see() (context 1) both ways: blocks, bans, deletion, snooze and shadowbans. */
+  visible: boolean;
+  notifyFlags: number;
+  /** Where the person's day is (as campaigns read it). */
+  cityId: number | null;
+  country: string | null;
+  peerName: string | null;
+  /** The newest message, as conversationTails reads it: null when there is none, or when it was not asked for. */
+  last: MessageRow | null;
+}
+
+/**
+ * What the reminder sweep checks for each candidate, in one statement: the
+ * conversation (a person who is not one of its two gets no row), whether
+ * both people may see each other, the person's switches and zone, the
+ * peer's display name and, where asked, the newest message.
+ */
+export const nudgeFacts = defineQuery({ name: 'chat.nudgeFacts', statements: 1 }, async (db, candidates: readonly NudgeCandidate[]): Promise<NudgeFactsRow[]> => {
+  if (candidates.length === 0) return [];
+  const rows = await many<{
+    match_id: string;
+    user_id: string;
+    peer_id: string;
+    lo: string;
+    hi: string;
+    state: number;
+    flags: number;
+    visible: boolean;
+    notify_flags: number;
+    city_id: number | null;
+    country: string | null;
+    peer_name: string | null;
+    last: unknown;
+  }>(
+    db,
+    sql`SELECT m.id::text AS match_id, x.u::text AS user_id, p.peer::text AS peer_id, m.user_lo::text AS lo, m.user_hi::text AS hi,
+               m.state, m.flags, (can_see(x.u, p.peer, 1) AND can_see(p.peer, x.u, 1)) AS visible,
+               u.notify_flags, l.home_city_id AS city_id, coalesce(u.country, l.country) AS country,
+               pf.display_name AS peer_name,
+               CASE WHEN x.w THEN ${lastOf(sql`m.id`)} END AS last
+          FROM unnest(${candidates.map((c) => c.matchId)}::bigint[], ${candidates.map((c) => c.userId)}::bigint[],
+                      ${candidates.map((c) => c.withLast)}::boolean[]) AS x(m, u, w)
+          JOIN matches m ON m.id = x.m AND x.u IN (m.user_lo, m.user_hi)
+         CROSS JOIN LATERAL (SELECT CASE WHEN m.user_lo = x.u THEN m.user_hi ELSE m.user_lo END AS peer) p
+          JOIN users u ON u.id = x.u
+          LEFT JOIN user_locations l ON l.user_id = x.u
+          LEFT JOIN profiles pf ON pf.user_id = p.peer`,
+  );
+  return rows.map((r) => ({
+    matchId: r.match_id,
+    userId: r.user_id,
+    peerId: r.peer_id,
+    lo: r.lo,
+    hi: r.hi,
+    state: Number(r.state),
+    flags: Number(r.flags),
+    visible: r.visible,
+    notifyFlags: Number(r.notify_flags),
+    cityId: r.city_id === null ? null : Number(r.city_id),
+    country: r.country,
+    peerName: r.peer_name,
+    last: r.last === null || r.last === undefined ? null : (rowsOf(r.match_id, [r.last])[0] ?? null),
+  }));
+});
+
 // ─── Conversation settings ────────────────────────────────────────────────
 
 export interface ConversationFlagsWrite {
@@ -399,11 +501,19 @@ export const setConversationFlags = defineQuery(
  * or either of its people (the conversation is kept as it is, as the purge
  * paths keep it): `held` then, and the caller tries again later. `cleared`
  * when it was cleared now, `nothing` when there was nothing to clear.
+ * `mediaId` names the file of a voice or photo message of the sender's
+ * (cleared now or before), which the caller deletes; null otherwise, and
+ * while held.
  */
+export interface UnsentClear {
+  outcome: 'cleared' | 'held' | 'nothing';
+  mediaId: string | null;
+}
+
 export const clearUnsentBody = defineQuery(
   { name: 'chat.clearUnsentBody', statements: 1 },
-  async (db, matchId: string, messageId: string, senderId: string): Promise<'cleared' | 'held' | 'nothing'> => {
-    const row = await one<{ outcome: string }>(
+  async (db, matchId: string, messageId: string, senderId: string): Promise<UnsentClear> => {
+    const row = await one<{ outcome: string; media: string | null }>(
       db,
       sql`WITH m AS (SELECT x.id, x.user_lo, x.user_hi FROM matches x WHERE x.id = ${matchId}::bigint),
                held AS (SELECT EXISTS (SELECT 1 FROM legal_holds h, m
@@ -411,12 +521,71 @@ export const clearUnsentBody = defineQuery(
                                           AND (h.match_id = m.id OR h.user_id = m.user_lo OR h.user_id = m.user_hi)) AS yes),
                up AS (UPDATE messages SET body = NULL, flags = flags | 8
                        WHERE match_id = ${matchId}::bigint AND id = ${messageId}::bigint AND sender_id = ${senderId}::bigint
-                         -- Every kind with a body of its sender's (text, GIF, a like's note, a reaction), as the history hides them.
-                         AND kind IN (1, 4, 6, 7) AND (flags & 8) = 0 AND NOT (SELECT yes FROM held)
-                      RETURNING 1)
-          SELECT CASE WHEN (SELECT yes FROM held) THEN 'held' WHEN EXISTS (SELECT 1 FROM up) THEN 'cleared' ELSE 'nothing' END AS outcome`,
+                         -- Every kind with a body of its sender's (text, photo, voice, GIF, a like's note, a reaction), as the history hides them.
+                         AND kind IN (1, 2, 3, 4, 6, 7) AND (flags & 8) = 0 AND NOT (SELECT yes FROM held)
+                      RETURNING 1),
+               media AS (SELECT y.ref_id::text AS ref FROM messages y
+                          WHERE y.match_id = ${matchId}::bigint AND y.id = ${messageId}::bigint AND y.sender_id = ${senderId}::bigint
+                            AND y.kind IN (2, 3) AND NOT (SELECT yes FROM held))
+          SELECT CASE WHEN (SELECT yes FROM held) THEN 'held' WHEN EXISTS (SELECT 1 FROM up) THEN 'cleared' ELSE 'nothing' END AS outcome,
+                 (SELECT ref FROM media) AS media`,
     );
-    return row.outcome === 'held' ? 'held' : row.outcome === 'cleared' ? 'cleared' : 'nothing';
+    const outcome = row.outcome === 'held' ? 'held' : row.outcome === 'cleared' ? 'cleared' : 'nothing';
+    return { outcome, mediaId: row.media ?? null };
+  },
+);
+
+/** A view-once photo the recipient opened: flag 32 (one UPDATE of its row); `nothing` when it is not there or already marked. */
+export const markViewOnceOpened = defineQuery(
+  { name: 'chat.markViewOnceOpened', statements: 1 },
+  async (db, matchId: string, messageId: string): Promise<'marked' | 'nothing'> => {
+    const rows = await many<{ ok: number }>(
+      db,
+      sql`UPDATE messages SET flags = flags | 32
+           WHERE match_id = ${matchId}::bigint AND id = ${messageId}::bigint AND kind = 2 AND (flags & 16) <> 0 AND (flags & 32) = 0
+          RETURNING 1 AS ok`,
+    );
+    return rows.length > 0 ? 'marked' : 'nothing';
+  },
+);
+
+export interface ViewOnceClearItem {
+  matchId: string;
+  messageId: string;
+}
+
+/**
+ * View-once photos whose files are to be deleted, in one statement: each
+ * row gets `bits` (64, file deleted; with 32 for one that was opened)
+ * unless a legal hold names its conversation or either person. The ones
+ * held are returned (their files stay); a row already marked is left as
+ * it is.
+ */
+export const clearViewOnce = defineQuery(
+  { name: 'chat.clearViewOnce', statements: 1 },
+  async (db, items: readonly ViewOnceClearItem[], bits: number): Promise<{ held: ViewOnceClearItem[]; marked: number }> => {
+    if (items.length === 0) return { held: [], marked: 0 };
+    const rows = await many<{ match_id: string; id: string; held: boolean; marked: boolean }>(
+      db,
+      sql`WITH items AS (SELECT DISTINCT t.match_id, t.id FROM unnest(${items.map((i) => i.matchId)}::bigint[], ${items.map((i) => i.messageId)}::bigint[]) AS t(match_id, id)),
+               held AS (SELECT i.match_id, i.id,
+                               EXISTS (SELECT 1 FROM matches x, legal_holds h
+                                        WHERE x.id = i.match_id AND h.released_at IS NULL
+                                          AND (h.match_id = x.id OR h.user_id = x.user_lo OR h.user_id = x.user_hi)) AS yes
+                          FROM items i),
+               up AS (UPDATE messages m SET flags = m.flags | ${bits}::smallint
+                        FROM held
+                       WHERE m.match_id = held.match_id AND m.id = held.id AND NOT held.yes
+                         AND m.kind = 2 AND (m.flags & 16) <> 0 AND (m.flags & ${bits}::smallint) <> ${bits}::smallint
+                      RETURNING m.match_id, m.id)
+          SELECT held.match_id::text AS match_id, held.id::text AS id, held.yes AS held,
+                 EXISTS (SELECT 1 FROM up WHERE up.match_id = held.match_id AND up.id = held.id) AS marked
+            FROM held`,
+    );
+    return {
+      held: rows.filter((r) => r.held).map((r) => ({ matchId: r.match_id, messageId: r.id })),
+      marked: rows.filter((r) => r.marked).length,
+    };
   },
 );
 

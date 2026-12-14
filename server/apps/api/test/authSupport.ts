@@ -7,6 +7,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { Redis } from 'ioredis';
 import pino from 'pino';
 import type { ApiApp } from '../src/app.js';
+import type { IntegrityDecoderFactory } from '../src/auth/integrity.js';
 import { AuthSettingsHolder, DEFAULT_AUTH_SETTINGS, type AuthSettings } from '../src/auth/settings.js';
 import { STATEMENTS_HEADER } from '../src/plugins/pgBudget.js';
 import { TEST_DATABASE_URL, TEST_REDIS_URL, testApp, testConfig } from './support.js';
@@ -85,7 +86,15 @@ export function settingsWith(patch: Omit<Partial<AuthSettings>, 'caps'> & { caps
 
 export async function authApp(
   db: TempDatabase,
-  options: { env?: Record<string, string>; settings?: AuthSettings; refreshGraceMs?: number; redisUrl?: string; waitForValkey?: boolean; routes?: (app: ApiApp) => void } = {},
+  options: {
+    env?: Record<string, string>;
+    settings?: AuthSettings;
+    refreshGraceMs?: number;
+    redisUrl?: string;
+    waitForValkey?: boolean;
+    routes?: (app: ApiApp) => void;
+    integrityDecoder?: IntegrityDecoderFactory;
+  } = {},
 ): Promise<AuthHarness> {
   const config = testConfig({
     DATABASE_URL: db.url,
@@ -106,7 +115,7 @@ export async function authApp(
   const settings = new AuthSettingsHolder(options.settings ?? settingsWith());
   const app = await testApp(config, {
     logger: pino({ level: 'debug' }, stream),
-    authServices: { smsSenders: Object.values(sms), google, authSettings: settings, refreshGraceMs: options.refreshGraceMs },
+    authServices: { smsSenders: Object.values(sms), google, authSettings: settings, refreshGraceMs: options.refreshGraceMs, integrityDecoder: options.integrityDecoder },
   });
   options.routes?.(app);
   await app.ready();

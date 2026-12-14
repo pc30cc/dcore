@@ -1,4 +1,17 @@
-import { ADMIN_CONFIG_BOUNDS, distanceUnits, locales, type AppConfig, type DistanceUnit, type FieldIssue, type Locale } from '@app/shared';
+import {
+  ADMIN_CONFIG_BOUNDS,
+  distanceUnits,
+  EMERGENCY_COUNTRY_PATTERN,
+  EMERGENCY_NUMBER_PATTERN,
+  EMERGENCY_NUMBERS_MAX,
+  locales,
+  SPAM_DEFAULT,
+  type AppConfig,
+  type DistanceUnit,
+  type EmergencyKind,
+  type FieldIssue,
+  type Locale,
+} from '@app/shared';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
@@ -268,6 +281,100 @@ export function closedBySave(before: AppConfig['signup.countries'], after: AppCo
   };
 }
 
+// ─── Emergency numbers ────────────────────────────────────────────────────
+
+export interface EmergencyNumberRow {
+  rowId: number;
+  kind: EmergencyKind;
+  /** As typed, in the panel's digits. */
+  number: string;
+}
+
+export interface EmergencyCountryRow {
+  rowId: number;
+  code: string;
+  numbers: EmergencyNumberRow[];
+}
+
+export interface EmergencyForm {
+  countries: EmergencyCountryRow[];
+  fallback: EmergencyNumberRow[];
+}
+
+type EmergencyNumbers = AppConfig['safety.emergency']['fallback'];
+
+const emergencyRowsOf = (numbers: EmergencyNumbers, locale: Locale): EmergencyNumberRow[] =>
+  numbers.map((entry) => ({ rowId: newRowId(), kind: entry.kind, number: inDigitsOf(entry.number, locale) }));
+
+export function emergencyFormOf(value: AppConfig['safety.emergency'], locale: Locale): EmergencyForm {
+  return {
+    countries: Object.entries(value.numbers).map(([code, numbers]) => ({ rowId: newRowId(), code, numbers: emergencyRowsOf(numbers, locale) })),
+    fallback: emergencyRowsOf(value.fallback, locale),
+  };
+}
+
+export const emergencyNumberRow = (kind: EmergencyKind): EmergencyNumberRow => ({ rowId: newRowId(), kind, number: '' });
+
+export function emergencyInDigitsOf(form: EmergencyForm, locale: Locale): EmergencyForm {
+  const redigit = (rows: readonly EmergencyNumberRow[]) => rows.map((row) => ({ ...row, number: inDigitsOf(row.number, locale) }));
+  return { countries: form.countries.map((row) => ({ ...row, numbers: redigit(row.numbers) })), fallback: redigit(form.fallback) };
+}
+
+/** A number as typed, made the stored form: Latin digits, no spaces. */
+const emergencyNumberOf = (text: string) => asciiDigits(text).replace(/\s+/g, '');
+
+const emergencyNumbersOf = (rows: readonly EmergencyNumberRow[]): EmergencyNumbers => rows.map((row) => ({ kind: row.kind, number: emergencyNumberOf(row.number) }));
+
+/** The form as it would be saved, to compare two forms (row ids and digits aside). */
+export function emergencyShape(form: EmergencyForm): string {
+  return JSON.stringify({
+    countries: form.countries.map((row) => [countryCode(row.code), emergencyNumbersOf(row.numbers)]),
+    fallback: emergencyNumbersOf(form.fallback),
+  });
+}
+
+/** Problems at `countries/<row>/code`, `countries/<row>/numbers[/<n>/number]` and `fallback[/<n>/number]`. */
+export function emergencyCheck(form: EmergencyForm): {
+  value: AppConfig['safety.emergency'] | null;
+  problems: Problems;
+} {
+  const problems: Record<string, Problem> = {};
+  const checkRows = (rows: readonly EmergencyNumberRow[], at: string) => {
+    if (rows.length === 0 || rows.length > EMERGENCY_NUMBERS_MAX) problems[at] = { key: 'appConfig.emergency.error.count', values: { max: EMERGENCY_NUMBERS_MAX } };
+    rows.forEach((row, n) => {
+      if (!EMERGENCY_NUMBER_PATTERN.test(emergencyNumberOf(row.number))) problems[`${at}/${String(n)}/number`] = { key: 'appConfig.emergency.error.number' };
+    });
+  };
+  const seen = new Set<string>();
+  form.countries.forEach((row, i) => {
+    const code = countryCode(row.code);
+    if (!EMERGENCY_COUNTRY_PATTERN.test(code)) problems[`countries/${String(i)}/code`] = { key: 'appConfig.countries.error.code' };
+    else if (seen.has(code)) problems[`countries/${String(i)}/code`] = { key: 'appConfig.countries.error.twice' };
+    seen.add(code);
+    checkRows(row.numbers, `countries/${String(i)}/numbers`);
+  });
+  checkRows(form.fallback, 'fallback');
+  if (Object.keys(problems).length > 0) return { value: null, problems };
+  return {
+    value: {
+      numbers: Object.fromEntries(form.countries.map((row) => [countryCode(row.code), emergencyNumbersOf(row.numbers)])),
+      fallback: emergencyNumbersOf(form.fallback),
+    },
+    problems,
+  };
+}
+
+/** A refusal's paths under `numbers/<code>` as the form's rows (`countries/<row>/…`); the others as they are. */
+export function emergencyServerProblems(problems: Problems, form: EmergencyForm): Problems {
+  const out: Record<string, Problem> = {};
+  for (const [path, problem] of Object.entries(problems)) {
+    const at = /^numbers\/([^/]+)(\/.*)?$/.exec(path);
+    const row = at ? form.countries.findIndex((country) => countryCode(country.code) === at[1]) : -1;
+    out[at && row >= 0 ? `countries/${String(row)}/numbers${at[2] ?? ''}` : path] = problem;
+  }
+  return out;
+}
+
 // ─── Limits ───────────────────────────────────────────────────────────────
 
 export type LimitName = keyof typeof ADMIN_CONFIG_BOUNDS.limits;
@@ -290,6 +397,202 @@ export function limitsCheck(form: LimitsForm): {
     if (n !== null) out[name] = n;
   }
   return Object.keys(problems).length > 0 ? { value: null, problems } : { value: out as AppConfig['limits.rates'], problems };
+}
+
+// ─── GIFs ─────────────────────────────────────────────────────────────────
+
+export interface GifForm {
+  enabled: boolean;
+  dailySearchCap: string;
+}
+
+export function gifFormOf(value: AppConfig['chat.gif'], plain: (n: number) => string): GifForm {
+  return { enabled: value.enabled, dailySearchCap: plain(value.dailySearchCap) };
+}
+
+export function gifCheck(form: GifForm): {
+  value: AppConfig['chat.gif'] | null;
+  problems: Problems;
+} {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.gifDailySearchCap;
+  const cap = inRange(problems, 'dailySearchCap', form.dailySearchCap, min, max);
+  return cap === null ? { value: null, problems } : { value: { enabled: form.enabled, dailySearchCap: cap }, problems };
+}
+
+// ─── View-once photos ─────────────────────────────────────────────────────
+
+/** The days a view-once photo waits to be opened (`chat.view_once_days`), as typed. */
+export interface ViewOnceForm {
+  days: string;
+}
+
+/** The field's name in the card's problems; the API's pointer is the value itself. */
+export const VIEW_ONCE_DAYS_FIELD = 'days';
+
+export function viewOnceFormOf(value: AppConfig['chat.view_once_days'], plain: (n: number) => string): ViewOnceForm {
+  return { days: plain(value) };
+}
+
+export function viewOnceCheck(form: ViewOnceForm): { value: AppConfig['chat.view_once_days'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.viewOnceDays;
+  const days = inRange(problems, VIEW_ONCE_DAYS_FIELD, form.days, min, max);
+  return { value: days, problems };
+}
+
+// ─── Quick passes ─────────────────────────────────────────────────────────
+
+/** `deck.quick_pass_ms` as typed. */
+export interface QuickPassForm {
+  ms: string;
+}
+
+/** The field's name in the card's problems; the API's pointer is the value itself. */
+export const QUICK_PASS_MS_FIELD = 'ms';
+
+export function quickPassFormOf(value: AppConfig['deck.quick_pass_ms'], plain: (n: number) => string): QuickPassForm {
+  return { ms: plain(value) };
+}
+
+export function quickPassCheck(form: QuickPassForm): { value: AppConfig['deck.quick_pass_ms'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.quickPassMs;
+  const ms = inRange(problems, QUICK_PASS_MS_FIELD, form.ms, min, max);
+  return { value: ms, problems };
+}
+
+// ─── Quiet-turn reminders ─────────────────────────────────────────────────
+
+/** `chat.nudge` as typed: the switch and the hours a quiet turn waits. */
+export interface NudgeForm {
+  enabled: boolean;
+  afterHours: string;
+}
+
+/** The hours' field name in the card's problems (and the API's pointer under `/value`). */
+export const NUDGE_HOURS_FIELD = 'afterHours';
+
+export function nudgeFormOf(value: AppConfig['chat.nudge'], plain: (n: number) => string): NudgeForm {
+  return { enabled: value.enabled, afterHours: plain(value.afterHours) };
+}
+
+export function nudgeCheck(form: NudgeForm): { value: AppConfig['chat.nudge'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.nudgeAfterHours;
+  const hours = inRange(problems, NUDGE_HOURS_FIELD, form.afterHours, min, max);
+  return hours === null ? { value: null, problems } : { value: { enabled: form.enabled, afterHours: hours }, problems };
+}
+
+// ─── Automatic spam detectors ─────────────────────────────────────────────
+
+/**
+ * `spam` as typed: the like burst's swipes and share (in percent), the copied-message conversations, the early
+ * links' conversations and hours, the shared device's accounts and days, and the shadowban switch.
+ */
+export interface SpamForm {
+  minSwipes: string;
+  ratioPercent: string;
+  conversations: string;
+  earlyConversations: string;
+  earlyHours: string;
+  sharedAccounts: string;
+  sharedDays: string;
+  autoShadowban: boolean;
+}
+
+/** `spam` as stored: a value saved before the early-links and shared-device thresholds existed has neither (their defaults apply). */
+export type StoredSpam = Omit<AppConfig['spam'], 'earlyLinks' | 'sharedDevice'> & Partial<Pick<AppConfig['spam'], 'earlyLinks' | 'sharedDevice'>>;
+
+/** The fields' names in the card's problems (the API's pointers under `/value`). */
+export const SPAM_FIELDS = {
+  minSwipes: 'likeBurst/minSwipes',
+  ratio: 'likeBurst/ratio',
+  conversations: 'copied/conversations',
+  earlyConversations: 'earlyLinks/conversations',
+  earlyHours: 'earlyLinks/hours',
+  sharedAccounts: 'sharedDevice/accounts',
+  sharedDays: 'sharedDevice/days',
+} as const;
+
+/** The like burst's share as the card shows it: a whole percent. */
+export const SPAM_RATIO_PERCENT = {
+  min: Math.round(ADMIN_CONFIG_BOUNDS.spam.likeBurstRatio.min * 100),
+  max: Math.round(ADMIN_CONFIG_BOUNDS.spam.likeBurstRatio.max * 100),
+} as const;
+
+/** The bounds of a field the API refused, by its path under `/value` (the share's in percent, as shown). */
+export function spamBounds(path: string): { min: number; max: number } | null {
+  const bounds = ADMIN_CONFIG_BOUNDS.spam;
+  if (path === SPAM_FIELDS.minSwipes) return bounds.likeBurstMinSwipes;
+  if (path === SPAM_FIELDS.ratio) return SPAM_RATIO_PERCENT;
+  if (path === SPAM_FIELDS.conversations) return bounds.copiedConversations;
+  if (path === SPAM_FIELDS.earlyConversations) return bounds.earlyLinksConversations;
+  if (path === SPAM_FIELDS.earlyHours) return bounds.earlyLinksHours;
+  if (path === SPAM_FIELDS.sharedAccounts) return bounds.sharedDeviceAccounts;
+  if (path === SPAM_FIELDS.sharedDays) return bounds.sharedDeviceDays;
+  return null;
+}
+
+export function spamFormOf(value: StoredSpam, plain: (n: number) => string): SpamForm {
+  const earlyLinks = value.earlyLinks ?? SPAM_DEFAULT.earlyLinks;
+  const sharedDevice = value.sharedDevice ?? SPAM_DEFAULT.sharedDevice;
+  return {
+    minSwipes: plain(value.likeBurst.minSwipes),
+    ratioPercent: plain(Math.round(value.likeBurst.ratio * 100)),
+    conversations: plain(value.copied.conversations),
+    earlyConversations: plain(earlyLinks.conversations),
+    earlyHours: plain(earlyLinks.hours),
+    sharedAccounts: plain(sharedDevice.accounts),
+    sharedDays: plain(sharedDevice.days),
+    autoShadowban: value.autoShadowban,
+  };
+}
+
+export const spamInDigitsOf = (form: SpamForm, locale: Locale): SpamForm => ({
+  ...form,
+  minSwipes: inDigitsOf(form.minSwipes, locale),
+  ratioPercent: inDigitsOf(form.ratioPercent, locale),
+  conversations: inDigitsOf(form.conversations, locale),
+  earlyConversations: inDigitsOf(form.earlyConversations, locale),
+  earlyHours: inDigitsOf(form.earlyHours, locale),
+  sharedAccounts: inDigitsOf(form.sharedAccounts, locale),
+  sharedDays: inDigitsOf(form.sharedDays, locale),
+});
+
+/** The value a save sends (every threshold, the defaults of a stored value without some written out); a share left at the stored one's percent keeps the stored share as it is. */
+export function spamCheck(form: SpamForm, stored: StoredSpam): { value: AppConfig['spam'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const bounds = ADMIN_CONFIG_BOUNDS.spam;
+  const minSwipes = inRange(problems, SPAM_FIELDS.minSwipes, form.minSwipes, bounds.likeBurstMinSwipes.min, bounds.likeBurstMinSwipes.max);
+  const percent = inRange(problems, SPAM_FIELDS.ratio, form.ratioPercent, SPAM_RATIO_PERCENT.min, SPAM_RATIO_PERCENT.max);
+  const conversations = inRange(problems, SPAM_FIELDS.conversations, form.conversations, bounds.copiedConversations.min, bounds.copiedConversations.max);
+  const earlyConversations = inRange(problems, SPAM_FIELDS.earlyConversations, form.earlyConversations, bounds.earlyLinksConversations.min, bounds.earlyLinksConversations.max);
+  const earlyHours = inRange(problems, SPAM_FIELDS.earlyHours, form.earlyHours, bounds.earlyLinksHours.min, bounds.earlyLinksHours.max);
+  const sharedAccounts = inRange(problems, SPAM_FIELDS.sharedAccounts, form.sharedAccounts, bounds.sharedDeviceAccounts.min, bounds.sharedDeviceAccounts.max);
+  const sharedDays = inRange(problems, SPAM_FIELDS.sharedDays, form.sharedDays, bounds.sharedDeviceDays.min, bounds.sharedDeviceDays.max);
+  if (
+    minSwipes === null ||
+    percent === null ||
+    conversations === null ||
+    earlyConversations === null ||
+    earlyHours === null ||
+    sharedAccounts === null ||
+    sharedDays === null
+  ) {
+    return { value: null, problems };
+  }
+  const ratio = percent === Math.round(stored.likeBurst.ratio * 100) ? stored.likeBurst.ratio : percent / 100;
+  return {
+    value: {
+      likeBurst: { minSwipes, ratio },
+      copied: { conversations },
+      earlyLinks: { conversations: earlyConversations, hours: earlyHours },
+      sharedDevice: { accounts: sharedAccounts, days: sharedDays },
+      autoShadowban: form.autoShadowban,
+    },
+    problems,
+  };
 }
 
 // ─── Retention ────────────────────────────────────────────────────────────

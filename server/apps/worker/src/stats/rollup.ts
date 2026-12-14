@@ -1,6 +1,7 @@
 import {
   statsPut,
   statsRolledUpDays,
+  statsRollupDepth,
   statsRollupModeration,
   statsRollupMoney,
   statsRollupPeople,
@@ -29,11 +30,12 @@ import { testAccountsOf } from '../services.js';
  * - the PostgreSQL part, one statement each: sign-up cohorts, social,
  *   money (the subscription snapshot for yesterday only), places
  *   (yesterday only: both read the present state, so an older day keeps the
- *   ones stored that night), moderator decisions, then the Valkey rows with
- *   the day's `rollup` marker. Cohort windows are counted up to the start of
- *   today, so a day run again never shortens one that has closed.
+ *   ones stored that night), moderator decisions, the install sources,
+ *   cohort LTV, the month's payers and the renewals, then the Valkey rows
+ *   with the day's `rollup` marker. Cohort windows are counted up to the
+ *   start of today, so a day run again never shortens one that has closed.
  *
- * About six statements a day. The lease is given back when a run fails, so
+ * About seven statements a day. The lease is given back when a run fails, so
  * BullMQ's retry can run; `stats:last` holds the newest day finished.
  */
 
@@ -130,9 +132,10 @@ export async function statsRollupJob(context: JobContext, data: { day?: unknown 
       await statsRollupMoney(pg, d, newest);
       if (newest) await statsRollupPlaces(pg, d);
       await statsRollupModeration(pg, d);
+      await statsRollupDepth(pg, d);
       // The marker last: a day is rolled up once every part is written.
       await statsPut(pg, [...rows, { metric: 'rollup', day: d, value: Math.floor(now / 1000) }]);
-      result.push({ day: d, dau, statements: newest ? 6 : 5 });
+      result.push({ day: d, dau, statements: newest ? 7 : 6 });
       log.info({ day: d, dau, newest }, 'stats/rollup: day written');
     }
     const last = await redis.get(keys.statsLastDay());

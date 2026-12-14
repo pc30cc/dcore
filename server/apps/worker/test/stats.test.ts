@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createPool, instrumentPool, statementCounter, statsPut, testAccountIds, type Pool } from '@app/db';
+import { createPool, instrumentPool, statementCounter, statsPut, statsRollupDepth, testAccountIds, type Pool } from '@app/db';
 import { idFloor, statsAddDays, statsDay } from '@app/shared';
 import {
   FakeRealtimePublisher,
@@ -134,6 +134,49 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     return Object.fromEntries(rows.map((r) => [r.k, Number(r.v)]));
   }
 
+  /**
+   * Accounts (made on `cohort` at 08:00), purchases and store events for the
+   * depth rollup (0064), each id minted at its time. An event names the
+   * states it moves between, as store_purchase_apply writes them.
+   */
+  async function depthSeed(cohort: string) {
+    let seq = 0;
+    const at = (n: number, hm: string) => `${statsAddDays(cohort, n)}T${hm}:00Z`;
+    const idAt = (time: string) => (idFloor(Date.parse(time)) + BigInt((seq += 1))).toString();
+    const product = async (store: number, productId: string, basePlan: string | null) =>
+      (await db.admin.query<{ id: number }>(`SELECT id FROM store_products WHERE store = $1 AND product_id = $2 AND base_plan_id IS NOT DISTINCT FROM $3`, [store, productId, basePlan])).rows[0]!.id;
+    const plus = await product(1, 'sub.plus', 'm1');
+    const premium = await product(2, 'sub.premium.3m', null);
+    const account = async (source: number | null, flags = 0) => {
+      const id = idAt(at(0, '08:00'));
+      await db.admin.query(`INSERT INTO users (id, status, onboarding_step, flags, install_source) VALUES ($1, 1, 0, $2, $3)`, [id, flags, source]);
+      return id;
+    };
+    const purchase = async (owner: string, store: number, options: { test?: boolean } = {}) => {
+      const id = idAt(at(0, '09:00'));
+      await db.admin.query(
+        `INSERT INTO store_purchases (id, user_id, purchased_at, expires_at, product_ref, store, kind, state, is_test, region, token_hash, token)
+         VALUES ($1, $2, now(), now() + interval '30 days', $3, $4, 1, 2, $5, 'TR', sha256($6::bytea), $6)`,
+        [id, owner, store === 1 ? plus : premium, store, options.test ?? false, `token-depth-${id}`],
+      );
+      return { id, owner, store };
+    };
+    const event = async (
+      p: { id: string; owner: string; store: number },
+      code: number,
+      time: string,
+      amount?: [micros: string, currency: string] | null,
+      states: [from: number | null, to: number] = [null, 2],
+    ) => {
+      await db.admin.query(
+        `INSERT INTO store_events (id, purchase_id, user_id, occurred_at, amount_micros, store, event, source, state_from, state_to, amount_estimated, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, false, $10)`,
+        [idAt(time), p.id, p.owner, time, amount?.[0] ?? null, p.store, code, states[0], states[1], amount?.[1] ?? null],
+      );
+    };
+    return { at, account, purchase, event };
+  }
+
   it('counts DAU and day 1, 7 and 30 retention from la: alone, without one statement (AC4)', async () => {
     const day = statsAddDays(today, -3);
     const members = [
@@ -178,15 +221,15 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     expect(empty.rows.map((r) => r.metric)).not.toContain('dau');
   });
 
-  it('rolls up yesterday and the missing days of the week before, oldest first, about six statements a day; a second run is held', async () => {
+  it('rolls up yesterday and the missing days of the week before, oldest first, about seven statements a day; a second run is held', async () => {
     const yesterday = statsAddDays(today, -1);
     const marked = [6, 5, 4, 3, 1].map((back) => ({ metric: 'rollup', day: statsAddDays(yesterday, -back), value: 1 }));
     await statsPut(pool, marked);
     const { tally, result } = await statementCounter.measure(() => statsRollupJob(context, {}, Date.now()));
     expect(result.leased).toBe(true);
     expect(result.days.map((d) => d.day)).toEqual([statsAddDays(yesterday, -2), yesterday]);
-    // The marker read, then 5 for a caught-up day and 6 for the newest (places).
-    expect(tally.statements).toBe(1 + 5 + 6);
+    // The marker read, then 6 for a caught-up day and 7 for the newest (places).
+    expect(tally.statements).toBe(1 + 6 + 7);
     const markers = await stored(['rollup']);
     expect(Object.keys(markers)).toContain(`rollup|${yesterday}|`);
     expect(Object.keys(markers)).toContain(`rollup|${statsAddDays(yesterday, -2)}|`);
@@ -225,8 +268,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     await statsPut(pool, night);
     await statsPut(pool, Array.from({ length: 6 }, (_, i) => ({ metric: 'rollup', day: statsAddDays(older, -1 - i), value: 1 })));
     const { tally, result } = await statementCounter.measure(() => statsRollupJob(context, { day: older }));
-    expect(result.days).toEqual([{ day: older, dau: null, statements: 5 }]);
-    expect(tally.statements).toBe(1 + 5);
+    expect(result.days).toEqual([{ day: older, dau: null, statements: 6 }]);
+    expect(tally.statements).toBe(1 + 6);
     expect(await stored(['subs', 'subs_renewing', 'mrr', 'active_city', 'active_country'], older)).toEqual({
       [`active_city|${older}|101:1`]: 12,
       [`active_country|${older}|TR:1`]: 12,
@@ -244,7 +287,188 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     // Asked for by name, yesterday is the newest day and gets them.
     await redis.del(keys.jobLease(`stats-rollup-${compact(yesterday)}`));
     const again = await statsRollupJob(context, { day: yesterday });
-    expect(again.days.at(-1)).toMatchObject({ day: yesterday, statements: 6 });
+    expect(again.days.at(-1)).toMatchObject({ day: yesterday, statements: 7 });
+  });
+
+  it('rolls up install sources, cohort LTV, the month’s payers and renewals in one statement a day, test accounts and purchases out (0064)', async () => {
+    // A cohort early in a month 5 months back: every window it has is closed, and its first 22 days are in that month.
+    const m0 = `${statsAddDays(today, -150).slice(0, 7)}-01`;
+    const m1 = `${statsAddDays(m0, 40).slice(0, 7)}-01`;
+    const C = statsAddDays(m0, 2);
+    const R = statsAddDays(C, 8);
+    const { at, account, purchase, event } = await depthSeed(C);
+    const usd = (micros: string): [string, string] => [micros, 'USD'];
+
+    const [uPlay, uBazaar, uDirect, uOther, uUnknown] = [await account(1), await account(2), await account(3), await account(4), await account(null)];
+    const uTest = await account(1, 1);
+    const pA = await purchase(uPlay, 1);
+    await event(pA, 1, at(1, '10:00'), usd('5000000'));
+    await event(pA, 10, at(8, '09:30'), usd('2000000'));
+    await event(pA, 2, at(10, '10:00'), usd('5000000'));
+    await event(pA, 2, at(40, '10:00'), usd('5000000'));
+    const pB = await purchase(uBazaar, 2);
+    await event(pB, 1, at(2, '10:00'), ['300000000000', 'IRR']);
+    const pC = await purchase(uUnknown, 1);
+    await event(pC, 1, at(20, '10:00'), usd('1000000'));
+    const pD = await purchase(uOther, 1);
+    await event(pD, 1, at(3, '10:00'), usd('1000000'));
+    await event(pD, 10, at(4, '10:00'), usd('1000000'));
+    // A test account's payment, and a test purchase of an account that paid nothing else.
+    const pT = await purchase(uTest, 1);
+    await event(pT, 1, at(1, '11:00'), usd('5000000'));
+    const pX = await purchase(uDirect, 1, { test: true });
+    await event(pX, 1, at(1, '12:00'), usd('5000000'));
+    // Renewals on R: grace then on hold (one purchase, once), two recoveries of it (once), Bazaar's grace; the test ones out.
+    await event(pA, 5, `${R}T09:00:00Z`, null, [2, 4]);
+    await event(pA, 6, `${R}T10:00:00Z`, null, [4, 5]);
+    await event(pA, 7, `${R}T12:00:00Z`, null, [5, 2]);
+    await event(pA, 7, `${R}T13:00:00Z`, null, [5, 2]);
+    await event(pB, 5, `${R}T11:00:00Z`, null, [2, 4]);
+    await event(pT, 5, `${R}T11:30:00Z`, null, [2, 4]);
+    await event(pX, 6, `${R}T11:40:00Z`, null, [2, 5]);
+
+    const { tally } = await statementCounter.measure(() => statsRollupDepth(pool, C));
+    expect(tally.statements).toBe(1);
+    expect(await stored(['signups_src'], C)).toEqual({
+      [`signups_src|${C}|bazaar`]: 1,
+      [`signups_src|${C}|direct`]: 1,
+      [`signups_src|${C}|other`]: 1,
+      [`signups_src|${C}|play`]: 1,
+      [`signups_src|${C}|unknown`]: 1,
+    });
+
+    // Six days on, the cohort is not old enough for its 7-day figure.
+    await statsRollupDepth(pool, statsAddDays(C, 6));
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], C)).toEqual({});
+    await statsRollupDepth(pool, statsAddDays(C, 7));
+    // Each computed window has its marker (dim '', 0); a source without a payment has no row of its own.
+    const d7 = { [`ltv_d7|${C}|`]: 0, [`ltv_d7|${C}|IRR:bazaar`]: 300_000_000_000, [`ltv_d7|${C}|USD:other`]: 0, [`ltv_d7|${C}|USD:play`]: 5_000_000 };
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], C)).toEqual(d7);
+    await statsRollupDepth(pool, statsAddDays(C, 30));
+    const d30 = {
+      [`ltv_d30|${C}|`]: 0,
+      [`ltv_d30|${C}|IRR:bazaar`]: 300_000_000_000,
+      [`ltv_d30|${C}|USD:other`]: 0,
+      [`ltv_d30|${C}|USD:play`]: 8_000_000,
+      [`ltv_d30|${C}|USD:unknown`]: 1_000_000,
+    };
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], C)).toEqual({ ...d7, ...d30 });
+    await statsRollupDepth(pool, statsAddDays(C, 90));
+    const d90 = {
+      [`ltv_d90|${C}|`]: 0,
+      [`ltv_d90|${C}|IRR:bazaar`]: 300_000_000_000,
+      [`ltv_d90|${C}|USD:other`]: 0,
+      [`ltv_d90|${C}|USD:play`]: 13_000_000,
+      [`ltv_d90|${C}|USD:unknown`]: 1_000_000,
+    };
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], C)).toEqual({ ...d7, ...d30, ...d90 });
+    // Written once: a refund later, or the day run again, changes nothing.
+    await event(pA, 10, at(90, '10:00'), usd('5000000'));
+    await statsRollupDepth(pool, statsAddDays(C, 90));
+    await statsRollupDepth(pool, statsAddDays(C, 7));
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], C)).toEqual({ ...d7, ...d30, ...d90 });
+
+    // The month's paying people per currency (test account and test purchase out; a refund is no payment), and the next month's.
+    await statsRollupDepth(pool, statsAddDays(m0, 25));
+    expect(await stored(['payers_m'], m0)).toEqual({ [`payers_m|${m0}|IRR`]: 1, [`payers_m|${m0}|USD`]: 3 });
+    await statsRollupDepth(pool, statsAddDays(C, 40));
+    expect(await stored(['payers_m'], m1)).toEqual({ [`payers_m|${m1}|USD`]: 1 });
+
+    await statsRollupDepth(pool, R);
+    expect(await stored(['renew_failed', 'renew_recovered'], R)).toEqual({
+      [`renew_failed|${R}|1`]: 1,
+      [`renew_failed|${R}|2`]: 1,
+      [`renew_recovered|${R}|1`]: 1,
+    });
+
+    // The current month to date: yesterday's payment counts, today's not yet.
+    const yesterday = statsAddDays(today, -1);
+    const month = `${yesterday.slice(0, 7)}-01`;
+    const pY = await purchase(uBazaar, 1);
+    await event(pY, 1, `${yesterday}T12:00:00Z`, usd('5000000'));
+    const pZ = await purchase(uOther, 1);
+    await event(pZ, 1, `${today}T00:00:01Z`, usd('5000000'));
+    await statsRollupDepth(pool, yesterday);
+    expect(await stored(['payers_m'], month)).toEqual({ [`payers_m|${month}|USD`]: 1 });
+    // The later tests read the test-account list whole.
+    await db.admin.query(`UPDATE users SET flags = 0 WHERE id = $1`, [uTest]);
+  });
+
+  it('counts a failed renewal once from the grace period to on hold, and as recovered only a move back from either, not a resume after a pause (0064)', async () => {
+    const D = statsAddDays(today, -220);
+    const { at, account, purchase, event } = await depthSeed(D);
+    const owner = await account(1);
+    // Play: grace on D, on hold on D + 1 (the same failure), active again on D + 2.
+    const grace = await purchase(owner, 1);
+    await event(grace, 5, at(0, '09:00'), null, [2, 4]);
+    await event(grace, 6, at(1, '09:00'), null, [4, 5]);
+    await event(grace, 7, at(2, '09:00'), null, [5, 2]);
+    // Play: on hold straight from active on D + 1 (one failure).
+    const hold = await purchase(owner, 1);
+    await event(hold, 6, at(1, '10:00'), null, [2, 5]);
+    // Bazaar: paused on D, resumed on D + 2 (no failure, no recovery).
+    const paused = await purchase(owner, 2);
+    await event(paused, 8, at(0, '10:00'), null, [2, 6]);
+    await event(paused, 7, at(2, '10:00'), null, [6, 2]);
+    // Bazaar: grace on D + 1, active again on D + 2.
+    const back = await purchase(owner, 2);
+    await event(back, 5, at(1, '11:00'), null, [2, 4]);
+    await event(back, 7, at(2, '11:00'), null, [4, 2]);
+
+    for (const n of [0, 1, 2]) {
+      const { tally } = await statementCounter.measure(() => statsRollupDepth(pool, statsAddDays(D, n)));
+      expect(tally.statements).toBe(1);
+    }
+    const renewals = async (n: number) => stored(['renew_failed', 'renew_recovered'], statsAddDays(D, n));
+    expect(await renewals(0)).toEqual({ [`renew_failed|${D}|1`]: 1 });
+    expect(await renewals(1)).toEqual({ [`renew_failed|${statsAddDays(D, 1)}|1`]: 1, [`renew_failed|${statsAddDays(D, 1)}|2`]: 1 });
+    expect(await renewals(2)).toEqual({ [`renew_recovered|${statsAddDays(D, 2)}|1`]: 1, [`renew_recovered|${statsAddDays(D, 2)}|2`]: 1 });
+  });
+
+  it('nets an LTV window of the payments and refunds before its last day only, and marks a window computed without a payment (0064)', async () => {
+    const K = statsAddDays(today, -260);
+    const { at, account, purchase, event } = await depthSeed(K);
+    const payer = await account(1);
+    await account(3);
+    const bought = await purchase(payer, 1);
+    await event(bought, 1, at(2, '10:00'), ['5000000', 'USD']);
+    // A renewal on day 7 refunded the same day: neither is within the 7 days, so neither is counted.
+    await event(bought, 2, at(7, '10:00'), ['5000000', 'USD']);
+    await event(bought, 10, at(7, '11:00'), ['5000000', 'USD'], [2, 8]);
+    await statsRollupDepth(pool, statsAddDays(K, 7));
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], K)).toEqual({ [`ltv_d7|${K}|`]: 0, [`ltv_d7|${K}|USD:play`]: 5_000_000 });
+    // Within 30 days both are: the renewal and its refund cancel out.
+    await statsRollupDepth(pool, statsAddDays(K, 30));
+    expect(await stored(['ltv_d30'], K)).toEqual({ [`ltv_d30|${K}|`]: 0, [`ltv_d30|${K}|USD:play`]: 5_000_000 });
+    // A sign-up day without any payment: the marker alone.
+    const quiet = statsAddDays(K, 1);
+    await statsRollupDepth(pool, statsAddDays(quiet, 7));
+    expect(await stored(['ltv_d7', 'ltv_d30', 'ltv_d90'], quiet)).toEqual({ [`ltv_d7|${quiet}|`]: 0 });
+  });
+
+  it('recounts the sign-ups by install source of the 30 days to the rolled-up day, so an account marked as a test account later leaves them (0064)', async () => {
+    const S = statsAddDays(today, -300);
+    const { account } = await depthSeed(S);
+    const [play, bazaar] = [await account(1), await account(2)];
+    await statsRollupDepth(pool, S);
+    expect(await stored(['signups_src'], S)).toEqual({ [`signups_src|${S}|bazaar`]: 1, [`signups_src|${S}|play`]: 1 });
+    await db.admin.query(`UPDATE users SET flags = 1 WHERE id = $1`, [bazaar]);
+    const { tally } = await statementCounter.measure(() => statsRollupDepth(pool, statsAddDays(S, 29)));
+    expect(tally.statements).toBe(1);
+    expect(await stored(['signups_src'], S)).toEqual({ [`signups_src|${S}|play`]: 1 });
+    // A day 30 days on no longer reaches it.
+    await db.admin.query(`UPDATE users SET flags = 1 WHERE id = $1`, [play]);
+    await statsRollupDepth(pool, statsAddDays(S, 30));
+    expect(await stored(['signups_src'], S)).toEqual({ [`signups_src|${S}|play`]: 1 });
+    // The later tests read the test-account list whole.
+    await db.admin.query(`UPDATE users SET flags = 0 WHERE id = ANY ($1::bigint[])`, [[play, bazaar]]);
+  });
+
+  it('refuses to roll up the depth figures of today or a later day, writing nothing (0064)', async () => {
+    for (const day of [today, statsAddDays(today, 1)]) {
+      await expect(statsRollupDepth(pool, day)).rejects.toThrow(/stats_rollup_depth: .* is not a closed day/);
+      expect(await stored(['signups_src', 'ltv_d7', 'ltv_d30', 'ltv_d90', 'renew_failed', 'renew_recovered'], day)).toEqual({});
+    }
   });
 
   it('reads the day of a run as YYYY-MM-DD or YYYYMMDD only', () => {

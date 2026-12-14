@@ -100,15 +100,32 @@ export class RowCountError extends Error {
   }
 }
 
+/** How one statement is sent. */
+export interface StatementOptions {
+  /**
+   * A client-side limit (ms): past it the statement fails with "Query read
+   * timeout" (node-pg's `query_timeout`) and, sent through the pool, its
+   * connection is closed and replaced. It costs no statement, unlike
+   * `SET LOCAL statement_timeout`; the server may still finish the
+   * statement on its own. Meant for a read the caller can do without.
+   */
+  timeoutMs?: number | undefined;
+}
+
 /** Runs a statement and returns the full result (rows, rowCount, fields). */
-export async function query<R extends pg.QueryResultRow>(db: Queryable, statement: SqlFragment): Promise<pg.QueryResult<R>> {
+export async function query<R extends pg.QueryResultRow>(db: Queryable, statement: SqlFragment, options: StatementOptions = {}): Promise<pg.QueryResult<R>> {
   // Deliberately no `name`: statements stay unnamed (see UnnamedStatementClient).
-  return db.query<R>(statement.toQuery());
+  const config: pg.QueryConfig & { query_timeout?: number } = statement.toQuery();
+  if (options.timeoutMs !== undefined) {
+    if (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0) throw new RangeError('timeoutMs must be a positive integer');
+    config.query_timeout = options.timeoutMs;
+  }
+  return db.query<R>(config);
 }
 
 /** All rows. */
-export async function many<R extends pg.QueryResultRow>(db: Queryable, statement: SqlFragment): Promise<R[]> {
-  return (await query<R>(db, statement)).rows;
+export async function many<R extends pg.QueryResultRow>(db: Queryable, statement: SqlFragment, options?: StatementOptions): Promise<R[]> {
+  return (await query<R>(db, statement, options)).rows;
 }
 
 /** The only row, or `null`; more than one row is a bug and throws. */

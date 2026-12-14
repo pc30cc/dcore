@@ -6,8 +6,9 @@ import { defineQuery } from './define.js';
  * Everything a process keeps of the run-time configuration, in one
  * statement: app_config, the active brand's overrides, the panel's strings,
  * the field and prompt catalogues, plans and their features, banned terms,
- * feature flags, the store catalogue and the storage pool's members (no
- * secret). Read at start-up and after `cfg:changed`, never on a request path.
+ * feature flags, the store catalogue, the storage pool's members (no
+ * secret) and the live announcements. Read at start-up and after
+ * `cfg:changed`, never on a request path.
  */
 
 const i18n = z.record(z.string(), z.unknown());
@@ -122,6 +123,20 @@ export const configSnapshotSchema = z.object({
       }),
     ),
   }),
+  /** The published announcements not past their end (at most 10, by the cap's trigger and the read's limit). */
+  announcements: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      kind: z.number().int(),
+      store: z.number().int().nullable(),
+      texts: z.record(z.string(), z.unknown()),
+      link: z.record(z.string(), z.unknown()).nullable(),
+      audience: z.record(z.string(), z.unknown()),
+      startsAtMs: z.number().int(),
+      endsAtMs: z.number().int(),
+      dismissible: z.boolean(),
+    }),
+  ),
 });
 export type ConfigSnapshotRows = z.infer<typeof configSnapshotSchema>;
 
@@ -176,7 +191,13 @@ SELECT jsonb_build_object(
                                   'retired', coalesce(m.location->>'source' = 'env-old', false))
                                 ORDER BY m.id), '[]'::jsonb)
                                 FROM storage_members m WHERE m.status <> 4))
-                FROM storage_pool sp WHERE sp.id = 1)
+                FROM storage_pool sp WHERE sp.id = 1),
+  'announcements', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                        'id', n.id, 'kind', n.kind, 'store', n.store, 'texts', n.texts, 'link', n.link, 'audience', n.audience,
+                        'startsAtMs', floor(extract(epoch FROM n.starts_at) * 1000)::bigint,
+                        'endsAtMs', floor(extract(epoch FROM n.ends_at) * 1000)::bigint, 'dismissible', n.dismissible)
+                      ORDER BY n.starts_at DESC, n.id DESC), '[]'::jsonb)
+                      FROM (SELECT * FROM announcements WHERE status = 2 AND ends_at > now() ORDER BY ends_at LIMIT 10) n)
 ) AS snapshot`,
   );
   return configSnapshotSchema.parse(row.snapshot);

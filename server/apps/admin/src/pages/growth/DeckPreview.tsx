@@ -141,6 +141,7 @@ function ReadyPreview({ preview }: { preview: Ready }) {
         )}
         <span className="text-[0.8125rem] text-muted-foreground">{t('deck.preview.pool', { count: formatNumber(preview.pool, locale) })}</span>
         {preview.likersHidden > 0 && <span className="text-[0.8125rem] text-muted-foreground">{t('deck.preview.likersHidden', { count: formatNumber(preview.likersHidden, locale) })}</span>}
+        {preview.capped > 0 && <span className="text-[0.8125rem] text-muted-foreground">{t('deck.preview.capped', { count: formatNumber(preview.capped, locale) })}</span>}
       </div>
       {proposed && (
         <Segmented

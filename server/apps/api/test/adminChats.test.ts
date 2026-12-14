@@ -358,7 +358,9 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       await durableUpTo(first);
       await pipeline.pause();
       try {
-        const pending = [await sent(b, m.id, { kind: 'text', body: marked() }), await sent(a, m.id, { kind: 'text', body: marked() }), await sent(b, m.id, { kind: 'gif', body: 'gif-123' })];
+        // A GIF is sent by an id a search listed (its meta in kv-cache).
+        await h.app.cache.set(h.app.keys.gifMeta('kl:gif-123'), JSON.stringify({ w: 200, h: 150, s: 'https://static.klipy.com/s.jpg', a: 'https://static.klipy.com/a.webp' }), 'EX', 600);
+        const pending = [await sent(b, m.id, { kind: 'text', body: marked() }), await sent(a, m.id, { kind: 'text', body: marked() }), await sent(b, m.id, { kind: 'gif', body: 'kl:gif-123' })];
         await sent(c, elsewhere.id, { kind: 'text', body: marked('elsewhere') });
         // A malformed entry of the same conversation: skipped, never logged.
         const poison = await h.redis.xadd(h.app.keys.stream('msg'), '*', 'id', h.app.ids.nextId(), 'm', m.id, 's', a.id, 'k', '99', 'r', '', 'f', '0', 'b', marked('poison'));
@@ -701,7 +703,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       await stored(m.id, 2);
       const kept = await page(token, a, m.id);
       expect(kept.items.find((i) => i.id === target)).toMatchObject({ body: text, unsentAt: kept.items.find((i) => i.id === unsend)!.at, flags: [] });
-      expect(await clearUnsentBody(h.db.sql, m.id, target, a.id)).toBe('cleared');
+      expect(await clearUnsentBody(h.db.sql, m.id, target, a.id)).toEqual({ outcome: 'cleared', mediaId: null });
       const cleared = await page(token, a, m.id);
       expect(cleared.items.find((i) => i.id === target)).toMatchObject({ body: null, flags: ['body_removed'] });
       expect(cleared.items.find((i) => i.id === target)!.unsentAt).not.toBeNull();
@@ -927,7 +929,8 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
         for (const [key, state] of keys) {
           if (own(key)) continue;
           const now = after.get(key);
-          if (!now) {
+          // Listed by the scan, then out of time before its type was read: gone by itself too.
+          if (!now || now.type === 'none') {
             expect(state.pttl, `${key} disappeared`).toBeGreaterThan(0);
             expect(state.pttl, `${key} disappeared`).toBeLessThanOrEqual(elapsed + 1_000);
             continue;

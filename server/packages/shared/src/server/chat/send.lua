@@ -11,6 +11,7 @@
 -- KEYS[1] mte:<m>   KEYS[2] mt:<m>    KEYS[3] idem:msg:<uid>:<clientId>
 -- KEYS[4] wb:msg    KEYS[5] lm:<m>    KEYS[6] cl:<lo>   KEYS[7] cl:<hi>
 -- KEYS[8] unr:<lo>  KEYS[9] unr:<hi>  KEYS[10] cv:<lo>  KEYS[11] cv:<hi>
+-- KEYS[12] nudge:due  KEYS[13] sp:cp:<uid>:<hash>  KEYS[14] sp:el:<uid>
 --
 -- ARGV[1] message id, ARGV[2] match id, ARGV[3] sender id, ARGV[4] kind
 -- code, ARGV[5] ref id or '', ARGV[6] flags, ARGV[7] body, ARGV[8] '1' when
@@ -24,14 +25,43 @@
 -- copy was fenced, or a copy that expired since), used only while `mt:<m>`
 -- holds none ('': none given). It is as safe as the copy: every end leaves
 -- its tombstone before it drops the copy, and the tombstone is checked first.
+-- ARGV[21] when the recipient's reminder is due (ms), or '' to leave
+-- `nudge:due` alone (reminders off, or a kind that moves no turn): a sent
+-- message arms `<m>:<recipient>:t` (only when the recipient receives it)
+-- and takes the sender's `t` and `m` members, and the recipient's `m`.
+-- ARGV[22] the member a sent text adds to KEYS[13] (the copied-messages
+-- detector's HyperLogLog of conversations), or '' to leave it alone;
+-- ARGV[23] its lifetime (s), set when it is made. ARGV[24] the member a
+-- sent text adds to KEYS[14] (the early-links detector's HyperLogLog of the
+-- people a sender wrote a link or a contact to, here the other person of a
+-- new conversation), or '' to leave it alone; ARGV[25] its lifetime (s),
+-- set when it is made. The detectors' counts run after the send's own
+-- writes and never fail it: an error there is returned, not raised.
 --
--- Returns {'sent', <stream id>, <side>}, {'replay', <record>},
--- {'ended'}, {'nostate'} (not cached and none given: read it and try
--- again) or {'notmember'}.
+-- Returns {'sent', <stream id>, <side>, <copies>, <early>, <error>}
+-- (<copies>, <early>: KEYS[13]'s and KEYS[14]'s counts when this send added
+-- a member to them, else 0; <error>: a detector count's error, else ''),
+-- {'replay', <record>}, {'ended'}, {'nostate'} (not cached and none given:
+-- read it and try again) or {'notmember'}.
 
 local function newer(a, b)
   if #a ~= #b then return #a > #b end
   return a > b
+end
+
+-- A detector's HyperLogLog: the member added, the window set by the first
+-- one (right after the add, so a count that fails never leaves the key
+-- without its expiry); the count when the member was new, else 0; and an
+-- error, if any.
+local function count(key, member, ttl)
+  local added = redis.pcall('PFADD', key, member)
+  if type(added) == 'table' and added.err then return 0, added.err end
+  local expired = redis.pcall('EXPIRE', key, ttl, 'NX')
+  if type(expired) == 'table' and expired.err then return 0, expired.err end
+  if added ~= 1 then return 0, nil end
+  local n = redis.pcall('PFCOUNT', key)
+  if type(n) == 'table' and n.err then return 0, n.err end
+  return n, nil
 end
 
 local function bump(key, now, ttl)
@@ -105,4 +135,26 @@ if effect == 'news' or moves then
   if side == 'lo' or both then bump(KEYS[10], now, listTtl) end
   if side == 'hi' or both then bump(KEYS[11], now, listTtl) end
 end
-return {'sent', streamId, side}
+if (ARGV[21] or '') ~= '' then
+  local recipient = state[1]
+  if side == 'lo' then recipient = state[2] end
+  local m = ARGV[2]
+  if both then
+    redis.call('ZADD', KEYS[12], tonumber(ARGV[21]), m .. ':' .. recipient .. ':t')
+    redis.call('ZREM', KEYS[12], m .. ':' .. sender .. ':t', m .. ':' .. sender .. ':m', m .. ':' .. recipient .. ':m')
+  else
+    redis.call('ZREM', KEYS[12], m .. ':' .. sender .. ':t', m .. ':' .. sender .. ':m')
+  end
+end
+local copies, early, failed = 0, 0, ''
+if (ARGV[22] or '') ~= '' then
+  local err
+  copies, err = count(KEYS[13], ARGV[22], tonumber(ARGV[23]))
+  if err then failed = err end
+end
+if (ARGV[24] or '') ~= '' then
+  local err
+  early, err = count(KEYS[14], ARGV[24], tonumber(ARGV[25]))
+  if err then failed = err end
+end
+return {'sent', streamId, side, copies, early, failed}

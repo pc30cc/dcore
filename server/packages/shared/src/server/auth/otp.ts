@@ -16,6 +16,10 @@ import { LimitUnavailableError } from './limits.js';
  * challenge; a correct code deletes both, and so does the last allowed
  * wrong code.
  *
+ * A sign-in challenge also carries the integrity tier of its code request
+ * (sessions.integrity's code), which a correct code hands to the session it
+ * makes; other challenges carry none.
+ *
  * Review accounts (app_config `auth.review_accounts`) get a challenge whose
  * HMAC is their fixed code's (`review:<code>` under the OTP domain), and no
  * message is sent. Their code never changes and their numbers are handed
@@ -57,7 +61,7 @@ export interface IssuedChallenge {
 }
 
 export type OtpCheck =
-  | { outcome: 'ok'; phone: string; review: boolean }
+  | { outcome: 'ok'; phone: string; review: boolean; integrity?: number | undefined }
   | { outcome: 'wrong'; attemptsLeft: number }
   | { outcome: 'locked' }
   | { outcome: 'missing' }
@@ -90,9 +94,20 @@ export class OtpStore {
 
   /**
    * Starts a challenge for `e164`. `reviewHash` (a review account's stored
-   * code HMAC) makes it a review challenge with no code to send.
+   * code HMAC) makes it a review challenge with no code to send; `integrity`
+   * (a sessions.integrity code) rides on it to the sign-in.
    */
-  async issue(input: { e164: string; purpose: OtpPurpose; length: number; ttlSeconds: number; reviewHash?: string | undefined }): Promise<IssuedChallenge> {
+  async issue(input: {
+    e164: string;
+    purpose: OtpPurpose;
+    length: number;
+    ttlSeconds: number;
+    reviewHash?: string | undefined;
+    integrity?: number | undefined;
+  }): Promise<IssuedChallenge> {
+    if (input.integrity !== undefined && !(Number.isInteger(input.integrity) && input.integrity >= 0 && input.integrity <= 32_767)) {
+      throw new RangeError('integrity is a smallint code');
+    }
     const challengeId = randomToken(18);
     const code = input.reviewHash === undefined ? otpCode(input.length) : null;
     const hash = input.reviewHash ?? this.codeHash(challengeId, code ?? '');
@@ -108,6 +123,7 @@ export class OtpStore {
         input.reviewHash === undefined ? 0 : 1,
         input.ttlSeconds * 1_000,
         phoneHash,
+        input.integrity === undefined ? '' : String(input.integrity),
       ]);
     } catch (error) {
       throw new LimitUnavailableError({ cause: error });
@@ -165,10 +181,13 @@ export class OtpStore {
     } catch (error) {
       throw new LimitUnavailableError({ cause: error });
     }
-    const [outcome, a, b] = reply as [string, unknown, unknown];
+    const [outcome, a, b, c] = reply as [string, unknown, unknown, unknown];
     switch (outcome) {
-      case 'ok':
-        return { outcome: 'ok', phone: this.sealer.openText(Buffer.from(String(a), 'base64'), SEALED_PURPOSE), review: b === '1' };
+      case 'ok': {
+        const phone = this.sealer.openText(Buffer.from(String(a), 'base64'), SEALED_PURPOSE);
+        const integrity = typeof c === 'string' && /^[0-9]{1,5}$/.test(c) ? Number(c) : undefined;
+        return integrity === undefined ? { outcome: 'ok', phone, review: b === '1' } : { outcome: 'ok', phone, review: b === '1', integrity };
+      }
       case 'wrong':
         return { outcome: 'wrong', attemptsLeft: Number(a) };
       case 'locked':

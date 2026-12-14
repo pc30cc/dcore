@@ -27,6 +27,9 @@ const prompt = z.object({
   promptId: z.number().int(),
   answer: z.string().optional(),
   audioMs: z.number().int().optional(),
+  /** A voice prompt's recording (0047) and its type; absent in a view cached before it. */
+  audioId: z.string().optional(),
+  audioMt: z.number().int().optional(),
   status: z.number().int().min(1).max(3),
   /** profile_prompts.reject_reason while status = 3 (0026); absent in a view cached before it. */
   rejectReason: z.number().int().optional(),
@@ -82,6 +85,9 @@ export const accountViewSchema = z.object({
       acceptCalls: z.boolean(),
       /** profiles.ui_template (0025); absent in a view cached before it. */
       uiTemplate: z.number().int().optional(),
+      /** profiles.instagram and profiles.spotify (0057); absent when none. */
+      instagram: z.string().optional(),
+      spotify: z.string().optional(),
     })
     .optional(),
   photos: z.array(photo),
@@ -96,6 +102,8 @@ export const accountViewSchema = z.object({
       intents: z.number().int(),
       flags: z.number().int(),
       filters: z.record(z.string(), z.unknown()),
+      /** Days of the "active recently" cut (1, 3, 7); absent: anyone. */
+      activeWithin: z.number().int().optional(),
     })
     .optional(),
   location: z

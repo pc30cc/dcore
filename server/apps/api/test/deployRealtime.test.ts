@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { userChannel } from '@app/shared';
+import { BROADCAST_CHANNEL, userChannel } from '@app/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CENTRIFUGO_SAMPLE, centrifugoRenderer, composeEnv, composeServices } from './deploySupport.js';
 
@@ -12,10 +12,11 @@ import { CENTRIFUGO_SAMPLE, centrifugoRenderer, composeEnv, composeServices } fr
  * recovery and no client access to history or presence, the person's
  * channel kept to them by exactly one check (Centrifugo's user-limited
  * channel or the API's subscribe check, which deployRealtimeProxy.test.ts
- * holds to its details), no anonymous access, the Redis engine on the
- * realtime Valkey, browser origins from the environment, the subscribe-check
- * inputs start.sh validates, and the compose wiring the API and Centrifugo
- * share.
+ * holds to its details), one shared namespace any connected client may
+ * subscribe to and do nothing else in, no anonymous access, the Redis engine
+ * on the realtime Valkey, browser origins from the environment, the
+ * subscribe-check inputs start.sh validates, and the compose wiring the API
+ * and Centrifugo share.
  */
 
 const work = mkdtempSync(join(tmpdir(), 'realtime-config-'));
@@ -25,6 +26,9 @@ const render = centrifugoRenderer(work);
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const CLIENT_SIDE = /^allow_(subscribe|publish|presence|history)_for_(client|subscriber|anonymous)$/;
+/** The shared namespace, and the one client-side permission it grants. */
+const BROADCAST_NAMESPACE = BROADCAST_CHANNEL.split(':')[0]!;
+const BROADCAST_GRANT = 'allow_subscribe_for_client';
 
 describe('the realtime server configuration (criterion 4)', () => {
   const { config, status, stderr, path } = render({ CENTRIFUGO_ALLOWED_ORIGINS: 'https://admin.example.com, https://example.com' });
@@ -46,14 +50,17 @@ describe('the realtime server configuration (criterion 4)', () => {
     const channel = config!.channel;
     const scopes: Record<string, unknown>[] = [channel.without_namespace, ...channel.namespaces];
     for (const scope of scopes) {
+      // The shared namespace lets a connected client subscribe, and nothing more.
+      const granted = scope['name'] === BROADCAST_NAMESPACE ? BROADCAST_GRANT : null;
       for (const [key, value] of Object.entries(scope)) {
-        if (CLIENT_SIDE.test(key)) expect(value, key).toBe(false);
+        if (CLIENT_SIDE.test(key)) expect(value, key).toBe(key === granted);
       }
       // Every client-side permission is stated, so a changed default cannot open one.
       for (const what of ['subscribe', 'publish', 'presence', 'history']) {
         // There is no "subscribe for subscriber": a subscriber already is one.
         for (const who of what === 'subscribe' ? ['client', 'anonymous'] : ['client', 'subscriber', 'anonymous']) {
-          expect(scope, `allow_${what}_for_${who}`).toHaveProperty(`allow_${what}_for_${who}`, false);
+          const key = `allow_${what}_for_${who}`;
+          expect(scope, key).toHaveProperty(key, key === granted);
         }
       }
     }
@@ -64,7 +71,7 @@ describe('the realtime server configuration (criterion 4)', () => {
 
   it('has one personal namespace: the channel kept to its person by exactly one check, history 100 for 900 s with forced recovery, presence for the server only, no join/leave', () => {
     const namespaces = config!.channel.namespaces;
-    expect(namespaces.map((n) => n['name'])).toEqual(['user']);
+    expect(namespaces.map((n) => n['name'])).toEqual(['user', BROADCAST_NAMESPACE]);
     // Centrifugo refuses to start on a namespace name outside ^[-a-zA-Z0-9_.]{2,}$ (v6.10 checks it).
     for (const n of namespaces) expect(String(n['name'])).toMatch(/^[-a-zA-Z0-9_.]{2,}$/);
     expect(namespaces[0]).toMatchObject({
@@ -90,6 +97,41 @@ describe('the realtime server configuration (criterion 4)', () => {
     expect(channel.split(':')[0]).toBe(namespaces[0]!['name']);
     // Positions outlive the history window, so a client coming back finds out it is too late rather than silently missing events.
     expect(hours(config!.channel.history_meta_ttl)).toBeGreaterThan(900 / 3_600);
+  });
+
+  it('has one shared namespace: any connected client subscribes to its one channel without a check, nobody anonymous, no presence, no history, no positions', () => {
+    const shared = config!.channel.namespaces.find((n) => n['name'] === BROADCAST_NAMESPACE);
+    expect(shared).toEqual({
+      name: BROADCAST_NAMESPACE,
+      // Only the channel the API names: any other channel of the namespace is refused at subscribe.
+      channel_regex: `^${BROADCAST_CHANNEL.slice(BROADCAST_NAMESPACE.length + 1)}$`,
+      allow_user_limited_channels: false,
+      subscribe_proxy_enabled: false,
+      presence: false,
+      join_leave: false,
+      force_push_join_leave: false,
+      history_size: 0,
+      force_recovery: false,
+      allow_subscribe_for_client: true,
+      allow_subscribe_for_anonymous: false,
+      allow_publish_for_client: false,
+      allow_publish_for_subscriber: false,
+      allow_publish_for_anonymous: false,
+      allow_presence_for_client: false,
+      allow_presence_for_subscriber: false,
+      allow_presence_for_anonymous: false,
+      allow_history_for_client: false,
+      allow_history_for_subscriber: false,
+      allow_history_for_anonymous: false,
+    });
+    // No history window, no positioning, nothing a subscriber could read back.
+    for (const key of ['history_ttl', 'force_positioning', 'allow_positioning', 'allow_recovery', 'publish_proxy_enabled']) expect(shared, key).not.toHaveProperty(key);
+    expect(shared!['channel_regex']).toBe('^all$');
+    // The channel the API names is the namespace's, and never a person's.
+    expect(BROADCAST_CHANNEL.split(':')[0]).toBe(BROADCAST_NAMESPACE);
+    expect(BROADCAST_CHANNEL).not.toContain('#');
+    // Anonymous connections stay refused, so only a person with a connection token reaches it.
+    expect(config!.client.allow_anonymous_connect_without_token).toBe(false);
   });
 
   it('runs the Redis engine on the realtime Valkey, and keeps the server API on the internal port', () => {

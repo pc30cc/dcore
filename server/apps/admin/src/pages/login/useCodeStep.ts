@@ -1,6 +1,6 @@
 import type { AdminMe } from '@app/shared';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, type NavigateFunction } from 'react-router';
 import { useWording } from '@/i18n/useWording';
 import { asApiError } from '@/lib/http';
 import { clearPendingSignIn, type PendingSignIn } from '@/lib/signIn';
@@ -25,8 +25,7 @@ export function useCodeStep(ticket: PendingSignIn, submitCode: (mfaToken: string
       return;
     }
     if (ticket.expiresAtMs <= Date.now()) {
-      clearPendingSignIn();
-      await navigate('/login', { replace: true, state: { notice: 'ticket', from: ticket.returnTo } });
+      await leaveTicket(navigate, ticket, 'ticket');
       return;
     }
     setBusy(true);
@@ -38,9 +37,7 @@ export function useCodeStep(ticket: PendingSignIn, submitCode: (mfaToken: string
     } catch (error) {
       const failure = asApiError(error);
       if (failure.code === 'unauthorized' || failure.code === 'otp_locked') {
-        // The ticket is over (expired, used, or the account locked): back to the password step, which says why.
-        clearPendingSignIn();
-        await navigate('/login', { replace: true, state: { notice: failure.code === 'otp_locked' ? 'locked' : 'ticket', from: ticket.returnTo } });
+        await leaveTicket(navigate, ticket, failure.code === 'otp_locked' ? 'locked' : 'ticket');
         return;
       }
       const found = signInProblem(failure, 'code');
@@ -58,4 +55,10 @@ export function useCodeStep(ticket: PendingSignIn, submitCode: (mfaToken: string
   }
 
   return { code, change, submit, busy, problem };
+}
+
+/** The ticket is over (expired, used, or the account locked): back to the password step, which says why. */
+export async function leaveTicket(navigate: NavigateFunction, ticket: PendingSignIn, notice: 'ticket' | 'locked'): Promise<void> {
+  clearPendingSignIn();
+  await navigate('/login', { replace: true, state: { notice, from: ticket.returnTo } });
 }

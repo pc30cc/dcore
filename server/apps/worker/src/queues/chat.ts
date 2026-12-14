@@ -3,6 +3,7 @@ import { idTime, realtimeEnvelope, userChannel, wireTime } from '@app/shared';
 import {
   chatJobNames,
   chatKeys,
+  chatMediaKey,
   holdDirectWrites,
   KIND,
   noteMessage,
@@ -11,12 +12,16 @@ import {
   releaseDirectWrites,
   takeReadFlushChunk,
   unsendClearJobSchema,
+  viewOnceJobNames,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deckSettingsOf } from '../deck/settings.js';
 import { takeLease } from '../lease.js';
+import { evidenceMediaPurgeJob, mediaOrphanJob, mediaPurgeJob, type MediaOrphanResult, type MediaPurgeResult } from './chatMedia.js';
+import { NUDGE_SWEEP_EVERY_MS, nudgeSweepJob, type NudgeSweepResult } from './nudge.js';
 import type { JobContext, QueueDefinition } from './types.js';
+import { viewOnceClearJob, viewOnceOpenedJob, viewOnceSweepJob, type ViewOnceClearResult, type ViewOnceOpenedResult, type ViewOnceSweepResult } from './viewOnce.js';
 
 /**
  * Chat jobs (queue `chat`).
@@ -35,7 +40,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * preview with it when it was the newest. While a legal hold names the
  * conversation or either person, the body stays in PostgreSQL (the preview
  * still goes: the other person never sees it again) and the job looks again
- * a day later, until the hold is released.
+ * a day later, until the hold is released. A voice message's recording is
+ * deleted with its body (a retry deletes it again: it is named whether the
+ * body was cleared now or before).
  *
  * `like-notes`: the first lines of a new
  * conversation, each like's comment as a like note. The second like's
@@ -55,6 +62,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * publishes nothing (a note whose publish failed reaches the apps with the
  * conversation's history). PostgreSQL unreachable delays the job without
  * using an attempt, however long it lasts.
+ *
+ * `nudge-sweep` (every 5 minutes, under a lease): the reminders of quiet
+ * turns that are due (`queues/nudge.ts`).
  */
 
 export const CHAT_QUEUE = 'chat';
@@ -204,7 +214,7 @@ export async function readFlushJob(context: JobContext): Promise<ReadFlushResult
   return result;
 }
 
-export type UnsendClearResult = { outcome: 'cleared' | 'nothing' };
+export type UnsendClearResult = { outcome: 'cleared' | 'nothing'; recording?: 'deleted' | 'no_store' };
 
 /** A body kept for a legal hold is looked at again this often. */
 export const UNSEND_HOLD_RECHECK_MS = 24 * 3_600_000;
@@ -212,7 +222,7 @@ export const UNSEND_HOLD_RECHECK_MS = 24 * 3_600_000;
 export async function unsendClearJob(job: Job, context: JobContext, now: () => number = Date.now): Promise<UnsendClearResult> {
   const { services, redis } = context;
   const data = unsendClearJobSchema.parse(job.data);
-  const outcome = await clearUnsentBody(services.pg, data.matchId, data.targetId, data.senderId);
+  const { outcome, mediaId } = await clearUnsentBody(services.pg, data.matchId, data.targetId, data.senderId);
   // The list's preview of that message goes with it (held or not: it was taken back).
   const last = chatKeys(services.keys).lastMessage(data.matchId);
   if ((await redis.hget(last, 'id')) === data.targetId) await redis.hset(last, 'p', '');
@@ -221,12 +231,39 @@ export async function unsendClearJob(job: Job, context: JobContext, now: () => n
     await job.moveToDelayed(now() + UNSEND_HOLD_RECHECK_MS, context.token);
     throw new DelayedError();
   }
-  return { outcome };
+  if (mediaId === null) return { outcome };
+  const media = services.media;
+  if (!media) return { outcome, recording: 'no_store' };
+  // A failure throws: the retry finds the body cleared and the recording still named.
+  await media.storage.deleteObject(media.privateBucket, chatMediaKey(data.matchId, mediaId));
+  return { outcome, recording: 'deleted' };
 }
 
-export const chatQueue: QueueDefinition<unknown, LikeNotesResult | ReadFlushResult | UnsendClearResult> = {
+export const chatQueue: QueueDefinition<
+  unknown,
+  | LikeNotesResult
+  | ReadFlushResult
+  | UnsendClearResult
+  | MediaOrphanResult
+  | MediaPurgeResult
+  | ViewOnceOpenedResult
+  | ViewOnceClearResult
+  | ViewOnceSweepResult
+  | NudgeSweepResult
+> = {
   name: CHAT_QUEUE,
-  schedules: [{ id: chatJobNames.readFlush, name: chatJobNames.readFlush, repeat: { every: READ_FLUSH_EVERY_MS }, opts: { attempts: 1 } }],
+  schedules: [
+    { id: chatJobNames.readFlush, name: chatJobNames.readFlush, repeat: { every: READ_FLUSH_EVERY_MS }, opts: { attempts: 1 } },
+    // View-once photos nobody opened in time.
+    {
+      id: viewOnceJobNames.sweep,
+      name: viewOnceJobNames.sweep,
+      repeat: { pattern: '53 3 * * *', tz: 'UTC' },
+      opts: { attempts: 3, backoff: { type: 'exponential', delay: 10 * 60_000 } },
+    },
+    // Reminders of quiet turns (`queues/nudge.ts`), under a lease.
+    { id: 'nudge-sweep', name: 'nudge-sweep', repeat: { every: NUDGE_SWEEP_EVERY_MS }, opts: { attempts: 1 } },
+  ],
   async process(job, context) {
     switch (job.name) {
       case 'like-notes':
@@ -235,6 +272,20 @@ export const chatQueue: QueueDefinition<unknown, LikeNotesResult | ReadFlushResu
         return readFlushJob(context);
       case 'unsend-clear':
         return unsendClearJob(job, context);
+      case 'media-orphan':
+        return mediaOrphanJob(job, context);
+      case 'media-purge':
+        return mediaPurgeJob(job, context);
+      case 'evidence-media-purge':
+        return evidenceMediaPurgeJob(job, context);
+      case 'view-once':
+        return viewOnceOpenedJob(job, context);
+      case 'view-once-clear':
+        return viewOnceClearJob(job, context);
+      case 'view-once-sweep':
+        return viewOnceSweepJob(context);
+      case 'nudge-sweep':
+        return nudgeSweepJob(context);
       default:
         throw new Error(`the chat queue has no job named "${job.name}"`);
     }

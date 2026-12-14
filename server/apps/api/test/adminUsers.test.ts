@@ -394,6 +394,19 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       expect(res.body).not.toContain('9121234567');
     });
 
+    it('shows where the app was installed from and its campaign, null when the sign-up named none (0064)', async () => {
+      expect(adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`)).json())).toMatchObject({ installSource: null, installCampaign: null });
+      await db.sql.query(`UPDATE users SET install_source = 2, install_campaign = 'site//spring_26' WHERE id = $1`, [sara.id]);
+      try {
+        const res = await get(`/v1/admin/users/${sara.publicUid}`);
+        expect(statements(res)).toBe(1);
+        expect(adminUserDetailSchema.parse(res.json())).toMatchObject({ installSource: 'bazaar', installCampaign: { source: 'site', name: 'spring_26' } });
+        expect(res.json<{ installCampaign: Record<string, string> }>().installCampaign).toEqual({ source: 'site', name: 'spring_26' });
+      } finally {
+        await db.sql.query(`UPDATE users SET install_source = NULL, install_campaign = NULL WHERE id = $1`, [sara.id]);
+      }
+    });
+
     it('answers 404 for a purged account, an unknown one and a malformed id, and 400 for a non-id', async () => {
       expect((await get(`/v1/admin/users/${purged.publicUid}`)).statusCode).toBe(404);
       const unknown = h.app.publicIds.user.encode('99999999999999');
@@ -476,7 +489,17 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
     it('sessions and consents', async () => {
       const sessions = await get(`/v1/admin/users/${sara.publicUid}/sessions`);
       expect(statements(sessions)).toBe(1);
-      expect(adminUserSessionsSchema.parse(sessions.json()).items).toEqual([expect.objectContaining({ id: sara.sessionId, revokedAt: null, store: 'bazaar', deviceId: sara.deviceId })]);
+      expect(adminUserSessionsSchema.parse(sessions.json()).items).toEqual([
+        expect.objectContaining({ id: sara.sessionId, revokedAt: null, store: 'bazaar', deviceId: sara.deviceId, integrity: null }),
+      ]);
+      // The device check of a code sign-in, by its name.
+      for (const [code, name] of [[3, 'strong'], [2, 'basic'], [1, 'failed'], [0, 'none']] as const) {
+        await db.sql.query(`UPDATE sessions SET integrity = $2 WHERE id = $1`, [sara.sessionId, code]);
+        const judged = await get(`/v1/admin/users/${sara.publicUid}/sessions`);
+        expect(statements(judged)).toBe(1);
+        expect(adminUserSessionsSchema.parse(judged.json()).items.map((s) => s.integrity)).toEqual([name]);
+      }
+      await db.sql.query(`UPDATE sessions SET integrity = NULL WHERE id = $1`, [sara.sessionId]);
       const consents = await get(`/v1/admin/users/${sara.publicUid}/consents`);
       expect(statements(consents)).toBe(1);
       expect(adminUserConsentsSchema.parse(consents.json()).items.map((c) => [c.kind, c.version, c.store])).toEqual([['terms', 3, 'bazaar'], ['privacy', 3, 'bazaar']]);

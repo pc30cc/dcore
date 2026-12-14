@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   adminConflictReasons,
+  adminErrorCodes,
   adminFieldCodes,
   adminForbiddenReasons,
   adminReportViews,
@@ -14,6 +15,9 @@ import {
   auditActions,
   auditTarget,
   automaticBanReasons,
+  backupOffsite,
+  backupOutcome,
+  backupStates,
   bannedTermMatch,
   bannedTermScope,
   bannedTermSeverity,
@@ -29,6 +33,7 @@ import {
   grantStateSchema,
   integrity,
   intention,
+  isAdminErrorCode,
   ledgerReason,
   legalHoldKind,
   locales,
@@ -56,6 +61,7 @@ import {
   reportStatus,
   requestStatus,
   revokeReason,
+  sessionIntegrity,
   store,
   storeEventKind,
   storeEventSource,
@@ -248,6 +254,7 @@ describe('server values the panel shows have words in every language', () => {
       ['walletItem.', walletItem.names],
       ['ledgerReason.', ledgerReason.names],
       ['integrity.', integrity.names],
+      ['sessionIntegrity.', sessionIntegrity.names],
       ['revokeReason.', revokeReason.names],
       ['consentKind.', consentKind.names],
       ['devices.', platform.names],
@@ -315,6 +322,10 @@ describe('server values the panel shows have words in every language', () => {
       ['jobs.dead.kind.', likeKind.names],
       ['jobs.partitions.period.', adminPartitionParentSchema.shape.period.options],
       ['jobs.task.', sharedRunnableTasks()],
+      ['jobs.backups.state.', backupStates],
+      ['jobs.backups.outcome.', backupOutcome.names],
+      ['jobs.backups.why.', backupOutcome.names.filter((outcome) => outcome !== 'done')],
+      ['jobs.backups.offsite.', backupOffsite.names],
     ];
     for (const [prefix, codes] of tables) expectWords(prefix, codes);
   });
@@ -347,7 +358,9 @@ describe('server values the panel shows have words in every language', () => {
     const thrown = new Set(sources.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/new HttpProblem\('([a-z_]+)'/g)].map((match) => match[1]!)));
     expect(thrown.size).toBeGreaterThan(5);
     expect([...thrown].filter((code) => appOnly.includes(code as (typeof errorCodes)[number]))).toEqual([]);
-    expect([...thrown].filter((code) => !(errorCodes as readonly string[]).includes(code))).toEqual([]);
+    // A code outside the shared catalogue is one only the admin API sends, and the panel words each of those.
+    expect([...thrown].filter((code) => !(errorCodes as readonly string[]).includes(code) && !isAdminErrorCode(code))).toEqual([]);
+    expect(adminErrorCodes.filter((code) => !WORDED_CODES.includes(code))).toEqual([]);
   });
 });
 
@@ -357,7 +370,23 @@ describe('server values the panel shows have words in every language', () => {
  * text someone forgot to translate.
  */
 const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
-  fa: ['hosts.role.api', 'hosts.role.cdn', 'devices.ios', 'authority.ncmec', 'messageKind.gif', 'audit.col.ip', 'provider.smsir', 'providers.storage.cdn', 'storage.preset.minio', 'storage.preset.ftp'],
+  fa: [
+    'hosts.role.api',
+    'hosts.role.cdn',
+    'devices.ios',
+    'authority.ncmec',
+    'messageKind.gif',
+    'audit.col.ip',
+    'provider.smsir',
+    'providers.storage.cdn',
+    'storage.preset.minio',
+    'storage.preset.ftp',
+    'providers.gif.klipy',
+    'providers.gif.giphy',
+    'providers.gif.tenor',
+    'appConfig.profileLinks.instagram',
+    'appConfig.profileLinks.spotify',
+  ],
   tr: [
     'hosts.role.api',
     'hosts.role.cdn',
@@ -387,6 +416,11 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'storage.preset.arvan',
     'storage.preset.minio',
     'storage.preset.ftp',
+    'providers.gif.klipy',
+    'providers.gif.giphy',
+    'providers.gif.tenor',
+    'appConfig.profileLinks.instagram',
+    'appConfig.profileLinks.spotify',
   ],
 };
 
@@ -410,7 +444,7 @@ describe('the Persian and Turkish strings', () => {
     expect(fa.filter(([, value]) => /[يك]/.test(value)).map(([key]) => key)).toEqual([]);
     expect(fa.filter(([, value]) => /["“”]/.test(value)).map(([key]) => key)).toEqual([]);
     // Digits are written by translate() and Intl; literal ones only inside codes and examples of what to type.
-    const latinDigits = fa.filter(([, value]) => /\d/.test(value.replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g, '').replace(/[⁦-⁩‎‏][^⁦-⁩‎‏]*[⁦-⁩‎‏]/g, '')));
+    const latinDigits = fa.filter(([, value]) => /\d/.test(value.replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g, '').replace(/[\u2066-\u2069\u200e\u200f][^\u2066-\u2069\u200e\u200f]*[\u2066-\u2069\u200e\u200f]/g, '')));
     expect(latinDigits.map(([key]) => key)).toEqual(LATIN_DIGITS_FA);
   });
 });
@@ -490,7 +524,7 @@ function sourceFiles(dir: string): string[] {
 const CODE_ATTRIBUTES = new Set([
   'className', 'id', 'key', 'type', 'variant', 'size', 'dir', 'lang', 'href', 'to', 'role', 'htmlFor', 'name', 'value', 'defaultValue',
   'autoComplete', 'inputMode', 'enterKeyHint', 'pattern', 'accept', 'method', 'target', 'rel', 'src', 'srcSet', 'sizes', 'loading', 'decoding',
-  'titleId', 'options', 'kind', 'permission', 'labelKey', 'level', 'bgColor', 'fgColor', 'side', 'align', 'orientation', 'mode', 'tone', 'icon', 'form', 'viewBox', 'fill', 'stroke',
+  'preload', 'titleId', 'options', 'kind', 'permission', 'labelKey', 'level', 'bgColor', 'fgColor', 'side', 'align', 'orientation', 'mode', 'tone', 'icon', 'form', 'viewBox', 'fill', 'stroke',
   'd', 'xmlns', 'width', 'height', 'step', 'min', 'max', 'minLength', 'maxLength', 'spellCheck', 'tabIndex', 'download', 'crossOrigin', 'referrerPolicy',
   'aria-hidden', 'aria-live', 'aria-describedby', 'aria-labelledby', 'aria-controls', 'aria-current', 'aria-expanded', 'aria-haspopup', 'aria-invalid',
   'aria-pressed', 'aria-selected', 'aria-sort', 'aria-busy', 'aria-atomic', 'aria-relevant', 'aria-orientation', 'aria-modal', 'aria-owns', 'aria-activedescendant',
@@ -604,11 +638,11 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
-  'evidence.from.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
-  'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
+  'evidence.from.', 'explore.kind.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
+  'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
   'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'productKind.', 'promptKind.', 'providers.source.',
   'purchase.refund.', 'purchaseState.', 'reason.moderation.', 'reason.photo.', 'reason.text.', 'report.event.', 'reportContext.', 'reportReason.',
-  'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'stats.metric.', 'stats.provider.',
+  'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
   'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',

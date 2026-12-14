@@ -3,6 +3,8 @@ import {
   blockParamsSchema,
   blockRequestSchema,
   blocksQuerySchema,
+  myReportsQuerySchema,
+  myReportsSchema,
   reportReceiptSchema,
   reportRequestSchema,
 } from '@app/shared';
@@ -28,6 +30,10 @@ import { requireScope, sessionOf } from '../services/session.js';
  *   and, for child safety, the automatic legal hold); 202 with the report id.
  *   404 when the target, or the conversation, photo or call the report
  *   names, is not the reported person's.
+ * - `GET /v1/me/reports?limit=1..50` (20): the reports this account filed,
+ *   newest first, each with its state (`open`, `actioned`, `reviewed`) and,
+ *   once closed, when; nothing about whom they named. One statement
+ *   (reports_reporter_idx); no cursor.
  */
 
 const DAY_MS = 86_400_000;
@@ -78,6 +84,20 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
       const targetId = app.publicIds.user.decodeId(request.params.target);
       await new SafetyService(app, request).unblock(session.userId, targetId === session.userId ? null : targetId);
       return reply.code(204).send();
+    },
+  );
+
+  app.get(
+    '/v1/me/reports',
+    {
+      preHandler: fullOnly,
+      config: { pgBudget: 1 },
+      schema: { tags: ['safety'], summary: 'The reports this account filed and where each stands', querystring: myReportsQuerySchema, response: { 200: myReportsSchema } },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      reply.header('cache-control', 'private, no-store');
+      return new SafetyService(app, request).mine(session.userId, request.query.limit);
     },
   );
 

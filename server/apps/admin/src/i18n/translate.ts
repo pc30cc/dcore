@@ -21,8 +21,8 @@ export type Translate = (key: MessageKey, values?: TranslateValues) => string;
  */
 export type Wording = (t: Translate, locale: Locale) => string;
 
-const FSI = '⁨';
-const PDI = '⁩';
+const FSI = '\u2068';
+const PDI = '\u2069';
 
 /** `text` in a first-strong isolate (U+2068 ... U+2069): a value with no sentence of its own around it (an API detail). */
 export function isolate(text: string): string {

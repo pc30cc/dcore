@@ -39,6 +39,16 @@ export const adminConfigKeys = {
   'calls.enabled': { write: 'config.write' },
   'signup.countries': { write: 'config.write' },
   'limits.rates': { write: 'config.write' },
+  /** GIF search: the switch and the day's provider calls before only cached answers are served. */
+  'chat.gif': { write: 'config.write' },
+  /** Days a view-once photo waits to be opened. */
+  'chat.view_once_days': { write: 'config.write' },
+  /** The reminder push of a quiet conversation: the switch and the hours before it is due. */
+  'chat.nudge': { write: 'config.write' },
+  /** How fast a pass must be to count as a quick pass (0: off). */
+  'deck.quick_pass_ms': { write: 'config.write' },
+  /** The profile links people may set and are shown (Instagram, Spotify). */
+  'profile.links': { write: 'config.write' },
   /** Read-only: the website states the length its build carries. */
   'retention.deleted_account_days': { write: null },
   'retention.message_requests_days': { write: 'config.legal' },
@@ -49,7 +59,15 @@ export const adminConfigKeys = {
   'retention.support_closed_days': { write: 'config.legal' },
   'legal.versions': { write: 'config.legal' },
   'safety.child_safety_contact': { write: 'config.legal' },
+  /** The safety page's emergency numbers. */
+  'safety.emergency': { write: 'config.write' },
+  /** The automatic detectors' thresholds and the like burst's shadowban switch. */
+  spam: { write: 'config.write' },
   'auth.sms_routing': { write: 'config.providers' },
+  /** The Explore tabs: content, edited on their own page of the content area. */
+  'explore.tabs': { write: 'content.write' },
+  /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
+  'explore.collections': { write: 'content.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -91,6 +109,24 @@ export const ADMIN_CONFIG_BOUNDS = {
     messages_per_conversation: { min: 5, max: 40 },
     /** Never below the shipped 10: reporting is a safety path. */
     reports_per_day: { min: 10, max: 50 },
+  },
+  /** `chat.gif` `dailySearchCap`: 0 serves cached answers only. */
+  gifDailySearchCap: { min: 0, max: 1_000_000 },
+  /** `chat.view_once_days`. */
+  viewOnceDays: { min: 1, max: 30 },
+  /** `chat.nudge` `afterHours` (the schema's NUDGE_AFTER_HOURS; a value import here would be a cycle). */
+  nudgeAfterHours: { min: 6, max: 72 },
+  /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
+  quickPassMs: { min: 0, max: 5_000 },
+  /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */
+  spam: {
+    likeBurstMinSwipes: { min: 50, max: 2_000 },
+    likeBurstRatio: { min: 0.8, max: 1 },
+    copiedConversations: { min: 3, max: 50 },
+    earlyLinksConversations: { min: 2, max: 20 },
+    earlyLinksHours: { min: 1, max: 168 },
+    sharedDeviceAccounts: { min: 2, max: 20 },
+    sharedDeviceDays: { min: 1, max: 365 },
   },
 } as const;
 
@@ -216,7 +252,7 @@ export type AdminBrandUpdate = z.infer<typeof adminBrandUpdateSchema>;
 // ─── Providers ────────────────────────────────────────────────────────────
 
 /** The providers the panel may set (RTC/TURN has its own route). */
-export const providerKinds = ['kavenegar', 'smsir', 'telnyx', 'play', 'bazaar', 'fcm'] as const;
+export const providerKinds = ['kavenegar', 'smsir', 'telnyx', 'play', 'bazaar', 'fcm', 'gif'] as const;
 export type ProviderKind = (typeof providerKinds)[number];
 export const providerKindSchema = z.enum(providerKinds);
 
@@ -230,6 +266,14 @@ const packageName = z
   .max(255)
   .regex(/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/);
 const noSpace = (min: number, max: number) => z.string().min(min).max(max).regex(/^\S+$/);
+
+/** The GIF search adapters, and the content ratings each one is asked for. */
+export const gifAdapters = ['klipy', 'giphy', 'tenor'] as const;
+export type GifAdapter = (typeof gifAdapters)[number];
+export const gifRatings = ['g', 'pg'] as const;
+export type GifRating = (typeof gifRatings)[number];
+/** A language tag passed to the adapter (`en`, `fa`, `pt_BR`, `pt-BR`). */
+export const GIF_LOCALE_PATTERN = /^[a-z]{2}(?:[-_][A-Z]{2})?$/;
 
 /** The non-secret settings of each kind (what a read shows in clear). */
 export const providerSettingsSchemas = {
@@ -250,6 +294,12 @@ export const providerSettingsSchemas = {
     clientId: z.string().min(4).max(200).nullable(),
   }),
   fcm: z.strictObject({ projectId: z.string().regex(/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/).nullable() }),
+  /** `locale` absent or null: the adapter's own default. */
+  gif: z.strictObject({
+    adapter: z.enum(gifAdapters),
+    rating: z.enum(gifRatings).default('g'),
+    locale: z.string().regex(GIF_LOCALE_PATTERN).nullable().optional(),
+  }),
 } as const satisfies Record<ProviderKind, z.ZodType>;
 
 /** The secret fields of each kind (write-only). */
@@ -260,6 +310,7 @@ export const providerSecretSchemas = {
   play: z.strictObject({ serviceAccountJson: z.string().min(2).max(20_000) }),
   bazaar: z.strictObject({ pishkhanToken: noSpace(8, 500), clientSecret: noSpace(8, 500), refreshToken: noSpace(8, 2_000) }).partial(),
   fcm: z.strictObject({ serviceAccountJson: z.string().min(2).max(20_000) }),
+  gif: z.strictObject({ apiKey: noSpace(8, 300) }),
 } as const satisfies Record<ProviderKind, z.ZodType>;
 
 export const providerSecretFields = {
@@ -269,6 +320,7 @@ export const providerSecretFields = {
   play: ['serviceAccountJson'],
   bazaar: ['pishkhanToken', 'clientSecret', 'refreshToken'],
   fcm: ['serviceAccountJson'],
+  gif: ['apiKey'],
 } as const satisfies Record<ProviderKind, readonly string[]>;
 
 const providerUpdate = <K extends ProviderKind>(kind: K) =>
@@ -288,6 +340,7 @@ export const adminProviderUpdateSchema = z.discriminatedUnion('kind', [
   providerUpdate('play'),
   providerUpdate('bazaar'),
   providerUpdate('fcm'),
+  providerUpdate('gif'),
 ]);
 export type AdminProviderUpdate = z.infer<typeof adminProviderUpdateSchema>;
 export const adminProviderParamsSchema = z.object({ kind: providerKindSchema });

@@ -39,12 +39,14 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   'profile_field',
   'prompt',
   'i18n_string',
+  'help_article',
 
   // revenue
   'purchase',
 
   // growth
   'campaign',
+  'announcement',
   'feature_flag',
 
   // app
@@ -83,6 +85,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     field: 'audit.area.field',
     prompt: 'audit.area.prompt',
     app_text: 'audit.area.app_text',
+    help: 'audit.area.help',
 
     // revenue
     purchase: 'audit.area.purchase',
@@ -91,8 +94,11 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
 
     // growth
     campaign: 'audit.area.campaign',
+    announcement: 'audit.area.announcement',
     flag: 'audit.area.flag',
     deck: 'audit.area.deck',
+    referral: 'audit.area.referral',
+    social: 'audit.area.social',
 
     // app
     profile: 'audit.area.profile',

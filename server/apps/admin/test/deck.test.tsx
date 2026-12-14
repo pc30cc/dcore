@@ -62,7 +62,7 @@ describe('the deck settings', () => {
       baseVersion: VERSION,
       weights: { ...DECK_WEIGHT_DEFAULTS, dist: 1.5 },
       trialWeights: null,
-      refill: { queueSize: 250, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14] },
+      refill: { queueSize: 250, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14], likerChance: 0, dailyShowCap: 0 },
       passReturnDays: 30,
     });
     expect(await screen.findByText('Deck settings saved.')).toBeTruthy();
@@ -120,6 +120,50 @@ describe('the deck settings', () => {
     await user.click(screen.getByRole('button', { name: 'Remove step 7' }));
     await user.click(save());
     expect(confirmDialog().getByText('New decks use these changes within a minute: refill settings.')).toBeTruthy();
+  });
+
+  it('shows likers sooner as a percentage and the daily show cap, and sends them as a chance and a number', async () => {
+    const fake = api({
+      'GET /v1/admin/deck': () => deckOf({ refill: { ...deckOf().refill, likerChance: 0.25, dailyShowCap: 400 } }),
+      'PUT /v1/admin/deck': (call) => deckOf({ ...(call.body as object) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const sooner = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Likers sooner (%)' });
+    const cap = screen.getByRole<HTMLInputElement>('textbox', { name: 'Daily show cap' });
+    expect(sooner.value).toBe('25');
+    expect(cap.value).toBe('400');
+    await user.clear(sooner);
+    await user.type(sooner, '101');
+    await user.clear(cap);
+    await user.type(cap, '19');
+    await user.click(save());
+    expect(await screen.findByText('Use a number from 0 to 100.')).toBeTruthy();
+    expect(screen.getByText('Use 0 (off) or a number from 20 to 100000.')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await user.clear(sooner);
+    await user.type(sooner, '7');
+    await user.clear(cap);
+    await user.type(cap, '0');
+    await user.click(save());
+    expect(confirmDialog().getByText('New decks use these changes within a minute: refill settings.')).toBeTruthy();
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/deck')[0]!.body).toMatchObject({ refill: { queueSize: 200, likerChance: 0.07, dailyShowCap: 0 } });
+  });
+
+  it('accepts the show cap at its bounds and shows the API\'s refusal at its field', async () => {
+    const fake = api({ 'PUT /v1/admin/deck': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/refill/dailyShowCap', code: 'out_of_range', message: 'x' }] }) });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    const cap = await screen.findByRole('textbox', { name: 'Daily show cap' });
+    await user.clear(cap);
+    await user.type(cap, '100000');
+    await user.click(save());
+    await user.click(confirmDialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fake.of('PUT /v1/admin/deck')).toHaveLength(1));
+    expect(fake.of('PUT /v1/admin/deck')[0]!.body).toMatchObject({ refill: { likerChance: 0, dailyShowCap: 100_000 } });
+    expect(await screen.findByText('Out of range.')).toBeTruthy();
   });
 
   it('starts the trial weights from the weights and saves them', async () => {
@@ -200,6 +244,7 @@ describe('a person’s deck', () => {
     expect(fake.of('POST /v1/admin/deck/preview')[0]!.body).toEqual({ user: VIEWER });
     expect(screen.getByText('420 candidates read')).toBeTruthy();
     expect(screen.queryByText('With these weights')).toBeNull();
+    expect(screen.queryByText(/at the daily show cap/)).toBeNull();
   });
 
   it('opens a card’s score parts by keyboard, scores with two decimals, and counts the hidden likers only', async () => {
@@ -232,6 +277,18 @@ describe('a person’s deck', () => {
     expect(within(hiddenDetails).queryByText('Nearby')).toBeNull();
     expect(within(hiddenDetails).getByText('Not shown')).toBeTruthy();
     expect(within(hiddenDetails).getByText('1.30')).toBeTruthy();
+  });
+
+  it('counts the people left out at the daily show cap', async () => {
+    const fake = api({
+      'POST /v1/admin/deck/preview': () => [202, { previewId: PREVIEW_ID, expiresAt: '2026-12-01T10:10:00.000Z' }],
+      [`GET /v1/admin/deck/preview/${PREVIEW_ID}`]: () => ({ ...previewOf(false), capped: 3 }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/deck', fake);
+    await user.type(await screen.findByRole('textbox', { name: 'Person (public ID)' }), VIEWER);
+    await user.click(screen.getByRole('button', { name: 'Show deck' }));
+    expect(await screen.findByText('3 people at the daily show cap not listed')).toBeTruthy();
   });
 
   it('shows the form’s weights beside, with the moves', async () => {

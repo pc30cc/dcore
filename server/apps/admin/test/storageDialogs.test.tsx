@@ -620,14 +620,14 @@ describe('an address that changes signed requests for image files (st-fix1)', ()
     fa: {
       step: 'فایل‌های عکس',
       code: 'درخواست در مسیر با CDN یا پراکسی تغییر کرد یا پاسخ را از آن گرفت',
-      says: [/CDN یا پراکسی/, /فایل‌های تصویری/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /به کپی و حذف عکس‌ها در آنجا نمی‌شود اعتماد کرد/, /بعد از افزودن تغییر نمی‌کند/, /فضای ذخیره‌ی تازه‌ای با آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده اضافه کنید/, /نه آدرس CDN یا دامنه‌ی عمومی باکت/, /این یکی را حذف کنید/],
-      deployment: [/CDN یا پراکسی/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /آدرس فضای استقرار از اینجا تغییر نمی‌کند/, /در تنظیم استقرار، آدرس مستقیم ⁦S3⁩ خود سرویس‌دهنده را بگذارید/],
+      says: [/CDN یا پراکسی/, /فایل‌های تصویری/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /به کپی و حذف عکس‌ها در آنجا نمی‌شود اعتماد کرد/, /بعد از افزودن تغییر نمی‌کند/, /فضای ذخیره‌ی تازه‌ای با آدرس مستقیم \u2066S3\u2069 خود سرویس‌دهنده اضافه کنید/, /نه آدرس CDN یا دامنه‌ی عمومی باکت/, /این یکی را حذف کنید/],
+      deployment: [/CDN یا پراکسی/, /از حافظه‌ی موقتش به آن‌ها پاسخ می‌دهد/, /آدرس فضای استقرار از اینجا تغییر نمی‌کند/, /در تنظیم استقرار، آدرس مستقیم \u2066S3\u2069 خود سرویس‌دهنده را بگذارید/],
     },
     tr: {
       step: 'Fotoğraf dosyaları',
       code: 'İstek yolda bir CDN ya da proxy tarafından değiştirildi ya da yanıtlandı',
-      says: [/CDN ya da proxy/, /görsel dosyalarına/, /kendi önbelleğinden yanıtlayan/, /kopyalarına ve silmelerine güvenilemez/, /eklendikten sonra değiştirilemez/, /doğrudan ⁦S3⁩ adresiyle/, /herkese açık alan adıyla değil/, /yeni bir depolama ekleyin, sonra bunu kaldırın/],
-      deployment: [/CDN ya da proxy/, /kendi önbelleğinden yanıtlayan/, /Dağıtım deposunun adresi burada değiştirilmez/, /dağıtımın ayarlarında/, /doğrudan ⁦S3⁩ adresini girin/],
+      says: [/CDN ya da proxy/, /görsel dosyalarına/, /kendi önbelleğinden yanıtlayan/, /kopyalarına ve silmelerine güvenilemez/, /eklendikten sonra değiştirilemez/, /doğrudan \u2066S3\u2069 adresiyle/, /herkese açık alan adıyla değil/, /yeni bir depolama ekleyin, sonra bunu kaldırın/],
+      deployment: [/CDN ya da proxy/, /kendi önbelleğinden yanıtlayan/, /Dağıtım deposunun adresi burada değiştirilmez/, /dağıtımın ayarlarında/, /doğrudan \u2066S3\u2069 adresini girin/],
     },
   } as const;
 

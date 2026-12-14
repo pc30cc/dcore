@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { appStoreSchema } from '../codes.js';
-import { providerHealthNames, signupStageKeys, statsSeriesMetrics } from '../stats.js';
+import { providerHealthNames, signupStageKeys, statsInstallSources, statsSeriesMetrics } from '../stats.js';
 import { adminIdSchema } from './admin.js';
 import { countrySchema, dateSchema, timeSchema } from './common.js';
 import { adminStorageLiveSchema } from './adminStorage.js';
@@ -21,6 +21,7 @@ export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 421
 export const statsDaySchema = dateSchema;
 export const statsSeriesMetricSchema = z.enum(statsSeriesMetrics);
 export const providerHealthNameSchema = z.enum(providerHealthNames);
+export const statsInstallSourceSchema = z.enum(statsInstallSources);
 
 // ─── Requests ─────────────────────────────────────────────────────────────
 
@@ -38,6 +39,10 @@ export type AdminStatsPlacesQuery = z.infer<typeof adminStatsPlacesQuerySchema>;
 /** `currency`: the currency the series are in (default: the one with the most payments in the range). */
 export const adminStatsRevenueQuerySchema = adminStatsRangeQuerySchema.extend({ currency: z.string().min(1).max(8).optional() });
 export type AdminStatsRevenueQuery = z.infer<typeof adminStatsRevenueQuerySchema>;
+
+/** `currency`: the currency of the LTV (default: the one with the most cohort figures in the range). */
+export const adminStatsLtvQuerySchema = adminStatsRangeQuerySchema.extend({ currency: z.string().min(1).max(8).optional() });
+export type AdminStatsLtvQuery = z.infer<typeof adminStatsLtvQuerySchema>;
 
 
 // ─── GET /stats/live ──────────────────────────────────────────────────────
@@ -224,6 +229,89 @@ export const adminStatsConversionSchema = z.object({
   cohorts: z.array(z.object({ day: statsDaySchema, signups: int, d7: conversionSchema.nullable(), d30: conversionSchema.nullable() })),
 });
 export type AdminStatsConversion = z.infer<typeof adminStatsConversionSchema>;
+
+// ─── GET /stats/sources (dashboard.revenue) ───────────────────────────────
+
+/** Sign-ups per install source (`unknown`: the sign-up named no installer). */
+export const statsSourceCountsSchema = z.object({ play: int, bazaar: int, direct: int, other: int, unknown: int });
+export type StatsSourceCounts = z.infer<typeof statsSourceCountsSchema>;
+
+export const adminStatsSourcesSchema = z.object({
+  from: statsDaySchema,
+  to: statsDaySchema,
+  lastDay: statsDaySchema.nullable(),
+  /** The sign-ups of the days below, by install source. */
+  total: statsSourceCountsSchema,
+  /** The sign-up days of the range counted by install source (a day counted before sources were recorded has none). */
+  days: z.array(z.object({ day: statsDaySchema, signups: statsSourceCountsSchema })),
+});
+export type AdminStatsSources = z.infer<typeof adminStatsSourcesSchema>;
+
+// ─── GET /stats/ltv (dashboard.revenue) ───────────────────────────────────
+
+export const adminStatsLtvSchema = z.object({
+  from: statsDaySchema,
+  to: statsDaySchema,
+  lastDay: statsDaySchema.nullable(),
+  /** The currencies of the range's cohort figures, the one with the most first. */
+  currencies: z.array(currencySchema),
+  /** The currency of `cohorts` (asked for, else the first of `currencies`); null: no cohort of the range has paid. */
+  currency: currencySchema.nullable(),
+  /**
+   * One line per sign-up day and install source that had sign-ups: the net
+   * store revenue (payments less refunds) of the cohort's purchases paid
+   * within 7, 30 and 90 days of signing up, in the currency (`'0'` for a
+   * window computed without a payment, also when `currency` is null); null:
+   * the window was not computed (the cohort is not that old yet, or its day
+   * was not rolled up). Written once: a refund after that is not taken back.
+   */
+  cohorts: z.array(
+    z.object({
+      day: statsDaySchema,
+      source: statsInstallSourceSchema,
+      signups: int,
+      d7: microsSchema.nullable(),
+      d30: microsSchema.nullable(),
+      d90: microsSchema.nullable(),
+    }),
+  ),
+});
+export type AdminStatsLtv = z.infer<typeof adminStatsLtvSchema>;
+
+// ─── GET /stats/arppu (dashboard.revenue) ─────────────────────────────────
+
+export const adminStatsArppuSchema = z.object({
+  from: statsDaySchema,
+  to: statsDaySchema,
+  lastDay: statsDaySchema.nullable(),
+  /**
+   * The months the range touches, whole (the newest up to `lastDay`), by
+   * currency, oldest first: the net store revenue of the month (payments
+   * less refunds) and the distinct people who paid in it; ARPPU is net ÷
+   * payers (null without payers).
+   */
+  months: z.array(z.object({ month: statsDaySchema, currency: currencySchema, netMicros: microsSchema, payers: int, arppuMicros: microsSchema.nullable() })),
+});
+export type AdminStatsArppu = z.infer<typeof adminStatsArppuSchema>;
+
+// ─── GET /stats/renewals (dashboard.revenue) ──────────────────────────────
+
+/** Purchases per store. */
+const storeCountsSchema = z.object({ play: int, bazaar: int });
+
+export const adminStatsRenewalsSchema = z.object({
+  from: statsDaySchema,
+  to: statsDaySchema,
+  lastDay: statsDaySchema.nullable(),
+  /**
+   * Every day of the range up to `lastDay`: the purchases whose renewal
+   * failed that day (entering the grace period, or on hold other than from
+   * it; once per purchase) and those back to active from the grace period
+   * or on hold (not a resume after a pause), by store.
+   */
+  days: z.array(z.object({ day: statsDaySchema, failed: storeCountsSchema, recovered: storeCountsSchema })),
+});
+export type AdminStatsRenewals = z.infer<typeof adminStatsRenewalsSchema>;
 
 // ─── GET /stats/moderation ────────────────────────────────────────────────
 

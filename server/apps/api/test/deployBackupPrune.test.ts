@@ -1,10 +1,12 @@
-import { spawn } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPool, type Pool } from '@app/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEPLOY, composeEnv } from './deploySupport.js';
 
@@ -19,9 +21,16 @@ import { DEPLOY, composeEnv } from './deploySupport.js';
  * The bucket is a node fake of the S3 calls the script makes (ListObjectsV2,
  * versioning, object lock, DELETE, PUT) that checks every request's AWS
  * Signature V4 as S3 does.
+ *
+ * Each pg-backup run leaves one backup_runs row (migration 0061) through one
+ * psql statement in its EXIT trap. A psql stand-in keeps what each call was
+ * given; on the TEST_DATABASE_URL server it hands the statement to the real
+ * psql, against a database holding the migration's table.
  */
 
 const PRUNE = join(DEPLOY, 'postgres/backup-prune.sh');
+const MIGRATIONS = fileURLToPath(new URL('../../../packages/db/migrations', import.meta.url));
+const TEST_DATABASE_URL = process.env['TEST_DATABASE_URL'];
 const BACKUP = join(DEPLOY, 'postgres/backup.sh');
 const KEY_ID = 'AKIDTESTPRUNE01';
 const SECRET = 'prune-secret-not-real-0123456789abcdef';
@@ -504,24 +513,114 @@ interface Stubs {
   dir: string;
   /** Where the stub pg_dump writes the environment it ran with. */
   envOut: string;
+  /** The psql stand-in's files: one record per call, and its switches (psql.status, psql.forward). */
+  base: string;
 }
 
-/** pg_dump and gpg stand-ins: a few bytes of "dump", passed through to the --output file. */
-function stubs(): Stubs {
+interface StubOptions {
+  /** pg_dump exits with this status, writing nothing. */
+  dumpFails?: number;
+  /** find does its work, then exits 1 (the removal of the old local copies fails). */
+  findFails?: boolean;
+}
+
+/**
+ * pg_dump and gpg stand-ins (a few bytes of "dump", passed through to the
+ * --output file), and psql's: each call writes a record of its environment's
+ * PGOPTIONS and PGCONNECT_TIMEOUT and its arguments; with psql.status it
+ * fails as a database without the table answers, with psql.forward (the real
+ * psql, a database URL) it runs the statement there.
+ */
+function stubs(options: StubOptions = {}): Stubs {
   const base = join(work, `backup-${++runs}`);
   const bin = join(base, 'bin');
   const dir = join(base, 'backups');
   mkdirSync(bin, { recursive: true });
   mkdirSync(dir);
+  mkdirSync(join(base, 'psql'));
   const envOut = join(base, 'pg_dump.env');
-  writeFileSync(join(bin, 'pg_dump'), `#!/bin/sh\nenv > '${envOut}'\nprintf 'dump'\n`);
+  writeFileSync(
+    join(bin, 'pg_dump'),
+    options.dumpFails === undefined ? `#!/bin/sh\nenv > '${envOut}'\nprintf 'dump'\n` : `#!/bin/sh\nexit ${options.dumpFails}\n`,
+  );
   writeFileSync(
     join(bin, 'gpg'),
     '#!/bin/sh\nout=\nwhile [ "$#" -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\ncat > "$out"\n',
   );
+  writeFileSync(
+    join(bin, 'psql'),
+    [
+      '#!/usr/bin/env bash',
+      `base='${base}'`,
+      `printf '%s\\0' "PGOPTIONS=\${PGOPTIONS-}" "PGCONNECT_TIMEOUT=\${PGCONNECT_TIMEOUT-}" "$@" > "$base/psql/$(date +%s%N)-$$"`,
+      'if [ -f "$base/psql.forward" ]; then',
+      '  { read -r real; read -r url; } < "$base/psql.forward"',
+      '  sql=; prev=',
+      '  for a in "$@"; do [ "$prev" = --command ] && sql=$a; prev=$a; done',
+      '  exec "$real" --no-psqlrc --quiet --no-password --set ON_ERROR_STOP=1 --dbname "$url" --command "$sql"',
+      'fi',
+      'if [ -f "$base/psql.status" ]; then',
+      `  echo 'ERROR:  relation "public.backup_runs" does not exist' >&2`,
+      '  exit "$(cat "$base/psql.status")"',
+      'fi',
+      '',
+    ].join('\n'),
+  );
   chmodSync(join(bin, 'pg_dump'), 0o755);
   chmodSync(join(bin, 'gpg'), 0o755);
-  return { bin, dir, envOut };
+  chmodSync(join(bin, 'psql'), 0o755);
+  if (options.findFails) {
+    const find = ['/usr/bin/find', '/bin/find'].find((path) => existsSync(path))!;
+    writeFileSync(join(bin, 'find'), `#!/bin/sh\n'${find}' "$@"\nexit 1\n`);
+    chmodSync(join(bin, 'find'), 0o755);
+  }
+  return { bin, dir, envOut, base };
+}
+
+interface PsqlCall {
+  pgoptions: string;
+  connectTimeout: string;
+  args: string[];
+  /** The --command statement. */
+  statement: string;
+}
+
+/** What psql was given, one entry per call, in order. */
+function psqlCalls(s: Stubs): PsqlCall[] {
+  return readdirSync(join(s.base, 'psql'))
+    .sort()
+    .map((name) => {
+      const parts = readFileSync(join(s.base, 'psql', name), 'utf8').split('\0').slice(0, -1);
+      const args = parts.slice(2);
+      return {
+        pgoptions: parts[0]!.slice('PGOPTIONS='.length),
+        connectTimeout: parts[1]!.slice('PGCONNECT_TIMEOUT='.length),
+        args,
+        statement: args[args.indexOf('--command') + 1] ?? '',
+      };
+    });
+}
+
+interface Recorded {
+  startedAt: number;
+  outcome: number;
+  sizeBytes: number | null;
+  offsite: number;
+  keepDays: number | null;
+}
+
+/** The row a record statement inserts (its literals: numbers or NULL). */
+function recordOf(statement: string): Recorded {
+  const values = /VALUES \(to_timestamp\(([0-9]+)\), ([0-9]), ([0-9]+|NULL), ([0-9]), ([0-9]+|NULL)\)$/.exec(statement.trim());
+  expect(values, statement).not.toBeNull();
+  const [, started, outcome, size, offsite, keep] = values as unknown as [string, string, string, string, string, string];
+  return {
+    startedAt: Number(started) * 1000,
+    outcome: Number(outcome),
+    sizeBytes: size === 'NULL' ? null : Number(size),
+    offsite: Number(offsite),
+    keepDays: keep === 'NULL' ? null : Number(keep),
+  };
 }
 
 function backupEnv(s: Stubs): Record<string, string> {
@@ -637,6 +736,231 @@ describe('pg-backup', () => {
     expect(result.status).toBe(0);
     expect(seen).toEqual([]);
   });
+});
+
+const SIZE = 'dump'.length;
+
+describe('pg-backup records each run', () => {
+  beforeEach(() => {
+    state.objects.delete(`backups/${UPLOADED}`);
+  });
+
+  /** One row per outcome: where the run stopped, its exit status unchanged. */
+  it.each([
+    ['done: written, uploaded and pruned', {}, {}, (): void => undefined, 0, { outcome: 0, sizeBytes: SIZE, offsite: 1, keepDays: 14 }],
+    ['done without BACKUP_S3_URL, with its own keep figure', { BACKUP_S3_URL: undefined, BACKUP_KEEP_DAYS: '30' }, {}, (): void => undefined, 0, { outcome: 0, sizeBytes: SIZE, offsite: 0, keepDays: 30 }],
+    ['no backup written: the dump failed', {}, { dumpFails: 3 }, (): void => undefined, 3, { outcome: 1, sizeBytes: null, offsite: 2, keepDays: 14 }],
+    ['no backup written: the dump failed, no BACKUP_S3_URL', { BACKUP_S3_URL: undefined }, { dumpFails: 3 }, (): void => undefined, 3, { outcome: 1, sizeBytes: null, offsite: 0, keepDays: 14 }],
+    ['no backup written: the passphrase refused', { BACKUP_PASSPHRASE: 'too-short' }, {}, (): void => undefined, 64, { outcome: 1, sizeBytes: null, offsite: 2, keepDays: null }],
+    ['no backup written: the keep figure refused', { BACKUP_KEEP_DAYS: '0' }, {}, (): void => undefined, 64, { outcome: 1, sizeBytes: null, offsite: 2, keepDays: null }],
+    ['written, the upload failed', {}, {}, (): void => void (state.failPut = true), 22, { outcome: 2, sizeBytes: SIZE, offsite: 2, keepDays: 14 }],
+    ['written, the off-site settings cannot be used (64)', { BACKUP_S3_SECRET_ACCESS_KEY: undefined }, {}, (): void => undefined, 64, { outcome: 3, sizeBytes: SIZE, offsite: 2, keepDays: 14 }],
+    ['written and uploaded, nothing pruned: the bucket keeps versions (75)', {}, {}, (): void => void (state.versioning = 'Enabled'), 75, { outcome: 4, sizeBytes: SIZE, offsite: 1, keepDays: 14 }],
+    ['written and uploaded, the prune failed otherwise', {}, {}, (): void => void (state.failListPage = 1), 1, { outcome: 5, sizeBytes: SIZE, offsite: 1, keepDays: 14 }],
+    ['written, the old local copies could not be removed', { BACKUP_S3_URL: undefined }, { findFails: true }, (): void => undefined, 1, { outcome: 5, sizeBytes: SIZE, offsite: 0, keepDays: 14 }],
+  ] as const)('%s', async (_, env, options, arrange, status, expected) => {
+    const s = stubs(options);
+    arrange();
+    const before = Date.now();
+    const result = await run(BACKUP, [], { ...backupEnv(s), ...env });
+    expect(result.status, result.stderr).toBe(status);
+    expect(result.stderr).not.toContain('run not recorded');
+    const calls = psqlCalls(s);
+    expect(calls).toHaveLength(1);
+    const record = recordOf(calls[0]!.statement);
+    expect(record).toEqual({ ...expected, startedAt: expect.any(Number) as number });
+    expect(record.startedAt).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
+    expect(record.startedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('records with one statement over the socket as POSTGRES_USER, under a 5 s statement timeout, naming no file, URL, key or host', async () => {
+    const s = stubs();
+    const result = await run(BACKUP, [], backupEnv(s));
+    expect(result.status).toBe(0);
+    const [call] = psqlCalls(s);
+    expect(call!.pgoptions).toBe('-c statement_timeout=5s');
+    expect(call!.connectTimeout).toBe('5');
+    const option = (name: string) => call!.args[call!.args.indexOf(name) + 1];
+    expect(option('--host')).toBe('/var/run/postgresql');
+    expect(option('--username')).toBe('postgres');
+    expect(option('--dbname')).toBe('app');
+    expect(call!.args).toEqual(expect.arrayContaining(['--no-psqlrc', '--no-password']));
+    // One statement: the row, and the rows older than 90 days deleted with it.
+    const statement = call!.statement.replace(/\s+/g, ' ').trim();
+    expect(statement).toMatch(/^WITH gone AS \(DELETE FROM public\.backup_runs WHERE finished_at < now\(\) - interval '90 days'\) INSERT INTO public\.backup_runs \(started_at, outcome, size_bytes, offsite, keep_days\) VALUES \(/);
+    expect(statement).not.toContain(';');
+    for (const word of ['127.0.0.1', 'bucket', 'backups', '.dump.gpg', KEY_ID, SECRET, REGION, 'backup-passphrase', s.dir]) {
+      expect(statement).not.toContain(word);
+    }
+
+    // Another superuser and database name: the record follows them.
+    const other = stubs();
+    const named = await run(BACKUP, [], { ...backupEnv(other), BACKUP_S3_URL: undefined, POSTGRES_USER: 'pgsuper', PG_DATABASE: 'main' });
+    expect(named.status).toBe(0);
+    const [again] = psqlCalls(other);
+    expect(again!.args[again!.args.indexOf('--username') + 1]).toBe('pgsuper');
+    expect(again!.args[again!.args.indexOf('--dbname') + 1]).toBe('main');
+  });
+
+  it('a record that fails keeps the run\'s exit status and output, and says so last', async () => {
+    const s = stubs();
+    writeFileSync(join(s.base, 'psql.status'), '1');
+    const result = await run(BACKUP, [], backupEnv(s));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/^pg-backup: wrote .*\npg-backup: uploaded to /);
+    expect(result.stderr.trimEnd().split('\n').at(-1)).toBe('pg-backup: run not recorded');
+    expect(deletes()).toEqual([`/bucket/${OLD}`]);
+
+    seen = [];
+    state.versioning = 'Enabled';
+    const kept = stubs();
+    writeFileSync(join(kept.base, 'psql.status'), '2');
+    const failing = await run(BACKUP, [], backupEnv(kept));
+    expect(failing.status).toBe(75);
+    expect(failing.stderr).toContain('off-site bucket keeps versions or locks objects');
+    expect(failing.stderr.trimEnd().split('\n').at(-1)).toBe('pg-backup: run not recorded');
+
+    const refused = stubs();
+    writeFileSync(join(refused.base, 'psql.status'), '1');
+    const short = await run(BACKUP, [], { ...backupEnv(refused), BACKUP_PASSPHRASE: 'short' });
+    expect(short.status).toBe(64);
+    expect(short.stderr).toContain('BACKUP_PASSPHRASE must be set');
+    expect(short.stderr.trimEnd().split('\n').at(-1)).toBe('pg-backup: run not recorded');
+  });
+});
+
+/** The real psql, when this machine has one. */
+const REAL_PSQL = ((): string | null => {
+  const found = spawnSync('sh', ['-c', 'command -v psql'], { encoding: 'utf8' });
+  return found.status === 0 && found.stdout.trim() !== '' ? found.stdout.trim() : null;
+})();
+
+describe.skipIf(!TEST_DATABASE_URL || !REAL_PSQL)('pg-backup records each run (a real database)', () => {
+  let name: string;
+  let url: string;
+  let pool: Pool;
+
+  const onServer = async (statement: string) => {
+    const admin = createPool({ connectionString: TEST_DATABASE_URL ?? '', applicationName: 'backup-test-admin', max: 1 });
+    try {
+      await admin.query(statement);
+    } finally {
+      await admin.end();
+    }
+  };
+
+  beforeAll(async () => {
+    name = `t_backup_${randomBytes(5).toString('hex')}`;
+    await onServer(`CREATE DATABASE ${name}`);
+    const at = new URL(TEST_DATABASE_URL!);
+    at.pathname = `/${name}`;
+    url = at.toString();
+    pool = createPool({ connectionString: url, applicationName: 'backup-test', max: 2 });
+    // The migration as it is written (it stands alone).
+    await pool.query(readFileSync(join(MIGRATIONS, '0061_backup_runs.sql'), 'utf8'));
+  });
+
+  afterAll(async () => {
+    await pool?.end();
+    if (name) await onServer(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  });
+
+  beforeEach(async () => {
+    state.objects.delete(`backups/${UPLOADED}`);
+    await pool.query('DELETE FROM backup_runs');
+  });
+
+  /** Stubs whose psql runs the statement in the test database. */
+  const forwarded = () => {
+    const s = stubs();
+    writeFileSync(join(s.base, 'psql.forward'), `${REAL_PSQL}\n${url}\n`);
+    return s;
+  };
+
+  interface Row {
+    outcome: number;
+    size_bytes: string | null;
+    offsite: number;
+    keep_days: number | null;
+    started_ms: string;
+    finished_ms: string;
+  }
+  const stored = async () =>
+    (
+      await pool.query<Row>(
+        `SELECT outcome, size_bytes::text, offsite, keep_days,
+                floor(extract(epoch FROM started_at) * 1000)::bigint::text AS started_ms,
+                floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS finished_ms
+           FROM backup_runs ORDER BY id`,
+      )
+    ).rows;
+
+  it('inserts the row, and a refused run\'s with its NULLs', async () => {
+    const before = Date.now();
+    const done = await run(BACKUP, [], backupEnv(forwarded()));
+    expect(done.status, done.stderr).toBe(0);
+    expect(done.stderr).toBe('');
+    const refused = await run(BACKUP, [], { ...backupEnv(forwarded()), BACKUP_PASSPHRASE: 'short' });
+    expect(refused.status).toBe(64);
+    expect(refused.stderr).not.toContain('run not recorded');
+    const rows = await stored();
+    expect(rows.map((row) => ({ outcome: row.outcome, size_bytes: row.size_bytes, offsite: row.offsite, keep_days: row.keep_days }))).toEqual([
+      { outcome: 0, size_bytes: String(SIZE), offsite: 1, keep_days: 14 },
+      { outcome: 1, size_bytes: null, offsite: 2, keep_days: null },
+    ]);
+    for (const row of rows) {
+      expect(Number(row.started_ms)).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
+      expect(Number(row.started_ms)).toBeLessThanOrEqual(Number(row.finished_ms));
+      expect(Number(row.finished_ms)).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
+  it('deletes the rows older than 90 days with the next record', async () => {
+    await pool.query(
+      `INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days) VALUES
+         (now() - interval '91 days', now() - interval '91 days', 0, 10, 1, 14),
+         (now() - interval '89 days', now() - interval '89 days', 2, 10, 2, 14)`,
+    );
+    const result = await run(BACKUP, [], { ...backupEnv(forwarded()), BACKUP_S3_URL: undefined });
+    expect(result.status, result.stderr).toBe(0);
+    expect((await stored()).map((row) => [row.outcome, row.offsite])).toEqual([
+      [2, 2],
+      [0, 0],
+    ]);
+  });
+
+  it('a database without the table: not recorded, the run\'s status kept', async () => {
+    await pool.query('ALTER TABLE backup_runs RENAME TO backup_runs_away');
+    try {
+      const result = await run(BACKUP, [], backupEnv(forwarded()));
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('backup_runs');
+      expect(result.stderr.trimEnd().split('\n').at(-1)).toBe('pg-backup: run not recorded');
+    } finally {
+      await pool.query('ALTER TABLE backup_runs_away RENAME TO backup_runs');
+    }
+    expect(await stored()).toEqual([]);
+  });
+
+  it('gives up after 5 s when the table is locked: not recorded, the run\'s status kept', async () => {
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE backup_runs IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      const result = await run(BACKUP, [], { ...backupEnv(forwarded()), BACKUP_S3_URL: undefined });
+      const took = Date.now() - started;
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('statement timeout');
+      expect(result.stderr.trimEnd().split('\n').at(-1)).toBe('pg-backup: run not recorded');
+      expect(took).toBeGreaterThanOrEqual(4_500);
+      expect(took).toBeLessThan(15_000);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+    expect(await stored()).toEqual([]);
+  }, 30_000);
 });
 
 describe('one keep figure', () => {

@@ -167,6 +167,7 @@ describe('runs and tones', () => {
       'stats/live': ['online', 'testActive'],
       'account/deletion-sweep': ['purges', 'fanouts'],
       'account/support-sweep': ['closed', 'purgedAccounts', 'deleted'],
+      'account/referral-sweep': ['refused', 'expired', 'queued'],
       'safety/moderation-sweep': ['queued'],
       'safety/requests-sweep': ['expired', 'deleted'],
       'safety/evidence-sweep': ['purged'],

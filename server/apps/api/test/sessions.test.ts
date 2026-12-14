@@ -239,7 +239,7 @@ describe.skipIf(!hasInfrastructure)('sessions, Google sign-in and the under-18 r
       const dev = device('en');
       const first = await post(h, '/v1/auth/google', { idToken, nonceId, ...dev });
       expect(first.statusCode).toBe(200);
-      expect(statements(first)).toBe(5);
+      expect(statements(first)).toBe(6);
       const result = first.json<{ isNew: boolean; user: { id: string } }>();
       expect(result.isNew).toBe(true);
       const identity = await row<{ provider: number; subject_hash: Buffer; subject_enc: Buffer | null }>(db, 'SELECT provider, subject_hash, subject_enc FROM auth_identities WHERE user_id = $1', [userIdOf(result.user.id)]);
@@ -295,8 +295,9 @@ describe.skipIf(!hasInfrastructure)('sessions, Google sign-in and the under-18 r
       const results = answers.map((a) => a.json<{ isNew: boolean; user: { id: string } }>());
       expect(results[0]?.user.id).toBe(results[1]?.user.id);
       expect(results.map((r) => r.isNew).sort()).toEqual([false, true]);
-      // The loser: its lookup, the two statements before the identity refused it, a second lookup, the sign-in.
-      expect(answers.map(statements).sort()).toEqual([5, 7]);
+      // The winner: a new account and its shared-device read (6). The loser: its lookup, the two statements before
+      // the identity refused it, a second lookup, the sign-in (7).
+      expect(answers.map(statements).sort()).toEqual([6, 7]);
       expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM users WHERE id IN (SELECT user_id FROM auth_identities WHERE provider = 2 AND subject_hash = $1)', [
         h.app.secrets.hasher.hash(hashDomains.google, '424242').hash,
       ])).n).toBe(1);

@@ -195,7 +195,7 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       expect(me.status).toBe('active');
       expect(me.onboardingStep).toBe(30);
       expect(me.consentsDue).toEqual([]);
-      expect(me.location).toEqual({ city: { id: 112931, name: 'Tehran' }, country: 'IR' });
+      expect(me.location).toEqual({ city: { id: 112931, name: 'Tehran' }, country: 'IR', source: 'city' });
       expect(me.profile?.photos.map((p) => p.status)).toEqual(['approved', 'approved']);
       // Now in the deck pool (two approved photos, a location, preferences, an active account).
       expect(await rows(db, 'SELECT 1 FROM discovery WHERE user_id = $1', [user.id])).toHaveLength(1);
@@ -430,6 +430,33 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       for (let km = 11; km <= 21; km += 1) statuses.push((await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { maxDistanceKm: km } })).statusCode);
       expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
       expect(statuses[10]).toBe(429);
+    });
+
+    it('keeps the activity cut: 0 (none, stored as NULL, the default), 1, 3 or 7 days, and nothing else', async () => {
+      const user = await seed({ name: 'Ira', interestedIn: 2 });
+      const stored = async () => (await row<{ a: number | null }>(db, 'SELECT active_within AS a FROM preferences WHERE user_id = $1', [user.id])).a;
+      const shown = async () => (await call(h, '/v1/me', { token: user.token })).json<{ preferences: { activeWithinDays: number } }>().preferences.activeWithinDays;
+      expect(await stored()).toBeNull();
+      expect(await shown()).toBe(0);
+      for (const days of [1, 3, 7, 0] as const) {
+        const response = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { activeWithinDays: days } });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(statements(response)).toBeLessThanOrEqual(3);
+        expect(strict(preferencesSchema, response.json()).activeWithinDays).toBe(days);
+        expect(await stored()).toBe(days === 0 ? null : days);
+        expect(await shown()).toBe(days);
+      }
+      // A change of anything else leaves it as it is.
+      await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { activeWithinDays: 7 } });
+      const other = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { ageMin: 30 } });
+      expect(preferencesSchema.parse(other.json()).activeWithinDays).toBe(7);
+      expect(await stored()).toBe(7);
+      for (const bad of [2, 5, 14, -1, null, '3']) {
+        const refused = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { activeWithinDays: bad } });
+        expect(refused.statusCode, String(bad)).toBe(400);
+        expect(refused.json()).toMatchObject({ code: 'validation_failed' });
+      }
+      expect(await stored()).toBe(7);
     });
 
     it('turns the switches, the snooze and the call bits of every active match', async () => {

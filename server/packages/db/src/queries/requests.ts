@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { hasSqlState, isDatabaseError, SqlState } from '../errors.js';
-import { execute, many, one, sql } from '../query.js';
+import { execute, identifier, many, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -131,10 +131,46 @@ export interface RequestBoxRow {
   visible: boolean;
   /** Null for a hidden row. */
   peerCard: unknown;
+  /** Inbox only: metres between the two effective cell centres; null when hidden, in the sent box, or a cell is unknown. */
+  distanceM: number | null;
+  /** Inbox only: the sender has a pending super like of the person ({@link pendingSuperLike}). */
+  superliked: boolean;
 }
 
 /** A pending request reads as expired after this many days. */
 export const REQUEST_EXPIRY_DAYS = 14;
+
+interface BoxRow {
+  id: string;
+  peer: string;
+  body: string;
+  status: number;
+  visible: boolean;
+  card: unknown;
+  /** Inbox only. */
+  distance_m?: number | null;
+  /** Inbox only. */
+  superliked?: boolean;
+}
+
+/** The centre of a person's effective cell (travel while it lasts, else home), over user_locations `alias`. */
+const effectiveGeo = (alias: string) => {
+  const c = (column: string) => identifier(alias, column);
+  return sql`CASE WHEN ${c('travel_until')} > now() THEN ${c('travel_geo')} ELSE ${c('home_geo')} END`;
+};
+
+/**
+ * Whether `actor` super-liked `target` inside the likes window and the two
+ * have not matched (either way), as the like buckets hold a pending liker: a
+ * probe of the likes key prefix `(target_id, actor_id)` over the window's
+ * partitions, and one of the pair's match key. A plain like never counts.
+ */
+const pendingSuperLike = (target: SqlFragment, actor: SqlFragment, windowDays: number) =>
+  sql`(EXISTS (SELECT 1 FROM likes lk
+                WHERE lk.target_id = ${target} AND lk.actor_id = ${actor} AND lk.kind = 2
+                  AND lk.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))
+       AND NOT EXISTS (SELECT 1 FROM matches m
+                        WHERE m.user_lo = least(${target}, ${actor}) AND m.user_hi = greatest(${target}, ${actor})))`;
 
 /**
  * One page of a box, newest first, keyset on the request id, with the
@@ -142,16 +178,19 @@ export const REQUEST_EXPIRY_DAYS = 14;
  * leave both boxes) and card, in one statement. Every row scanned comes
  * back (`limit + 1`, hidden ones flagged and without a card), so the caller
  * pages on what was scanned, not on what may be shown. The inbox holds the
- * pending requests to the person (its partial index); the sent box the
- * person's own requests, where a decline reads as pending, and as expired
- * once a pending request would have expired: a decline is never revealed.
+ * pending requests to the person (its partial index), and for each sender
+ * who may be shown the distance between the two effective cells and whether
+ * they have a pending super like of the person inside `likesWindowDays`; the
+ * sent box the person's own requests, where a decline reads as pending, and
+ * as expired once a pending request would have expired: a decline is never
+ * revealed. The sent box ignores `likesWindowDays`.
  */
 export const requestBox = defineQuery(
   { name: 'requests.box', statements: 1 },
-  async (db, userId: string, box: 'inbox' | 'sent', limit: number, before: string | null): Promise<RequestBoxRow[]> => {
+  async (db, userId: string, box: 'inbox' | 'sent', limit: number, before: string | null, likesWindowDays: number): Promise<RequestBoxRow[]> => {
     const rows =
       box === 'inbox'
-        ? await many<{ id: string; peer: string; body: string; status: number; visible: boolean; card: unknown }>(
+        ? await many<BoxRow>(
             db,
             sql`WITH page AS (
                   SELECT r.id, r.from_id AS peer, r.body, r.status
@@ -161,13 +200,20 @@ export const requestBox = defineQuery(
                    LIMIT ${limit + 1}::integer
                 ), seen AS (
                   SELECT v.id FROM visible_subset(${userId}::bigint, ARRAY(SELECT peer FROM page), 1) AS v(id)
+                ), here AS (
+                  SELECT ${effectiveGeo('ml')} AS geo FROM user_locations ml WHERE ml.user_id = ${userId}::bigint
                 )
                 SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.status, (s.id IS NOT NULL) AS visible,
-                       CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card
-                  FROM page p LEFT JOIN seen s ON s.id = p.peer
+                       CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card,
+                       CASE WHEN s.id IS NOT NULL THEN ST_Distance(here.geo, ${effectiveGeo('ol')}, false)::integer END AS distance_m,
+                       CASE WHEN s.id IS NOT NULL THEN ${pendingSuperLike(sql`${userId}::bigint`, sql`p.peer`, likesWindowDays)} ELSE false END AS superliked
+                  FROM page p
+                  LEFT JOIN seen s ON s.id = p.peer
+                  LEFT JOIN here ON true
+                  LEFT JOIN user_locations ol ON ol.user_id = p.peer
                  ORDER BY p.id DESC`,
           )
-        : await many<{ id: string; peer: string; body: string; status: number; visible: boolean; card: unknown }>(
+        : await many<BoxRow>(
             db,
             sql`WITH page AS (
                   SELECT r.id, r.to_id AS peer, r.body,
@@ -186,7 +232,56 @@ export const requestBox = defineQuery(
                   FROM page p LEFT JOIN seen s ON s.id = p.peer
                  ORDER BY p.id DESC`,
           );
-    return rows.map((r) => ({ id: r.id, peerId: r.peer, body: r.body, status: Number(r.status), visible: r.visible === true, peerCard: r.card ?? null }));
+    return rows.map((r) => ({
+      id: r.id,
+      peerId: r.peer,
+      body: r.body,
+      status: Number(r.status),
+      visible: r.visible === true,
+      peerCard: r.card ?? null,
+      distanceM: r.distance_m === null || r.distance_m === undefined ? null : Number(r.distance_m),
+      superliked: r.superliked === true,
+    }));
+  },
+);
+
+export interface RequestSenderView {
+  /** The recipient may see the sender now (`can_see`, context 1); when not, nothing else is read and the rest is empty. */
+  visible: boolean;
+  /** The sender's `profile_card()`; null when they have none, or are not visible. */
+  card: unknown;
+  /** Metres between the two effective cell centres; null when a cell is unknown, or the sender is not visible. */
+  distanceM: number | null;
+  /** {@link pendingSuperLike} of the recipient by the sender (false when not visible). */
+  superliked: boolean;
+}
+
+/**
+ * A request's sender as the recipient's inbox reads them ({@link requestBox}):
+ * whether the recipient may see them (`can_see`, context 1), and only then
+ * the card, the distance between the two effective cells and the pending
+ * super like, in one statement. Read after the send has committed, so the
+ * visibility the send checked may have changed since (a block either way, a
+ * ban, a deletion, a snooze, a shadowban, the test-account bit): it is
+ * checked again here, in the same statement as what it guards.
+ */
+export const requestSender = defineQuery(
+  { name: 'requests.sender', statements: 1 },
+  async (db, fromId: string, toId: string, likesWindowDays: number): Promise<RequestSenderView> => {
+    const row = await one<{ visible: boolean; card: unknown; distance_m: number | null; superliked: boolean | null }>(
+      db,
+      sql`SELECT v.visible,
+                 CASE WHEN v.visible THEN profile_card(${fromId}::bigint) END AS card,
+                 CASE WHEN v.visible THEN
+                   (SELECT ST_Distance(${effectiveGeo('tl')}, ${effectiveGeo('fl')}, false)::integer
+                      FROM user_locations tl, user_locations fl
+                     WHERE tl.user_id = ${toId}::bigint AND fl.user_id = ${fromId}::bigint)
+                 END AS distance_m,
+                 CASE WHEN v.visible THEN ${pendingSuperLike(sql`${toId}::bigint`, sql`${fromId}::bigint`, likesWindowDays)} ELSE false END AS superliked
+            FROM (SELECT can_see(${toId}::bigint, ${fromId}::bigint, 1) AS visible) v`,
+    );
+    if (row.visible !== true) return { visible: false, card: null, distanceM: null, superliked: false };
+    return { visible: true, card: row.card ?? null, distanceM: row.distance_m === null ? null : Number(row.distance_m), superliked: row.superliked === true };
   },
 );
 

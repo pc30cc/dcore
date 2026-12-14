@@ -17,5 +17,13 @@ export const ORIGINS_URL_MAX = 300;
 /** The latest end a penalty may have, from now. */
 export const PENALTY_MAX_DAYS = 3_650;
 
+/** The fewest and most people one bulk action names. */
+export const BULK_USERS_MIN = 2;
+export const BULK_USERS_MAX = 50;
+
 /** The most rows one export carries. */
 export const AUDIT_EXPORT_MAX_ROWS = 10_000;
+
+/** Passkeys: at most this many per admin, each named in 1 to 40 characters. */
+export const ADMIN_PASSKEYS_MAX = 10;
+export const ADMIN_PASSKEY_NAME_MAX = 40;

@@ -61,14 +61,27 @@ function weightsWire(w: DeckWeightSet): DeckWeightSet {
 }
 
 function refillWire(r: AppConfig['deck.refill']) {
-  return { queueSize: r.queue_size, refillBelow: r.refill_below, fetchLimit: r.fetch_limit, maxIdleDays: r.max_idle_days, idleSteps: [...r.idle_steps] };
+  return {
+    queueSize: r.queue_size,
+    refillBelow: r.refill_below,
+    fetchLimit: r.fetch_limit,
+    maxIdleDays: r.max_idle_days,
+    idleSteps: [...r.idle_steps],
+    likerChance: round2(r.liker_chance),
+    dailyShowCap: r.daily_show_cap,
+  };
 }
 
 /**
  * A key's value as the page and the worker read it: a weight set in full at the wire's precision (a stored set
- * without boost or shuffle holds their defaults), anything else as stored.
+ * without boost or shuffle holds their defaults), the refill with every field (a stored one without the liker
+ * chance or the show cap holds their defaults), anything else as stored.
  */
 function normalOf(key: DeckKey, value: unknown): unknown {
+  if (key === 'deck.refill') {
+    const parsed = appConfigSchemas['deck.refill'].safeParse(value);
+    return parsed.success ? parsed.data : (value ?? null);
+  }
   if (key !== 'deck.weights' && key !== 'deck.weights_trial') return value ?? null;
   const parsed = appConfigSchemas['deck.weights'].safeParse(value);
   return parsed.success ? weightsWire(deckWeightsOf(parsed.data)) : (value ?? null);
@@ -116,6 +129,14 @@ function storedOf(body: AdminDeckSettingsUpdate): Record<DeckKey, unknown> {
   bound('/refill/fetchLimit', r.fetchLimit, DECK_BOUNDS.fetchLimit);
   bound('/refill/maxIdleDays', r.maxIdleDays, DECK_BOUNDS.maxIdleDays);
   bound('/passReturnDays', body.passReturnDays, DECK_BOUNDS.passReturnDays);
+  bound('/refill/likerChance', r.likerChance, DECK_BOUNDS.likerChance);
+  if (r.dailyShowCap !== 0 && (r.dailyShowCap < DECK_BOUNDS.dailyShowCap.min || r.dailyShowCap > DECK_BOUNDS.dailyShowCap.max)) {
+    problems.push({
+      pointer: '/refill/dailyShowCap',
+      code: 'out_of_range',
+      message: `Use 0 (off) or a number from ${DECK_BOUNDS.dailyShowCap.min} to ${DECK_BOUNDS.dailyShowCap.max}.`,
+    });
+  }
   if (r.refillBelow >= r.queueSize) problems.push({ pointer: '/refill/refillBelow', code: 'refill_below', message: 'Must be below the cards kept ready.' });
   if (r.fetchLimit < r.queueSize) problems.push({ pointer: '/refill/fetchLimit', code: 'fetch_limit', message: 'Must be at least the cards kept ready.' });
   const steps = r.idleSteps;
@@ -126,7 +147,15 @@ function storedOf(body: AdminDeckSettingsUpdate): Record<DeckKey, unknown> {
   return {
     'deck.weights': weightsWire(body.weights),
     'deck.weights_trial': body.trialWeights ? weightsWire(body.trialWeights) : null,
-    'deck.refill': { queue_size: r.queueSize, refill_below: r.refillBelow, fetch_limit: r.fetchLimit, max_idle_days: r.maxIdleDays, idle_steps: [...steps] },
+    'deck.refill': {
+      queue_size: r.queueSize,
+      refill_below: r.refillBelow,
+      fetch_limit: r.fetchLimit,
+      max_idle_days: r.maxIdleDays,
+      idle_steps: [...steps],
+      liker_chance: round2(r.likerChance),
+      daily_show_cap: r.dailyShowCap,
+    },
     'deck.pass_return_days': body.passReturnDays,
   };
 }
@@ -270,6 +299,7 @@ export const adminDeckRoutes: FastifyPluginAsyncZod = async (app) => {
         seenDropped: doc.seenDropped,
         filteredOut: doc.filteredOut,
         likersHidden: doc.likersHidden,
+        capped: doc.capped,
         current: list(doc.current),
         proposed: doc.proposed ? list(doc.proposed) : null,
       };

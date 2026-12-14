@@ -42,6 +42,11 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
     client = new pg.Client({ connectionString: db.url });
     await client.connect();
     await client.query('CREATE EXTENSION IF NOT EXISTS postgis');
+    // The group roles (cluster-wide), so the migrations' grants are made and checked.
+    for (const role of ['app_rw', 'app_ro']) {
+      if ((await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role])).rowCount) continue;
+      await client.query(`CREATE ROLE ${role} NOLOGIN`).catch(() => undefined);
+    }
     await runMigrations({ connectionString: db.url, directory: MIGRATIONS, log: { info: () => undefined, warn: () => undefined } });
     pool = instrumentPool(createPool({ connectionString: db.url, applicationName: 'db-test', max: 3 }));
     fieldId = (await client.query<{ id: number }>(`INSERT INTO profile_field_defs (type, key, options) VALUES (1, 'pets', '[{"id": 1, "i18n": {}}]') RETURNING id`)).rows[0]!.id;
@@ -249,6 +254,8 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
 
   it('purges at the end of the grace into the tombstone, keeping the records and what a hold names', async () => {
     const a = await fullAccount();
+    // Where the install came from stays (it names no one); the campaign, which can be made for one person, goes (0064).
+    await client.query(`UPDATE users SET install_source = 1, install_campaign = 'google/cpc/spring' WHERE id = $1`, [a.id]);
     const b = await newUser();
     const c = await newUser();
     const e = await newUser();
@@ -312,10 +319,28 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
     ]);
 
     const tomb = await one<Record<string, unknown>>(
-      `SELECT status, birth_date, gender, country, last_active_on, is_verified, restore_status, deleted_at IS NOT NULL AS has_deleted_at, deleted_via FROM users WHERE id = $1`,
+      `SELECT status, birth_date, gender, country, last_active_on, is_verified, restore_status, deleted_at IS NOT NULL AS has_deleted_at, deleted_via,
+              install_source, install_campaign
+         FROM users WHERE id = $1`,
       [a.id],
     );
-    expect(tomb).toEqual({ status: 8, birth_date: null, gender: null, country: null, last_active_on: null, is_verified: false, restore_status: null, has_deleted_at: true, deleted_via: 1 });
+    expect(tomb).toEqual({
+      status: 8,
+      birth_date: null,
+      gender: null,
+      country: null,
+      last_active_on: null,
+      is_verified: false,
+      restore_status: null,
+      has_deleted_at: true,
+      deleted_via: 1,
+      install_source: 1,
+      install_campaign: null,
+    });
+    // The function replaced by 0064 keeps its grants: the worker's role, never the read-only one.
+    const execute = (role: string) => value<boolean>(`SELECT has_function_privilege($1, 'account_purge(bigint, timestamptz)', 'EXECUTE')`, [role]);
+    expect(await execute('app_rw')).toBe(true);
+    expect(await execute('app_ro')).toBe(false);
 
     const count = (table: string, where: string) => value<string>(`SELECT count(*)::text FROM ${table} WHERE ${where}`, [a.id]);
     // Gone.

@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createMatch, matchOfPair, type MatchRow } from '@app/db';
+import { createMatch, matchOfPair, statementCounter, type MatchRow } from '@app/db';
 import { idTime, realtimeEnvelope, userChannel } from '@app/shared';
 import {
   announceMatch,
@@ -7,11 +7,13 @@ import {
   conversationOf,
   jobId,
   matchSourceOf,
+  nudgeDueAt,
   parseCardSource,
   parseMatchEntry,
   peerSummaryOf,
   type MatchEntry,
 } from '@app/shared/server';
+import { deckSettingsOf } from '../deck/settings.js';
 import type { JobContext } from '../queues/types.js';
 import { queueJob } from '../social/jobs.js';
 import { streamIdMs } from './batch.js';
@@ -30,9 +32,11 @@ import type { StreamDelivery } from './consumer.js';
  *   match is this entry's when the row carries the entry's id, whoever
  *   wrote it. A pair that already had another match, or that may not match
  *   (a block, a hidden account), ends here: nothing is announced;
- * - the Valkey state of both lists (`mt:`, `cl:`, `cv:`), both people out of
- *   each other's like buckets, unless the conversation ended since the row
- *   was read (its tombstone): then nothing is announced or published;
+ * - the Valkey state of both lists (`mt:`, `cl:`, `cv:`), both people's
+ *   first-message reminders (`nudge:due`, while `chat.nudge` is on; a
+ *   repeat keeps the API's time), both people out of each other's like
+ *   buckets, unless the conversation ended since the row was read (its
+ *   tombstone): then nothing is announced or published;
  * - the `conversation` event (reason `matched`) to each person, with the
  *   match id as the event id: a replay, or the API's publish of the same
  *   match, is one event for Centrifugo and the apps;
@@ -45,6 +49,22 @@ import type { StreamDelivery } from './consumer.js';
 export const MATCH_GRACE_MS = 1_500;
 /** The like notes wait at least for the watermark's margin. */
 export const LIKE_NOTES_DELAY_MS = 6_000;
+
+/**
+ * When a match announced now gets its reminders; none while they are off, or
+ * when the settings cannot be read. `cfg:v` is read for each entry (a switch
+ * turned off holds at once); the snapshot is loaded, outside the entry's
+ * statement tally, only when it moved.
+ */
+async function nudgeDueOf(context: JobContext): Promise<number | undefined> {
+  try {
+    const settings = await statementCounter.detached(() => deckSettingsOf(context.services, context.redis, context.log).get({ fresh: true }));
+    return nudgeDueAt(settings.nudge, Date.now()) ?? undefined;
+  } catch (error) {
+    context.log.warn({ err: error }, 'match entry: settings not read; no reminder armed');
+    return undefined;
+  }
+}
 
 export interface MatchStats {
   entries: number;
@@ -72,7 +92,7 @@ export function matchEntryHandler(context: JobContext, options: { graceMs?: numb
     }
 
     const state = { id: row.id, lo: row.lo, hi: row.hi, state: row.state, flags: row.flags, source: row.source, createdMs: idTime(row.id).getTime() };
-    if (!(await announceMatch(context.redis, services.keys, state))) {
+    if (!(await announceMatch(context.redis, services.keys, state, { nudgeDueMs: await nudgeDueOf(context) }))) {
       // Ended (an unmatch, a block, a ban) after the row above was read: its tombstone stopped the announcement.
       if (options.stats) options.stats.skipped += 1;
       log.info({ matchId: entry.matchId }, 'match entry: the conversation ended before it was announced');

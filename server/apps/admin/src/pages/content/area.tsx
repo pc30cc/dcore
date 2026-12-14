@@ -1,9 +1,9 @@
-import { Languages, ListChecks, MessageSquareQuote } from 'lucide-react';
+import { Compass, Languages, LifeBuoy, ListChecks, MessageSquareQuote, Sparkles } from 'lucide-react';
 import { Navigate, type RouteObject } from 'react-router';
 import { RequirePermission } from '@/components/layout/RequireAdmin';
 import type { Section } from '@/lib/sections';
 import { Loading } from '@/pages/lazy';
-import { AppTextsPage, FieldsPage, PromptsPage } from './lazy';
+import { AppTextsPage, CollectionsPage, ExploreTabsPage, FieldsPage, HelpArticlePage, HelpPage, PromptsPage } from './lazy';
 
 /**
  * The content area of the panel: its navigation items (spread into the
@@ -16,6 +16,12 @@ export const sections: readonly Section[] = [
   { path: 'content/fields', label: 'nav.fields', icon: ListChecks, permission: 'content.read' },
   { path: 'content/prompts', label: 'nav.prompts', icon: MessageSquareQuote, permission: 'content.read' },
   { path: 'content/i18n', label: 'nav.appTexts', icon: Languages, permission: 'content.read' },
+  // A setting of the app (`explore.tabs`): read with config.read, written with content.write.
+  { path: 'content/explore', label: 'nav.explore', icon: Compass, permission: 'config.read' },
+  // Explore's weekly collections (`explore.collections`): read with content.read, written with content.write.
+  { path: 'content/collections', label: 'nav.collections', icon: Sparkles, permission: 'content.read' },
+  // The app's help page (`/v1/help`): read with content.read, written with content.write.
+  { path: 'content/help', label: 'nav.help', icon: LifeBuoy, permission: 'content.read' },
 ];
 
 export const routes: readonly RouteObject[] = [
@@ -46,6 +52,56 @@ export const routes: readonly RouteObject[] = [
       <RequirePermission permission="content.read">
         <Loading>
           <AppTextsPage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'content/explore',
+    element: (
+      <RequirePermission permission="config.read">
+        <Loading>
+          <ExploreTabsPage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'content/collections',
+    element: (
+      <RequirePermission permission="content.read">
+        <Loading>
+          <CollectionsPage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'content/help',
+    element: (
+      <RequirePermission permission="content.read">
+        <Loading>
+          <HelpPage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'content/help/new',
+    element: (
+      <RequirePermission permission="content.write">
+        <Loading>
+          <HelpArticlePage />
+        </Loading>
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'content/help/:id',
+    element: (
+      <RequirePermission permission="content.read">
+        <Loading>
+          <HelpArticlePage />
         </Loading>
       </RequirePermission>
     ),

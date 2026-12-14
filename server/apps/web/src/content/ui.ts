@@ -25,6 +25,11 @@ export interface UiStrings {
   notFoundBody: string;
   notFoundLink: string;
   chooseLanguage: string;
+  inviteTitle: string;
+  inviteLead: string;
+  inviteCode: string;
+  inviteOpen: string;
+  inviteMissing: string;
 }
 
 export const ui: Localized<UiStrings> = {
@@ -59,6 +64,12 @@ export const ui: Localized<UiStrings> = {
     notFoundBody: 'The page you are looking for does not exist.',
     notFoundLink: 'Go to Support',
     chooseLanguage: 'Choose your language',
+    inviteTitle: 'You are invited to {appName}',
+    inviteLead:
+      'Get {appName} from your app store. If the app does not pick up your invite on its own, enter the invite code from this link in the app after you sign up.',
+    inviteCode: 'Invite code',
+    inviteOpen: 'Open in the app',
+    inviteMissing: 'This invite link is incomplete. Ask the person who invited you to send it again.',
   },
   fa: {
     skipToContent: 'رفتن به محتوا',
@@ -90,6 +101,12 @@ export const ui: Localized<UiStrings> = {
     notFoundBody: 'صفحه‌ای که دنبالش هستید وجود ندارد.',
     notFoundLink: 'رفتن به پشتیبانی',
     chooseLanguage: 'زبان خود را انتخاب کنید',
+    inviteTitle: 'به {appName} دعوت شده‌اید',
+    inviteLead:
+      '{appName} را از فروشگاه اپ دریافت کنید. اگر اپ دعوت شما را خودش نشناخت، پس از ثبت‌نام کد دعوت این پیوند را در اپ وارد کنید.',
+    inviteCode: 'کد دعوت',
+    inviteOpen: 'باز کردن در اپ',
+    inviteMissing: 'این پیوند دعوت کامل نیست. از کسی که دعوتتان کرده بخواهید آن را دوباره بفرستد.',
   },
   tr: {
     skipToContent: 'İçeriğe geç',
@@ -122,5 +139,11 @@ export const ui: Localized<UiStrings> = {
     notFoundBody: 'Aradığın sayfa mevcut değil.',
     notFoundLink: 'Desteğe git',
     chooseLanguage: 'Dilini seç',
+    inviteTitle: '{appName} uygulamasına davet edildin',
+    inviteLead:
+      '{appName} uygulamasını uygulama mağazandan edin. Uygulama davetini kendiliğinden tanımazsa kaydolduktan sonra bu bağlantıdaki davet kodunu uygulamaya gir.',
+    inviteCode: 'Davet kodu',
+    inviteOpen: 'Uygulamada aç',
+    inviteMissing: 'Bu davet bağlantısı eksik. Seni davet eden kişiden bağlantıyı yeniden göndermesini iste.',
   },
 };

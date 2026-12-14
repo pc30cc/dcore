@@ -1,0 +1,77 @@
+---
+import { brand, brandStyle } from '../../lib/brand';
+import { contentSecurityPolicy } from '../../lib/csp';
+import { inviteData, inviteScript } from '../../lib/invite';
+import '../../styles/global.css';
+
+/**
+ * `/i/<code>` on the links host (the server answers every such path with this
+ * file). Built in the brand's default language; the script picks the
+ * visitor's, reads the code from the path and fills in the store links. The
+ * app, when installed with its links verified, opens these links itself.
+ * Without JavaScript the plain store links stay.
+ */
+const data = inviteData();
+const locale = data.defaultLocale;
+const texts = data.locales[locale]!;
+const script = inviteScript(data);
+const csp = contentSecurityPolicy({ inlineScripts: [script] });
+---
+<!doctype html>
+<html lang={locale} dir={texts.dir} style={brandStyle}>
+  <head>
+    <meta charset="utf-8" />
+    {import.meta.env.MODE !== 'development' && <meta http-equiv="Content-Security-Policy" content={csp} />}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>{texts.title}</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-row">
+        <span class="wordmark">{brand.appName}</span>
+      </div>
+    </header>
+    <main id="main" class="container">
+      <section class="hero">
+        <h1 data-invite="title">{texts.title}</h1>
+        <p class="lead" data-invite="lead">{texts.lead}</p>
+        <p class="lead" data-invite="missing" hidden></p>
+        <p class="invite-code" data-invite="code-box" hidden>
+          <span data-invite="code-label">{texts.code}</span>
+          <strong dir="ltr" data-invite="code"></strong>
+        </p>
+        <ul class="stores" data-invite="stores">
+          {texts.stores.map((store) => (
+            <li>
+              <a class="button store" href={store.listingUrl} data-store={store.id} rel="noopener">{store.button}</a>
+            </li>
+          ))}
+        </ul>
+        <p class="muted" data-invite="soon" hidden={texts.stores.length > 0}>{texts.soon}</p>
+        <div data-invite="opens-box" hidden>
+          <ul class="stores" data-invite="opens"></ul>
+        </div>
+      </section>
+    </main>
+    <script is:inline set:html={script}></script>
+  </body>
+</html>
+
+<style>
+  .invite-code {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .invite-code[hidden] {
+    display: none;
+  }
+  .invite-code strong {
+    font-size: 1.5rem;
+    letter-spacing: 0.15em;
+  }
+</style>

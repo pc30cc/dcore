@@ -12,6 +12,7 @@ import {
   type LegalHoldKind,
   type PhotoRejectReason,
   type ReportResolution,
+  type SpamDetector,
 } from '@app/shared';
 
 /**
@@ -80,3 +81,11 @@ export const isSensitive = (modFlags: readonly string[]) => modFlags.some((flag)
 export function positionText(t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: string, n: number, total: number, more: boolean): string {
   return t(more ? 'queue.positionMore' : 'queue.position', { kind, n, total });
 }
+
+/** How an automatic report names the detector that filed it. */
+export const detectorWord: Readonly<Record<SpamDetector, MessageKey>> = {
+  like_burst: 'reports.detector.like_burst',
+  copied_messages: 'reports.detector.copied_messages',
+  early_links: 'reports.detector.early_links',
+  shared_device: 'reports.detector.shared_device',
+};

@@ -20,6 +20,7 @@ import {
   deviceBanKind,
   filingAuthority,
   gender,
+  installSource,
   intention,
   isLocale,
   legalHoldKind,
@@ -31,6 +32,7 @@ import {
   reportReason,
   reportResolution,
   reportStatus,
+  spamDetectorSchema,
   store as storeCodes,
   textRejectReason,
   textState,
@@ -48,11 +50,13 @@ import {
   type AdminUserSummary,
   type AuditEntry,
   type Locale,
+  type SpamDetector,
   type Permission,
   type ReportResolution,
 } from '@app/shared';
-import { photoVariantUrl } from '@app/shared/server';
+import { photoVariantUrl, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { installCampaignParts } from '../auth/installSource.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 
@@ -174,6 +178,7 @@ export function userSummaryOf(app: FastifyInstance, row: AdminUserSummaryRow, sc
     country: row.country,
     createdAt: wireTime(row.createdAtMs),
     lastActiveOn: row.lastActiveOn,
+    locale: row.locale,
   };
 }
 
@@ -224,13 +229,17 @@ export function promptQuestion(cfg: ConfigSnapshot, promptId: number): Partial<R
   return out;
 }
 
-export function promptOf(cfg: ConfigSnapshot, row: AdminPromptRow): AdminProfilePrompt {
+/** A member's prompt as the admin reads it; `ownerId` (the member's user id) names a voice answer's recording. */
+export function promptOf(app: FastifyInstance, cfg: ConfigSnapshot, ownerId: string, row: AdminPromptRow): AdminProfilePrompt {
   const rejectReason = row.status === textState.code('rejected') && row.rejectReason !== null ? textRejectReason.nameOrUndefined(row.rejectReason) : undefined;
+  const audioId = row.audioId ?? null;
+  const url = audioId !== null && app.media?.urls ? app.media.urls.url(voicePromptKey(app.publicIds.user.encode(ownerId), audioId)) : undefined;
   return {
     position: row.position,
     promptId: row.promptId,
     question: promptQuestion(cfg, row.promptId),
     answer: row.answer,
+    ...(audioId !== null ? { voice: { durationMs: row.audioMs ?? 0, ...(url ? { url } : {}) } } : {}),
     status: textState.name(row.status),
     ...(rejectReason ? { rejectReason } : {}),
   };
@@ -242,7 +251,6 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
   const intent = p?.intention === null || p?.intention === undefined ? undefined : intention.nameOrUndefined(p.intention);
   return {
     ...userSummaryOf(app, row, scope),
-    locale: row.locale,
     gender: row.gender === null ? null : (gender.nameOrUndefined(row.gender) ?? null),
     birthDate: row.birthDate,
     deletedAt: row.deletedAtMs === null ? null : wireTime(row.deletedAtMs),
@@ -250,6 +258,8 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
     deletedVia: row.deletedVia === null ? null : (deletedVia.nameOrUndefined(row.deletedVia) ?? null),
     restoreStatus: row.restoreStatus === null ? null : (accountStatus.nameOrUndefined(row.restoreStatus) ?? null),
     onboardingStep: row.onboardingStep,
+    installSource: installSource.nameOrUndefined(row.installSource) ?? null,
+    installCampaign: installCampaignParts(row.installCampaign),
     phoneOnFile: row.phoneOnFile,
     googleOnFile: row.googleOnFile,
     heldNow: scope.holds && row.heldNow,
@@ -263,7 +273,9 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
           ...(intent ? { intention: intent } : {}),
           completeness: p.completeness,
           version: p.version,
-          prompts: p.prompts.map((pp) => promptOf(cfg, pp)),
+          prompts: p.prompts.map((pp) => promptOf(app, cfg, row.id, pp)),
+          // As stored, whatever the configuration shows.
+          links: { instagram: p.instagram ?? null, spotify: p.spotify ?? null },
         }
       : null,
     standing: row.standing.filter((a) => actionVisible(a, scope)).map((a) => actionOf(a, scope)),
@@ -280,7 +292,7 @@ export function textItemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Admin
     about: row.about === null ? null : { text: row.about, state },
     job: row.job === null ? null : { text: row.job, state },
     ...(textReject ? { textRejectReason: textReject } : {}),
-    prompts: row.prompts.map((pp) => promptOf(cfg, pp)),
+    prompts: row.prompts.map((pp) => promptOf(app, cfg, row.user.id, pp)),
   };
 }
 
@@ -305,7 +317,16 @@ export function reportSummaryOf(app: FastifyInstance, row: AdminReportRow, scope
     ...(resolution ? { resolution: resolutionVisible(resolution, scope) } : {}),
     ...(row.resolvedAtMs !== null ? { resolvedAt: wireTime(row.resolvedAtMs) } : {}),
     filed: row.filed,
+    reporterNotified: row.reporterNotified,
+    ...detectorOf(row),
   };
+}
+
+/** The detector of an automatic report, when it names one this build knows. */
+function detectorOf(row: AdminReportRow): { detector?: SpamDetector } {
+  if (row.reporter !== null || row.detector === null) return {};
+  const parsed = spamDetectorSchema.safeParse(row.detector);
+  return parsed.success ? { detector: parsed.data } : {};
 }
 
 /** What the admin list shows (`admins.read`) and the audit log keeps to that permission: e-mails, roles, two-factor state. */
@@ -315,9 +336,10 @@ const SHADOW_KEYS: ReadonlySet<string> = new Set(['shadowbanned']);
 /**
  * The action filters of an export whose row count may include rows a caller
  * without shadowban visibility is not shown: none, user.lift (a shadowban's
- * lift) and audit.export (an export filtered on user.shadowban).
+ * lift), user.bulk (a bulk shadowban's summary) and audit.export (an export
+ * filtered on user.shadowban).
  */
-const SHADOW_COUNTED_ACTIONS: ReadonlySet<unknown> = new Set([undefined, 'user.lift', 'audit.export']);
+const SHADOW_COUNTED_ACTIONS: ReadonlySet<unknown> = new Set([undefined, 'user.lift', 'user.bulk', 'audit.export']);
 
 function withoutKeys(value: unknown, keys: ReadonlySet<string>): unknown {
   if (Array.isArray(value)) return value.map((inner) => withoutKeys(inner, keys));

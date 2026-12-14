@@ -97,6 +97,10 @@ export interface DeckForm {
   fetchLimit: string;
   maxIdleDays: string;
   idleSteps: string[];
+  /** The liker chance as a whole percent (0-100). */
+  likerPercent: string;
+  /** 0: off. */
+  dailyShowCap: string;
   passReturnDays: string;
 }
 
@@ -115,6 +119,8 @@ export function deckFormOf(settings: AdminDeckSettings, locale: Locale): DeckFor
     fetchLimit: plain(settings.refill.fetchLimit),
     maxIdleDays: plain(settings.refill.maxIdleDays),
     idleSteps: settings.refill.idleSteps.map(plain),
+    likerPercent: plain(Math.round(settings.refill.likerChance * 100)),
+    dailyShowCap: plain(settings.refill.dailyShowCap),
     passReturnDays: plain(settings.passReturnDays),
   };
 }
@@ -130,18 +136,30 @@ export function redigitDeck(form: DeckForm, locale: Locale): DeckForm {
     fetchLimit: inDigitsOf(form.fetchLimit, locale),
     maxIdleDays: inDigitsOf(form.maxIdleDays, locale),
     idleSteps: form.idleSteps.map((step) => inDigitsOf(step, locale)),
+    likerPercent: inDigitsOf(form.likerPercent, locale),
+    dailyShowCap: inDigitsOf(form.dailyShowCap, locale),
     passReturnDays: inDigitsOf(form.passReturnDays, locale),
   };
 }
 
 /** A field of the form: `weights.dist`, `trial.dist`, `queueSize`, … */
-export type DeckField = `weights.${DeckWeightKey}` | `trial.${DeckWeightKey}` | 'queueSize' | 'refillBelow' | 'fetchLimit' | 'maxIdleDays' | 'idleSteps' | 'passReturnDays';
+export type DeckField =
+  | `weights.${DeckWeightKey}`
+  | `trial.${DeckWeightKey}`
+  | 'queueSize'
+  | 'refillBelow'
+  | 'fetchLimit'
+  | 'maxIdleDays'
+  | 'idleSteps'
+  | 'likerChance'
+  | 'dailyShowCap'
+  | 'passReturnDays';
 export type DeckProblems = Partial<Record<DeckField, { key: MessageKey; values?: Readonly<Record<string, number>> }>>;
 
 export interface DeckValues {
   weights: Record<DeckWeightKey, number>;
   trialWeights: Record<DeckWeightKey, number> | null;
-  refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[] };
+  refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[]; likerChance: number; dailyShowCap: number };
   passReturnDays: number;
 }
 
@@ -184,13 +202,39 @@ export function deckValues(form: DeckForm): { values: DeckValues } | { problems:
   const steps = form.idleSteps.map((text) => typedNumber(text));
   const ordered = steps.every((n, i) => n !== null && n >= 1 && (i === 0 || n > steps[i - 1]!) && (maxIdleDays === null || n < maxIdleDays));
   if (!ordered || steps.length > DECK_BOUNDS.idleStepsMax) problems.idleSteps = { key: 'deck.error.steps' };
-  if (Object.keys(problems).length > 0 || !weights || queueSize === null || refillBelow === null || fetchLimit === null || maxIdleDays === null || passReturnDays === null) return { problems };
-  return { values: { weights, trialWeights: trial, refill: { queueSize, refillBelow, fetchLimit, maxIdleDays, idleSteps: steps as number[] }, passReturnDays } };
+  const likerPercent = typedNumber(form.likerPercent);
+  const percentMax = DECK_BOUNDS.likerChance.max * 100;
+  if (likerPercent === null || likerPercent > percentMax) problems.likerChance = range(DECK_BOUNDS.likerChance.min * 100, percentMax);
+  const dailyShowCap = typedNumber(form.dailyShowCap);
+  const cap = DECK_BOUNDS.dailyShowCap;
+  if (dailyShowCap === null || (dailyShowCap !== 0 && (dailyShowCap < cap.min || dailyShowCap > cap.max))) {
+    problems.dailyShowCap = { key: 'deck.error.showCap', values: { min: cap.min, max: cap.max } };
+  }
+  if (
+    Object.keys(problems).length > 0 ||
+    !weights ||
+    queueSize === null ||
+    refillBelow === null ||
+    fetchLimit === null ||
+    maxIdleDays === null ||
+    passReturnDays === null ||
+    likerPercent === null ||
+    dailyShowCap === null
+  ) {
+    return { problems };
+  }
+  const likerChance = likerPercent / 100;
+  return { values: { weights, trialWeights: trial, refill: { queueSize, refillBelow, fetchLimit, maxIdleDays, idleSteps: steps as number[], likerChance, dailyShowCap }, passReturnDays } };
 }
 
 /** Whether two sets of weights are the same (to two decimals). */
 export function sameWeights(a: Readonly<Record<DeckWeightKey, number>>, b: Readonly<Record<DeckWeightKey, number>>): boolean {
   return deckWeightKeys.every((key) => Math.round(a[key] * 100) === Math.round(b[key] * 100));
+}
+
+/** Whether two liker chances are the same (to two decimals: a whole percent). */
+function sameChance(a: number, b: number): boolean {
+  return Math.round(a * 100) === Math.round(b * 100);
 }
 
 /** Whether the form says what is stored. */
@@ -207,6 +251,8 @@ export function deckSaved(form: DeckForm, settings: AdminDeckSettings): boolean 
     v.refill.fetchLimit === r.fetchLimit &&
     v.refill.maxIdleDays === r.maxIdleDays &&
     v.refill.idleSteps.join(',') === r.idleSteps.join(',') &&
+    sameChance(v.refill.likerChance, r.likerChance) &&
+    v.refill.dailyShowCap === r.dailyShowCap &&
     v.passReturnDays === settings.passReturnDays
   );
 }
@@ -218,7 +264,17 @@ export function deckChanges(values: DeckValues, settings: AdminDeckSettings): ('
   if (!sameWeights(values.weights, settings.weights)) changes.push('weights');
   if (values.trialWeights === null ? settings.trialWeights !== null : settings.trialWeights === null || !sameWeights(values.trialWeights, settings.trialWeights)) changes.push('trial');
   const v = values.refill;
-  if (v.queueSize !== r.queueSize || v.refillBelow !== r.refillBelow || v.fetchLimit !== r.fetchLimit || v.maxIdleDays !== r.maxIdleDays || v.idleSteps.join(',') !== r.idleSteps.join(',')) changes.push('refill');
+  if (
+    v.queueSize !== r.queueSize ||
+    v.refillBelow !== r.refillBelow ||
+    v.fetchLimit !== r.fetchLimit ||
+    v.maxIdleDays !== r.maxIdleDays ||
+    v.idleSteps.join(',') !== r.idleSteps.join(',') ||
+    !sameChance(v.likerChance, r.likerChance) ||
+    v.dailyShowCap !== r.dailyShowCap
+  ) {
+    changes.push('refill');
+  }
   if (values.passReturnDays !== settings.passReturnDays) changes.push('passReturn');
   return changes;
 }
@@ -229,7 +285,12 @@ export function deckFieldOf(pointer: string): DeckField | null {
   const key = deckWeightKeys.find((k) => k === sub);
   if (top === 'weights' && key) return `weights.${key}`;
   if (top === 'trialWeights' && key) return `trial.${key}`;
-  if (top === 'refill' && (sub === 'queueSize' || sub === 'refillBelow' || sub === 'fetchLimit' || sub === 'maxIdleDays' || sub === 'idleSteps')) return sub;
+  if (
+    top === 'refill' &&
+    (sub === 'queueSize' || sub === 'refillBelow' || sub === 'fetchLimit' || sub === 'maxIdleDays' || sub === 'idleSteps' || sub === 'likerChance' || sub === 'dailyShowCap')
+  ) {
+    return sub;
+  }
   if (top === 'passReturnDays') return 'passReturnDays';
   return null;
 }

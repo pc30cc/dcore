@@ -390,6 +390,29 @@ export const visibleLikers = defineQuery(
   },
 );
 
+/**
+ * Of the people who viewed `viewedId`, those the viewed person may see in a
+ * list (`visible_subset`, context 1), with their cards; a viewer in
+ * incognito only when they liked the viewed person within the window (a
+ * primary-key probe of `likes`). The one statement of a views page.
+ */
+export const visibleViewers = defineQuery(
+  { name: 'social.visibleViewers', statements: 1 },
+  async (db, viewedId: string, viewerIds: readonly string[], windowDays: number): Promise<VisibleLiker[]> => {
+    if (viewerIds.length === 0) return [];
+    const rows = await many<{ id: string; card: unknown }>(
+      db,
+      sql`SELECT v.id::text AS id, profile_card(v.id) AS card
+            FROM visible_subset(${viewedId}::bigint, ${viewerIds}::bigint[], 1) AS v(id)
+           WHERE NOT coalesce((SELECT p.incognito FROM profiles p WHERE p.user_id = v.id), false)
+              OR EXISTS (SELECT 1 FROM likes l
+                          WHERE l.target_id = ${viewedId}::bigint AND l.actor_id = v.id
+                            AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))`,
+    );
+    return rows.map((r) => ({ id: r.id, card: r.card ?? null }));
+  },
+);
+
 export interface LikeDetail {
   actorId: string;
   kind: 1 | 2;
@@ -429,7 +452,21 @@ export interface ProfileView {
   /** May the viewer open this profile (context 2 while they share an active conversation, else 1)? */
   visible: boolean;
   card: unknown;
+  /**
+   * profiles.instagram and profiles.spotify, each only when `links` asks for
+   * it, and only while the pair's conversation is active (matches.state 1,
+   * any source); null otherwise or when neither is set.
+   */
+  links: { instagram?: string; spotify?: string } | null;
 }
+
+/** Which of the stored links {@link profileFor} may read (both off: none). */
+export interface ProfileLinksShown {
+  instagram: boolean;
+  spotify: boolean;
+}
+
+const NO_LINKS: ProfileLinksShown = { instagram: false, spotify: false };
 
 /**
  * A profile opened from chat, likes or requests: the visibility rule and the
@@ -442,8 +479,8 @@ export interface ProfileView {
  */
 export const profileFor = defineQuery(
   { name: 'social.profileFor', statements: 1 },
-  async (db, viewerId: string, targetId: string, windowDays: number): Promise<ProfileView> => {
-    const row = await maybeOne<{ visible: boolean; card: unknown }>(
+  async (db, viewerId: string, targetId: string, windowDays: number, links: ProfileLinksShown = NO_LINKS): Promise<ProfileView> => {
+    const row = await maybeOne<{ visible: boolean; card: unknown; links: { instagram?: string; spotify?: string } | null }>(
       db,
       sql`WITH pair AS (
             SELECT m.state FROM matches m
@@ -461,9 +498,16 @@ export const profileFor = defineQuery(
                                     AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))
                       OR EXISTS (SELECT 1 FROM message_requests r
                                   WHERE r.from_id = ${targetId}::bigint AND r.to_id = ${viewerId}::bigint AND r.status = 1)) AS visible,
-                 profile_card(${targetId}::bigint) AS card`,
+                 profile_card(${targetId}::bigint) AS card,
+                 CASE WHEN (SELECT yes FROM active) AND (${links.instagram}::boolean OR ${links.spotify}::boolean) THEN (
+                   SELECT jsonb_strip_nulls(jsonb_build_object(
+                            'instagram', CASE WHEN ${links.instagram}::boolean THEN p.instagram END,
+                            'spotify', CASE WHEN ${links.spotify}::boolean THEN p.spotify END))
+                     FROM profiles p WHERE p.user_id = ${targetId}::bigint) END AS links`,
     );
-    return { visible: row?.visible === true, card: row?.card ?? null };
+    const found = row?.links ?? null;
+    const shown = found && (found.instagram !== undefined || found.spotify !== undefined) ? found : null;
+    return { visible: row?.visible === true, card: row?.card ?? null, links: shown };
   },
 );
 

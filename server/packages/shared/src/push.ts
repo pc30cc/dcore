@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { callKindSchema, idSchema } from './api/common.js';
+import { reporterOutcomeSchema } from './api/safety.js';
 
 /**
  * Push messages (FCM HTTP v1, both store builds). The server decides the
@@ -29,6 +30,8 @@ export interface PushTypeSpec {
   kind: 'data' | 'notification';
   priority: 'high' | 'normal';
   channel?: PushChannel | undefined;
+  /** The channel from the data, for a type drawn on more than one (wins over `channel`). */
+  channelOf?: ((data: Record<string, string>) => PushChannel) | undefined;
   /** Seconds after which FCM drops the message instead of delivering it late; `null`: set per send (campaigns). */
   ttlSeconds: number | null;
   /** The keys besides `type`, as FCM string values. */
@@ -127,6 +130,52 @@ export const pushTypes = {
     // One notification per request: a later answer replaces it, and opening the request clears it.
     tag: (d) => `support:${d['ticketId']}`,
   },
+  nudge: {
+    kind: 'notification',
+    priority: 'normal',
+    channel: 'messages',
+    channelOf: (d) => (d['kind'] === 'match' ? 'matches' : 'messages'),
+    ttlSeconds: 12 * 3_600,
+    data: z.strictObject({ conversationId: idSchema, kind: z.enum(['turn', 'match']) }),
+    // The conversation's own tag, so it replaces an older notification of it.
+    tag: (d) => `${d['kind'] === 'match' ? 'm' : 'c'}:${d['conversationId']}`,
+    // With previews on it names the other person: never on the lock screen.
+    visibility: 'private',
+  },
+  report_outcome: {
+    kind: 'notification',
+    priority: 'normal',
+    channel: 'account',
+    ttlSeconds: 3 * DAY,
+    // A report this account filed was closed: the text says only whether something was done, never what or to whom.
+    data: z.strictObject({ reportId: idSchema, outcome: reporterOutcomeSchema }),
+    tag: (d) => `report:${d['reportId']}`,
+  },
+  referral_reward: {
+    kind: 'notification',
+    priority: 'normal',
+    channel: 'account',
+    ttlSeconds: 3 * DAY,
+    // Someone joined with this account's invite and the reward is in its wallet; the text names nobody.
+    data: z.strictObject({}),
+    tag: () => 'referral',
+    visibility: 'private',
+  },
+  social: {
+    kind: 'notification',
+    priority: 'normal',
+    channel: 'matches',
+    ttlSeconds: DAY,
+    data: z.strictObject({
+      // A wave received; someone asked to join this account's plan; the host accepted this account; a plan this
+      // account was going to was cancelled.
+      kind: z.enum(['wave', 'plan_request', 'plan_accepted', 'plan_cancelled']),
+      planId: idSchema.optional(),
+    }),
+    // One notification per plan (its requests grouped), one for the waves.
+    tag: (d) => (d['planId'] ? `plan:${d['planId']}` : 'social:waves'),
+    visibility: 'private',
+  },
   offer: {
     kind: 'notification',
     priority: 'normal',
@@ -190,7 +239,7 @@ export function pushPayload<T extends PushType>(
     type,
     kind: spec.kind,
     priority: spec.priority,
-    channel: spec.channel,
+    channel: spec.channelOf?.(values) ?? spec.channel,
     ttlSeconds,
     data: values,
     tag: spec.tag?.(values),

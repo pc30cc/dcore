@@ -55,10 +55,11 @@ export interface LikeScriptInput {
   now?: number | undefined;
 }
 
-const likeScript = luaScript(new URL('./like.lua', import.meta.url), 'like', 32);
+const likeScript = luaScript(new URL('./like.lua', import.meta.url), 'like', 35);
+const passScript = luaScript(new URL('./pass.lua', import.meta.url), 'pass', 12);
 const countScript = luaScript(new URL('./likeCount.lua', import.meta.url), 'like-count', 15);
 
-/** The 32 keys of the like script, in its order. */
+/** The 35 keys of the like script, in its order. */
 export function likeScriptKeys(keys: KeyBuilder, actorId: string, targetId: string, now: number): string[] {
   const weeks = likeWeeks(now);
   const current = likeWeek(now);
@@ -75,6 +76,9 @@ export function likeScriptKeys(keys: KeyBuilder, actorId: string, targetId: stri
     keys.likesMatched(actorId, targetId),
     ...weeks.map((w) => keys.likesInSuper(targetId, w)),
     keys.likesBlocked(actorId, targetId),
+    keys.likesPassed(actorId),
+    keys.likesPassed(targetId),
+    keys.quickPasses(actorId),
   ];
 }
 
@@ -98,6 +102,7 @@ export async function runLikeScript(redis: Redis, keys: KeyBuilder, input: LikeS
     input.noteIds[1],
     input.prepaid ? '1' : '0',
     MATCHED_PAIR_TTL_SECONDS,
+    Math.floor(now - SECOND_LOOK_TTL_SECONDS * 1000),
   ]);
   const outcome = String(reply);
   if (outcome !== 'match' && outcome !== 'duplicate' && outcome !== 'check' && outcome !== 'liked') {
@@ -147,7 +152,99 @@ export async function dropPendingLikers(redis: Redis, keys: KeyBuilder, userId: 
   if (failed) throw failed;
 }
 
-/** A matched pair is nobody's pending liker any more: both directions. */
+/** How long Second Look keeps a liker after the pass: the likes window's 30 days. */
+export const SECOND_LOOK_TTL_SECONDS = 30 * 86_400;
+
+/** The most likers Second Look keeps (the newest passes). */
+export const SECOND_LOOK_CAP = 200;
+
+/** How long a quick pass is kept (`qp:<uid>`). */
+export const QUICK_PASSES_TTL_SECONDS = 7 * 86_400;
+
+/** The most quick passes a person's list keeps (the newest). */
+export const QUICK_PASSES_CAP = 100;
+
+/**
+ * Passes of `userId` on `passedIds`: those who were pending likers leave the
+ * buckets and are kept for Second Look (`lk2:<uid>`); the others leave
+ * Second Look (a second no is final). A pass in `quickIds` on someone who was
+ * neither is kept among the quick passes (`qp:<uid>`); every other pass
+ * removes the person from them. One round trip; answers how many were kept
+ * for Second Look.
+ */
+export async function passLikers(
+  redis: Redis,
+  keys: KeyBuilder,
+  userId: string,
+  passedIds: readonly string[],
+  now: number = Date.now(),
+  quickIds: ReadonlySet<string> = new Set(),
+): Promise<number> {
+  if (passedIds.length === 0) return 0;
+  const weeks = likeWeeks(now);
+  const reply = await runScript(
+    redis,
+    passScript,
+    [...weeks.map((w) => keys.likesIn(userId, w)), ...weeks.map((w) => keys.likesInSuper(userId, w)), keys.likesPassed(userId), keys.quickPasses(userId)],
+    [
+      Math.floor(now),
+      SECOND_LOOK_TTL_SECONDS,
+      SECOND_LOOK_CAP,
+      QUICK_PASSES_TTL_SECONDS,
+      QUICK_PASSES_CAP,
+      ...passedIds.flatMap((id) => [id, quickIds.has(id) ? '1' : '0']),
+    ],
+  );
+  return Number(reply);
+}
+
+export interface PassedLiker {
+  id: string;
+  /** When the pass was, in ms. */
+  at: number;
+}
+
+/** Second Look: the likers `userId` passed and may still match, newest pass first, within the keep window. One round trip. */
+export async function readPassedLikers(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<PassedLiker[]> {
+  const reply = await redis.zrevrangebyscore(keys.likesPassed(userId), '+inf', Math.floor(now - SECOND_LOOK_TTL_SECONDS * 1000), 'WITHSCORES');
+  const out: PassedLiker[] = [];
+  for (let i = 0; i + 1 < reply.length; i += 2) out.push({ id: reply[i]!, at: Number(reply[i + 1]) });
+  return out;
+}
+
+/** The quick passes of `userId`, newest first, within the keep window. One round trip. */
+export async function readQuickPasses(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<PassedLiker[]> {
+  const reply = await redis.zrevrangebyscore(keys.quickPasses(userId), '+inf', Math.floor(now - QUICK_PASSES_TTL_SECONDS * 1000), 'WITHSCORES');
+  const out: PassedLiker[] = [];
+  for (let i = 0; i + 1 < reply.length; i += 2) out.push({ id: reply[i]!, at: Number(reply[i + 1]) });
+  return out;
+}
+
+/** The most priority likers a person's list keeps (the newest). */
+export const PRIORITY_LIKES_CAP = 500;
+
+/**
+ * A like from an actor whose plan has `priority_likes`: the target sees it
+ * first (after super likes), in their likes and their deck. The set is only
+ * a ranking hint read against the pending likers, so a pass or a match
+ * needs no clean-up; it lives as long as the like buckets.
+ */
+export async function markPriorityLike(redis: Redis, keys: KeyBuilder, actorId: string, targetId: string, now: number = Date.now()): Promise<void> {
+  const key = keys.likesPriority(targetId);
+  const replies = (await redis.multi().zadd(key, Math.floor(now), actorId).zremrangebyrank(key, 0, -(PRIORITY_LIKES_CAP + 1)).expire(key, LIKE_BUCKET_TTL_SECONDS).exec()) ?? [];
+  const failed = replies.find(([error]) => error !== null)?.[0];
+  if (failed) throw failed;
+}
+
+/** The priority likers of `userId` within the buckets' lifetime, with when they liked (ms). */
+export async function readPriorityLikers(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<Map<string, number>> {
+  const reply = await redis.zrangebyscore(keys.likesPriority(userId), Math.floor(now - LIKE_BUCKET_TTL_SECONDS * 1000), '+inf', 'WITHSCORES');
+  const out = new Map<string, number>();
+  for (let i = 0; i + 1 < reply.length; i += 2) out.set(reply[i]!, Number(reply[i + 1]));
+  return out;
+}
+
+/** A matched (or blocked) pair is nobody's pending liker any more, nor in Second Look or the quick passes: both directions. */
 export async function clearPairLikes(redis: Redis, keys: KeyBuilder, a: string, b: string, now: number = Date.now()): Promise<void> {
   const pipeline = redis.pipeline();
   for (const w of likeWeeks(now)) {
@@ -156,6 +253,10 @@ export async function clearPairLikes(redis: Redis, keys: KeyBuilder, a: string, 
     pipeline.srem(keys.likesIn(b, w), a);
     pipeline.srem(keys.likesInSuper(b, w), a);
   }
+  pipeline.zrem(keys.likesPassed(a), b);
+  pipeline.zrem(keys.likesPassed(b), a);
+  pipeline.zrem(keys.quickPasses(a), b);
+  pipeline.zrem(keys.quickPasses(b), a);
   const replies = (await pipeline.exec()) ?? [];
   const failed = replies.find(([error]) => error !== null)?.[0];
   if (failed) throw failed;

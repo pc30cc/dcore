@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { appStores, productBadge, purchaseState, walletItem } from '../codes.js';
 import { planFlagsSchema, planQuotasSchema } from '../plans.js';
-import { basePlanIdSchema, entitlementsSchema, idSchema, planKeySchema, productIdSchema, timeSchema } from './common.js';
+import { basePlanIdSchema, boostKindSchema, entitlementsSchema, idSchema, planKeySchema, productIdSchema, timeSchema } from './common.js';
 
 /**
  * The store routes (§3.12): the catalogue of the session's store, purchases
@@ -174,9 +174,10 @@ export const restoreResultSchema = z.object({
 });
 export type RestoreResult = z.infer<typeof restoreResultSchema>;
 
-export const boostKindSchema = z.enum(['boost', 'spotlight']);
-export type BoostKind = z.infer<typeof boostKindSchema>;
 export const boostRequestSchema = z.object({ kind: boostKindSchema });
-/** 201: when the boost ends (a boost already running answers with its own end and spends nothing). */
-export const boostStartedSchema = z.object({ endsAt: timeSchema });
+/**
+ * 201: when it ends and what runs. One runs at a time, either kind: a start
+ * while one runs answers that one's end and kind and spends nothing.
+ */
+export const boostStartedSchema = z.object({ endsAt: timeSchema, kind: boostKindSchema });
 export type BoostStarted = z.infer<typeof boostStartedSchema>;

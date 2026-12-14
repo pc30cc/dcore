@@ -33,7 +33,7 @@ describe('the field form', () => {
 
   it('reads whole numbers typed in any digits, a minus sign included', () => {
     expect(wholeNumber('۱۴۰')).toBe(140);
-    expect(wholeNumber('‎−۵')).toBe(-5);
+    expect(wholeNumber('\u200e−۵')).toBe(-5);
     expect(wholeNumber('12.5')).toBeNull();
     expect(wholeNumber('')).toBeNull();
   });

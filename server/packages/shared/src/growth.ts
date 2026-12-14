@@ -1,14 +1,15 @@
 import { z } from 'zod';
-import type { AppStore } from './codes.js';
+import { appStores, type AppStore, type WalletItem } from './codes.js';
 import { locales, type Locale } from './locale.js';
 import { campaignOpenSigSchema } from './push.js';
-import { storesNamed } from './texts.js';
+import { namesForeignStore, storesNamed } from './texts.js';
 
 /**
  * The growth area's shared rules: push campaigns (who gets them, where a
- * tap leads, the limits of a text), feature flags (keys, rules, the flags
- * the server itself reads) and the deck's scoring weights. Isomorphic: the
- * API, the worker and the panel read the same constants.
+ * tap leads, the limits of a text), in-app announcements, feature flags
+ * (keys, rules, the flags the server itself reads) and the deck's scoring
+ * weights. Isomorphic: the API, the worker and the panel read the same
+ * constants.
  */
 
 // ─── Countries ────────────────────────────────────────────────────────────
@@ -53,7 +54,15 @@ export const DECK_WEIGHT_DEFAULTS: Readonly<DeckWeightSet> = {
   shuffle: 0.6,
 };
 
-export const DECK_REFILL_DEFAULTS = { queue_size: 200, refill_below: 30, fetch_limit: 600, max_idle_days: 45, idle_steps: [3, 14] } as const;
+export const DECK_REFILL_DEFAULTS = {
+  queue_size: 200,
+  refill_below: 30,
+  fetch_limit: 600,
+  max_idle_days: 45,
+  idle_steps: [3, 14],
+  liker_chance: 0,
+  daily_show_cap: 0,
+} as const;
 export const DECK_PASS_RETURN_DEFAULT = 30;
 
 /** What the panel may set (422 `out_of_range` outside). */
@@ -65,6 +74,10 @@ export const DECK_BOUNDS = {
   maxIdleDays: { min: 1, max: 365 },
   idleStepsMax: 5,
   passReturnDays: { min: 1, max: 365 },
+  /** The chance a place takes the best remaining liker (two decimals). */
+  likerChance: { min: 0, max: 1 },
+  /** A day's shows before a person is left out of refills; 0 (off) is also allowed. */
+  dailyShowCap: { min: 20, max: 100_000 },
 } as const;
 
 /** The flag that puts a viewer on the trial weights (`deck.weights_trial`). */
@@ -326,4 +339,202 @@ export function campaignSegmentArgs(segment: unknown): CampaignSegmentArgs | nul
     inactiveMin: s.inactive_min ?? null,
     inactiveMax: s.inactive_max ?? null,
   };
+}
+
+// ─── Announcements ────────────────────────────────────────────────────────
+
+export const ANNOUNCEMENT_LIMITS = {
+  nameMax: 80,
+  titleMax: 60,
+  bodyMax: 400,
+  actionMax: 24,
+  /** The end comes at most this many days after the start. */
+  spanDays: 90,
+  /** Published announcements not past their end at once (a trigger refuses the next). */
+  liveMax: 10,
+  /** The per-event counts are kept this many days after the end. */
+  countsDays: 30,
+} as const;
+
+/** Whom an announcement is for: everyone, people without a paid plan, people with one. */
+export const announcementPlanFilters = ['any', 'free', 'paid'] as const;
+export type AnnouncementPlanFilter = (typeof announcementPlanFilters)[number];
+
+/** What the app reports of an announcement it showed. */
+export const announcementEvents = ['shown', 'tapped', 'dismissed'] as const;
+export type AnnouncementEvent = (typeof announcementEvents)[number];
+
+/**
+ * `POST /v1/announcements/{id}/events`: the app showed an announcement, or
+ * the person tapped or closed it. Counted only for an announcement in the
+ * live list; the answer is 204 either way.
+ */
+export const announcementEventBodySchema = z.strictObject({ event: z.enum(announcementEvents) });
+export type AnnouncementEventBody = z.infer<typeof announcementEventBodySchema>;
+
+/** `announcements.texts` as stored: a title, a text and an optional button label per language. */
+export const announcementTextsStoredSchema = z.partialRecord(
+  z.enum(locales),
+  z.object({ title: z.string(), body: z.string(), action: z.string().optional() }),
+);
+export type AnnouncementTextsStored = z.infer<typeof announcementTextsStoredSchema>;
+
+/** `announcements.audience` as stored (inclusive version codes; null: no bound). */
+export const announcementAudienceStoredSchema = z.object({
+  plans: z.enum(announcementPlanFilters),
+  minVersion: z.number().int().nullable(),
+  maxVersion: z.number().int().nullable(),
+});
+export type AnnouncementAudienceStored = z.infer<typeof announcementAudienceStoredSchema>;
+
+/** The languages an announcement is shown in (a title and a text written). */
+export function announcementLanguages(texts: AnnouncementTextsStored): Locale[] {
+  return locales.filter((locale) => {
+    const text = texts[locale];
+    return text !== undefined && text.title.trim() !== '' && text.body.trim() !== '';
+  });
+}
+
+/**
+ * Whether an announcement's text names a store its builds may not show: one
+ * store's announcement may name that store only, one for both stores none.
+ */
+export function announcementTextNamesStore(text: string, store: AppStore | null): boolean {
+  return namesForeignStore(text, store === null ? appStores : [store]);
+}
+
+// ─── Referrals ────────────────────────────────────────────────────────────
+
+/** The wallet items an invite may give, as `referral.settings` stores them (the SQL words of `walletItem`). */
+export const referralItemWords = ['super_like', 'boost', 'spotlight', 'direct_message'] as const;
+export type ReferralItemWord = (typeof referralItemWords)[number];
+
+const ITEM_OF_WORD: Readonly<Record<ReferralItemWord, WalletItem>> = {
+  super_like: 'superlike',
+  boost: 'boost',
+  spotlight: 'spotlight',
+  direct_message: 'dm',
+};
+
+/** The wallet item (its wire name) of a stored item word. */
+export function referralItemOf(word: ReferralItemWord): WalletItem {
+  return ITEM_OF_WORD[word];
+}
+
+/** The stored item word of a wallet item. */
+export function referralWordOf(item: WalletItem): ReferralItemWord {
+  return referralItemWords.find((word) => ITEM_OF_WORD[word] === item)!;
+}
+
+/**
+ * When an invited account qualifies: `approved`, active with its first photo
+ * approved; `verified`, face-verified as well (refused by the panel while
+ * the server has no face verification).
+ */
+export const referralQualifyModes = ['approved', 'verified'] as const;
+export type ReferralQualifyMode = (typeof referralQualifyModes)[number];
+
+export const REFERRAL_LIMITS = {
+  /** A reward and how many of it. */
+  quantityMax: 10,
+  /** Rewards one inviter may earn in {@link REFERRAL_LIMITS.capWindowDays} days. */
+  capMin: 1,
+  capMax: 100,
+  capWindowDays: 30,
+  /** Days after sign-up a code may be claimed. */
+  claimDaysMax: 30,
+  /** Days a claim waits to qualify before it expires. */
+  pendingDaysMax: 90,
+  /** A claim from a device the inviter used within these days earns the inviter nothing. */
+  sameDeviceDays: 90,
+  /** Claims one account may try an hour. */
+  claimsPerHour: 10,
+  /** The longest range the panel's counts read. */
+  statsMaxDays: 92,
+  /** Inviters the panel's top list shows. */
+  topInviters: 20,
+} as const;
+
+// ─── Social mode ──────────────────────────────────────────────────────────
+
+export const SOCIAL_LIMITS = {
+  /** Purposes the catalogue may hold (ids 1-15: a bit each in `social_profiles.purposes`). */
+  purposesMax: 15,
+  /** A purpose's label in one language. */
+  labelMax: 40,
+  /** The map's attribution line. */
+  attributionMax: 200,
+  /** The tiles template's length. */
+  tilesMax: 500,
+  maxZoomMin: 10,
+  maxZoomMax: 19,
+  dailyWavesMin: 1,
+  dailyWavesMax: 500,
+  listRadiusMinKm: 5,
+  listRadiusMaxKm: 100,
+  /** Map cells one answer carries at most (the most populated). */
+  mapCells: 400,
+  /** Map requests one account may make a minute. */
+  mapPerMinute: 60,
+  /** The longest range the panel's counts read (the day counters live 100 days). */
+  statsMaxDays: 92,
+  /** Open plans one host may have at once. */
+  plansMaxOpenMin: 1,
+  plansMaxOpenMax: 20,
+  /** Requests to join a plan one person may send in a UTC day. */
+  planRequestsMin: 1,
+  planRequestsMax: 500,
+  /** A plan ends this long after its start (the maint sweep writes it; every read treats it so before). */
+  planEndHours: 6,
+  /** Ended, cancelled and removed plans are deleted this long after their end. */
+  planKeepDays: 30,
+  /** Plans one person's `mine` lists at most, hosting and joined each. */
+  plansMineMax: 50,
+} as const;
+
+/** A tiles template: https, `{z}`, `{x}` and `{y}` once each at most, `{s}` optional, no other placeholder, no spaces or quotes. */
+export function socialTilesTemplateValid(template: string): boolean {
+  if (template.length > SOCIAL_LIMITS.tilesMax || !/^https:\/\/[^\s"'<>\\]+$/.test(template)) return false;
+  let host: string;
+  try {
+    host = new URL(template.replaceAll('{s}', 'a').replace(/\{[xyz]\}/g, '0')).hostname;
+  } catch {
+    return false;
+  }
+  if (!host || host.includes('{')) return false;
+  const placeholders = template.match(/\{[^}]*\}/g) ?? [];
+  if (placeholders.some((p) => !['{z}', '{x}', '{y}', '{s}'].includes(p))) return false;
+  return ['{z}', '{x}', '{y}'].every((p) => placeholders.filter((q) => q === p).length === 1);
+}
+
+/** The bit of a purpose id in `social_profiles.purposes` (id 1 is bit 0). */
+export function socialPurposeBit(id: number): number {
+  if (!Number.isInteger(id) || id < 1 || id > SOCIAL_LIMITS.purposesMax) throw new RangeError('a purpose id is 1 to 15');
+  return 1 << (id - 1);
+}
+
+/** Purpose ids of a stored bit set, ascending. */
+export function socialPurposeIds(bits: number): number[] {
+  const out: number[] = [];
+  for (let id = 1; id <= SOCIAL_LIMITS.purposesMax; id += 1) if ((bits & (1 << (id - 1))) !== 0) out.push(id);
+  return out;
+}
+
+/** The bit set of purpose ids. */
+export function socialPurposeBits(ids: readonly number[]): number {
+  return ids.reduce((bits, id) => bits | socialPurposeBit(id), 0);
+}
+
+/**
+ * The key of one social list of a viewer (`soc:<uid>:<key>`): the cell
+ * asked for (`near` without one) and the purpose (0 for every purpose). The
+ * API reads it and the deck worker's `social` job writes it.
+ */
+export function socialListKey(cell: string | undefined, purpose: number | undefined): string {
+  return `${cell ?? 'near'}.${purpose ?? 0}`;
+}
+
+/** The key of a viewer's plans list (`soc:<uid>:plans:<purpose|all>`), read by the API and written by the deck worker's `social` job. */
+export function socialPlansListKey(purpose: number | undefined): string {
+  return `plans:${purpose ?? 'all'}`;
 }

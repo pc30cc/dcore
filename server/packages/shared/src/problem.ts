@@ -30,6 +30,8 @@ const catalogue = {
   phone_invalid: [400, 'Phone number not valid'],
   otp_invalid: [400, 'Wrong code'],
   google_token_invalid: [400, 'Google sign-in not valid'],
+  /** A map box that is not west,south,east,north in degrees with west < east and south < north. */
+  bbox_invalid: [400, 'Map box not valid'],
   // 401
   refresh_invalid: [401, 'Session not valid'],
   refresh_reused: [401, 'Session revoked'],
@@ -49,10 +51,14 @@ const catalogue = {
   store_not_supported: [403, 'Not available in this store'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
+  // 404
+  /** An invite code that names nobody (or invites are off). */
+  referral_code_unknown: [404, 'Invite code not found'],
   // 409
   already_set: [409, 'Already set'],
   position_taken: [409, 'Position taken'],
   already_requested: [409, 'Already requested'],
+  plan_full: [409, 'Plan full'],
   already_matched: [409, 'Already matched'],
   confirm_required: [409, 'Confirmation required'],
   caller_busy: [409, 'Already in a call'],
@@ -63,9 +69,21 @@ const catalogue = {
   /** A reply to a support request that is closed (a new request is the way). */
   ticket_closed: [409, 'Request closed'],
   purchase_other_account: [409, 'Purchase belongs to another account'],
+  /** The account has claimed an invite already (once ever). */
+  referral_claimed: [409, 'Invite already claimed'],
+  /** The account's social mode is off (`PUT /v1/me/social` turns it on). */
+  social_off: [409, 'Social mode off'],
+  /** Social mode is switched off for everyone (app_config `social.settings`). */
+  social_disabled: [409, 'Social mode not available'],
+  /** A wave to this person is still waiting for theirs. */
+  already_waved: [409, 'Already waved'],
   // 410
   otp_expired: [410, 'Code expired'],
   conversation_ended: [410, 'Conversation ended'],
+  view_once_opened: [410, 'Already opened'],
+  view_once_expired: [410, 'No longer available'],
+  /** The days after sign-up within which an invite may be claimed are over. */
+  referral_too_late: [410, 'Too late to claim an invite'],
   // 422
   under_age: [422, 'Under age'],
   field_invalid: [422, 'Field not valid'],
@@ -77,6 +95,12 @@ const catalogue = {
   purchase_invalid: [422, 'Purchase not valid'],
   limit_reached: [422, 'Limit reached'],
   not_appealable: [422, 'Not appealable'],
+  /** The account's own invite code. */
+  referral_self: [422, 'Own invite code'],
+  /** A social line holding a banned term. */
+  line_rejected: [422, 'Line refused'],
+  /** A GIF id the server has not listed (or no longer remembers). */
+  gif_unknown: [422, 'Unknown GIF'],
   // 426
   upgrade_required: [426, 'Update required'],
   // 429
@@ -86,6 +110,8 @@ const catalogue = {
   maintenance: [503, 'Under maintenance'],
   sms_unavailable: [503, 'SMS unavailable'],
   store_unavailable: [503, 'Store unavailable'],
+  /** GIF search is off, over its daily provider budget, or the provider failed. */
+  gif_unavailable: [503, 'GIFs unavailable'],
 } as const satisfies Record<string, readonly [number, string]>;
 
 export type ErrorCode = keyof typeof catalogue;

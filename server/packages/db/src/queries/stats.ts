@@ -95,6 +95,12 @@ export const statsRollupModeration = defineQuery({ name: 'stats.rollupModeration
   return rolled.parse(row.v).rows;
 });
 
+/** Sign-ups by install source, the cohorts' LTV, the month's payers and the renewals (migration 0064). */
+export const statsRollupDepth = defineQuery({ name: 'stats.rollupDepth', statements: 1 }, async (db, day: string) => {
+  const row = await one<{ v: unknown }>(db, sql`SELECT stats_rollup_depth(${day}::date) AS v`);
+  return rolled.parse(row.v).rows;
+});
+
 // ─── API readers ──────────────────────────────────────────────────────────
 
 const dayValue = z.object({ metric: z.string(), day: z.string(), dim: z.string().optional(), value: z.coerce.number() });
@@ -147,6 +153,67 @@ SELECT ${LAST_DAY} AS last_day,
   },
 );
 
+const micros = z.union([z.string(), z.number()]).transform((v) => String(v));
+
+const textRow = z.object({ metric: z.string(), day: z.string(), dim: z.string(), value: z.string() });
+
+export interface StatsTextRows {
+  lastDay: string | null;
+  /** Values as decimal strings: sums of micros may pass 2^53. */
+  rows: z.infer<typeof textRow>[];
+}
+
+/** {@link statsCohortRows} with exact values (cohort LTV in micros). */
+export const statsCohortMicros = defineQuery(
+  { name: 'stats.cohortMicros', statements: 1 },
+  async (db, metrics: readonly string[], from: string, to: string): Promise<StatsTextRows> => {
+    const row = await one<{ last_day: string | null; rows: unknown }>(
+      db,
+      sql`
+SELECT ${LAST_DAY} AS last_day,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('metric', s.metric, 'day', s.day::text, 'dim', s.dim, 'value', s.value::text) ORDER BY s.metric, s.day, s.dim)
+                   FROM stats_daily s
+                  WHERE s.metric = ANY (${[...metrics]}::text[]) AND s.day BETWEEN ${from}::date AND ${to}::date), '[]'::jsonb) AS rows`,
+    );
+    return { lastDay: row.last_day, rows: z.array(textRow).parse(row.rows) };
+  },
+);
+
+const arppuSchema = z.object({
+  lastDay: z.string().nullable(),
+  months: z.array(z.object({ month: z.string(), currency: z.string(), net: micros, payers: z.number() })),
+});
+export type StatsArppu = z.infer<typeof arppuSchema>;
+
+/**
+ * Per month of [from, to] (whole months: `from` a first day, `to` a last day)
+ * and currency: the net of the revenue cube (payments less refunds) and the
+ * month's paying people (`payers_m`). One statement over the primary keys of
+ * stats_revenue_daily and stats_daily.
+ */
+export const statsArppu = defineQuery({ name: 'stats.arppu', statements: 1 }, async (db, from: string, to: string): Promise<StatsArppu> => {
+  const row = await one<{ v: unknown }>(
+    db,
+    sql`
+WITH r AS (
+  SELECT date_trunc('month', d.day)::date AS month, d.currency::text AS currency, sum(d.gross_micros) - sum(d.refund_micros) AS net
+    FROM stats_revenue_daily d
+   WHERE d.day BETWEEN ${from}::date AND ${to}::date
+   GROUP BY 1, 2
+), p AS (
+  SELECT s.day AS month, s.dim AS currency, s.value AS payers
+    FROM stats_daily s
+   WHERE s.metric = 'payers_m' AND s.day BETWEEN ${from}::date AND ${to}::date
+)
+SELECT jsonb_build_object(
+  'lastDay', ${LAST_DAY},
+  'months', coalesce((SELECT jsonb_agg(jsonb_build_object('month', m.month::text, 'currency', m.currency, 'net', coalesce(m.net, 0)::text,
+                                                           'payers', coalesce(m.payers, 0)) ORDER BY m.month, m.currency)
+                        FROM (SELECT * FROM r FULL JOIN p USING (month, currency)) m), '[]'::jsonb)) AS v`,
+  );
+  return arppuSchema.parse(row.v);
+});
+
 export interface StatsPlaceRows {
   day: string | null;
   cells: { dim: string; value: number }[];
@@ -170,8 +237,6 @@ SELECT d.day::text AS day,
     return { day: row.day, cells: z.array(z.object({ dim: z.string(), value: z.coerce.number() })).parse(row.cells) };
   },
 );
-
-const micros = z.union([z.string(), z.number()]).transform((v) => String(v));
 
 const revenueSchema = z.object({
   lastDay: z.string().nullable(),

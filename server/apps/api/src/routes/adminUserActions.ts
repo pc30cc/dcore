@@ -1,11 +1,11 @@
 import {
-  adminApplyModeration,
+  adminClearProfileLinks,
   adminRenameUser,
   adminReportTarget,
   adminRevokeModeration,
-  adminRevokeUserSessions,
   adminSealedPhone,
   adminSetTestAccount,
+  adminUserBasics,
   adminUserView,
   deleteAccount,
   type AdminUserDetailRow,
@@ -13,12 +13,13 @@ import {
   type ModerationEffect,
 } from '@app/db';
 import {
-  PENALTY_MAX_DAYS,
   accountStatus,
   adminActionResultSchema,
+  adminBasicsRequestSchema,
   adminDeleteUserRequestSchema,
   adminDeleteUserResultSchema,
   adminLiftRequestSchema,
+  adminLinksClearRequestSchema,
   adminPenaltySchemas,
   adminRenameRequestSchema,
   adminRevealPhoneSchema,
@@ -26,14 +27,14 @@ import {
   adminRevokeSessionsResultSchema,
   adminTestAccountRequestSchema,
   adminUserChangeSchema,
+  gender as genderCodes,
+  idTime,
   moderationKind,
   moderationReason,
   publicUidSchema,
   textRejectReason,
   wireTime,
-  type AdminPenaltyKind,
   type ModerationReason,
-  type AuditAction,
 } from '@app/shared';
 import { announceTestAccount, dropConversationVisibility, markHiddenFromDecks, recheckConversationLists } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -41,15 +42,16 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { takeAdminLimit } from '../admin/limits.js';
-import { adminModeration, afterCommit, publishToUser, withIdLease, worst } from '../admin/effects.js';
+import { adminModeration, afterCommit, publishToUser, withIdLease } from '../admin/effects.js';
+import { PENALTY_PERMISSION, PENALTY_PG_BUDGET, checkPenaltyEnd, penaltyAfterCommit, recordPenalty } from '../admin/penalties.js';
+import { SIGN_OUT_PG_BUDGET, recordSignOut, signOutAfterCommit } from '../admin/signOut.js';
 import { englishReason } from '../admin/reasons.js';
-import { accountStateOf as stateOf, actionOf, noSuchUser, personLocale, readUserParam, removedBanAuditOf, userDetailOf, userReadScope } from '../admin/refs.js';
+import { accountStateOf as stateOf, actionOf, callerMay, noSuchUser, personLocale, readUserParam, removedBanAuditOf, userDetailOf, userReadScope } from '../admin/refs.js';
 import { scrubbed } from '../lib/dbErrors.js';
-import { adminConflict, fieldInvalid } from '../admin/problems.js';
+import { adminConflict, adminForbidden, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
-import { endRealtime } from '../realtime/end.js';
 import { adminDeleteAndFinish } from '../services/deletion.js';
-import { textRejectText } from '../services/me.js';
+import { ageOn, textRejectText } from '../services/me.js';
 import { adminIdOf } from './adminAuth.js';
 
 /**
@@ -64,6 +66,8 @@ import { adminIdOf } from './adminAuth.js';
  *   POST  /v1/admin/users/{id}/revoke-sessions   signed out everywhere
  *   POST  /v1/admin/users/{id}/delete            as an app deletion (restorable in the grace)
  *   PATCH /v1/admin/users/{id}/profile           a new display name, with the reason
+ *   PATCH /v1/admin/users/{id}/basics            a birth date or gender corrected, with the reason (20/h per admin)
+ *   POST  /v1/admin/users/{id}/links/clear       both profile links removed, with the reason
  *
  * What the person sees: a warning, suspension or ban carries the message the
  * admin wrote (in the person's language, pre-filled by the panel) and can be
@@ -71,22 +75,10 @@ import { adminIdOf } from './adminAuth.js';
  */
 
 const userParams = z.object({ id: publicUidSchema });
-const MINUTE_MS = 60_000;
 const REVEAL_PER_HOUR = 20;
-const DAY_MS = 86_400_000;
-
-const PENALTY_KIND: Record<AdminPenaltyKind, 1 | 2 | 3 | 4> = { warn: 1, suspend: 2, ban: 3, shadowban: 4 };
-const PENALTY_ACTION = { warn: 'user.warn', suspend: 'user.suspend', ban: 'user.ban', shadowban: 'user.shadowban' } as const satisfies Record<AdminPenaltyKind, AuditAction>;
-const PENALTY_PERMISSION = { warn: 'users.warn', suspend: 'users.suspend', ban: 'users.ban', shadowban: 'users.shadowban' } as const;
-
-/** The end of a period: at least a minute ahead, at most ten years. */
-function checkEnd(endsAt: string | undefined, now: number): Date | undefined {
-  if (endsAt === undefined) return undefined;
-  const at = Date.parse(endsAt);
-  if (at < now + MINUTE_MS) throw fieldInvalid('/endsAt', 'ends_in_past', 'The end must be in the future.');
-  if (at > now + PENALTY_MAX_DAYS * DAY_MS) throw fieldInvalid('/endsAt', 'ends_too_far', 'The end is too far ahead.');
-  return new Date(at);
-}
+const BASICS_LIMIT = 'admin_user_basics';
+const BASICS_PER_HOUR = 20;
+const BIRTH_DATE_MIN = '1900-01-01';
 
 function sameState(effect: Pick<ModerationEffect, 'before' | 'after'>): boolean {
   return effect.before.status === effect.after.status && effect.before.shadowbanned === effect.after.shadowbanned;
@@ -180,7 +172,7 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
       `/v1/admin/users/:id/${kind}`,
       {
         preHandler: app.requirePermission(PENALTY_PERMISSION[kind]),
-        config: { pgBudget: 3 },
+        config: { pgBudget: PENALTY_PG_BUDGET },
         schema: {
           tags,
           summary: `${kind === 'warn' ? 'Warn' : kind === 'suspend' ? 'Suspend' : kind === 'ban' ? 'Ban' : 'Shadowban'} a person`,
@@ -193,7 +185,7 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
         const userId = readUserParam(app, request.params.id);
         const body = request.body as { reason: ModerationReason; reasonText?: string; note?: string; endsAt?: string; reportId?: string };
         const cfg = app.cfg.get();
-        const endsAt = checkEnd(body.endsAt, Date.now());
+        const endsAt = checkPenaltyEnd(body.endsAt, Date.now());
         const reasonCode = moderationReason.code(body.reason);
         // A shadowban is never shown: its stored text is the reason's English label.
         const reasonText = kind === 'shadowban' ? englishReason(cfg, 'moderation', reasonCode) : (body.reasonText ?? '');
@@ -206,33 +198,10 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
             if (target === null) throw fieldInvalid('/reportId', 'unknown_report', 'No such report.');
             if (target !== userId) throw fieldInvalid('/reportId', 'not_this_user', 'The report is about someone else.');
           }
-          const written = await scrubbed(() =>
-            adminApplyModeration(tx, { actionId, userId, kind: PENALTY_KIND[kind], reasonCode, reasonText, endsAt, adminId, reportId: body.reportId, note }),
-          );
-          if (written.outcome.outcome !== 'applied' || !written.view || !written.action) throw noSuchUser();
-          const outcome = written.outcome;
-          trail.record({
-            action: PENALTY_ACTION[kind],
-            target: 'user',
-            targetId: userId,
-            detail: {
-              actionId,
-              reason: body.reason,
-              ...(kind === 'shadowban' ? {} : { reasonText }),
-              note: note ?? null,
-              endsAt: endsAt ? endsAt.toISOString() : null,
-              reportId: body.reportId ?? null,
-              before: stateOf(outcome.before),
-              after: stateOf(outcome.after),
-              ended: outcome.ended.length,
-            },
-          });
-          return { outcome, view: written.view, action: written.action };
+          return recordPenalty(tx, trail, { actionId, userId, kind, reason: body.reason, reasonText, note, endsAt, adminId, reportId: body.reportId });
         });
-        const actions = adminModeration(app);
-        const effects = await afterCommit(request, 'moderation effects', () => actions.effects(result.outcome), { userId: request.params.id, actionId });
-        const end = endsAt ? await afterCommit(request, 'period end job', () => actions.scheduleEnd(actionId, userId, endsAt), { actionId }) : 'done';
-        return { user: userDetailOf(app, cfg, result.view, userReadScope(app, request)), action: actionOf(result.action, userReadScope(app, request)), sideEffects: worst(effects, end) };
+        const sideEffects = await penaltyAfterCommit(app, request, result, { actionId, userId, publicId: request.params.id, endsAt });
+        return { user: userDetailOf(app, cfg, result.view, userReadScope(app, request)), action: actionOf(result.action, userReadScope(app, request)), sideEffects };
       },
     );
   }
@@ -306,7 +275,7 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/users/:id/revoke-sessions',
     {
       preHandler: app.requirePermission('users.revoke_sessions'),
-      config: { pgBudget: 2 },
+      config: { pgBudget: SIGN_OUT_PG_BUDGET },
       schema: { tags, summary: 'Sign a person out on every device', params: userParams, body: adminRevokeSessionsRequestSchema, response: { 200: adminRevokeSessionsResultSchema } },
     },
     async (request) => {
@@ -315,22 +284,11 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
       const adminId = adminIdOf(request);
       const actionId = await withIdLease(() => app.ids.nextId());
       const sessionIds = await adminWrite(app, request, async (tx, trail) => {
-        const result = await adminRevokeUserSessions(tx, { userId, actionId, adminId, note });
-        if (!result.found) throw noSuchUser();
-        trail.record({ action: 'user.revoke_sessions', target: 'user', targetId: userId, detail: { sessions: result.sessionIds.length, actionId, note } });
-        return result.sessionIds;
+        const revoked = await recordSignOut(tx, trail, { userId, actionId, adminId, note });
+        if (revoked === null) throw noSuchUser();
+        return revoked;
       });
-      // As a sign-out everywhere: the access tokens stop at once, the refresh grace is forgotten, the socket closes (or is queued to).
-      const sideEffects = await afterCommit(
-        request,
-        'sign out',
-        async () => {
-          await app.denyList.revokeUser(userId);
-          await app.refreshGrace.forget(sessionIds);
-          await endRealtime(app, request.log, userId);
-        },
-        { userId: request.params.id },
-      );
+      const sideEffects = await signOutAfterCommit(app, request, userId, sessionIds, request.params.id);
       return { sessions: sessionIds.length, sideEffects };
     },
   );
@@ -423,6 +381,128 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
         },
         { userId: request.params.id },
       );
+      return { user: userDetailOf(app, cfg, view, userReadScope(app, request)), sideEffects };
+    },
+  );
+
+  app.patch(
+    '/v1/admin/users/:id/basics',
+    {
+      preHandler: app.requirePermission('users.basics'),
+      // The correction with the view (1), the audit row (1).
+      config: { pgBudget: 2 },
+      schema: {
+        tags,
+        summary: "Correct a person's birth date or gender (with the reason)",
+        params: userParams,
+        body: adminBasicsRequestSchema,
+        response: { 200: adminUserChangeSchema },
+      },
+    },
+    async (request) => {
+      const userId = readUserParam(app, request.params.id);
+      const { birthDate, reason } = request.body;
+      const genderCode = request.body.gender === undefined ? null : genderCodes.code(request.body.gender);
+      const ticketId = request.body.ticketId ?? null;
+      // Naming a request is reading it: without support.read the answer would tell whether a request is this person's.
+      if (ticketId !== null && !callerMay(app, request, 'support.read')) {
+        throw adminForbidden('role', 'Naming a support request needs support.read.', { permissions: ['support.read'] });
+      }
+      if (birthDate !== undefined) {
+        // users_birth_date_sane, and users_adult (18 at the account's creation) with today's age.
+        if (birthDate < BIRTH_DATE_MIN) throw fieldInvalid('/birthDate', 'invalid', 'A birth date is 1900-01-01 or later.');
+        if (ageOn(birthDate, idTime(userId)) < 18 || ageOn(birthDate, new Date()) < 18) {
+          throw fieldInvalid('/birthDate', 'under_age', "The person would be under 18 at the account's creation or today.");
+        }
+      }
+      const ticket = await takeAdminLimit(app, request, BASICS_LIMIT, BASICS_PER_HOUR);
+      const outcome = await adminWrite(app, request, async (tx, trail) => {
+        const written = await adminUserBasics(tx, { userId, birthDate: birthDate ?? null, gender: genderCode, ticketId });
+        if (written.outcome === 'missing') throw noSuchUser();
+        if (written.outcome === 'not_editable') throw adminConflict('account_not_editable', 'Only an account past onboarding and not deleted is corrected.');
+        if (written.outcome === 'not_their_ticket') throw fieldInvalid('/ticketId', 'not_their_ticket', 'Not a support request of this person.');
+        if (written.outcome === 'unchanged') {
+          trail.unchanged();
+        } else {
+          // Audit rows outlive the account: which values changed, and a birth date only as the age it gives
+          // today (whole years), never the dates or the gender themselves; the reason (internal) and the request.
+          const changed: ('birthDate' | 'gender')[] = [];
+          const ages: { ageBefore?: number | null; ageAfter?: number } = {};
+          if (birthDate !== undefined && birthDate !== written.before.birthDate) {
+            changed.push('birthDate');
+            const today = new Date();
+            ages.ageBefore = written.before.birthDate === null ? null : ageOn(written.before.birthDate, today);
+            ages.ageAfter = ageOn(birthDate, today);
+          }
+          if (request.body.gender !== undefined && genderCode !== written.before.gender) changed.push('gender');
+          trail.record({ action: 'user.basics', target: 'user', targetId: userId, detail: { changed, ...ages, reason, ticketId } });
+        }
+        return written;
+      }).catch(async (error: unknown) => {
+        // A refused or failed correction does not count against the admin's hour.
+        await ticket.refund();
+        throw error;
+      });
+      let view = outcome.view;
+      const changedNow = outcome.outcome === 'changed';
+      if (changedNow) {
+        // The view was read in the write's statement, before the triggers on users: the new values, and the card's version they moved.
+        view = {
+          ...view,
+          birthDate: birthDate ?? view.birthDate,
+          gender: genderCode ?? view.gender,
+          profile: view.profile ? { ...view.profile, version: view.profile.version + 1 } : null,
+        };
+      }
+      // The person is not messaged (support answers in the request). Their own view and card move, and their deck
+      // is built again under the new age and gender; others' prepared decks take the new card at their next refill.
+      // A repeated correction (unchanged) runs both again, which repairs a side that failed before.
+      const sideEffects = await afterCommit(
+        request,
+        'basics',
+        async () => {
+          await accountChanged(app, userId);
+          await app.cache.del(app.keys.deckQueue(userId), app.keys.deckMeta(userId));
+        },
+        { userId: request.params.id },
+      );
+      return { user: userDetailOf(app, app.cfg.get(), view, userReadScope(app, request)), sideEffects };
+    },
+  );
+
+  app.post(
+    '/v1/admin/users/:id/links/clear',
+    {
+      preHandler: app.requirePermission('users.edit'),
+      // The clearing with its record and the view (1), the audit row (1).
+      config: { pgBudget: 2 },
+      schema: {
+        tags,
+        summary: "Remove a person's profile links (with the reason)",
+        params: userParams,
+        body: adminLinksClearRequestSchema,
+        response: { 200: adminUserChangeSchema },
+      },
+    },
+    async (request) => {
+      const userId = readUserParam(app, request.params.id);
+      const { reason } = request.body;
+      const cfg = app.cfg.get();
+      const reasonCode = textRejectReason.code(reason);
+      const adminId = adminIdOf(request);
+      const actionId = await withIdLease(() => app.ids.nextId());
+      const outcome = await adminWrite(app, request, async (tx, trail) => {
+        const cleared = await adminClearProfileLinks(tx, { userId, reasonCode, reasonText: englishReason(cfg, 'text', reasonCode), actionId, adminId });
+        if (cleared.outcome === 'missing') throw noSuchUser();
+        if (cleared.outcome === 'unchanged') trail.unchanged();
+        // Which were set, never the values: audit rows outlive the account.
+        else trail.record({ action: 'profile.links_clear', target: 'user', targetId: userId, detail: { before: cleared.before, reason, actionId } });
+        return cleared;
+      });
+      const view: AdminUserDetailRow = outcome.view.profile ? { ...outcome.view, profile: { ...outcome.view.profile, instagram: null, spotify: null } } : outcome.view;
+      // The links are not on the card: only the own view is read again. A repeated clear (unchanged) bumps it too,
+      // which repairs a bump that failed before.
+      const sideEffects = await afterCommit(request, 'profile links', async () => accountChanged(app, userId, false), { userId: request.params.id });
       return { user: userDetailOf(app, cfg, view, userReadScope(app, request)), sideEffects };
     },
   );

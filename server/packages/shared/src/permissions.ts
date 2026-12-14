@@ -36,12 +36,21 @@ export const permissionCatalog = {
   'users.gift': {},
   'users.delete': {},
   'users.export': {},
+  /** Correcting a person's birth date or gender (asked through support). */
+  'users.basics': {},
   /**
    * Reading any conversation of a person and its messages (the user page's
    * chats). Restricted: `users.*` does not cover it; the seeded admin role
    * holds it by name (0033), superadmin through `*`.
    */
   'users.chats': { restricted: true },
+  /**
+   * The same actions on many chosen people at once (up to 50), each person
+   * still needing the action's own permission. Restricted: `users.*` does
+   * not cover it; the seeded admin role holds it by name (0062), superadmin
+   * through `*`.
+   */
+  'users.bulk': { restricted: true },
 
   'moderation.read': {},
   'moderation.decide': {},

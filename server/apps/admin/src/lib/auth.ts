@@ -1,5 +1,6 @@
-import type { AdminAccessToken, AdminLoginResult, AdminMe, AdminTotpEnrollment } from '@app/shared';
+import type { AdminAccessToken, AdminLoginResult, AdminMe, AdminPasskeyRequestOptions, AdminTotpEnrollment } from '@app/shared';
 import { ApiError, send } from './http';
+import { getPasskey } from './passkeys';
 import { heldToken, sessionState, setAccessToken, signedIn, signedOut } from './session';
 
 /**
@@ -10,6 +11,8 @@ import { heldToken, sessionState, setAccessToken, signedIn, signedOut } from './
  * 2. `verifyCode` (or, the first time, `enroll` then `confirmCode`) turns the
  *    ticket and a 6-digit code into an access token (10 minutes, memory
  *    only) and the refresh cookie (HttpOnly; the browser keeps it);
+ *    `verifyPasskey` does the same with one of the account's passkeys
+ *    (the ticket's `passkey`) in place of the code;
  * 3. `refreshSession()` trades the cookie for a new token (the cookie is
  *    rotated each time). Concurrent callers share one request.
  *
@@ -87,6 +90,19 @@ export async function confirmCode(mfaToken: string, code: string): Promise<Admin
 export async function verifyCode(mfaToken: string, code: string): Promise<AdminMe> {
   await refreshSettled();
   return finish(await send<AdminAccessToken>(`${AUTH}/totp`, { method: 'POST', body: { mfaToken, code }, withCookie: true }));
+}
+
+/**
+ * The code step with a passkey: the ticket's challenge, the browser's
+ * ceremony (a `PasskeyCeremonyError` when it gives nothing), then the same
+ * answer as a code. The ticket is spent only by the last request.
+ */
+export async function verifyPasskey(mfaToken: string): Promise<AdminMe> {
+  await refreshSettled();
+  const options = await send<AdminPasskeyRequestOptions>(`${AUTH}/passkey/options`, { method: 'POST', body: { mfaToken } });
+  const credential = await getPasskey(options);
+  await refreshSettled();
+  return finish(await send<AdminAccessToken>(`${AUTH}/passkey`, { method: 'POST', body: { mfaToken, credential }, withCookie: true }));
 }
 
 export function loadMe(accessToken: string): Promise<AdminMe> {

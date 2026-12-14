@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { execute, many, one, sql } from '../query.js';
+import { execute, many, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -154,7 +154,7 @@ export interface ReportInput {
   reportId: string;
   reporterId: string;
   targetId: string;
-  /** reports.context: 1 profile, 2 chat, 3 photo, 4 call. */
+  /** reports.context: 1 profile, 2 chat, 3 photo, 4 call, 5 social. */
   context: number;
   /** reports.reason (1-8, 99). */
   reason: number;
@@ -188,6 +188,132 @@ export const fileReport = defineQuery({ name: 'safety.fileReport', statements: 1
                            ${r.callId ?? null}::bigint, ${r.block === true}::boolean) AS out`,
   );
   return reportOutcomeSchema.parse(row.out);
+});
+
+/** A report an automatic detector files (reporter NULL). */
+export interface DetectorReportInput {
+  reportId: string;
+  targetId: string;
+  /** `evidence.detector`: one open report of each detector per person. */
+  detector: string;
+  /** reports.context: 1 profile, 2 chat. */
+  context: number;
+  /** reports.reason: 7 spam (like burst, copied messages), 4 scam (early links), 1 fake (shared device). */
+  reason: number;
+  priority: number;
+  details: string;
+  /** `{ detector, window, counts, sample? }`. */
+  evidence: Record<string, unknown>;
+}
+
+/**
+ * Files a detector's report in one statement, unless the person has an open
+ * one (open or in review) of the same detector (reports_target_idx) or is a
+ * test account (users.flags 1); the evidence is complete as filed. Returns
+ * the report id, or null when nothing was filed.
+ */
+export const fileDetectorReport = defineQuery(
+  { name: 'safety.fileDetectorReport', statements: 1 },
+  async (db, r: DetectorReportInput): Promise<string | null> => {
+    const rows = await many<{ id: string }>(
+      db,
+      sql`INSERT INTO reports (id, target_id, reporter_id, context, reason, priority, details, evidence, evidence_at)
+          SELECT ${r.reportId}::bigint, ${r.targetId}::bigint, NULL, ${r.context}::smallint, ${r.reason}::smallint, ${r.priority}::smallint,
+                 ${r.details}::text, ${JSON.stringify(r.evidence)}::jsonb, now()
+           WHERE NOT EXISTS (SELECT 1 FROM reports o
+                              WHERE o.target_id = ${r.targetId}::bigint AND o.reporter_id IS NULL AND o.status IN (1, 2)
+                                AND o.evidence ->> 'detector' = ${r.detector}::text)
+             AND EXISTS (SELECT 1 FROM users u WHERE u.id = ${r.targetId}::bigint AND u.flags & 1 = 0)
+          RETURNING id::text AS id`,
+    );
+    return rows[0]?.id ?? null;
+  },
+);
+
+export interface SharedDeviceInput {
+  /** The account just made (left out of the count). */
+  userId: string;
+  /** Its device key's hashes (devices.fingerprint_hash under each pepper). */
+  fingerprints: readonly Buffer[];
+  /** Only accounts made in this many days count (their ids carry the time). */
+  days: number;
+  /** The count stops here. */
+  limit: number;
+  /** A client-side limit on the read (ms): past it the read fails (`StatementOptions.timeoutMs`). */
+  timeoutMs?: number | undefined;
+}
+
+export interface SharedDeviceGroup {
+  /** Other accounts found on the device key, at most `limit`. */
+  others: number;
+  /** One of the device key's accounts in the window has an open (or in review) `shared_device` report. */
+  reported: boolean;
+}
+
+/**
+ * The statement of {@link sharedDeviceAccounts} (exported for the plan
+ * checks of the tests). The window is a bound on the id itself (`user_id >=
+ * id_floor(...)`), which devices_user_idx can range over: a function of the
+ * column could not, and a device key shared by many old accounts would walk
+ * the whole index. The open-report check is an uncorrelated subquery over
+ * the same device rows (reports_target_idx), run once and only when a row
+ * is returned.
+ */
+export function sharedDeviceAccountsStatement(input: SharedDeviceInput): SqlFragment {
+  const fingerprints = [...input.fingerprints];
+  const floor = sql`id_floor(now() - make_interval(days => ${input.days}::integer))`;
+  return sql`SELECT x.user_id::text AS user_id,
+                    EXISTS (SELECT 1
+                              FROM devices g JOIN reports o ON o.target_id = g.user_id
+                             WHERE g.fingerprint_hash = ANY(${fingerprints}::bytea[])
+                               AND g.user_id >= ${floor} AND g.user_id <> ${input.userId}::bigint
+                               AND o.reporter_id IS NULL AND o.status IN (1, 2)
+                               AND o.evidence ->> 'detector' = 'shared_device') AS reported
+               FROM (SELECT DISTINCT d.user_id
+                       FROM devices d JOIN users u ON u.id = d.user_id
+                      WHERE d.fingerprint_hash = ANY(${fingerprints}::bytea[])
+                        AND d.user_id >= ${floor} AND d.user_id <> ${input.userId}::bigint
+                        AND u.flags & 1 = 0 AND u.status <> 8
+                      LIMIT ${input.limit}) x`;
+}
+
+/**
+ * The other accounts made in the last `days` days whose device rows carry
+ * this device key (devices_fingerprint_idx, or devices_user_idx over the
+ * window), test accounts and accounts deleted for good left out, at most
+ * `limit` of them; and whether one of the key's accounts in the window
+ * already has an open `shared_device` report. Every account that signed in
+ * on the device counts, not only those made there. One statement.
+ */
+export const sharedDeviceAccounts = defineQuery({ name: 'safety.sharedDeviceAccounts', statements: 1 }, async (db, input: SharedDeviceInput): Promise<SharedDeviceGroup> => {
+  const rows = await many<{ user_id: string; reported: boolean }>(db, sharedDeviceAccountsStatement(input), { timeoutMs: input.timeoutMs });
+  return { others: rows.length, reported: rows.some((r) => r.reported) };
+});
+
+/** One of the reports an account filed, as its own list reads it (codes; times as epoch ms). */
+export interface OwnReportRow {
+  id: string;
+  context: number;
+  reason: number;
+  /** reports.status: 1 open, 2 in review, 3 actioned, 4 dismissed, 5 duplicate. */
+  status: number;
+  resolvedAtMs: number | null;
+}
+
+/** The statement of {@link ownReports} (exported for the plan checks of the tests). */
+export function ownReportsStatement(reporterId: string, limit: number): SqlFragment {
+  return sql`SELECT r.id::text AS id, r.context, r.reason, r.status,
+                    floor(extract(epoch FROM r.resolved_at) * 1000)::bigint AS resolved_ms
+               FROM reports r
+              WHERE r.reporter_id = ${reporterId}::bigint
+              ORDER BY r.id DESC
+              LIMIT ${limit}`;
+}
+
+/** The newest `limit` reports `reporterId` filed (reports_reporter_idx), newest first; never whom they named. */
+export const ownReports = defineQuery({ name: 'safety.ownReports', statements: 1 }, async (db, reporterId: string, limit: number): Promise<OwnReportRow[]> => {
+  const rows = await many<{ id: string; context: number; reason: number; status: number; resolved_ms: string | null }>(db, ownReportsStatement(reporterId, limit));
+  return rows.map((r) => ({ id: r.id, context: r.context, reason: r.reason, status: r.status, resolvedAtMs: r.resolved_ms === null ? null : Number(r.resolved_ms) }));
 });
 
 // ─── Moderation actions ──────────────────────────────────────────────────

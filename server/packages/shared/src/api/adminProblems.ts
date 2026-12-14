@@ -1,3 +1,4 @@
+import { problem, problemType, type Problem, type ProblemInit } from '../problem.js';
 import { textIssueCodes } from '../texts.js';
 import { originsIssueCodes } from './origins.js';
 
@@ -13,7 +14,37 @@ import { originsIssueCodes } from './origins.js';
  * - A 422 (`field_invalid`) names one of {@link adminFieldCodes} in each
  *   `errors[].code` (a 400 `validation_failed` carries the schema's own
  *   keywords, `too_small`, `invalid_type`, ...).
+ * - A few codes only the admin API sends ({@link adminErrorCodes}): they are
+ *   kept out of the shared catalogue the apps read.
  */
+
+/** Codes only the admin API sends, with their HTTP status and title (as the shared catalogue holds the others). */
+const adminErrorCatalogue = {
+  /**
+   * A passkey that does not complete the sign-in: not one of the account's
+   * on this host, a signature that does not verify, a counter that went
+   * back, or a challenge that is gone. Counts like a wrong code
+   * (`attemptsLeft` when it was counted).
+   */
+  passkey_invalid: [401, 'Passkey not valid'],
+} as const satisfies Record<string, readonly [number, string]>;
+
+export type AdminErrorCode = keyof typeof adminErrorCatalogue;
+export const adminErrorCodes = Object.keys(adminErrorCatalogue) as AdminErrorCode[];
+
+export function isAdminErrorCode(value: string): value is AdminErrorCode {
+  return Object.hasOwn(adminErrorCatalogue, value);
+}
+
+export function adminErrorCodeStatus(code: AdminErrorCode): number {
+  return adminErrorCatalogue[code][0];
+}
+
+/** Builds the problem document of an admin-only code (the members {@link problem} writes, under this code). */
+export function adminProblem(code: AdminErrorCode, init: ProblemInit = {}): Problem {
+  const [status, title] = adminErrorCatalogue[code];
+  return { ...problem('bad_request', { ...init, status: init.status ?? status }), type: problemType(code), title, code };
+}
 
 export const adminConflictReasons = [
   // Moderation decisions
@@ -24,11 +55,18 @@ export const adminConflictReasons = [
   'processing',
   'stale',
   'lifted',
+  // People
+  /** The account is in onboarding, deleted or purged: its birth date and gender are not corrected. */
+  'account_not_editable',
   // Admin accounts
   'self_change',
   'last_owner',
   'email_taken',
   'enroll_first',
+  /** The account has no passkey on this host (sign in with a code). */
+  'no_passkey',
+  /** That passkey is on the account already. */
+  'passkey_exists',
   // Settings
   'appearance_changed',
   'hosts_changed',
@@ -69,6 +107,10 @@ export const adminConflictReasons = [
   'campaign_locked',
   /** A flag of this key exists (a create without `baseRev`). */
   'flag_exists',
+  /** The announcement ended (only a draft or a published one changes), or it is not in the state the action needs. */
+  'announcement_locked',
+  /** As many announcements as may be published at once are published and not past their end. */
+  'too_many',
 
   // app
   /** The setting (or provider entry) was saved by someone else since it was read (`baseVersion`). */
@@ -125,6 +167,10 @@ export const adminForbiddenReasons = [
   'origin',
   /** Shadowbans are not shown to the caller's role. */
   'shadow_hidden',
+  /** A data export that holds the person's messages opens only for a role granted `users.chats`. */
+  'chats_restricted',
+  /** A data export that holds the person's support requests opens only for a role granted `support.read`. */
+  'support_restricted',
 
   // dashboard
 
@@ -185,6 +231,8 @@ export const adminFieldCodes = [
   // Admin accounts
   'unknown_role',
   'wrong',
+  /** A passkey ceremony that does not verify, or whose challenge is gone (ask for new options). */
+  'passkey_invalid',
   ...adminPasswordProblems,
   // Appearance and hosts
   'default_not_offered',
@@ -212,6 +260,10 @@ export const adminFieldCodes = [
   'name_refused',
   'unknown_report',
   'not_this_user',
+  /** A birth date that leaves the person under 18 at the account's creation or today. */
+  'under_age',
+  /** A support request that does not exist or is another person's. */
+  'not_their_ticket',
   'unknown_admin',
   'unknown_user',
   'unknown_conversation',
@@ -259,10 +311,22 @@ export const adminFieldCodes = [
   'catalogue_full',
   /** No filter places left (127). */
   'slots_full',
-  /** Prompts are answered in text. */
-  'voice_not_supported',
   /** A consent, legal, deletion or payment text: never overridden. */
   'text_locked',
+  /** An Explore collection names a profile field the catalogue does not have. */
+  'unknown_field',
+  /** A collection's field is a single or multiple choice field. */
+  'field_not_choice',
+  /** A collection's field is shown on profiles. */
+  'field_private',
+  /** A collection's field is not a sensitive one. */
+  'field_sensitive',
+  /** A collection's field is turned on. */
+  'field_off',
+  /** A collection names an option its field does not have. */
+  'unknown_option',
+  /** A collection names an option that is turned off. */
+  'option_off',
   /** Why a text override cannot be stored. */
   ...textIssueCodes,
 
@@ -305,6 +369,8 @@ export const adminFieldCodes = [
   'steps_order',
   /** Quiet hours that start and end at the same minute. */
   'quiet_empty',
+  /** Invites qualify on face verification, which the server does not have. */
+  'verification_unavailable',
 
   // app
   /** A number outside the panel's bounds (`ADMIN_CONFIG_BOUNDS`). */

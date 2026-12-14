@@ -10,6 +10,7 @@ import {
   peerSummarySchema,
   photoStatusSchema,
   publicUidSchema,
+  requestPeerSchema,
   textStateSchema,
   timeSchema,
 } from './api/common.js';
@@ -49,10 +50,13 @@ export const realtimePayloads = {
   conversation: z.object({ conversation: conversationSchema, reason: z.enum(['matched', 'accepted', 'updated']) }),
   /** Unmatch, block, ban and deletion look the same. */
   conversation_end: z.object({ conversationId: idSchema }),
+  /** To both members: the recipient opened a view-once photo (its bubble now reads "opened"). */
+  message_opened: z.object({ conversationId: idSchema, messageId: idSchema }),
   /** `from` only with see_likes, or for a super like. */
   like: z.object({ total: z.number().int().nonnegative(), kind: likeKindSchema, from: peerSummarySchema.optional() }),
+  /** `from` as the inbox shows the sender. */
   request: z.object({
-    request: z.object({ id: idSchema, from: peerSummarySchema, body: z.string(), at: timeSchema }),
+    request: z.object({ id: idSchema, from: requestPeerSchema, body: z.string(), at: timeSchema }),
   }),
   /** Every state move of a call, to both. */
   call: callSchema,

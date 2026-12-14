@@ -13,6 +13,7 @@ import { IconChip } from '@/components/ui/icon-chip';
 import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
 import { UserRef } from '@/components/UserRef';
+import { PromptAnswer } from '@/components/moderation/VoiceAnswer';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
@@ -328,7 +329,7 @@ function Photos({ item }: { item: AdminProfileReviewItem }) {
 
 function ProfileText({ item }: { item: AdminProfileReviewItem }) {
   const { t, locale } = useI18n();
-  const parts = [
+  const parts: { key: string; label: string; text: string | null; voice?: AdminProfileReviewItem['prompts'][number]['voice'] }[] = [
     ...(item.about
       ? [
           {
@@ -351,6 +352,7 @@ function ProfileText({ item }: { item: AdminProfileReviewItem }) {
       key: `prompt-${prompt.position}`,
       label: localized(prompt.question, locale, t('texts.part.prompt', { n: prompt.position + 1 })),
       text: prompt.answer,
+      voice: prompt.voice,
     })),
   ];
   if (parts.length === 0) return null;
@@ -362,7 +364,7 @@ function ProfileText({ item }: { item: AdminProfileReviewItem }) {
             {part.label}
           </dt>
           <dd dir="auto" className="rounded-lg bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
-            {part.text ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
+            <PromptAnswer prompt={{ answer: part.text, voice: part.voice }} label={part.label} />
           </dd>
         </div>
       ))}

@@ -36,7 +36,8 @@ import { requireScope } from '../services/session.js';
  *   refill is queued for the worker (one per person per 30 seconds). An
  *   empty page while a refill is due says `exhausted: false`; `exhausted:
  *   true` only once a refill found nobody new (then a refill is asked for
- *   again at most every 10 minutes), with suggestions.
+ *   again at most every 10 minutes), with suggestions (`widen_active`
+ *   first while the person keeps an "active recently" cut).
  */
 
 /** Ids read past the page, to replace people skipped on the way. */
@@ -181,6 +182,8 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
       const exhausted = cards.length === 0 && remaining === 0 && exhaustedRecently;
       const suggestions: DeckSuggestion[] = [];
       if (exhausted) {
+        // The "active recently" cut first: lifting it is the widening that adds the most people.
+        if ((preferences.activeWithin ?? 0) > 0) suggestions.push('widen_active');
         const wholeCountry = (preferences.flags & preferenceFlags.code('whole_country')) !== 0;
         if (!wholeCountry && preferences.maxDistanceKm < MAX_DISTANCE_KM) suggestions.push('widen_distance');
         if (preferences.ageMin > 18 || preferences.ageMax < 99) suggestions.push('widen_age');

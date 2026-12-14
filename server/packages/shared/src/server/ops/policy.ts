@@ -21,7 +21,7 @@ export const retryableJobs: { readonly [Q in ActiveQueueName]?: readonly (typeof
   photo: '*',
   account: '*',
   safety: '*',
-  chat: ['like-notes', 'unsend-clear'],
+  chat: ['like-notes', 'unsend-clear', 'media-orphan', 'media-purge', 'evidence-media-purge'],
   maint: '*',
   iap: '*',
   calls: ['finalize'],

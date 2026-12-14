@@ -9,6 +9,7 @@ import type {
   AdminBannedTerm,
   AdminDeviceBan,
   AdminHold,
+  AdminPasskeyList,
   AdminPlan,
   AdminProduct,
   AdminQueuePhoto,
@@ -59,6 +60,7 @@ export const queryKeys = {
   admins: ['admins'] as const,
   roles: ['roles'] as const,
   sessions: ['sessions'] as const,
+  passkeys: ['passkeys'] as const,
   appearance: ['appearance'] as const,
   users: (filter: AdminUserFilter | 'all') => ['users', filter] as const,
   user: (id: string) => ['user', id] as const,
@@ -336,6 +338,15 @@ export function useSessions() {
       apiRequest<{ items: AdminSession[] }>('/v1/admin/me/sessions', {
         signal,
       }),
+  });
+}
+
+/** The signed-in admin's passkeys; not read where the browser cannot use one (`enabled`). */
+export function usePasskeys(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.passkeys,
+    queryFn: ({ signal }) => apiRequest<AdminPasskeyList>('/v1/admin/me/passkeys', { signal }),
+    enabled,
   });
 }
 

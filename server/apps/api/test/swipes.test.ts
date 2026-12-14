@@ -1,8 +1,8 @@
-import { conversationSchema, likesPageSchema, swipesResponseSchema, type Conversation } from '@app/shared';
-import { FakeRealtimePublisher } from '@app/shared/server';
+import { conversationSchema, likesPageSchema, quickPassesPageSchema, swipesResponseSchema, viewsPageSchema, type Conversation } from '@app/shared';
+import { FakeRealtimePublisher, nudgeMember, readShowCounts, showBucket, utcDay } from '@app/shared/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, row, rows, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, json, migratedDatabase, row, rows, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { eventsOf, startPipeline, type Pipeline } from './socialSupport.js';
 import { hasInfrastructure } from './support.js';
 
@@ -117,6 +117,40 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
       await until(() => [a, b].every((u) => eventsOf(realtime, u.publicUid, 'conversation').some((e) => e.id === conversation.id)));
       expect(eventsOf(realtime, a.publicUid, 'conversation').filter((e) => e.id === conversation.id)).toHaveLength(1);
       expect(eventsOf(realtime, b.publicUid, 'conversation').filter((e) => e.id === conversation.id)).toHaveLength(1);
+    });
+
+    it('arms both people’s reminder of a new match, once, and none while chat.nudge is off', async () => {
+      const due = h.app.keys.nudgeDue();
+      const armed = (matchId: string, user: SeededUser) => h.app.redis.zscore(due, nudgeMember(matchId, user.id, 'm'));
+      const a = await person('Eli');
+      const b = await person('Fay');
+      await likeOf(a, b);
+      const t0 = Date.now();
+      const matched = resultOf(await likeOf(b, a));
+      expect(matched.result).toBe('matched');
+      const id = matched.conversation!.id;
+      const scores = [Number(await armed(id, a)), Number(await armed(id, b))];
+      for (const score of scores) {
+        expect(score).toBeGreaterThanOrEqual(t0 + 24 * 3_600_000);
+        expect(score).toBeLessThanOrEqual(Date.now() + 24 * 3_600_000);
+      }
+      // The worker announces it again from the stream: the times stay the API's.
+      await until(() => [a, b].every((u) => eventsOf(realtime, u.publicUid, 'conversation').some((e) => e.id === id)));
+      expect([Number(await armed(id, a)), Number(await armed(id, b))]).toEqual(scores);
+
+      try {
+        await setAppConfig(h, 'chat.nudge', { enabled: false, afterHours: 24 });
+        const c = await person('Gus');
+        const d = await person('Hana');
+        await likeOf(c, d);
+        const off = resultOf(await likeOf(d, c));
+        expect(off.result).toBe('matched');
+        await until(() => [c, d].every((u) => eventsOf(realtime, u.publicUid, 'conversation').some((e) => e.id === off.conversation!.id)));
+        expect(await armed(off.conversation!.id, c)).toBeNull();
+        expect(await armed(off.conversation!.id, d)).toBeNull();
+      } finally {
+        await setAppConfig(h, 'chat.nudge', { enabled: true, afterHours: 24 });
+      }
     });
 
     it('lists conversations from Valkey with no statement, rebuilds a lost list in one, and answers 304 for its version', async () => {
@@ -395,6 +429,289 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
       expect(resultOf(await likeOf(me, open)).result).toBe('matched');
       const after = likesPageSchema.parse((await call(h, '/v1/likes', { token: me.token })).json());
       expect(after.items.map((i) => i.liker?.id)).toEqual([superLiker.publicUid]);
+    });
+  });
+
+  describe('Second Look', () => {
+    it('keeps passed likers: placeholders on the free plan, cards and what they liked with second_look, a like back matches', async () => {
+      const me = await person('Vera');
+      const plain = await person('Will');
+      const superLiker = await person('Xan');
+      await likeOf(plain, me, { comment: 'Hi Vera' });
+      await swipe(superLiker, [{ target: me.publicUid, action: 'superlike' }]);
+      await warm(me);
+      expect(resultOf(await swipe(me, [{ target: plain.publicUid, action: 'pass' }])).result).toBe('passed');
+      expect(resultOf(await swipe(me, [{ target: superLiker.publicUid, action: 'pass' }])).result).toBe('passed');
+      expect(likesPageSchema.parse((await call(h, '/v1/likes', { token: me.token })).json()).total).toBe(0);
+
+      // The free plan: the count and placeholders, nobody named, one statement.
+      const free = await call(h, '/v1/likes/second-look', { token: me.token });
+      expect(free.statusCode).toBe(200);
+      expect(statements(free)).toBe(1);
+      const blurred = likesPageSchema.parse(free.json());
+      expect(blurred.total).toBe(2);
+      expect(blurred.items).toHaveLength(2);
+      expect(blurred.items.every((i) => !i.liker && i.blurhash?.length === 6 && i.kind === 'like' && !i.comment)).toBe(true);
+      expect((await call(h, `/v1/profiles/${plain.publicUid}`, { token: me.token })).json<{ likesYou?: boolean }>().likesYou).toBeFalsy();
+
+      // second_look (a plus subscription in this store): the cards, the newest pass first, with the comment and the kind.
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      await until(async () => Number((await row<{ n: string }>(db, `SELECT count(*)::text AS n FROM likes WHERE target_id = $1`, [me.id])).n) === 2);
+      await call(h, '/v1/likes/second-look', { token: me.token });
+      const paid = await call(h, '/v1/likes/second-look', { token: me.token });
+      expect(statements(paid)).toBe(2);
+      const open = likesPageSchema.parse(paid.json());
+      expect(open.items.map((i) => i.liker?.id)).toEqual([superLiker.publicUid, plain.publicUid]);
+      expect(open.items[0]).toMatchObject({ kind: 'superlike', liker: { likesYou: true, superliked: true } });
+      expect(open.items[1]).toMatchObject({ kind: 'like', comment: 'Hi Vera', liker: { likesYou: true } });
+      expect((await call(h, `/v1/profiles/${plain.publicUid}`, { token: me.token })).json()).toMatchObject({ likesYou: true });
+      const first = likesPageSchema.parse((await call(h, '/v1/likes/second-look?limit=1', { token: me.token })).json());
+      expect(first.items.map((i) => i.liker?.id)).toEqual([superLiker.publicUid]);
+      const second = likesPageSchema.parse((await call(h, `/v1/likes/second-look?limit=1&cursor=${first.nextCursor}`, { token: me.token })).json());
+      expect(second.items.map((i) => i.liker?.id)).toEqual([plain.publicUid]);
+      expect(second.nextCursor).toBeNull();
+      expect((await call(h, '/v1/likes/second-look?cursor=bad!', { token: me.token })).statusCode).toBe(400);
+
+      // A like from Second Look is a match; a pass from it is final.
+      expect(resultOf(await likeOf(me, plain)).result).toBe('matched');
+      expect(resultOf(await swipe(me, [{ target: superLiker.publicUid, action: 'pass' }])).result).toBe('passed');
+      const after = likesPageSchema.parse((await call(h, '/v1/likes/second-look', { token: me.token })).json());
+      expect(after).toMatchObject({ total: 0, items: [], nextCursor: null });
+    });
+  });
+
+  describe('quick passes', () => {
+    it('keeps a quick pass of someone who had not liked the passer, lists it per plan in one statement, and forgets it on a like or a block', async () => {
+      const me = await person('Quinn');
+      const first = await person('Rhea');
+      const second = await person('Saul');
+      const liker = await person('Tara');
+      const slow = await person('Uma');
+      const liked = await person('Vic');
+      await likeOf(liker, me);
+      await warm(me);
+      await warm(slow);
+
+      // Two quick passes on people who never liked: kept. A quick pass on a pending liker goes to Second Look's likers
+      // as before; a pass without the flag keeps nothing; the flag on a like means nothing.
+      const passes = await swipe(me, [
+        { target: first.publicUid, action: 'pass', quick: true },
+        { target: liker.publicUid, action: 'pass', quick: true },
+        { target: slow.publicUid, action: 'pass' },
+        { target: liked.publicUid, action: 'like', quick: true },
+      ]);
+      expect(passes.statusCode, passes.body).toBe(200);
+      expect(swipesResponseSchema.parse(passes.json()).results.map((r) => r.result)).toEqual(['passed', 'passed', 'passed', 'liked']);
+      expect(statements(passes)).toBe(0);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const later = await swipe(me, [{ target: second.publicUid, action: 'pass', quick: true }]);
+      expect(statements(later)).toBe(0);
+      expect((await h.redis.zrange(h.app.keys.quickPasses(me.id), '0', '-1')).sort()).toEqual([first.id, second.id].sort());
+      expect(likesPageSchema.parse((await call(h, '/v1/likes/second-look?kind=likers', { token: me.token })).json()).total).toBe(1);
+      expect(likesPageSchema.parse((await call(h, '/v1/likes/second-look', { token: me.token })).json()).total).toBe(1);
+
+      // Nobody passed quickly: no statement.
+      const empty = await call(h, '/v1/likes/second-look?kind=quick', { token: slow.token });
+      expect(empty.statusCode, empty.body).toBe(200);
+      expect(statements(empty)).toBe(0);
+      expect(quickPassesPageSchema.parse(empty.json())).toEqual({ total: 0, items: [], nextCursor: null });
+
+      // The free plan: the count and placeholders, one statement.
+      const free = await call(h, '/v1/likes/second-look?kind=quick', { token: me.token });
+      expect(free.statusCode, free.body).toBe(200);
+      expect(statements(free)).toBe(1);
+      const blurred = quickPassesPageSchema.parse(free.json());
+      expect(blurred.total).toBe(2);
+      expect(blurred.items).toHaveLength(2);
+      expect(blurred.items.every((i) => !i.card && i.blurhash?.length === 6 && i.at.length > 0)).toBe(true);
+
+      // second_look: the cards, the newest pass first, still one statement; pages by cursor.
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      await call(h, '/v1/likes/second-look?kind=quick', { token: me.token });
+      const paid = await call(h, '/v1/likes/second-look?kind=quick', { token: me.token });
+      expect(statements(paid)).toBe(1);
+      const open = quickPassesPageSchema.parse(paid.json());
+      expect(open.items.map((i) => i.card?.id)).toEqual([second.publicUid, first.publicUid]);
+      expect(open.items.every((i) => !i.blurhash)).toBe(true);
+      const page1 = quickPassesPageSchema.parse((await call(h, '/v1/likes/second-look?kind=quick&limit=1', { token: me.token })).json());
+      expect(page1.items.map((i) => i.card?.id)).toEqual([second.publicUid]);
+      const page2 = quickPassesPageSchema.parse((await call(h, `/v1/likes/second-look?kind=quick&limit=1&cursor=${page1.nextCursor}`, { token: me.token })).json());
+      expect(page2.items.map((i) => i.card?.id)).toEqual([first.publicUid]);
+      expect(page2.nextCursor).toBeNull();
+      expect((await call(h, '/v1/likes/second-look?kind=quick&cursor=bad!', { token: me.token })).statusCode).toBe(400);
+      expect((await call(h, '/v1/likes/second-look?kind=other', { token: me.token })).statusCode).toBe(400);
+
+      // A like of the person, from anywhere, and a block take them out.
+      expect(resultOf(await likeOf(me, second)).result).toBe('liked');
+      expect((await call(h, '/v1/blocks', { method: 'POST', token: me.token, body: { target: first.publicUid } })).statusCode).toBe(204);
+      expect(quickPassesPageSchema.parse((await call(h, '/v1/likes/second-look?kind=quick', { token: me.token })).json())).toEqual({ total: 0, items: [], nextCursor: null });
+    });
+
+    it('ignores the flag while deck.quick_pass_ms is 0', async () => {
+      const me = await person('Wes');
+      const other = await person('Xia');
+      await warm(me);
+      await db.sql.query(`INSERT INTO public.app_config (key, value) VALUES ('deck.quick_pass_ms', '0'::jsonb) ON CONFLICT (key) DO UPDATE SET value = '0'::jsonb`);
+      await setAppConfig(h, 'deck.quick_pass_ms', 0);
+      try {
+        expect(h.app.cfg.get().app['deck.quick_pass_ms']).toBe(0);
+        expect(resultOf(await swipe(me, [{ target: other.publicUid, action: 'pass', quick: true }])).result).toBe('passed');
+        expect(await h.redis.exists(h.app.keys.quickPasses(me.id))).toBe(0);
+      } finally {
+        await db.sql.query(`DELETE FROM public.app_config WHERE key = 'deck.quick_pass_ms'`);
+        await setAppConfig(h, 'deck.quick_pass_ms', null);
+      }
+      expect(h.app.cfg.get().app['deck.quick_pass_ms']).toBe(1_500);
+    });
+  });
+
+  describe('daily show cap', () => {
+    async function refillConfig(): Promise<Record<string, unknown>> {
+      return (await row<{ value: Record<string, unknown> }>(db, `SELECT value FROM public.app_config WHERE key = 'deck.refill'`, [])).value;
+    }
+
+    /** How many cache pipelines `run` opens (each one round trip). */
+    async function cachePipelines(run: () => Promise<unknown>): Promise<number> {
+      const cache = h.app.cache;
+      const original = cache.pipeline;
+      let opened = 0;
+      cache.pipeline = function (this: typeof cache, ...args: Parameters<typeof original>) {
+        opened += 1;
+        return original.apply(this, args);
+      };
+      try {
+        await run();
+      } finally {
+        delete (cache as { pipeline?: unknown }).pipeline;
+        if (cache.pipeline !== original) cache.pipeline = original;
+      }
+      return opened;
+    }
+
+    it('counts a show of each person swiped in the deck pipeline only while the cap is on, and never fails a swipe for it', async () => {
+      const me = await person('Yusuf');
+      const other = await person('Zoe');
+      const a = await person('Aram');
+      const b = await person('Bita');
+      const c = await person('Cyrus');
+      await warm(me);
+      await warm(other);
+      const stored = await refillConfig();
+      const showKeys = async () => (await h.app.cache.keys(`${h.app.keys.showCounts(utcDay(Date.now()), 0).slice(0, -1)}*`)).length;
+
+      // Off (0): nothing written.
+      expect(stored['daily_show_cap'] ?? 0).toBe(0);
+      const before = await showKeys();
+      const offTrips = await cachePipelines(async () => expect(resultOf(await swipe(me, [{ target: a.publicUid, action: 'pass' }])).result).toBe('passed'));
+      expect(await showKeys()).toBe(before);
+      expect((await readShowCounts(h.app.cache, h.app.keys, [a.id], Date.now())).size).toBe(0);
+
+      await setAppConfig(h, 'deck.refill', { ...stored, daily_show_cap: 50 });
+      try {
+        // On: the same pipelines (no round trip of its own), one show per person swiped.
+        const onTrips = await cachePipelines(async () => expect(resultOf(await swipe(me, [{ target: b.publicUid, action: 'pass' }])).result).toBe('passed'));
+        expect(onTrips).toBe(offTrips);
+        const liked = await swipe(me, [{ target: c.publicUid, action: 'like' }]);
+        expect(resultOf(liked).result).toBe('liked');
+        expect(statements(liked)).toBe(0);
+        await swipe(other, [
+          { target: b.publicUid, action: 'like' },
+          { target: c.publicUid, action: 'pass' },
+        ]);
+        const counts = await readShowCounts(h.app.cache, h.app.keys, [a.id, b.id, c.id], Date.now());
+        expect(Object.fromEntries(counts)).toEqual({ [b.id]: 2, [c.id]: 2 });
+        const ttl = await h.app.cache.ttl(h.app.keys.showCounts(utcDay(Date.now()), showBucket(b.id)));
+        expect(ttl).toBeGreaterThan(172_700);
+        expect(ttl).toBeLessThanOrEqual(172_800);
+
+        // A Valkey error on the counter is logged; the swipe stands.
+        const brokenKey = h.app.keys.showCounts(utcDay(Date.now()), showBucket(a.id));
+        await h.app.cache.del(brokenKey);
+        await h.app.cache.set(brokenKey, 'not a hash');
+        try {
+          const broken = await swipe(other, [{ target: a.publicUid, action: 'pass' }]);
+          expect(resultOf(broken).result).toBe('passed');
+          expect(h.logs.some((line) => line.includes('swipes: shows not counted'))).toBe(true);
+        } finally {
+          await h.app.cache.del(brokenKey);
+        }
+      } finally {
+        await setAppConfig(h, 'deck.refill', stored);
+      }
+    });
+  });
+
+  describe('profile views', () => {
+    it('keeps who opened a profile, placeholders on the free plan and cards with profile_views; incognito and blocked viewers are left out', async () => {
+      const me = await person('Dina');
+      const fromDeck = await person('Emre');
+      const fromList = await person('Fara');
+      const hidden = await person('Gus');
+      const blocked = await person('Hale');
+      const looked = await person('Ivo');
+      expect(resultOf(await swipe(fromDeck, [{ target: me.publicUid, action: 'pass', opened: true }])).result).toBe('passed');
+      // A swipe on a card that was not opened is no view.
+      await swipe(looked, [{ target: me.publicUid, action: 'pass' }]);
+      expect((await call(h, `/v1/profiles/${me.publicUid}`, { token: fromList.token })).statusCode).toBe(200);
+      // A viewer in incognito leaves no view; one who blocks (or is blocked) leaves the list.
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [hidden.id]);
+      await h.app.cache.del(h.app.keys.entitlements(hidden.id, 2));
+      const incognito = await call(h, '/v1/me/settings', { method: 'PATCH', token: hidden.token, body: { incognito: true } });
+      expect(incognito.statusCode, incognito.body).toBe(200);
+      await swipe(hidden, [{ target: me.publicUid, action: 'like', opened: true }]);
+      await swipe(blocked, [{ target: me.publicUid, action: 'pass', opened: true }]);
+      expect((await call(h, '/v1/blocks', { method: 'POST', token: me.token, body: { target: blocked.publicUid } })).statusCode).toBe(204);
+      await warm(me);
+
+      const free = await call(h, '/v1/views', { token: me.token });
+      expect(free.statusCode).toBe(200);
+      expect(statements(free)).toBe(1);
+      const blurred = viewsPageSchema.parse(free.json());
+      expect(blurred.total).toBe(2);
+      expect(blurred.items).toHaveLength(2);
+      expect(blurred.items.every((i) => !i.viewer && i.blurhash?.length === 6)).toBe(true);
+
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      const open = viewsPageSchema.parse((await call(h, '/v1/views', { token: me.token })).json());
+      expect(open.items.map((i) => i.viewer?.id)).toEqual([fromList.publicUid, fromDeck.publicUid]);
+      const first = viewsPageSchema.parse((await call(h, '/v1/views?limit=1', { token: me.token })).json());
+      const second = viewsPageSchema.parse((await call(h, `/v1/views?limit=1&cursor=${first.nextCursor}`, { token: me.token })).json());
+      expect([...first.items, ...second.items].map((i) => i.viewer?.id)).toEqual([fromList.publicUid, fromDeck.publicUid]);
+      expect(second.nextCursor).toBeNull();
+      expect((await call(h, '/v1/views?cursor=bad!', { token: me.token })).statusCode).toBe(400);
+    });
+  });
+
+  describe('priority likes', () => {
+    it('puts a like sent with priority_likes first in the likes, after super likes, and pages through it', async () => {
+      const me = await person('Yara');
+      const early = await person('Zed');
+      const premium = await person('Abe');
+      const late = await person('Bea');
+      const superLiker = await person('Cyd');
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 3, 0, 4)`, [premium.id]);
+      await likeOf(early, me);
+      expect(resultOf(await likeOf(premium, me)).result).toBe('liked');
+      await likeOf(late, me);
+      await swipe(superLiker, [{ target: me.publicUid, action: 'superlike' }]);
+      expect(await h.redis.zscore(h.app.keys.likesPriority(me.id), premium.id)).not.toBeNull();
+      expect(await h.redis.zscore(h.app.keys.likesPriority(me.id), late.id)).toBeNull();
+
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      const page = likesPageSchema.parse((await call(h, '/v1/likes', { token: me.token })).json());
+      expect(page.items.map((i) => i.liker?.id)).toEqual([superLiker.publicUid, premium.publicUid, late.publicUid, early.publicUid]);
+      const walked: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const one = likesPageSchema.parse((await call(h, `/v1/likes?limit=1${cursor ? `&cursor=${cursor}` : ''}`, { token: me.token })).json());
+        walked.push(...one.items.map((i) => i.liker!.id));
+        cursor = one.nextCursor;
+      } while (cursor);
+      expect(walked).toEqual(page.items.map((i) => i.liker!.id));
     });
   });
 

@@ -1,4 +1,4 @@
-import { expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
+import { expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
 import type { AdminRole } from '../src/lib/queries';
 
 /** The jobs page's and the roles page's answers, as the API sends them (the time the tests read them: 2026-11-28 10:00 UTC). */
@@ -107,6 +107,21 @@ export function run(overrides: Partial<NonNullable<AdminTask['last']>> = {}): No
   return { at: '2026-11-28T09:59:40.000Z', ok: true, durationMs: 240, attempt: 1, attempts: 1, willRetry: false, error: null, manual: false, summary: {}, ...overrides };
 }
 
+/** The backups as the API answers them: the newest run done and uploaded, the night before an upload that failed, before that nothing written. */
+export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSystemBackups {
+  return {
+    keepDays: 14,
+    state: 'ok',
+    lastSuccessAt: '2026-11-28T03:12:40.000Z',
+    runs: [
+      { startedAt: '2026-11-28T03:10:00.000Z', finishedAt: '2026-11-28T03:12:40.000Z', outcome: 'done', sizeBytes: 3 * GB / 2, offsite: 'uploaded' },
+      { startedAt: '2026-11-27T03:10:00.000Z', finishedAt: '2026-11-27T03:11:05.000Z', outcome: 'upload_failed', sizeBytes: 1_500_000_000, offsite: 'not_uploaded' },
+      { startedAt: '2026-11-26T03:10:00.000Z', finishedAt: '2026-11-26T03:10:00.400Z', outcome: 'not_written', offsite: 'none' },
+    ],
+    ...overrides,
+  };
+}
+
 export function partitions(overrides: Partial<AdminSystemPartitions['parents'][number]>[] = []): AdminSystemPartitions {
   const base: AdminSystemPartitions['parents'] = [
     {
@@ -167,7 +182,7 @@ export function role(key: string, grants: string[]): AdminRole {
 
 export const ROLES: AdminRole[] = [
   role('superadmin', ['*']),
-  role('admin', ['appeals.*', 'audit.read', 'billing.catalog', 'billing.read', 'campaigns.*', 'config.*', 'content.*', 'dashboard.read', 'dashboard.revenue', 'moderation.*', 'reports.*', 'support.*', 'users.*', 'users.chats']),
+  role('admin', ['appeals.*', 'audit.read', 'billing.catalog', 'billing.read', 'campaigns.*', 'config.*', 'content.*', 'dashboard.read', 'dashboard.revenue', 'moderation.*', 'reports.*', 'support.*', 'users.*', 'users.bulk', 'users.chats']),
   role('moderator', ['appeals.*', 'dashboard.read', 'moderation.*', 'reports.*', 'users.ban', 'users.lift', 'users.read', 'users.revoke_sessions', 'users.shadowban', 'users.suspend', 'users.warn']),
   role('support', ['dashboard.read', 'support.*', 'users.read']),
   role('finance', ['billing.*', 'dashboard.read', 'dashboard.revenue', 'users.read']),

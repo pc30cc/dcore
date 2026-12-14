@@ -296,6 +296,66 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
     });
   });
 
+  describe('a quiet-turn reminder push', () => {
+    it('is generic and PRIVATE without previews, on the messages channel with the conversation\'s tag for 12 hours, in one statement', async () => {
+      const ava = await person('Ava Moradi');
+      const ben = await person('Ben Karimi');
+      await device(ben, 'tok-nudge-turn');
+      const conv = await conversation(ava, ben);
+      const { result, tally } = await statementCounter.measure(() => sendPushJob(standIn({ type: 'nudge', userId: ben, conversationId: conv.id, kind: 'turn', peerName: 'Ava' }), context));
+      expect(result).toEqual({ outcome: 'sent', devices: 1, failed: 0, cleared: 0 });
+      expect(tally.statements).toBe(1);
+      const sent = fcm.requests[0]!.body.message;
+      expect(sent.data).toEqual({ type: 'nudge', conversationId: conv.id, kind: 'turn' });
+      expect(sent.android).toMatchObject({ ttl: '43200s' });
+      expect(notificationOf()).toMatchObject({
+        title: 'A conversation is waiting for you',
+        body: 'It’s your turn to reply.',
+        channel_id: 'messages',
+        tag: `c:${conv.id}`,
+        visibility: 'PRIVATE',
+      });
+      expect(JSON.stringify(fcm.requests)).not.toContain('Ava');
+    });
+
+    it('names the other person by first name with previews on, in each device\'s language; a match goes on the matches channel', async () => {
+      const ava = await person('Ava Moradi');
+      const ben = await person('Ben Karimi', { flags: 15 | 32 });
+      await device(ben, 'tok-nudge-fa', 'fa');
+      await device(ben, 'tok-nudge-en', 'en');
+      const conv = await conversation(ava, ben);
+      await sendPushJob(standIn({ type: 'nudge', userId: ben, conversationId: conv.id, kind: 'turn', peerName: 'Ava' }), context);
+      const byToken = new Map(fcm.requests.map((r) => [r.token, (r.body.message.android as { notification: Record<string, unknown> }).notification]));
+      expect(byToken.get('tok-nudge-fa')).toMatchObject({ title: 'Ava منتظر جوابته', body: 'نوبت توئه که جواب بدی.' });
+      expect(byToken.get('tok-nudge-en')).toMatchObject({ title: 'Ava is waiting for your reply', body: 'It’s your turn to reply.' });
+      fcm.requests.length = 0;
+      await sendPushJob(standIn({ type: 'nudge', userId: ben, conversationId: conv.id, kind: 'match', peerName: 'Ava' }), context);
+      const match = fcm.requests.find((r) => r.token === 'tok-nudge-en')!;
+      expect(match.body.message.data).toEqual({ type: 'nudge', conversationId: conv.id, kind: 'match' });
+      expect((match.body.message.android as { notification: Record<string, unknown> }).notification).toMatchObject({
+        title: 'Say hello to Ava',
+        body: 'Your new match is waiting for a first message.',
+        channel_id: 'matches',
+        tag: `m:${conv.id}`,
+      });
+    });
+
+    it('follows the messages switch for a turn and the matches switch for a match', async () => {
+      const ava = await person();
+      const noMessages = await person('Cleo', { flags: 15 & ~1 });
+      const noMatches = await person('Dan', { flags: 15 & ~2 });
+      await device(noMessages, 'tok-nudge-nomsg');
+      await device(noMatches, 'tok-nudge-nomatch');
+      const one = await conversation(ava, noMessages);
+      const two = await conversation(ava, noMatches);
+      expect(await sendPushJob(standIn({ type: 'nudge', userId: noMessages, conversationId: one.id, kind: 'turn' }), context)).toEqual({ outcome: 'skipped', reason: 'switched_off' });
+      expect(await sendPushJob(standIn({ type: 'nudge', userId: noMessages, conversationId: one.id, kind: 'match' }), context)).toMatchObject({ outcome: 'sent' });
+      expect(await sendPushJob(standIn({ type: 'nudge', userId: noMatches, conversationId: two.id, kind: 'match' }), context)).toEqual({ outcome: 'skipped', reason: 'switched_off' });
+      expect(await sendPushJob(standIn({ type: 'nudge', userId: noMatches, conversationId: two.id, kind: 'turn' }), context)).toMatchObject({ outcome: 'sent' });
+      await expect(sendPushJob(standIn({ type: 'nudge', userId: noMatches, conversationId: two.id, kind: 'like' }), context)).rejects.toThrow();
+    });
+  });
+
   describe('a message request push', () => {
     it('is always generic and private', async () => {
       const cleo = await person('Cleo', { flags: 15 | 32, locale: 'fa' });
@@ -333,6 +393,145 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
     it('is skipped without a device of a live session', async () => {
       const eli = await person('Eli', { flags: 15 });
       expect(await sendPushJob(standIn({ type: 'support', userId: eli, ticketId: ids.nextId() }), context)).toEqual({ outcome: 'skipped', reason: 'no_devices' });
+    });
+  });
+
+  describe('an invite reward push', () => {
+    it('names nobody, carries no data, in each device\'s language, whatever the push switches', async () => {
+      const fara = await person('Fara', { flags: 0, locale: 'fa' });
+      await device(fara, 'tok-ref-fa', 'fa');
+      await device(fara, 'tok-ref-en', 'en');
+      expect(await sendPushJob(standIn({ type: 'referral_reward', userId: fara }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) expect(sent.data).toEqual({ type: 'referral_reward' });
+      const texts = fcm.requests.map((_, i) => {
+        const shown = notificationOf(i);
+        return { title: shown['title'], body: shown['body'], channel: shown['channel_id'], tag: shown['tag'], visibility: shown['visibility'] };
+      });
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          { title: 'دعوتت جواب داد', body: 'یه نفر با دعوتت اومد. جایزه‌ات توی کیف پولته.', channel: 'account', tag: 'referral', visibility: 'PRIVATE' },
+          { title: 'Your invite worked', body: 'Someone joined with your invite. Your reward is in your wallet.', channel: 'account', tag: 'referral', visibility: 'PRIVATE' },
+        ]),
+      );
+    });
+  });
+
+  describe('a report outcome push', () => {
+    it('says only whether something was done, in each device\'s language, tagged by report, whatever the push switches', async () => {
+      const gul = await person('Gul', { flags: 0, locale: 'fa' });
+      await device(gul, 'tok-rep-fa', 'fa');
+      await device(gul, 'tok-rep-tr', 'tr');
+      const reportId = ids.nextId();
+      expect(await sendPushJob(standIn({ type: 'report_outcome', userId: gul, reportId, outcome: 'actioned' }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) {
+        expect(sent.data).toEqual({ type: 'report_outcome', reportId, outcome: 'actioned' });
+        expect(sent.android).toMatchObject({ priority: 'NORMAL', ttl: '259200s' });
+      }
+      const shown = (from: number) =>
+        fcm.requests.slice(from).map((_, i) => {
+          const n = notificationOf(from + i);
+          return { title: n['title'], body: n['body'], channel: n['channel_id'], tag: n['tag'] };
+        });
+      expect(shown(0)).toEqual(
+        expect.arrayContaining([
+          { title: 'گزارشت بررسی شد', body: 'ممنون که گزارش دادی. بررسی کردیم و اقدام کردیم.', channel: 'account', tag: `report:${reportId}` },
+          { title: 'Bildirimin incelendi', body: 'Bildirdiğin için teşekkürler. İnceledik ve gerekeni yaptık.', channel: 'account', tag: `report:${reportId}` },
+        ]),
+      );
+
+      const hal = await person('Hal', { flags: 0, locale: 'en' });
+      await device(hal, 'tok-rep-en', 'en');
+      const other = ids.nextId();
+      const before = fcm.requests.length;
+      expect(await sendPushJob(standIn({ type: 'report_outcome', userId: hal, reportId: other, outcome: 'reviewed' }), context)).toMatchObject({ outcome: 'sent', devices: 1 });
+      expect(fcm.requests[before]!.body.message.data).toEqual({ type: 'report_outcome', reportId: other, outcome: 'reviewed' });
+      expect(shown(before)).toEqual([
+        {
+          title: 'Your report was reviewed',
+          body: 'Thanks for reporting. We looked into it and didn’t find a breach of our rules this time. You can always block someone.',
+          channel: 'account',
+          tag: `report:${other}`,
+        },
+      ]);
+    });
+
+    it('refuses an outcome the contract does not name', async () => {
+      const ivo = await person('Ivo', { flags: 15 });
+      await expect(sendPushJob(standIn({ type: 'report_outcome', userId: ivo, reportId: ids.nextId(), outcome: 'banned' }), context)).rejects.toThrow();
+    });
+  });
+
+  describe('a wave push (social mode)', () => {
+    it('names nobody, groups the waves under one tag, in each device\'s language, and follows the matches switch', async () => {
+      const dana = await person('Dana', { flags: 15, locale: 'tr' });
+      await device(dana, 'tok-wave-tr', 'tr');
+      await device(dana, 'tok-wave-fa', 'fa');
+      expect(await sendPushJob(standIn({ type: 'social', userId: dana, kind: 'wave' }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) expect(sent.data).toEqual({ type: 'social', kind: 'wave' });
+      const texts = fcm.requests.map((_, i) => {
+        const shown = notificationOf(i);
+        return { title: shown['title'], body: shown['body'], channel: shown['channel_id'], tag: shown['tag'], visibility: shown['visibility'] };
+      });
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          { title: 'Biri sana el salladı', body: 'Sohbet için sen de el salla.', channel: 'matches', tag: 'social:waves', visibility: 'PRIVATE' },
+          { title: 'یه نفر برات دست تکون داد', body: 'تو هم دست تکون بده تا گپ بزنید.', channel: 'matches', tag: 'social:waves', visibility: 'PRIVATE' },
+        ]),
+      );
+
+      const quiet = await person('Quiet', { flags: 15 & ~2 });
+      await device(quiet, 'tok-wave-quiet');
+      expect(await sendPushJob(standIn({ type: 'social', userId: quiet, kind: 'wave' }), context)).toEqual({ outcome: 'skipped', reason: 'switched_off' });
+    });
+
+    it('words a plan’s pushes naming nobody, under the plan’s tag, with the plan’s id for the app', async () => {
+      const planId = '1287390234923430001';
+      const hana = await person('Hana', { flags: 15, locale: 'en' });
+      await device(hana, 'tok-plan-en', 'en');
+      await device(hana, 'tok-plan-fa', 'fa');
+      const shown = () =>
+        fcm.requests.map((_, i) => {
+          const n = notificationOf(i);
+          return { title: n['title'], body: n['body'], channel: n['channel_id'], tag: n['tag'], visibility: n['visibility'] };
+        });
+      expect(await sendPushJob(standIn({ type: 'social', userId: hana, kind: 'plan_request', planId }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) expect(sent.data).toEqual({ type: 'social', kind: 'plan_request', planId });
+      expect(shown()).toEqual(
+        expect.arrayContaining([
+          { title: 'Someone wants to join your plan', body: 'See who asked and answer.', channel: 'matches', tag: `plan:${planId}`, visibility: 'PRIVATE' },
+          { title: 'یه نفر می‌خواد بیاد برنامه‌ات', body: 'ببین کیه و جواب بده.', channel: 'matches', tag: `plan:${planId}`, visibility: 'PRIVATE' },
+        ]),
+      );
+
+      fcm.requests.length = 0;
+      expect(await sendPushJob(standIn({ type: 'social', userId: hana, kind: 'plan_accepted', planId }), context)).toMatchObject({ outcome: 'sent' });
+      expect(shown()).toEqual(
+        expect.arrayContaining([{ title: 'You’re in', body: 'The host said yes. Agree on the details in your chat.', channel: 'matches', tag: `plan:${planId}`, visibility: 'PRIVATE' }]),
+      );
+
+      fcm.requests.length = 0;
+      expect(await sendPushJob(standIn({ type: 'social', userId: hana, kind: 'plan_cancelled', planId }), context)).toMatchObject({ outcome: 'sent' });
+      expect(shown().map((t) => t.title)).toEqual(expect.arrayContaining(['A plan was cancelled', 'یه برنامه لغو شد']));
+    });
+
+    it('tells a host their plan was removed, with the reason in each device’s language', async () => {
+      const planId = '1287390234923430002';
+      const omid = await person('Omid', { flags: 15, locale: 'fa' });
+      await device(omid, 'tok-removed-en', 'en');
+      await device(omid, 'tok-removed-tr', 'tr');
+      const reason = { en: 'Offensive language', fa: 'زبان توهین‌آمیز', tr: 'Saldırgan dil' };
+      expect(await sendPushJob(standIn({ type: 'social', userId: omid, kind: 'plan_cancelled', planId, reason }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) expect(sent.data).toEqual({ type: 'social', kind: 'plan_cancelled', planId });
+      const texts = fcm.requests.map((_, i) => {
+        const n = notificationOf(i);
+        return { title: n['title'], body: n['body'], tag: n['tag'] };
+      });
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          { title: 'Your plan was removed', body: 'Reason: Offensive language', tag: `plan:${planId}` },
+          { title: 'Planın kaldırıldı', body: 'Sebep: Saldırgan dil', tag: `plan:${planId}` },
+        ]),
+      );
     });
   });
 
@@ -529,7 +728,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       collected.push(...fcm.requests);
       expect(collected.length).toBeGreaterThan(10);
       const kinds = new Set(collected.map((r) => r.body.message.data?.['type']));
-      for (const kind of ['message', 'request', 'match', 'call_incoming', 'call_cancel']) expect(kinds, kind).toContain(kind);
+      for (const kind of ['message', 'request', 'match', 'nudge', 'call_incoming', 'call_cancel']) expect(kinds, kind).toContain(kind);
       for (const request of collected) {
         const { token, data, android } = request.body.message;
         // The device's own token, and only in its place.

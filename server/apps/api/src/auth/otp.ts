@@ -1,4 +1,4 @@
-import { otpPrefixCap, smsProvidersFor, type OtpChallenge } from '@app/shared';
+import { otpPrefixCap, sessionIntegrity, smsProvidersFor, type OtpChallenge, type SessionIntegrity } from '@app/shared';
 import { LimitUnavailableError, SmsRoutingError, hashDomains, ipRateKey, type Limit, type OtpPurpose } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
@@ -15,6 +15,12 @@ import { HttpProblem } from '../lib/problem.js';
  * names it), and an hourly count per country prefix (the longest listed
  * one; unlisted prefixes share `default`). When nothing could be sent they
  * are given back, except the IP's.
+ *
+ * A sign-in start also judges the play build's Play Integrity token
+ * (auth/integrity.ts) once the limits passed, so a token costs a decode only
+ * within them: its tier rides on the challenge to the session; a verdict of
+ * another package refuses the start like an unsent code (no challenge, the
+ * counts but the IP's given back).
  */
 
 const DAY_MS = 86_400_000;
@@ -28,7 +34,7 @@ const DIGITS = new Map<string, string>([...'۰۱۲۳۴۵۶۷۸۹', ...'٠١٢٣�
  */
 export function normalizePhone(input: string): string | null {
   if (input.length > 40) return null;
-  const compact = input.replace(/[\s‌‎‏().-]/g, '').replace(/[۰-۹٠-٩]/g, (d) => DIGITS.get(d) ?? d);
+  const compact = input.replace(/[\s\u200c\u200e\u200f().-]/g, '').replace(/[۰-۹٠-٩]/g, (d) => DIGITS.get(d) ?? d);
   const e164 = compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
   if (!/^\+[1-9][0-9]{7,14}$/.test(e164)) return null;
   if (e164.startsWith('+98') && !/^\+989[0-9]{9}$/.test(e164)) return null;
@@ -55,6 +61,8 @@ export interface StartInput {
   locale: string;
   smsAppHash?: string | undefined;
   installId?: string | undefined;
+  /** The play build's Play Integrity token (sign-in only). */
+  integrityToken?: string | undefined;
   purpose: OtpPurpose;
 }
 
@@ -84,6 +92,7 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
   }
 
   let challenge;
+  let integrity: SessionIntegrity | undefined;
   try {
     // A refused number (age or a ban) is answered like any other here: a
     // different answer would tell anyone which numbers are refused. Its code
@@ -93,7 +102,15 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
       request.log.info({ limit: verdict.limit.name }, 'otp start refused by a limit');
       throw rateLimited(verdict.retryAfterMs);
     }
-    challenge = await app.otp.issue({ e164, purpose: input.purpose, length: otp.length, ttlSeconds: otp.ttl_seconds, reviewHash: review?.otp_hash });
+    integrity = input.purpose === 'signin' ? await signInIntegrity(app, request, input.integrityToken, e164, limits) : undefined;
+    challenge = await app.otp.issue({
+      e164,
+      purpose: input.purpose,
+      length: otp.length,
+      ttlSeconds: otp.ttl_seconds,
+      reviewHash: review?.otp_hash,
+      integrity: integrity === undefined ? undefined : sessionIntegrity.code(integrity),
+    });
   } catch (error) {
     if (error instanceof HttpProblem || error instanceof TypeError || error instanceof RangeError) throw error;
     // LimitUnavailableError (Valkey): fail closed.
@@ -113,7 +130,7 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
         appHash: input.smsAppHash,
       });
       channel = sent.channel;
-      request.log.info({ provider: sent.provider, channel, failedOver: sent.failedOver }, 'otp sent');
+      request.log.info({ provider: sent.provider, channel, failedOver: sent.failedOver, integrity }, 'otp sent');
     } catch (error) {
       await app.otp.discard(e164, challenge.challengeId);
       // Nothing went out: give the number's and the prefix's counts back (not the IP's).
@@ -137,15 +154,33 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
 }
 
 /**
- * Checks a code; returns the number it was sent to. 5 wrong codes (app_config
- * `auth.otp.max_attempts`) end the challenge; every attempt counts against
- * the IP's hourly verify limit.
+ * The integrity tier of a sign-in start. A verdict of another package
+ * refuses it: the counts just taken are given back (not the IP's), as for a
+ * code that could not be sent.
+ */
+async function signInIntegrity(app: FastifyInstance, request: FastifyRequest, token: string | undefined, e164: string, limits: readonly Limit[]): Promise<SessionIntegrity> {
+  try {
+    return await app.integrity.tierOf({ store: request.client?.store, token, e164 }, request.log);
+  } catch (error) {
+    await app.limits
+      .refund(limits.filter((l) => l.name !== 'ip_hourly').map((l) => l.key))
+      .catch((refundError: unknown) => request.log.warn({ err: refundError }, 'otp start: counts not given back'));
+    throw error;
+  }
+}
+
+/**
+ * Checks a code; returns the number it was sent to, and the integrity tier
+ * of a sign-in challenge (a sessions.integrity code; undefined when the
+ * challenge carries none). 5 wrong codes (app_config `auth.otp.max_attempts`)
+ * end the challenge; every attempt counts against the IP's hourly verify
+ * limit.
  */
 export async function verifyOtp(
   app: FastifyInstance,
   request: FastifyRequest,
   input: { challengeId: string; code: string; purpose: OtpPurpose },
-): Promise<{ e164: string; review: boolean }> {
+): Promise<{ e164: string; review: boolean; integrity: number | undefined }> {
   const settings = app.authSettings.get();
   const ipLimit: Limit = { name: 'verify_ip_hourly', key: app.keys.otpVerifyIpLimit(ipSegment(request)), cap: settings.caps.verify_ip_hourly, windowMs: HOUR_MS };
   let check;
@@ -173,7 +208,7 @@ export async function verifyOtp(
   }
   switch (check.outcome) {
     case 'ok':
-      return { e164: check.phone, review: check.review };
+      return { e164: check.phone, review: check.review, integrity: check.integrity };
     case 'wrong':
       throw new HttpProblem('otp_invalid', { extensions: { attemptsLeft: check.attemptsLeft } });
     case 'locked':

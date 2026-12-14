@@ -184,12 +184,14 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       scalar<boolean>(client, `SELECT has_column_privilege('app_ro', $1, $2, 'SELECT') AS v`, [table, name]);
     const denied: [string, string][] = [
       ['messages', 'body'], ['message_requests', 'body'], ['likes', 'comment'], ['reports', 'evidence'],
-      ['profiles', 'about'], ['profiles', 'display_name'], ['profile_prompts', 'answer'], ['appeals', 'body'],
+      ['profiles', 'about'], ['profiles', 'display_name'], ['profiles', 'instagram'], ['profiles', 'spotify'],
+      ['profile_prompts', 'answer'], ['appeals', 'body'],
       ['moderation_actions', 'note'], ['support_tickets', 'subject'], ['audit_log', 'detail'],
       ['preferences', 'interested_in'], ['discovery', 'h3_r7'], ['discovery', 'geo'], ['discovery', 'attrs'],
       ['user_locations', 'home_h3'], ['user_locations', 'home_geo'], ['device_bans', 'value_hash'],
       ['auth_identities', 'subject_enc'], ['store_purchases', 'token'], ['blocks', 'user_lo'],
       ['admin_users', 'password_hash'], ['admin_users', 'totp_secret_enc'], ['admin_users', 'totp_last_step'],
+      ['admin_users', 'passkey_handle'], ['admin_passkeys', 'credential_id'], ['admin_passkeys', 'public_key'],
       ['legal_holds', 'released_reason'],
 
       // dashboard
@@ -201,6 +203,10 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['entitlement_grants', 'reason'], ['entitlement_grants', 'revoke_reason'], ['entitlement_grants', 'revoked_by'], ['wallet_ledger', 'note'],
 
       // growth
+      ['referral_codes', 'code'],
+      ['social_profiles', 'line'], ['social_discovery', 'h3_r7'], ['social_discovery', 'geo'], ['social_waves', 'from_id'], ['social_waves', 'to_id'],
+      ['social_plans', 'title'], ['social_plans', 'note'], ['social_plans', 'host_id'], ['social_plans', 'h3_r7'], ['social_plans', 'geo'],
+      ['social_plan_requests', 'message'], ['social_plan_requests', 'user_id'], ['social_plan_requests', 'plan_id'],
 
       // app
       ['profile_reviews', 'reason_text'], ['profile_reviews', 'state'],
@@ -220,7 +226,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
     const allowed: [string, string][] = [
       ['messages', 'kind'], ['users', 'status'], ['user_locations', 'country'], ['discovery', 'gender'],
       ['field_values_ro', 'opt'], ['user_consents', 'kind'],
-      ['profiles', 'text_reject_reason'], ['profile_prompts', 'reject_reason'],
+      ['profiles', 'text_reject_reason'], ['profile_prompts', 'reject_reason'], ['sessions', 'integrity'],
 
       // dashboard
       ['stats_daily', 'value'], ['stats_revenue_daily', 'gross_micros'],
@@ -231,6 +237,10 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
 
       // growth
       ['push_campaigns', 'deeplink'], ['push_campaigns', 'send_mode'], ['feature_flags', 'description'],
+      ['announcements', 'status'], ['announcements', 'texts'], ['announcements', 'audience'],
+      ['referrals', 'status'], ['referrals', 'refuse_reason'], ['referral_codes', 'created_at'],
+      ['social_profiles', 'purposes'], ['social_discovery', 'purposes'], ['social_waves', 'created_at'],
+      ['social_plans', 'status'], ['social_plans', 'starts_at'], ['social_plan_requests', 'status'],
 
       // app
       ['storage_members', 'status'], ['storage_members', 'encrypt'], ['storage_member_state', 'synced_at'],

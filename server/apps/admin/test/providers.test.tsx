@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { translate } from '../src/i18n/translate';
-import { appliedSummary, missingSecrets, providerBody, providerFormOf } from '../src/lib/providerForm';
+import { appliedSummary, missingSecrets, providerBody, providerFormOf, settingProblems } from '../src/lib/providerForm';
 import { configList, configSaved, provider, providersView, rtcView, STORED, v } from './appFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { ftpBackup, member as storageMember, pool as storagePool, primary as storagePrimary } from './storageFixtures';
@@ -97,6 +97,25 @@ describe('the provider form', () => {
   });
 });
 
+describe('the GIF provider form', () => {
+  it('starts a new entry at KLIPY, rated G, in the service\'s own language, and needs its key', () => {
+    const gif = provider('gif');
+    const form = providerFormOf(gif);
+    expect(form.settings).toEqual({ adapter: 'klipy', rating: 'g', locale: '' });
+    expect(missingSecrets(gif, form)).toEqual(['apiKey']);
+    expect(providerBody(gif, { ...form, secrets: { apiKey: ' gif-key-1234 ' } })).toEqual({
+      kind: 'gif',
+      baseVersion: gif.version,
+      enabled: true,
+      settings: { adapter: 'klipy', rating: 'g', locale: null },
+      secrets: { apiKey: 'gif-key-1234' },
+    });
+    expect(settingProblems('gif', { ...form, settings: { ...form.settings, locale: 'english' } })).toEqual({ 'settings/locale': 'appConfig.error.invalid' });
+    expect(settingProblems('gif', { ...form, settings: { ...form.settings, adapter: 'other' } })).toEqual({ 'settings/adapter': 'appConfig.error.invalid' });
+    expect(settingProblems('gif', { ...form, settings: { ...form.settings, locale: 'en_US' } })).toEqual({});
+  });
+});
+
 describe('/app/providers', () => {
   it('shows each provider’s source, its secrets as fingerprints only, and the servers using them', async () => {
     renderPanel('/app/providers', api());
@@ -173,6 +192,65 @@ describe('/app/providers', () => {
     });
     expect(await screen.findByText('Fingerprint ffffffffffff')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows the GIF service under Chat and saves its service, rating and language', async () => {
+    const puts: Call[] = [];
+    const fake = api({
+      'PUT /v1/admin/providers/gif': (call) => {
+        puts.push(call);
+        return provider('gif', {
+          source: 'panel',
+          version: v('p-gif-2'),
+          panel: { enabled: true, settings: { adapter: 'klipy', rating: 'pg', locale: 'en_US' }, secrets: { apiKey: { set: true, fingerprint: '9999aaaabbbb', unreadable: false } } },
+        });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/providers', fake);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Chat' })).toBeTruthy();
+    const gif = await row('GIF search');
+    expect(gif.getByText('Set here')).toBeTruthy();
+    expect(gif.getByText('GIPHY')).toBeTruthy();
+    expect(gif.getByText('G: all ages')).toBeTruthy();
+    expect(gif.getByText('Fingerprint eeeeeeeeeeee')).toBeTruthy();
+    expect(gif.getByText('In use: API ×1')).toBeTruthy();
+    await user.click(gif.getByRole('button', { name: 'Edit GIF search' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const service = dialog.getByRole('radiogroup', { name: 'Service' });
+    expect(within(service).getByRole('radio', { name: 'GIPHY' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(service).getByRole('radio', { name: 'KLIPY' }));
+    await user.click(within(dialog.getByRole('radiogroup', { name: 'Content rating' })).getByRole('radio', { name: 'PG: mild' }));
+    const language = dialog.getByRole('textbox', { name: /Language/ });
+    await user.type(language, 'english');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByText('Check this value.')).toBeTruthy();
+    expect(fake.of('PUT /v1/admin/providers/gif')).toHaveLength(0);
+    await user.clear(language);
+    await user.type(language, 'en_US');
+    await user.type(dialog.getByLabelText('API key'), 'klipy-key-0001');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({
+      kind: 'gif',
+      baseVersion: v('p-gif'),
+      enabled: true,
+      settings: { adapter: 'klipy', rating: 'pg', locale: 'en_US' },
+      secrets: { apiKey: 'klipy-key-0001' },
+    });
+    expect(await screen.findByText('Fingerprint 9999aaaabbbb')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('klipy-key-0001');
+  });
+
+  it('names the GIF service\'s fields in Persian', async () => {
+    const user = userEvent.setup();
+    renderPanel('/app/providers', api(), { locale: 'fa' });
+    const gif = await row('جستجوی گیف');
+    expect(gif.getByText('G: همه‌ی سنین')).toBeTruthy();
+    await user.click(gif.getByRole('button', { name: /جستجوی گیف/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('radiogroup', { name: 'سرویس' })).toBeTruthy();
+    expect(dialog.getByRole('radiogroup', { name: 'رده‌بندی محتوا' })).toBeTruthy();
   });
 
   it('asks for a key a new entry needs, before asking the API, and shows the API’s refusal at its field', async () => {

@@ -183,6 +183,28 @@ export const tr = {
   'stats.conversion.d30': '30 gün içinde',
   'stats.conversion.store': '{store}: {count}',
 
+  'stats.sources.title': 'Yükleme kaynağına göre kayıtlar',
+  'stats.sources.col.source': 'Yükleme kaynağı',
+  'stats.sources.row': '{count} · {share}',
+
+  'stats.ltv.title': 'Yükleme kaynağına göre yaşam boyu değer',
+  'stats.ltv.d7': '7 gün içinde',
+  'stats.ltv.d30': '30 gün içinde',
+  'stats.ltv.d90': '90 gün içinde',
+  'stats.ltv.note':
+    'Kayıt başına net mağaza geliri (ödemeler eksi iadeler), kayıttan sonraki o kadar gün içinde ödenen satın almalardan. Her rakam bir kez, grup yeterince eskidiğinde yazılır: ondan sonraki bir iade düşülmez.',
+
+  'stats.arppu.title': 'Ödeme yapan kişi başına gelir',
+  'stats.arppu.col.month': 'Ay',
+  'stats.arppu.payers': 'Ödeme yapan kişiler',
+  'stats.arppu.value': 'Ödeme yapan kişi başına',
+
+  'stats.renewals.title': 'Başarısız yenilemeler',
+  'stats.renewals.failed': 'Başarısız',
+  'stats.renewals.recovered': 'Kurtarılan',
+  'stats.renewals.share': 'Başarısızlardan kurtarılan',
+  'stats.renewals.col': '{what}, {store}',
+
   'stats.moderation.title': 'Moderatörler',
   'stats.moderation.col.admin': 'Yönetici',
   'stats.moderation.col.decisions': 'Kararlar',

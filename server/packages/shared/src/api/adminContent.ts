@@ -193,7 +193,7 @@ export const adminPromptListSchema = z.object({ items: z.array(adminPromptSchema
 export const adminPromptCreateSchema = z.strictObject({
   texts: localizedText(PROMPT_TEXT_MAX),
   active: z.boolean().optional(),
-  /** Text answers only (voice answers are not offered yet). */
+  /** How it is answered: `text` (the default) or `voice` (a recording, up to 30 s); fixed once created. */
   kind: promptKind.schema.optional(),
 });
 

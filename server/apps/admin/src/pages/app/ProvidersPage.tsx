@@ -1,5 +1,5 @@
 import type { AdminProvider, AdminProviders, ProviderKind, SecretView } from '@app/shared';
-import { BellRing, HardDrive, KeyRound, MessageSquareText, Pencil, Phone, RotateCcw, ScanEye, Store, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { BellRing, HardDrive, ImagePlay, KeyRound, MessageSquareText, Pencil, Phone, RotateCcw, ScanEye, Store, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
@@ -14,7 +14,7 @@ import { appKeys, storeProvider, useProviders } from '@/lib/appSettings';
 import { formatPlain } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { appliedSummary, providerName, providerTone, settingFields, shownValues } from '@/lib/providerForm';
+import { appliedSummary, choiceLabel, providerName, providerTone, settingFields, shownValues } from '@/lib/providerForm';
 import { queryClient } from '@/lib/queries';
 import { can, isOwner } from '@/lib/session';
 import { showToast } from '@/lib/toast';
@@ -27,8 +27,8 @@ import { SmsRoutingCard } from './SmsRoutingCard';
 import { StorageCard } from './storage/StorageCard';
 
 /**
- * `/app/providers` (owner only): the sign-in message, store, push and call
- * providers. Each row says where its credentials come from (set here, the
+ * `/app/providers` (owner only): the sign-in message, store, push, GIF and
+ * call providers. Each row says where its credentials come from (set here, the
  * deployment's, off, unreadable, none), shows its secrets as fingerprints
  * only, and which running servers use them. LiveKit and photo moderation are
  * the deployment's and shown read-only; storage is the pool card, for the
@@ -76,6 +76,10 @@ export function ProvidersPage() {
 
       <Section icon={BellRing} title={t('providers.section.push')}>
         <List>{rows(PUSH_KINDS)}</List>
+      </Section>
+
+      <Section icon={ImagePlay} title={t('providers.section.chat')}>
+        <List>{rows(CHAT_KINDS)}</List>
       </Section>
 
       <Section icon={Phone} title={t('providers.section.calls')}>
@@ -132,6 +136,7 @@ export function ProvidersPage() {
 const SMS_KINDS: readonly ProviderKind[] = ['kavenegar', 'smsir', 'telnyx'];
 const STORE_KINDS: readonly ProviderKind[] = ['play', 'bazaar'];
 const PUSH_KINDS: readonly ProviderKind[] = ['fcm'];
+const CHAT_KINDS: readonly ProviderKind[] = ['gif'];
 
 /** A provider's row icon by its section (decorative: its name says what it is). */
 const KIND_ICON: Readonly<Record<ProviderKind, LucideIcon>> = {
@@ -141,6 +146,7 @@ const KIND_ICON: Readonly<Record<ProviderKind, LucideIcon>> = {
   play: Store,
   bazaar: Store,
   fcm: BellRing,
+  gif: ImagePlay,
 };
 
 /**
@@ -273,9 +279,11 @@ function ProviderRow({ icon, provider, appliedKnown, onEdit }: { icon: LucideIco
         )}
         {(facts.length > 0 || shown?.account) && (
           <Facts>
-            {facts.map((field) => (
-              <Fact key={field.name} label={t(field.label)} value={typeof settings[field.name] === 'number' ? formatPlain(settings[field.name] as number, 'en') : String(settings[field.name])} />
-            ))}
+            {facts.map((field) => {
+              const value = settings[field.name];
+              const chosen = choiceLabel(field, value);
+              return <Fact key={field.name} label={t(field.label)} value={chosen ? t(chosen) : typeof value === 'number' ? formatPlain(value, 'en') : String(value)} />;
+            })}
             {shown?.account && <Fact label={t('providers.field.account')} value={shown.account.clientEmail} />}
           </Facts>
         )}

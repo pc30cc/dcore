@@ -52,9 +52,15 @@ export function createKeys(prefix: string) {
     otpInstallLimit: (installId: string) => k('otp', 'rl', 'i', installId),
     otpReviewWrong: (phoneHash: string) => k('otp', 'rl', 'rv', phoneHash),
     signInIpLimit: (route: string, ip: string) => k('si', 'rl', route, ip),
+    /** A signed-in account's changes of its sign-in methods (fixed window, kv-core), by route and raw user id. */
+    signInMethodLimit: (route: string, uid: string | bigint) => k('si', 'rl', 'acct', route, uid),
     googleNonce: (nonceId: string) => k('gn', nonceId),
     /** An admin's sign-in between the password and the TOTP code (kv-core, 5 min, single use), by the token's SHA-256. */
     adminMfa: (tokenHash: string) => k('adm', 'mfa', tokenHash),
+    /** The passkey challenge of that sign-in (kv-core, 5 min, single use; a newer one replaces it), by the same hash. */
+    adminPasskeySignIn: (tokenHash: string) => k('adm', 'pks', tokenHash),
+    /** The challenge of a passkey being added (kv-core, 5 min, single use; a newer one replaces it), by admin session. */
+    adminPasskeyAdd: (sessionId: string) => k('adm', 'pka', sessionId),
     /** Admin logins from every address together (fixed window, kv-core). */
     adminLoginLimit: () => k('adm', 'rl', 'login'),
     deletionRequest: (token: string) => k('delreq', token),
@@ -89,18 +95,32 @@ export function createKeys(prefix: string) {
     playVoidedMark: () => k('iap', 'vd', 'wm'),
     /** Calls made to a store's API in one period (kv-core): `d<yyyymmdd>` per UTC day, `m<minute>` per minute since the epoch. */
     iapStoreCalls: (store: number, period: string) => k('iap', 'n', store, period),
-    // Boosts (kv-core): the running boost's end (epoch ms) and the start lock; the per-cell zsets are `boosted`
+    // Boosts (kv-core): what runs (`<end ms>` for a boost, `<end ms>:s` for a spotlight) and the start lock; the
+    // per-cell zsets are `boosted` and `spotlighted`
     boostActive: (uid: string | bigint) => k('boost', uid),
     boostLock: (uid: string | bigint) => k('boost', 'lock', uid),
     /** The week's data export (kv-core, set by the API: the export's id). */
     exportRequest: (uid: string | bigint) => k('exp', uid),
     /** The export once its archive is stored (kv-core, set by the worker: its id and when its link runs out). */
     exportReady: (uid: string | bigint) => k('exp', 'r', uid),
+    /**
+     * An admin's export of the person, one per set of contents (`contents`: `m<0|1>s<0|1>`, see
+     * `adminExportContentsKey`; kv-core, set by the API: the request, who asked, what goes in, earlier ones still kept).
+     */
+    adminExportRequest: (uid: string | bigint, contents: string) => k('exp', 'a', uid, contents),
+    /** That export's record (kv-core, set by the worker: stored with its removal time, or given up). */
+    adminExportRecord: (uid: string | bigint, contents: string) => k('exp', 'a', 'r', uid, contents),
+    /** Set (kv-core, NX, a day) once the worker gave an admin's export up and gave the admin's count back: a give-up run twice gives it back once. */
+    adminExportRefunded: (exportId: string | bigint) => k('exp', 'a', 'g', exportId),
 
     // Config
     configVersion: () => k('cfg', 'v'),
     catalogueVersion: () => k('cfg', 'catv'),
     configChannel: () => k('cfg', 'changed'),
+    /** The floor of the shared channel's `config` announcements (kv-core, PX, holds the claim's token): one per floor per deployment. */
+    configBroadcastLock: () => k('cfg', 'bc'),
+    /** The last `cfg:v` announced on the shared channel (kv-core, no TTL): only ever raised, so replicas announce a version once. */
+    configBroadcastVersion: () => k('cfg', 'bv'),
 
     // Activity
     activeDay: (day: string) => k('la', day),
@@ -116,10 +136,18 @@ export function createKeys(prefix: string) {
     deckLock: (uid: string | bigint) => k('deck', 'lock', uid),
     card: (uid: string | bigint, version: number | string, catalogue: number | string) => k('card', uid, version, catalogue),
     boosted: (cellR5: string | bigint) => k('bst', cellR5),
+    /** The spotlighted people of an r5 cell (kv-core, zset uid → end ms, trimmed by the start that adds one). */
+    spotlighted: (cellR5: string | bigint) => k('spt', cellR5),
     /** Bloom filter of the people `uid` swiped in 15-day period `period`; tier 0, 1 (`:x`), 2 (`:y`). */
     seen: (uid: string | bigint, period: number, tier: 0 | 1 | 2) =>
       tier === 0 ? k('seen', uid, period) : k('seen', uid, period, tier === 1 ? 'x' : 'y'),
     seenCount: (uid: string | bigint, period: number) => k('seen', uid, period, 'n'),
+    /** How many swipes each person received on UTC day `day` (`YYYYMMDD`), one hash per bucket of the id's keyed hash (uid → count, two days). */
+    showCounts: (day: string, bucket: number) => k('shw', day, bucket),
+    /** An Explore tab's prepared list (kv-cache, a few minutes): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
+    exploreList: (uid: string | bigint, tab: string) => k('xpl', uid, tab),
+    /** When a person last used the app, to the minute (kv-cache, 1 h; at most one write per 5 minutes per process): Explore's online tab. */
+    recentlyActive: (uid: string | bigint) => k('act', uid),
 
     // Likes received (kv-core): weekly buckets of pending likers ({@link likeWeek}), the cap marker, the rebuilt flag
     likesIn: (uid: string | bigint, week: number) => k('lkin', uid, week),
@@ -127,6 +155,17 @@ export function createKeys(prefix: string) {
     likesReady: () => k('lk', 'ready'),
     /** The super likers among a bucket's likers (small: super likes are rationed). */
     likesInSuper: (uid: string | bigint, week: number) => k('lkin', uid, week, 's'),
+    /**
+     * Second Look: pending likers `uid` passed (a sorted set, member the liker, score the pass in ms), newest
+     * kept; a like of one of them is a match, a second pass forgets them.
+     */
+    likesPassed: (uid: string | bigint) => k('lk2', uid),
+    /** Who opened the profile of `uid` (a sorted set, score the last view in ms): profile views. */
+    profileViews: (uid: string | bigint) => k('pv', uid),
+    /** People `uid` passed quickly (a sorted set, score the pass in ms; seven days, the newest 100). */
+    quickPasses: (uid: string | bigint) => k('qp', uid),
+    /** Likers of `uid` with priority likes (a sorted set, score the like in ms): first in the likes list and the deck. */
+    likesPriority: (uid: string | bigint) => k('lkp', uid),
     /** The day's one open like on a free plan (the liker's id), chosen once a day. */
     likesReveal: (uid: string | bigint, day: string) => k('lkr', uid, day),
     /** Set when two people matched: a like between them sent again later (a resend, a stale card) changes nothing. */
@@ -138,6 +177,18 @@ export function createKeys(prefix: string) {
 
     // Swipes (kv-core): daily, weekly and monthly quotas (`q:likes:<uid>:<yyyymmdd>`, `q:sl:<uid>:<yyyyww>`)
     quota: (feature: string, uid: string | bigint, period: string) => k('q', feature, uid, period),
+
+    // Automatic detectors (kv-core)
+    /** A person's swipes in an hour (`sp:sw:<uid>:<hour>`, hours since the epoch; hash `n` swipes, `l` likes and super likes; 2 h). */
+    spamSwipes: (uid: string | bigint, hour: number) => k('sp', 'sw', uid, hour),
+    /** The conversations one text went to (`sp:cp:<uid>:<hash>`, the keyed hash of the normalised text; HyperLogLog of match ids; 24 h). */
+    spamCopied: (uid: string | bigint, hash: string) => k('sp', 'cp', uid, hash),
+    /** The new conversations (match ids) and request targets (user ids) a person sent a link or a contact to (`sp:el:<uid>`, HyperLogLog; 24 h). */
+    spamEarlyLinks: (uid: string | bigint) => k('sp', 'el', uid),
+    /** A detector filed on a person (`sp:fired:<detector>:<uid>`, NX, 24 h): at most one report a day. */
+    spamFired: (detector: string, uid: string | bigint) => k('sp', 'fired', detector, uid),
+    /** A detector's report on a person was closed with no violation (`sp:quiet:<detector>:<uid>`, 14 days): it files none meanwhile. */
+    spamQuiet: (detector: string, uid: string | bigint) => k('sp', 'quiet', detector, uid),
 
     // Write-behind streams (kv-core): `wb:like`, `wb:match` (W3), `wb:msg` (W4), their dead letters and watermarks
     stream: (name: 'like' | 'match' | 'msg') => k('wb', name),
@@ -155,6 +206,16 @@ export function createKeys(prefix: string) {
     conversationListChecked: (uid: string | bigint) => k('cl', 'ok', uid),
     /** A person's name, first photo and badge for lists, under their own-account version `mev` (kv-cache). */
     peerSummary: (uid: string | bigint, version: number) => k('ps', uid, version),
+    /** Quiet-turn reminders that are due (kv-core zset, member `<m>:<uid>:t|m`, score the due time in ms). */
+    nudgeDue: () => k('nudge', 'due'),
+    /** The day's reminder of a person was sent (kv-core, NX, 24 h). */
+    nudgeDay: (uid: string | bigint) => k('nudge', 'day', uid),
+    /** A GIF an answer listed (`gifm:<id>`, kv-cache JSON `{ w, h, s, a }`: size, still and animation source URLs; 30 days): what a send and the media route read. */
+    gifMeta: (id: string) => k('gifm', id),
+    /** A GIF search answer (`gif:a:<hash>`, kv-cache JSON page; the hash is keyed, never the query text). */
+    gifAnswer: (hash: string) => k('gif', 'a', hash),
+    /** The GIF provider calls of a UTC day (`gif:calls:<YYYY-MM-DD>`, kv-core counter, 3 days). */
+    gifCalls: (day: string) => k('gif', 'calls', day),
 
     // dashboard
     /** A day's counter (`ev:<name>:<yyyymmdd>`, kv-core, 45 days): swipes, messages, provider calls. */
@@ -185,6 +246,10 @@ export function createKeys(prefix: string) {
     catalogueWalkCursor: () => k('cat', 'walk'),
     /** Accounts whose sensitive answers a purge deletes, recorded before the delete; their notes (own view version, `vis:chg`) not written yet (kv-core set, no TTL: emptied as they are written). */
     fieldsPurgeOwed: () => k('cat', 'purge', 'owed'),
+    /** Moves after every save of a help article (kv-core version counter): `GET /v1/help`'s ETag and its cache key. */
+    helpVersion: () => k('help', 'v'),
+    /** A built `GET /v1/help` document (`help:<v>:<store>:<locale>`, kv-cache JSON, 7 days). */
+    helpDocument: (version: number, store: string, locale: string) => k('help', version, store, locale),
 
     // revenue
     /** One admin action on a purchase at a time (the acting admin's id, kv-core, 120 s; released when it ends). */
@@ -219,8 +284,36 @@ export function createKeys(prefix: string) {
     campaignPersonDay: (uid: string | bigint, day: string) => k('cmp', 'u', uid, day),
     /** An audience estimate of a draft's revision (JSON, kv-cache, 10 min). */
     campaignEstimate: (id: string | number, rev: number) => k('cmp', 'est', id, rev),
+    /** Who did `event` (shown, tapped, dismissed) of an announcement: public ids (kv-core HyperLogLog, until 30 days after its end). */
+    announcementEvents: (id: string | number, event: string) => k('an', id, event),
     /** A deck preview's state and result (JSON, kv-cache, 10 min), read by the admin who asked only. */
     deckPreview: (previewId: string) => k('deckpv', previewId),
+    /** Social map snapshot (kv-cache, rebuilt every 5 min): resolution-3 cell (hex) → people on the map in it. */
+    socialMapIndex: () => k('socmap', 'idx'),
+    /** Social map snapshot of one resolution-3 cell (kv-cache hash): resolution-7 cell (hex) → people on the map; with `res` 5, its resolution-5 cells. */
+    socialMapCells: (r3: string, res: 5 | 7 = 7) => (res === 7 ? k('socmap', r3) : k('socmap', r3, 'r5')),
+    /** When the social map snapshot was built and what it counted (JSON `{ at, members, onMap }`, kv-cache). */
+    socialMapMeta: () => k('socmap', 'meta'),
+    /** A person's social list (`soc:<uid>:<cell|near>.<purpose>`, kv-cache, 10 min): `{ b: built ms, e: [[id, ver, km|null, purposes, flags, line|null], …] }`. */
+    socialList: (uid: string | bigint, key: string) => k('soc', uid, key),
+    /** The resolution-5 cell (hex) a person's social map opens at, or `-` (kv-cache, 10 min). */
+    socialHome: (uid: string | bigint) => k('socme', uid),
+    /** People whose social line changed or was cleared lately (kv-core zset uid → ms, kept 15 min): lists built before drop it. */
+    socialLineChanged: () => k('soc', 'lc'),
+    /** Set for an hour after a wave push to a person (kv-core): at most one an hour. */
+    socialWavePush: (uid: string | bigint) => k('socw', uid),
+    /**
+     * A social counter of a UTC day (`socd:<name>:<yyyymmdd>`, kv-core, 100 days): waves, chats, members, plans posted,
+     * requests to join sent, requests accepted.
+     */
+    socialDay: (name: 'waves' | 'chats' | 'members' | 'plans' | 'plan_requests' | 'plan_accepted', day: string) => k('socd', name, day),
+    /**
+     * A plan's live state (kv-core hash, until an hour after its end): `s` its status code, `g` the guests going,
+     * `r:<uid>` a person's request status code. Written by every change; a list built before reads it over its own copy.
+     */
+    socialPlan: (planId: string | bigint) => k('splan', planId),
+    /** Set for an hour after a push to a plan's host about requests to join (kv-core): at most one an hour per plan. */
+    socialPlanPush: (planId: string | bigint) => k('splanw', planId),
 
     // app
     /**

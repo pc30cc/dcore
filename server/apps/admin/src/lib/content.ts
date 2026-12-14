@@ -552,10 +552,12 @@ export function fieldReachesDecks(field: Pick<AdminField, 'public' | 'filterable
 export interface PromptForm {
   texts: TextsForm;
   active: boolean;
+  /** How it is answered: chosen for a new prompt, fixed once created. */
+  kind: AdminPrompt['kind'];
 }
 
 export function promptFormOf(prompt: AdminPrompt | null): PromptForm {
-  return { texts: textsFormOf(prompt?.texts), active: prompt?.active ?? true };
+  return { texts: textsFormOf(prompt?.texts), active: prompt?.active ?? true, kind: prompt?.kind ?? 'text' };
 }
 
 export function promptProblem(form: PromptForm): MessageKey | null {
@@ -563,7 +565,7 @@ export function promptProblem(form: PromptForm): MessageKey | null {
 }
 
 export function promptCreateBody(form: PromptForm): Record<string, unknown> {
-  return { texts: textsOf(form.texts), active: form.active };
+  return { texts: textsOf(form.texts), active: form.active, ...(form.kind === 'voice' ? { kind: 'voice' } : {}) };
 }
 
 export function promptUpdateBody(form: PromptForm, prompt: AdminPrompt): Record<string, unknown> | null {

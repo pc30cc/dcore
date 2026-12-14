@@ -1,4 +1,5 @@
 import {
+  countEvents,
   FailClosedLimits,
   FakeSmsSender,
   JoseGoogleIdTokenVerifier,
@@ -14,6 +15,7 @@ import {
   type SmsSender,
 } from '@app/shared/server';
 import fp from 'fastify-plugin';
+import { IntegrityGate, type IntegrityDecoderFactory } from './integrity.js';
 import { AuthSettingsHolder } from './settings.js';
 
 /**
@@ -28,7 +30,9 @@ import { AuthSettingsHolder } from './settings.js';
  * - `app.google`: the Google ID-token verifier, null when
  *   GOOGLE_WEB_CLIENT_ID is unset;
  * - `app.authSettings`: the auth settings in memory (the config loader
- *   updates them).
+ *   updates them);
+ * - `app.integrity`: the Play Integrity check of a sign-in code request
+ *   (with the Play store's configuration in use when it runs).
  */
 
 declare module 'fastify' {
@@ -39,6 +43,7 @@ declare module 'fastify' {
     limits: FailClosedLimits;
     refreshGrace: RefreshGrace;
     google: GoogleIdTokenVerifier | null;
+    integrity: IntegrityGate;
   }
 }
 
@@ -50,6 +55,8 @@ export interface AuthServicesOptions {
   authSettings?: AuthSettingsHolder | undefined;
   /** The refresh grace (30 s); tests shorten it. */
   refreshGraceMs?: number | undefined;
+  /** Builds the Play Integrity decoder (tests); otherwise Google's decode endpoint. */
+  integrityDecoder?: IntegrityDecoderFactory | undefined;
 }
 
 export const authServicesPlugin = fp<AuthServicesOptions>(
@@ -78,6 +85,21 @@ export const authServicesPlugin = fp<AuthServicesOptions>(
     app.decorate('limits', new FailClosedLimits(app.redis));
     app.decorate('refreshGrace', new RefreshGrace({ redis: app.redis, keys: app.keys, graceMs: options.refreshGraceMs }));
     app.decorate('google', options.google ?? (google.webClientId ? new JoseGoogleIdTokenVerifier() : null));
+    const integrityLog = app.log.child({ component: 'integrity' });
+    app.decorate(
+      'integrity',
+      new IntegrityGate({
+        config: app.config.store.playIntegrity,
+        // Read per request: the providers runtime (registered later) holds the Play entry in use.
+        play: () => (app.hasDecorator('providers') ? app.providers.current().configs.play : app.config.store.play),
+        decoderOf: options.integrityDecoder,
+        count: (counter) => {
+          countEvents(app.redis, app.keys, { [counter]: 1 }).catch((error: unknown) => integrityLog.debug({ err: error }, 'integrity: not counted'));
+        },
+        log: integrityLog,
+      }),
+    );
+    if (app.config.store.playIntegrity) integrityLog.info({ certificates: app.config.store.playIntegrity.certDigests.length }, 'integrity: on');
   },
   { name: 'auth-services', fastify: '5.x' },
 );

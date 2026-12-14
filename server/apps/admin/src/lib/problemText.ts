@@ -8,6 +8,7 @@ import {
   ORIGINS_URL_MAX,
   PENALTY_MAX_DAYS,
   type AdminConflictReason,
+  type AdminErrorCode,
   type AdminFieldCode,
   type AdminForbiddenReason,
   type ErrorCode,
@@ -34,10 +35,13 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   processing: 'photos.processing',
   stale: 'texts.stale',
   lifted: 'appeals.lifted',
+  account_not_editable: 'basics.error.notEditable',
   self_change: 'admins.error.self',
   last_owner: 'admins.error.lastOwner',
   email_taken: 'admins.error.emailTaken',
   enroll_first: 'login.error.enrollFirst',
+  no_passkey: 'login.error.noPasskey',
+  passkey_exists: 'security.passkeys.exists',
   appearance_changed: 'appearance.conflict',
   hosts_changed: 'hosts.conflict',
   term_exists: 'terms.error.exists',
@@ -66,6 +70,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   // growth
   campaign_locked: 'campaign.error.locked',
   flag_exists: 'flags.error.keyTaken',
+  announcement_locked: 'announcement.error.locked',
+  too_many: 'announcement.error.tooMany',
 
   // app
   settings_changed: 'settings.conflict',
@@ -99,6 +105,8 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   automatic_ban: 'deviceBans.error.automatic',
   origin: 'login.error.origin',
   shadow_hidden: 'users.error.shadowHidden',
+  chats_restricted: 'user.export.error.messages',
+  support_restricted: 'user.export.error.support',
 
   // dashboard
 
@@ -131,6 +139,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   too_many_rows: 'audit.export.tooMany',
   unknown_role: 'admins.error.unknownRole',
   wrong: 'security.password.wrong',
+  passkey_invalid: 'security.passkeys.invalid',
   too_short: 'admins.error.passwordShort',
   too_long: 'admins.error.passwordLong',
   is_email: 'admins.error.passwordEmail',
@@ -172,6 +181,8 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   name_refused: 'action.error.nameRefused',
   unknown_report: 'holds.error.reportId',
   not_this_user: 'action.error.report',
+  under_age: 'basics.error.underAge',
+  not_their_ticket: 'basics.error.ticket',
   unknown_admin: 'report.error.unknownAdmin',
   unknown_user: 'holds.error.user',
   unknown_conversation: 'holds.error.conversationId',
@@ -210,13 +221,19 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   options_full: 'content.problem.optionsFull',
   catalogue_full: 'content.problem.catalogueFull',
   slots_full: 'content.problem.slotsFull',
-  voice_not_supported: 'content.problem.voice',
   text_locked: 'content.problem.locked',
   control_chars: 'content.problem.control',
   same_as_default: 'content.problem.same',
   format_invalid: 'content.problem.format',
   placeholder_unknown: 'content.problem.placeholder',
   store_named: 'content.problem.store',
+  unknown_field: 'content.problem.unknownField',
+  field_not_choice: 'content.problem.fieldNotChoice',
+  field_private: 'content.problem.fieldPrivate',
+  field_sensitive: 'content.problem.fieldSensitive',
+  field_off: 'content.problem.fieldOff',
+  unknown_option: 'content.problem.unknownOption',
+  option_off: 'content.problem.optionOff',
 
   // revenue
   archived_plan: 'grant.error.archivedPlan',
@@ -241,6 +258,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   fetch_limit: 'deck.error.fetchLimit',
   steps_order: 'deck.error.steps',
   quiet_empty: 'campaignRules.error.empty',
+  verification_unavailable: 'referrals.error.verification',
 
   // app
   out_of_range: 'appConfig.error.invalid',
@@ -289,8 +307,8 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   unknown_job: 'jobs.error.unknownJob',
 };
 
-/** The problem codes worded here; any other the panel treats by its HTTP status. */
-export const WORDED_CODES: readonly ErrorCode[] = [
+/** The problem codes worded here (the shared ones, and those only the admin API sends); any other the panel treats by its HTTP status. */
+export const WORDED_CODES: readonly (ErrorCode | AdminErrorCode)[] = [
   'bad_request',
   'validation_failed',
   'unauthorized',
@@ -313,6 +331,7 @@ export const WORDED_CODES: readonly ErrorCode[] = [
   'not_appealable',
   'field_invalid',
   'store_unavailable',
+  'passkey_invalid',
 ];
 
 function isFieldCode(code: string): code is AdminFieldCode {
@@ -418,6 +437,8 @@ function mainText(error: ApiError, t: Translate, locale: Locale): { text: string
       return say(t('enroll.alreadySet'));
     case 'otp_invalid':
       return say(t('login.error.code'));
+    case 'passkey_invalid':
+      return say(t('login.error.passkey'));
     case 'otp_locked':
       return say(t('login.error.locked'));
     case 'rate_limited':

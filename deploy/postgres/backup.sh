@@ -20,6 +20,21 @@
 # versioning shows) are named and the run ends with 64 once the local copy is
 # written and the old local copies removed, with nothing uploaded.
 #
+# Each run, however it ends once past the scrub below, leaves one row in the
+# table backup_runs of PG_DATABASE (migration 0061), written by an EXIT trap
+# from where the run stopped: 0 done; 1 no backup written (the settings
+# refused, the dump or the encryption failed); 2 written, the upload failed;
+# 3 written, the off-site settings cannot be used (the 64 above); 4 written
+# and uploaded, nothing pruned (the 75 above); 5 written, a prune ended with
+# another failure (the off-site one, or the removal of the old local copies).
+# With it: when the run started, the encrypted file's size, whether the file
+# went off-site (not set up, uploaded, not uploaded) and BACKUP_KEEP_DAYS
+# (none when the settings were refused); never a file name, URL, key or
+# host. One psql statement over the socket as POSTGRES_USER, under a
+# statement_timeout of 5 s, inserts it and deletes the rows older than 90
+# days. A record that fails (a database without the table, a timeout) prints
+# "pg-backup: run not recorded"; the run keeps its own exit status.
+#
 # Restore (the passphrase is asked on the terminal):
 #   gpg --pinentry-mode loopback --decrypt <file> | pg_restore -U postgres -d <database> --clean --if-exists
 # This is a daily
@@ -40,6 +55,46 @@ fi
 shift
 
 db="${PG_DATABASE:-app}"
+
+# The run's record (see the header): where the run stopped, read when it
+# exits. The trap never changes the exit status.
+started="$(date -u +%s)"
+size=''
+uploaded=0
+offsite_status=0
+prune_status=0
+recorded_keep_days=''
+record_run() {
+  local status=$? outcome offsite statement
+  set +eu
+  if [ -z "$size" ]; then outcome=1
+  elif [ -n "${BACKUP_S3_URL:-}" ] && [ "$offsite_status" -ne 0 ]; then outcome=3
+  elif [ -n "${BACKUP_S3_URL:-}" ] && [ "$uploaded" -ne 1 ]; then outcome=2
+  elif [ "$prune_status" -eq 75 ]; then outcome=4
+  elif [ "$prune_status" -ne 0 ] || [ "$status" -ne 0 ]; then outcome=5
+  else outcome=0
+  fi
+  if [ -z "${BACKUP_S3_URL:-}" ]; then offsite=0
+  elif [ "$uploaded" -eq 1 ]; then offsite=1
+  else offsite=2
+  fi
+  # Numbers only (the clock, stat and the checked keep days), or NULL.
+  case "$started" in '' | *[!0-9]*) started="$(date -u +%s)" ;; esac
+  case "$size" in '' | *[!0-9]*) size=NULL ;; esac
+  case "$recorded_keep_days" in '' | *[!0-9]*) recorded_keep_days=NULL ;; esac
+  statement="WITH gone AS (DELETE FROM public.backup_runs WHERE finished_at < now() - interval '90 days')
+    INSERT INTO public.backup_runs (started_at, outcome, size_bytes, offsite, keep_days)
+    VALUES (to_timestamp($started), $outcome, $size, $offsite, $recorded_keep_days)"
+  if ! PGOPTIONS='-c statement_timeout=5s' PGCONNECT_TIMEOUT=5 \
+      psql --no-psqlrc --quiet --no-password --set ON_ERROR_STOP=1 \
+        --host "${PGHOST_SOCKET:-/var/run/postgresql}" --username "${POSTGRES_USER:-postgres}" \
+        --dbname "$db" --command "$statement" > /dev/null; then
+    echo "pg-backup: run not recorded" >&2
+  fi
+  exit "$status"
+}
+trap record_run EXIT
+
 dir="${BACKUP_DIR:-/backups}"
 keep_days="${BACKUP_KEEP_DAYS:-14}"
 passphrase="${BACKUP_PASSPHRASE:-}"
@@ -54,13 +109,13 @@ if [ "$keep_days" -lt 1 ] || [ "$keep_days" -gt 3650 ]; then
   echo "pg-backup: BACKUP_KEEP_DAYS must be a number of days (1-3650)" >&2
   exit 64
 fi
+recorded_keep_days=$keep_days
 
 # The off-site settings, by the prune's rules, before anything is dumped or
 # uploaded (one signed read; an endpoint that does not answer is left to the upload).
 here="$(dirname "$0")"
 prune="$here/pg-backup-prune"
 [ -e "$prune" ] || prune="$here/backup-prune.sh"
-offsite_status=0
 if [ -n "${BACKUP_S3_URL:-}" ]; then
   "$BASH" "$prune" --check || offsite_status=$?
 fi
@@ -81,7 +136,6 @@ mv "$partial" "$file"
 size="$(stat -c %s "$file")"
 echo "pg-backup: wrote $file ($size bytes)"
 
-prune_status=0
 if [ -n "${BACKUP_S3_URL:-}" ] && [ "$offsite_status" -ne 0 ]; then
   echo "pg-backup: not uploaded off-site: the settings above cannot be used" >&2
   prune_status=$offsite_status
@@ -94,6 +148,7 @@ elif [ -n "${BACKUP_S3_URL:-}" ]; then
         --aws-sigv4 "aws:amz:$region:s3" \
         --header "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
         --upload-file "$file" "$target"
+  uploaded=1
   echo "pg-backup: uploaded to ${target%%\?*}"
   # The off-site copies older than keep_days, never the one just written.
   "$BASH" "$prune" "$(basename "$file")" || prune_status=$?

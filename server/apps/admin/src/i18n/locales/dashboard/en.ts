@@ -184,6 +184,28 @@ export const en = {
   'stats.conversion.d30': 'Within 30 days',
   'stats.conversion.store': '{store}: {count}',
 
+  'stats.sources.title': 'Sign-ups by install source',
+  'stats.sources.col.source': 'Install source',
+  'stats.sources.row': '{count} · {share}',
+
+  'stats.ltv.title': 'Lifetime value by install source',
+  'stats.ltv.d7': 'Within 7 days',
+  'stats.ltv.d30': 'Within 30 days',
+  'stats.ltv.d90': 'Within 90 days',
+  'stats.ltv.note':
+    'Net store revenue (payments less refunds) per sign-up, from the purchases paid within that many days of signing up. Each figure is written once, when the cohort is old enough: a refund after that is not taken back.',
+
+  'stats.arppu.title': 'Revenue per paying person',
+  'stats.arppu.col.month': 'Month',
+  'stats.arppu.payers': 'Paying people',
+  'stats.arppu.value': 'Per paying person',
+
+  'stats.renewals.title': 'Failed renewals',
+  'stats.renewals.failed': 'Failed',
+  'stats.renewals.recovered': 'Recovered',
+  'stats.renewals.share': 'Recovered of failed',
+  'stats.renewals.col': '{what}, {store}',
+
   'stats.moderation.title': 'Moderators',
   'stats.moderation.col.admin': 'Admin',
   'stats.moderation.col.decisions': 'Decisions',

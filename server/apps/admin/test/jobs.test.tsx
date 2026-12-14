@@ -1,18 +1,18 @@
-import { expandGrants, type AdminSystemHealth } from '@app/shared';
+import { expandGrants, type AdminBackupRun, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../src/i18n/messages';
 import { formatDateTime, formatTime, unbreakable } from '../src/lib/format';
-import { localMinuteOf } from '../src/lib/system';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
-import { deadLetter, health, partitions, queues, run, streams, task } from './systemFixtures';
+import { formatBytes, formatPeriodLength, formatShortSpan, localMinuteOf } from '../src/lib/system';
+import { adminWith, fakeApi, isolatedIn, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
+import { backups, deadLetter, health, partitions, queues, run, streams, task } from './systemFixtures';
 
 /**
  * `/system/jobs` (`system.read`): health, saving queues and their failed
  * entries, job queues and their failed groups, scheduled tasks and Run now,
- * partitions; each card read on its own; actions with `system.write` only;
- * nothing that names a person.
+ * partitions, backups; each card read on its own; actions with `system.write`
+ * only; nothing that names a person.
  */
 
 const OWNER = adminWith(expandGrants(['*']), ['superadmin']);
@@ -28,6 +28,7 @@ function api(handlers: Record<string, (call: Call) => unknown> = {}) {
     'GET /v1/admin/system/queues': () => queues(),
     'GET /v1/admin/system/streams': () => streams(),
     'GET /v1/admin/system/partitions': () => partitions(),
+    'GET /v1/admin/system/backups': () => backups(),
     'GET /v1/admin/system/streams/like/dead-letters': (call) =>
       call.query['cursor']
         ? { items: [deadLetter('1764320000000-0', { reason: 'malformed', kind: null })], nextCursor: null }
@@ -122,6 +123,41 @@ describe('the jobs page', () => {
     const h = await card('Health');
     expect(await h.findByText('Same server as the core')).toBeTruthy();
     expect(h.getByText(wholeText('2 kB · No memory limit'))).toBeTruthy();
+  });
+
+  it('shows the day\'s GIF searches against the cap, the cap reached in amber, and the switch off', async () => {
+    let view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/health': () => health({ gif: { day: '2026-11-28', calls: 1_234, cap: 20_000, enabled: true } }) }));
+    let h = await card('Health');
+    expect(await h.findByText('GIF searches today')).toBeTruthy();
+    expect(h.getByText('1,234 of 20,000')).toBeTruthy();
+    expect(h.queryByText('Cap reached')).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInAs(OWNER);
+    view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/health': () => health({ gif: { day: '2026-11-28', calls: 500, cap: 500, enabled: true } }) }));
+    h = await card('Health');
+    expect((await h.findByText('Cap reached')).closest('[data-slot="badge"]')?.className).toContain('warning');
+    view.unmount();
+    resetPanel();
+    signInAs(OWNER);
+    view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/health': () => health({ gif: { day: '2026-11-28', calls: null, cap: 20_000, enabled: false } }) }));
+    h = await card('Health');
+    expect(await h.findByText('Count not available')).toBeTruthy();
+    expect(h.getByText('Off')).toBeTruthy();
+    view.unmount();
+    resetPanel();
+    signInAs(OWNER);
+    // An API without the count: no tile.
+    renderPanel('/system/jobs', api());
+    h = await card('Health');
+    await h.findByText('Database');
+    expect(h.queryByText('GIF searches today')).toBeNull();
+  });
+
+  it('reads the GIF searches in Persian digits', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/health': () => health({ gif: { day: '2026-11-28', calls: 1_234, cap: 20_000, enabled: true } }) }), { locale: 'fa' });
+    expect(await screen.findByText('جستجوهای گیف امروز')).toBeTruthy();
+    expect(screen.getByText('۱٬۲۳۴ از ۲۰٬۰۰۰')).toBeTruthy();
   });
 
   it('shows the saving queues with their delay, amber past a minute, and failed entries in red', async () => {
@@ -657,10 +693,183 @@ describe('the jobs page', () => {
     await card('Job queues');
     await card('Health');
     await card('Saving queues');
-    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
+    await card('Backups');
+    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions', 'backups'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => {
       for (const [path, count] of Object.entries(before)) expect(fake.of(`GET /v1/admin/system/${path}`).length, path).toBeGreaterThan(count);
     });
+  });
+});
+
+describe('the backups card', () => {
+  type Scope = Awaited<ReturnType<typeof card>>;
+  const GB = 1024 ** 3;
+  /** A text as the default matcher reads it (any run of white space, U+00A0 and U+202F included, as one space). */
+  const plain = (text: string) => text.replace(/\s+/g, ' ');
+  /** A fact's value (its <dd>) by its label. */
+  const fact = (scope: Scope, label: string) => scope.getByText(label, { selector: 'dt' }).nextElementSibling!.textContent;
+  const line = (scope: Scope) => scope.getByText((_: string, element: Element | null) => element?.tagName === 'P' && element.hasAttribute('data-state'));
+  const runAt = (day: number, outcome: AdminBackupRun['outcome'], offsite: AdminBackupRun['offsite'], sizeBytes?: number): AdminBackupRun => ({
+    startedAt: `2026-11-${day}T03:10:00.000Z`,
+    finishedAt: `2026-11-${day}T03:11:00.000Z`,
+    outcome,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
+    offsite,
+  });
+
+  it('says they are up to date, with the last good backup, how long copies are kept and the newest runs in a table that scrolls inside the card', async () => {
+    renderPanel('/system/jobs', api());
+    const b = await card('Backups');
+    const state = line(b);
+    expect(state.textContent).toBe('Up to date');
+    expect(state.getAttribute('data-state')).toBe('ok');
+    expect(state.className).not.toMatch(/text-(warning|destructive)/);
+    // The last good backup: its time in the browser's time zone, kept on one line; its size and its off-site copy.
+    expect(fact(b, 'Last good backup')).toBe(unbreakable(formatDateTime('2026-11-28T03:12:40.000Z', 'en')));
+    expect(fact(b, 'Size')).toBe(formatBytes(3 * GB / 2, 'en'));
+    expect(fact(b, 'Size')).toBe('1.5 GB');
+    expect(fact(b, 'Off-site copy')).toBe('Uploaded');
+    expect(fact(b, 'Kept')).toBe(formatPeriodLength(14, 'day', 'en'));
+    expect(fact(b, 'Kept')).toBe('14 days');
+    // The card's own Updated and Refresh.
+    expect(b.getByText(/^Updated /)).toBeTruthy();
+    expect(b.getByRole('button', { name: 'Refresh backups' })).toBeTruthy();
+    // The runs, newest first: finished, took, result, size, off-site copy.
+    const table = b.getByRole('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    const [newest, failed, empty] = rows as [HTMLElement, HTMLElement, HTMLElement];
+    expect(cellOf(newest, 'Finished').textContent).toBe(unbreakable(formatDateTime('2026-11-28T03:12:40.000Z', 'en')));
+    expect(cellOf(newest, 'Took').textContent).toBe(formatShortSpan(160_000, 'en'));
+    expect(cellOf(newest, 'Result').textContent).toBe('Done');
+    expect(cellOf(newest, 'Result').querySelector('[data-slot="badge"]')!.className).toContain('bg-success-soft');
+    expect(cellOf(newest, 'Size').textContent).toBe('1.5 GB');
+    expect(cellOf(newest, 'Off-site copy').textContent).toBe('Uploaded');
+    expect(cellOf(failed, 'Took').textContent).toBe(formatShortSpan(65_000, 'en'));
+    expect(cellOf(failed, 'Result').textContent).toBe('Upload failed');
+    expect(cellOf(failed, 'Result').querySelector('[data-slot="badge"]')!.className).toContain('bg-destructive-soft');
+    expect(cellOf(failed, 'Size').textContent).toBe(formatBytes(1_500_000_000, 'en'));
+    expect(cellOf(failed, 'Off-site copy').textContent).toBe('Not uploaded');
+    // Under a second in milliseconds; no file, no size.
+    expect(cellOf(empty, 'Took').textContent).toBe('400 ms');
+    expect(cellOf(empty, 'Result').textContent).toBe('Not written');
+    expect(cellOf(empty, 'Size').textContent).toBe('—');
+    expect(cellOf(empty, 'Off-site copy').textContent).toBe('Not set up');
+    // The table scrolls inside the card, sideways and down past its capped height, under a header that stays on top.
+    const box = table.closest('[data-slot="table-container"]')!;
+    expect(box.className.split(' ')).toEqual(expect.arrayContaining(['overflow-x-auto', 'overflow-y-auto', 'max-h-[28rem]']));
+    expect(box.parentElement!.className.split(' ')).toContain('min-w-0');
+    expect(table.querySelector('thead')!.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'top-0']));
+    expect(box.closest('section')!.className.split(' ')).toContain('min-w-0');
+  });
+
+  it('says they are late in amber, naming when the last one was made', async () => {
+    const late = backups({ state: 'late', lastSuccessAt: '2026-11-26T03:11:00.000Z', runs: [runAt(26, 'done', 'none', GB)] });
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => late }));
+    const b = await card('Backups');
+    const state = line(b);
+    expect(state.textContent).toBe(`Late, last backup ${formatDateTime('2026-11-26T03:11:00.000Z', 'en')}`);
+    expect(state.className).toContain('text-warning');
+    expect(fact(b, 'Size')).toBe('1 GB');
+    expect(fact(b, 'Off-site copy')).toBe('Not set up');
+  });
+
+  it('says the last one failed and why: red without a usable off-site copy, amber when the copy was made but old ones stay', async () => {
+    const failing = backups({ state: 'failing', lastSuccessAt: '2026-11-20T03:11:00.000Z', runs: backups().runs.slice(1) });
+    const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => failing }));
+    let b = await card('Backups');
+    expect(line(b).textContent).toBe('Last backup failed: the upload failed');
+    expect(line(b).className).toContain('text-destructive');
+    // The last good backup is older than the runs listed: its time, but no size or off-site copy to show.
+    expect(fact(b, 'Last good backup')).toBe(unbreakable(formatDateTime('2026-11-20T03:11:00.000Z', 'en')));
+    expect(fact(b, 'Size')).toBe('—');
+    expect(fact(b, 'Off-site copy')).toBe('—');
+    view.unmount();
+
+    // Every result and off-site word, each pill in its tone.
+    const all = backups({
+      state: 'failing',
+      runs: [
+        runAt(28, 'offsite_kept', 'uploaded', 2048),
+        runAt(27, 'prune_failed', 'uploaded', 2048),
+        runAt(26, 'offsite_settings', 'not_uploaded', 2048),
+        runAt(25, 'upload_failed', 'not_uploaded', 2048),
+        runAt(24, 'not_written', 'none'),
+        runAt(23, 'done', 'uploaded', 2048),
+      ],
+      lastSuccessAt: '2026-11-23T03:11:00.000Z',
+    });
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => all }));
+    b = await card('Backups');
+    expect(line(b).textContent).toBe('Last backup failed: the bucket keeps versions or locks files, so old copies stay');
+    expect(line(b).className).toContain('text-warning');
+    const rows = within(b.getByRole('table')).getAllByRole('row').slice(1);
+    const results = rows.map((row) => [cellOf(row, 'Result').textContent, /bg-(\w+)-soft/.exec(cellOf(row, 'Result').querySelector('[data-slot="badge"]')!.className)![1], cellOf(row, 'Off-site copy').textContent]);
+    expect(results).toEqual([
+      ['Old off-site copies kept', 'warning', 'Uploaded'],
+      ['Old copies not removed', 'warning', 'Uploaded'],
+      ['Off-site settings unusable', 'destructive', 'Not uploaded'],
+      ['Upload failed', 'destructive', 'Not uploaded'],
+      ['Not written', 'destructive', 'Not set up'],
+      ['Done', 'success', 'Uploaded'],
+    ]);
+    expect(fact(b, 'Size')).toBe(formatBytes(2048, 'en'));
+  });
+
+  it('says no backup is recorded yet, naming the scheduled task, with no table', async () => {
+    const none: AdminSystemBackups = { keepDays: 30, state: 'never', runs: [] };
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => none }));
+    const b = await card('Backups');
+    expect(line(b).textContent).toBe('No backup recorded yet');
+    expect(line(b).className).toContain('text-warning');
+    const hint = b.getByText(wholeText('The scheduled task pg-backup records each run here.'));
+    expect(isolatedIn(hint)).toEqual(['pg-backup']);
+    expect(fact(b, 'Last good backup')).toBe('None yet');
+    expect(fact(b, 'Size')).toBe('—');
+    expect(fact(b, 'Off-site copy')).toBe('—');
+    expect(fact(b, 'Kept')).toBe('30 days');
+    expect(b.queryByRole('table')).toBeNull();
+  });
+
+  it('shows grey rows while it loads, and its error with a retry on its own', async () => {
+    const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => new Promise(() => undefined) }));
+    expect((await card('Backups', { loaded: false })).getByText('Loading…')).toBeTruthy();
+    view.unmount();
+
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => problem(503, 'service_unavailable') }));
+    const b = await card('Backups');
+    expect(await b.findByText('It could not be loaded')).toBeTruthy();
+    expect(b.queryByText(/^Updated /)).toBeNull();
+    expect(await (await card('Partitions')).findByText('Messages')).toBeTruthy();
+  });
+
+  it('reads the backups again on its own Refresh, and nothing else', async () => {
+    const fake = api();
+    const user = userEvent.setup();
+    renderPanel('/system/jobs', fake);
+    const b = await card('Backups');
+    await card('Partitions');
+    const before = { backups: fake.of('GET /v1/admin/system/backups').length, partitions: fake.of('GET /v1/admin/system/partitions').length };
+    await user.click(b.getByRole('button', { name: 'Refresh backups' }));
+    await waitFor(() => expect(fake.of('GET /v1/admin/system/backups').length).toBeGreaterThan(before.backups));
+    expect(fake.of('GET /v1/admin/system/partitions')).toHaveLength(before.partitions);
+  });
+
+  it('reads in Persian with Persian digits, no Latin letter or digit left', async () => {
+    renderPanel('/system/jobs', api(), { locale: 'fa' });
+    const b = await card(messages.fa['jobs.backups.title']);
+    expect(line(b).textContent).toBe(messages.fa['jobs.backups.state.ok']);
+    expect(fact(b, messages.fa['jobs.backups.lastGood'])).toBe(unbreakable(formatDateTime('2026-11-28T03:12:40.000Z', 'fa')));
+    expect(fact(b, messages.fa['jobs.backups.col.size'])).toBe(formatBytes(3 * GB / 2, 'fa'));
+    expect(fact(b, messages.fa['jobs.backups.col.offsite'])).toBe(messages.fa['jobs.backups.offsite.uploaded']);
+    expect(fact(b, messages.fa['jobs.backups.kept'])).toBe(formatPeriodLength(14, 'day', 'fa'));
+    expect(fact(b, messages.fa['jobs.backups.kept'])).toMatch(/^۱۴ /);
+    const rows = within(b.getByRole('table')).getAllByRole('row').slice(1);
+    expect(cellOf(rows[1]!, messages.fa['jobs.backups.col.result']).textContent).toBe(messages.fa['jobs.backups.outcome.upload_failed']);
+    expect(cellOf(rows[2]!, messages.fa['jobs.backups.col.took']).textContent).toBe(formatShortSpan(400, 'fa'));
+    const text = b.getByRole('heading', { level: 2 }).closest('section')!.textContent;
+    expect(plain(text)).not.toMatch(/[A-Za-z0-9]/);
+    expect(text).toMatch(/[۰-۹]/);
   });
 });

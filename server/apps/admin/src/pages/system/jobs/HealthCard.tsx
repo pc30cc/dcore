@@ -1,6 +1,6 @@
 import type { AdminSystemHealth } from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Activity, ChevronDown, Cpu, Database, HeartPulse, Layers, MemoryStick, Server, type LucideIcon } from 'lucide-react';
+import { Activity, ChevronDown, Cpu, Database, HeartPulse, ImagePlay, Layers, MemoryStick, Server, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CardBody } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +16,8 @@ type Valkey = Health['valkey'][number];
 
 /**
  * The database and both Valkey instances (up or down, how fast, Valkey's
- * memory), the job runner's beat, and the processes heard from in the last
+ * memory), the job runner's beat, the day's GIF searches sent to the
+ * provider against their cap, and the processes heard from in the last
  * 90 seconds: the background workers and the servers, each with the
  * settings version it has loaded (behind the current one in amber).
  */
@@ -76,9 +77,9 @@ function Memory({ valkey }: { valkey: Valkey }) {
 }
 
 /** One of the services the panel and the workers stand on: its chip and name, its state, and what more it says. */
-function ServiceTile({ icon, label, children, below }: { icon: LucideIcon; label: string; children: ReactNode; below?: ReactNode }) {
+function ServiceTile({ icon, label, children, below, className }: { icon: LucideIcon; label: string; children: ReactNode; below?: ReactNode; className?: string }) {
   return (
-    <li className="grid min-w-0 content-start gap-3 rounded-xl border bg-muted/40 p-3.5">
+    <li className={cn('grid min-w-0 content-start gap-3 rounded-xl border bg-muted/40 p-3.5', className)}>
       <span className="flex min-w-0 items-center gap-2.5">
         <IconChip icon={icon} />
         <span className="min-w-0 text-sm font-semibold">{label}</span>
@@ -95,7 +96,7 @@ function Services({ health }: { health: Health }) {
   const core = valkey('core');
   const cache = valkey('cache');
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <ul className={cn('grid gap-3 sm:grid-cols-2', health.gif ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
       <ServiceTile icon={Database} label={t('jobs.health.database')}>
         <Up up={health.database.status === 'up'} latencyMs={health.database.latencyMs} />
       </ServiceTile>
@@ -120,7 +121,44 @@ function Services({ health }: { health: Health }) {
           </Badge>
         )}
       </ServiceTile>
+      {health.gif && <GifTile gif={health.gif} />}
     </ul>
+  );
+}
+
+/** The day's (UTC) GIF searches sent to the provider and the cap past which only kept answers are served. */
+function GifTile({ gif }: { gif: NonNullable<Health['gif']> }) {
+  const { t, locale } = useI18n();
+  const capped = gif.calls !== null && gif.calls >= gif.cap;
+  const share = gif.calls === null ? null : gif.cap === 0 ? 1 : Math.min(1, gif.calls / gif.cap);
+  return (
+    <ServiceTile
+      icon={ImagePlay}
+      label={t('jobs.health.gif')}
+      className="sm:col-span-2 xl:col-span-1"
+      below={
+        share !== null && (
+          <div className="h-1.5 overflow-hidden rounded-full bg-accent" aria-hidden="true">
+            <div className={cn('h-full rounded-full', capped ? BAR.red : BAR.green)} style={{ width: `${Math.max(2, share * 100)}%` }} />
+          </div>
+        )
+      }
+    >
+      {gif.calls === null ? (
+        <span className="text-sm text-muted-foreground">{t('jobs.health.gif.unknown')}</span>
+      ) : (
+        <span className="text-sm tabular-nums">{t('jobs.health.gif.count', { calls: formatNumber(gif.calls, locale), cap: formatNumber(gif.cap, locale) })}</span>
+      )}
+      {!gif.enabled ? (
+        <Badge variant="muted">{t('jobs.health.gif.off')}</Badge>
+      ) : (
+        capped && (
+          <Badge variant="warning" dot>
+            {t('jobs.health.gif.capped')}
+          </Badge>
+        )
+      )}
+    </ServiceTile>
   );
 }
 

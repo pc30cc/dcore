@@ -1,4 +1,4 @@
-import { ACTIVE_DAY_TTL_SECONDS, DailyMarks, utcDay } from '@app/shared/server';
+import { ACTIVE_DAY_TTL_SECONDS, DailyMarks, RECENTLY_ACTIVE_SLOT_MS, RECENTLY_ACTIVE_TTL_SECONDS, utcDay } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 
@@ -14,6 +14,11 @@ import fp from 'fastify-plugin';
  * background (push registration, purchase sync and restore, the token
  * refresh, the ring report) says `config: { activity: false }`.
  * Registered right after the deny list, so a revoked token marks nothing.
+ *
+ * The same requests note when the person was last here, to the minute
+ * (`act:<uid>`, kv-cache, 1 h), at most once per 5 minutes per person per
+ * process: Explore's online tab keeps the people noted lately. Not awaited
+ * either; a failed write is tried again by the next request.
  */
 
 declare module 'fastify' {
@@ -34,12 +39,21 @@ export interface ActivityPluginOptions {
 export const activityPlugin = fp<ActivityPluginOptions>(
   async (app, { userIdOf, now = Date.now, cap }) => {
     const marks = new DailyMarks({ cap });
+    const recent = new DailyMarks({ cap });
     app.addHook('onRequest', async (request: FastifyRequest) => {
       const principal = request.principal;
       if (principal?.kind !== 'app' || request.routeOptions.config?.activity === false) return;
       const uid = userIdOf(principal.subject);
       if (uid === null) return;
-      const day = utcDay(now());
+      const at = now();
+      const slot = String(Math.floor(at / RECENTLY_ACTIVE_SLOT_MS));
+      if (recent.mark(slot, uid)) {
+        app.cache.set(app.keys.recentlyActive(uid), String(Math.floor(at / 60_000) * 60), 'EX', RECENTLY_ACTIVE_TTL_SECONDS).catch((error: unknown) => {
+          recent.forget(slot, uid);
+          request.log.debug({ err: error }, 'recent activity not noted');
+        });
+      }
+      const day = utcDay(at);
       if (!marks.mark(day, uid)) return;
       const key = app.keys.activeDay(day);
       app.redis

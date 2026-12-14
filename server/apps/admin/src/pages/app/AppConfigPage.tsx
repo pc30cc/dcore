@@ -9,13 +9,46 @@ import { useAppConfig } from '@/lib/appSettings';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { PendingPage } from './PendingPage';
-import { CallsCard, CountriesCard, LegalCard, LimitsCard, MaintenanceCard, RetentionCard, SignupCard, VersionsCard, type CardNotice } from './ConfigCards';
+import {
+  CallsCard,
+  CountriesCard,
+  EmergencyCard,
+  GifCard,
+  LegalCard,
+  LimitsCard,
+  MaintenanceCard,
+  NudgeCard,
+  ProfileLinksCard,
+  QuickPassCard,
+  RetentionCard,
+  SignupCard,
+  SpamCard,
+  VersionsCard,
+  ViewOnceCard,
+  type CardNotice,
+} from './ConfigCards';
 
-type CardId = 'versions' | 'maintenance' | 'signup' | 'calls' | 'countries' | 'limits' | 'legal' | 'retention';
+type CardId =
+  | 'versions'
+  | 'maintenance'
+  | 'signup'
+  | 'calls'
+  | 'gif'
+  | 'viewOnce'
+  | 'nudge'
+  | 'quickPass'
+  | 'profileLinks'
+  | 'countries'
+  | 'limits'
+  | 'legal'
+  | 'emergency'
+  | 'spam'
+  | 'retention';
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
- * sign-up, calls, countries, limits, legal, retention). A key the API does
+ * sign-up, calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
+ * reports, retention). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
  * last refusal lives here, so it outlives that.
@@ -51,11 +84,18 @@ export function AppConfigPage() {
         {items['app.maintenance'] && <MaintenanceCard key={versionOf('app.maintenance')} item={items['app.maintenance']} {...notice('maintenance')} />}
         {items['onboarding.waitlist'] && <SignupCard key={versionOf('onboarding.waitlist')} item={items['onboarding.waitlist']} {...notice('signup')} />}
         {items['calls.enabled'] && <CallsCard key={versionOf('calls.enabled')} item={items['calls.enabled']} {...notice('calls')} />}
+        {items['chat.gif'] && <GifCard key={versionOf('chat.gif')} item={items['chat.gif']} {...notice('gif')} />}
+        {items['chat.view_once_days'] && <ViewOnceCard key={versionOf('chat.view_once_days')} item={items['chat.view_once_days']} {...notice('viewOnce')} />}
+        {items['chat.nudge'] && <NudgeCard key={versionOf('chat.nudge')} item={items['chat.nudge']} {...notice('nudge')} />}
+        {items['deck.quick_pass_ms'] && <QuickPassCard key={versionOf('deck.quick_pass_ms')} item={items['deck.quick_pass_ms']} {...notice('quickPass')} />}
+        {items['profile.links'] && <ProfileLinksCard key={versionOf('profile.links')} item={items['profile.links']} {...notice('profileLinks')} />}
         {items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
         {items['limits.rates'] && <LimitsCard key={versionOf('limits.rates')} item={items['limits.rates']} {...notice('limits')} />}
         {items['legal.versions'] && items['safety.child_safety_contact'] && (
           <LegalCard key={versionOf('legal.versions', 'safety.child_safety_contact')} versions={items['legal.versions']} contact={items['safety.child_safety_contact']} {...notice('legal')} />
         )}
+        {items['safety.emergency'] && <EmergencyCard key={versionOf('safety.emergency')} item={items['safety.emergency']} {...notice('emergency')} />}
+        {items.spam && <SpamCard key={versionOf('spam')} item={items.spam} {...notice('spam')} />}
         {retention.length > 0 && <RetentionCard key={retention.map((item) => item.version).join(':')} items={items} {...notice('retention')} />}
       </div>
     </div>

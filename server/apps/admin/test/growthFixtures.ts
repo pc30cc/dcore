@@ -1,6 +1,8 @@
 import {
   DECK_WEIGHT_DEFAULTS,
   deckWeightKeys,
+  type AdminAnnouncement,
+  type AdminAnnouncementSummary,
   type AdminCampaign,
   type AdminCampaignAudience,
   type AdminCampaignSettings,
@@ -16,7 +18,7 @@ import {
 } from '@app/shared';
 import { adminWith } from './panel';
 
-/** Push campaigns, feature flags and the deck's settings as the admin API answers them, for the growth pages' tests. */
+/** Push campaigns, in-app announcements, feature flags and the deck's settings as the admin API answers them, for the growth pages' tests. */
 
 /** The seeded marketing role (`campaigns.*`, content.read, dashboard.read), expanded. */
 export const MARKETING: Permission[] = ['campaigns.read', 'campaigns.write', 'campaigns.send', 'content.read', 'dashboard.read'];
@@ -54,6 +56,52 @@ export function campaignOf(id: string, overrides: Partial<AdminCampaign> = {}): 
     createdBy: MINA,
     updatedBy: MINA,
     results: null,
+    ...overrides,
+  };
+}
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** An instant `days` from now, on its minute (the editor's precision). */
+export function daysFromNow(days: number): string {
+  return new Date(Math.floor((Date.now() + days * DAY) / MINUTE) * MINUTE).toISOString();
+}
+
+export function announcementSummaryOf(id: string, overrides: Partial<AdminAnnouncementSummary> = {}): AdminAnnouncementSummary {
+  return {
+    id,
+    name: `Announcement ${id}`,
+    kind: 'banner',
+    status: 'draft',
+    store: null,
+    languages: ['en'],
+    startsAt: daysFromNow(1),
+    endsAt: daysFromNow(8),
+    updatedAt: '2026-12-09T08:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function announcementOf(id: string, overrides: Partial<AdminAnnouncement> = {}): AdminAnnouncement {
+  return {
+    id,
+    rev: 2,
+    name: 'Voice prompts',
+    kind: 'banner',
+    status: 'draft',
+    store: null,
+    texts: { en: { title: 'Voice prompts are here', body: 'Answer a prompt with your voice.', action: 'Try it' } },
+    link: { to: 'profile_edit' },
+    audience: { plans: 'any', minVersion: null, maxVersion: null },
+    startsAt: daysFromNow(1),
+    endsAt: daysFromNow(8),
+    dismissible: true,
+    createdAt: '2026-12-08T08:00:00.000Z',
+    updatedAt: '2026-12-09T08:00:00.000Z',
+    createdBy: MINA,
+    updatedBy: MINA,
+    counts: null,
     ...overrides,
   };
 }
@@ -97,7 +145,7 @@ export function flagListOf(items: AdminFlag[]): AdminFlagList {
   return { items, catalog: [{ key: 'deck.trial', rules: ['countries', 'stores', 'plans'] }], plans: PLAN_CHOICES };
 }
 
-const REFILL = { queueSize: 200, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14] };
+const REFILL = { queueSize: 200, refillBelow: 50, fetchLimit: 800, maxIdleDays: 30, idleSteps: [7, 14], likerChance: 0, dailyShowCap: 0 };
 
 export function deckOf(overrides: Partial<AdminDeckSettings> = {}): AdminDeckSettings {
   return {
@@ -136,6 +184,7 @@ export function previewOf(withProposed: boolean): AdminDeckPreview {
     seenDropped: 12,
     filteredOut: 30,
     likersHidden: 2,
+    capped: 0,
     current,
     proposed: withProposed ? [entry('ccccccccccccc', 1, 2.9), entry('aaaaaaaaaaaaa', 2, 2.4), entry('ddddddddddddd', 3, 2.0)] : null,
   };

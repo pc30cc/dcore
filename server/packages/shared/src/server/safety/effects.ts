@@ -12,6 +12,7 @@ import type { PublicIds } from '../ids/publicId.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { bumpVersion } from '../kv/versions.js';
 import { clearPairLikes } from '../social/likes.js';
+import { forgetViews } from '../social/views.js';
 import { MATCH_ENDED_TTL_SECONDS } from '../social/matches.js';
 
 /**
@@ -117,11 +118,12 @@ export async function dropPairFromDecks(kv: SafetyKv, a: string, b: string): Pro
 /**
  * The Valkey side of a block: the pair's block marker (a like between them
  * from now on enters no bucket), likes both ways, both deck queues, the
- * conversation it ended.
+ * conversation it ended, and both sides' Second Look and profile views.
  */
 export async function applyBlockKv(kv: SafetyKv, actorId: string, targetId: string, ended: EndedConversationRef | null): Promise<BlockKvResult> {
   await kv.redis.set(kv.keys.likesBlocked(actorId, targetId), 1);
   await clearPairLikes(kv.redis, kv.keys, actorId, targetId);
+  await forgetViews(kv.redis, kv.keys, actorId, targetId);
   const decks = await dropPairFromDecks(kv, actorId, targetId);
   if (ended) await endConversations(kv, [ended]);
   return decks;

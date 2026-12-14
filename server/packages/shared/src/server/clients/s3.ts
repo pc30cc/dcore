@@ -9,6 +9,7 @@ import {
   ProviderError,
   readCapped,
   readPrefix,
+  readPrefixBytes,
   type Fetch,
 } from './http.js';
 
@@ -62,6 +63,11 @@ export interface StorageCallOptions {
 export interface GetObjectOptions extends StorageCallOptions {
   /** A body longer than this is refused (`too_large`): announced by `content-length`, or cut off while streaming. */
   maxBytes?: number | undefined;
+  /**
+   * Only the object's first bytes, at most this many (a ranged GET; a store that ignores the range is read only
+   * that far). `maxBytes` does not apply then.
+   */
+  firstBytes?: number | undefined;
 }
 
 export interface PutObjectOptions extends StorageCallOptions {
@@ -485,12 +491,21 @@ export class S3Storage implements ObjectStorage {
   async getObject(bucket: string, key: string, options: GetObjectOptions = {}): Promise<Uint8Array | null> {
     const maxBytes = options.maxBytes ?? S3_LIMITS.defaultMaxBytes;
     if (!Number.isInteger(maxBytes) || maxBytes < 0) throw new RangeError('maxBytes must be a whole number of bytes');
-    const response = await this.objectRequest('GET', 'GET', bucket, key, { signal: options.signal });
+    const first = options.firstBytes;
+    if (first !== undefined && (!Number.isInteger(first) || first < 1 || first > S3_LIMITS.errorBytes)) throw new RangeError('firstBytes must be 1-2048');
+    const headers = first === undefined ? undefined : { range: `bytes=0-${first - 1}` };
+    const response = await this.objectRequest('GET', 'GET', bucket, key, { signal: options.signal, ...(headers ? { headers } : {}) });
     if (response.status === 404) {
       await discardBody(response, S3_LIMITS.errorBytes);
       return null;
     }
+    // An empty object answers a range with 416: it has no first bytes.
+    if (first !== undefined && response.status === 416) {
+      await discardBody(response, S3_LIMITS.errorBytes);
+      return new Uint8Array();
+    }
     if (!response.ok) return this.fail('GET', response, options.signal);
+    if (first !== undefined) return readPrefixBytes(response, first);
     return this.readBody('GET', response, maxBytes, options.signal);
   }
 
@@ -597,6 +612,7 @@ export class FakeObjectStorage implements ObjectStorage {
 
   async getObject(bucket: string, key: string, options: GetObjectOptions = {}): Promise<Uint8Array | null> {
     const body = this.objects.get(FakeObjectStorage.id(bucket, key))?.body ?? null;
+    if (options.firstBytes !== undefined) return body === null ? null : body.slice(0, options.firstBytes);
     const maxBytes = options.maxBytes ?? S3_LIMITS.defaultMaxBytes;
     if (body !== null && body.length > maxBytes) throw new ProviderError('s3', 'GET too_large', { status: 200, retryable: false, code: 'too_large' });
     return body;

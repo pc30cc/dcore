@@ -82,7 +82,7 @@ export function ChatBubble({
           {badges}
           {kind !== undefined && kind !== 'text' && <Badge variant="outline">{t(`messageKind.${kind}` as MessageKey)}</Badge>}
           {flags.map((flag) => (
-            <Badge key={flag} variant={flag === 'risky' ? 'warning' : 'outline'}>
+            <Badge key={flag} variant={flag === 'risky' || flag === 'harsh' ? 'warning' : 'outline'}>
               {t(`messageFlag.${flag}` as MessageKey)}
             </Badge>
           ))}

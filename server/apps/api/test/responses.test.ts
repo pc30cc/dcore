@@ -55,6 +55,8 @@ const ACCOUNT_ROUTES: [method: string, path: string, status: string][] = [
   ['get', '/v1/me/consents', '200'],
   ['put', '/v1/me/consents/{kind}', '200'],
   ['put', '/v1/me/location', '200'],
+  ['put', '/v1/me/travel', '200'],
+  ['delete', '/v1/me/travel', '200'],
   ['get', '/v1/cities', '200'],
   ['post', '/v1/realtime/token', '200'],
   ['get', '/v1/me/moderation', '200'],

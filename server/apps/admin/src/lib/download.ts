@@ -26,3 +26,19 @@ export function saveBlob(blob: Blob, name: string): void {
   // Late enough for every browser to have started the save (some cancel it when the address goes at once).
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
+
+/**
+ * Follows a signed link to a file kept in storage (a person's data export,
+ * an archive the browser saves rather than shows). The link is short-lived
+ * and asked for just before, never kept by the panel; it is followed in
+ * place, since a new tab opened after that request would be blocked as a
+ * pop-up.
+ */
+export function openSignedLink(url: string): void {
+  const link = document.createElement('a');
+  link.href = url;
+  link.rel = 'noreferrer';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}

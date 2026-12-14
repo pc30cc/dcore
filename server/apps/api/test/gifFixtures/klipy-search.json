@@ -1,0 +1,91 @@
+{
+  "result": true,
+  "data": {
+    "data": [
+      {
+        "id": 3780239867459457,
+        "slug": "happy-dance-7Hq2vX9mRt",
+        "title": "Happy Dance",
+        "type": "gif",
+        "tags": ["happy", "dance"],
+        "blur_preview": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD",
+        "file": {
+          "hd": {
+            "gif": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/ZnDJV0bi.gif", "width": 498, "height": 280, "size": 2641920 },
+            "webp": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/ZnDJV0bi.webp", "width": 498, "height": 280, "size": 771200 },
+            "jpg": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/ZnDJV0bi.jpg", "width": 498, "height": 280, "size": 19450 },
+            "mp4": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/ZnDJV0bi.mp4", "width": 498, "height": 280, "size": 502100 },
+            "webm": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/ZnDJV0bi.webm", "width": 498, "height": 280, "size": 139300 }
+          },
+          "md": {
+            "gif": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/md/ZnDJV0bi.gif", "width": 360, "height": 202, "size": 1440120 },
+            "webp": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/md/ZnDJV0bi.webp", "width": 360, "height": 202, "size": 651300 },
+            "jpg": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/md/ZnDJV0bi.jpg", "width": 360, "height": 202, "size": 19810 }
+          },
+          "sm": {
+            "gif": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/sm/ZnDJV0bi.gif", "width": 220, "height": 124, "size": 210940 },
+            "webp": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/sm/ZnDJV0bi.webp", "width": 220, "height": 124, "size": 119800 },
+            "jpg": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/sm/ZnDJV0bi.jpg", "width": 220, "height": 124, "size": 6140 },
+            "mp4": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/sm/ZnDJV0bi.mp4", "width": 220, "height": 124, "size": 87010 }
+          },
+          "xs": {
+            "gif": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/xs/ZnDJV0bi.gif", "width": 120, "height": 68, "size": 65530 },
+            "webp": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/xs/ZnDJV0bi.webp", "width": 120, "height": 68, "size": 35840 },
+            "jpg": { "url": "https://static.klipy.com/ii/4e7bea9f/5c/3f/xs/ZnDJV0bi.jpg", "width": 120, "height": 68, "size": 2050 }
+          }
+        }
+      },
+      {
+        "type": "ad",
+        "content": "<div class=\"ad\"></div>",
+        "width": 300,
+        "height": 250
+      },
+      {
+        "id": 3780239867459458,
+        "slug": "big-wave-Pz4c_Lw81a",
+        "title": "Big Wave",
+        "type": "gif",
+        "file": {
+          "sm": {
+            "webp": { "url": "https://static.klipy.com/ii/91aa02/77/10/sm/Kq8xN2.webp", "width": 220, "height": 220, "size": 1612000 },
+            "gif": { "url": "https://static.klipy.com/ii/91aa02/77/10/sm/Kq8xN2.gif", "width": 220, "height": 220, "size": 3120000 },
+            "jpg": { "url": "https://static.klipy.com/ii/91aa02/77/10/sm/Kq8xN2.jpg", "width": 220, "height": 220, "size": 7210 }
+          },
+          "xs": {
+            "webp": { "url": "https://static.klipy.com/ii/91aa02/77/10/xs/Kq8xN2.webp", "width": 120, "height": 120, "size": 402000 },
+            "gif": { "url": "https://static.klipy.com/ii/91aa02/77/10/xs/Kq8xN2.gif", "width": 120, "height": 120, "size": 810000 },
+            "jpg": { "url": "https://static.klipy.com/ii/91aa02/77/10/xs/Kq8xN2.jpg", "width": 120, "height": 120, "size": 2400 }
+          }
+        }
+      },
+      {
+        "id": 3780239867459459,
+        "slug": "elsewhere-1",
+        "title": "Served elsewhere",
+        "type": "gif",
+        "file": {
+          "sm": {
+            "webp": { "url": "https://cdn.other.example/sm/elsewhere.webp", "width": 220, "height": 124, "size": 90000 },
+            "jpg": { "url": "https://cdn.other.example/sm/elsewhere.jpg", "width": 220, "height": 124, "size": 5000 }
+          }
+        }
+      },
+      {
+        "id": 3780239867459460,
+        "slug": "no-still",
+        "title": "No still",
+        "type": "gif",
+        "file": {
+          "sm": {
+            "webp": { "url": "https://static.klipy.com/ii/0b/sm/nostill.webp", "width": 220, "height": 124, "size": 90000 }
+          }
+        }
+      }
+    ],
+    "current_page": 1,
+    "per_page": 24,
+    "has_next": true,
+    "meta": { "item_min_width": 50, "ad_max_resize_percent": 0 }
+  }
+}

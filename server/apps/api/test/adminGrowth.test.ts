@@ -323,17 +323,30 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       version: string;
       weights: Record<string, number>;
       trialWeights: null;
-      refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[] };
+      refill: { queueSize: number; refillBelow: number; fetchLimit: number; maxIdleDays: number; idleSteps: number[]; likerChance: number; dailyShowCap: number };
       passReturnDays: number;
       trialFlag: { exists: boolean };
     }>();
     expect(read.weights).toMatchObject({ dist: 1, boost: 2, shuffle: 0.6 });
-    expect(read.refill).toEqual({ queueSize: 200, refillBelow: 30, fetchLimit: 600, maxIdleDays: 45, idleSteps: [3, 14] });
+    // The seeded row has neither the liker chance nor the show cap: both read as neutral.
+    expect(read.refill).toEqual({ queueSize: 200, refillBelow: 30, fetchLimit: 600, maxIdleDays: 45, idleSteps: [3, 14], likerChance: 0, dailyShowCap: 0 });
     const body = { baseVersion: read.version, weights: read.weights, trialWeights: null, refill: read.refill, passReturnDays: read.passReturnDays };
-    const bad = await as(chief, 'PUT', '/v1/admin/deck', { ...body, weights: { ...read.weights, load: 11 }, refill: { ...read.refill, refillBelow: 300, idleSteps: [14, 3] } });
+    const bad = await as(chief, 'PUT', '/v1/admin/deck', {
+      ...body,
+      weights: { ...read.weights, load: 11 },
+      refill: { ...read.refill, refillBelow: 300, idleSteps: [14, 3], likerChance: 1.5, dailyShowCap: 19 },
+    });
     expect((json(bad)['errors'] as { code: string; pointer: string }[]).map((e) => `${e.pointer} ${e.code}`)).toEqual(
-      expect.arrayContaining(['/weights/load out_of_range', '/refill/refillBelow refill_below', '/refill/idleSteps steps_order']),
+      expect.arrayContaining([
+        '/weights/load out_of_range',
+        '/refill/refillBelow refill_below',
+        '/refill/idleSteps steps_order',
+        '/refill/likerChance out_of_range',
+        '/refill/dailyShowCap out_of_range',
+      ]),
     );
+    const over = await as(chief, 'PUT', '/v1/admin/deck', { ...body, refill: { ...read.refill, likerChance: -0.01, dailyShowCap: 100_001 } });
+    expect((json(over)['errors'] as { code: string; pointer: string }[]).map((e) => `${e.pointer} ${e.code}`).sort()).toEqual(['/refill/dailyShowCap out_of_range', '/refill/likerChance out_of_range']);
     const ok = await as(chief, 'PUT', '/v1/admin/deck', { ...body, trialWeights: { ...read.weights, recip: 2.345 }, passReturnDays: 21 });
     expect(ok.statusCode, ok.body).toBe(200);
     expect(ok.json<{ trialWeights: Record<string, number>; passReturnDays: number }>()).toMatchObject({ trialWeights: { recip: 2.35 }, passReturnDays: 21 });
@@ -387,6 +400,38 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(back.statusCode, back.body).toBe(200);
   });
 
+  it('saves the liker chance (two decimals) and the daily show cap (0 or 20 to 100000) in the refill row, in the version, and the API reads them', async () => {
+    type Deck = { version: string; weights: Record<string, number>; trialWeights: Record<string, number> | null; refill: Record<string, unknown>; passReturnDays: number };
+    const get = async () => (await as(chief, 'GET', '/v1/admin/deck')).json<Deck>();
+    const put = (base: Deck, refill: Record<string, unknown>) =>
+      as(chief, 'PUT', '/v1/admin/deck', { baseVersion: base.version, weights: base.weights, trialWeights: base.trialWeights, refill: { ...base.refill, ...refill }, passReturnDays: base.passReturnDays });
+    const storedRefill = async () => (await row<{ v: Record<string, unknown> }>(db, `SELECT value AS v FROM public.app_config WHERE key = 'deck.refill'`)).v;
+    const read = await get();
+    expect(read.refill).toMatchObject({ likerChance: 0, dailyShowCap: 0 });
+
+    const saved = await put(read, { likerChance: 0.254, dailyShowCap: 400 });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const answer = saved.json<Deck>();
+    expect(answer.refill).toMatchObject({ likerChance: 0.25, dailyShowCap: 400 });
+    expect(answer.version).not.toBe(read.version);
+    expect(answer.version).toBe((await get()).version);
+    expect(await storedRefill()).toMatchObject({ liker_chance: 0.25, daily_show_cap: 400 });
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'deck.refill', after: { liker_chance: 0.25, daily_show_cap: 400 } });
+    for (let i = 0; i < 300 && h.app.cfg.get().app['deck.refill'].daily_show_cap !== 400; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(h.app.cfg.get().app['deck.refill']).toMatchObject({ liker_chance: 0.25, daily_show_cap: 400 });
+
+    // The show cap's edges: off, and the lowest and highest numbers.
+    for (const cap of [0, 20, 100_000]) {
+      const edge = await put(await get(), { dailyShowCap: cap });
+      expect(edge.statusCode, edge.body).toBe(200);
+      expect(edge.json<Deck>().refill['dailyShowCap']).toBe(cap);
+    }
+    // Back to neutral.
+    const back = await put(await get(), { likerChance: 0, dailyShowCap: 0 });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await storedRefill()).toMatchObject({ liker_chance: 0, daily_show_cap: 0 });
+  });
+
   it("previews a person's deck for the admin who asked only", async () => {
     const viewer = await seedUser(h, { name: 'Viewer' });
     const other = await seedUser(h, { name: 'Candidate' });
@@ -423,6 +468,8 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       status: 'ready',
       viewer: { id: viewer.publicUid },
       likersHidden: 2,
+      // Stored before the show cap: none capped.
+      capped: 0,
       current: [
         { user: { id: other.publicUid, name: 'Candidate' }, rank: 1, score: 1.23, parts: { dist: 1, load: -0.2, active: 0.43, comp: 0 }, distance: '5' },
         { user: { id: hides.publicUid }, rank: 2, score: 0.76, parts: { dist: null, active: 0.5, comp: 0.26 }, distance: null },
@@ -436,6 +483,8 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(res.body).not.toContain(other.id);
     expect(res.body).not.toContain('"km"');
     expect((await as(await adminAs(h, 'superadmin'), 'GET', `/v1/admin/deck/preview/${previewId}`)).statusCode).toBe(404);
+    await h.app.cache.set(h.app.keys.deckPreview(previewId), JSON.stringify({ ...ready, capped: 3 }));
+    expect((await as(chief, 'GET', `/v1/admin/deck/preview/${previewId}`)).json()).toMatchObject({ status: 'ready', capped: 3 });
   });
 
   it('lists the figures the campaign page shows: live until the results are final, then the stored ones, read in one pipeline', async () => {

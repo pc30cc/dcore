@@ -1,7 +1,17 @@
-import type { AdminEvidence, AdminPenaltyKind, AdminReportDetail, AdminReportFiling, AdminReportHistoryEntry, AdminReportSummary, ReportResolution } from '@app/shared';
+import {
+  sharedDeviceCounts,
+  type AdminEvidence,
+  type AdminPenaltyKind,
+  type AdminReportDetail,
+  type AdminReportFiling,
+  type AdminReportHistoryEntry,
+  type AdminReportSummary,
+  type ReportResolution,
+} from '@app/shared';
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   Bot,
   CalendarDays,
   ChevronLeft,
@@ -11,10 +21,12 @@ import {
   Flag,
   Gavel,
   History,
+  Image as ImageIcon,
   ImageOff,
   Lock,
   MessageSquare,
   MessagesSquare,
+  Play,
   Plus,
   Quote,
   ShieldAlert,
@@ -27,7 +39,7 @@ import {
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useFromList } from '@/lib/listState';
 import { ChatBubble } from '@/components/chat/ChatBubble';
@@ -44,11 +56,11 @@ import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { hasMessage } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
-import { apiRequest } from '@/lib/api';
+import { apiFile, apiRequest } from '@/lib/api';
 import { auditActionLabel } from '@/lib/audit';
 import { formatDate, formatDateTime, formatDuration, formatNumber, localized } from '@/lib/format';
 import { asApiError } from '@/lib/http';
-import { holdKindTone, openReport, priorityTone, reportStatusTone, resolutionOfPenalty } from '@/lib/moderation';
+import { detectorWord, holdKindTone, openReport, priorityTone, reportStatusTone, resolutionOfPenalty } from '@/lib/moderation';
 import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys, storeUser, useReport, useUser } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -132,14 +144,15 @@ function storeReport(report: AdminReportDetail, summary: AdminReportSummary): vo
   void queryClient.invalidateQueries({ queryKey: ['reports'] });
 }
 
-/** The actions of a report's history by name; consecutive chat views by the same admin are one line with a count. */
+/** The actions of a report's history by name; consecutive chat views (or plays) by the same admin are one line with a count. */
 const HISTORY_ACTIONS = new Set(['report.view_chat', 'report.assign', 'report.resolve', 'report.dismiss', 'report.file']);
+const REPEATED_ACTIONS = new Set(['report.view_chat', 'report.listen_recording', 'report.view_photo']);
 
 function historyLines(history: readonly AdminReportHistoryEntry[]): { entry: AdminReportHistoryEntry; count: number }[] {
   const lines: { entry: AdminReportHistoryEntry; count: number }[] = [];
   for (const entry of history) {
     const last = lines.at(-1);
-    if (last && entry.action === 'report.view_chat' && last.entry.action === entry.action && last.entry.admin?.id === entry.admin?.id) last.count += 1;
+    if (last && REPEATED_ACTIONS.has(entry.action) && last.entry.action === entry.action && last.entry.admin?.id === entry.admin?.id) last.count += 1;
     else lines.push({ entry, count: 1 });
   }
   return lines;
@@ -162,6 +175,8 @@ function ReportView({ report }: { report: AdminReportDetail }) {
   // The authority filing is for child safety and threats; on any other report it stays a secondary action.
   const urgent = report.reason === 'child_safety' || report.reason === 'threat';
   const mine = me !== null && report.assignee?.id === me.id;
+  // A shared-device report's line, in the panel's language: a lower bound of the accounts that used the device.
+  const device = report.detector === 'shared_device' ? sharedDeviceCounts(report.details) : null;
 
   async function assign(to: string | null) {
     if (busy) return;
@@ -265,7 +280,9 @@ function ReportView({ report }: { report: AdminReportDetail }) {
           {/* The reporter's words once: a filing that carries them shows them already. */}
           {report.details && !report.filings.some((filing) => filing.details === report.details) && (
             <SectionCard icon={Quote} title={t('report.details')}>
-              <p className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap bidi-plain">{report.details}</p>
+              <p className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap bidi-plain">
+                {device ? t('report.sharedDevice', { accounts: formatNumber(device.accounts, locale), days: formatNumber(device.days, locale) }) : report.details}
+              </p>
             </SectionCard>
           )}
           <SectionCard icon={Files} title={t('report.filings')} hint={report.filings.length > 1 ? formatNumber(report.filings.length, locale) : undefined}>
@@ -282,7 +299,7 @@ function ReportView({ report }: { report: AdminReportDetail }) {
             ) : (
               <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
                 <IconChip icon={Bot} />
-                {t('common.automatic')}
+                {t(report.detector ? detectorWord[report.detector] : 'common.automatic')}
               </p>
             )}
           </SectionCard>
@@ -359,34 +376,43 @@ function ReportView({ report }: { report: AdminReportDetail }) {
               </ul>
             </SectionCard>
           )}
-          {report.history.length > 0 && (
+          {(report.history.length > 0 || report.reporterNotified) && (
             <SectionCard icon={History} title={t('report.history')}>
-              <ol className="relative grid gap-4 ps-6 before:absolute before:inset-y-2 before:start-[5px] before:w-px before:bg-border-strong">
-                {historyLines(report.history).map(({ entry, count }, i) => (
-                  <li key={entry.id} className="relative grid gap-0.5 text-sm">
-                    <span
-                      aria-hidden="true"
-                      className={cn('absolute -start-6 top-1.5 size-[11px] rounded-full border-2 border-card', i === 0 ? 'bg-primary ring-1 ring-primary-line' : 'bg-border-strong')}
-                    />
-                    <span className="font-medium">
-                      {HISTORY_ACTIONS.has(entry.action) ? (
-                        t(`report.event.${entry.action.slice('report.'.length)}` as MessageKey)
-                      ) : hasMessage(`auditAction.${entry.action}`) ? (
-                        auditActionLabel(entry.action, t)
-                      ) : (
-                        <bdi dir="ltr" className="font-mono text-xs">
-                          {entry.action}
-                        </bdi>
-                      )}
-                      {count > 1 && <span className="font-normal text-muted-foreground"> ×{formatNumber(count, locale)}</span>}
-                    </span>
-                    <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                      <span className="tabular-nums">{formatDateTime(entry.at, locale)}</span>
-                      {entry.admin ? <bdi>{entry.admin.displayName}</bdi> : <span>{t('audit.system')}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              {report.history.length > 0 && (
+                <ol className="relative grid gap-4 ps-6 before:absolute before:inset-y-2 before:start-[5px] before:w-px before:bg-border-strong">
+                  {historyLines(report.history).map(({ entry, count }, i) => (
+                    <li key={entry.id} className="relative grid gap-0.5 text-sm">
+                      <span
+                        aria-hidden="true"
+                        className={cn('absolute -start-6 top-1.5 size-[11px] rounded-full border-2 border-card', i === 0 ? 'bg-primary ring-1 ring-primary-line' : 'bg-border-strong')}
+                      />
+                      <span className="font-medium">
+                        {HISTORY_ACTIONS.has(entry.action) ? (
+                          t(`report.event.${entry.action.slice('report.'.length)}` as MessageKey)
+                        ) : hasMessage(`auditAction.${entry.action}`) ? (
+                          auditActionLabel(entry.action, t)
+                        ) : (
+                          <bdi dir="ltr" className="font-mono text-xs">
+                            {entry.action}
+                          </bdi>
+                        )}
+                        {count > 1 && <span className="font-normal text-muted-foreground"> ×{formatNumber(count, locale)}</span>}
+                      </span>
+                      <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                        <span className="tabular-nums">{formatDateTime(entry.at, locale)}</span>
+                        {entry.admin ? <bdi>{entry.admin.displayName}</bdi> : <span>{t('audit.system')}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {/* The reporter was sent the outcome when the report was closed (never which action). */}
+              {report.reporterNotified && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <BellRing className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  {t('report.reporterTold')}
+                </p>
+              )}
             </SectionCard>
           )}
         </div>
@@ -695,6 +721,7 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
   }
 
   const snapshots = evidence?.chat ?? [];
+  const sample = evidence?.sample;
   return (
     <SectionCard
       icon={MessagesSquare}
@@ -721,6 +748,15 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
           // Nothing is read until "Show chat": the card says what that does instead of standing empty.
           <p className="text-sm text-muted-foreground">{t('report.chatHint')}</p>
         )
+      ) : sample !== undefined && snapshots.length === 0 ? (
+        // A detector's report keeps the text alone (no conversation is named): the copied one, or the latest with a link.
+        <figure className="grid gap-2">
+          <figcaption className="text-xs font-medium text-muted-foreground">{t(report.detector === 'early_links' ? 'report.sampleEarlyLinks' : 'report.sample')}</figcaption>
+          <blockquote dir="auto" className="rounded-lg border bg-muted/50 px-3.5 py-2.5 text-sm break-words whitespace-pre-line">
+            {sample}
+          </blockquote>
+          <p className="text-xs text-muted-foreground">{t('report.sampleHint')}</p>
+        </figure>
       ) : snapshots.length === 0 ? (
         <EmptyState compact icon={MessagesSquare} title={collecting ? t('report.collecting') : t('report.noChat')} />
       ) : (
@@ -738,7 +774,7 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
               </div>
               <ol className="grid gap-2.5">
                 {snapshot.messages.map((m) => (
-                  <EvidenceBubble key={m.id} from={m.from} at={m.at} kind={m.kind} flags={m.flags} late={m.late} named={m.named}>
+                  <EvidenceBubble key={m.id} from={m.from} at={m.at} kind={m.kind} flags={m.photo?.viewOnce ? m.flags.filter((flag) => flag !== 'view_once' && flag !== 'view_once_cleared') : m.flags} late={m.late} named={m.named}>
                     {m.call ? (
                       <span className="text-muted-foreground">
                         {t('chats.call.detail', {
@@ -746,6 +782,12 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
                           detail: m.call.outcome === 'completed' ? formatDuration(m.call.durationSeconds, locale) : t(`chats.call.${m.call.outcome}` as MessageKey),
                         })}
                       </span>
+                    ) : m.voice ? (
+                      <EvidenceVoice reportId={report.id} messageId={m.id} durationMs={m.voice.durationMs} />
+                    ) : m.photo ? (
+                      <EvidencePhoto reportId={report.id} messageId={m.id} width={m.photo.width} height={m.photo.height} viewOnce={m.photo.viewOnce === true} cleared={m.photo.cleared === true} />
+                    ) : m.gif ? (
+                      <EvidenceGif gif={m.gif} />
                     ) : (
                       m.body
                     )}
@@ -762,6 +804,149 @@ function ChatCard({ report }: { report: AdminReportDetail }) {
         </div>
       )}
     </SectionCard>
+  );
+}
+
+/**
+ * A voice message of the evidence: its length, and "Listen", which fetches
+ * the copy the report kept (each play is audited) and plays it from memory.
+ */
+function EvidenceVoice({ reportId, messageId, durationMs }: { reportId: string; messageId: string; durationMs: number }) {
+  const { t, locale } = useI18n();
+  const [src, setSrc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The bytes live only as long as the card shows them.
+  useEffect(() => () => {
+    if (src) URL.revokeObjectURL(src);
+  }, [src]);
+
+  async function listen() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const blob = await apiFile(`/v1/admin/reports/${reportId}/evidence/${messageId}/recording`, { method: 'POST', body: {}, accept: 'audio/*' });
+      setSrc(URL.createObjectURL(blob));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.report(reportId) });
+    } catch (error) {
+      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const length = formatDuration(Math.round(durationMs / 1_000), locale);
+  return (
+    <span className="grid gap-2">
+      <span className="flex flex-wrap items-center gap-3 text-muted-foreground">
+        <span>{t('evidence.voice.length', { length })}</span>
+        {src === null && (
+          <Button size="sm" variant="outline" onClick={() => void listen()} disabled={busy}>
+            <Play aria-hidden="true" />
+            {t('evidence.voice.listen')}
+          </Button>
+        )}
+      </span>
+      {src !== null && <audio controls autoPlay src={src} aria-label={t('evidence.voice.player')} className="h-9 w-full max-w-xs" />}
+    </span>
+  );
+}
+
+/**
+ * A photo message of the evidence: its size, and "Show photo", which fetches
+ * the copy the report kept (each view is audited) and shows it from memory.
+ * A view-once photo says so; one whose file was deleted before the evidence
+ * was taken has no copy, so it says that instead of offering to show it.
+ */
+function EvidencePhoto({
+  reportId,
+  messageId,
+  width,
+  height,
+  viewOnce = false,
+  cleared = false,
+}: {
+  reportId: string;
+  messageId: string;
+  width: number;
+  height: number;
+  viewOnce?: boolean;
+  cleared?: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const [src, setSrc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The bytes live only as long as the card shows them.
+  useEffect(() => () => {
+    if (src) URL.revokeObjectURL(src);
+  }, [src]);
+
+  async function show() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const blob = await apiFile(`/v1/admin/reports/${reportId}/evidence/${messageId}/photo`, { method: 'POST', body: {}, accept: 'image/*' });
+      setSrc(URL.createObjectURL(blob));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.report(reportId) });
+    } catch (error) {
+      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const size = t('evidence.photo.size', { width: formatNumber(width, locale), height: formatNumber(height, locale) });
+  return (
+    <span className="grid gap-2">
+      <span className="flex flex-wrap items-center gap-3 text-muted-foreground">
+        {viewOnce && (
+          <Badge variant="secondary">
+            <Eye aria-hidden="true" />
+            {t('evidence.photo.viewOnce')}
+          </Badge>
+        )}
+        <span>{size}</span>
+        {cleared ? (
+          <span>{t('evidence.photo.cleared')}</span>
+        ) : (
+          src === null && (
+            <Button size="sm" variant="outline" onClick={() => void show()} disabled={busy}>
+              <ImageIcon aria-hidden="true" />
+              {t('evidence.photo.show')}
+            </Button>
+          )
+        )}
+      </span>
+      {src !== null && (
+        <img src={src} alt={t('evidence.photo.alt')} width={width} height={height} className="h-auto max-h-96 w-auto max-w-full rounded-md border border-border object-contain" />
+      )}
+    </span>
+  );
+}
+
+/**
+ * A GIF of the evidence: the picture through the media host's GIF route
+ * (no copy is kept: the provider's file, as anyone in the chat saw it), and
+ * its id, which the evidence keeps.
+ */
+function EvidenceGif({ gif }: { gif: NonNullable<AdminEvidence['chat'][number]['messages'][number]['gif']> }) {
+  const { t } = useI18n();
+  return (
+    <span className="grid gap-2">
+      {gif.url && (
+        <img
+          src={gif.url}
+          alt={t('evidence.gif.alt')}
+          width={gif.width}
+          height={gif.height}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="h-auto max-h-64 w-auto max-w-full rounded-md border border-border object-contain"
+        />
+      )}
+      <code dir="ltr" className="text-xs break-all text-muted-foreground">
+        {gif.id}
+      </code>
+    </span>
   );
 }
 

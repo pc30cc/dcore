@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type { KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
+import { queueShows } from './shows.js';
 
 /**
  * The prepared deck of a person, in kv-cache:
@@ -169,13 +170,22 @@ export async function writeDeck(cache: Redis, keys: KeyBuilder, userId: string, 
   if (!replies || failed) throw failed ?? new Error('deck write aborted');
 }
 
-/** Drops ids from a queue (people who left since it was built). */
-export async function dropFromDeck(cache: Redis, keys: KeyBuilder, userId: string, ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
+/**
+ * Drops ids from a queue (people who left since it was built, or swiped).
+ * With `showsAt`, the same pipeline also counts one show of each id on that
+ * day ({@link queueShows}); an error of those commands is answered, never
+ * thrown, so a swipe does not depend on it.
+ */
+export async function dropFromDeck(cache: Redis, keys: KeyBuilder, userId: string, ids: readonly string[], showsAt?: number): Promise<{ showsError: Error | null }> {
+  if (ids.length === 0) return { showsError: null };
   const pipeline = cache.pipeline();
   for (const id of ids) pipeline.lrem(keys.deckQueue(userId), 0, id);
   pipeline.hdel(keys.deckMeta(userId), ...ids);
-  await pipeline.exec();
+  const shows = showsAt === undefined ? 0 : queueShows(pipeline, keys, ids, showsAt);
+  const replies = (await pipeline.exec()) ?? [];
+  if (shows === 0) return { showsError: null };
+  const failed = replies.slice(ids.length + 1).find(([error]) => error !== null)?.[0];
+  return { showsError: failed ?? (replies.length === 0 ? new Error('show counts not written') : null) };
 }
 
 /**

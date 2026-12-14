@@ -1,12 +1,16 @@
 import {
+  adminStatsArppuSchema,
   adminStatsConversionSchema,
   adminStatsFunnelSchema,
   adminStatsLiveSchema,
+  adminStatsLtvSchema,
   adminStatsModerationSchema,
   adminStatsPlacesSchema,
+  adminStatsRenewalsSchema,
   adminStatsRetentionSchema,
   adminStatsRevenueSchema,
   adminStatsSeriesSchema,
+  adminStatsSourcesSchema,
   statsAddDays,
   statsDay,
 } from '@app/shared';
@@ -275,7 +279,7 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect((await get(null, '/v1/admin/stats/live')).statusCode).toBe(401);
     expect((await get(auditor, '/v1/admin/stats/live')).statusCode).toBe(403);
     expect((await get(auditor, `/v1/admin/stats/daily?metrics=dau&from=${back(7)}&to=${back(1)}`)).statusCode).toBe(403);
-    for (const path of ['revenue', 'conversion']) {
+    for (const path of ['revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals']) {
       const url = `/v1/admin/stats/${path}?from=${back(7)}&to=${back(1)}`;
       const refused = await get(moderator, url);
       expect(refused.statusCode, path).toBe(403);
@@ -300,8 +304,9 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     const nine = 'dau,wau,mau,signups,likes,superlikes,passes,messages,matches';
     expect(await problem(`/v1/admin/stats/daily?metrics=${nine}&from=${back(7)}&to=${back(1)}`)).toMatchObject({ pointer: '/metrics' });
     expect(await problem(`/v1/admin/stats/revenue?from=${back(7)}&to=${back(1)}&currency=usd`)).toMatchObject({ pointer: '/currency' });
+    expect(await problem(`/v1/admin/stats/ltv?from=${back(7)}&to=${back(1)}&currency=usd`)).toMatchObject({ pointer: '/currency' });
     // Days PostgreSQL cannot hold, and any day before the first one, are refused before a statement.
-    for (const path of ['funnel', 'retention', 'daily?metrics=likes&', 'conversion', 'moderation']) {
+    for (const path of ['funnel', 'retention', 'daily?metrics=likes&', 'conversion', 'moderation', 'sources', 'ltv', 'arppu', 'renewals']) {
       const url = `/v1/admin/stats/${path}${path.includes('?') ? '' : '?'}from=0000-01-01&to=0000-01-02`;
       expect(await problem(url)).toMatchObject({ pointer: '/from', code: 'invalid' });
     }
@@ -494,6 +499,142 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     const young = await get(analyst, `/v1/admin/stats/conversion?from=${back(3)}&to=${back(3)}`);
     expect(statements(young)).toBe(1);
     expect(adminStatsConversionSchema.parse(young.json()).cohorts).toEqual([{ day: back(3), signups: 4, d7: null, d30: null }]);
+  });
+
+  it('reads sign-ups by install source, in one statement, by the days that have them', async () => {
+    await put([
+      ['rollup', back(1), '', 1],
+      ['signups_src', back(5), 'play', 4],
+      ['signups_src', back(5), 'bazaar', 2],
+      ['signups_src', back(5), 'unknown', 1],
+      ['signups_src', back(4), 'direct', 3],
+      ['signups_src', back(4), 'other', 1],
+      ['signups_src', back(200), 'play', 9],
+    ]);
+    const res = await get(analyst, `/v1/admin/stats/sources?from=${back(7)}&to=${back(1)}`);
+    expect(res.statusCode).toBe(200);
+    expect(statements(res)).toBe(1);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(adminStatsSourcesSchema.parse(res.json())).toEqual({
+      from: back(7),
+      to: back(1),
+      lastDay: back(1),
+      total: { play: 4, bazaar: 2, direct: 3, other: 1, unknown: 1 },
+      days: [
+        { day: back(5), signups: { play: 4, bazaar: 2, direct: 0, other: 0, unknown: 1 } },
+        { day: back(4), signups: { play: 0, bazaar: 0, direct: 3, other: 1, unknown: 0 } },
+      ],
+    });
+    // Nothing counted: empty, not an error.
+    const none = adminStatsSourcesSchema.parse((await get(analyst, `/v1/admin/stats/sources?from=${back(300)}&to=${back(290)}`)).json());
+    expect(none).toMatchObject({ total: { play: 0, bazaar: 0, direct: 0, other: 0, unknown: 0 }, days: [] });
+  });
+
+  it('reads cohort LTV in one currency, exact, 0 for a window computed without a payment and null for one not computed', async () => {
+    const old = back(100);
+    const gap = back(50);
+    const young = back(20);
+    await put([
+      ['rollup', back(1), '', 1],
+      ['signups_src', old, 'play', 4],
+      ['signups_src', old, 'bazaar', 2],
+      ['signups_src', old, 'unknown', 1],
+      // The rollup's markers: the window was computed (value 0, never a currency).
+      ['ltv_d7', old, '', 0],
+      ['ltv_d30', old, '', 0],
+      ['ltv_d90', old, '', 0],
+      ['ltv_d7', old, 'USD:play', 8_000_000],
+      ['ltv_d30', old, 'USD:play', 12_000_000],
+      ['ltv_d90', old, 'USD:play', 20_000_000],
+      ['ltv_d7', old, 'IRR:bazaar', 600_000_000_000],
+      // Old enough for 7 and 30 days, but its days were never rolled up: unknown, not 0.
+      ['signups_src', gap, 'direct', 2],
+      ['signups_src', young, 'play', 3],
+      ['ltv_d7', young, '', 0],
+      ['ltv_d7', young, 'USD:play', 3_000_000],
+      ['ltv_d7', young, 'USD:other', 1_000_000],
+    ]);
+    // Past 2^53: read as written.
+    await db.sql.query(`INSERT INTO stats_daily (metric, day, dim, value) VALUES ('ltv_d90', $1, 'IRR:bazaar', 9007199254740993)`, [old]);
+    const url = `/v1/admin/stats/ltv?from=${back(120)}&to=${back(20)}`;
+    const res = await get(analyst, url);
+    expect(res.statusCode).toBe(200);
+    expect(statements(res)).toBe(1);
+    const usd = adminStatsLtvSchema.parse(res.json());
+    expect(usd.currencies).toEqual(['USD', 'IRR']);
+    expect(usd.currency).toBe('USD');
+    expect(usd.cohorts).toEqual([
+      { day: old, source: 'play', signups: 4, d7: '8000000', d30: '12000000', d90: '20000000' },
+      { day: old, source: 'bazaar', signups: 2, d7: '0', d30: '0', d90: '0' },
+      { day: old, source: 'unknown', signups: 1, d7: '0', d30: '0', d90: '0' },
+      { day: gap, source: 'direct', signups: 2, d7: null, d30: null, d90: null },
+      // The 30 and 90 day windows of a cohort 20 days old are not known yet; a source without sign-ups has no line.
+      { day: young, source: 'play', signups: 3, d7: '3000000', d30: null, d90: null },
+    ]);
+    const irr = adminStatsLtvSchema.parse((await get(analyst, `${url}&currency=IRR`)).json());
+    expect(irr.currency).toBe('IRR');
+    expect(irr.cohorts.find((c) => c.day === old && c.source === 'bazaar')).toEqual({ day: old, source: 'bazaar', signups: 2, d7: '600000000000', d30: '0', d90: '9007199254740993' });
+    // No cohort has paid and none is computed: no currency, every line's figures null.
+    const unpaid = adminStatsLtvSchema.parse((await get(analyst, `/v1/admin/stats/ltv?from=${back(5)}&to=${back(4)}`)).json());
+    expect(unpaid).toMatchObject({ currencies: [], currency: null });
+    expect(unpaid.cohorts.length).toBeGreaterThan(0);
+    expect(unpaid.cohorts.every((c) => c.d7 === null && c.d30 === null && c.d90 === null)).toBe(true);
+    // Computed windows without any payment: 0 with no currency.
+    const quiet = back(310);
+    await put([
+      ['signups_src', quiet, 'other', 2],
+      ['ltv_d7', quiet, '', 0],
+      ['ltv_d30', quiet, '', 0],
+    ]);
+    const none = adminStatsLtvSchema.parse((await get(analyst, `/v1/admin/stats/ltv?from=${quiet}&to=${quiet}`)).json());
+    expect(none).toMatchObject({ currencies: [], currency: null, cohorts: [{ day: quiet, source: 'other', signups: 2, d7: '0', d30: '0', d90: null }] });
+  });
+
+  it('reads ARPPU per whole month and currency from the revenue cube and the month’s payers', async () => {
+    const month = `${back(70).slice(0, 7)}-01`;
+    const later = statsAddDays(month, 3);
+    for (const [day, currency, gross, refund] of [
+      [month, 'USD', '30000000', '5000000'],
+      [later, 'USD', '20000000', '0'],
+      [later, 'IRR', '900000000000', '0'],
+    ] as const) {
+      await db.sql.query(
+        `INSERT INTO stats_revenue_daily (gross_micros, refund_micros, day, payments, refunds, new_subs, product_ref, store, estimated, region, currency)
+         VALUES ($1, $2, $3, 1, 0, 0, 1, 1, false, 'TR', $4)`,
+        [gross, refund, day, currency],
+      );
+    }
+    await put([
+      ['payers_m', month, 'USD', 3],
+      ['payers_m', month, 'IRR', 0],
+    ]);
+    // A range inside the month reads the whole month.
+    const res = await get(analyst, `/v1/admin/stats/arppu?from=${statsAddDays(month, 10)}&to=${statsAddDays(month, 12)}`);
+    expect(res.statusCode).toBe(200);
+    expect(statements(res)).toBe(1);
+    expect(adminStatsArppuSchema.parse(res.json()).months).toEqual([
+      { month, currency: 'IRR', netMicros: '900000000000', payers: 0, arppuMicros: null },
+      { month, currency: 'USD', netMicros: '45000000', payers: 3, arppuMicros: '15000000' },
+    ]);
+  });
+
+  it('reads failed and recovered renewals by store, every day to the newest rolled up', async () => {
+    await put([
+      ['rollup', back(1), '', 1],
+      ['renew_failed', back(3), '1', 2],
+      ['renew_failed', back(3), '2', 1],
+      ['renew_recovered', back(2), '1', 1],
+      // Not a store of the card (App Store).
+      ['renew_failed', back(2), '3', 5],
+    ]);
+    const res = await get(analyst, `/v1/admin/stats/renewals?from=${back(3)}&to=${today}`);
+    expect(res.statusCode).toBe(200);
+    expect(statements(res)).toBe(1);
+    expect(adminStatsRenewalsSchema.parse(res.json()).days).toEqual([
+      { day: back(3), failed: { play: 2, bazaar: 1 }, recovered: { play: 0, bazaar: 0 } },
+      { day: back(2), failed: { play: 0, bazaar: 0 }, recovered: { play: 1, bazaar: 0 } },
+      { day: back(1), failed: { play: 0, bazaar: 0 }, recovered: { play: 0, bazaar: 0 } },
+    ]);
   });
 
   it('reads moderator decisions with their names, overturn rate and median wait', async () => {

@@ -15,6 +15,7 @@ import {
   formatRatio,
   formatSpan,
   formatStatsDay,
+  formatStatsMonth,
   formatStatsSpan,
   formatShareTick,
   formatUnitsShort,
@@ -183,6 +184,20 @@ describe('words', () => {
     expect(formatStatsDay('2026-11-26', 'en', 'month')).toBe('Nov 2026');
   });
 
+  it('label a Gregorian month by its name in a Gregorian calendar and by its exact days in another, its CSV cell ISO', () => {
+    const plain = (text: string) => text.replace(/\s/g, ' ');
+    expect(formatStatsMonth('2026-11-01', 'en')).toBe('Nov 2026');
+    expect(formatStatsMonth('2026-11-01', 'tr')).toBe(formatStatsDay('2026-11-01', 'tr', 'month'));
+    // «آبان ۱۴۰۵» would name 23 Oct to 21 Nov: the row is 1 to 30 Nov.
+    expect(plain(formatStatsMonth('2026-11-01', 'fa'))).toBe('۱۰ آبان تا ۹ آذر ۱۴۰۵');
+    expect(plain(formatStatsMonth('2026-02-01', 'fa'))).toBe('۱۲ بهمن تا ۹ اسفند ۱۴۰۴');
+    expect(plain(formatStatsMonth('2026-12-01', 'fa'))).toBe('۱۰ آذر تا ۱۰ دی ۱۴۰۵');
+    const table = { columns: [{ label: 'Month', kind: 'month' as const }], rows: [['2026-11-01']] };
+    expect(statsCellText('2026-11-01', table.columns[0]!, 'en')).toBe('Nov 2026');
+    expect(plain(statsCellText('2026-11-01', table.columns[0]!, 'fa'))).toBe('۱۰ آبان تا ۹ آذر ۱۴۰۵');
+    expect(statsCsvRows(table)).toEqual([['2026-11-01']]);
+  });
+
   it('write shares and lengths of time in the largest unit that fits', () => {
     expect(formatPercent(0.4125, 'en')).toBe('41.3%');
     expect(formatSpan(45, 'en')).toBe('45 sec');
@@ -278,7 +293,7 @@ describe('a card’s table and CSV', () => {
 
 describe('mixed-direction facts and ratios', () => {
   it('isolates each fact when asked, so a Latin key keeps its place before Persian digits; the CSV drops the isolates', () => {
-    expect(factsOf(['premium', '۳ ماه'], 'fa', true)).toBe('⁨premium⁩، ⁨۳ ماه⁩');
+    expect(factsOf(['premium', '۳ ماه'], 'fa', true)).toBe('\u2068premium\u2069، \u2068۳ ماه\u2069');
     expect(factsOf(['premium', '3 months'], 'en')).toBe('premium, 3 months');
     const table = { columns: [{ label: 'Plan', kind: 'text' as const }, { label: 'Women to men', kind: 'ratio' as const }], rows: [[factsOf(['plus', '۱ ماه'], 'fa', true), 0.781234]] };
     expect(statsCsvRows(table)).toEqual([['plus، ۱ ماه', 0.7812]]);

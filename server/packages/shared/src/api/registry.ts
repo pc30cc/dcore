@@ -1,11 +1,15 @@
 import type { z } from 'zod';
-import { campaignOpenedBodySchema } from '../growth.js';
-import { authResultSchema, googleNonceSchema, otpChallengeSchema, tokenPairSchema } from './auth.js';
+import { announcementEventBodySchema, campaignOpenedBodySchema } from '../growth.js';
+import { authResultSchema, googleLinkRequestSchema, googleNonceSchema, otpChallengeSchema, signInMethodsSchema, tokenPairSchema } from './auth.js';
 import { callAcceptanceSchema, callBodySchema } from './calls.js';
 import {
+  chatMediaLinkSchema,
+  chatMediaTicketSchema,
+  chatMediaUploadSchema,
   conversationBodySchema,
   messageRequestsPageSchema,
   messagesPageSchema,
+  sendMessageSchema,
   sentMessageSchema,
   sentRequestBodySchema,
 } from './chat.js';
@@ -14,6 +18,7 @@ import {
   conversationSchema,
   entitlementsSchema,
   notificationPrefsSchema,
+  openedProfileCardSchema,
   ownProfileSchema,
   preferencesSchema,
   profileCardSchema,
@@ -29,14 +34,37 @@ import {
   consentListSchema,
   locationResultSchema,
   meSchema,
+  travelResultSchema,
   moderationHistorySchema,
   restoredAccountSchema,
   reviewResubmitSchema,
 } from './me.js';
+import { explorePageSchema, exploreTabsSchema } from './explore.js';
 import { photoCompletedSchema, photoUploadTicketSchema } from './photos.js';
 import { realtimeTokenSchema } from './realtime.js';
-import { blockListSchema, reportReceiptSchema } from './safety.js';
-import { conversationsPageSchema, likesPageSchema, swipesResponseSchema } from './social.js';
+import { gifPageSchema } from './gif.js';
+import { helpDocumentSchema } from './help.js';
+import { referralClaimBodySchema, referralInfoSchema } from './referral.js';
+import {
+  socialMapSchema,
+  socialMyPlansSchema,
+  socialPeoplePageSchema,
+  socialPlanAnswerSchema,
+  socialPlanBodySchema,
+  socialPlanDecisionBodySchema,
+  socialPlanDecisionResultSchema,
+  socialPlanRequestBodySchema,
+  socialPlanRequestResultSchema,
+  socialPlanRequestsSchema,
+  socialPlansPageSchema,
+  socialProfileBodySchema,
+  socialProfileSchema,
+  socialWaveBodySchema,
+  socialWaveResultSchema,
+  socialWavesPageSchema,
+} from './socialMode.js';
+import { blockListSchema, myReportsSchema, reportReceiptSchema } from './safety.js';
+import { conversationsPageSchema, likesPageSchema, quickPassesPageSchema, swipesResponseSchema, viewsPageSchema } from './social.js';
 import { boostStartedSchema, purchasePendingSchema, purchaseResultSchema, restoreResultSchema, storeProductsSchema } from './store.js';
 import { supportMessageBodySchema, supportMessagesPageSchema, supportTicketBodySchema, supportTicketsPageSchema } from './support.js';
 
@@ -53,6 +81,7 @@ export const responseSchemas = {
   'auth-result': authResultSchema,
   'token-pair': tokenPairSchema,
   'google-nonce': googleNonceSchema,
+  'sign-in-methods': signInMethodsSchema,
   me: meSchema,
   'me-onboarding': meSchema,
   'me-deleted': meSchema,
@@ -63,6 +92,7 @@ export const responseSchemas = {
   preferences: preferencesSchema,
   notifications: notificationPrefsSchema,
   location: locationResultSchema,
+  travel: travelResultSchema,
   cities: cityListSchema,
   consents: consentListSchema,
   'photo-upload': photoUploadTicketSchema,
@@ -75,14 +105,25 @@ export const responseSchemas = {
   moderation: moderationHistorySchema,
   appeal: appealBodySchema,
   'profile-card': profileCardSchema,
+  /** `GET /v1/profiles/:publicUid` between two people with an active conversation: the card with `links`. */
+  'profile-card-links': openedProfileCardSchema,
   'deck-page': deckPageSchema,
   'swipes-result': swipesResponseSchema,
   'likes-page': likesPageSchema,
+  'views-page': viewsPageSchema,
+  'quick-passes': quickPassesPageSchema,
+  'explore-tabs': exploreTabsSchema,
+  'explore-page': explorePageSchema,
   'conversations-page': conversationsPageSchema,
   blocks: blockListSchema,
   report: reportReceiptSchema,
+  /** `GET /v1/me/reports`: one report in each state, the newest first. */
+  'my-reports': myReportsSchema,
   'messages-page': messagesPageSchema,
   'sent-message': sentMessageSchema,
+  'sent-view-once': sentMessageSchema,
+  'chat-media-upload': chatMediaTicketSchema,
+  'chat-media-link': chatMediaLinkSchema,
   conversation: conversationSchema,
   'conversation-body': conversationBodySchema,
   'message-request-sent': sentRequestBodySchema,
@@ -98,10 +139,25 @@ export const responseSchemas = {
   'restore-result': restoreResultSchema,
   entitlements: entitlementsSchema,
   'boost-started': boostStartedSchema,
+  'gifs-page': gifPageSchema,
+  referral: referralInfoSchema,
+  'social-profile': socialProfileSchema,
+  'social-map': socialMapSchema,
+  'social-people-page': socialPeoplePageSchema,
+  'social-waves-page': socialWavesPageSchema,
+  'social-wave-result': socialWaveResultSchema,
+  'social-plans-page': socialPlansPageSchema,
+  'social-plans-mine': socialMyPlansSchema,
+  'social-plan': socialPlanAnswerSchema,
+  'social-plan-request-result': socialPlanRequestResultSchema,
+  'social-plan-requests': socialPlanRequestsSchema,
+  'social-plan-decision': socialPlanDecisionResultSchema,
   'support-tickets-page': supportTicketsPageSchema,
   'support-ticket-body': supportTicketBodySchema,
   'support-messages-page': supportMessagesPageSchema,
   'support-message-body': supportMessageBodySchema,
+  /** `GET /v1/help?store=&locale=`: two topics, three articles. */
+  help: helpDocumentSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type ResponseFixtureName = keyof typeof responseSchemas;
@@ -113,7 +169,20 @@ export type ResponseFixtureName = keyof typeof responseSchemas;
  * its own body and compares it with the same file (the Android side).
  */
 export const requestSchemas = {
+  'google-link': googleLinkRequestSchema,
+  'announcement-event': announcementEventBodySchema,
   'campaign-opened': campaignOpenedBodySchema,
+  'referral-claim': referralClaimBodySchema,
+  'social-profile': socialProfileBodySchema,
+  'social-wave': socialWaveBodySchema,
+  'social-plan': socialPlanBodySchema,
+  'social-plan-request': socialPlanRequestBodySchema,
+  'social-plan-decision': socialPlanDecisionBodySchema,
+  'chat-media-upload': chatMediaUploadSchema,
+  'chat-media-upload-image': chatMediaUploadSchema,
+  'send-voice': sendMessageSchema,
+  'send-image': sendMessageSchema,
+  'send-view-once': sendMessageSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type RequestFixtureName = keyof typeof requestSchemas;

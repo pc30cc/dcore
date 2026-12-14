@@ -1,8 +1,12 @@
 import { z } from 'zod';
+import { entitlementFeatureKeys } from './api/common.js';
+import { EMERGENCY_COUNTRY_PATTERN, EMERGENCY_NUMBER_PATTERN, EMERGENCY_NUMBERS_MAX, emergencyKinds } from './api/config.js';
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
+import { REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
+import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { uiTemplatesConfigSchema } from './templates.js';
 
 /**
@@ -26,11 +30,122 @@ const versionPair = z.strictObject({ required: nonNegativeInt, recommended: nonN
 export const distanceUnits = ['km', 'mi'] as const;
 export type DistanceUnit = (typeof distanceUnits)[number];
 
+/** The bounds of `chat.nudge` `afterHours`, and the value without a stored row. */
+export const NUDGE_AFTER_HOURS = { min: 6, max: 72 } as const;
+export const CHAT_NUDGE_DEFAULT = { enabled: true, afterHours: 24 } as const;
+
+/** The bounds of `deck.quick_pass_ms` (0 turns quick passes off), and the value without a stored row. */
+export const QUICK_PASS_MS = { min: 0, max: 5_000 } as const;
+export const DECK_QUICK_PASS_MS_DEFAULT = 1_500;
+
+/** The bounds of `spam` (the automatic detectors), and the value without a stored row. */
+export const SPAM_BOUNDS = {
+  likeBurstMinSwipes: { min: 50, max: 2_000 },
+  likeBurstRatio: { min: 0.8, max: 1 },
+  copiedConversations: { min: 3, max: 50 },
+  earlyLinksConversations: { min: 2, max: 20 },
+  earlyLinksHours: { min: 1, max: 168 },
+  sharedDeviceAccounts: { min: 2, max: 20 },
+  sharedDeviceDays: { min: 1, max: 365 },
+} as const;
+/** `earlyLinks` and `sharedDevice` also apply to a stored value written without them. */
+export const SPAM_DEFAULT = {
+  likeBurst: { minSwipes: 200, ratio: 0.95 },
+  copied: { conversations: 8 },
+  earlyLinks: { conversations: 4, hours: 48 },
+  sharedDevice: { accounts: 3, days: 30 },
+  autoShadowban: false,
+} as const;
+
 /** SMS providers the API can route a number to. */
 export const smsProviders = ['kavenegar', 'smsir', 'telnyx', 'fake'] as const;
 export type SmsProviderName = (typeof smsProviders)[number];
 
 const e164Prefix = z.string().regex(/^\+[1-9][0-9]{0,5}$/, 'must be + and a country or area prefix');
+
+/**
+ * What an Explore tab lists (`explore.tabs`); `visitors` is the profile
+ * views list, `collection` this week's collection (`explore.collections`).
+ */
+export const exploreKinds = ['top', 'online', 'nearby', 'new', 'goal', 'visitors', 'collection'] as const;
+export type ExploreKind = (typeof exploreKinds)[number];
+/** Explore tabs the panel may define. */
+export const EXPLORE_TABS_MAX = 8;
+/** The id of an Explore tab or collection. */
+export const EXPLORE_ID_PATTERN = /^[a-z][a-z0-9_]{1,23}$/;
+/** An Explore tab's or collection's name, per locale. */
+export const EXPLORE_LABEL_MAX = 24;
+
+const exploreLabelSchema = z
+  .partialRecord(localeSchema, z.string().trim().min(1).max(EXPLORE_LABEL_MAX))
+  .refine((l) => Object.keys(l).length > 0, 'a name in at least one language is needed');
+
+const exploreTabsSchema = z
+  .array(
+    z.strictObject({
+      /** Stable, in the app's request path (`GET /v1/explore/{id}`). */
+      id: z.string().regex(EXPLORE_ID_PATTERN, 'must be a short lowercase id'),
+      kind: z.enum(exploreKinds),
+      /** A goal tab's intention code (profiles.intention: 1 serious, 2 marriage, 3 friendship, 4 not sure); null otherwise. */
+      goal: z.number().int().min(1).max(14).nullable(),
+      /** The plan feature the tab needs (locked without it), or null for everyone. */
+      feature: z.enum(entitlementFeatureKeys).nullable(),
+      enabled: z.boolean(),
+      /** The tab's name per locale (the app falls back to English, then the first one); a collection tab shows the collection's. */
+      label: exploreLabelSchema,
+    }),
+  )
+  .max(EXPLORE_TABS_MAX)
+  .refine((tabs) => new Set(tabs.map((t) => t.id)).size === tabs.length, 'a tab id is used twice')
+  .refine((tabs) => tabs.every((t) => (t.kind === 'goal') === (t.goal !== null)), 'a goal tab, and only a goal tab, names a goal')
+  .refine((tabs) => tabs.filter((t) => t.kind === 'visitors').every((t) => t.feature === 'profile_views'), 'the visitors tab needs profile_views')
+  .refine((tabs) => tabs.filter((t) => t.kind === 'collection').length <= 1, 'one collection tab at most');
+
+/** Collections the panel may define, and options one collection may name. */
+export const EXPLORE_COLLECTIONS_MAX = 20;
+export const EXPLORE_COLLECTION_OPTIONS_MAX = 10;
+
+/**
+ * Explore's weekly collections, in order (`exploreCollections.ts` picks the
+ * week's): people who chose at least one of `options` in the profile field
+ * `field` (a public, not sensitive single or multiple choice field; checked
+ * against the catalogue when the panel saves). `from` and `until` bound the
+ * days a collection is the week's (inclusive; null: open); a collection
+ * with neither takes turns with the others like it, one ISO week each.
+ */
+const exploreCollectionsSchema = z
+  .array(
+    z
+      .strictObject({
+        id: z.string().regex(EXPLORE_ID_PATTERN, 'must be a short lowercase id'),
+        enabled: z.boolean(),
+        label: exploreLabelSchema,
+        field: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/, 'must be a profile field key'),
+        options: z
+          .array(z.number().int().min(1).max(255))
+          .min(1)
+          .max(EXPLORE_COLLECTION_OPTIONS_MAX)
+          .refine((ids) => new Set(ids).size === ids.length, 'an option is named twice'),
+        from: z.iso.date().nullable(),
+        until: z.iso.date().nullable(),
+      })
+      .refine((c) => c.from === null || c.until === null || c.from <= c.until, { message: 'from must not be after until', path: ['until'] }),
+  )
+  .max(EXPLORE_COLLECTIONS_MAX)
+  .refine((list) => new Set(list.map((c) => c.id)).size === list.length, 'a collection id is used twice');
+
+/** Countries the emergency numbers may list. */
+export const SAFETY_COUNTRIES_MAX = 60;
+
+const emergencyNumbersSchema = z
+  .array(
+    z.strictObject({
+      kind: z.enum(emergencyKinds),
+      number: z.string().regex(EMERGENCY_NUMBER_PATTERN, 'must be 2 to 15 digits, +, * or #'),
+    }),
+  )
+  .min(1)
+  .max(EMERGENCY_NUMBERS_MAX);
 
 export const appConfigSchemas = {
   'app.maintenance': z.strictObject({
@@ -86,11 +201,31 @@ export const appConfigSchemas = {
     fetch_limit: positiveInt,
     max_idle_days: positiveInt,
     idle_steps: z.array(positiveInt).min(1),
+    /** The chance (0-1) that a place after the super and priority likers takes the best remaining liker; 0: likers by their score only. */
+    liker_chance: z.number().min(0).max(1).default(0),
+    /** Swipes a person may receive in a UTC day before refills leave them out (likers and boosted people aside); 0: off. */
+    daily_show_cap: z.number().int().min(0).max(100_000).default(0),
   }),
   'deck.pass_return_days': positiveInt,
+  /** A pass within this many ms of the card reaching the top is a quick pass (Second Look's quick list); 0: off. */
+  'deck.quick_pass_ms': z.number().int().min(QUICK_PASS_MS.min).max(QUICK_PASS_MS.max),
   'likes.window_days': positiveInt,
   'likes.bucket_cap': positiveInt,
   'chat.max_body_chars': z.number().int().min(1).max(10_000),
+  /**
+   * GIF search: on or off (the config document's `gif.enabled` also needs a
+   * GIF provider applied), and the provider calls a UTC day may make; past
+   * them only cached answers are served.
+   */
+  'chat.gif': z.strictObject({ enabled: z.boolean(), dailySearchCap: z.number().int().min(0).max(1_000_000) }),
+  /** Days a view-once photo waits to be opened; past them it expires and its file is deleted. */
+  'chat.view_once_days': z.number().int().min(1).max(30),
+  /**
+   * The reminder push of a quiet conversation (`chat/nudge-sweep`): on or
+   * off (off: nothing is armed and the sweep drops what it takes), and the
+   * hours after a turn or a match before it is due.
+   */
+  'chat.nudge': z.strictObject({ enabled: z.boolean(), afterHours: z.number().int().min(NUDGE_AFTER_HOURS.min).max(NUDGE_AFTER_HOURS.max) }),
   'requests.resend_after_days': positiveInt,
   'retention.deleted_account_days': z.number().int().min(1).max(365),
   'retention.verification_media_days': positiveInt,
@@ -100,6 +235,49 @@ export const appConfigSchemas = {
   /** Days after an unmatch before its messages, media and calls are purged (the match row stays). */
   'retention.unmatched_messages_days': z.number().int().min(1).max(90),
   'safety.child_safety_contact': z.strictObject({ name: z.string().nullable(), email: z.email().nullable() }),
+  /**
+   * The safety page's emergency numbers, served as they are (`GET /v1/config`
+   * `safety`): by country and, for any country not listed, the fallback.
+   */
+  'safety.emergency': z.strictObject({
+    numbers: z
+      .record(z.string().regex(EMERGENCY_COUNTRY_PATTERN, 'must be an ISO 3166-1 alpha-2 code in upper case'), emergencyNumbersSchema)
+      .refine((n) => Object.keys(n).length <= SAFETY_COUNTRIES_MAX, `${SAFETY_COUNTRIES_MAX} countries at most`),
+    fallback: emergencyNumbersSchema,
+  }),
+  /**
+   * The automatic detectors: a like burst (at least `minSwipes` swipes in
+   * one hour, likes at least `ratio` of them), copied messages (one text
+   * in `conversations` conversations within a day), early links (links or
+   * contacts in `conversations` conversations younger than `hours`, or
+   * message requests, within a day) and shared devices (`accounts` accounts
+   * made in `days` days on one device key), each filing a report of its
+   * own; `autoShadowban` also shadowbans a like burst until its report is
+   * decided. A value stored without `earlyLinks` or `sharedDevice` reads
+   * them as their defaults.
+   */
+  spam: z.strictObject({
+    likeBurst: z.strictObject({
+      minSwipes: z.number().int().min(SPAM_BOUNDS.likeBurstMinSwipes.min).max(SPAM_BOUNDS.likeBurstMinSwipes.max),
+      ratio: z.number().min(SPAM_BOUNDS.likeBurstRatio.min).max(SPAM_BOUNDS.likeBurstRatio.max),
+    }),
+    copied: z.strictObject({
+      conversations: z.number().int().min(SPAM_BOUNDS.copiedConversations.min).max(SPAM_BOUNDS.copiedConversations.max),
+    }),
+    earlyLinks: z
+      .strictObject({
+        conversations: z.number().int().min(SPAM_BOUNDS.earlyLinksConversations.min).max(SPAM_BOUNDS.earlyLinksConversations.max),
+        hours: z.number().int().min(SPAM_BOUNDS.earlyLinksHours.min).max(SPAM_BOUNDS.earlyLinksHours.max),
+      })
+      .default(() => ({ ...SPAM_DEFAULT.earlyLinks })),
+    sharedDevice: z
+      .strictObject({
+        accounts: z.number().int().min(SPAM_BOUNDS.sharedDeviceAccounts.min).max(SPAM_BOUNDS.sharedDeviceAccounts.max),
+        days: z.number().int().min(SPAM_BOUNDS.sharedDeviceDays.min).max(SPAM_BOUNDS.sharedDeviceDays.max),
+      })
+      .default(() => ({ ...SPAM_DEFAULT.sharedDevice })),
+    autoShadowban: z.boolean(),
+  }),
   'calls.enabled': z.strictObject({ audio: z.boolean(), video: z.boolean() }),
   'billing.cross_store_entitlements': z.boolean(),
   /** The hosts of the signed origins document (`GET /v1/origins`); null until the panel saves them. */
@@ -112,6 +290,10 @@ export const appConfigSchemas = {
   // dashboard
 
   // content
+  /** The Explore tabs in the app's order (a disabled one is not shown). */
+  'explore.tabs': exploreTabsSchema,
+  /** Explore's weekly collections (a collection tab shows the week's; none: the tab is not shown). */
+  'explore.collections': exploreCollectionsSchema,
 
   // revenue
 
@@ -132,6 +314,62 @@ export const appConfigSchemas = {
     })
     .refine((s) => (s.quiet_start === null) === (s.quiet_end === null), 'quiet_start and quiet_end are set together')
     .refine((s) => s.quiet_start === null || s.quiet_start !== s.quiet_end, 'quiet hours need a length'),
+  /**
+   * Invites: on or off, when an invited account qualifies, each side's
+   * reward, the rewards one inviter may earn in 30 days (past it the invited
+   * person still gets theirs), the days after sign-up a code may be claimed
+   * and the days a claim waits to qualify before it expires.
+   */
+  'referral.settings': z.strictObject({
+    enabled: z.boolean(),
+    qualify: z.enum(referralQualifyModes),
+    inviter_reward: z.strictObject({ item: z.enum(referralItemWords), quantity: z.number().int().min(1).max(REFERRAL_LIMITS.quantityMax) }),
+    invitee_reward: z.strictObject({ item: z.enum(referralItemWords), quantity: z.number().int().min(1).max(REFERRAL_LIMITS.quantityMax) }),
+    cap_per_30_days: z.number().int().min(REFERRAL_LIMITS.capMin).max(REFERRAL_LIMITS.capMax),
+    claim_days: z.number().int().min(1).max(REFERRAL_LIMITS.claimDaysMax),
+    pending_days: z.number().int().min(1).max(REFERRAL_LIMITS.pendingDaysMax),
+  }),
+  /**
+   * Social mode: on or off, the purposes people pick from (ids 1-15, each
+   * with its label per language; a turned-off one is not offered), the
+   * map's raster tiles (an https template with `{z}`, `{x}`, `{y}` and
+   * optionally `{s}`, its attribution and deepest zoom; null: no map, the
+   * list only), the waves one person may send in a UTC day, the radius
+   * of the nearby list, and plans (`plans`: the switch, the open plans one
+   * host may have at once, the requests to join one person may send in a
+   * UTC day; off when not stored).
+   */
+  'social.settings': z.strictObject({
+    enabled: z.boolean(),
+    purposes: z
+      .array(
+        z.strictObject({
+          id: z.number().int().min(1).max(SOCIAL_LIMITS.purposesMax),
+          enabled: z.boolean(),
+          label: z
+            .partialRecord(localeSchema, z.string().trim().min(1).max(SOCIAL_LIMITS.labelMax))
+            .refine((l) => Object.keys(l).length > 0, 'a purpose needs a label'),
+        }),
+      )
+      .max(SOCIAL_LIMITS.purposesMax)
+      .refine((list) => new Set(list.map((p) => p.id)).size === list.length, 'a purpose id is used twice'),
+    map: z
+      .strictObject({
+        tiles: z.string().refine(socialTilesTemplateValid, 'must be an https template with {z}, {x} and {y}'),
+        attribution: z.string().trim().min(1).max(SOCIAL_LIMITS.attributionMax),
+        max_zoom: z.number().int().min(SOCIAL_LIMITS.maxZoomMin).max(SOCIAL_LIMITS.maxZoomMax),
+      })
+      .nullable(),
+    daily_waves: z.number().int().min(SOCIAL_LIMITS.dailyWavesMin).max(SOCIAL_LIMITS.dailyWavesMax),
+    list_radius_km: z.number().int().min(SOCIAL_LIMITS.listRadiusMinKm).max(SOCIAL_LIMITS.listRadiusMaxKm),
+    plans: z
+      .strictObject({
+        enabled: z.boolean(),
+        max_open: z.number().int().min(SOCIAL_LIMITS.plansMaxOpenMin).max(SOCIAL_LIMITS.plansMaxOpenMax),
+        daily_requests: z.number().int().min(SOCIAL_LIMITS.planRequestsMin).max(SOCIAL_LIMITS.planRequestsMax),
+      })
+      .default({ enabled: false, max_open: 3, daily_requests: 20 }),
+  }),
 
   // app
   /**
@@ -166,6 +404,12 @@ export const appConfigSchemas = {
     messages_per_conversation: positiveInt,
     reports_per_day: positiveInt,
   }),
+  /**
+   * The profile links people may set and are shown (`GET /v1/config`
+   * `profileLinks`): a kind turned off is refused on write and hidden on
+   * every read; the stored values stay. Both on when no row is stored.
+   */
+  'profile.links': z.strictObject({ instagram: z.boolean(), spotify: z.boolean() }),
 
   // support
   /**
@@ -203,10 +447,20 @@ export const dedicatedConfigKeys = [
   'deck.refill',
   'deck.pass_return_days',
   'campaigns.settings',
+  'referral.settings',
+  'social.settings',
 ] as const satisfies readonly AppConfigKey[];
 export type AppConfigValue<K extends AppConfigKey> = z.output<(typeof appConfigSchemas)[K]>;
 export type AppConfig = { [K in AppConfigKey]: AppConfigValue<K> };
 export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
+
+/** The value a key takes when app_config holds no row for it (any other key missing is an error). */
+export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
+  'profile.links': PROFILE_LINKS_DEFAULT,
+  'chat.nudge': CHAT_NUDGE_DEFAULT,
+  spam: SPAM_DEFAULT,
+  'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,
+};
 
 export function isAppConfigKey(key: string): key is AppConfigKey {
   return Object.hasOwn(appConfigSchemas, key);
@@ -224,7 +478,8 @@ export function parseAppConfigValue<K extends AppConfigKey>(key: K, value: unkno
 /**
  * Parses a whole set of rows. Unknown keys are returned apart (a newer panel
  * may write keys this build does not know); a known key that does not parse,
- * or one that is missing, throws.
+ * or one that is missing without a fallback ({@link appConfigFallbacks}),
+ * throws.
  */
 export function parseAppConfig(rows: Iterable<{ key: string; value: unknown }>): { config: AppConfig; unknown: string[] } {
   const config: Partial<Record<AppConfigKey, unknown>> = {};
@@ -232,6 +487,9 @@ export function parseAppConfig(rows: Iterable<{ key: string; value: unknown }>):
   for (const { key, value } of rows) {
     if (isAppConfigKey(key)) config[key] = parseAppConfigValue(key, value);
     else unknown.push(key);
+  }
+  for (const [key, value] of Object.entries(appConfigFallbacks) as [AppConfigKey, unknown][]) {
+    if (!(key in config)) config[key] = JSON.parse(JSON.stringify(value)) as unknown;
   }
   const missing = appConfigKeys.filter((key) => !(key in config));
   if (missing.length > 0) throw new Error(`app_config is missing ${missing.join(', ')}`);

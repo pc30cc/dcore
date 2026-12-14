@@ -44,6 +44,25 @@ describe('content rows in the audit log', () => {
     expect(within(rows[0]!).getByText('App text')).toBeTruthy();
   });
 
+  it('words the help actions and links an article to its page, a deleted draft to the list', async () => {
+    signInAs(adminWith(['audit.read', 'content.read'], ['admin']));
+    const help = fakeApi({
+      'GET /v1/admin/audit': () =>
+        page([
+          entry('6', { action: 'help.delete', targetType: 'help_article', targetRef: '13' }),
+          entry('5', { action: 'help.publish', targetType: 'help_article', targetRef: '12', detail: { topic: 'safety', store: null, languages: ['en'] } }),
+        ]),
+      'GET /v1/admin/audit/admins': () => ({ items: [{ id: '1', displayName: 'Leila Moradi', disabled: false }] }),
+    });
+    renderPanel('/system/audit', help);
+    const rows = (await screen.findAllByRole('row')).slice(1);
+    expect(within(rows[0]!).getByText('Help article deleted')).toBeTruthy();
+    expect(within(rows[0]!).getByRole('link', { name: '13' }).getAttribute('href')).toBe('/content/help');
+    expect(within(rows[1]!).getByText('Help article published')).toBeTruthy();
+    expect(within(rows[1]!).getByRole('link', { name: '12' }).getAttribute('href')).toBe('/content/help/12');
+    expect(within(rows[1]!).getByText('Help article')).toBeTruthy();
+  });
+
   it('links nothing for an auditor who may not read the content pages', async () => {
     signInAs(adminWith(['audit.read'], ['auditor']));
     renderPanel('/system/audit', api());

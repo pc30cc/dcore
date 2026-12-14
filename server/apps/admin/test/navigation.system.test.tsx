@@ -2,7 +2,7 @@ import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
-import { HOLDERS, ROLES, health, partitions, queues, streams } from './systemFixtures';
+import { HOLDERS, ROLES, backups, health, partitions, queues, streams } from './systemFixtures';
 
 /**
  * The system area in the navigation: Roles after Admins (`admins.read`),
@@ -13,7 +13,7 @@ import { HOLDERS, ROLES, health, partitions, queues, streams } from './systemFix
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'dashboard.revenue'],
+  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
@@ -29,6 +29,7 @@ const api = () =>
     'GET /v1/admin/system/queues': () => queues(),
     'GET /v1/admin/system/streams': () => streams(),
     'GET /v1/admin/system/partitions': () => partitions(),
+    'GET /v1/admin/system/backups': () => backups(),
     'GET /v1/admin/roles': () => ({ items: ROLES }),
     'GET /v1/admin/roles/holders': () => HOLDERS,
     'GET /v1/admin/stats/live': () => ({}),
@@ -73,6 +74,7 @@ describe('the system area in the navigation', () => {
     expect(hrefs).not.toContain('/system/roles');
     await waitFor(() => expect(fake.of('GET /v1/admin/system/health')).toHaveLength(0));
     expect(fake.of('GET /v1/admin/system/queues')).toHaveLength(0);
+    expect(fake.of('GET /v1/admin/system/backups')).toHaveLength(0);
   });
 
   it('opens Roles alone to an admin holding admins.read, and Jobs and health alone with system.read', async () => {

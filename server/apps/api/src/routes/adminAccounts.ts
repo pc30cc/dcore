@@ -4,6 +4,7 @@ import {
   adminAccounts,
   adminActiveOwners,
   adminCreate,
+  adminPasskeysRemoveAll,
   adminRevokeSessions,
   adminSetState,
   adminUpdate,
@@ -47,7 +48,8 @@ import { accountView, adminIdOf, passwordRefusal } from './adminAuth.js';
  *   POST  /v1/admin/admins                     create (a password is made when none is given, answered once)
  *   PATCH /v1/admin/admins/:id                 display name, roles
  *   POST  /v1/admin/admins/:id/disable|enable
- *   POST  /v1/admin/admins/:id/reset-totp      enrols again at the next sign-in
+ *   POST  /v1/admin/admins/:id/reset-totp      enrols again at the next sign-in (and loses every passkey)
+ *   DELETE /v1/admin/admins/:id/passkeys       removes every passkey (signs nothing out)
  *   POST  /v1/admin/admins/:id/reset-password  a new password, answered once
  *   GET   /v1/admin/roles                      roles, grants, permissions (memory)
  *
@@ -284,8 +286,13 @@ export const adminAccountRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/admins/:id/reset-totp',
     {
       preHandler: manage,
-      config: { pgBudget: 5 },
-      schema: { tags, summary: "Forget an admin's TOTP: they enrol again at the next sign-in", params: idParams, response: { 200: adminAccountSchema } },
+      config: { pgBudget: 6 },
+      schema: {
+        tags,
+        summary: "Forget an admin's TOTP and passkeys: they enrol again at the next sign-in",
+        params: idParams,
+        response: { 200: adminAccountSchema },
+      },
     },
     async (request) => {
       const targetId = Number(request.params.id);
@@ -293,11 +300,33 @@ export const adminAccountRoutes: FastifyPluginAsyncZod = async (app) => {
       const { row, revoked } = await adminWrite(app, request, async (tx, trail) => {
         const before = await lockTarget(tx, request, targetId);
         await adminSetState(tx, targetId, { resetTotp: true });
+        // A passkey stands in for the code: a reset of the second factor takes them too.
+        const passkeysRemoved = await adminPasskeysRemoveAll(tx, targetId);
         const ids = await signOutEverywhere(tx, targetId, 'totp_reset');
-        return { row: await after(tx, trail, 'admin.totp_reset', before, { signedOutSessions: ids.length }), revoked: ids };
+        return { row: await after(tx, trail, 'admin.totp_reset', before, { signedOutSessions: ids.length, passkeysRemoved }), revoked: ids };
       });
       await denyAdminSessions(app, request, revoked);
       return accountView(row);
+    },
+  );
+
+  app.delete(
+    '/v1/admin/admins/:id/passkeys',
+    {
+      preHandler: manage,
+      config: { pgBudget: 3 },
+      schema: { tags, summary: "Remove every passkey of an admin (their TOTP stays; signs nothing out)", params: idParams },
+    },
+    async (request, reply) => {
+      const targetId = Number(request.params.id);
+      notSelf(request, targetId);
+      await adminWrite(app, request, async (tx, trail) => {
+        await lockTarget(tx, request, targetId);
+        const passkeysRemoved = await adminPasskeysRemoveAll(tx, targetId);
+        if (passkeysRemoved === 0) trail.unchanged();
+        else trail.record({ action: 'admin.passkey_reset', target: 'admin', targetId, detail: { passkeysRemoved } });
+      });
+      return reply.code(204).send();
     },
   );
 

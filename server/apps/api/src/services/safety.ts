@@ -1,5 +1,20 @@
-import { blockUser, blockedPeople, fileReport, isTransientDatabaseError, unblockPair, type BlockOutcome, type BlockedPerson, type PairMatch } from '@app/db';
-import { decodeCursor, encodeCursor, realtimeEnvelope, reportContext, reportReason, userChannel, wireTime, type BlockList, type PeerSummary, type ReportRequest } from '@app/shared';
+import { blockUser, blockedPeople, fileReport, isTransientDatabaseError, ownReports, unblockPair, type BlockOutcome, type BlockedPerson, type PairMatch } from '@app/db';
+import {
+  decodeCursor,
+  encodeCursor,
+  idTime,
+  realtimeEnvelope,
+  reportContext,
+  reportCopiesChat,
+  reportReason,
+  userChannel,
+  wireTime,
+  type BlockList,
+  type MyReports,
+  type MyReportState,
+  type PeerSummary,
+  type ReportRequest,
+} from '@app/shared';
 import {
   ACCOUNT_QUEUE,
   BLOCK_DECK_DELAY_MS,
@@ -37,6 +52,11 @@ import { endCallsOf } from './calls.js';
 
 const ENDED_BY_BLOCK = 3;
 const DAY_MS = 86_400_000;
+
+/** A report's status (reports.status) as its reporter reads it: open and in review are `open`, a duplicate close `reviewed`. */
+export function myReportState(status: number): MyReportState {
+  return status === 3 ? 'actioned' : status === 4 || status === 5 ? 'reviewed' : 'open';
+}
 
 /** `t` the block's time (µs), `i` the person's public id: raw ids never leave the server, a cursor included. */
 const cursorSchema = z.object({ t: z.string().regex(/^-?[0-9]{1,20}$/), i: z.string().min(1).max(64) });
@@ -161,6 +181,24 @@ export class SafetyService {
     return { id: this.app.publicIds.user.encode(p.userId), name: p.name, photo, verified: p.verified };
   }
 
+  /** `GET /v1/me/reports`: the account's own reports, newest first; what each was about and where it stands, never whom it named. */
+  async mine(reporterId: string, limit: number): Promise<MyReports> {
+    const rows = await scrubbed(() => ownReports(this.app.pg, reporterId, limit));
+    return {
+      items: rows.map((r) => {
+        const state = myReportState(r.status);
+        return {
+          id: r.id,
+          filedAt: wireTime(idTime(r.id)),
+          context: reportContext.nameOrUndefined(r.context) ?? 'profile',
+          reason: reportReason.nameOrUndefined(r.reason) ?? 'other',
+          state,
+          ...(state !== 'open' && r.resolvedAtMs !== null ? { decidedAt: wireTime(r.resolvedAtMs) } : {}),
+        };
+      }),
+    };
+  }
+
   /** `POST /v1/reports`: the report id, or null when the target (or a conversation, photo or call it names) is not theirs to report. */
   async report(reporterId: string, targetId: string, body: ReportRequest): Promise<string | null> {
     const { app } = this;
@@ -192,8 +230,9 @@ export class SafetyService {
     if (outcome.outcome === 'not_found') return null;
     this.log.info({ merged: outcome.merged, holds: outcome.holds, context: body.context }, 'report filed');
     if (outcome.block && outcome.block.found && eventId !== null) await this.afterBlock(reporterId, targetId, outcome.block, eventId);
-    // A chat report's messages are copied by a job once the write-behind stream is durable past it.
-    if (body.context === 'chat') {
+    // A chat report's messages (and a social report's, when it names the conversation) are copied by a job once the
+    // write-behind stream is durable past it.
+    if (reportCopiesChat(body.context, body.conversationId)) {
       await queueChatEvidence(app, this.log, {
         reportId: outcome.reportId,
         filingId: reportId,

@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import type { WorkerConfig } from './config.js';
 import { defaultQueues, type JobContext, type QueueDefinition } from './queues/index.js';
 import { createWorkerRedis } from './redis.js';
+import { ConfigAnnouncer, type ConfigAnnouncerOptions } from './ops/configAnnouncer.js';
 import { attachRunRecorder } from './ops/runs.js';
 import { WorkerProviders, type WorkerProvidersOptions } from './providers.js';
 import { createWorkerServices, type WorkerServices } from './services.js';
@@ -42,6 +43,8 @@ export interface WorkerRuntimeOptions {
   services?: WorkerServices | undefined;
   /** The panel's provider credentials: always with the process's own services; with a caller's, only when given (tests). */
   providers?: Omit<WorkerProvidersOptions, 'config' | 'services' | 'redis' | 'keys' | 'log'> | undefined;
+  /** The shared channel's config announcements: with Centrifugo, always with the process's own services; with a caller's, only when given (tests). */
+  announcer?: Partial<Omit<ConfigAnnouncerOptions, 'redis' | 'keys' | 'realtime' | 'log'>> | undefined;
 }
 
 /** A known queue keeps finished jobs as the shared table says; another (a test's) as the default queues do. */
@@ -189,6 +192,20 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
   // system
   // The outcome of each scheduled or hand-started job, for the jobs page.
   for (const worker of workers) attachRunRecorder(worker, { redis: shared, keys: services.keys, log: logger.child({ component: 'run-recorder' }) });
+  // Config moves announced on the shared realtime channel: every process looks, the floor in Valkey lets one publish.
+  const realtime = services.realtime;
+  const announcer =
+    realtime && (!options.services || options.announcer)
+      ? new ConfigAnnouncer({
+          redis: shared,
+          keys: services.keys,
+          realtime,
+          nextId: () => services.ids.nextId(),
+          log: logger.child({ component: 'config-broadcast' }),
+          ...options.announcer,
+        })
+      : null;
+  announcer?.start();
 
   logger.info(
     { queues: definitions.map((q) => q.name), streams: consumerDefinitions.map((c) => c.stream) },
@@ -222,6 +239,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         // support
 
         // system
+        await announcer?.stop();
 
         await closeSocialQueues(shared);
         if (owned) await owned.close().catch((error: unknown) => logger.error({ err: error }, 'closing services failed'));

@@ -8,6 +8,7 @@ import {
   type AdminDeadLetterDelete,
   type AdminQueue,
   type AdminRun,
+  type AdminSystemBackups,
   type AdminSystemHealth,
   type AdminSystemPartitions,
   type AdminSystemQueues,
@@ -31,12 +32,13 @@ import { formatSpan } from './stats';
  * and the helpers that turn their answers into what the page shows. The
  * health, queue and stream reads cost the database nothing (one cached
  * readiness probe at most) and are polled every 30 s while the tab is
- * visible; the partitions (one catalog statement) every 5 minutes. A failed
- * poll keeps the last answer.
+ * visible; the partitions (one catalog statement) and the backup runs (one
+ * statement) every 5 minutes. A failed poll keeps the last answer.
  */
 
 export const SYSTEM_POLL_MS = 30_000;
 export const PARTITIONS_POLL_MS = 300_000;
+export const BACKUPS_POLL_MS = 300_000;
 export const DEAD_LETTER_PAGE = 50;
 
 /** A saving queue this far behind is amber, and red from the second. */
@@ -49,6 +51,7 @@ export const systemKeys = {
   queues: ['system', 'queues'] as const,
   streams: ['system', 'streams'] as const,
   partitions: ['system', 'partitions'] as const,
+  backups: ['system', 'backups'] as const,
   deadLetters: (stream: StreamName) => ['system', 'dead-letters', stream] as const,
 };
 
@@ -71,6 +74,14 @@ export function useSystemPartitions() {
     queryKey: systemKeys.partitions,
     queryFn: ({ signal }) => apiRequest<AdminSystemPartitions>('/v1/admin/system/partitions', { signal }),
     ...polled(PARTITIONS_POLL_MS),
+  });
+}
+
+export function useSystemBackups() {
+  return useQuery({
+    queryKey: systemKeys.backups,
+    queryFn: ({ signal }) => apiRequest<AdminSystemBackups>('/v1/admin/system/backups', { signal }),
+    ...polled(BACKUPS_POLL_MS),
   });
 }
 

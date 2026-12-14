@@ -8,6 +8,13 @@ export function userChannel(publicUid: string): string {
 }
 
 /**
+ * The one channel every connected app shares (Centrifugo namespace `cfg`:
+ * any connected client may subscribe, no subscribe check, no presence, no
+ * history). It carries `config` events only, published by the worker.
+ */
+export const BROADCAST_CHANNEL = 'cfg:all';
+
+/**
  * The `meta` claim of a connection token, which Centrifugo hands the
  * subscribe check of every subscription on that connection: the session
  * (`sid`) and the issue time of the access token it was minted with (`ati`,
@@ -23,11 +30,16 @@ export type RealtimeConnectionMeta = z.infer<typeof realtimeConnectionMetaSchema
 /** The disconnect a refused subscription closes its connection with: a terminal code (4500-4999), so the client does not reconnect with the same token. */
 export const REALTIME_DISCONNECT_REVOKED = { code: 4501, reason: 'revoked' } as const;
 
-/** `POST /v1/realtime/token`: a connection token for the personal channel. */
+/**
+ * `POST /v1/realtime/token`: a connection token for the personal channel,
+ * and the shared channel the app subscribes to after it (`broadcast`; absent:
+ * none, and the app does not make one up).
+ */
 export const realtimeTokenSchema = z.object({
   wsUrl: z.url({ protocol: /^wss?$/ }),
   token: z.string().min(1),
   expiresAt: timeSchema,
   channel: z.string().regex(/^user:#[a-z2-7]{13}$/),
+  broadcast: z.string().regex(/^cfg:[a-z0-9_]{1,32}$/).optional(),
 });
 export type RealtimeToken = z.infer<typeof realtimeTokenSchema>;

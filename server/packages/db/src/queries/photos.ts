@@ -256,3 +256,17 @@ export const photoBlobsHeld = defineQuery({ name: 'photos.blobsHeld', statements
   const row = await one<{ held: boolean }>(db, sql`SELECT legal_hold_active(${userId}::bigint, NULL) AS held`);
   return row.held;
 });
+
+/**
+ * Before a voice prompt's recording is deleted: whether a prompt of the
+ * account still names it (an edit that did not commit yet, or one that set
+ * it again) and whether a legal hold names the account (it is then kept).
+ * One statement.
+ */
+export const voicePromptRecordingState = defineQuery({ name: 'photos.voicePromptState', statements: 1 }, async (db, userId: string, mediaId: string) => {
+  return one<{ used: boolean; held: boolean }>(
+    db,
+    sql`SELECT EXISTS (SELECT 1 FROM profile_prompts WHERE user_id = ${userId}::bigint AND audio_id = ${mediaId}::bigint) AS used,
+               legal_hold_active(${userId}::bigint, NULL) AS held`,
+  );
+});

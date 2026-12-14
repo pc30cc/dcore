@@ -39,7 +39,8 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                 'displayName', p.display_name, 'about', p.about, 'jobTitle', p.job_title, 'intention', p.intention,
                                 'matching', p.mode_match, 'social', p.mode_social, 'incognito', p.incognito, 'hideAge', p.hide_age,
                                 'hideDistance', p.hide_distance, 'showOnline', p.show_online, 'acceptCalls', p.accept_calls,
-                                'uiTemplate', p.ui_template, 'updatedAt', p.updated_at))
+                                'uiTemplate', p.ui_template, 'instagram', p.instagram, 'spotify', p.spotify,
+                                'updatedAt', p.updated_at))
                                FROM profiles p WHERE p.user_id = u.id),
                  'fields', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                 'field', d.key, 'number', v.num, 'option', v.opt, 'options', to_jsonb(v.opts), 'text', v.txt)) ORDER BY v.field_id), '[]'::jsonb)
@@ -49,7 +50,8 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                FROM profile_prompts x WHERE x.user_id = u.id),
                  'preferences', (SELECT jsonb_build_object(
                                    'maxDistanceKm', f.max_distance_km, 'ageMin', f.age_min, 'ageMax', f.age_max, 'interestedIn', f.interested_in,
-                                   'intents', f.intents, 'flags', f.flags, 'filters', f.filters, 'updatedAt', f.updated_at)
+                                   'intents', f.intents, 'flags', f.flags, 'filters', f.filters, 'activeWithin', f.active_within,
+                                   'updatedAt', f.updated_at)
                                    FROM preferences f WHERE f.user_id = u.id),
                  'consents', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                  'kind', c.kind, 'version', c.version, 'acceptedAt', c.accepted_at, 'withdrawnAt', c.withdrawn_at, 'store', c.store))

@@ -75,7 +75,7 @@ describe.skipIf(!hasInfrastructure)('chat consistency (PostgreSQL, Valkey)', () 
     redis.evalsha = async (...args: unknown[]) => {
       const count = Number(args[1]);
       const keys = args.slice(2, 2 + count) as string[];
-      if (armed && count === 11 && keys[1] === h.app.keys.matchState(matchId)) {
+      if (armed && count === 14 && keys[1] === h.app.keys.matchState(matchId)) {
         armed = false;
         await before();
       }

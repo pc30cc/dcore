@@ -35,9 +35,9 @@ describe('the prompts page', () => {
     expect(within(habit!).getByLabelText('No Türkçe text')).toBeTruthy();
     expect(within(habit!).getByText('Text')).toBeTruthy();
     expect(within(book!).getByRole('switch', { name: 'On: The last book I read' }).getAttribute('aria-checked')).toBe('false');
-    // A voice prompt (not offered yet) is shown, not changed.
+    // A voice prompt is switched and edited as a text prompt is.
     expect(within(voice!).getByText('Voice')).toBeTruthy();
-    expect(within(voice!).queryByRole('switch')).toBeNull();
+    expect(within(voice!).getByRole('switch')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Languages' }).className).toContain('hidden sm:table-cell');
     expect(screen.getByRole('columnheader', { name: 'Answer' }).className).toContain('hidden md:table-cell');
   });
@@ -71,6 +71,25 @@ describe('the prompts page', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add prompt' }));
     await waitFor(() => expect(api.of('POST /v1/admin/prompts')[0]?.body).toEqual({ texts: { fa: 'یک آهنگ', tr: 'Bir şarkı' }, active: true }));
     expect(await screen.findByText('یک آهنگ')).toBeTruthy();
+  });
+
+  it('adds a voice prompt when Voice is chosen, and shows an existing prompt\'s answer kind without a choice', async () => {
+    const api = promptsApi({
+      'POST /v1/admin/prompts': (call) => [201, { prompt: prompt(9, { kind: 'voice', texts: (call.body as { texts: AdminPrompt['texts'] }).texts }), sideEffects: 'done' }],
+    });
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', api);
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'New prompt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New prompt' });
+    const kinds = within(dialog).getByRole('radiogroup', { name: 'Answered with' });
+    expect(within(kinds).getByRole('radio', { name: 'Text' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(kinds).getByRole('radio', { name: 'Voice' }));
+    expect(within(dialog).getByText(/A voice recording, up to 30 seconds/)).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('English'), 'My laugh');
+    await user.click(within(dialog).getByRole('button', { name: 'Add prompt' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/prompts')[0]?.body).toEqual({ texts: { en: 'My laugh' }, active: true, kind: 'voice' }));
+    expect(await screen.findByText('My laugh')).toBeTruthy();
   });
 
   it('edits a prompt on its revision, and reloads it when another admin saved first', async () => {

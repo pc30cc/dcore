@@ -1,4 +1,4 @@
-import { KeyRound, TriangleAlert } from 'lucide-react';
+import { Fingerprint, KeyRound, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { CodeInput } from '@/components/auth/CodeInput';
@@ -11,11 +11,17 @@ import { Label } from '@/components/ui/label';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { verifyCode } from '@/lib/auth';
+import { passkeysSupported } from '@/lib/passkeys';
 import { pendingSignIn } from '@/lib/signIn';
 import { AUTH_BODY, AUTH_CARD, AUTH_HEAD, AUTH_TITLE } from './parts';
 import { useCodeStep } from './useCodeStep';
+import { usePasskeyStep } from './usePasskeyStep';
 
-/** Sign-in, second step: the 6-digit code of the admin's authenticator app. */
+/**
+ * Sign-in, second step: the 6-digit code of the admin's authenticator app,
+ * or, first, a passkey when the account has one for this host and the
+ * browser can use it.
+ */
 export function TotpPage() {
   const [ticket] = useState(() => pendingSignIn());
   if (!ticket) return <Navigate to="/login" replace state={{ notice: 'ticket' }} />;
@@ -26,6 +32,9 @@ export function TotpPage() {
 function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSignIn>> }) {
   const { t } = useI18n();
   const step = useCodeStep(ticket, verifyCode);
+  const passkey = usePasskeyStep(ticket);
+  const [offerPasskey] = useState(() => ticket.passkey && passkeysSupported());
+  const busy = step.busy || passkey.busy;
   return (
     <AuthLayout step={2} total={2}>
       <Card className={AUTH_CARD}>
@@ -39,6 +48,27 @@ function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSig
           </CardDescription>
         </CardHeader>
         <CardContent className={AUTH_BODY}>
+          {offerPasskey && (
+            <div className="grid gap-4">
+              <Button type="button" size="lg" gradient className="w-full" autoFocus disabled={busy} onClick={() => void passkey.start()}>
+                <Fingerprint aria-hidden="true" />
+                {passkey.busy ? t('totp.passkey.waiting') : t('totp.passkey')}
+              </Button>
+              {passkey.problem && (
+                <Alert variant="destructive">
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertDescription>
+                    <Worded text={passkey.problem} />
+                  </AlertDescription>
+                </Alert>
+              )}
+              <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true">
+                <span className="h-px flex-1 bg-border" />
+                {t('totp.passkey.or')}
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </div>
+          )}
           <form
             className="grid gap-4"
             noValidate
@@ -49,7 +79,7 @@ function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSig
           >
             <div className="grid gap-2">
               <Label htmlFor="otp">{t('totp.code')}</Label>
-              <CodeInput id="otp" autoFocus value={step.code} onValueChange={step.change} disabled={step.busy} aria-invalid={Boolean(step.problem)} />
+              <CodeInput id="otp" autoFocus={!offerPasskey} value={step.code} onValueChange={step.change} disabled={busy} aria-invalid={Boolean(step.problem)} />
             </div>
             {step.problem && (
               <Alert variant="destructive">
@@ -59,7 +89,7 @@ function TotpStep({ ticket }: { ticket: NonNullable<ReturnType<typeof pendingSig
                 </AlertDescription>
               </Alert>
             )}
-            <Button type="submit" size="lg" gradient className="w-full" disabled={step.busy}>
+            <Button type="submit" size="lg" variant={offerPasskey ? 'outline' : 'default'} gradient={!offerPasskey} className="w-full" disabled={busy}>
               {step.busy ? t('totp.checking') : t('totp.submit')}
             </Button>
             <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">{t('totp.lostDevice')}</p>

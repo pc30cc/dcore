@@ -75,7 +75,14 @@ export function CredentialsPage() {
       }
       // An answer without `session` is a ticket: the code step follows.
       if ('mfaToken' in result) {
-        startPendingSignIn({ mfaToken: result.mfaToken, enrollRequired: result.enrollRequired, expiresAtMs: Date.parse(result.expiresAt), email: email.trim(), returnTo });
+        startPendingSignIn({
+          mfaToken: result.mfaToken,
+          enrollRequired: result.enrollRequired,
+          passkey: result.passkey === true,
+          expiresAtMs: Date.parse(result.expiresAt),
+          email: email.trim(),
+          returnTo,
+        });
         setPassword('');
         await navigate(result.enrollRequired ? '/login/enroll' : '/login/totp');
       }

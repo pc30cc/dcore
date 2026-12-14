@@ -1,8 +1,20 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { adminConflictReasons, adminFieldCodes, adminForbiddenReasons, problem, problemSchemaFor } from '@app/shared';
+import {
+  adminConflictReasons,
+  adminErrorCodes,
+  adminFieldCodes,
+  adminForbiddenReasons,
+  adminProblem,
+  errorCodes,
+  isAdminErrorCode,
+  problem,
+  problemSchema,
+  problemSchemaFor,
+} from '@app/shared';
 import { describe, expect, it } from 'vitest';
+import { HttpProblem } from '../src/lib/problem.js';
 
 /**
  * The admin API names every refusal with a machine word the panel words
@@ -56,6 +68,20 @@ describe('the admin API\'s refusals', () => {
     expect(codes.length).toBeGreaterThan(30);
     const unknown = codes.filter(([, code]) => !(adminFieldCodes as readonly string[]).includes(code));
     expect(unknown).toEqual([]);
+  });
+
+  it('sends a code of its own only from the admin-only list, kept apart from the shared catalogue', () => {
+    expect(adminErrorCodes.filter((code) => (errorCodes as readonly string[]).includes(code))).toEqual([]);
+    const thrown = new Set(sources.flatMap(({ text }) => [...text.matchAll(/new HttpProblem\('([a-z_]+)'/g)].map((match) => match[1]!)));
+    const own = [...thrown].filter((code) => !(errorCodes as readonly string[]).includes(code));
+    expect(own.filter((code) => !isAdminErrorCode(code))).toEqual([]);
+    expect(own.sort()).toEqual([...adminErrorCodes].sort());
+
+    const document = adminProblem('passkey_invalid', { detail: 'No.', extensions: { attemptsLeft: 2 } });
+    expect(problemSchema.parse(document)).toEqual({ type: 'urn:problem-type:passkey-invalid', title: 'Passkey not valid', status: 401, code: 'passkey_invalid', detail: 'No.', attemptsLeft: 2 });
+    const thrownProblem = new HttpProblem('passkey_invalid', { detail: 'No.' });
+    expect(thrownProblem.statusCode).toBe(401);
+    expect(thrownProblem.toProblem('req-1')).toMatchObject({ code: 'passkey_invalid', status: 401, requestId: 'req-1' });
   });
 
   it('carries the reason (and the permissions) as extension members', () => {

@@ -1,5 +1,18 @@
-import { ADMIN_CONFIG_BOUNDS, type AdminConfigItem, type AdminConfigKey, type AppConfig, type Locale } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, Earth, Gauge, Lock, Phone, Plus, Scale, Smartphone, Trash2, UserPlus, Wrench } from 'lucide-react';
+import {
+  ADMIN_CONFIG_BOUNDS,
+  EMERGENCY_NUMBERS_MAX,
+  emergencyKinds,
+  DECK_QUICK_PASS_MS_DEFAULT,
+  PROFILE_LINKS_DEFAULT,
+  profileLinkKinds,
+  SAFETY_COUNTRIES_MAX,
+  type AdminConfigItem,
+  type AdminConfigKey,
+  type AppConfig,
+  type EmergencyKind,
+  type Locale,
+} from '@app/shared';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -18,7 +31,16 @@ import {
   countriesCheck,
   countriesFormOf,
   countryCode,
+  emergencyCheck,
+  emergencyFormOf,
+  emergencyInDigitsOf,
+  emergencyNumberRow,
+  emergencyServerProblems,
+  emergencyShape,
   fieldsInDigitsOf,
+  gifCheck,
+  gifFormOf,
+  inDigitsOf,
   legalCheck,
   legalFormOf,
   legalInDigitsOf,
@@ -31,13 +53,25 @@ import {
   maintenanceProblems,
   maintenanceValue,
   newRowId,
+  NUDGE_HOURS_FIELD,
+  nudgeCheck,
+  nudgeFormOf,
   numberInput,
+  QUICK_PASS_MS_FIELD,
+  quickPassCheck,
+  quickPassFormOf,
   raisedRequired,
   raisedTexts,
   retentionCheck,
   retentionKeys,
   retentionUnit,
   serverProblems,
+  SPAM_FIELDS,
+  SPAM_RATIO_PERCENT,
+  spamBounds,
+  spamCheck,
+  spamFormOf,
+  spamInDigitsOf,
   storeOfVersionKey,
   typedNumber,
   units,
@@ -46,15 +80,26 @@ import {
   versionsFormOf,
   versionsInDigitsOf,
   versionStores,
+  VIEW_ONCE_DAYS_FIELD,
+  viewOnceCheck,
+  viewOnceFormOf,
   wordedProblems,
   type CountriesForm,
+  type EmergencyForm,
+  type EmergencyNumberRow,
+  type GifForm,
   type LegalForm,
   type LegalText,
   type LimitName,
+  type NudgeForm,
   type Problem,
   type Problems,
   type RetentionKey,
+  type SpamForm,
+  type QuickPassForm,
+  type StoredSpam,
   type Stores,
+  type ViewOnceForm,
 } from '@/lib/appConfigForm';
 import { appKeys, latestChange, putConfig, storeConfigItem } from '@/lib/appSettings';
 import { asciiDigits, formatPlain, languageName, listOf, regionName } from '@/lib/format';
@@ -565,6 +610,49 @@ export function CallsCard({ item, ...notice }: { item: AdminConfigItem } & CardN
   );
 }
 
+// ─── Profile links ────────────────────────────────────────────────────────
+
+/** `profile.links`: which links the app shows and takes; a missing row reads as both on, as the API serves it. */
+export function ProfileLinksCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t } = useI18n();
+  const id = useId();
+  const stored = (item.value as AppConfig['profile.links'] | null) ?? PROFILE_LINKS_DEFAULT;
+  const [form, setForm] = useState(stored);
+  const writable = useWritable(item);
+  const { saving, save } = useSaver(notice, ignoreFields);
+
+  return (
+    <SettingsCard
+      icon={Link2}
+      title={t('appConfig.profileLinks.title')}
+      writable={writable}
+      dirty={profileLinkKinds.some((kind) => form[kind] !== stored[kind])}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={() => void save([{ item, value: { instagram: form.instagram, spotify: form.spotify } }])}
+      onDiscard={() => {
+        setForm(stored);
+        notice.setNotice(null);
+      }}
+    >
+      {profileLinkKinds.map((kind) => (
+        <SwitchRow
+          key={kind}
+          id={`${id}-${kind}`}
+          label={t(kind === 'instagram' ? 'appConfig.profileLinks.instagram' : 'appConfig.profileLinks.spotify')}
+          checked={form[kind]}
+          onChange={(on) => {
+            setForm({ ...form, [kind]: on });
+            notice.setNotice(null);
+          }}
+        />
+      ))}
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.profileLinks.hint')}</p>
+    </SettingsCard>
+  );
+}
+
 // ─── Countries ────────────────────────────────────────────────────────────
 
 const UNIT_LABEL: Record<(typeof units)[number], MessageKey> = {
@@ -769,6 +857,267 @@ export function CountriesCard({ item, ...notice }: { item: AdminConfigItem } & C
   );
 }
 
+// ─── Emergency numbers ────────────────────────────────────────────────────
+
+const emergencyKindLabel: Readonly<Record<EmergencyKind, MessageKey>> = {
+  emergency: 'appConfig.emergency.kind.emergency',
+  police: 'appConfig.emergency.kind.police',
+  ambulance: 'appConfig.emergency.kind.ambulance',
+  fire: 'appConfig.emergency.kind.fire',
+  helpline: 'appConfig.emergency.kind.helpline',
+};
+
+/**
+ * One list of numbers (a country's or the fallback): each a kind and a
+ * number, 1 to `EMERGENCY_NUMBERS_MAX` of them; the last one stays (a
+ * country without numbers is removed instead).
+ */
+function EmergencyNumbersEditor({
+  id,
+  place,
+  rows,
+  country,
+  problems,
+  writable,
+  onChange,
+}: {
+  id: string;
+  place: string;
+  rows: readonly EmergencyNumberRow[];
+  /** The country's row, or null for the fallback. */
+  country: number | null;
+  problems: readonly Problems[];
+  writable: boolean;
+  onChange: (rows: EmergencyNumberRow[]) => void;
+}) {
+  const { t } = useI18n();
+  const at = country === null ? 'fallback' : `countries/${String(country)}/numbers`;
+  const problemAt = (path: string) => problems.map((held) => problemOf(held, t, path)).find((text) => text !== undefined);
+  const listError = problemAt(at);
+  const setRow = (index: number, patch: Partial<EmergencyNumberRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  return (
+    <div className="grid gap-2">
+      <ul className="grid gap-2">
+        {rows.map((row, i) => {
+          const error = problemAt(`${at}/${String(i)}/number`) ?? problemAt(`${at}/${String(i)}`);
+          const errorId = `${id}-${String(row.rowId)}-error`;
+          return (
+            <li key={row.rowId} className="grid gap-1">
+              <div className="flex items-center gap-2">
+                <NativeSelect
+                  className="h-9 w-40 shrink-0 text-sm"
+                  aria-label={t('appConfig.emergency.kindIn', { place })}
+                  value={row.kind}
+                  disabled={!writable}
+                  onChange={(event) => setRow(i, { kind: event.target.value as EmergencyKind })}
+                >
+                  {emergencyKinds.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {t(emergencyKindLabel[kind])}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <Input
+                  {...numberInput}
+                  inputMode="tel"
+                  maxLength={15}
+                  className="h-9 w-32 font-mono tabular-nums"
+                  aria-label={t('appConfig.emergency.numberIn', { place })}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? errorId : undefined}
+                  readOnly={!writable}
+                  value={row.number}
+                  onChange={(event) => setRow(i, { number: event.target.value })}
+                />
+                {writable && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-destructive"
+                    disabled={rows.length <= 1}
+                    aria-label={t('appConfig.emergency.removeNumber', { place })}
+                    onClick={() => onChange(rows.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+              {error && (
+                <p id={errorId} className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {listError && <p className="text-sm text-destructive">{listError}</p>}
+      {writable && rows.length < EMERGENCY_NUMBERS_MAX && (
+        <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => onChange([...rows, emergencyNumberRow('emergency')])}>
+          <Plus aria-hidden="true" />
+          {t('appConfig.emergency.addNumber')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** `safety.emergency`: the numbers the app offers in an emergency, per country, and those for every other country. */
+export function EmergencyCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['safety.emergency'];
+  const [initial, setInitial] = useState(() => emergencyFormOf(stored, locale));
+  const [form, setForm] = useState<EmergencyForm>(initial);
+  useDigitsFollowLocale(locale, emergencyInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = emergencyShape(form) !== emergencyShape(initial);
+  const { saving, save } = useSaver(notice, (fields) => setFieldErrors(emergencyServerProblems(fields, form)));
+  const name = (code: string) => (/^[A-Z]{2}$/.test(countryCode(code)) ? regionName(countryCode(code), locale) : '');
+
+  function update(next: EmergencyForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function setCountry(index: number, patch: Partial<EmergencyForm['countries'][number]>) {
+    update({ ...form, countries: form.countries.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+  }
+
+  function submit() {
+    const checked = emergencyCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  const listError = problemOf(fieldErrors, t, 'numbers');
+  return (
+    <SettingsCard
+      className="lg:col-span-2"
+      icon={Siren}
+      title={t('appConfig.emergency.title')}
+      badges={<Badge variant="secondary">{t('appConfig.emergency.count', { count: form.countries.length, max: SAFETY_COUNTRIES_MAX })}</Badge>}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.emergency.about')}</p>
+      {form.countries.length > 0 && (
+        <div className="overflow-hidden rounded-xl border">
+          <div className="hidden grid-cols-[14rem_minmax(0,1fr)_2.25rem] gap-3 border-b bg-muted px-4 py-2 text-xs font-medium text-muted-foreground md:grid" aria-hidden="true">
+            <span>{t('appConfig.countries.col.country')}</span>
+            <span>{t('appConfig.emergency.col.numbers')}</span>
+            <span />
+          </div>
+          <ul className="grid divide-y">
+            {form.countries.map((row, i) => {
+              const error = problemOf(problems, t, `countries/${String(i)}/code`) ?? problemOf(fieldErrors, t, `countries/${String(i)}/code`);
+              const place = name(row.code) || t('appConfig.countries.code');
+              return (
+                <li key={row.rowId} aria-label={place} className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-start gap-3 p-3 md:grid-cols-[14rem_minmax(0,1fr)_2.25rem] md:px-4 md:py-2.5">
+                  <div className="grid gap-1">
+                    <div className="flex items-center gap-3">
+                      <Input
+                        dir="ltr"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={2}
+                        aria-label={t('appConfig.countries.code')}
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? `${id}-${String(row.rowId)}-code-error` : undefined}
+                        className="h-9 w-16 shrink-0 text-center font-mono uppercase"
+                        readOnly={!writable}
+                        value={row.code}
+                        onChange={(event) => setCountry(i, { code: event.target.value.toUpperCase() })}
+                      />
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {name(row.code)}
+                      </span>
+                    </div>
+                    {error && (
+                      <p id={`${id}-${String(row.rowId)}-code-error`} className="text-sm text-destructive">
+                        {error}
+                      </p>
+                    )}
+                  </div>
+                  <div className="col-span-2 row-start-2 md:col-span-1 md:row-start-auto">
+                    <EmergencyNumbersEditor
+                      id={`${id}-${String(row.rowId)}`}
+                      place={place}
+                      rows={row.numbers}
+                      country={i}
+                      problems={[problems, fieldErrors]}
+                      writable={writable}
+                      onChange={(numbers) => setCountry(i, { numbers })}
+                    />
+                  </div>
+                  {writable && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="col-start-2 row-start-1 justify-self-end text-muted-foreground hover:text-destructive md:col-start-auto md:row-start-auto md:justify-self-auto"
+                      aria-label={t('appConfig.countries.remove', { country: place })}
+                      onClick={() => update({ ...form, countries: form.countries.filter((_, j) => j !== i) })}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {listError && <p className="text-sm text-destructive">{listError}</p>}
+      {writable && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          disabled={form.countries.length >= SAFETY_COUNTRIES_MAX}
+          onClick={() => update({ ...form, countries: [...form.countries, { rowId: newRowId(), code: '', numbers: [emergencyNumberRow('emergency')] }] })}
+        >
+          <Plus aria-hidden="true" />
+          {t('appConfig.countries.add')}
+        </Button>
+      )}
+      <fieldset className="grid gap-2 rounded-xl border p-4">
+        <legend className={cn(GROUP, 'px-1')}>{t('appConfig.emergency.fallback')}</legend>
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.emergency.fallbackHint')}</p>
+        <EmergencyNumbersEditor
+          id={`${id}-fallback`}
+          place={t('appConfig.emergency.fallbackPlace')}
+          rows={form.fallback}
+          country={null}
+          problems={[problems, fieldErrors]}
+          writable={writable}
+          onChange={(fallback) => update({ ...form, fallback })}
+        />
+      </fieldset>
+    </SettingsCard>
+  );
+}
+
 // ─── Limits ───────────────────────────────────────────────────────────────
 
 const limitLabel: Readonly<Record<LimitName, MessageKey>> = {
@@ -853,6 +1202,427 @@ export function LimitsCard({ item, ...notice }: { item: AdminConfigItem } & Card
           );
         })}
       </div>
+    </SettingsCard>
+  );
+}
+
+// ─── GIFs ─────────────────────────────────────────────────────────────────
+
+const gifInDigitsOf = (form: GifForm, locale: Locale): GifForm => ({ ...form, dailySearchCap: inDigitsOf(form.dailySearchCap, locale) });
+/** The cap's field name in the card's problems (and the API's pointer under `/value`). */
+const GIF_CAP = 'dailySearchCap';
+
+/** GIF search in chat: the switch and the day's provider searches before only answers already kept are served. */
+export function GifCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['chat.gif'];
+  const [initial, setInitial] = useState(() => gifFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, gifInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || asciiDigits(form.dailySearchCap.trim()) !== asciiDigits(initial.dailySearchCap);
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => (path === GIF_CAP ? ADMIN_CONFIG_BOUNDS.gifDailySearchCap : null));
+  const { min, max } = ADMIN_CONFIG_BOUNDS.gifDailySearchCap;
+
+  function edit(next: GifForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = gifCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={ImagePlay}
+      title={t('appConfig.gif.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.gif.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.gif.provider')}</p>
+      <Field
+        id={`${id}-cap`}
+        label={t('appConfig.gif.cap')}
+        hint={`${t('appConfig.gif.capHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, GIF_CAP) ?? problemOf(fieldErrors, t, GIF_CAP)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-32 tabular-nums" value={form.dailySearchCap} onChange={(event) => edit({ ...form, dailySearchCap: event.target.value })} />}
+      </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── View-once photos ─────────────────────────────────────────────────────
+
+const viewOnceInDigitsOf = (form: ViewOnceForm, locale: Locale): ViewOnceForm => ({ days: inDigitsOf(form.days, locale) });
+
+/** View-once photos in chat: the days one waits to be opened before it expires and its file is deleted. */
+export function ViewOnceCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['chat.view_once_days'];
+  const [initial, setInitial] = useState(() => viewOnceFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, viewOnceInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = asciiDigits(form.days.trim()) !== asciiDigits(initial.days);
+  // The value is the number itself: the API's pointer is `/value`, read here as the days field.
+  const { saving, save } = useSaver(
+    notice,
+    (fields) => setFieldErrors(Object.keys(fields).length > 0 ? { [VIEW_ONCE_DAYS_FIELD]: Object.values(fields)[0]! } : {}),
+    () => ADMIN_CONFIG_BOUNDS.viewOnceDays,
+  );
+  const { min, max } = ADMIN_CONFIG_BOUNDS.viewOnceDays;
+
+  function edit(next: ViewOnceForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = viewOnceCheck(form);
+    setProblems(checked.problems);
+    if (checked.value === null) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={Eye}
+      title={t('appConfig.viewOnce.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.viewOnce.about')}</p>
+      <Field
+        id={`${id}-days`}
+        label={t('appConfig.viewOnce.days')}
+        hint={`${t('appConfig.viewOnce.daysHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, VIEW_ONCE_DAYS_FIELD) ?? problemOf(fieldErrors, t, VIEW_ONCE_DAYS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.days} onChange={(event) => edit({ days: event.target.value })} />}
+      </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── Quick passes ─────────────────────────────────────────────────────────
+
+const quickPassInDigitsOf = (form: QuickPassForm, locale: Locale): QuickPassForm => ({ ms: inDigitsOf(form.ms, locale) });
+
+/** Second Look's quick passes: how soon after a card reaches the top a pass counts as quick (0: off). */
+export function QuickPassCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  // No stored row: the value the API serves without one.
+  const stored = (item.value as AppConfig['deck.quick_pass_ms'] | null) ?? DECK_QUICK_PASS_MS_DEFAULT;
+  const [initial, setInitial] = useState(() => quickPassFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, quickPassInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = asciiDigits(form.ms.trim()) !== asciiDigits(initial.ms);
+  // The value is the number itself: the API's pointer is `/value`, read here as the field.
+  const { saving, save } = useSaver(
+    notice,
+    (fields) => setFieldErrors(Object.keys(fields).length > 0 ? { [QUICK_PASS_MS_FIELD]: Object.values(fields)[0]! } : {}),
+    () => ADMIN_CONFIG_BOUNDS.quickPassMs,
+  );
+  const { min, max } = ADMIN_CONFIG_BOUNDS.quickPassMs;
+
+  function edit(next: QuickPassForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = quickPassCheck(form);
+    setProblems(checked.problems);
+    if (checked.value === null) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={Timer}
+      title={t('appConfig.quickPass.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.quickPass.about')}</p>
+      <Field
+        id={`${id}-ms`}
+        label={t('appConfig.quickPass.ms')}
+        hint={`${t('appConfig.quickPass.msHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, QUICK_PASS_MS_FIELD) ?? problemOf(fieldErrors, t, QUICK_PASS_MS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.ms} onChange={(event) => edit({ ms: event.target.value })} />}
+      </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── Quiet-turn reminders ─────────────────────────────────────────────────
+
+const nudgeInDigitsOf = (form: NudgeForm, locale: Locale): NudgeForm => ({ ...form, afterHours: inDigitsOf(form.afterHours, locale) });
+
+/** Reminders of quiet chats: the switch and the hours a turn waits before its one reminder. */
+export function NudgeCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['chat.nudge'];
+  const [initial, setInitial] = useState(() => nudgeFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, nudgeInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || asciiDigits(form.afterHours.trim()) !== asciiDigits(initial.afterHours);
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => (path === NUDGE_HOURS_FIELD ? ADMIN_CONFIG_BOUNDS.nudgeAfterHours : null));
+  const { min, max } = ADMIN_CONFIG_BOUNDS.nudgeAfterHours;
+
+  function edit(next: NudgeForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = nudgeCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={BellRing}
+      title={t('appConfig.nudge.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.nudge.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.nudge.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <Field
+        id={`${id}-hours`}
+        label={t('appConfig.nudge.hours')}
+        hint={`${t('appConfig.nudge.hoursHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, NUDGE_HOURS_FIELD) ?? problemOf(fieldErrors, t, NUDGE_HOURS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.afterHours} onChange={(event) => edit({ ...form, afterHours: event.target.value })} />}
+      </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── Automatic spam detectors ─────────────────────────────────────────────
+
+const SPAM_NUMBER_FIELDS = ['minSwipes', 'ratioPercent', 'conversations', 'earlyConversations', 'earlyHours', 'sharedAccounts', 'sharedDays'] as const;
+
+/**
+ * The automatic spam reports: when a run of likes, one message copied
+ * into many conversations, links or contacts sent into many new
+ * conversations, or several accounts made on one phone file a report, and
+ * whether a like burst also shadowbans until a moderator decides. A stored
+ * value without the newer thresholds shows their defaults.
+ */
+export function SpamCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as StoredSpam;
+  const [initial, setInitial] = useState(() => spamFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, spamInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.autoShadowban !== initial.autoShadowban || SPAM_NUMBER_FIELDS.some((name) => asciiDigits(form[name].trim()) !== asciiDigits(initial[name]));
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => spamBounds(path));
+  const plain = (n: number) => formatPlain(n, locale);
+  const range = ({ min, max }: { min: number; max: number }) => t('appConfig.range', { min: plain(min), max: plain(max) });
+
+  function edit(next: SpamForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = spamCheck(form, stored);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  const errorAt = (field: string) => problemOf(problems, t, field) ?? problemOf(fieldErrors, t, field);
+
+  return (
+    <SettingsCard
+      icon={ShieldAlert}
+      title={t('appConfig.spam.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.spam.about')}</p>
+      <fieldset className="grid min-w-0 gap-4">
+        <legend className={cn('mb-3', GROUP)}>{t('appConfig.spam.likeBurst')}</legend>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field
+            id={`${id}-swipes`}
+            label={t('appConfig.spam.minSwipes')}
+            hint={`${t('appConfig.spam.minSwipesHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.likeBurstMinSwipes)}`}
+            error={errorAt(SPAM_FIELDS.minSwipes)}
+          >
+            {(control) => <Input {...control} {...numberInput} className="w-32 tabular-nums" value={form.minSwipes} onChange={(event) => edit({ ...form, minSwipes: event.target.value })} />}
+          </Field>
+          <Field id={`${id}-ratio`} label={t('appConfig.spam.ratio')} hint={`${t('appConfig.spam.ratioHint')} ${range(SPAM_RATIO_PERCENT)}`} error={errorAt(SPAM_FIELDS.ratio)}>
+            {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.ratioPercent} onChange={(event) => edit({ ...form, ratioPercent: event.target.value })} />}
+          </Field>
+        </div>
+      </fieldset>
+      <fieldset className="grid min-w-0 gap-4">
+        <legend className={cn('mb-3', GROUP)}>{t('appConfig.spam.copied')}</legend>
+        <Field
+          id={`${id}-conversations`}
+          label={t('appConfig.spam.conversations')}
+          hint={`${t('appConfig.spam.conversationsHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.copiedConversations)}`}
+          error={errorAt(SPAM_FIELDS.conversations)}
+        >
+          {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.conversations} onChange={(event) => edit({ ...form, conversations: event.target.value })} />}
+        </Field>
+      </fieldset>
+      <fieldset className="grid min-w-0 gap-4">
+        <legend className={cn('mb-3', GROUP)}>{t('appConfig.spam.earlyLinks')}</legend>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field
+            id={`${id}-early-conversations`}
+            label={t('appConfig.spam.earlyConversations')}
+            hint={`${t('appConfig.spam.earlyConversationsHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.earlyLinksConversations)}`}
+            error={errorAt(SPAM_FIELDS.earlyConversations)}
+          >
+            {(control) => (
+              <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.earlyConversations} onChange={(event) => edit({ ...form, earlyConversations: event.target.value })} />
+            )}
+          </Field>
+          <Field
+            id={`${id}-early-hours`}
+            label={t('appConfig.spam.earlyHours')}
+            hint={`${t('appConfig.spam.earlyHoursHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.earlyLinksHours)}`}
+            error={errorAt(SPAM_FIELDS.earlyHours)}
+          >
+            {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.earlyHours} onChange={(event) => edit({ ...form, earlyHours: event.target.value })} />}
+          </Field>
+        </div>
+      </fieldset>
+      <fieldset className="grid min-w-0 gap-4">
+        <legend className={cn('mb-3', GROUP)}>{t('appConfig.spam.sharedDevice')}</legend>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field
+            id={`${id}-shared-accounts`}
+            label={t('appConfig.spam.sharedAccounts')}
+            hint={`${t('appConfig.spam.sharedAccountsHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.sharedDeviceAccounts)}`}
+            error={errorAt(SPAM_FIELDS.sharedAccounts)}
+          >
+            {(control) => (
+              <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.sharedAccounts} onChange={(event) => edit({ ...form, sharedAccounts: event.target.value })} />
+            )}
+          </Field>
+          <Field
+            id={`${id}-shared-days`}
+            label={t('appConfig.spam.sharedDays')}
+            hint={`${t('appConfig.spam.sharedDaysHint')} ${range(ADMIN_CONFIG_BOUNDS.spam.sharedDeviceDays)}`}
+            error={errorAt(SPAM_FIELDS.sharedDays)}
+          >
+            {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.sharedDays} onChange={(event) => edit({ ...form, sharedDays: event.target.value })} />}
+          </Field>
+        </div>
+      </fieldset>
+      <SwitchRow id={`${id}-shadowban`} label={t('appConfig.spam.autoShadowban')} checked={form.autoShadowban} onChange={(autoShadowban) => edit({ ...form, autoShadowban })} />
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.spam.autoShadowbanHint')}</p>
     </SettingsCard>
   );
 }

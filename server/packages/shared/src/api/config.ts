@@ -1,7 +1,12 @@
 import { z } from 'zod';
+import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { localeSchema } from '../locale.js';
+import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { templateIdSchema } from '../templates.js';
-import { appStoreNameSchema, httpUrl } from './common.js';
+import { campaignLinkSchema } from './adminGrowth.js';
+import { appStoreNameSchema, httpUrl, timeSchema } from './common.js';
+import { gifConfigSchema } from './gif.js';
+import { socialConfigSchema } from './socialMode.js';
 
 /**
  * `GET /v1/config?store=&locale=`: what every client reads before anyone
@@ -91,6 +96,65 @@ export const uiConfigSchema = z
   .refine((ui) => ui.templates.includes(ui.defaultTemplate), { message: 'templates must hold defaultTemplate', path: ['templates'] });
 export type UiConfig = z.infer<typeof uiConfigSchema>;
 
+/**
+ * A banner or a dialog the panel published, in the requested locale only
+ * (one without a text in it is left out: no fallback to another language),
+ * for the store in the query (or both). The app shows it between `startsAt`
+ * and `endsAt` by its own clock, to the plans in `plans` (free: no paid
+ * plan; paid: any paid plan) and to version codes within `minVersion` and
+ * `maxVersion` (inclusive; absent: no bound). `action` is the button's label
+ * (absent: no button); `link` is where it, or a tap on a banner, leads
+ * (absent: the button closes it).
+ */
+export const configAnnouncementSchema = z.object({
+  id: z.number().int().positive(),
+  kind: z.enum(['banner', 'dialog']),
+  title: z.string().min(1).max(ANNOUNCEMENT_LIMITS.titleMax),
+  body: z.string().min(1).max(ANNOUNCEMENT_LIMITS.bodyMax),
+  action: z.string().min(1).max(ANNOUNCEMENT_LIMITS.actionMax).optional(),
+  link: campaignLinkSchema.optional(),
+  startsAt: timeSchema,
+  endsAt: timeSchema,
+  /** A banner the person may close (a dialog always closes). */
+  dismissible: z.boolean(),
+  plans: z.enum(announcementPlanFilters),
+  minVersion: z.number().int().positive().optional(),
+  maxVersion: z.number().int().positive().optional(),
+});
+export type ConfigAnnouncement = z.infer<typeof configAnnouncementSchema>;
+
+/** What an emergency number reaches (the app names each kind in its own strings). */
+export const emergencyKinds = ['emergency', 'police', 'ambulance', 'fire', 'helpline'] as const;
+export type EmergencyKind = (typeof emergencyKinds)[number];
+
+/** Numbers a country (or the fallback) lists, at most. */
+export const EMERGENCY_NUMBERS_MAX = 4;
+
+/** A number as a phone's dialer takes it: 2 to 15 digits, `+`, `*` or `#`. */
+export const EMERGENCY_NUMBER_PATTERN = /^[0-9+*#]{2,15}$/;
+/** A country of the emergency numbers: ISO 3166-1 alpha-2, upper case. */
+export const EMERGENCY_COUNTRY_PATTERN = /^[A-Z]{2}$/;
+
+/** One number to call. */
+export const emergencyNumberSchema = z.object({
+  kind: z.enum(emergencyKinds),
+  number: z.string().regex(EMERGENCY_NUMBER_PATTERN, 'must be 2 to 15 digits, +, * or #'),
+});
+export type EmergencyNumber = z.infer<typeof emergencyNumberSchema>;
+
+const emergencyNumbersSchema = z.array(emergencyNumberSchema).min(1).max(EMERGENCY_NUMBERS_MAX);
+
+/**
+ * The safety page's emergency numbers: by country (ISO 3166-1 alpha-2,
+ * upper case; the app picks the phone's country) and the ones used in any
+ * country not listed.
+ */
+export const safetyConfigSchema = z.object({
+  numbers: z.record(z.string().regex(EMERGENCY_COUNTRY_PATTERN, 'must be an ISO 3166-1 alpha-2 code in upper case'), emergencyNumbersSchema),
+  fallback: emergencyNumbersSchema,
+});
+export type SafetyConfig = z.infer<typeof safetyConfigSchema>;
+
 export const configSchema = z.object({
   /** The document's version counter (`cfg:v`). */
   v: z.number().int().nonnegative(),
@@ -131,6 +195,8 @@ export const configSchema = z.object({
     aboutMax: z.number().int().positive(),
     messageMax: z.number().int().positive(),
     commentMax: z.number().int().positive(),
+    /** A pass within this many ms of the card reaching the top is sent as quick; 0: none is. */
+    quickPassMs: z.number().int().nonnegative(),
   }),
   calls: z.object({ audio: z.boolean(), video: z.boolean() }),
   /**
@@ -142,5 +208,17 @@ export const configSchema = z.object({
   /** Absent when neither brand.json nor the panel sets a welcome. */
   welcome: welcomeConfigSchema.optional(),
   ui: uiConfigSchema,
+  /** Published announcements not past their end (at most 10), newest start first. */
+  announcements: z.array(configAnnouncementSchema).max(ANNOUNCEMENT_LIMITS.liveMax),
+  /** Invites (`GET /v1/me/referral`); off when the document predates them. */
+  referral: z.object({ enabled: z.boolean() }).default({ enabled: false }),
+  /** Social mode (`/v1/me/social`, `/v1/social/*`); off when the document predates it. */
+  social: socialConfigSchema.default({ enabled: false, purposes: [], map: null }),
+  /** GIF search (`GET /v1/gifs`, `kind: "gif"` messages); off when the document predates it. */
+  gif: gifConfigSchema.default({ enabled: false }),
+  /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */
+  safety: safetyConfigSchema,
+  /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
+  profileLinks: profileLinksSwitchSchema,
 });
 export type Config = z.infer<typeof configSchema>;

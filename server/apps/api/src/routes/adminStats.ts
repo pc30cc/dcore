@@ -1,4 +1,4 @@
-import { statsCohortRows, statsModeration, statsPlaces, statsRevenue, statsSeries } from '@app/db';
+import { statsArppu, statsCohortMicros, statsCohortRows, statsModeration, statsPlaces, statsRevenue, statsSeries } from '@app/db';
 import {
   STATS_FIRST_DAY,
   STATS_MAX_DAYS,
@@ -6,18 +6,23 @@ import {
   STATS_PLACES_TOP,
   STATS_REVENUE_CACHE_SECONDS,
   STATS_REVENUE_COUNTRIES_TOP,
+  adminStatsArppuSchema,
   adminStatsConversionSchema,
   adminStatsDailyQuerySchema,
   adminStatsFunnelSchema,
   adminStatsLiveSchema,
+  adminStatsLtvQuerySchema,
+  adminStatsLtvSchema,
   adminStatsModerationSchema,
   adminStatsPlacesQuerySchema,
   adminStatsPlacesSchema,
   adminStatsRangeQuerySchema,
+  adminStatsRenewalsSchema,
   adminStatsRetentionSchema,
   adminStatsRevenueQuerySchema,
   adminStatsRevenueSchema,
   adminStatsSeriesSchema,
+  adminStatsSourcesSchema,
   providerHealth,
   providerHealthNames,
   signupStages,
@@ -25,14 +30,19 @@ import {
   statsCounterNames,
   statsDay,
   statsDaysBetween,
+  statsInstallSources,
+  statsLtvDays,
   statsSeriesMetrics,
   store as storeCodes,
   wireTime,
   type AdminStatsLive,
+  type AdminStatsLtv,
   type AdminStatsRevenue,
   type AppStore,
   type StatsCounterName,
+  type StatsInstallSource,
   type StatsSeriesMetric,
+  type StatsSourceCounts,
 } from '@app/shared';
 import { callKeys, parseStorageAlert, parseStorageRecent, statsLiveSnapshotSchema, utcDay } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -55,6 +65,10 @@ import { alertMembers } from '../services/storagePool.js';
  *   GET /v1/admin/stats/places       ?by=city|country&day: active profiles by place and gender
  *   GET /v1/admin/stats/revenue      ?from&to&currency (dashboard.revenue): kept 5 minutes per newest day
  *   GET /v1/admin/stats/conversion   ?from&to (dashboard.revenue): paying within 7 and 30 days of signing up
+ *   GET /v1/admin/stats/sources      ?from&to (dashboard.revenue): sign-ups by install source
+ *   GET /v1/admin/stats/ltv          ?from&to&currency (dashboard.revenue): 7, 30 and 90 day LTV by sign-up day and install source
+ *   GET /v1/admin/stats/arppu        ?from&to (dashboard.revenue): net ÷ paying people per month and currency
+ *   GET /v1/admin/stats/renewals     ?from&to (dashboard.revenue): failed and recovered renewals by store
  *   GET /v1/admin/stats/moderation   ?from&to: queue decisions per admin
  *
  * Every read but `live` is one statement (a primary-key prefix of the
@@ -224,6 +238,25 @@ function metricsOf(text: string): StatsSeriesMetric[] {
     if (!(statsSeriesMetrics as readonly string[]).includes(name)) throw badQuery('/metrics', 'invalid', 'Not a statistic.');
   }
   return names as StatsSeriesMetric[];
+}
+
+const noSources = (): StatsSourceCounts => ({ play: 0, bazaar: 0, direct: 0, other: 0, unknown: 0 });
+
+function sourceOf(dim: string): StatsInstallSource | null {
+  return (statsInstallSources as readonly string[]).includes(dim) ? (dim as StatsInstallSource) : null;
+}
+
+/** The first day of `day`'s month, and the last. */
+function monthOf(day: string): { first: string; last: string } {
+  const first = `${day.slice(0, 7)}-01`;
+  const next = new Date(`${first}T00:00:00.000Z`);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return { first, last: statsAddDays(statsDay(next), -1) };
+}
+
+/** `micros ÷ count` of decimal micros, rounded down (exact). */
+function microsPer(micros: string, count: number): string | null {
+  return count > 0 ? (BigInt(micros) / BigInt(count)).toString() : null;
 }
 
 /** The weighted median of daily medians: [value, weight] pairs. */
@@ -476,6 +509,130 @@ export const adminStatsRoutes: FastifyPluginAsyncZod<{ now?: (() => number) | un
           d7: lastDay !== null && lastDay >= statsAddDays(day, 6) ? of('conv_d7', day) : null,
           d30: lastDay !== null && lastDay >= statsAddDays(day, 29) ? of('conv_d30', day) : null,
         })),
+      };
+    },
+  );
+
+  app.get(
+    '/v1/admin/stats/sources',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Sign-ups by install source, by sign-up day', querystring: adminStatsRangeQuerySchema, response: { 200: adminStatsSourcesSchema } },
+    },
+    async (request, reply) => {
+      requireRevenue(app, request);
+      const { from, to } = checkRange(request.query, now());
+      noStore(reply);
+      const { lastDay, rows } = await statsCohortRows(app.pg, ['signups_src'], from, to);
+      const total = noSources();
+      const byDay = new Map<string, StatsSourceCounts>();
+      for (const row of rows) {
+        const source = sourceOf(row.dim ?? '');
+        if (source === null) continue;
+        const counts = byDay.get(row.day) ?? noSources();
+        counts[source] += row.value;
+        total[source] += row.value;
+        byDay.set(row.day, counts);
+      }
+      return { from, to, lastDay, total, days: [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, signups]) => ({ day, signups })) };
+    },
+  );
+
+  app.get(
+    '/v1/admin/stats/ltv',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Net revenue of each sign-up day and install source within 7, 30 and 90 days', querystring: adminStatsLtvQuerySchema, response: { 200: adminStatsLtvSchema } },
+    },
+    async (request, reply) => {
+      requireRevenue(app, request);
+      const { from, to } = checkRange(request.query, now());
+      const asked = request.query.currency ?? null;
+      if (asked !== null && !/^[A-Z]{3}$/.test(asked)) throw badQuery('/currency', 'invalid', 'Not an ISO 4217 code.');
+      noStore(reply);
+      const { lastDay, rows } = await statsCohortMicros(app.pg, ['signups_src', 'ltv_d7', 'ltv_d30', 'ltv_d90'], from, to);
+      // The rollup's marker of a computed window (dim ''): never a currency or a figure.
+      const computed = new Set<string>();
+      const figures = new Map<string, number>();
+      for (const row of rows) {
+        if (row.metric === 'signups_src') continue;
+        if (row.dim === '') {
+          computed.add(`${row.metric}|${row.day}`);
+          continue;
+        }
+        const currency = row.dim.split(':')[0] ?? '';
+        if (/^[A-Z]{3}$/.test(currency)) figures.set(currency, (figures.get(currency) ?? 0) + 1);
+      }
+      const currencies = [...figures.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([currency]) => currency);
+      const currency = asked ?? currencies[0] ?? null;
+      const net = new Map<string, string>();
+      if (currency !== null) {
+        for (const row of rows) if (row.metric !== 'signups_src' && row.dim.startsWith(`${currency}:`)) net.set(`${row.metric}|${row.day}|${row.dim.slice(4)}`, row.value);
+      }
+      // A window the rollup computed (its marker) without a row of the source is 0; one it did not compute is unknown.
+      const figure = (n: number, day: string, source: string) => net.get(`ltv_d${n}|${day}|${source}`) ?? (computed.has(`ltv_d${n}|${day}`) ? '0' : null);
+      const cohorts: AdminStatsLtv['cohorts'] = rows
+        .filter((row) => row.metric === 'signups_src' && sourceOf(row.dim) !== null && Number(row.value) > 0)
+        .sort((a, b) => a.day.localeCompare(b.day) || statsInstallSources.indexOf(a.dim as StatsInstallSource) - statsInstallSources.indexOf(b.dim as StatsInstallSource))
+        .map((row) => {
+          const [d7, d30, d90] = statsLtvDays.map((n) => figure(n, row.day, row.dim));
+          return { day: row.day, source: row.dim as StatsInstallSource, signups: Number(row.value), d7: d7 ?? null, d30: d30 ?? null, d90: d90 ?? null };
+        });
+      return { from, to, lastDay, currencies, currency, cohorts };
+    },
+  );
+
+  app.get(
+    '/v1/admin/stats/arppu',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Net revenue per paying person, per month and currency', querystring: adminStatsRangeQuerySchema, response: { 200: adminStatsArppuSchema } },
+    },
+    async (request, reply) => {
+      requireRevenue(app, request);
+      const { from, to } = checkRange(request.query, now());
+      noStore(reply);
+      const r = await statsArppu(app.pg, monthOf(from).first, monthOf(to).last);
+      return {
+        from,
+        to,
+        lastDay: r.lastDay,
+        months: r.months
+          .filter((m) => /^[A-Z]{3}$/.test(m.currency))
+          .map((m) => ({ month: m.month, currency: m.currency, netMicros: m.net, payers: m.payers, arppuMicros: microsPer(m.net, m.payers) })),
+      };
+    },
+  );
+
+  app.get(
+    '/v1/admin/stats/renewals',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Failed and recovered renewals per day, by store', querystring: adminStatsRangeQuerySchema, response: { 200: adminStatsRenewalsSchema } },
+    },
+    async (request, reply) => {
+      requireRevenue(app, request);
+      const { from, to } = checkRange(request.query, now());
+      noStore(reply);
+      const { lastDay, rows } = await statsCohortRows(app.pg, ['renew_failed', 'renew_recovered'], from, to);
+      const count = (metric: string, day: string, store: AppStore) =>
+        rows.find((r) => r.metric === metric && r.day === day && r.dim === String(storeCodes.code(store)))?.value ?? 0;
+      const last = lastDay === null ? null : lastDay < to ? lastDay : to;
+      return {
+        from,
+        to,
+        lastDay,
+        days: last === null || last < from
+          ? []
+          : daysOf(from, last).map((day) => ({
+              day,
+              failed: { play: count('renew_failed', day, 'play'), bazaar: count('renew_failed', day, 'bazaar') },
+              recovered: { play: count('renew_recovered', day, 'play'), bazaar: count('renew_recovered', day, 'bazaar') },
+            })),
       };
     },
   );

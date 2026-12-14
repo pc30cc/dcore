@@ -4,12 +4,15 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   accountRestriction,
+  adminUserSessions,
   closeUnderAge,
+  createAccount,
   createPool,
   instrumentPool,
   refreshSession,
   revokeSessions,
   runMigrations,
+  signInExisting,
   statementCounter,
   withTransaction,
   type Pool,
@@ -104,6 +107,8 @@ describe.skipIf(!hasDatabase)('sign-in queries', () => {
       `INSERT INTO device_bans (id, created_by, kind, store, value_hash, reason, expires_at) VALUES (id_next(), $2, 1, 2, $1, 'typed', now() + interval '30 days')`,
       [a.deviceHash, admins[0]!.id],
     );
+    // The install source stays in the tombstone; the campaign, which can be made for one person, goes (as in the purge).
+    await client.query(`UPDATE users SET install_source = 2, install_campaign = 'site//kid' WHERE id = $1`, [a.userId]);
     const ids = (await client.query<{ id: string }>('SELECT id_next()::text AS id FROM generate_series(1, 3)')).rows.map((r) => r.id);
     const { result, tally } = await statementCounter.measure(() =>
       withTransaction(pool, (tx) => closeUnderAge(tx, { userId: a.userId, deviceId: a.deviceId, banIds: ids, reason: 'under_age' })),
@@ -125,10 +130,60 @@ describe.skipIf(!hasDatabase)('sign-in queries', () => {
       { kind: 1, reason: 'typed', permanent: false, year: false, by_admin: true },
       { kind: 2, reason: 'earlier', permanent: true, year: false, by_admin: false },
     ]);
-    const user = (await client.query('SELECT status, deleted_via FROM users WHERE id = $1', [a.userId])).rows[0] as { status: number; deleted_via: number };
-    expect(user).toEqual({ status: 8, deleted_via: 4 });
+    const user = (await client.query('SELECT status, deleted_via, install_source, install_campaign FROM users WHERE id = $1', [a.userId])).rows[0] as {
+      status: number;
+      deleted_via: number;
+      install_source: number | null;
+      install_campaign: string | null;
+    };
+    expect(user).toEqual({ status: 8, deleted_via: 4, install_source: 2, install_campaign: null });
     // Only an account still in onboarding is closed this way.
     const again = await withTransaction(pool, (tx) => closeUnderAge(tx, { userId: a.userId, deviceId: null, banIds: ids, reason: 'under_age' }));
     expect(again.closed).toBe(false);
+  });
+  it('writes a phone sign-in\'s integrity tier in the INSERT that makes its session, keeps it through a refresh, and holds NULL without one', async () => {
+    const next = async () => (await client.query<{ id: string }>('SELECT id_next()::text AS id')).rows[0]!.id;
+    const device = async () => ({ newId: await next(), fingerprint: hash32(), store: 1, appVersion: 120, locale: 'fa' });
+    const session = async (token: string, integrity?: number | null) => ({ id: await next(), refreshHash: sha(token), idleDays: 90, store: 1, appVersion: 120, ...(integrity === undefined ? {} : { integrity }) });
+    const userId = await next();
+    const identityId = await next();
+    const first = await session('rt1.integrity-new', 3);
+    const firstDevice = await device();
+    const created = await statementCounter.measure(() =>
+      withTransaction(pool, (tx) =>
+        createAccount(tx, {
+          userId,
+          identityId,
+          provider: 1,
+          subject: { kid: 1, hash: hash32() },
+          subjectSealed: null,
+          tombstoneIdentityId: null,
+          flags: 0,
+          locale: 'fa',
+          device: firstDevice,
+          session: first,
+        }),
+      ),
+    );
+    // The account's 4 statements: none more for the tier.
+    expect(created.tally.statements).toBe(4);
+    const sessions: { id: string; integrity: number | null }[] = [{ id: first.id, integrity: 3 }];
+    for (const integrity of [0, 1, 2, null, undefined]) {
+      const input = await session(`rt1.integrity-${String(integrity)}`, integrity);
+      const another = await device();
+      const signed = await statementCounter.measure(() => withTransaction(pool, (tx) => signInExisting(tx, { userId, identityId, device: another, session: input })));
+      expect(signed.tally.statements).toBe(3);
+      sessions.push({ id: input.id, integrity: integrity ?? null });
+    }
+    const stored = async () => (await client.query<{ id: string; integrity: number | null }>('SELECT id::text, integrity FROM sessions WHERE user_id = $1 ORDER BY id', [userId])).rows;
+    expect(await stored()).toEqual(sessions);
+    expect(await refreshSession(pool, { sessionId: first.id, oldHash: sha('rt1.integrity-new'), newHash: sha('rt1.integrity-next'), idleDays: 90, graceSeconds: 30, appVersion: 121 })).toMatchObject({ outcome: 'rotated' });
+    expect(await stored()).toEqual(sessions);
+    const listed = await adminUserSessions(pool, userId);
+    expect(listed.value.map((s) => [s.id, s.integrity])).toEqual(sessions.map((s) => [s.id, s.integrity]).reverse());
+    const refused = await client
+      .query(`INSERT INTO sessions (id, user_id, expires_at, store, refresh_hash, integrity) VALUES (id_next(), $1, now() + interval '1 day', 1, $2, 4)`, [userId, hash32()])
+      .catch((error: { code?: string }) => error.code);
+    expect(refused).toBe('23514');
   });
 });

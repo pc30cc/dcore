@@ -129,6 +129,7 @@ describe('caps, codes and signals', () => {
   let redirectTargetHits = 0;
   let targetPort = 0;
   let streamFinished: boolean | null = null;
+  const rangesSeen: string[] = [];
 
   beforeAll(async () => {
     const target = createServer((_req, res) => {
@@ -172,6 +173,19 @@ describe('caps, codes and signals', () => {
           '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message><Key>p/1287390234923410099/1/320.webp</Key>' +
             '<BucketName>media</BucketName><AWSAccessKeyId>AKIAIOSFODNN7EXAMPLE</AWSAccessKeyId><CanonicalRequest>GET /media/p/1287390234923410099/1/320.webp</CanonicalRequest></Error>',
         );
+      } else if (path.startsWith('/media/ranged')) {
+        // A store that honours the range, one that ignores it, and an empty object.
+        rangesSeen.push(req.headers['range'] ?? '');
+        if (path.startsWith('/media/ranged-ignored')) {
+          res.writeHead(200, { 'content-length': '5000' });
+          res.end(Buffer.alloc(5_000, 4));
+        } else if (path.startsWith('/media/ranged-empty')) {
+          res.writeHead(416);
+          res.end('<Error><Code>InvalidRange</Code></Error>');
+        } else {
+          res.writeHead(206, { 'content-range': 'bytes 0-63/5000', 'content-length': '64' });
+          res.end(Buffer.alloc(64, 5));
+        }
       } else if (path.startsWith('/media/hang')) {
         // Never answers.
       } else {
@@ -198,6 +212,16 @@ describe('caps, codes and signals', () => {
     expect((await caught(client().getObject('media', 'redirect'))).code).toBe('redirect_refused');
     expect((await caught(client().putObject('media', 'redirect', new Uint8Array(3), { contentType: 'image/webp' }))).code).toBe('redirect_refused');
     expect(redirectTargetHits).toBe(0);
+  });
+
+  it('read only the first bytes when asked, whether or not the store honours the range', async () => {
+    rangesSeen.length = 0;
+    expect(await client().getObject('media', 'ranged', { firstBytes: 64 })).toEqual(new Uint8Array(64).fill(5));
+    expect(await client().getObject('media', 'ranged-ignored', { firstBytes: 64 })).toEqual(new Uint8Array(64).fill(4));
+    expect(await client().getObject('media', 'ranged-empty', { firstBytes: 64 })).toEqual(new Uint8Array());
+    expect(rangesSeen).toEqual(['bytes=0-63', 'bytes=0-63', 'bytes=0-63']);
+    await expect(client().getObject('media', 'ranged', { firstBytes: 0 })).rejects.toThrow(RangeError);
+    await expect(client().getObject('media', 'ranged', { firstBytes: 4_096 })).rejects.toThrow(RangeError);
   });
 
   it('refuse a content-length over the cap, and stop a longer body without reading it all', async () => {

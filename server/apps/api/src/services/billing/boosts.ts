@@ -18,16 +18,18 @@ import type { ActiveAccount } from '../active.js';
 import { planLimit, sessionPlan } from '../plans.js';
 
 /**
- * `POST /v1/boosts`: 30 minutes of extra visibility in the person's r5
- * cell. A boost comes from the month's allowance (the plan's
- * `monthly_boosts`, counted in Valkey: no statement), else from the wallet
- * (one statement: the debit and its ledger row); a spotlight only from the
- * wallet. The start is one MULTI on kv-core: `boost:<uid>` and, when the
- * person's cell is known, `ZADD bst:<r5>` with the trim of ended boosts.
- * One start per person at a time (`boost:lock:`); a boost already running
- * answers with its own end and spends nothing, so a retried request never
- * pays twice. The cell is the home cell of `loc:<uid>` (no statement), else
- * the discovery row's (one read).
+ * `POST /v1/boosts`: 30 minutes in the person's r5 cell, of extra
+ * visibility (a boost) or first in line (a spotlight). A boost comes from
+ * the month's allowance (the plan's `monthly_boosts`, counted in Valkey: no
+ * statement), else from the wallet (one statement: the debit and its ledger
+ * row); a spotlight only from the wallet. The start is one MULTI on kv-core:
+ * `boost:<uid>` (the end, `:s` after it for a spotlight) and, when the
+ * person's cell is known, `ZADD bst:<r5>` (a boost) or `spt:<r5>` (a
+ * spotlight) with the trim of ended entries. One start per person at a time
+ * (`boost:lock:`), and one running at a time, either kind: a start while one
+ * runs answers that one's end and kind and spends nothing, so a retried
+ * request never pays twice. The cell is the home cell of `loc:<uid>` (no
+ * statement), else the discovery row's (one read).
  */
 
 const ITEM: Record<BoostKind, number> = { boost: walletItem.code('boost'), spotlight: walletItem.code('spotlight') };
@@ -52,19 +54,20 @@ export class BoostService {
     return discoveryCell(app.pg, userId);
   }
 
-  async start(request: FastifyRequest, account: ActiveAccount, kind: BoostKind, now: number = Date.now()): Promise<{ endsAt: string; started: boolean }> {
+  async start(request: FastifyRequest, account: ActiveAccount, kind: BoostKind, now: number = Date.now()): Promise<{ endsAt: string; kind: BoostKind; started: boolean }> {
     const { app } = this;
     const userId = account.session.userId;
     const store = account.session.storeCode ?? 0;
     const lock = await lockBoost(app.redis, app.keys, userId);
     if (!lock) {
       const running = await runningBoost(app.redis, app.keys, userId, now);
-      if (running !== null) return { endsAt: wireTime(running), started: false };
+      if (running !== null) return { endsAt: wireTime(running.endsMs), kind: running.kind, started: false };
       throw new HttpProblem('rate_limited', { retryAfterSeconds: 1, headers: { 'retry-after': '1' } });
     }
     try {
+      // Either kind running: its own end and kind, nothing spent.
       const running = await runningBoost(app.redis, app.keys, userId, now);
-      if (running !== null) return { endsAt: wireTime(running), started: false };
+      if (running !== null) return { endsAt: wireTime(running.endsMs), kind: running.kind, started: false };
       const cfg = app.cfg.get();
       let allowance = false;
       const planned = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: request.log }, request, cfg, userId, account.session.storeCode);
@@ -94,7 +97,7 @@ export class BoostService {
       const endMs = now + BOOST_DURATION_MS;
       try {
         const cell = await this.cellOf(request, userId);
-        await startBoost(app.redis, app.keys, userId, cell, endMs, now);
+        await startBoost(app.redis, app.keys, userId, kind, cell, endMs, now);
       } catch (error) {
         request.log.error({ err: error }, 'boost: not started; what it took goes back');
         if (allowance) await giveBackBoostAllowance(app.redis, app.keys, userId, now).catch(() => undefined);
@@ -107,7 +110,7 @@ export class BoostService {
         throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '5' } });
       }
       if (paid) await app.store.entitlements.walletMoved(request, userId, planned.base, kind, -1);
-      return { endsAt: wireTime(endMs), started: true };
+      return { endsAt: wireTime(endMs), kind, started: true };
     } finally {
       await unlockBoost(app.redis, app.keys, userId, lock).catch(() => undefined);
     }

@@ -1,5 +1,6 @@
 export * from './account.js';
 export * from './admin.js';
+export * from './adminPasskeys.js';
 export * from './adminChats.js';
 export * from './adminModeration.js';
 export * from './adminRules.js';
@@ -38,6 +39,11 @@ export * from './adminRevenue.js';
 
 // growth
 export * from './growth.js';
+export * from './announcements.js';
+export * from './help.js';
+export * from './referrals.js';
+export * from './socialMode.js';
+export * from './socialPlans.js';
 
 // app
 export * from './settings.js';

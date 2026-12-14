@@ -1,23 +1,31 @@
 import type { AdminUserDetail, TextState } from '@app/shared';
-import { Check, FileText, IdCard, Images, ShieldAlert, X } from 'lucide-react';
+import { Check, FileText, IdCard, Images, PencilLine, ShieldAlert, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { TextDecisionDialog, type TextDecision } from '@/components/moderation/TextDecisionDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { PromptAnswer } from '@/components/moderation/VoiceAnswer';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
-import { formatDate, formatNumber, languageName, listOf, localized, regionName } from '@/lib/format';
+import { ageOn, basicsEditable, type BasicsPart } from '@/lib/basics';
+import { formatDate, formatNumber, joinFacts, languageName, listOf, localized, regionName } from '@/lib/format';
+import { campaignText, installSourceKeys } from '@/lib/installSource';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { queryClient, queryKeys } from '@/lib/queries';
+import { queryClient, queryKeys, storeUser } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { actionTone, reasonLabel, savedToast, standingPeriod } from '@/lib/users';
+import { BasicsDialog } from '../BasicsDialog';
+import { ExportCard } from '../ExportCard';
+import { LinksCard } from '../LinksCard';
 import { PhoneReveal } from '../PhoneReveal';
+import { ReferralCard } from '../ReferralCard';
 import { SectionCard } from '../SectionCard';
+import { SocialCard } from '../SocialCard';
 import { PhotosTab } from './PhotosTab';
 
 const stateVariant: Readonly<Record<TextState, 'success' | 'warning' | 'destructive'>> = { checking: 'warning', approved: 'success', rejected: 'destructive' };
@@ -37,9 +45,11 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
   const { me } = useSession();
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [correcting, setCorrecting] = useState<BasicsPart | null>(null);
   const profile = user.profile;
+  const canCorrect = can(me, 'users.basics') && basicsEditable(user);
   // The parts a decision can be made on: about and job, and the written answers (a voice answer is not a text).
-  const hasText = profile !== null && (profile.about !== null || profile.job !== null || profile.prompts.some((p) => p.answer !== null));
+  const hasText = profile !== null && (profile.about !== null || profile.job !== null || profile.prompts.length > 0);
   const canDecide = can(me, 'moderation.decide') && hasText && user.status !== 'deleted';
   const waiting = profile !== null && (profile.textState === 'checking' || profile.prompts.some((p) => p.status === 'checking'));
   const promptLabel = (prompt: { position: number; question: Partial<Record<string, string>> }) => localized(prompt.question, locale, t('texts.part.prompt', { n: prompt.position + 1 }));
@@ -103,7 +113,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
               </TextPart>
               {profile.prompts.map((prompt) => (
                 <TextPart key={prompt.position} label={promptLabel(prompt)} state={prompt.status} reason={prompt.rejectReason}>
-                  {prompt.answer ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
+                  <PromptAnswer prompt={prompt} label={promptLabel(prompt)} />
                 </TextPart>
               ))}
             </dl>
@@ -135,8 +145,15 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
         )}
         <SectionCard icon={IdCard} title={t('user.section.details')} flush>
           <dl className="grid px-5 py-2 text-sm">
-            <Detail label={t('user.field.gender')}>{user.gender ? t(`gender.${user.gender}` as MessageKey) : t('common.none')}</Detail>
-            <Detail label={t('user.field.birthDate')}>{user.birthDate ? formatDate(`${user.birthDate}T12:00:00.000Z`, locale) : t('common.none')}</Detail>
+            <Detail label={t('user.field.gender')}>
+              {user.gender ? t(`gender.${user.gender}` as MessageKey) : t('common.none')}
+              {canCorrect && <CorrectButton label={t('basics.correctGender')} onClick={() => setCorrecting('gender')} />}
+            </Detail>
+            <Detail label={t('user.field.birthDate')}>
+              {/* The age after the date: what the person's card shows. */}
+              {user.birthDate ? joinFacts([formatDate(`${user.birthDate}T12:00:00.000Z`, locale), t('user.age', { age: ageOn(user.birthDate, new Date()) })], locale) : t('common.none')}
+              {canCorrect && <CorrectButton label={t('basics.correctBirthDate')} onClick={() => setCorrecting('birthDate')} />}
+            </Detail>
             {profile?.intention && <Detail label={t('user.field.intention')}>{t(`intention.${profile.intention}` as MessageKey)}</Detail>}
             <Detail label={t('users.col.country')}>{user.country ? regionName(user.country, locale) : t('common.none')}</Detail>
             <Detail label={t('user.field.locale')}>
@@ -161,9 +178,40 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
               </Detail>
             )}
             <Detail label={t('user.field.openReports')}>{user.openReports.more ? t('user.openReports.more', { count: 20 }) : formatNumber(user.openReports.count, locale)}</Detail>
+            {/* Where the app was installed from, as the first sign-in named it (never changes). */}
+            <Detail label={t('user.field.installSource')}>{t(installSourceKeys[user.installSource ?? 'unknown'])}</Detail>
+            <Detail label={t('user.field.installCampaign')}>
+              {user.installCampaign ? (
+                <span dir="ltr" className="font-mono text-xs">
+                  {campaignText(user.installCampaign)}
+                </span>
+              ) : (
+                t('common.none')
+              )}
+            </Detail>
           </dl>
         </SectionCard>
+        {/* Instagram and Spotify, as stored (cleared with users.edit). */}
+        <LinksCard user={user} />
+        {/* Invites: read with the growth pages' permission too (the route asks for both). */}
+        {can(me, 'campaigns.read') && can(me, 'users.read') && <ReferralCard user={user} />}
+        {/* Social mode: its line is a text of the person's (cleared with users.edit). */}
+        {can(me, 'users.read') && <SocialCard user={user} />}
+        {/* The latest data export an admin asked for (shown once there is one). */}
+        {can(me, 'users.export') && <ExportCard user={user} />}
       </div>
+      {correcting && (
+        <BasicsDialog
+          user={user}
+          part={correcting}
+          onClose={() => setCorrecting(null)}
+          onDone={(result) => {
+            setCorrecting(null);
+            storeUser(result.user, ['audit']);
+            savedToast(result.sideEffects);
+          }}
+        />
+      )}
       {rejecting && profile && (
         <TextDecisionDialog
           parts={{
@@ -178,7 +226,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
             prompts: profile.prompts.map((p) => ({
               position: p.position,
               label: promptLabel(p),
-              hasText: p.answer !== null,
+              hasText: p.answer !== null || p.voice !== undefined,
               waiting: p.status === 'checking',
               state: p.status,
             })),
@@ -214,6 +262,17 @@ function TextPart({ label, state, reason, children }: { label: string; state: Te
         {children}
       </dd>
     </div>
+  );
+}
+
+/** "Correct" beside a birth date or a gender (users.basics); its accessible name says which. */
+function CorrectButton({ label, onClick }: { label: string; onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Button size="sm" variant="ghost" className="ms-2 -me-2" aria-label={label} onClick={onClick}>
+      <PencilLine aria-hidden="true" />
+      {t('basics.correct')}
+    </Button>
   );
 }
 

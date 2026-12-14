@@ -1,4 +1,4 @@
-import { realtimeTokenSchema, userChannel, wireTime, type RealtimeConnectionMeta } from '@app/shared';
+import { BROADCAST_CHANNEL, realtimeTokenSchema, userChannel, wireTime, type RealtimeConnectionMeta } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { SignJWT } from 'jose';
 import { HttpProblem } from '../lib/problem.js';
@@ -11,10 +11,17 @@ import { requireScope, sessionOf } from '../services/session.js';
  * REALTIME_TOKEN_TTL_SECONDS and carries no `info`. `meta` holds the session
  * and the issue time of the access token it was minted with; Centrifugo hands
  * it to the subscribe check (realtime/subscribeProxy.ts), which refuses its
- * subscriptions once that session or the account's tokens are revoked (it
- * still connects, subscribing to nothing, until it expires). The claims
- * are exactly exp, iat, meta and sub: `channels`, `subs` or `channel` would
- * pass the check by. No statement, no Valkey.
+ * subscriptions to the person's channel once that session or the account's
+ * tokens are revoked. Such a token still connects until it expires (the
+ * open-source server checks a JWT itself), and while it lasts the connection
+ * can still hold the shared channel, which asks no check: it receives only
+ * the config versions published there, never anything of a person. The
+ * claims are exactly exp, iat, meta and sub: `channels`, `subs` or `channel`
+ * would pass the check by. The answer also names the shared channel
+ * (`broadcast`, BROADCAST_CHANNEL), which any connected client may subscribe
+ * to without a check; it is the namespace's only channel (`channel_regex` in
+ * deploy/centrifugo/config.json refuses any other `cfg:` name) and carries
+ * only `config` events. No statement, no Valkey.
  */
 export const realtimeRoutes: FastifyPluginAsyncZod = async (app) => {
   const fullOnly = requireScope(app, app.account, ['full']);
@@ -58,7 +65,7 @@ export const realtimeRoutes: FastifyPluginAsyncZod = async (app) => {
         .setIssuedAt(now)
         .setExpirationTime(exp)
         .sign(secret);
-      return { wsUrl, token, expiresAt: wireTime(exp * 1_000), channel: userChannel(session.publicUid) };
+      return { wsUrl, token, expiresAt: wireTime(exp * 1_000), channel: userChannel(session.publicUid), broadcast: BROADCAST_CHANNEL };
     },
   );
 };

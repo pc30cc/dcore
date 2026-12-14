@@ -1,6 +1,7 @@
 import type { Redis } from 'ioredis';
 import type { KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
+import { EARLY_LINKS_WINDOW_SECONDS } from '../safety/spam.js';
 import { dropMatchState, MATCH_STATE_TTL_SECONDS, readMatchStateOrEnd, writeMatchState, type MatchState, type MatchStateWrite } from '../social/matches.js';
 import { composeId, ID_MAX_GENERATOR, ID_MAX_SEQUENCE, idTime } from '../../ids.js';
 import {
@@ -15,6 +16,7 @@ import {
   VIEWING_TTL_SECONDS,
 } from './keys.js';
 import { listEffectOf, previewOf, type StoredMessage } from './messages.js';
+import { isTurnKind } from './nudge.js';
 
 /**
  * The chat state in Valkey that the zero-statement paths read and write:
@@ -24,7 +26,7 @@ import { listEffectOf, previewOf, type StoredMessage } from './messages.js';
  * visibility.
  */
 
-const sendScript = luaScript(new URL('./send.lua', import.meta.url), 'chat-send', 11);
+const sendScript = luaScript(new URL('./send.lua', import.meta.url), 'chat-send', 14);
 const noteScript = luaScript(new URL('./note.lua', import.meta.url), 'chat-note', 8);
 const receiptScript = luaScript(new URL('./receipt.lua', import.meta.url), 'chat-receipt', 6);
 const seedTailScript = luaScript(new URL('./seedTail.lua', import.meta.url), 'chat-seed-tail', 2);
@@ -129,7 +131,11 @@ export interface SendRecord {
 }
 
 export type SendOutcome =
-  | { outcome: 'sent'; streamId: string; side: 'lo' | 'hi' }
+  /**
+   * `copies`: the conversations the text went to (the copied-messages count) when this send added one, else 0;
+   * `early`: the same for the early-links count; `detectorError`: a detector count that failed (the send did not).
+   */
+  | { outcome: 'sent'; streamId: string; side: 'lo' | 'hi'; copies: number; early: number; detectorError?: string }
   | { outcome: 'replay'; record: SendRecord }
   | { outcome: 'ended' | 'nostate' | 'notmember' };
 
@@ -144,8 +150,31 @@ export interface SendInput {
    * expired since the check); the end tombstone still wins.
    */
   checked?: Pick<MatchState, 'lo' | 'hi' | 'state'> | undefined;
+  /**
+   * When the recipient's reminder is due (`nudge:due`), armed in the same
+   * step as the append; absent leaves the reminders alone (they are off, or
+   * the kind moves no turn: {@link isTurnKind}).
+   */
+  nudgeDueMs?: number | undefined;
+  /**
+   * The copied-messages detector's key of this text (`sp:cp:<uid>:<hash>`):
+   * the conversation joins it in the same step; absent leaves it alone (not
+   * a text it counts).
+   */
+  copiedKey?: string | undefined;
+  /**
+   * The other person joins the sender's early-links count (`sp:el:<uid>`)
+   * in the same step: a text with a link or a contact in a new conversation.
+   * The count holds people (a message request adds its target), so a
+   * request and then its conversation, or two conversations of one pair,
+   * count once.
+   */
+  earlyLinks?: boolean | undefined;
   now?: number | undefined;
 }
+
+/** How long one text's conversations are counted (`sp:cp`), from its first send. */
+export const COPIED_WINDOW_SECONDS = 86_400;
 
 export async function sendMessage(core: Redis, keys: KeyBuilder, lo: string, hi: string, input: SendInput): Promise<SendOutcome> {
   const c = chatKeys(keys);
@@ -167,6 +196,10 @@ export async function sendMessage(core: Redis, keys: KeyBuilder, lo: string, hi:
       c.unread(hi),
       keys.conversationVersion(lo),
       keys.conversationVersion(hi),
+      keys.nudgeDue(),
+      // Untouched without a copied key (ARGV[22] empty); named so the script declares every key it may touch.
+      input.copiedKey ?? keys.spamCopied(m.senderId, 'none'),
+      keys.spamEarlyLinks(m.senderId),
     ],
     [
       m.id,
@@ -189,11 +222,19 @@ export async function sendMessage(core: Redis, keys: KeyBuilder, lo: string, hi:
       input.checked?.lo ?? '',
       input.checked?.hi ?? '',
       input.checked?.state ?? '',
+      input.nudgeDueMs !== undefined && isTurnKind(m.kind) ? Math.round(input.nudgeDueMs) : '',
+      input.copiedKey !== undefined ? m.matchId : '',
+      COPIED_WINDOW_SECONDS,
+      input.earlyLinks === true ? (m.senderId === lo ? hi : lo) : '',
+      EARLY_LINKS_WINDOW_SECONDS,
     ],
   );
   if (!Array.isArray(reply) || typeof reply[0] !== 'string') throw new TypeError('the send script returned an unexpected reply');
   const status = reply[0];
-  if (status === 'sent') return { outcome: 'sent', streamId: String(reply[1]), side: reply[2] === 'hi' ? 'hi' : 'lo' };
+  if (status === 'sent') {
+    const failed = typeof reply[5] === 'string' && reply[5] !== '' ? { detectorError: reply[5] } : {};
+    return { outcome: 'sent', streamId: String(reply[1]), side: reply[2] === 'hi' ? 'hi' : 'lo', copies: Number(reply[3] ?? 0) || 0, early: Number(reply[4] ?? 0) || 0, ...failed };
+  }
   if (status === 'replay') return { outcome: 'replay', record: JSON.parse(String(reply[1])) as SendRecord };
   if (status === 'ended' || status === 'nostate' || status === 'notmember') return { outcome: status };
   throw new TypeError(`the send script answered ${status}`);

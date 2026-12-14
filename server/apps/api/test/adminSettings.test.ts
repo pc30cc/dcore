@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, type AdminConfigItem, type AppConfig } from '@app/shared';
+import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, configSchema, type AdminConfigItem, type AppConfig } from '@app/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkConfigRules, parseConfigValue, settingsVersion, stableJson } from '../src/admin/configRules.js';
@@ -126,6 +126,124 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     expect(raised.statusCode, raised.body).toBe(200);
   });
 
+  it('lets the content writers change the Explore tabs and holds them to their schema', async () => {
+    const tabs = await item('explore.tabs');
+    expect(tabs.write).toBe('content.write');
+    const value = tabs.value as AppConfig['explore.tabs'];
+    const reordered = [...value].reverse();
+    expect((await put(support, 'explore.tabs', reordered, tabs.version)).statusCode).toBe(403);
+    const res = await put(adminRole, 'explore.tabs', reordered, tabs.version);
+    expect(res.statusCode, res.body).toBe(200);
+    const now = await item('explore.tabs');
+    expect(now.value).toEqual(reordered);
+    const goal = value.find((tab) => tab.kind === 'goal')!;
+    const visitors = value.find((tab) => tab.kind === 'visitors')!;
+    // One id twice, a goal tab without its goal, the visitors tab open to every plan: refused.
+    for (const bad of [[...reordered, reordered[0]], [{ ...goal, goal: null }], [{ ...visitors, feature: null }]]) {
+      expect((await put(adminRole, 'explore.tabs', bad, now.version)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+    await save('explore.tabs', value);
+  });
+
+  it('lets the content writers set the weekly collections, each a public choice field and answers still offered', async () => {
+    const make = async (body: object) => {
+      const res = await admin(h, '/v1/admin/fields', body, { token: superadmin.accessToken });
+      expect(res.statusCode, res.body).toBe(201);
+    };
+    const one = [{ labels: { en: 'One' } }];
+    await make({ key: 'coll_travel', kind: 'multi', maxChoices: 3, labels: { en: 'Travel' }, options: [{ labels: { en: 'Backpacking' } }, { labels: { en: 'Road trips' } }, { labels: { en: 'Cruises' }, active: false }] });
+    await make({ key: 'coll_secret', kind: 'single', labels: { en: 'Secret' }, public: false, options: one });
+    await make({ key: 'coll_faith', kind: 'single', labels: { en: 'Faith' }, sensitive: true, options: one });
+    await make({ key: 'coll_job', kind: 'text', labels: { en: 'Job' }, public: false });
+    await make({ key: 'coll_off', kind: 'single', labels: { en: 'Off' }, active: false, options: one });
+    // The rules read the catalogue this process loaded.
+    for (let i = 0; i < 300 && !h.app.cfg.peek()?.fieldsByKey.has('coll_off'); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const current = await item('explore.collections');
+    expect(current).toMatchObject({ write: 'content.write', value: [] });
+    const travelers = { id: 'travelers', enabled: true, label: { en: 'Travelers' }, field: 'coll_travel', options: [1, 2], from: null, until: null };
+    // Read with content.read when only content keys are asked for; written with content.write.
+    const marketing = await adminAs(h, 'marketing');
+    const asked = await read(marketing, 'explore.collections,explore.tabs');
+    expect(asked.res.statusCode, asked.res.body).toBe(200);
+    expect(asked.items.map((i) => i.key)).toEqual(['explore.collections', 'explore.tabs']);
+    expect((await read(marketing, 'explore.collections,calls.enabled')).res.statusCode).toBe(403);
+    expect((await read(marketing)).res.statusCode).toBe(403);
+    expect((await read(support, 'explore.collections')).res.statusCode).toBe(403);
+    expect((await put(marketing, 'explore.collections', [travelers], current.version)).statusCode).toBe(403);
+
+    for (const [bad, pointer, code] of [
+      [{ ...travelers, field: 'nothing' }, '/value/0/field', 'unknown_field'],
+      [{ ...travelers, field: 'coll_secret', options: [1] }, '/value/0/field', 'field_private'],
+      [{ ...travelers, field: 'coll_faith', options: [1] }, '/value/0/field', 'field_sensitive'],
+      [{ ...travelers, field: 'coll_job', options: [1] }, '/value/0/field', 'field_not_choice'],
+      [{ ...travelers, field: 'coll_off', options: [1] }, '/value/0/field', 'field_off'],
+      [{ ...travelers, options: [1, 9] }, '/value/0/options/1', 'unknown_option'],
+      [{ ...travelers, options: [3] }, '/value/0/options/0', 'option_off'],
+    ] as const) {
+      const res = await put(adminRole, 'explore.collections', [travelers, { ...bad, id: 'bad' }], current.version);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(422);
+      expect(fieldOf(res), code).toMatchObject({ pointer: pointer.replace('/value/0', '/value/1'), code });
+    }
+    // The schema: a window ending before it starts, one id twice, a collection without answers.
+    for (const bad of [[{ ...travelers, from: '2026-12-20', until: '2026-12-19' }], [travelers, travelers], [{ ...travelers, options: [] }]]) {
+      expect((await put(adminRole, 'explore.collections', bad, current.version)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+    const value = [travelers, { ...travelers, id: 'winter', enabled: false, label: { fa: 'زمستان' }, from: '2026-12-20', until: '2027-01-03' }];
+    const res = await put(adminRole, 'explore.collections', value, current.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBeLessThanOrEqual(3);
+    expect(adminConfigResultSchema.parse(res.json()).item.value).toEqual(value);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'explore.collections', after: value });
+
+    // The Explore tabs: one lists the week's collection at most, without a goal.
+    const tabs = await item('explore.tabs');
+    const weekly = { id: 'weekly', kind: 'collection', goal: null, feature: null, enabled: true, label: { en: 'Weekly' } };
+    const list = tabs.value as unknown[];
+    expect((await put(adminRole, 'explore.tabs', [...list, weekly, { ...weekly, id: 'weekly_2' }], tabs.version)).statusCode).toBe(422);
+    expect((await put(adminRole, 'explore.tabs', [...list, { ...weekly, goal: 2 }], tabs.version)).statusCode).toBe(422);
+    expect((await put(adminRole, 'explore.tabs', [...list, weekly], tabs.version)).statusCode).toBe(200);
+    await save('explore.tabs', list);
+    await save('explore.collections', []);
+  });
+
+  it('serves the emergency numbers in every configuration document, as saved', async () => {
+    const stored = await item('safety.emergency');
+    expect(stored.write).toBe('config.write');
+    const seeded = {
+      numbers: {
+        IR: [
+          { kind: 'police', number: '110' },
+          { kind: 'ambulance', number: '115' },
+          { kind: 'fire', number: '125' },
+        ],
+        TR: [{ kind: 'emergency', number: '112' }],
+      },
+      fallback: [{ kind: 'emergency', number: '112' }],
+    };
+    expect(stored.value).toEqual(seeded);
+    expect(configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=fa')).json()).safety).toEqual(seeded);
+    expect((await put(support, 'safety.emergency', seeded, stored.version)).statusCode).toBe(403);
+    for (const bad of [
+      { ...seeded, fallback: [] },
+      { ...seeded, numbers: { ir: seeded.numbers.TR } },
+      { ...seeded, numbers: { DE: [{ kind: 'emergency', number: '1' }] } },
+      { ...seeded, numbers: { DE: [{ kind: 'coast_guard', number: '112' }] } },
+      { ...seeded, numbers: { DE: Array.from({ length: 5 }, () => ({ kind: 'emergency', number: '112' })) } },
+    ]) {
+      expect((await put(adminRole, 'safety.emergency', bad, stored.version)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+    const next = { numbers: { ...seeded.numbers, DE: [{ kind: 'emergency', number: '112' }, { kind: 'helpline', number: '+49*116#' }] }, fallback: seeded.fallback };
+    const res = await put(adminRole, 'safety.emergency', next, stored.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'safety.emergency', after: next });
+    await save('safety.emergency', next);
+    for (const [store, locale] of [['play', 'en'], ['bazaar', 'fa']] as const) {
+      expect(configSchema.parse((await call(h, `/v1/config?store=${store}&locale=${locale}`)).json()).safety).toEqual(next);
+    }
+    await save('safety.emergency', seeded);
+  });
+
   it('refuses values outside the schemas and the panel\'s bounds, at their field', async () => {
     const versions = await item('app.min_version');
     const below = await put(superadmin, 'app.min_version', { cafe_bazaar: { required: 10, recommended: 5 }, google_play: { required: 0, recommended: 0 } }, versions.version);
@@ -176,6 +294,43 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     const countries = await item('signup.countries');
     const twice = await put(superadmin, 'signup.countries', { default: { allowed: true }, countries: [{ code: 'TR', allowed: true, unit: 'km', language: 'tr' }, { code: 'TR', allowed: false, unit: 'km', language: null }] }, countries.version);
     expect(twice.statusCode).toBe(422);
+  });
+
+  it('saves the quiet-turn reminder within its 6 to 72 hours, audited, and the API arms with it', async () => {
+    const stored = await item('chat.nudge');
+    expect(stored.value).toEqual({ enabled: true, afterHours: 24 });
+    expect(stored.write).toBe('config.write');
+    for (const hours of [5, 73]) {
+      expect(fieldOf(await put(superadmin, 'chat.nudge', { enabled: true, afterHours: hours }, stored.version)), String(hours)).toMatchObject({ pointer: '/value/afterHours', code: 'out_of_range' });
+    }
+    expect(fieldOf(await put(superadmin, 'chat.nudge', { enabled: true, afterHours: 12.5 }, stored.version))).toMatchObject({ pointer: '/value/afterHours', code: 'invalid' });
+    expect((await put(support, 'chat.nudge', { enabled: false, afterHours: 12 }, stored.version)).statusCode).toBe(403);
+    const next = { enabled: false, afterHours: 12 };
+    const res = await put(adminRole, 'chat.nudge', next, stored.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'chat.nudge', after: next });
+    await save('chat.nudge', { enabled: true, afterHours: 6 });
+    expect(h.app.cfg.get().app['chat.nudge']).toEqual({ enabled: true, afterHours: 6 });
+    await save('chat.nudge', stored.value);
+  });
+
+  it('saves the quick-pass threshold from 0 (off) to 5000 ms, absent until then (1500 served), and the app config carries it', async () => {
+    const stored = await item('deck.quick_pass_ms');
+    expect(stored.value).toBeNull();
+    expect(stored.write).toBe('config.write');
+    expect(h.app.cfg.get().app['deck.quick_pass_ms']).toBe(1_500);
+    for (const ms of [-1, 5_001]) {
+      expect(fieldOf(await put(superadmin, 'deck.quick_pass_ms', ms, stored.version)), String(ms)).toMatchObject({ pointer: '/value', code: 'out_of_range' });
+    }
+    expect(fieldOf(await put(superadmin, 'deck.quick_pass_ms', 12.5, stored.version))).toMatchObject({ pointer: '/value', code: 'invalid' });
+    expect((await put(support, 'deck.quick_pass_ms', 800, stored.version)).statusCode).toBe(403);
+    const res = await put(adminRole, 'deck.quick_pass_ms', 800, stored.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'deck.quick_pass_ms', before: null, after: 800 });
+    await save('deck.quick_pass_ms', 0);
+    expect(configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=en')).json()).limits.quickPassMs).toBe(0);
+    await save('deck.quick_pass_ms', 1_500);
+    expect(configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=en')).json()).limits.quickPassMs).toBe(1_500);
   });
 
   it('never routes to the test SMS provider in production', () => {
@@ -315,6 +470,12 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'POST /v1/admin/system/jobs/retry',
         'POST /v1/admin/system/jobs/remove',
         'POST /v1/admin/system/tasks/run',
+        // users: the same action on many people at once
+        'POST /v1/admin/users/bulk/warn',
+        'POST /v1/admin/users/bulk/suspend',
+        'POST /v1/admin/users/bulk/ban',
+        'POST /v1/admin/users/bulk/shadowban',
+        'POST /v1/admin/users/bulk/revoke-sessions',
       ].sort(),
     );
   });
@@ -377,6 +538,11 @@ describe('admin: app setting bounds', () => {
       pointer: '/value/google_play/recommended',
       code: 'out_of_range',
     });
+    // Stored schema 6..72 hours, the panel's the same.
+    expect(issueOf('chat.nudge', { enabled: true, afterHours: 5 })).toMatchObject({ pointer: '/value/afterHours', code: 'out_of_range' });
+    expect(issueOf('chat.nudge', { enabled: true, afterHours: 73 })).toMatchObject({ pointer: '/value/afterHours', code: 'out_of_range' });
+    expect(issueOf('chat.nudge', { enabled: false, afterHours: 6 })).toBeNull();
+    expect(issueOf('chat.nudge', { enabled: true, afterHours: 72 })).toBeNull();
   });
 
   it('leaves what is not a number in range to the schema', () => {

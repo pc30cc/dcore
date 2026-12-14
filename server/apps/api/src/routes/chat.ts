@@ -1,4 +1,8 @@
 import {
+  chatMediaLinkSchema,
+  chatMediaParamsSchema,
+  chatMediaTicketSchema,
+  chatMediaUploadSchema,
   conversationParamsSchema,
   conversationPatchSchema,
   conversationSchema,
@@ -31,9 +35,21 @@ import { requireScope, sessionOf } from '../services/session.js';
  *   each per conversation per 2 s.
  * - `POST …/typing`: no statement; one per 3 s.
  * - `PATCH /v1/conversations/:id`: call consent and mute, one statement.
+ * - `POST /v1/conversations/:id/media`: a presigned PUT for a voice
+ *   message's recording, no statement; 30 a minute per person.
+ * - `GET /v1/conversations/:id/media/:mediaId`: a 10-minute link to one of
+ *   the conversation's recordings, no statement; 120 a minute per person.
+ *   Never a view-once photo (404).
+ * - `POST /v1/conversations/:id/media/:mediaId/open`: a view-once photo,
+ *   for its recipient only: a link valid until 60 s after the first
+ *   opening, then 410; no statement; 60 a minute per person.
  */
 
 export const WRITE_LAG_HEADER = 'x-write-lag-ms';
+const RECORDINGS_PER_MINUTE = 30;
+const LINKS_PER_MINUTE = 120;
+const OPENS_PER_MINUTE = 60;
+
 /** Sends per person and conversation in one window; the cap is the panel's (limits.rates). */
 const PER_CONVERSATION = { windowMs: 10_000 };
 
@@ -136,6 +152,87 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
       const session = sessionOf(app, request);
       await new ChatService(app, request).typing(session, request.params.id);
       return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    '/v1/conversations/:id/media',
+    {
+      preHandler: fullOnly,
+      config: {
+        pgBudget: 0,
+        rateLimit: {
+          max: RECORDINGS_PER_MINUTE,
+          timeWindow: 60_000,
+          keyGenerator: (request) => `chat-media:${request.principal?.subject ?? request.clientIp ?? request.ip}`,
+        },
+      },
+      schema: {
+        tags: ['conversations'],
+        summary: 'A presigned upload for a voice or photo message',
+        params: conversationParamsSchema,
+        body: chatMediaUploadSchema,
+        response: { 201: chatMediaTicketSchema },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      const ticket = await new ChatService(app, request).uploadRecording(session, request.params.id, request.body);
+      return reply.code(201).send(ticket);
+    },
+  );
+
+  app.get(
+    '/v1/conversations/:id/media/:mediaId',
+    {
+      preHandler: fullOnly,
+      config: {
+        pgBudget: 0,
+        rateLimit: {
+          max: LINKS_PER_MINUTE,
+          timeWindow: 60_000,
+          keyGenerator: (request) => `chat-media-link:${request.principal?.subject ?? request.clientIp ?? request.ip}`,
+        },
+      },
+      schema: {
+        tags: ['conversations'],
+        summary: 'A short-lived link to a recording or photo',
+        params: chatMediaParamsSchema,
+        response: { 200: chatMediaLinkSchema },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      const link = await new ChatService(app, request).recordingLink(session, request.params.id, request.params.mediaId);
+      reply.header('cache-control', 'private, no-store');
+      return link;
+    },
+  );
+
+  app.post(
+    '/v1/conversations/:id/media/:mediaId/open',
+    {
+      preHandler: fullOnly,
+      config: {
+        pgBudget: 0,
+        rateLimit: {
+          max: OPENS_PER_MINUTE,
+          timeWindow: 60_000,
+          keyGenerator: (request) => `chat-media-open:${request.principal?.subject ?? request.clientIp ?? request.ip}`,
+        },
+      },
+      schema: {
+        tags: ['conversations'],
+        summary: 'Open a view-once photo (its recipient, once)',
+        params: chatMediaParamsSchema,
+        response: { 200: chatMediaLinkSchema },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      const link = await new ChatService(app, request).openViewOnce(session, request.params.id, request.params.mediaId);
+      reply.header('cache-control', 'private, no-store');
+      return link;
     },
   );
 

@@ -136,6 +136,11 @@ export const auditActions = [
   'admin.enable',
   'admin.totp_reset',
   'admin.password_reset',
+  'admin.passkey_add',
+  'admin.passkey_rename',
+  'admin.passkey_remove',
+  'admin.passkey_reset',
+  'admin.passkey_clone',
   // Plans, store products and settings
   'plan.create',
   'plan.update',
@@ -157,14 +162,25 @@ export const auditActions = [
   'user.shadowban',
   'user.lift',
   'user.revoke_sessions',
+  /** One bulk action's summary (detail: the bulk id, the kind and the count of each outcome; each person has their own row). */
+  'user.bulk',
   'user.delete',
   'user.rename',
+  /** A birth date or gender corrected (detail: the values before and after, the reason and the support request). */
+  'user.basics',
+  'user.social_line_clear',
+  /** A copy of a person's data asked for (detail: the export id and whether messages go in). */
+  'user.export',
+  /** A download link of that copy handed out (detail: the export id, never the link). */
+  'user.export_link',
   // Moderation
   'text.approve',
   'text.reject',
   'photo.approve',
   'photo.reject',
   'report.view_chat',
+  'report.listen_recording',
+  'report.view_photo',
   'report.assign',
   'report.resolve',
   'report.dismiss',
@@ -193,6 +209,12 @@ export const auditActions = [
   'prompt.reorder',
   'app_text.set',
   'app_text.reset',
+  'help.create',
+  'help.update',
+  'help.publish',
+  'help.unpublish',
+  'help.order',
+  'help.delete',
 
   // revenue
   'purchase.search',
@@ -216,11 +238,21 @@ export const auditActions = [
   'flag.update',
   'flag.delete',
   'deck.preview',
+  'announcement.create',
+  'announcement.update',
+  'announcement.publish',
+  'announcement.end',
+  'announcement.delete',
+  'referral.settings',
+  'social.settings',
+  'social.plan_remove',
 
   // app
   'profile.approve',
   'profile.reject',
   'profile.needs_changes',
+  /** A person's Instagram and Spotify links removed by the team, with the reason. */
+  'profile.links_clear',
   'storage.member_create',
   'storage.member_update',
   'storage.member_on',

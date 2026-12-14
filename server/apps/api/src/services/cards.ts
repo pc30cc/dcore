@@ -1,5 +1,5 @@
 import { deckFilterOf, filterApplies, gender, intention, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
-import { photoVariantUrl, shownDistance, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
+import { photoVariantUrl, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
 /**
@@ -52,6 +52,16 @@ export interface CardRenderer {
   catalogue?: CardCatalogue | undefined;
 }
 
+/** The age a card shows: none when its owner hides it (`profile_card()` leaves it out). */
+export function cardAge(card: CardSource): number | undefined {
+  return card.age !== undefined && card.age >= 18 ? card.age : undefined;
+}
+
+/** The distance a card shows from `km` between the two cell centres: none when its owner hides it (`hd`) or `km` is unknown. */
+export function cardDistance(card: CardSource, km: number | null | undefined): ProfileCard['distance'] {
+  return card.hd !== true && km !== undefined && km !== null && Number.isFinite(km) ? shownDistance(km) : undefined;
+}
+
 export function renderCard(
   deps: CardRenderer,
   userId: string,
@@ -67,12 +77,14 @@ export function renderCard(
     if (!url || photo.w === undefined || photo.h === undefined || photo.w <= 0 || photo.h <= 0) continue;
     photos.push({ id: photo.id, w: photo.w, h: photo.h, blurhash: photo.bh ?? '', url });
   }
-  const showDistance = card.hd !== true && extras.km !== undefined && extras.km !== null && Number.isFinite(extras.km);
+  const age = cardAge(card);
+  const distance = cardDistance(card, extras.km);
+  const publicId = deps.publicIds.user.encode(userId);
   return {
-    id: deps.publicIds.user.encode(userId),
+    id: publicId,
     v: card.v,
     name: card.name,
-    ...(card.age !== undefined && card.age >= 18 ? { age: card.age } : {}),
+    ...(age !== undefined ? { age } : {}),
     gender: gender.name(card.gender),
     verified: card.verified,
     ...(card.intention !== undefined ? { intention: intention.name(card.intention) } : {}),
@@ -80,16 +92,25 @@ export function renderCard(
     ...(card.about ? { about: card.about } : {}),
     ...(city ? { city: { id: city.id, name: deps.cities.nameOf(city, locale) } } : {}),
     ...(card.traveling ? { traveling: true as const } : {}),
-    ...(showDistance ? { distance: shownDistance(extras.km!) } : {}),
+    ...(distance ? { distance } : {}),
     ...(extras.activeRecently && card.so === true ? { activeRecently: true as const } : {}),
     ...(extras.likesYou || extras.superliked ? { likesYou: true as const } : {}),
     ...(extras.superliked ? { superliked: true as const } : {}),
     photos,
-    prompts: card.prompts.filter((p) => !deps.catalogue || deps.catalogue.promptsById.get(p.p)?.active === true).map((p) => ({
-      promptId: p.p,
-      ...(p.a !== undefined ? { answer: p.a } : {}),
-      ...(p.ms !== undefined ? { audioMs: p.ms } : {}),
-    })),
+    prompts: card.prompts.flatMap((p) => {
+      if (deps.catalogue && deps.catalogue.promptsById.get(p.p)?.active !== true) return [];
+      // A voice prompt is shown only with a link to its recording (none without a CDN).
+      const audioUrl = p.m !== undefined && deps.media?.urls ? deps.media.urls.url(voicePromptKey(publicId, p.m)) : undefined;
+      if (p.m !== undefined && !audioUrl) return [];
+      return [
+        {
+          promptId: p.p,
+          ...(p.a !== undefined ? { answer: p.a } : {}),
+          ...(p.ms !== undefined ? { audioMs: p.ms } : {}),
+          ...(audioUrl ? { audioUrl } : {}),
+        },
+      ];
+    }),
     fields: card.fields
       .filter((f) => {
         if (!deps.catalogue) return true;

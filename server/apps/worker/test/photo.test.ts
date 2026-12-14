@@ -238,6 +238,14 @@ describe.skipIf(!hasDatabase || !hasRedis)('the photo jobs (PostgreSQL, Valkey)'
       expect(row?.status).toBe(3);
       expect(row?.decided_at).toBeInstanceOf(Date);
       expect((await card(userId))?.photos.map((p) => String(p.id))).toEqual([second]);
+      // The approval may qualify an invited account: its check is queued (the review above queued none).
+      const accountJobs = new Queue('account', { connection: redis, prefix: queuePrefix(prefix) });
+      try {
+        const checks = (await accountJobs.getJobs(['waiting', 'delayed', 'prioritized'])).filter((j) => j.id?.startsWith(`referral.${userId}.`));
+        expect(checks.map((j): unknown => j.data)).toEqual([{ userId, atMs: expect.any(Number) as unknown }]);
+      } finally {
+        await accountJobs.close();
+      }
     } finally {
       moderator.autoApprove = false;
     }

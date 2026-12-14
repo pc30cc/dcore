@@ -18,6 +18,8 @@ export interface RequestOptions {
   signal?: AbortSignal | undefined;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
+  /** {@link apiFile} only: the type asked for (an export's CSV unless said). */
+  accept?: string;
 }
 
 function sessionOver(): ApiError {
@@ -61,7 +63,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return withAccessToken((token) => send<T>(path, sendOptions(token, options)));
 }
 
-/** A file the API answers (an export), as {@link apiRequest} sends it. */
+/** A file the API answers (an export, a recording), as {@link apiRequest} sends it. */
 export async function apiFile(path: string, options: RequestOptions = {}): Promise<Blob> {
-  return withAccessToken((token) => sendBlob(path, sendOptions(token, options)));
+  return withAccessToken((token) => sendBlob(path, sendOptions(token, options), options.accept));
 }

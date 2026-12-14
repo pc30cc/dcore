@@ -54,6 +54,7 @@ export function reportSummary(id: string, overrides: Partial<AdminReportSummary>
     assignee: null,
     evidence: 'complete',
     filed: false,
+    reporterNotified: false,
     ...overrides,
   };
 }

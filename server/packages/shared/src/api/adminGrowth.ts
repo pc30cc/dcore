@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { campaignSendMode, campaignStatus, gender } from '../codes.js';
+import { announcementKind, announcementStatus, campaignSendMode, campaignStatus, gender } from '../codes.js';
 import {
+  ANNOUNCEMENT_LIMITS,
   CAMPAIGN_DAY,
   CAMPAIGN_LIMITS,
   CAMPAIGN_RATE,
@@ -11,6 +12,8 @@ import {
   countryCodeSchema,
   deckWeightKeys,
   flagRuleNames,
+  announcementEvents,
+  announcementPlanFilters,
   wallTimeSchema,
 } from '../growth.js';
 import { localeSchema } from '../locale.js';
@@ -21,7 +24,8 @@ import { settingsVersionSchema } from './adminSettings.js';
 
 /**
  * The admin panel's growth area: push campaigns (`/v1/admin/campaigns`,
- * `/v1/admin/campaign-settings`), feature flags (`/v1/admin/flags`) and the
+ * `/v1/admin/campaign-settings`), in-app announcements
+ * (`/v1/admin/announcements`), feature flags (`/v1/admin/flags`) and the
  * deck's settings and preview (`/v1/admin/deck`). People appear by public id
  * only; no push token, phone or message of anyone is ever on this wire.
  */
@@ -267,6 +271,150 @@ export const adminCampaignSettingsUpdateSchema = z.strictObject({
 });
 export type AdminCampaignSettingsUpdate = z.infer<typeof adminCampaignSettingsUpdateSchema>;
 
+// ─── Announcements ────────────────────────────────────────────────────────
+
+/** An announcement id in a cursor (`announcements.id` is an integer column, as a campaign's). */
+export const announcementIdSchema = z.string().refine(campaignIdFits, 'must be an announcement id');
+
+/**
+ * A language's texts: a title and a text (line breaks allowed), and the
+ * button's label (none: the app shows no button). A language with an empty
+ * title and text is left out; an empty label is no button.
+ */
+export const announcementTextSchema = z.strictObject({
+  title: growthLine(ANNOUNCEMENT_LIMITS.titleMax),
+  body: z
+    .string()
+    .trim()
+    .max(ANNOUNCEMENT_LIMITS.bodyMax)
+    .refine((value) => !GROWTH_TEXT_REFUSED.test(value), 'no control or format characters'),
+  action: growthLine(ANNOUNCEMENT_LIMITS.actionMax).optional(),
+});
+export type AnnouncementText = z.infer<typeof announcementTextSchema>;
+/** The texts per language; a language left out is not shown to the people who use the app in it. */
+export const announcementTextsSchema = z.partialRecord(localeSchema, announcementTextSchema);
+export type AnnouncementTexts = z.infer<typeof announcementTextsSchema>;
+
+const versionCode = z.number().int().min(1).max(2_100_000_000).nullable();
+
+/** Whom the app shows it to: by plan (free: no paid plan; paid: any paid plan) and inclusive version codes (null: no bound). */
+export const announcementAudienceSchema = z.strictObject({
+  plans: z.enum(announcementPlanFilters),
+  minVersion: versionCode,
+  maxVersion: versionCode,
+});
+export type AnnouncementAudience = z.infer<typeof announcementAudienceSchema>;
+
+/** About how many people did each (HyperLogLogs), while they are kept. */
+export const announcementCountsSchema = z.object(
+  Object.fromEntries(announcementEvents.map((event) => [event, count])) as Record<(typeof announcementEvents)[number], typeof count>,
+);
+export type AnnouncementCounts = z.infer<typeof announcementCountsSchema>;
+
+export const adminAnnouncementSchema = z.object({
+  id: idSchema,
+  rev: z.number().int().positive(),
+  name: z.string(),
+  kind: announcementKind.schema,
+  status: announcementStatus.schema,
+  /** The build that shows it; null: both. */
+  store: campaignStoreSchema.nullable(),
+  texts: announcementTextsSchema,
+  /** Where the button (or a tap on a banner) leads; null: the button closes it. */
+  link: campaignLinkSchema.nullable(),
+  audience: announcementAudienceSchema,
+  startsAt: timeSchema,
+  endsAt: timeSchema,
+  dismissible: z.boolean(),
+  createdAt: timeSchema,
+  updatedAt: timeSchema,
+  publishedAt: timeSchema.optional(),
+  endedAt: timeSchema.optional(),
+  createdBy: adminRefSchema.nullable(),
+  updatedBy: adminRefSchema.nullable(),
+  publishedBy: adminRefSchema.nullable().optional(),
+  endedBy: adminRefSchema.nullable().optional(),
+  /** Null for a draft, or when the counts cannot be read now. */
+  counts: announcementCountsSchema.nullable(),
+});
+export type AdminAnnouncement = z.infer<typeof adminAnnouncementSchema>;
+
+export const adminAnnouncementSummarySchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  kind: announcementKind.schema,
+  status: announcementStatus.schema,
+  store: campaignStoreSchema.nullable(),
+  /** The languages it is written in. */
+  languages: z.array(localeSchema),
+  startsAt: timeSchema,
+  endsAt: timeSchema,
+  updatedAt: timeSchema,
+});
+export type AdminAnnouncementSummary = z.infer<typeof adminAnnouncementSummarySchema>;
+export const adminAnnouncementPageSchema = pageSchema(adminAnnouncementSummarySchema);
+
+export const adminAnnouncementListQuerySchema = z.object({
+  status: announcementStatus.schema.optional(),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type AdminAnnouncementListQuery = z.infer<typeof adminAnnouncementListQuerySchema>;
+
+export const adminAnnouncementParamsSchema = z.object({ id: idSchema });
+
+const announcementFields = {
+  name: growthLine(ANNOUNCEMENT_LIMITS.nameMax, 1),
+  kind: announcementKind.schema,
+  store: campaignStoreSchema.nullable(),
+  texts: announcementTextsSchema,
+  link: campaignLinkSchema.nullable(),
+  audience: announcementAudienceSchema,
+  startsAt: timeSchema,
+  endsAt: timeSchema,
+  dismissible: z.boolean(),
+};
+const announcementFieldNames = Object.keys(announcementFields).filter((key) => key !== 'name');
+
+/** A new draft: its fields (missing ones take their defaults), or a copy of another announcement under a new name. */
+export const adminAnnouncementCreateSchema = z
+  .strictObject({
+    name: announcementFields.name,
+    copyFrom: idSchema.optional(),
+    kind: announcementFields.kind.optional(),
+    store: announcementFields.store.optional(),
+    texts: announcementFields.texts.optional(),
+    link: announcementFields.link.optional(),
+    audience: announcementFields.audience.optional(),
+    startsAt: announcementFields.startsAt.optional(),
+    endsAt: announcementFields.endsAt.optional(),
+    dismissible: announcementFields.dismissible.optional(),
+  })
+  .refine((body) => body.copyFrom === undefined || announcementFieldNames.every((key) => !Object.hasOwn(body, key)), {
+    message: 'a copy takes a name only',
+    path: ['copyFrom'],
+  });
+export type AdminAnnouncementCreate = z.infer<typeof adminAnnouncementCreateSchema>;
+
+/** A draft's or a published announcement's change at its rev: the fields sent replace the stored ones. */
+export const adminAnnouncementUpdateSchema = z.strictObject({
+  baseRev: z.number().int().positive(),
+  name: announcementFields.name.optional(),
+  kind: announcementFields.kind.optional(),
+  store: announcementFields.store.optional(),
+  texts: announcementFields.texts.optional(),
+  link: announcementFields.link.optional(),
+  audience: announcementFields.audience.optional(),
+  startsAt: announcementFields.startsAt.optional(),
+  endsAt: announcementFields.endsAt.optional(),
+  dismissible: announcementFields.dismissible.optional(),
+});
+export type AdminAnnouncementUpdate = z.infer<typeof adminAnnouncementUpdateSchema>;
+
+export const adminAnnouncementRevSchema = z.strictObject({ baseRev: z.number().int().positive() });
+
+export const adminAnnouncementResultSchema = z.object({ announcement: adminAnnouncementSchema, sideEffects: sideEffectsSchema.optional() });
+
 // ─── Flags ────────────────────────────────────────────────────────────────
 
 export const adminFlagRulesSchema = z.strictObject({
@@ -330,6 +478,10 @@ export const deckRefillWireSchema = z.strictObject({
   fetchLimit: z.number().int(),
   maxIdleDays: z.number().int(),
   idleSteps: z.array(z.number().int()).max(DECK_BOUNDS.idleStepsMax),
+  /** 0-1, two decimals (`DECK_BOUNDS.likerChance`); 0: likers placed by their score only. */
+  likerChance: z.number(),
+  /** 0 (off) or `DECK_BOUNDS.dailyShowCap`. */
+  dailyShowCap: z.number().int(),
 });
 export type DeckRefillWire = z.infer<typeof deckRefillWireSchema>;
 
@@ -412,6 +564,8 @@ export const adminDeckPreviewSchema = z.discriminatedUnion('status', [
     filteredOut: count,
     /** People who liked the viewer: never listed, only counted. */
     likersHidden: count,
+    /** Candidates left out because they reached the daily show cap (0 while it is off). */
+    capped: count,
     current: z.array(deckPreviewEntrySchema).max(DECK_PREVIEW_TOP),
     proposed: z.array(deckPreviewEntrySchema).max(DECK_PREVIEW_TOP).nullable(),
   }),

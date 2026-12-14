@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { likeKind, messageKind } from '../codes.js';
+import { backupOffsite, backupOutcome, likeKind, messageKind, type BackupOutcome } from '../codes.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { PERMISSION_GRANT } from '../permissions.js';
 import { adminRoleKeySchema, adminRoleSchema } from './admin.js';
@@ -92,6 +92,12 @@ export const adminSystemHealthSchema = z.object({
   ),
   /** `version`: `cfg:v` now; `loaded`: what the answering process has loaded. */
   config: z.object({ version: int.nullable(), loaded: int.nullable() }),
+  /**
+   * GIF search's provider calls of the UTC day (`day`, `YYYY-MM-DD`; null:
+   * unreadable) and `chat.gif.dailySearchCap`, past which only cached
+   * answers are served. Absent from an API that predates it.
+   */
+  gif: z.object({ day: z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/), calls: int.nullable(), cap: int, enabled: z.boolean() }).optional(),
 });
 export type AdminSystemHealth = z.infer<typeof adminSystemHealthSchema>;
 
@@ -236,6 +242,49 @@ export const adminPartitionParentSchema = z.object({
 
 export const adminSystemPartitionsSchema = z.object({ at: timeSchema, parents: z.array(adminPartitionParentSchema) });
 export type AdminSystemPartitions = z.infer<typeof adminSystemPartitionsSchema>;
+
+// ─── Backups ────────────────────────────────────────────────────────────────
+
+/** The runs `GET /v1/admin/system/backups` answers, newest first. */
+export const BACKUP_RUNS_SHOWN = 30;
+/** A newest run that is done but finished longer ago than this is late: the nightly task stopped running. */
+export const BACKUP_LATE_MS = 26 * 3_600_000;
+
+export const backupStates = ['ok', 'late', 'failing', 'never'] as const;
+export type BackupState = (typeof backupStates)[number];
+
+/** One run of pg-backup (a backup_runs row): no file name, URL, key or host. */
+export const adminBackupRunSchema = z.object({
+  startedAt: timeSchema,
+  finishedAt: timeSchema,
+  outcome: backupOutcome.schema,
+  /** The encrypted file; absent when the run wrote none. */
+  sizeBytes: int.optional(),
+  offsite: backupOffsite.schema,
+});
+export type AdminBackupRun = z.infer<typeof adminBackupRunSchema>;
+
+export const adminSystemBackupsSchema = z.object({
+  /** The API's BACKUP_KEEP_DAYS (the deploy keeps it equal to pg-backup's). */
+  keepDays: int,
+  state: z.enum(backupStates),
+  /** When the newest done run finished; absent while there is none. */
+  lastSuccessAt: timeSchema.optional(),
+  /** Newest first. */
+  runs: z.array(adminBackupRunSchema).max(BACKUP_RUNS_SHOWN),
+});
+export type AdminSystemBackups = z.infer<typeof adminSystemBackupsSchema>;
+
+/**
+ * The backups' state from the newest run: `never` without one, `failing`
+ * when it did not end done, `late` when it did but finished more than 26 h
+ * before `nowMs` (the scheduled task stopped running), else `ok`.
+ */
+export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: number } | undefined, nowMs: number): BackupState {
+  if (newest === undefined) return 'never';
+  if (newest.outcome !== 'done') return 'failing';
+  return nowMs - newest.finishedAtMs > BACKUP_LATE_MS ? 'late' : 'ok';
+}
 
 // ─── System writes ──────────────────────────────────────────────────────────
 

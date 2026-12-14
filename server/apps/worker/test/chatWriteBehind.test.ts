@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createPool, deleteDecidedRequests, instrumentPool, requestBox, statementCounter, StatementCounter, type Pool } from '@app/db';
 import { idFloor, idTime } from '@app/shared';
 import {
+  FakeObjectStorage,
   FakePushSender,
   FakeRealtimePublisher,
   IdGenerator,
@@ -17,6 +18,7 @@ import {
   readWatermark,
   sendMessage,
   type ChatState,
+  type MediaStore,
   type StoredMessage,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
@@ -409,6 +411,36 @@ describe.skipIf(!hasDatabase || !hasRedis)('the chat write-behind (PostgreSQL, V
     await drain.stop();
   }, 60_000);
 
+  it('keeps its own copy of the voice messages a report copied, once, and skips a recording already gone', async () => {
+    const conv = await conversation();
+    const storage = new FakeObjectStorage();
+    const media: MediaStore = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
+    const withMedia = { ...context, services: { ...context.services, media } };
+    const voice = (ms: number) => JSON.stringify({ v: 1, mt: 'audio/mp4', ms });
+    const [kept, gone, text] = [ids.nextId(), ids.nextId(), ids.nextId()];
+    const [keptMedia, goneMedia] = [ids.nextId(), ids.nextId()];
+    await db.admin.query(
+      `INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags, body) VALUES ($1, $2, $5, $3, 3, 0, $6), ($1, $4, $5, $7, 3, 0, $6), ($1, $8, $5, NULL, 1, 0, 'listen to this')`,
+      [conv.id, kept, keptMedia, gone, conv.hi, voice(4_200), goneMedia, text],
+    );
+    const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+    await storage.putObject('uploads', `m/${conv.id}/${keptMedia}`, bytes, { contentType: 'audio/mp4' });
+    const filingId = ids.nextId();
+    await db.admin.query(`INSERT INTO reports (id, target_id, reporter_id, match_id, context, reason) VALUES ($1, $2, $3, $4, 2, 2)`, [filingId, conv.hi, conv.lo, conv.id]);
+    await redis.set(keys.streamWatermark('msg'), (BigInt(filingId) + 1n).toString());
+    const data = { reportId: filingId, filingId, reporterId: conv.lo, targetId: conv.hi, conversationId: conv.id, messageIds: [kept], queuedAtMs: Date.now() };
+    expect(await reportEvidenceJob(fakeJob('report-evidence', data), withMedia)).toMatchObject({ outcome: 'copied', messages: 3, recordings: 1 });
+    expect(storage.keys('uploads', `e/${filingId}/`)).toEqual([`e/${filingId}/${keptMedia}`]);
+    expect(await storage.getObject('uploads', `e/${filingId}/${keptMedia}`)).toEqual(bytes);
+    expect((await storage.headObject('uploads', `e/${filingId}/${keptMedia}`))?.contentType).toBe('audio/mp4');
+    // The conversation's own file can go now (an unmatch purge): the report's copy stays. A replay copies nothing again.
+    await storage.deleteObject('uploads', `m/${conv.id}/${keptMedia}`);
+    const again = await reportEvidenceJob(fakeJob('report-evidence', data), withMedia);
+    expect(again).toMatchObject({ messages: 0 });
+    expect(again).not.toHaveProperty('recordings');
+    expect(storage.keys('uploads', `e/${filingId}/`)).toEqual([`e/${filingId}/${keptMedia}`]);
+  });
+
   it('takes the messages right before a report from the stream, however large the backlog before them', async () => {
     const conv = await conversation();
     const stream = keys.stream('msg');
@@ -473,8 +505,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('the chat write-behind (PostgreSQL, V
     await redis.del(keys.jobLease('requests-sweep'));
     expect(await requestsSweepJob(context)).toMatchObject({ deleted: 0 });
     // Each sender's box reads the same: expired.
-    expect((await requestBox(pg, a, 'sent', 10, null)).map((r) => r.status)).toEqual([4]);
-    expect((await requestBox(pg, c, 'sent', 10, null)).map((r) => r.status)).toEqual([4]);
+    expect((await requestBox(pg, a, 'sent', 10, null, 30)).map((r) => r.status)).toEqual([4]);
+    expect((await requestBox(pg, c, 'sent', 10, null, 30)).map((r) => r.status)).toEqual([4]);
     // Both go once 30 days have passed since day 14 (the sweep uses the same clock for both).
     expect(await deleteDecidedRequests(pg, 100, 17)).toBeGreaterThanOrEqual(2);
     expect(await value<string>(`SELECT count(*)::text FROM message_requests WHERE id = ANY ($1::bigint[])`, [[declined, ignored]])).toBe('0');

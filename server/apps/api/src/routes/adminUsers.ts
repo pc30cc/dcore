@@ -2,25 +2,32 @@ import {
   adminUserActions,
   adminUserAudit,
   adminUserConsents,
+  adminUserDetails,
   adminUserDevices,
   adminUserList,
   adminUserPhotos,
   adminUserPurchases,
   adminUserReports,
+  adminUserSearchByDevice,
   adminUserSearchByPhone,
   adminUserSearchByText,
   adminUserSessions,
+  adminUserStats,
   adminUserView,
   adminUserWallet,
   type AdminUserHit,
+  type AdminUserStatsRow,
 } from '@app/db';
 import {
+  ADMIN_USER_STATS_DAYS,
+  ADMIN_USER_STATS_MATCHES,
   PUBLIC_UID_PATTERN,
   adminActionPageSchema,
   adminReasonsSchema,
   adminReportPageSchema,
   adminUserConsentsSchema,
   adminUserDetailSchema,
+  adminUserDetailsSchema,
   adminUserDevicesSchema,
   adminUserListQuerySchema,
   adminUserListSchema,
@@ -30,12 +37,14 @@ import {
   adminUserSearchRequestSchema,
   adminUserSearchResultSchema,
   adminUserSessionsSchema,
+  adminUserStatsSchema,
   adminUserWalletSchema,
   auditPageSchema,
   consentKind,
   idSchema,
   integrity,
   ledgerReason,
+  matchSource,
   pageQuerySchema,
   photoModFlags,
   photoRejectReason,
@@ -44,13 +53,16 @@ import {
   productKind,
   publicUidSchema,
   purchaseState,
+  requestStatus,
   revokeReason,
+  sessionIntegrity,
   store as storeCodes,
   subscriptionStatus,
   walletItem,
   wireTime,
+  type AdminUserStats,
 } from '@app/shared';
-import { hashDomains, tokenHash } from '@app/shared/server';
+import { hashDomains, readQuotas, tokenHash } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
@@ -73,7 +85,8 @@ import {
 } from '../admin/refs.js';
 import { normalizePhone } from '../auth/otp.js';
 import { scrubbed } from '../lib/dbErrors.js';
-import { adminForbidden } from '../admin/problems.js';
+import { adminForbidden, fieldInvalid } from '../admin/problems.js';
+import { userDetailsOf } from '../admin/userDetails.js';
 import { PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR } from './adminDeviceBans.js';
 
 /**
@@ -82,9 +95,12 @@ import { PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR } from './adminDeviceBans.js
  *   GET  /v1/admin/users                  newest first; ?filter= from its partial index
  *   POST /v1/admin/users/search           public id, phone, order id, purchase token or name (the text in the body, never a URL);
  *                                         a phone, order or token lookup is audited and metered (30/h per admin, with the
- *                                         device-ban lookup)
+ *                                         device-ban lookup); `by: "device"`: a device id (moderation.read), audited and
+ *                                         metered the same way
  *   GET  /v1/admin/users/{id}             the page's header and profile
+ *   GET  /v1/admin/users/{id}/details     preferences, place (city and country names), profile answers and settings
  *   GET  /v1/admin/users/{id}/{photos,reports,moderation,purchases,wallet,devices,sessions,consents,audit}
+ *   GET  /v1/admin/users/{id}/stats       likes, matches, requests and conversations in figures (and the quota counters)
  *   GET  /v1/admin/moderation/reasons     every reason with the text a person reads (0 statements)
  *
  * `{id}` is the person's public id. What a role reads beyond `users.read`
@@ -107,6 +123,41 @@ const ms = (value: number | null) => (value === null ? null : wireTime(value));
 
 function modFlagNames(mask: number): string[] {
   return photoModFlags.names.filter((name) => (mask & photoModFlags.code(name)) !== 0);
+}
+
+/** Rows per code of a column, as the stats tab names them (a code without a name is left out). */
+function tallyOf<N extends string, K extends string>(counts: readonly { code: number; n: number }[], nameOf: (code: number) => N | undefined, keys: Readonly<Record<N, K>>): Record<K, number> {
+  const out = Object.fromEntries(Object.values<K>(keys).map((key) => [key, 0])) as Record<K, number>;
+  for (const { code, n } of counts) {
+    const name = nameOf(code);
+    if (name !== undefined) out[keys[name]] += n;
+  }
+  return out;
+}
+
+const SOURCE_KEYS = { like: 'like', super_like: 'superLike', request: 'request', item_like: 'itemLike', social: 'social' } as const;
+const REQUEST_KEYS = { pending: 'pending', accepted: 'accepted', declined: 'declined', expired: 'expired', withdrawn: 'withdrawn' } as const;
+
+function statsOf(row: AdminUserStatsRow, quotas: { likes: number; superlikes: number } | null, windows: { likesDays: number; keptDays: number }): AdminUserStats {
+  const m = row.matches;
+  const requests = (counts: AdminUserStatsRow['requests']['sent']) => tallyOf(counts, (code) => requestStatus.nameOrUndefined(code), REQUEST_KEYS);
+  return {
+    likes: {
+      received: row.likes.received,
+      superReceived: row.likes.superReceived,
+      windowDays: windows.likesDays,
+      givenToday: quotas?.likes ?? null,
+      superGivenThisWeek: quotas?.superlikes ?? null,
+    },
+    matches: {
+      total: m.total,
+      active: m.active,
+      bySource: tallyOf(m.sources, (code) => matchSource.nameOrUndefined(code), SOURCE_KEYS),
+      ended: { byThem: m.endedByThem, byOther: m.endedByOther, byBlock: m.endedByBlock, byBanOrDeletion: m.endedByAccount, byAdmin: m.endedByAdmin },
+    },
+    requests: { sent: requests(row.requests.sent), received: requests(row.requests.received), keptDays: windows.keptDays },
+    conversations: row.conversations,
+  };
 }
 
 export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -135,12 +186,41 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       preHandler: read,
       // A name, id or no hit: 1. A lookup by phone, or a hit by order id or purchase token: the search and its audit row (2).
       config: { pgBudget: 2 },
-      schema: { tags, summary: 'Find people by public id, phone, order id, purchase token or name', body: adminUserSearchRequestSchema, response: { 200: adminUserSearchResultSchema } },
+      schema: {
+        tags,
+        summary: 'Find people by public id, phone, order id, purchase token, name or device id',
+        body: adminUserSearchRequestSchema,
+        response: { 200: adminUserSearchResultSchema },
+      },
     },
     async (request) => {
       // The text is personal data: it is never logged, here or in the URL, nor kept in the audit row.
       const q = request.body.q;
       const scope = userReadScope(app, request);
+      if (request.body.by === 'device') {
+        // The accounts sharing a device are the linked accounts: moderation's to read, as on the devices tab.
+        if (!scope.linked) throw adminForbidden('role', 'A search by device needs moderation.read.');
+        if (!idSchema.safeParse(q).success) throw fieldInvalid('/q', 'not_an_id', 'A device id is a number.');
+        const ticket = await takeAdminLimit(app, request, PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR);
+        try {
+          const found = await adminWrite(app, request, async (tx, trail) => {
+            const rows = await adminUserSearchByDevice(tx, q);
+            // How many, never the id: the row says a lookup was made.
+            trail.record({ action: 'user.search', target: 'none', detail: { by: 'device', hits: rows.length } });
+            return rows;
+          });
+          return {
+            items: found.map((hit) => ({
+              ...userSummaryOf(app, hit.summary, scope),
+              matchedBy: hit.matchedBy,
+              device: { id: hit.device.id, lastUsedAt: wireTime(hit.device.lastUsedAtMs) },
+            })),
+          };
+        } catch (error) {
+          await ticket.refund();
+          throw error;
+        }
+      }
       let hits: AdminUserHit[];
       const byId = PUBLIC_UID_PATTERN.test(q) ? app.publicIds.user.decodeId(q) : null;
       const e164 = byId === null ? normalizePhone(q) : null;
@@ -186,6 +266,28 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       const row = await adminUserView(app.pg, userId);
       if (!row) throw noSuchUser();
       return userDetailOf(app, app.cfg.get(), row, userReadScope(app, request));
+    },
+  );
+
+  app.get(
+    '/v1/admin/users/:id/details',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: {
+        tags,
+        summary: "A person's discovery preferences, place, profile answers and app settings",
+        params: userParams,
+        response: { 200: adminUserDetailsSchema },
+      },
+    },
+    async (request, reply) => {
+      const userId = readUserParam(app, request.params.id);
+      const row = await adminUserDetails(app.pg, userId);
+      if (!row) throw noSuchUser();
+      const details = userDetailsOf(row, { cfg: app.cfg.get(), cities: app.cities, hiddenShown: callerMay(app, request, 'moderation.read'), now: Date.now() });
+      reply.header('cache-control', 'no-store');
+      return details;
     },
   );
 
@@ -378,6 +480,7 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
           store: storeCodes.name(s.store),
           appVersion: s.appVersion,
           deviceId: s.deviceId,
+          integrity: s.integrity === null ? null : (sessionIntegrity.nameOrUndefined(s.integrity) ?? null),
         })),
       };
     },
@@ -403,6 +506,29 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
           store: c.store === null ? null : storeCodes.name(c.store),
         })),
       };
+    },
+  );
+
+  app.get(
+    '/v1/admin/users/:id/stats',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: "A person's figures: likes, matches, message requests and conversations", params: userParams, response: { 200: adminUserStatsSchema } },
+    },
+    async (request, reply) => {
+      const userId = readUserParam(app, request.params.id);
+      const cfg = app.cfg.get().app;
+      const likesDays = cfg['likes.window_days'];
+      const { found, value } = await adminUserStats(app.pg, userId, { likesDays, conversationDays: ADMIN_USER_STATS_DAYS, conversationMatches: ADMIN_USER_STATS_MATCHES });
+      if (!found) throw noSuchUser();
+      // The day's likes and the week's super likes: one MGET on kv-core; unreadable counters are null, a missing one 0.
+      const quotas = await readQuotas(app.redis, app.keys, userId).catch((error: unknown) => {
+        request.log.warn({ err: error }, 'admin user stats: quota counters unreadable');
+        return null;
+      });
+      reply.header('cache-control', 'no-store');
+      return statsOf(value, quotas, { likesDays, keptDays: cfg['retention.message_requests_days'] });
     },
   );
 

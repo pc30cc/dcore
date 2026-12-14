@@ -110,6 +110,33 @@ describe('provider entries from the admin panel', () => {
     expect(eff.configs.play).toBeUndefined();
   });
 
+  it('seals the GIF key under its own purpose, fingerprints it, and turns an unreadable entry off', () => {
+    const merged = mergeProviderUpdate('gif', null, { enabled: true, settings: { adapter: 'klipy' }, secrets: { apiKey: 'gif-key-12345678' } }, sealer);
+    expect(merged.value.settings).toEqual({ adapter: 'klipy', rating: 'g' });
+    expect(JSON.stringify(merged.value)).not.toContain('gif-key-12345678');
+    expect(merged.after.secrets).toEqual({ apiKey: sha12('gif-key-12345678') });
+    expect(openStoredProvider('kavenegar', merged.value, sealer)).toBe('unreadable');
+    const eff = effectiveProviders({}, { 'providers.gif': merged.value }, sealer);
+    expect(eff.sources.gif).toBe('panel');
+    expect(eff.configs.gif).toEqual({ adapter: 'klipy', rating: 'g', locale: null, apiKey: 'gif-key-12345678' });
+    expect(eff.fingerprints.gif).toBe(sha12('gif-key-12345678'));
+    // No entry and nothing in the environment: none. A key sealed under other PROVIDER_KEYS: unreadable, off.
+    expect(effectiveProviders({}, {}, sealer).sources.gif).toBe('none');
+    const other = new DataSealer(new Map([[1, randomBytes(32)]]), 1);
+    const unreadable = effectiveProviders({}, { 'providers.gif': merged.value }, other);
+    expect(unreadable.sources.gif).toBe('unreadable');
+    expect(unreadable.configs.gif).toBeUndefined();
+    expect(unreadable.fingerprints.gif).toBeNull();
+    // Settings are checked: an unknown adapter, a bad rating or locale; the key is required.
+    for (const settings of [{ adapter: 'other' }, { adapter: 'giphy', rating: 'r' }, { adapter: 'tenor', locale: 'english!' }]) {
+      expect(() => mergeProviderUpdate('gif', null, { enabled: true, settings, secrets: { apiKey: 'gif-key-12345678' } }, sealer)).toThrow(ProviderSettingsError);
+    }
+    expect(() => mergeProviderUpdate('gif', null, { enabled: true, settings: { adapter: 'giphy' } }, sealer)).toThrow(/apiKey/);
+    const tenor = mergeProviderUpdate('gif', merged.value, { enabled: true, settings: { adapter: 'tenor', rating: 'pg', locale: 'pt_BR' } }, sealer);
+    expect(tenor.changed).toEqual(['settings.adapter', 'settings.rating', 'settings.locale']);
+    expect(providerConfigOf('gif', tenor.value.settings, { apiKey: 'gif-key-12345678' })).toEqual({ adapter: 'tenor', rating: 'pg', locale: 'pt_BR', apiKey: 'gif-key-12345678' });
+  });
+
   it('hashes only the provider rows', () => {
     const a = providersHash({ 'providers.kavenegar': { enabled: true } });
     expect(providersHash({ 'providers.kavenegar': { enabled: true }, 'other.key': 1 })).toBe(a);

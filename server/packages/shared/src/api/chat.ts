@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { requestStatus } from '../codes.js';
 import { cursorSchema } from '../pagination.js';
-import { conversationSchema, idSchema, messageSchema, peerSummarySchema, publicUidSchema, timeSchema } from './common.js';
-import { CONTROL_CHARACTERS } from './social.js';
+import { conversationSchema, idSchema, messageSchema, peerSummarySchema, publicUidSchema, requestPeerSchema, timeSchema } from './common.js';
+import { uploadTargetSchema } from './photos.js';
+import { CONTROL_CHARACTERS, conversationParamsSchema } from './social.js';
 
 /**
  * Messages of a conversation (`/v1/conversations/:id/...`) and message
@@ -58,7 +59,7 @@ export const messagesPageSchema = z.object({
 });
 export type MessagesPage = z.infer<typeof messagesPageSchema>;
 
-/** Kinds a client may send; `image` and `voice` are refused until media messages exist. */
+/** Kinds a client may send. */
 export const sendableKindSchema = z.enum(['text', 'gif', 'reaction', 'unsend', 'image', 'voice']);
 export type SendableKind = z.infer<typeof sendableKindSchema>;
 
@@ -72,6 +73,8 @@ export const sendMessageSchema = z
     mediaId: idSchema.optional(),
     /** The token of a `confirm_required` answer: send anyway. */
     confirm: z.string().min(1).max(200).optional(),
+    /** A photo the recipient can open once. */
+    viewOnce: z.literal(true).optional(),
   })
   .superRefine((m, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -93,10 +96,90 @@ export const sendMessageSchema = z
       case 'image':
       case 'voice':
         if (m.mediaId === undefined) issue('mediaId', 'a media message names its upload');
+        if (m.body !== undefined) issue('body', 'a media message has no body');
+        if (m.refId !== undefined) issue('refId', 'a media message replies to nothing');
         break;
     }
+    if (m.viewOnce !== undefined && m.kind !== 'image') issue('viewOnce', 'only a photo is shown once');
   });
 export type SendMessage = z.infer<typeof sendMessageSchema>;
+
+// ─── Media messages ───────────────────────────────────────────────────────
+
+/**
+ * A voice or photo message: `POST /v1/conversations/:id/media` hands out a
+ * presigned PUT for one file (its type, size and, for a recording, length
+ * are what the send is held to), the app uploads it, then sends a `voice` or
+ * `image` message naming `mediaId`. Its members fetch it through
+ * `GET /v1/conversations/:id/media/:mediaId`, a short-lived link; the
+ * message itself carries no URL.
+ *
+ * A photo is checked and re-encoded by the send: turned upright, made to
+ * fit {@link IMAGE_MAX_SIDE}, written as WebP without any metadata (no EXIF,
+ * so no position), with a blurhash for the bubble while it loads. What the
+ * other person fetches is that copy, never the uploaded file.
+ */
+export const VOICE_MIN_MS = 500;
+export const VOICE_MAX_MS = 120_000;
+/** Two minutes at up to 128 kbit/s, with the container's own bytes. */
+export const VOICE_MAX_BYTES = 2_500_000;
+/** The smallest file that can hold half a second of audio and its header. */
+export const VOICE_MIN_BYTES = 64;
+/** AAC in an MPEG-4 container (`.m4a`) or Opus in Ogg. */
+export const voiceMimes = ['audio/mp4', 'audio/ogg'] as const;
+export const voiceMimeSchema = z.enum(voiceMimes);
+export type VoiceMime = z.infer<typeof voiceMimeSchema>;
+
+/** A photo as the app sends it: already scaled down and compressed, so a few hundred KB. */
+export const IMAGE_MAX_BYTES = 4_000_000;
+/** The smallest file that can hold a picture and its header. */
+export const IMAGE_MIN_BYTES = 128;
+/** The long side of what is kept: larger photos are scaled down to fit. */
+export const IMAGE_MAX_SIDE = 1600;
+/** Neither side of a photo may be shorter than this (a strip of pixels is not a photo). */
+export const IMAGE_MIN_SIDE = 16;
+export const imageMimes = ['image/jpeg', 'image/webp'] as const;
+export const imageMimeSchema = z.enum(imageMimes);
+export type ImageMime = z.infer<typeof imageMimeSchema>;
+
+export const chatMediaUploadSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('voice'),
+    mime: voiceMimeSchema,
+    bytes: z.number().int().min(VOICE_MIN_BYTES).max(VOICE_MAX_BYTES),
+    durationMs: z.number().int().min(VOICE_MIN_MS).max(VOICE_MAX_MS),
+  }),
+  z.object({
+    kind: z.literal('image'),
+    mime: imageMimeSchema,
+    bytes: z.number().int().min(IMAGE_MIN_BYTES).max(IMAGE_MAX_BYTES),
+  }),
+]);
+export type ChatMediaUpload = z.infer<typeof chatMediaUploadSchema>;
+
+export const chatMediaTicketSchema = z.object({
+  mediaId: idSchema,
+  upload: uploadTargetSchema,
+});
+export type ChatMediaTicket = z.infer<typeof chatMediaTicketSchema>;
+
+export const chatMediaParamsSchema = conversationParamsSchema.extend({ mediaId: idSchema });
+
+/**
+ * `POST /v1/conversations/:id/media/:mediaId/open`: the recipient's one look at a view-once photo, as a
+ * {@link chatMediaLinkSchema} valid for {@link VIEW_ONCE_LINK_SECONDS}. A second open answers 410
+ * `view_once_opened`; one past the window, 410 `view_once_expired`.
+ */
+export const VIEW_ONCE_LINK_SECONDS = 60;
+/** How long a view-once photo waits to be opened. */
+export const VIEW_ONCE_DAYS = 14;
+
+/** Where a member reads a conversation's recording or photo for a few minutes. */
+export const chatMediaLinkSchema = z.object({
+  url: z.url({ protocol: /^https?$/ }),
+  expiresAt: timeSchema,
+});
+export type ChatMediaLink = z.infer<typeof chatMediaLinkSchema>;
 
 /** 201 for a new message, 200 with the same message for a retry with the same client id. */
 export const sentMessageSchema = z.object({ message: messageSchema });
@@ -145,12 +228,14 @@ export const sentRequestBodySchema = z.object({ request: sentRequestSchema });
 
 /**
  * A request in a box: `peer` is the other side (the sender in the inbox, the
- * recipient in sent). A decline is never shown to the sender: it reads as
- * pending, and as expired once a pending request would have expired.
+ * recipient in sent). Only the inbox's sender carries the
+ * {@link requestPeerSchema} keys; the sent box's recipient is a plain
+ * summary. A decline is never shown to the sender: it reads as pending, and
+ * as expired once a pending request would have expired.
  */
 export const messageRequestItemSchema = z.object({
   id: idSchema,
-  peer: peerSummarySchema,
+  peer: requestPeerSchema,
   body: z.string(),
   status: requestStatusSchema,
   at: timeSchema,

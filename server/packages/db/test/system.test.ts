@@ -9,6 +9,7 @@ import {
   adminRoleForUpdate,
   adminRoleHolders,
   adminRoleSetGrants,
+  backupRunsRecent,
   createPool,
   instrumentPool,
   partitionsOverview,
@@ -25,7 +26,9 @@ import { createTempDatabase, hasDatabase, type TempDatabase } from './support.js
  * is executable by the API's group only; the role rules refuse every change
  * of the owner role, '*' elsewhere, users.chats off the admin role, a
  * non-dashboard grant on the analyst role and a move of the keys they name;
- * the role editor's queries take one statement each.
+ * the role editor's queries take one statement each. Migration 0061: the
+ * backup runs, read by the API group alone and written by no application
+ * role, listed newest first with the newest done run in one statement.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -156,6 +159,83 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
     });
   });
 
+  describe('backup_runs (0061)', () => {
+    const insert = (values: string) =>
+      client.query(`INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days) VALUES ${values}`);
+
+    it('keeps its codes, sizes and keep figures in range; finished_at defaults to now', async () => {
+      await client.query('DELETE FROM backup_runs');
+      for (const [values, constraint] of [
+        [`(now(), now(), 6, 1, 0, 14)`, 'backup_runs_outcome_check'],
+        [`(now(), now(), -1, 1, 0, 14)`, 'backup_runs_outcome_check'],
+        [`(now(), now(), 0, 1, 3, 14)`, 'backup_runs_offsite_check'],
+        [`(now(), now(), 0, -1, 0, 14)`, 'backup_runs_size_bytes_check'],
+        [`(now(), now(), 0, 1, 0, 0)`, 'backup_runs_keep_days_check'],
+        [`(now(), now(), 0, 1, 0, 3651)`, 'backup_runs_keep_days_check'],
+      ] as const) {
+        await expect(insert(values), values).rejects.toThrow(constraint);
+      }
+      expect(await refusal(`INSERT INTO backup_runs (outcome, offsite) VALUES (0, 0)`)).toMatchObject({ code: '23502' });
+      expect(
+        await scalar<boolean>(
+          `INSERT INTO backup_runs (started_at, outcome, size_bytes, offsite, keep_days) VALUES (now() - interval '1 minute', 1, NULL, 2, NULL) RETURNING finished_at = now() AS v`,
+        ),
+      ).toBe(true);
+      await client.query('DELETE FROM backup_runs');
+    });
+
+    it('is read by the API group and written by no application role', async (ctx) => {
+      if (!roles) ctx.skip();
+      const privilege = (role: string, what: string) => scalar<boolean>(`SELECT has_table_privilege($1, 'backup_runs', $2) AS v`, [role, what]);
+      expect(await privilege('app_rw', 'SELECT')).toBe(true);
+      for (const what of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) expect(await privilege('app_rw', what), what).toBe(false);
+      for (const role of ['app_ro', 'app_maint']) expect(await privilege(role, 'SELECT'), role).toBe(false);
+      const sequence = await scalar<string>(`SELECT pg_get_serial_sequence('public.backup_runs', 'id') AS v`);
+      expect(await scalar<boolean>(`SELECT has_sequence_privilege('app_rw', $1, 'USAGE') AS v`, [sequence])).toBe(false);
+      const asApi = (statement: string) =>
+        withTransaction(pool, async (tx) => {
+          await tx.query('SET LOCAL ROLE app_rw');
+          return tx.query(statement);
+        });
+      expect((await asApi('SELECT count(*) FROM backup_runs')).rowCount).toBe(1);
+      for (const statement of [
+        `INSERT INTO backup_runs (started_at, outcome, offsite) VALUES (now(), 0, 0)`,
+        `UPDATE backup_runs SET outcome = 0`,
+        `DELETE FROM backup_runs`,
+      ]) {
+        await expect(asApi(statement), statement).rejects.toMatchObject({ code: '42501' });
+      }
+    });
+
+    it('lists the newest runs first in one statement, and the newest done run even when it is older than those listed', async () => {
+      await client.query('DELETE FROM backup_runs');
+      expect(await counted(() => backupRunsRecent(pool, 30))).toEqual({ value: { runs: [], lastDoneMs: null }, statements: 1 });
+      // The one done run, 40 days back; 34 failed runs after it, a day apart; the newest two finished at the same moment.
+      await insert(
+        [
+          `(now() - interval '40 days 1 hour', now() - interval '40 days', 0, 4096, 1, 14)`,
+          ...Array.from({ length: 34 }, (_, i) => `(now() - interval '${i + 1} days 5 minutes', now() - interval '${i + 1} days', ${1 + (i % 5)}, ${i % 5 === 0 ? 'NULL' : 2048}, ${i % 3}, 14)`),
+          `(now() - interval '1 day 5 minutes', now() - interval '1 day', 2, 1024, 2, 14)`,
+        ].join(', '),
+      );
+      const { value, statements } = await counted(() => backupRunsRecent(pool, 30));
+      expect(statements).toBe(1);
+      expect(value.runs).toHaveLength(30);
+      const finished = value.runs.map((r) => r.finishedMs);
+      expect([...finished].sort((a, b) => b - a)).toEqual(finished);
+      // Same finish: the later row first.
+      expect(value.runs[0]).toMatchObject({ outcome: 2, sizeBytes: 1024, offsite: 2 });
+      expect(value.runs[1]).toMatchObject({ outcome: 1, sizeBytes: null, offsite: 0 });
+      expect(value.runs[0]!.finishedMs).toBe(value.runs[1]!.finishedMs);
+      expect(value.runs[0]!.startedMs).toBe(value.runs[0]!.finishedMs - 5 * 60_000);
+      expect(value.runs.every((r) => r.outcome !== 0)).toBe(true);
+      const done = await scalar<string>(`SELECT floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS v FROM backup_runs WHERE outcome = 0`);
+      expect(value.lastDoneMs).toBe(Number(done));
+      expect((await backupRunsRecent(pool, 5)).runs).toHaveLength(5);
+      await client.query('DELETE FROM backup_runs');
+    });
+  });
+
   describe('the role rules', () => {
     const refused = (hint: string) => ({ code: '23514', hint });
 
@@ -274,16 +354,16 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       await withTransaction(pool, async (tx) => {
         const locked = await counted(() => adminRoleForUpdate(tx, 'support'));
         expect(locked.statements).toBe(2);
-        expect(locked.value).toMatchObject({ id: 4, key: 'support', grants: ['dashboard.read', 'support.*', 'users.read'] });
+        expect(locked.value).toMatchObject({ id: 4, key: 'support', grants: ['dashboard.read', 'support.*', 'users.basics', 'users.read'] });
         // Every holder's roles, disabled ones too (here: three support-only holders and one with finance as well).
         expect(locked.value!.holders.map((roles) => roles.join('+')).sort()).toEqual(['finance+support', 'support', 'support', 'support']);
         expect(locked.value!.names['en']).toBe('Support');
         expect(await adminRoleForUpdate(tx, 'nobody')).toBeNull();
 
-        const set = await counted(() => adminRoleSetGrants(tx, 4, ['campaigns.read', 'dashboard.read', 'support.*']));
+        const set = await counted(() => adminRoleSetGrants(tx, 4, ['campaigns.read', 'dashboard.read', 'support.*', 'users.basics']));
         expect(set.statements).toBe(1);
         expect(set.value).toEqual({ added: ['campaigns.read'], removed: ['users.read'] });
-        expect((await adminRoleSetGrants(tx, 4, ['campaigns.read', 'dashboard.read', 'support.*']))).toEqual({ added: [], removed: [] });
+        expect((await adminRoleSetGrants(tx, 4, ['campaigns.read', 'dashboard.read', 'support.*', 'users.basics']))).toEqual({ added: [], removed: [] });
 
         const out = await counted(() => adminRevokeRoleHolderSessions(tx, 4, 4, admins[0]!));
         expect(out.statements).toBe(1);
@@ -309,7 +389,7 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       }).catch((error: unknown) => {
         if ((error as Error).message !== 'rollback') throw error;
       });
-      expect(await scalar<string[]>(`SELECT array_agg(permission ORDER BY permission) AS v FROM admin_role_permissions WHERE role_id = 4`)).toEqual(['dashboard.read', 'support.*', 'users.read']);
+      expect(await scalar<string[]>(`SELECT array_agg(permission ORDER BY permission) AS v FROM admin_role_permissions WHERE role_id = 4`)).toEqual(['dashboard.read', 'support.*', 'users.basics', 'users.read']);
     });
 
     it('reads the grants after the lock: a save that waited sees what the one before it committed', async () => {

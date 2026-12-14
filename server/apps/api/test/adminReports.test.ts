@@ -42,6 +42,7 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
     mediaBucket: 'media',
     urls: new CdnUrlSigner({ baseUrl: 'https://cdn.test.invalid', signingKey: 'admin-reports-cdn-signing-key-012345', scheme: 'hmac' }),
   };
+  const jobs = new MemoryJobProducer();
   const admins = new Map<string, AdminSession>();
   const rawIds: string[] = [];
   const bodies: string[] = [];
@@ -49,7 +50,7 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
   beforeAll(async () => {
     db = await migratedDatabase();
     await installAuditFailure(db);
-    h = await startAdminHarness(db, {}, { jobs: new MemoryJobProducer(), realtime, media });
+    h = await startAdminHarness(db, {}, { jobs, realtime, media });
     for (const role of ['superadmin', 'admin', 'moderator', 'support', 'analyst']) admins.set(role, await adminAs(h, role));
     admins.set('moderator2', await adminAs(h, 'moderator'));
   }, 120_000);
@@ -308,6 +309,178 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect((await post(`/v1/admin/reports/${r.reportId}/evidence`)).statusCode).toBe(503);
     });
 
+    it('plays a voice message the report kept, each play audited; nothing else, and nothing without its row', async () => {
+      const reported = await person('Voice Reported');
+      const reporter = await person('Voice Reporter');
+      const matchId = await seedMatch(h, reported.id, reporter.id);
+      const filingId = h.app.ids.nextId();
+      const nowMs = Date.now();
+      const voiceBody = JSON.stringify({ v: 1, mt: 'audio/mp4', ms: 7_420 });
+      const reportId = await seedEvidenceReport(h, {
+        targetId: reported.id,
+        reporterId: reporter.id,
+        matchId,
+        context: 2,
+        evidence: {
+          v: 1,
+          items: [{ reportId: filingId, atMs: nowMs - 60_000, context: 2, reason: 2, conversationId: matchId, messageIds: [] }],
+          chat: [
+            {
+              filingId,
+              conversationId: matchId,
+              takenAtMs: nowMs - 30_000,
+              messages: [
+                { id: '2001', senderId: reported.id, kind: 3, flags: 0, refId: '7001', body: voiceBody, atMs: nowMs - 120_000 },
+                { id: '2002', senderId: reported.id, kind: 3, flags: 0, refId: '7002', body: voiceBody, atMs: nowMs - 110_000 },
+                { id: '2003', senderId: reporter.id, kind: 1, flags: 0, body: 'Stop sending these', atMs: nowMs - 100_000 },
+              ],
+            },
+          ],
+        },
+      });
+      const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 77, 52, 65, 32, 1, 2, 3, 4]);
+      await media.storage.putObject('uploads', `e/${reportId}/7001`, bytes, { contentType: 'audio/mp4' });
+
+      // The evidence shows a voice message by its length, never its stored summary.
+      const shown = adminEvidenceSchema.parse((await post(`/v1/admin/reports/${reportId}/evidence`)).json());
+      expect(shown.chat[0]?.messages.map((m) => [m.kind, m.body, m.voice ?? null])).toEqual([
+        ['voice', null, { durationMs: 7_420 }],
+        ['voice', null, { durationMs: 7_420 }],
+        ['text', 'Stop sending these', null],
+      ]);
+
+      const play = await post(`/v1/admin/reports/${reportId}/evidence/2001/recording`);
+      expect(play.statusCode, play.body).toBe(200);
+      expect(statements(play)).toBe(2);
+      expect(play.headers['content-type']).toBe('audio/mp4');
+      expect(play.headers['cache-control']).toBe('no-store');
+      expect(new Uint8Array(play.rawPayload)).toEqual(bytes);
+      const audits = await auditRows(db, { action: 'report.listen_recording', targetType: REPORT_TARGET, targetId: reportId });
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ ip: ADMIN_IP, session_id: admins.get('moderator')!.sessionId, detail: { messageId: '2001' } });
+
+      // A text message, a message of another report, a copy that is gone: 404, nothing written.
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/2003/recording`)).statusCode).toBe(404);
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/2002/recording`)).statusCode).toBe(404);
+      const other = await seedReport(h, { targetId: reported.id });
+      expect((await post(`/v1/admin/reports/${other}/evidence/2001/recording`)).statusCode).toBe(404);
+      expect(await auditRows(db, { action: 'report.listen_recording', targetId: reportId })).toHaveLength(1);
+      // Without the permission, nothing; with the audit row refused, no bytes.
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/2001/recording`, {}, 'support')).statusCode).toBe(403);
+      await refuseAudit(db, 'report.listen_recording');
+      const refused = await post(`/v1/admin/reports/${reportId}/evidence/2001/recording`);
+      expect(refused.statusCode).toBe(500);
+      expect(refused.headers['content-type']).not.toBe('audio/mp4');
+      expect(await auditRows(db, { action: 'report.listen_recording', targetId: reportId })).toHaveLength(1);
+    });
+
+    it('shows a photo message the report kept, each view audited; never as a recording, and nothing without its row', async () => {
+      const reported = await person('Photo Reported');
+      const reporter = await person('Photo Reporter');
+      const matchId = await seedMatch(h, reported.id, reporter.id);
+      const filingId = h.app.ids.nextId();
+      const nowMs = Date.now();
+      const photoBody = JSON.stringify({ v: 1, mt: 'image/webp', w: 800, h: 600, bh: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj' });
+      const reportId = await seedEvidenceReport(h, {
+        targetId: reported.id,
+        reporterId: reporter.id,
+        matchId,
+        context: 2,
+        evidence: {
+          v: 1,
+          items: [{ reportId: filingId, atMs: nowMs - 60_000, context: 2, reason: 2, conversationId: matchId, messageIds: [] }],
+          chat: [
+            {
+              filingId,
+              conversationId: matchId,
+              takenAtMs: nowMs - 30_000,
+              messages: [
+                { id: '3001', senderId: reported.id, kind: 2, flags: 0, refId: '8001', body: photoBody, atMs: nowMs - 120_000 },
+                { id: '3002', senderId: reporter.id, kind: 1, flags: 0, body: 'Please stop', atMs: nowMs - 100_000 },
+              ],
+            },
+          ],
+        },
+      });
+      const bytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2, 3, 4]);
+      await media.storage.putObject('uploads', `e/${reportId}/8001`, bytes, { contentType: 'image/webp' });
+
+      // The evidence shows a photo by its size, never its stored summary.
+      const shown = adminEvidenceSchema.parse((await post(`/v1/admin/reports/${reportId}/evidence`)).json());
+      expect(shown.chat[0]?.messages.map((m) => [m.kind, m.body, m.photo ?? null])).toEqual([
+        ['image', null, { width: 800, height: 600 }],
+        ['text', 'Please stop', null],
+      ]);
+
+      const view = await post(`/v1/admin/reports/${reportId}/evidence/3001/photo`);
+      expect(view.statusCode, view.body).toBe(200);
+      expect(statements(view)).toBe(2);
+      expect(view.headers['content-type']).toBe('image/webp');
+      expect(view.headers['cache-control']).toBe('no-store');
+      expect(new Uint8Array(view.rawPayload)).toEqual(bytes);
+      const audits = await auditRows(db, { action: 'report.view_photo', targetType: REPORT_TARGET, targetId: reportId });
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ ip: ADMIN_IP, session_id: admins.get('moderator')!.sessionId, detail: { messageId: '3001' } });
+
+      // A text message, a photo asked as a recording, another report: 404, nothing written.
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/3002/photo`)).statusCode).toBe(404);
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/3001/recording`)).statusCode).toBe(404);
+      const other = await seedReport(h, { targetId: reported.id });
+      expect((await post(`/v1/admin/reports/${other}/evidence/3001/photo`)).statusCode).toBe(404);
+      expect(await auditRows(db, { action: 'report.view_photo', targetId: reportId })).toHaveLength(1);
+      expect(await auditRows(db, { action: 'report.listen_recording', targetId: reportId })).toHaveLength(0);
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/3001/photo`, {}, 'support')).statusCode).toBe(403);
+      await refuseAudit(db, 'report.view_photo');
+      const refused = await post(`/v1/admin/reports/${reportId}/evidence/3001/photo`);
+      expect(refused.statusCode).toBe(500);
+      expect(refused.headers['content-type']).not.toBe('image/webp');
+      expect(await auditRows(db, { action: 'report.view_photo', targetId: reportId })).toHaveLength(1);
+    });
+
+    it('labels a view-once photo of the evidence, and says when its file was gone before the report kept it', async () => {
+      const reported = await person('Once Reported');
+      const reporter = await person('Once Reporter');
+      const matchId = await seedMatch(h, reported.id, reporter.id);
+      const filingId = h.app.ids.nextId();
+      const nowMs = Date.now();
+      const body = JSON.stringify({ v: 1, mt: 'image/webp', w: 800, h: 600, bh: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj', vo: 1 });
+      const reportId = await seedEvidenceReport(h, {
+        targetId: reported.id,
+        reporterId: reporter.id,
+        matchId,
+        context: 2,
+        evidence: {
+          v: 1,
+          items: [{ reportId: filingId, atMs: nowMs - 60_000, context: 2, reason: 2, conversationId: matchId, messageIds: [] }],
+          chat: [
+            {
+              filingId,
+              conversationId: matchId,
+              takenAtMs: nowMs - 30_000,
+              messages: [
+                // Kept within the day, opened or not; one deleted before the evidence was taken.
+                { id: '4001', senderId: reported.id, kind: 2, flags: 16, refId: '8101', body, atMs: nowMs - 120_000 },
+                { id: '4002', senderId: reported.id, kind: 2, flags: 16 | 32, refId: '8102', body, atMs: nowMs - 110_000 },
+                { id: '4003', senderId: reported.id, kind: 2, flags: 16 | 32 | 64, refId: '8103', body, atMs: nowMs - 100_000 },
+                { id: '4004', senderId: reported.id, kind: 2, flags: 16 | 64, refId: '8104', body, atMs: nowMs - 90_000 },
+              ],
+            },
+          ],
+        },
+      });
+      const shown = adminEvidenceSchema.parse((await post(`/v1/admin/reports/${reportId}/evidence`)).json());
+      expect(shown.chat[0]?.messages.map((m) => [m.id, m.body, m.photo ?? null, m.flags])).toEqual([
+        ['4001', null, { width: 800, height: 600, viewOnce: true }, ['view_once']],
+        ['4002', null, { width: 800, height: 600, viewOnce: true }, ['view_once', 'view_once_opened']],
+        ['4003', null, { width: 800, height: 600, viewOnce: true, cleared: true }, ['view_once', 'view_once_opened', 'view_once_cleared']],
+        ['4004', null, { width: 800, height: 600, viewOnce: true, cleared: true }, ['view_once', 'view_once_cleared']],
+      ]);
+      // The copy the report kept is shown as any photo (audited); none kept: 404.
+      await media.storage.putObject('uploads', `e/${reportId}/8101`, new Uint8Array([0x52, 0x49, 0x46, 0x46, 8, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), { contentType: 'image/webp' });
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/4001/photo`)).statusCode).toBe(200);
+      expect((await post(`/v1/admin/reports/${reportId}/evidence/4003/photo`)).statusCode).toBe(404);
+    });
+
     it('lists who did what when in its history, never an address or an audit detail', async () => {
       const r = await chatReport();
       expect((await post(`/v1/admin/reports/${r.reportId}/evidence`)).statusCode).toBe(200);
@@ -491,6 +664,86 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(await actions('moderator')).toEqual([...recent, shadow]);
     });
 
+    it('tells the reporter of a person’s report once, after the commit, whether something was done; nobody for a duplicate or a detector’s report', async () => {
+      const target = await person('Told Target');
+      const [ana, ben, cem] = [await person('Told Ana'), await person('Told Ben'), await person('Told Cem')];
+      const outcomes = (reportId: string) => jobs.jobs.filter((job) => job.queue === 'push' && job.data['reportId'] === reportId);
+      const notified = async (id: string) => (await row<{ v: boolean }>(db, `SELECT reporter_notified AS v FROM reports WHERE id = $1`, [id])).v;
+
+      const actioned = await seedReport(h, { targetId: target.id, reporterId: ana.id, reason: 7 });
+      const res = await post(`/v1/admin/reports/${actioned}/resolve`, { resolution: 'content_removed' });
+      expect(res.statusCode, res.body).toBe(200);
+      // The mark rides on the close's own statement: still the close and its audit rows.
+      expect(statements(res)).toBe(2);
+      expect(adminReportCloseSchema.parse(res.json()).items.map((r) => [r.id, r.reporterNotified])).toEqual([[actioned, true]]);
+      expect(outcomes(actioned)).toEqual([
+        {
+          queue: 'push',
+          name: 'send',
+          id: `send.report.${actioned}`,
+          data: { type: 'report_outcome', userId: ana.id, reportId: actioned, outcome: 'actioned' },
+          options: { attempts: 3, backoffMs: 5_000 },
+        },
+      ]);
+      expect(adminReportDetailSchema.parse((await get(`/v1/admin/reports/${actioned}`)).json()).reporterNotified).toBe(true);
+
+      const dismissed = await seedReport(h, { targetId: target.id, reporterId: ben.id, reason: 7 });
+      expect((await post(`/v1/admin/reports/${dismissed}/dismiss`, { resolution: 'no_violation' })).statusCode).toBe(200);
+      expect(outcomes(dismissed).map((job) => [job.id, job.data])).toEqual([
+        [`send.report.${dismissed}`, { type: 'report_outcome', userId: ben.id, reportId: dismissed, outcome: 'reviewed' }],
+      ]);
+
+      // A duplicate close tells nobody (the report it repeats does), and neither does a detector's report.
+      const duplicate = await seedReport(h, { targetId: target.id, reporterId: cem.id, reason: 7 });
+      const dup = await post(`/v1/admin/reports/${duplicate}/dismiss`, { resolution: 'duplicate' });
+      expect(adminReportCloseSchema.parse(dup.json()).items.map((r) => [r.id, r.reporterNotified])).toEqual([[duplicate, false]]);
+      const detector = await seedReport(h, { targetId: target.id, reason: 7 });
+      expect((await post(`/v1/admin/reports/${detector}/resolve`, { resolution: 'content_removed' })).statusCode).toBe(200);
+      for (const id of [duplicate, detector]) {
+        expect(outcomes(id)).toEqual([]);
+        expect(await notified(id)).toBe(false);
+      }
+      expect(adminReportDetailSchema.parse((await get(`/v1/admin/reports/${duplicate}`)).json()).reporterNotified).toBe(false);
+
+      // Closing the person's other open reports tells each person who filed one.
+      const batch = await person('Told Batch');
+      const first = await seedReport(h, { targetId: batch.id, reporterId: ana.id });
+      const second = await seedReport(h, { targetId: batch.id, reporterId: cem.id });
+      const auto = await seedReport(h, { targetId: batch.id });
+      const all = await post(`/v1/admin/reports/${first}/dismiss`, { resolution: 'not_enough_evidence', sameTarget: true });
+      expect(all.statusCode, all.body).toBe(200);
+      expect(adminReportCloseSchema.parse(all.json()).items.map((r) => [r.id, r.reporterNotified])).toEqual([
+        [first, true],
+        [second, true],
+        [auto, false],
+      ]);
+      expect([first, second, auto].map((id) => outcomes(id).map((job) => [job.id, job.data['userId'], job.data['outcome']]))).toEqual([
+        [[`send.report.${first}`, ana.id, 'reviewed']],
+        [[`send.report.${second}`, cem.id, 'reviewed']],
+        [],
+      ]);
+    });
+
+    it('closes all the same when the push cannot be queued: the report reads told, and the failure is only logged', async () => {
+      const target = await person('Told Offline');
+      const reporter = await person('Told Reporter');
+      const report = await seedReport(h, { targetId: target.id, reporterId: reporter.id });
+      const logged = h.logs.length;
+      jobs.failWith = new Error('valkey down');
+      try {
+        const res = await post(`/v1/admin/reports/${report}/resolve`, { resolution: 'other_action' });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(adminReportCloseSchema.parse(res.json()).items).toMatchObject([{ id: report, status: 'actioned', reporterNotified: true }]);
+      } finally {
+        jobs.failWith = null;
+      }
+      const failure = h.logs.slice(logged).find((line) => line.includes('after-commit side failed'));
+      expect(failure).toContain('"step":"report_outcome"');
+      expect(failure).toContain(`"reportId":"${report}"`);
+      expect(await reportRow(report)).toMatchObject({ status: 3 });
+      expect(jobs.jobs.filter((job) => job.data['reportId'] === report)).toEqual([]);
+    });
+
     it('rolls back with a refused audit row', async () => {
       const target = await person('Close Refused');
       const report = await seedReport(h, { targetId: target.id });
@@ -503,6 +756,12 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       await refuseAudit(db, 'report.assign');
       expect((await post(`/v1/admin/reports/${report}/assign`, { to: idOf('moderator'), from: null })).statusCode).toBe(500);
       expect(await reportRow(report)).toMatchObject({ status: 1, assigned_to: null });
+      // A close that rolled back tells nobody.
+      const filed = await seedReport(h, { targetId: target.id, reporterId: (await person('Close Refused Reporter')).id, reason: 7 });
+      await refuseAudit(db, 'report.dismiss');
+      expect((await post(`/v1/admin/reports/${filed}/dismiss`, { resolution: 'no_violation' })).statusCode).toBe(500);
+      expect(await row<{ v: boolean }>(db, `SELECT reporter_notified AS v FROM reports WHERE id = $1`, [filed])).toEqual({ v: false });
+      expect(jobs.jobs.filter((job) => job.data['reportId'] === filed)).toEqual([]);
     });
   });
 

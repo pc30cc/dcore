@@ -5,11 +5,13 @@ import {
   StoreCatalog,
   StoreError,
   boostPeriod,
+  boostStamp,
   buildEntitlements,
   cachedPlanIds,
   entitlementBase,
   entitlementBaseTtl,
   entitlementsEtag,
+  parseBoostStamp,
   parseEntitlementBase,
   retryPlan,
   stateCode,
@@ -36,7 +38,7 @@ const plans: PlanLike[] = [
   { id: 3, key: 'premium', rank: 2, features: { daily_likes: -1, weekly_superlikes: -1, daily_dm: -1, monthly_boosts: 4, see_likes: true, travel_mode: true } },
 ];
 
-const use: QuotaCounters = { likes: 3, superlikes: 1, dm: 0, boosts: 0, boostEndsMs: null, version: 4, walletVersion: 7 };
+const use: QuotaCounters = { likes: 3, superlikes: 1, dm: 0, boosts: 0, boostEndsMs: null, boostKind: null, version: 4, walletVersion: 7 };
 
 function sub(store: number, planId: number, days = 30): EntitlementRowsLike['subs'][number] {
   return { store, planId, status: store === 0 ? 4 : 1, autoRenew: store !== 0, startedAtMs: NOW - DAY, expiresAtMs: NOW + days * DAY, productId: store === 0 ? null : 'sub.plus', basePlanId: store === 1 ? 'm1' : null };
@@ -90,9 +92,16 @@ describe('entitlements', () => {
 
   it('builds the wire object from the best plan, with its source and the store centre', () => {
     const base = entitlementBase(rows, 1, false, 4, 7, NOW);
-    const e = buildEntitlements({ base, plans, use: { ...use, boostEndsMs: NOW + 60_000 }, manageUrl: (store, product) => `https://store.test/${store}/${product}`, now: NOW });
+    const e = buildEntitlements({ base, plans, use: { ...use, boostEndsMs: NOW + 60_000, boostKind: 'boost' }, manageUrl: (store, product) => `https://store.test/${store}/${product}`, now: NOW });
     expect(entitlementsSchema.parse(e)).toEqual(e);
-    expect(e).toMatchObject({ plan: 'premium', source: 'play', autoRenew: true, manageUrl: 'https://store.test/1/sub.plus', boostEndsAt: new Date(NOW + 60_000).toISOString() });
+    expect(e).toMatchObject({
+      plan: 'premium',
+      source: 'play',
+      autoRenew: true,
+      manageUrl: 'https://store.test/1/sub.plus',
+      boostEndsAt: new Date(NOW + 60_000).toISOString(),
+      boostKind: 'boost',
+    });
     expect(e.features.travel_mode).toBe(true);
     expect(e.quotas).toMatchObject({ likes: { limit: -1, used: 3 }, boosts: { limit: 4, used: 0, resetsAt: '2026-12-01T00:00:00.000Z' } });
     // In the Bazaar build only the grant counts: plus, from a grant, no store centre.
@@ -103,6 +112,21 @@ describe('entitlements', () => {
     expect(free).toMatchObject({ plan: 'free', quotas: { likes: { limit: 25 }, dm: { limit: 0 } } });
     expect(free.planExpiresAt).toBeUndefined();
     expect(free.source).toBeUndefined();
+  });
+
+  it('names what runs beside its end, and neither once it ended or when nothing runs', () => {
+    const base = entitlementBase(rows, 1, false, 4, 7, NOW);
+    const spot = buildEntitlements({ base, plans, use: { ...use, boostEndsMs: NOW + 60_000, boostKind: 'spotlight' }, now: NOW });
+    expect(entitlementsSchema.parse(spot)).toEqual(spot);
+    expect(spot).toMatchObject({ boostEndsAt: new Date(NOW + 60_000).toISOString(), boostKind: 'spotlight' });
+    // A running end without a kind is a boost.
+    expect(buildEntitlements({ base, plans, use: { ...use, boostEndsMs: NOW + 60_000 }, now: NOW }).boostKind).toBe('boost');
+    for (const none of [use, { ...use, boostEndsMs: NOW, boostKind: 'spotlight' as const }]) {
+      const e = buildEntitlements({ base, plans, use: none, now: NOW });
+      expect(e.boostEndsAt).toBeUndefined();
+      expect(e.boostKind).toBeUndefined();
+      expect('boostKind' in e).toBe(false);
+    }
   });
 
   it('names a plan made in the panel by its own key, with its own features and quotas', () => {
@@ -128,6 +152,22 @@ describe('entitlements', () => {
     expect(entitlementsEtag(base, 'cfg1', { ...use, likes: 4 }, NOW)).not.toBe(tag);
     expect(entitlementsEtag({ ...base, n: 5 }, 'cfg1', use, NOW)).not.toBe(tag);
     expect(entitlementsEtag(base, 'cfg1', use, NOW + DAY)).not.toBe(tag);
+    // What runs: its end and its kind.
+    const boost = entitlementsEtag(base, 'cfg1', { ...use, boostEndsMs: NOW + 60_000, boostKind: 'boost' }, NOW);
+    expect(boost).not.toBe(tag);
+    expect(entitlementsEtag(base, 'cfg1', { ...use, boostEndsMs: NOW + 60_000, boostKind: 'spotlight' }, NOW)).not.toBe(boost);
+  });
+
+  it('stamps a spotlight with `:s` after its end, and reads a bare end as a boost', () => {
+    expect(boostStamp(NOW + 1_800_000, 'boost')).toBe(String(NOW + 1_800_000));
+    expect(boostStamp(NOW + 1_800_000, 'spotlight')).toBe(`${NOW + 1_800_000}:s`);
+    expect(parseBoostStamp(boostStamp(NOW + 1_800_000, 'spotlight'), NOW)).toEqual({ endsMs: NOW + 1_800_000, kind: 'spotlight' });
+    expect(parseBoostStamp(boostStamp(NOW + 1_800_000, 'boost'), NOW)).toEqual({ endsMs: NOW + 1_800_000, kind: 'boost' });
+    // Written before spotlights had a stamp: a bare end, a boost.
+    expect(parseBoostStamp(String(NOW + 5), NOW)).toEqual({ endsMs: NOW + 5, kind: 'boost' });
+    // Ended, absent or not a stamp: nothing runs.
+    for (const value of [String(NOW), `${NOW - 1}:s`, null, undefined, '', ':s', 'x', `${NOW + 5}:x`, `${NOW + 5}:s:s`, '-5', '1e20', ' 5'])
+      expect(parseBoostStamp(value, NOW), String(value)).toBeNull();
   });
 
   it('counts boosts per calendar month', () => {

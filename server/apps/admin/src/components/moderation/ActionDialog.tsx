@@ -1,5 +1,5 @@
-import { PENALTY_MAX_DAYS, type AdminAction, type AdminPenaltyKind, type AdminUserDetail, type ModerationReason, type SideEffects } from '@app/shared';
-import { useId, useState, type FormEvent } from 'react';
+import { PENALTY_MAX_DAYS, type AdminAction, type AdminPenaltyKind, type AdminUserDetail, type Locale, type ModerationReason, type SideEffects } from '@app/shared';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { Badge } from '@/components/ui/badge';
@@ -45,8 +45,8 @@ export interface ActionResult {
   sideEffects: SideEffects;
 }
 
-const MESSAGE_MAX = 1_000;
-const NOTE_MAX = 2_000;
+export const MESSAGE_MAX = 1_000;
+export const NOTE_MAX = 2_000;
 
 const titles: Readonly<Record<ActionKind, MessageKey>> = {
   warn: 'action.warn.title',
@@ -121,7 +121,7 @@ function PenaltyFields({
   onClose: () => void;
   onDone: (result: ActionResult) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const id = useId();
   const reasons = useReasons(kind !== 'shadowban');
   const language = personLocale(user.locale);
@@ -209,98 +209,44 @@ function PenaltyFields({
     }
   }
 
-  const until = endOf(form.until, form.date, openedAt);
-  const endsOn = until.endsAt ? t('moderation.until', { date: formatDate(until.endsAt, locale) }) : undefined;
   // The message's "required" goes once it has text (a reason chosen after the first try pre-fills it).
   const messageProblem = problems.message && message.trim() === '' ? t(problems.message) : undefined;
   return (
     <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
-      <Field id={`${id}-reason`} label={t('action.reason')} error={problems.reason ? t(problems.reason) : undefined}>
-        {(control) => (
-          <NativeSelect {...control} value={form.reason} onChange={(event) => chooseReason(event.target.value as ModerationReason | '')}>
-            <option value="">{t('form.choose')}</option>
-            {moderationReasons.map((reason) => (
-              <option key={reason} value={reason}>
-                {t(`reason.moderation.${reason}` as MessageKey)}
-              </option>
-            ))}
-          </NativeSelect>
-        )}
-      </Field>
+      <ReasonField id={`${id}-reason`} value={form.reason} error={problems.reason ? t(problems.reason) : undefined} onChange={chooseReason} />
       {kind !== 'shadowban' && (
-        <Field
+        <MessageField
           id={`${id}-message`}
-          label={
-            <span className="flex w-full items-center gap-2">
-              {t('action.message', { name })}
-              <Badge variant="muted">{languageName(language, locale)}</Badge>
-              <span className="ms-auto text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: message.length, max: MESSAGE_MAX })}</span>
-            </span>
-          }
+          label={t('action.message', { name })}
+          language={language}
+          value={message}
           error={messageProblem}
-        >
-          {(control) => (
-            <Textarea
-              {...control}
-              dir={language === 'fa' ? 'rtl' : 'ltr'}
-              lang={language}
-              rows={4}
-              maxLength={MESSAGE_MAX}
-              value={message}
-              onChange={(event) => {
-                setEdited(true);
-                setForm({ ...form, message: event.target.value });
-                clearProblem('message');
-              }}
-            />
-          )}
-        </Field>
+          onChange={(value) => {
+            setEdited(true);
+            setForm({ ...form, message: value });
+            clearProblem('message');
+          }}
+        />
       )}
       {kind !== 'warn' && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id={`${id}-until`} label={t('action.until')} error={problems.until ? t(problems.until, { years: PENALTY_YEARS }) : undefined}>
-            {(control) => (
-              <NativeSelect
-                {...control}
-                value={form.until}
-                onChange={(event) => {
-                  setForm({
-                    ...form,
-                    until: event.target.value as UntilChoice,
-                  });
-                  clearProblem('until');
-                  clearProblem('date');
-                }}
-              >
-                {kind === 'suspend' ? <option value="">{t('form.choose')}</option> : <option value="permanent">{t('action.permanent')}</option>}
-                {untilPresets.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {t(`action.preset.${preset}` as MessageKey)}
-                  </option>
-                ))}
-                <option value="date">{t('action.preset.date')}</option>
-              </NativeSelect>
-            )}
-          </Field>
-          {form.until === 'date' ? (
-            // The end in the panel's calendar (Solar Hijri in Persian; the browser's picker otherwise).
-            <Field id={`${id}-date`} label={t('action.date')} hint={gregorianPanel(locale) ? endsOn : undefined} error={problems.date ? t(problems.date, { years: PENALTY_YEARS }) : undefined}>
-              {(control) => (
-                <DayField
-                  {...control}
-                  value={form.date}
-                  min={todayDay()}
-                  onChange={(date) => {
-                    setForm({ ...form, date });
-                    clearProblem('date');
-                  }}
-                />
-              )}
-            </Field>
-          ) : (
-            endsOn && <p className="self-end pb-2 text-sm text-muted-foreground">{endsOn}</p>
-          )}
-        </div>
+        <UntilFields
+          id={id}
+          kind={kind}
+          until={form.until}
+          date={form.date}
+          openedAt={openedAt}
+          untilError={problems.until}
+          dateError={problems.date}
+          onUntil={(until) => {
+            setForm({ ...form, until });
+            clearProblem('until');
+            clearProblem('date');
+          }}
+          onDate={(date) => {
+            setForm({ ...form, date });
+            clearProblem('date');
+          }}
+        />
       )}
       <Field id={`${id}-note`} label={t('action.note')} optional={t('form.optional')}>
         {(control) => <Textarea {...control} rows={2} maxLength={NOTE_MAX} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />}
@@ -320,6 +266,113 @@ function PenaltyFields({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/** The reason of a penalty: the moderation reasons, in the panel's words. */
+export function ReasonField({ id, value, error, onChange }: { id: string; value: ModerationReason | ''; error?: string | undefined; onChange: (reason: ModerationReason | '') => void }) {
+  const { t } = useI18n();
+  return (
+    <Field id={id} label={t('action.reason')} error={error}>
+      {(control) => (
+        <NativeSelect {...control} value={value} onChange={(event) => onChange(event.target.value as ModerationReason | '')}>
+          <option value="">{t('form.choose')}</option>
+          {moderationReasons.map((reason) => (
+            <option key={reason} value={reason}>
+              {t(`reason.moderation.${reason}` as MessageKey)}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
+  );
+}
+
+/** A message people read in one language: the language and a counter beside the label, written in the language's direction. */
+export function MessageField({
+  id,
+  label,
+  language,
+  value,
+  error,
+  onChange,
+}: {
+  id: string;
+  label: ReactNode;
+  language: Locale;
+  value: string;
+  error?: string | undefined;
+  onChange: (value: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <Field
+      id={id}
+      label={
+        <span className="flex w-full items-center gap-2">
+          {label}
+          <Badge variant="muted">{languageName(language, locale)}</Badge>
+          <span className="ms-auto text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: value.length, max: MESSAGE_MAX })}</span>
+        </span>
+      }
+      error={error}
+    >
+      {(control) => (
+        <Textarea {...control} dir={language === 'fa' ? 'rtl' : 'ltr'} lang={language} rows={4} maxLength={MESSAGE_MAX} value={value} onChange={(event) => onChange(event.target.value)} />
+      )}
+    </Field>
+  );
+}
+
+/** When a suspension, ban or shadowban ends: a preset or a day (or, but for a suspension, never), and the end in words. */
+export function UntilFields({
+  id,
+  kind,
+  until,
+  date,
+  openedAt,
+  untilError,
+  dateError,
+  onUntil,
+  onDate,
+}: {
+  id: string;
+  kind: Exclude<AdminPenaltyKind, 'warn'>;
+  until: UntilChoice;
+  date: string;
+  openedAt: number;
+  untilError?: MessageKey | undefined;
+  dateError?: MessageKey | undefined;
+  onUntil: (until: UntilChoice) => void;
+  onDate: (date: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const end = endOf(until, date, openedAt);
+  const endsOn = end.endsAt ? t('moderation.until', { date: formatDate(end.endsAt, locale) }) : undefined;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field id={`${id}-until`} label={t('action.until')} error={untilError ? t(untilError, { years: PENALTY_YEARS }) : undefined}>
+        {(control) => (
+          <NativeSelect {...control} value={until} onChange={(event) => onUntil(event.target.value as UntilChoice)}>
+            {kind === 'suspend' ? <option value="">{t('form.choose')}</option> : <option value="permanent">{t('action.permanent')}</option>}
+            {untilPresets.map((preset) => (
+              <option key={preset} value={preset}>
+                {t(`action.preset.${preset}` as MessageKey)}
+              </option>
+            ))}
+            <option value="date">{t('action.preset.date')}</option>
+          </NativeSelect>
+        )}
+      </Field>
+      {until === 'date' ? (
+        // The end in the panel's calendar (Solar Hijri in Persian; the browser's picker otherwise).
+        <Field id={`${id}-date`} label={t('action.date')} hint={gregorianPanel(locale) ? endsOn : undefined} error={dateError ? t(dateError, { years: PENALTY_YEARS }) : undefined}>
+          {(control) => <DayField {...control} value={date} min={todayDay()} onChange={onDate} />}
+        </Field>
+      ) : (
+        endsOn && <p className="self-end pb-2 text-sm text-muted-foreground">{endsOn}</p>
+      )}
+    </div>
   );
 }
 

@@ -9,6 +9,7 @@ import {
   gender,
   intention,
   legalConsentKinds,
+  locationSource,
   maskToCodes,
   moderationKind,
   notifyFlags,
@@ -18,7 +19,10 @@ import {
   textState,
   uiTemplateChoice,
   isServerFlag,
+  shownProfileLinks,
   wireTime,
+  type AccountLocation,
+  type ActiveWithinDays,
   type AppStore,
   type LegalConsentKind,
   type Locale,
@@ -55,6 +59,8 @@ export interface MeContext {
   cfg: ConfigSnapshot;
   cities: CityIndex;
   photoUrl: OwnPhotoUrl;
+  /** A voice prompt's recording, by its media id (absent without a CDN). */
+  recordingUrl?: ((mediaId: string) => string | undefined) | undefined;
   now?: Date | undefined;
   /** The session's best plan key (`free` when none): read only while an app flag has a plans rule. */
   planKey?: string | undefined;
@@ -77,6 +83,23 @@ function cityRef(cities: CityIndex, id: number | undefined, locale: Locale): { i
   return city ? { id, name: cities.nameOf(city, locale) } : undefined;
 }
 
+/**
+ * The account's location as `/v1/me` tells it: the home city and country, how
+ * the home was set, and a stay that has not ended yet (one past its end is
+ * not shown, though the worker may not have cleared it yet).
+ */
+export function accountLocationOf(loc: NonNullable<AccountView['location']>, cities: CityIndex, locale: Locale, now: number): AccountLocation & { country: string } {
+  const homeCity = cityRef(cities, loc.cityId, locale);
+  const travelCity = loc.travel && loc.travel.untilMs > now ? cityRef(cities, loc.travel.cityId, locale) : undefined;
+  const source = locationSource.nameOrUndefined(loc.source);
+  return {
+    ...(homeCity ? { city: homeCity } : {}),
+    country: loc.country,
+    ...(source ? { source } : {}),
+    ...(travelCity && loc.travel ? { travel: { city: travelCity, until: wireTime(loc.travel.untilMs) } } : {}),
+  };
+}
+
 export function rejectText(cfg: ConfigSnapshot, code: number | undefined, locale: Locale): string {
   const strings = cfg.strings.get(locale) ?? {};
   const key = code ?? 0;
@@ -90,7 +113,12 @@ export function textRejectText(cfg: ConfigSnapshot, code: number | undefined, lo
   return strings[`text.reject.${key}`] ?? label(textRejectLabels[key], locale, 'Not approved');
 }
 
-export function settingsOf(view: AccountView): Settings {
+/** What {@link settingsOf} reads: the status and the profile's switches (the account view, or the admin details row). */
+type SettingsSource = Pick<AccountView, 'status'> & {
+  profile?: Pick<NonNullable<AccountView['profile']>, 'incognito' | 'hideAge' | 'hideDistance' | 'showOnline' | 'acceptCalls' | 'modeMatch' | 'uiTemplate'> | undefined;
+};
+
+export function settingsOf(view: SettingsSource): Settings {
   const p = view.profile;
   return {
     incognito: p?.incognito ?? false,
@@ -104,7 +132,7 @@ export function settingsOf(view: AccountView): Settings {
   };
 }
 
-export function preferencesOf(view: AccountView): Preferences | undefined {
+export function preferencesOf(view: Pick<AccountView, 'preferences'>): Preferences | undefined {
   const p = view.preferences;
   if (!p) return undefined;
   const filters: Preferences['filters'] = {};
@@ -120,7 +148,13 @@ export function preferencesOf(view: AccountView): Preferences | undefined {
     verifiedOnly: (p.flags & preferenceFlags.code('verified_only')) !== 0,
     intents: maskToCodes(p.intents, INTENTION_CODES).map((code) => intention.name(code)),
     filters,
+    activeWithinDays: activeWithinDaysOf(p.activeWithin),
   };
+}
+
+/** preferences.active_within as the wire says it: 0 (anyone) for none, or a value the column's check would not hold. */
+export function activeWithinDaysOf(days: number | null | undefined): ActiveWithinDays {
+  return days === 1 || days === 3 || days === 7 ? days : 0;
 }
 
 export function notificationsOf(mask: number): NotificationPrefs {
@@ -155,6 +189,8 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
   const now = ctx.now ?? new Date();
   const city = cityRef(ctx.cities, view.location?.travel?.untilMs && view.location.travel.untilMs > now.getTime() ? view.location.travel.cityId : view.location?.cityId, ctx.locale);
   const traveling = view.location?.travel !== undefined && view.location.travel.untilMs > now.getTime();
+  // A link turned off in the configuration is hidden, not deleted.
+  const links = p ? shownProfileLinks(p, ctx.cfg.app['profile.links']) : undefined;
   return {
     id: ctx.publicUid,
     v: p?.v ?? 1,
@@ -188,6 +224,7 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
       position: pp.position,
       ...(pp.answer !== undefined ? { answer: pp.answer } : {}),
       ...(pp.audioMs !== undefined ? { audioMs: pp.audioMs } : {}),
+      ...(pp.audioId !== undefined && ctx.recordingUrl?.(pp.audioId) ? { audioUrl: ctx.recordingUrl(pp.audioId)! } : {}),
       status: textState.name(pp.status),
       ...(pp.status === textState.code('rejected') ? { rejectReason: textRejectText(ctx.cfg, pp.rejectReason, ctx.locale) } : {}),
     })),
@@ -200,6 +237,7 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
     })),
     completeness: completenessOf(view, ctx.cfg),
     settings: settingsOf(view),
+    ...(links ? { links } : {}),
   };
 }
 
@@ -257,8 +295,6 @@ export function meOf(result: AccountViewResult, userId: string, ctx: MeContext):
   const preferences = preferencesOf(view);
   const loc = view.location;
   const now = (ctx.now ?? new Date()).getTime();
-  const homeCity = cityRef(ctx.cities, loc?.cityId, ctx.locale);
-  const travelCity = loc?.travel && loc.travel.untilMs > now ? cityRef(ctx.cities, loc.travel.cityId, ctx.locale) : undefined;
   return {
     id: ctx.publicUid,
     status: accountStatus.name(view.status) as Me['status'],
@@ -267,15 +303,7 @@ export function meOf(result: AccountViewResult, userId: string, ctx: MeContext):
     billingRef: ctx.billingRef,
     ...(view.profile ? { profile: ownProfileOf(view, ctx) } : {}),
     ...(preferences ? { preferences } : {}),
-    ...(loc
-      ? {
-          location: {
-            ...(homeCity ? { city: homeCity } : {}),
-            country: loc.country,
-            ...(travelCity && loc.travel ? { travel: { city: travelCity, until: wireTime(loc.travel.untilMs) } } : {}),
-          },
-        }
-      : {}),
+    ...(loc ? { location: accountLocationOf(loc, ctx.cities, ctx.locale, now) } : {}),
     notifications: notificationsOf(view.notifyFlags),
     flags: featureFlagsOf(view, userId, ctx),
     moderation: view.moderation.map(moderationActionOf).filter((a): a is ModerationAction => a !== undefined),

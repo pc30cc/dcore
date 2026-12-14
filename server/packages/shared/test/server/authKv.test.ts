@@ -164,6 +164,23 @@ describe.skipIf(!hasRedis)('sign-in state in Valkey (Lua, prefixed keys)', () =>
       expect(await verify(s, second.challengeId, ph, second.code ?? '', { purpose: 'phone:42' })).toMatchObject({ outcome: 'ok' });
     });
 
+    it('carries a sign-in challenge\'s integrity tier to its right code, and nothing for a challenge without one', async () => {
+      const s = store();
+      const phone = '+989121234570';
+      const ph = s.phoneKeyHash(phone);
+      for (const integrity of [0, 1, 2, 3]) {
+        const { challengeId, code } = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300, integrity });
+        expect((await redis.hgetall(keys.otp(ph)))['i']).toBe(String(integrity));
+        const wrong = code === '000000' ? '111111' : '000000';
+        expect(await verify(s, challengeId, ph, wrong)).toEqual({ outcome: 'wrong', attemptsLeft: 4 });
+        expect(await verify(s, challengeId, ph, code ?? '')).toStrictEqual({ outcome: 'ok', phone, review: false, integrity });
+      }
+      const plain = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
+      expect(await redis.hexists(keys.otp(ph), 'i')).toBe(0);
+      expect(await verify(s, plain.challengeId, ph, plain.code ?? '')).toStrictEqual({ outcome: 'ok', phone, review: false });
+      await expect(s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300, integrity: -1 })).rejects.toThrow(RangeError);
+    });
+
     it('checks review accounts against their fixed code hash, with nothing to send', async () => {
       const s = store();
       const phone = '+14155550199';

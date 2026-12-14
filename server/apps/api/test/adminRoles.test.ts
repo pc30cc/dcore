@@ -53,14 +53,14 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
   it('widens a role: the answer, the audit row, every process after the announcement, nobody signed out', async () => {
     const holder = await adminAs(h, 'support');
     const before = await grantsOf('support');
-    expect(before).toEqual(['dashboard.read', 'support.*', 'users.read']);
+    expect(before).toEqual(['dashboard.read', 'support.*', 'users.basics', 'users.read']);
     const res = await put('support', { grants: [...before, 'campaigns.read'], base: before });
     expect(res.statusCode, res.body).toBe(200);
     expect(statements(res)).toBeLessThanOrEqual(5);
     const body: AdminRoleUpdated = adminRoleUpdatedSchema.parse(res.json());
-    expect(body).toMatchObject({ role: { key: 'support', grants: ['campaigns.read', 'dashboard.read', 'support.*', 'users.read'] }, signedOut: { admins: 0, sessions: 0 }, announced: true, sideEffects: 'done' });
+    expect(body).toMatchObject({ role: { key: 'support', grants: ['campaigns.read', 'dashboard.read', 'support.*', 'users.basics', 'users.read'] }, signedOut: { admins: 0, sessions: 0 }, announced: true, sideEffects: 'done' });
     expect(body.role.permissions).toContain('campaigns.read');
-    expect(await stored('support')).toEqual(['campaigns.read', 'dashboard.read', 'support.*', 'users.read']);
+    expect(await stored('support')).toEqual(['campaigns.read', 'dashboard.read', 'support.*', 'users.basics', 'users.read']);
     const audit = await lastAudit(db, { action: 'role.update' });
     expect(audit).toMatchObject({ target_type: 6, target_id: null, admin_id: owner.account.id });
     expect(audit!.detail).toMatchObject({ role: 'support', added: ['campaigns.read'], removed: [], permissionsRemoved: [], signedOutAdmins: 0, signedOutSessions: 0 });
@@ -86,7 +86,7 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
     const holders = [await adminAs(h, 'support'), await adminAs(h, 'support')];
     const bystander = await adminAs(h, 'moderator');
     const base = await grantsOf('support');
-    const res = await put('support', { grants: ['campaigns.read', 'dashboard.read', 'support.read', 'users.read'], base });
+    const res = await put('support', { grants: ['campaigns.read', 'dashboard.read', 'support.read', 'users.basics', 'users.read'], base });
     expect(res.statusCode, res.body).toBe(200);
     const body = adminRoleUpdatedSchema.parse(res.json());
     // The two holders here and the one of the test before.
@@ -100,9 +100,9 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
     expect((await admin(h, '/v1/admin/me', undefined, { token: owner.accessToken })).statusCode).toBe(200);
     expect((await lastAudit(db, { action: 'role.update' }))!.detail).toMatchObject({ permissionsRemoved: ['support.write', 'support.manage'], removed: ['support.*'], added: ['support.read'] });
     // Put the seeded grants back.
-    const restore = await put('support', { grants: ['dashboard.read', 'support.*', 'users.read'], base: await grantsOf('support') });
+    const restore = await put('support', { grants: ['dashboard.read', 'support.*', 'users.basics', 'users.read'], base: await grantsOf('support') });
     expect(restore.statusCode, restore.body).toBe(200);
-    expect(await stored('support')).toEqual(['dashboard.read', 'support.*', 'users.read']);
+    expect(await stored('support')).toEqual(['dashboard.read', 'support.*', 'users.basics', 'users.read']);
   });
 
   it('never changes the owner role, nor a role holding * by hand', async () => {

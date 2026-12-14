@@ -1,6 +1,22 @@
 import { configSnapshot, type Pool } from '@app/db';
-import { DECK_TRIAL_FLAG, DECK_WEIGHT_DEFAULTS, FREE_PLAN_KEY, deckFilterOf, deckWeightsOf, fieldType, locales, parseAppConfig, type AppConfig, type DeckFilter, type Locale } from '@app/shared';
-import { mergeStrings, usablePushOverrides, type FlagRow, type KeyBuilder } from '@app/shared/server';
+import {
+  DECK_TRIAL_FLAG,
+  DECK_WEIGHT_DEFAULTS,
+  FREE_PLAN_KEY,
+  deckFilterOf,
+  deckWeightsOf,
+  fieldType,
+  locales,
+  overrideFits,
+  parseAppConfig,
+  templateFits,
+  TEXT_MAX,
+  type AppConfig,
+  type CollectionFieldView,
+  type DeckFilter,
+  type Locale,
+} from '@app/shared';
+import { appTexts, appTextSharedDefault, mergeStrings, usablePushOverrides, type FlagRow, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { WorkerServices } from '../services.js';
@@ -71,6 +87,20 @@ export interface DeckSettings {
   trialFlag: FlagRow | null;
   /** Campaign sending rules (`campaigns.settings`). */
   campaigns: AppConfig['campaigns.settings'];
+  /** The Explore tabs (`explore.tabs`). */
+  exploreTabs: AppConfig['explore.tabs'];
+  /** Explore's weekly collections (`explore.collections`). */
+  exploreCollections: AppConfig['explore.collections'];
+  /** The choice fields of the catalogue by key, as a collection reads them (its catalogue id, kind, switches and options). */
+  choiceFields: ReadonlyMap<string, CollectionFieldView & { id: number }>;
+  /** Invite rewards and their limits (`referral.settings`). */
+  referral: AppConfig['referral.settings'];
+  /** Social mode (`social.settings`): the switch, the purposes and the nearby list's radius. */
+  social: AppConfig['social.settings'];
+  /** Days a view-once photo waits to be opened (`chat.view_once_days`). */
+  viewOnceDays: number;
+  /** Quiet-turn reminders (`chat.nudge`): the switch and the hours a turn waits. */
+  nudge: AppConfig['chat.nudge'];
 }
 
 export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
@@ -99,12 +129,54 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     trialWeights: trial === null ? null : deckWeightsOf(trial),
     trialFlag,
     campaigns: config['campaigns.settings'],
+    exploreTabs: config['explore.tabs'],
+    exploreCollections: config['explore.collections'],
+    choiceFields: choiceFieldsOf(rows.fields),
+    referral: config['referral.settings'],
+    social: config['social.settings'],
+    viewOnceDays: config['chat.view_once_days'],
+    nudge: config['chat.nudge'],
   };
 }
 
-function pushTextsOf(rows: Awaited<ReturnType<typeof configSnapshot>>): Map<Locale, Record<string, string>> {
+/** The single and multiple choice fields by key (a collection's field is one of them). */
+function choiceFieldsOf(fields: Awaited<ReturnType<typeof configSnapshot>>['fields']): Map<string, CollectionFieldView & { id: number }> {
+  const out = new Map<string, CollectionFieldView & { id: number }>();
+  for (const f of fields) {
+    const kind = fieldType.name(f.type);
+    if (kind !== 'single' && kind !== 'multi') continue;
+    out.set(f.key, {
+      id: f.id,
+      kind,
+      public: f.public,
+      sensitive: f.sensitive,
+      active: f.active,
+      options: (f.options ?? []).map((o) => ({ id: o.id, active: o.active !== false })),
+    });
+  }
+  return out;
+}
+
+/** The app texts a push shows (a view-once photo's words); a panel override is used when it fits, with no placeholder or specifier. */
+const PUSH_APP_TEXTS = ['chat_preview_view_once'] as const;
+
+export function pushTextsOf(rows: Pick<Awaited<ReturnType<typeof configSnapshot>>, 'strings' | 'brand'>): Map<Locale, Record<string, string>> {
   const merged = mergeStrings(rows.strings, rows.brand?.id);
-  return new Map(locales.map((locale) => [locale, usablePushOverrides(merged.get(locale) ?? {})]));
+  return new Map(
+    locales.map((locale) => {
+      const strings = merged.get(locale) ?? {};
+      const usable = usablePushOverrides(strings);
+      for (const name of PUSH_APP_TEXTS) {
+        const entry = appTexts[name];
+        const key = `app.${name}`;
+        const value = strings[key];
+        if (!entry || value === undefined) continue;
+        const base = appTextSharedDefault(entry, 'en');
+        if (overrideFits(value, base, TEXT_MAX.pushBody) && templateFits(value, base, TEXT_MAX.pushBody)) usable[key] = value;
+      }
+      return [locale, usable];
+    }),
+  );
 }
 
 /** The key of the best plan held (`free` when none), as the API names it. */

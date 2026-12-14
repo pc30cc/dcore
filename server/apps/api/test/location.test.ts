@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { cityListSchema, locationResultSchema, PUBLIC_UID_PATTERN, realtimeTokenSchema } from '@app/shared';
+import { BROADCAST_CHANNEL, cityListSchema, locationResultSchema, meSchema, PUBLIC_UID_PATTERN, realtimeTokenSchema, travelResultSchema } from '@app/shared';
 import { cellCentre, homeCell } from '@app/shared/server';
 import { jwtVerify } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CityIndex, foldName } from '../src/services/cities.js';
 import { hasInfrastructure } from './support.js';
-import { REALTIME_SECRET, call, migratedDatabase, row, rows, seedUser, startHarness, statements, type Harness, type TestDatabase } from './accountSupport.js';
+import { REALTIME_SECRET, call, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
 
 /** The bundled city table (no infrastructure needed). */
 describe('city table', () => {
@@ -116,6 +116,178 @@ describe.skipIf(!hasInfrastructure)('location, devices and the realtime token', 
     });
   });
 
+  describe('PUT and DELETE /v1/me/travel', () => {
+    const ISTANBUL = 745044;
+    const ANKARA = 323786;
+    const DAY_MS = 86_400_000;
+
+    async function traveller(name: string, options: { premium?: boolean; home?: boolean } = {}): Promise<SeededUser> {
+      const user = await seedUser(h, { name });
+      if (options.home !== false) {
+        const home = await call(h, '/v1/me/location', { method: 'PUT', token: user.token, body: { ...POSITION, source: 'gps' } });
+        expect(home.statusCode, home.body).toBe(200);
+      }
+      if (options.premium !== false) {
+        await db.sql.query(
+          `INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status)
+           SELECT $1, now(), now() + interval '30 days', id, 0, 4 FROM plans WHERE key = 'premium'`,
+          [user.id],
+        );
+      }
+      return user;
+    }
+
+    async function travelRow(user: SeededUser) {
+      return row<{ travel_h3: string | null; travel_city_id: number | null; travel_country: string | null; until_ms: string | null; lat: number | null; lng: number | null }>(
+        db,
+        `SELECT travel_h3::text, travel_city_id, travel_country, floor(extract(epoch FROM travel_until) * 1000)::text AS until_ms,
+                ST_Y(travel_geo::geometry) AS lat, ST_X(travel_geo::geometry) AS lng
+           FROM user_locations WHERE user_id = $1`,
+        [user.id],
+      );
+    }
+
+    it('places a premium account at the city\'s cell for the days asked, in one statement, and empties its prepared deck', async () => {
+      const user = await traveller('Tia');
+      await h.app.cache.set(`${h.prefix}deck:${user.id}`, 'x');
+      await h.app.cache.set(`${h.prefix}deckm:${user.id}`, 'x');
+      const before = Date.now();
+      const res = await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ISTANBUL, days: 3 }, headers: { 'accept-language': 'fa' } });
+      expect(res.statusCode, res.body).toBe(200);
+      // Cold: the own view, the plan and the write.
+      expect(statements(res)).toBe(3);
+      const body = travelResultSchema.strict().parse(res.json());
+      expect(body).toMatchObject({ city: { id: 112931, name: 'تهران' }, country: 'IR', source: 'gps', travel: { city: { id: ISTANBUL, name: 'استانبول' } } });
+      const until = new Date(body.travel!.until).getTime();
+      expect(until).toBeGreaterThanOrEqual(before + 3 * DAY_MS - 1_000);
+      expect(until).toBeLessThanOrEqual(Date.now() + 3 * DAY_MS + 1_000);
+
+      const stored = await travelRow(user);
+      const city = h.app.cities.get(ISTANBUL)!;
+      const cell = homeCell({ lat: city.lat, lng: city.lng });
+      expect(stored).toMatchObject({ travel_h3: cell, travel_city_id: ISTANBUL, travel_country: 'TR' });
+      expect(Number(stored.until_ms)).toBe(until);
+      expect(stored.lat).toBeCloseTo(cellCentre(cell).lat, 9);
+      expect(stored.lng).toBeCloseTo(cellCentre(cell).lng, 9);
+      expect(await h.app.cache.exists(`${h.prefix}deck:${user.id}`, `${h.prefix}deckm:${user.id}`)).toBe(0);
+
+      // /v1/me tells it (the view was rebuilt after the change).
+      const me = meSchema.parse((await call(h, '/v1/me', { token: user.token })).json());
+      expect(me.location).toEqual({ city: { id: 112931, name: 'Tehran' }, country: 'IR', source: 'gps', travel: { city: { id: ISTANBUL, name: 'Istanbul' }, until: body.travel!.until } });
+
+      // Warm: the write alone.
+      await h.redis.del(`${h.prefix}rl:travel:${user.id}`);
+      const again = await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ANKARA } });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(statements(again)).toBe(1);
+      const ankara = travelResultSchema.parse(again.json());
+      expect(ankara.travel?.city.id).toBe(ANKARA);
+      // The default stay is a week.
+      expect(new Date(ankara.travel!.until).getTime() - Date.now()).toBeGreaterThan(7 * DAY_MS - 60_000);
+    });
+
+    it('allows one change a minute and ten a day', async () => {
+      const user = await traveller('Uma');
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ISTANBUL } })).statusCode).toBe(200);
+      const early = await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ANKARA } });
+      expect(early.statusCode).toBe(429);
+      expect(problemExt('rate_limited', early.json())['retryAfterSeconds']).toEqual(expect.any(Number));
+      expect((await travelRow(user)).travel_city_id).toBe(ISTANBUL);
+      await h.redis.set(`${h.prefix}rl:travel:d:${user.id}`, '10', 'EX', 3_600);
+      await h.redis.del(`${h.prefix}rl:travel:${user.id}`);
+      const tenth = await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ANKARA } });
+      expect(tenth.statusCode).toBe(429);
+      expect(problemExt('rate_limited', tenth.json())['retryAfterSeconds']).toBeGreaterThan(60);
+    });
+
+    it('needs the plan, a home location, a known city in a served country and a stay of 1 to 14 days', async () => {
+      const free = await traveller('Vic', { premium: false });
+      const refused = await call(h, '/v1/me/travel', { method: 'PUT', token: free.token, body: { cityId: ISTANBUL } });
+      expect(refused.statusCode).toBe(403);
+      expect(problemExt('entitlement_required', refused.json())['feature']).toBe('travel_mode');
+      expect((await travelRow(free)).travel_h3).toBeNull();
+
+      const homeless = await traveller('Wen', { home: false });
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: homeless.token, body: { cityId: ISTANBUL } })).json()).toMatchObject({ code: 'location_required' });
+
+      const user = await traveller('Xia');
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: 1 } })).json()).toMatchObject({ code: 'field_invalid' });
+      for (const body of [{ cityId: ISTANBUL, days: 0 }, { cityId: ISTANBUL, days: 15 }, { cityId: ISTANBUL, lat: 41 }, {}]) {
+        expect((await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body })).statusCode, JSON.stringify(body)).toBe(400);
+      }
+      const onboarding = await seedUser(h, { name: 'Yan', status: 1 });
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: onboarding.token, body: { cityId: ISTANBUL } })).json()).toMatchObject({ code: 'onboarding_incomplete' });
+
+      const countries = h.app.cfg.get().app['signup.countries'];
+      await setAppConfig(h, 'signup.countries', { ...countries, countries: [...countries.countries.filter((c) => c.code !== 'TR'), { code: 'TR', allowed: false, unit: 'km', language: null }] });
+      try {
+        const closed = await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ISTANBUL } });
+        expect(closed.json()).toMatchObject({ code: 'country_not_supported' });
+      } finally {
+        await setAppConfig(h, 'signup.countries', countries);
+      }
+      expect((await travelRow(user)).travel_h3).toBeNull();
+    });
+
+    it('ends a stay at once without the plan, and writes nothing when none runs', async () => {
+      const user = await traveller('Zoe');
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ISTANBUL } })).statusCode).toBe(200);
+      await db.sql.query(`DELETE FROM subscriptions WHERE user_id = $1`, [user.id]);
+      await h.app.cache.set(`${h.prefix}deck:${user.id}`, 'x');
+      const ended = await call(h, '/v1/me/travel', { method: 'DELETE', token: user.token });
+      expect(ended.statusCode, ended.body).toBe(200);
+      expect(travelResultSchema.strict().parse(ended.json())).toEqual({ city: { id: 112931, name: 'Tehran' }, country: 'IR', source: 'gps' });
+      expect(await travelRow(user)).toMatchObject({ travel_h3: null, travel_city_id: null, travel_country: null, until_ms: null, lat: null });
+      expect(await h.app.cache.exists(`${h.prefix}deck:${user.id}`)).toBe(0);
+      expect(meSchema.parse((await call(h, '/v1/me', { token: user.token })).json()).location?.travel).toBeUndefined();
+
+      const none = await call(h, '/v1/me/travel', { method: 'DELETE', token: user.token });
+      expect(none.statusCode).toBe(200);
+      expect(statements(none)).toBe(1);
+    });
+
+    it('does not show a stay past its end, before the worker clears it', async () => {
+      const user = await traveller('Ari');
+      expect((await call(h, '/v1/me/travel', { method: 'PUT', token: user.token, body: { cityId: ISTANBUL, days: 1 } })).statusCode).toBe(200);
+      await db.sql.query(`UPDATE user_locations SET travel_until = now() - interval '1 minute' WHERE user_id = $1`, [user.id]);
+      await h.redis.incr(`${h.prefix}mev:${user.id}`);
+      const me = meSchema.parse((await call(h, '/v1/me', { token: user.token })).json());
+      expect(me.location).toEqual({ city: { id: 112931, name: 'Tehran' }, country: 'IR', source: 'gps' });
+    });
+  });
+
+  describe('a city picked by hand after sign-up', () => {
+    it('moves the home once a week; a position from the phone and sign-up are never held back', async () => {
+      const user = await seedUser(h, { name: 'Bea' });
+      await h.app.cache.set(`${h.prefix}deck:${user.id}`, 'x');
+      const first = await call(h, '/v1/me/location', { method: 'PUT', token: user.token, body: { source: 'city', cityId: 745044 } });
+      expect(first.statusCode, first.body).toBe(200);
+      // Cold: the own view and the write.
+      expect(statements(first)).toBe(2);
+      expect(await h.app.cache.exists(`${h.prefix}deck:${user.id}`)).toBe(0);
+      expect(await h.redis.ttl(`${h.prefix}rl:locm:${user.id}`)).toBeGreaterThan(7 * 86_400 - 60);
+
+      // The same city again changes nothing and is not refused.
+      expect((await call(h, '/v1/me/location', { method: 'PUT', token: user.token, body: { source: 'city', cityId: 745044 } })).statusCode).toBe(200);
+      await h.redis.del(`${h.prefix}rl:loc:${user.id}`);
+      const second = await call(h, '/v1/me/location', { method: 'PUT', token: user.token, body: { source: 'city', cityId: 323786 } });
+      expect(second.statusCode).toBe(429);
+      expect(problemExt('rate_limited', second.json())['retryAfterSeconds']).toBeGreaterThan(6 * 86_400);
+      expect((await row<{ home_city_id: number }>(db, 'SELECT home_city_id FROM user_locations WHERE user_id = $1', [user.id])).home_city_id).toBe(745044);
+      // The minute limiter was not spent by the refusal: the phone's position goes through at once.
+      const gps = await call(h, '/v1/me/location', { method: 'PUT', token: user.token, body: { ...POSITION, source: 'gps' } });
+      expect(gps.statusCode, gps.body).toBe(200);
+      expect((await row<{ home_city_id: number; source: number }>(db, 'SELECT home_city_id, source FROM user_locations WHERE user_id = $1', [user.id]))).toEqual({ home_city_id: 112931, source: 1 });
+
+      // An account still signing up picks as often as the minute allows.
+      const newcomer = await seedUser(h, { name: 'Cal', status: 1 });
+      expect((await call(h, '/v1/me/location', { method: 'PUT', token: newcomer.token, body: { source: 'city', cityId: 745044 } })).statusCode).toBe(200);
+      await h.redis.del(`${h.prefix}rl:loc:${newcomer.id}`);
+      expect((await call(h, '/v1/me/location', { method: 'PUT', token: newcomer.token, body: { source: 'city', cityId: 323786 } })).statusCode).toBe(200);
+      expect(await h.redis.exists(`${h.prefix}rl:locm:${newcomer.id}`)).toBe(0);
+    });
+  });
+
   describe('GET /v1/cities', () => {
     it('searches the bundled table in the request language without a statement', async () => {
       const user = await seedUser(h, { name: 'Ida' });
@@ -186,6 +358,8 @@ describe.skipIf(!hasInfrastructure)('location, devices and the realtime token', 
       expect(statements(res)).toBe(0);
       const body = realtimeTokenSchema.strict().parse(res.json());
       expect(body.channel).toBe(`user:#${user.publicUid}`);
+      // The shared channel, named by the server so the app never builds it.
+      expect(body.broadcast).toBe(BROADCAST_CHANNEL);
       expect(body.wsUrl).toBe('wss://rt.example.com/connection/websocket');
       const { payload, protectedHeader } = await jwtVerify(body.token, new TextEncoder().encode(REALTIME_SECRET), { algorithms: ['HS256'] });
       expect(protectedHeader.alg).toBe('HS256');

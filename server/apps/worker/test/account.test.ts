@@ -6,10 +6,16 @@ import {
   FakeRealtimePublisher,
   IdGenerator,
   accountJobIds,
+  adminExportKeysOf,
+  adminExportObjectKey,
+  adminExportRequestValue,
+  adminExportStoredValue,
   createKeys,
   createPublicIds,
   photoUploadKey,
   photoVariantKeys,
+  voicePromptKey,
+  voicePromptUploadKey,
   placeCall,
   queuePrefix,
   readCall,
@@ -33,7 +39,8 @@ import { TEST_REDIS_URL, baseEnv, connect, eventually, hasRedis } from './suppor
 /**
  * The account jobs against PostgreSQL and Valkey: the deletion fan-out,
  * the purge at the end of the grace (a fake clock moves 30 days on), legal
- * holds, the photo blobs, and the sweep that queues lost jobs again.
+ * holds, the photo blobs, the data exports admins asked for, and the sweep
+ * that queues lost jobs again.
  */
 
 const DAY_MS = 86_400_000;
@@ -156,6 +163,18 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
     return (await storage.getObject(bucket, key)) !== null;
   }
 
+  /** An admin's export of the person, stored, as the API and the export job leave it (`earlier`: ones it replaced, archives still kept). */
+  async function adminExported(userId: string, contents: string, earlier: string[] = []): Promise<string[]> {
+    const exportId = ids.nextId();
+    const request = adminExportRequestValue({ id: exportId, by: { id: 1 }, m: contents[1] === '1', s: contents[3] === '1', ...(earlier.length > 0 ? { p: earlier } : {}) });
+    await redis.set(keys.adminExportRequest(userId, contents), request, 'EX', 3_600);
+    await redis.set(keys.adminExportRecord(userId, contents), adminExportStoredValue(exportId, Date.now() + 3_600_000), 'EX', 3_600);
+    for (const id of [exportId, ...earlier]) await storage.putObject('uploads', adminExportObjectKey(id), new Uint8Array([1]), { contentType: 'application/zip' });
+    return [exportId, ...earlier];
+  }
+
+  const adminArchivesLeft = async (exportIds: readonly string[]) => (await Promise.all(exportIds.map((id) => stored('uploads', adminExportObjectKey(id))))).filter(Boolean).length;
+
   describe('deletion-fanout', () => {
     it('takes the conversations out of both people\'s lists, tells each peer, hides the person and closes their connections', async () => {
       const a = await person();
@@ -248,17 +267,38 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       }
     });
 
-    it('still ends the conversations, but hides nobody, when the account was restored first', async () => {
+    it('still ends the conversations, but hides nobody and keeps the admins’ exports, when the account was restored first', async () => {
       const a = await person();
       const b = await person();
       const ab = await match(a, b);
       await listed(ab, a, b);
+      const exports = await adminExported(a, 'm1s1');
       const deletedAtMs = await deleted(a);
       await db.admin.query(`UPDATE users SET status = 3, deleted_at = NULL, deleted_via = NULL, restore_status = NULL WHERE id = $1`, [a]);
       const result = await deletionFanoutJob(fakeJob<DeletionFanoutData>('deletion-fanout', { userId: a, deletedAtMs }), context);
       expect(result).toMatchObject({ outcome: 'done', ended: 1, hidden: false, disconnected: false });
       expect(await redis.zscore(keys.raw('cl', b), ab)).toBeNull();
       expect(await redis.zscore(keys.accountsHidden(), a)).toBeNull();
+      expect(await adminArchivesLeft(exports)).toBe(1);
+      expect(await redis.exists(keys.adminExportRequest(a, 'm1s1'), keys.adminExportRecord(a, 'm1s1'))).toBe(2);
+    });
+
+    it('removes every data export admins asked for of the person: each archive, the earlier ones still kept, and both keys of each', async () => {
+      const a = await person();
+      const bystander = await person();
+      const full = await adminExported(a, 'm1s1', [ids.nextId()]);
+      const bare = await adminExported(a, 'm0s0');
+      const theirs = await adminExported(bystander, 'm1s1');
+      expect(await adminArchivesLeft([...full, ...bare])).toBe(3);
+      const deletedAtMs = await deleted(a);
+      const { result, tally } = await statementCounter.measure(() => deletionFanoutJob(fakeJob<DeletionFanoutData>('deletion-fanout', { userId: a, deletedAtMs }), context));
+      expect(result).toMatchObject({ outcome: 'done', hidden: true });
+      expect(tally.statements).toBe(1);
+      expect(await adminArchivesLeft([...full, ...bare])).toBe(0);
+      expect(await redis.exists(...adminExportKeysOf(keys, a))).toBe(0);
+      // Someone else's stays.
+      expect(await adminArchivesLeft(theirs)).toBe(1);
+      expect(await redis.exists(keys.adminExportRequest(bystander, 'm1s1'))).toBe(1);
     });
   });
 
@@ -296,6 +336,19 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       await redis.set(keys.location(a), 'cell');
       await redis.set(keys.device(device), 'fingerprint');
       await redis.set(keys.entitlements(a, 2), '{}');
+      // The lists that name other people: Second Look, the quick passes, priority likes, profile views.
+      await redis.zadd(keys.likesPassed(a), Date.now(), '123');
+      await redis.zadd(keys.quickPasses(a), Date.now(), '124');
+      await redis.zadd(keys.likesPriority(a), Date.now(), '125');
+      await redis.zadd(keys.profileViews(a), Date.now(), '126');
+      // A voice prompt's recording, another one replaced earlier, and an upload never claimed.
+      const owner = publicIds.user.encode(a);
+      const voiceFiles = [
+        ['media', voicePromptKey(owner, '5')],
+        ['media', voicePromptKey(owner, '6')],
+        ['uploads', voicePromptUploadKey(owner, '7')],
+      ] as const;
+      for (const [bucket, key] of voiceFiles) await storage.putObject(bucket, key, Buffer.from('voice'), { contentType: 'audio/mp4' });
       const deletedAtMs = await deleted(a);
       const purgeAtMs = deletedAtMs + 30 * DAY_MS;
       const data: PurgeData = { userId: a, deletedAtMs, purgeAtMs };
@@ -314,7 +367,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       const version = await readVersion(redis, keys.meVersion(a));
       const { result, tally } = await statementCounter.measure(() => purgeJob(job, context, () => deletedAtMs + 31 * DAY_MS));
       expect(tally.statements).toBe(2);
-      expect(result).toEqual({ outcome: 'purged', matches: 0, heldMatches: 0, photos: 2, objects: 3 + 9 + 2 });
+      expect(result).toEqual({ outcome: 'purged', matches: 0, heldMatches: 0, photos: 2, objects: 3 + 3 + 9 + 2 });
+      for (const [bucket, key] of voiceFiles) expect(await stored(bucket, key), key).toBe(false);
       const tomb = await db.admin.query<{ status: number }>(`SELECT status, birth_date, gender, country FROM users WHERE id = $1`, [a]);
       expect(tomb.rows[0]).toEqual({
         status: 8,
@@ -331,11 +385,24 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
         expect(await stored('uploads', photoUploadKey(id))).toBe(false);
       }
       expect(await redis.exists(keys.location(a), keys.device(device), keys.entitlements(a, 2))).toBe(0);
+      expect(await redis.exists(keys.likesPassed(a), keys.quickPasses(a), keys.likesPriority(a), keys.profileViews(a))).toBe(0);
       expect(await readVersion(redis, keys.meVersion(a))).toBeGreaterThan(version);
 
       // Run again (a retried job): nothing left, nothing changes.
       const again = await purgeJob(fakeJob<PurgeData>('purge', data), context, () => deletedAtMs + 31 * DAY_MS);
       expect(again).toEqual({ outcome: 'purged', matches: 0, heldMatches: 0, photos: 0, objects: 0 });
+    });
+
+    it('removes any data export admins asked for that the deletion left: every archive and both keys', async () => {
+      const a = await person();
+      const deletedAtMs = await deleted(a);
+      // Asked for, and its keys written, as if after the fan-out.
+      const exports = await adminExported(a, 'm0s1', [ids.nextId()]);
+      const data: PurgeData = { userId: a, deletedAtMs, purgeAtMs: deletedAtMs + 30 * DAY_MS };
+      const result = await purgeJob(fakeJob<PurgeData>('purge', data), context, () => deletedAtMs + 31 * DAY_MS);
+      expect(result).toMatchObject({ outcome: 'purged', photos: 0, objects: 2 });
+      expect(await adminArchivesLeft(exports)).toBe(0);
+      expect(await redis.exists(...adminExportKeysOf(keys, a))).toBe(0);
     });
 
     it('keeps the photo rows, and waits, while no object storage is configured', async () => {

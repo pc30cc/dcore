@@ -318,6 +318,34 @@ describe('the Chats tab: a conversation', () => {
     expect(within(within(section).getByRole('heading', { level: 2 })).queryByRole('link')).toBeNull();
   });
 
+  it('draws a view-once photo as a card only, with its opened and deleted states, and quotes it by name', async () => {
+    const api = chatsApi({
+      [chatPath('9001')]: () =>
+        chatPage(open, [
+          chatMessage('600', { from: 'other', kind: 'image', body: null, refId: '801', flags: ['view_once'], at: '2026-11-25T10:00:00.000Z' }),
+          chatMessage('601', { from: 'subject', kind: 'image', body: null, refId: '802', flags: ['view_once', 'view_once_opened', 'view_once_cleared'], at: '2026-11-25T10:01:00.000Z' }),
+          chatMessage('602', { from: 'subject', body: 'What was that?', refId: '600', at: '2026-11-25T10:02:00.000Z' }),
+        ]),
+    });
+    renderPanel(`/users/${SARA}?tab=chats&c=9001`, api);
+    const pane = await screen.findByRole('region', { name: 'Messages' });
+    const cards = await within(pane).findAllByTestId('view-once');
+    expect(cards.map((card) => card.textContent)).toEqual(['View-once photo (never shown here)', 'View-once photo (never shown here)']);
+    expect(within(pane).queryByText('Photo (not shown)')).toBeNull();
+    expect(pane.querySelector('img, audio, video')).toBeNull();
+    // The card says it is view-once; the flags say what became of it.
+    const unopened = cards[0]!.closest('li')!;
+    expect(within(unopened).queryByText('View once')).toBeNull();
+    expect(within(unopened).queryByText('Opened')).toBeNull();
+    const cleared = cards[1]!.closest('li')!;
+    expect(within(cleared).getByText('Opened')).toBeTruthy();
+    expect(within(cleared).getByText('File deleted')).toBeTruthy();
+    // A reply to one quotes it by name, never its file.
+    const reply = bubbleOf(pane, 'What was that?');
+    expect(within(reply).getByText('Reply')).toBeTruthy();
+    expect(within(reply).getByText('View-once photo (never shown here)')).toBeTruthy();
+  });
+
   it('pages older messages on top with the cursor, and reads the newest page again on refresh', async () => {
     const newest = [chatMessage('500', { body: 'Newest page', at: '2026-11-25T10:00:00.000Z' })];
     const older = [chatMessage('400', { body: 'Older page', at: '2026-11-25T09:00:00.000Z' })];

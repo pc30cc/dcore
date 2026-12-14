@@ -98,7 +98,12 @@ export async function readCapped(response: Response, maxBytes: number): Promise<
 
 /** Reads at most `maxBytes` of a body as text (what is past the cap is dropped, never read); never throws. */
 export async function readPrefix(response: Response, maxBytes: number): Promise<string> {
-  if (!response.body) return '';
+  return new TextDecoder().decode(await readPrefixBytes(response, maxBytes));
+}
+
+/** At most the first `maxBytes` of a body, the rest cancelled; a body that breaks off is read as far as it went. */
+export async function readPrefixBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
   const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -115,7 +120,7 @@ export async function readPrefix(response: Response, maxBytes: number): Promise<
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return new Uint8Array(Buffer.concat(chunks));
 }
 
 /** Reads and drops up to `maxBytes` of a body we do not use (so the connection can be reused), cancelling the rest. */

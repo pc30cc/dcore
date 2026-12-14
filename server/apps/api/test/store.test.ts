@@ -9,7 +9,7 @@ import {
   storeProductsSchema,
   type Entitlements,
 } from '@app/shared';
-import { FakeRealtimePublisher, FakeStoreVerifier, StoreError, homeCell, parentCell, tokenHash } from '@app/shared/server';
+import { FakeRealtimePublisher, FakeStoreVerifier, StoreError, homeCell, parentCell, tokenHash, walletChanged } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -409,15 +409,24 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     const first = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'boost' } });
     expect(first.statusCode).toBe(201);
     expect(statements(first)).toBeLessThanOrEqual(1);
-    const ends = Date.parse(boostStartedSchema.parse(first.json()).endsAt);
+    const started = boostStartedSchema.parse(first.json());
+    expect(started.kind).toBe('boost');
+    const ends = Date.parse(started.endsAt);
     const cell = h.app.keys.boosted(parentCell(r7, 5));
     expect(Number(await h.redis.zscore(cell, u.id))).toBe(ends);
+    expect(await h.redis.zscore(h.app.keys.spotlighted(parentCell(r7, 5)), u.id)).toBeNull();
+    // A boost's stamp is its bare end.
+    expect(await h.redis.get(h.app.keys.boostActive(u.id))).toBe(String(ends));
     expect(await h.redis.pttl(h.app.keys.boostActive(u.id))).toBeGreaterThan(29 * 60_000);
     // Running: the same end, nothing spent.
     const again = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'boost' } });
     expect(again.statusCode).toBe(201);
-    expect(Date.parse(boostStartedSchema.parse(again.json()).endsAt)).toBe(ends);
-    expect(entitlementsSchema.parse((await entitlements(u, 1)).json())).toMatchObject({ boostEndsAt: new Date(ends).toISOString(), quotas: { boosts: { limit: 1, used: 1 } } });
+    expect(boostStartedSchema.parse(again.json())).toEqual({ endsAt: new Date(ends).toISOString(), kind: 'boost' });
+    expect(entitlementsSchema.parse((await entitlements(u, 1)).json())).toMatchObject({
+      boostEndsAt: new Date(ends).toISOString(),
+      boostKind: 'boost',
+      quotas: { boosts: { limit: 1, used: 1 } },
+    });
 
     // The month's boost is used: the next comes from the wallet (one statement), after the running one ends.
     await h.redis.del(h.app.keys.boostActive(u.id));
@@ -432,7 +441,91 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     await h.redis.del(h.app.keys.boostActive(u.id));
     const spot = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'spotlight' } });
     expect(spot.statusCode).toBe(429);
-    expect(json(spot)['feature']).toBe('spotlight');
+    expect(problemSchemaFor('quota_exceeded').parse(spot.json())).toMatchObject({ feature: 'spotlight', canBuy: true });
+  });
+
+  it('spotlights: from the wallet into spt:<r5> with the `:s` stamp, never bst:; one running at a time, either kind; a bare stamp is a boost', async () => {
+    const u = await user(1);
+    const r7 = homeCell({ lat: 41.03, lng: 28.95 });
+    const r5 = parentCell(r7, 5);
+    await h.redis.set(h.app.keys.location(u.id), `${r7}:1::TR`);
+    const start = (kind: 'boost' | 'spotlight') => call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind } });
+    // None in the wallet: 429 for the spotlight, with the packs to buy.
+    const empty = await start('spotlight');
+    expect(empty.statusCode).toBe(429);
+    expect(problemSchemaFor('quota_exceeded').parse(empty.json())).toMatchObject({ feature: 'spotlight', canBuy: true });
+    // Two spotlights and one boost given (store 0: a gift or a referral reward), the wallet's version moved as a gift moves it.
+    await db.sql.query(`INSERT INTO wallet_balances (user_id, item, store, balance) VALUES ($1, 3, 0, 2), ($1, 2, 0, 1)`, [u.id]);
+    await walletChanged(h.redis, h.app.keys, u.id);
+    const balance = async (item: number) => (await row<{ balance: number }>(db, 'SELECT balance FROM wallet_balances WHERE user_id = $1 AND item = $2 AND store = 0', [u.id, item])).balance;
+    expect(entitlementsSchema.parse((await entitlements(u, 1)).json()).wallet).toMatchObject({ spotlight: 2, boost: 1 });
+
+    // The wallet use, as before: one statement, nothing added.
+    const spot = await start('spotlight');
+    expect(spot.statusCode).toBe(201);
+    expect(statements(spot)).toBe(1);
+    const started = boostStartedSchema.parse(spot.json());
+    expect(started.kind).toBe('spotlight');
+    const ends = Date.parse(started.endsAt);
+    expect(ends - Date.now()).toBeGreaterThan(29 * 60_000);
+    expect(await h.redis.get(h.app.keys.boostActive(u.id))).toBe(`${ends}:s`);
+    expect(await h.redis.pttl(h.app.keys.boostActive(u.id))).toBeGreaterThan(29 * 60_000);
+    expect(Number(await h.redis.zscore(h.app.keys.spotlighted(r5), u.id))).toBe(ends);
+    expect(await h.redis.zscore(h.app.keys.boosted(r5), u.id)).toBeNull();
+    expect(await balance(3)).toBe(1);
+
+    // The entitlements name it beside its end: one read after the wallet moved, then none, and a 304.
+    const view = await entitlements(u, 1);
+    expect(entitlementsSchema.parse(view.json())).toMatchObject({ boostEndsAt: started.endsAt, boostKind: 'spotlight', wallet: { spotlight: 1, boost: 1 } });
+    const warm = await entitlements(u, 1);
+    expect(statements(warm)).toBe(0);
+    expect((await entitlements(u, 1, { 'if-none-match': String(warm.headers['etag']) })).statusCode).toBe(304);
+
+    // While the spotlight runs, a boost or another spotlight answers it and spends nothing, with no statement.
+    for (const kind of ['boost', 'spotlight'] as const) {
+      const blocked = await start(kind);
+      expect(blocked.statusCode).toBe(201);
+      expect(statements(blocked)).toBe(0);
+      expect(boostStartedSchema.parse(blocked.json())).toEqual({ endsAt: started.endsAt, kind: 'spotlight' });
+    }
+    expect(await h.redis.zscore(h.app.keys.boosted(r5), u.id)).toBeNull();
+    expect([await balance(3), await balance(2)]).toEqual([1, 1]);
+
+    // The reverse: a running boost answers a spotlight with its own end and kind.
+    await h.redis.del(h.app.keys.boostActive(u.id));
+    const boost = await start('boost');
+    expect(boost.statusCode).toBe(201);
+    expect(statements(boost)).toBe(1);
+    const boosted = boostStartedSchema.parse(boost.json());
+    expect(boosted.kind).toBe('boost');
+    expect(Number(await h.redis.zscore(h.app.keys.boosted(r5), u.id))).toBe(Date.parse(boosted.endsAt));
+    const after = await start('spotlight');
+    expect(statements(after)).toBe(0);
+    expect(boostStartedSchema.parse(after.json())).toEqual(boosted);
+    expect([await balance(3), await balance(2)]).toEqual([1, 0]);
+    // The ETag moved with the kind.
+    const boostView = await entitlements(u, 1, { 'if-none-match': String(warm.headers['etag']) });
+    expect(boostView.statusCode).toBe(200);
+    expect(entitlementsSchema.parse(boostView.json())).toMatchObject({ boostEndsAt: boosted.endsAt, boostKind: 'boost' });
+
+    // A running boost written before spotlights had a stamp (a bare end) reads as a boost.
+    const bare = Date.now() + 10 * 60_000;
+    await h.redis.set(h.app.keys.boostActive(u.id), String(bare), 'PX', 10 * 60_000);
+    const old = await start('spotlight');
+    expect(statements(old)).toBe(0);
+    expect(boostStartedSchema.parse(old.json())).toEqual({ endsAt: new Date(bare).toISOString(), kind: 'boost' });
+    expect(entitlementsSchema.parse((await entitlements(u, 1)).json())).toMatchObject({ boostEndsAt: new Date(bare).toISOString(), boostKind: 'boost' });
+    expect(await balance(3)).toBe(1);
+
+    // Once it ended, the spotlight starts; nothing runs: neither field.
+    await h.redis.del(h.app.keys.boostActive(u.id));
+    const none = entitlementsSchema.parse((await entitlements(u, 1)).json());
+    expect(none.boostEndsAt).toBeUndefined();
+    expect(none.boostKind).toBeUndefined();
+    const second = await start('spotlight');
+    expect(statements(second)).toBe(1);
+    expect(boostStartedSchema.parse(second.json()).kind).toBe('spotlight');
+    expect(await balance(3)).toBe(0);
   });
 
   it('keeps purchase tokens out of every log line', () => {

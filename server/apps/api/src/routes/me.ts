@@ -13,6 +13,7 @@ import {
   writeProfile,
   writeSettings,
   type AccountView,
+  type Change,
   type ProfileWrite,
 } from '@app/db';
 import {
@@ -33,6 +34,7 @@ import {
   notificationPrefsPatchSchema,
   notificationPrefsSchema,
   notifyFlags,
+  normalizeProfileLink,
   ownProfileSchema,
   photoStatus,
   preferenceFlags,
@@ -46,10 +48,13 @@ import {
   wireTime,
   type FieldIssue,
   type LegalConsentKind,
+  type ProfileLinkKind,
   type ProfilePatch,
   FREE_PLAN_KEY,
+  voicePromptTicketSchema,
+  voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, utcDay } from '@app/shared/server';
+import { dropMatchState, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -71,6 +76,7 @@ import {
   type MeContext,
 } from '../services/me.js';
 import { requireScope, sessionOf, unauthorized, type AppSession } from '../services/session.js';
+import { VoicePromptRecordings } from '../services/voicePrompts.js';
 
 /**
  * `GET /v1/me` and the own-account edits: basics, profile,
@@ -89,6 +95,8 @@ export const ONBOARDING_DONE = 30;
 const SENSITIVE_CONSENT = consentKind.code('sensitive_fields');
 /** Radius changes are how distances are probed: at most this many a day. */
 export const RADIUS_CHANGES_PER_DAY = 10;
+/** Voice prompt uploads per account and hour (each recording is tried a few times at most). */
+export const VOICE_PROMPT_UPLOADS_PER_HOUR = 30;
 
 export function meContextOf(app: FastifyInstance, request: FastifyRequest, session: AppSession): MeContext {
   return {
@@ -100,6 +108,7 @@ export function meContextOf(app: FastifyInstance, request: FastifyRequest, sessi
     cfg: app.cfg.get(),
     cities: app.cities,
     photoUrl: app.ownPhotoUrl,
+    recordingUrl: app.media?.urls ? (mediaId: string) => app.media?.urls?.url(voicePromptKey(session.publicUid, mediaId)) : undefined,
   };
 }
 
@@ -116,6 +125,35 @@ export function notModified(reply: unknown): FastifyReply {
 function fieldInvalid(detail: string, pointer: string, code = 'invalid'): HttpProblem {
   const errors: FieldIssue[] = [{ in: 'body', pointer, code, message: detail }];
   return new HttpProblem('field_invalid', { detail, errors });
+}
+
+const LINK_INVALID: Readonly<Record<ProfileLinkKind, string>> = {
+  instagram: 'Use an Instagram username or profile address.',
+  spotify: 'Use a Spotify address of a profile, artist, song, album or playlist.',
+};
+
+/**
+ * One link of the edit: absent leaves it, null removes it (allowed even
+ * while the link is turned off), a value is reduced to its stored form or
+ * refused at `/links/<kind>`. The part a person chooses (an Instagram
+ * handle, a Spotify user id) is checked against the banned terms like a
+ * profile text.
+ */
+function linkChange(
+  kind: ProfileLinkKind,
+  input: string | null | undefined,
+  cfg: ConfigSnapshot,
+  locale: string,
+): Change<string | null> {
+  if (input === undefined) return noChange();
+  if (input === null) return { set: true, value: null };
+  const pointer = `/links/${kind}`;
+  if (!cfg.app['profile.links'][kind]) throw fieldInvalid('This link cannot be added now.', pointer, 'disabled');
+  const value = normalizeProfileLink(kind, input);
+  if (value === null) throw fieldInvalid(LINK_INVALID[kind], pointer);
+  const chosen = kind === 'instagram' ? value : value.startsWith('user:') ? value.slice('user:'.length) : null;
+  if (chosen !== null && cfg.bannedTerms.severity(chosen, 'about', locale) >= 3) throw new HttpProblem('text_refused', { detail: 'This link cannot be used.' });
+  return { set: true, value };
 }
 
 /** The account as the route needs it; 401 when it is gone (purged or unknown). */
@@ -318,15 +356,20 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
         textStateCode = textState.code(flagged ? 'checking' : 'approved');
       }
 
+      const instagram = linkChange('instagram', body.links?.instagram, cfg, ctx.locale);
+      const spotify = linkChange('spotify', body.links?.spotify, cfg, ctx.locale);
+
       const write: ProfileWrite = {
         displayName: body.displayName,
         about,
         jobTitle: job,
         intention: body.intention === undefined ? noChange() : { set: true, value: body.intention === null ? null : intention.code(body.intention) },
+        instagram,
+        spotify,
         modeMatch: body.modeRomance,
         textState: textStateCode,
       };
-      const needsProfile = write.about.set || write.jobTitle.set || write.intention.set || write.modeMatch !== undefined;
+      const needsProfile = write.about.set || write.jobTitle.set || write.intention.set || instagram.set || spotify.set || write.modeMatch !== undefined;
       if (!current && body.displayName === undefined && needsProfile) throw fieldInvalid('Set the name first.', '/displayName');
 
       const finishing = body.onboardingStep !== undefined && body.onboardingStep >= ONBOARDING_DONE;
@@ -351,32 +394,56 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
         write.fields = { remove, set, sensitiveConsent: SENSITIVE_CONSENT };
       }
 
+      // Recordings this edit sets for the first time (their uploads go after it), and the ones it replaces or removes.
+      const claimed: string[] = [];
+      const dropped: string[] = [];
       if (body.prompts) {
+        const recordings = new VoicePromptRecordings(app, request.log);
         const positions = new Set<number>();
         const prompts = new Set<number>();
         const remove: number[] = [];
         const set: NonNullable<ProfileWrite['prompts']>['set'] = [];
-        body.prompts.forEach((edit, index) => {
+        for (const [index, edit] of body.prompts.entries()) {
           if (positions.has(edit.position)) throw fieldInvalid('A position is edited once per request.', `/prompts/${index}/position`);
           positions.add(edit.position);
           const existing = view.prompts.find((p) => p.position === edit.position);
           if (edit.answer === null) {
             if (existing) remove.push(edit.position);
-            return;
+            continue;
           }
           const def = cfg.promptsById.get(edit.promptId);
           if (!def?.active) throw fieldInvalid('Unknown prompt.', `/prompts/${index}/promptId`);
-          if (def.voice) throw fieldInvalid('This prompt is answered with a recording.', `/prompts/${index}/promptId`);
           if (prompts.has(edit.promptId)) throw fieldInvalid('A prompt is used once.', `/prompts/${index}/promptId`);
           prompts.add(edit.promptId);
+          if (def.voice) {
+            if (!edit.audio) throw fieldInvalid('This prompt is answered with a recording.', `/prompts/${index}/audio`);
+            const mediaId = edit.audio.mediaId;
+            // A recording the profile already holds keeps its state where it moves; a new one waits for a moderator.
+            const holder = view.prompts.find((p) => p.audioId === mediaId);
+            if (holder?.position === edit.position && holder.promptId === edit.promptId) continue;
+            const audio =
+              holder?.audioId !== undefined && holder.audioMs !== undefined && holder.audioMt !== undefined
+                ? { id: holder.audioId, mt: holder.audioMt, ms: holder.audioMs }
+                : await recordings.claim(session.userId, mediaId, `/prompts/${index}/audio/mediaId`);
+            if (!holder) claimed.push(mediaId);
+            set.push({ position: edit.position, promptId: edit.promptId, answer: null, audio, status: holder ? holder.status : textState.code('checking') });
+            continue;
+          }
+          if (edit.answer === undefined) throw fieldInvalid('This prompt is answered with text.', `/prompts/${index}/answer`);
           const answer = edit.answer.trim();
           if (!answer) throw fieldInvalid('An answer is needed.', `/prompts/${index}/answer`);
           const severity = terms.severity(answer, 'prompts', ctx.locale);
           if (severity >= 3) throw new HttpProblem('text_refused', { detail: 'This answer cannot be used.' });
-          if (existing?.promptId === edit.promptId && existing.answer === answer) return;
+          if (existing?.promptId === edit.promptId && existing.answer === answer) continue;
           set.push({ position: edit.position, promptId: edit.promptId, answer, status: textState.code(severity >= 2 ? 'checking' : 'approved') });
-        });
+        }
         write.prompts = { remove, set };
+        // The rows the write deletes: at the edited positions, and any holding a prompt that moves.
+        const kept = new Set(set.flatMap((row) => (row.audio ? [row.audio.id] : [])));
+        for (const p of view.prompts) {
+          const gone = remove.includes(p.position) || set.some((row) => row.position === p.position || row.promptId === p.promptId);
+          if (gone && p.audioId !== undefined && !kept.has(p.audioId)) dropped.push(p.audioId);
+        }
       }
 
       // The version before the write: its view is stored only if no other change comes in between.
@@ -411,8 +478,32 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           return built;
         }),
       );
-      await app.account.changed(session.userId, { since, result: fresh });
+      // The links are not on the card: an edit of nothing else leaves prepared decks alone.
+      const linksOnly = Object.entries(body).every(([key, value]) => key === 'links' || value === undefined);
+      await app.account.changed(session.userId, { since, result: fresh }, { card: !linksOnly });
+      if (claimed.length > 0 || dropped.length > 0) await new VoicePromptRecordings(app, request.log).settled(session.userId, claimed, dropped);
       return ownProfileOf(accountOf(fresh), ctx);
+    },
+  );
+
+  // ─── POST /v1/me/prompts/voice ──────────────────────────────────────────
+  app.post(
+    '/v1/me/prompts/voice',
+    {
+      preHandler: fullOnly,
+      config: {
+        pgBudget: 0,
+        rateLimit: {
+          max: VOICE_PROMPT_UPLOADS_PER_HOUR,
+          timeWindow: 3_600_000,
+          keyGenerator: (request) => `voice-prompt:${request.principal?.subject ?? request.clientIp ?? request.ip}`,
+        },
+      },
+      schema: { tags: ['me'], summary: "A presigned upload for a voice prompt's recording", body: voicePromptUploadSchema, response: { 201: voicePromptTicketSchema } },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      return reply.code(201).send(await new VoicePromptRecordings(app, request.log).ticket(session.userId, request.body));
     },
   );
 
@@ -486,6 +577,8 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           flagsClear: clear,
           flagsSet: set,
           filters,
+          // 0 (anyone) is stored as no cut.
+          activeWithin: body.activeWithinDays === undefined ? undefined : body.activeWithinDays === 0 ? null : body.activeWithinDays,
         }),
       );
       if (!row) throw fieldInvalid('Choose who to meet first.', '/interestedIn');
@@ -502,6 +595,7 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           intents: row.intents,
           flags: row.flags,
           filters: row.filters,
+          ...(row.active_within === null ? {} : { activeWithin: row.active_within }),
         },
       });
       if (!out) throw new Error('preferences missing after the write');

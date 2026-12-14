@@ -20,6 +20,7 @@ import { fieldText, problemText } from '@/lib/problemText';
 import {
   authOf,
   bazaarAuths,
+  choiceLabel,
   missingSecrets,
   providerBody,
   providerFormOf,
@@ -136,12 +137,29 @@ export function ProviderDialog({ provider, onClose }: { provider: AdminProvider;
               />
             </div>
           )}
-          {settings.map((field) => (
+          {settings.map((field) =>
+            field.input === 'choice' ? (
+              <div key={field.name} className="grid gap-2">
+                <span className="text-sm font-medium">{t(field.label)}</span>
+                <Segmented
+                  label={t(field.label)}
+                  value={form.settings[field.name] ?? ''}
+                  options={(field.choices ?? []).map((choice) => choice.value)}
+                  text={(value) => {
+                    const label = choiceLabel(field, value);
+                    return label ? t(label) : value;
+                  }}
+                  onChange={(value) => change({ ...form, settings: { ...form.settings, [field.name]: value } })}
+                />
+                {problems[`settings/${field.name}`] && <p className="text-sm text-destructive">{problems[`settings/${field.name}`]}</p>}
+              </div>
+            ) : (
             <Field
               key={field.name}
               id={`${id}-${field.name}`}
               label={t(field.label)}
               {...(field.optional && field.name !== 'clientId' ? { optional: t('form.optional') } : {})}
+              hint={field.hint ? t(field.hint) : undefined}
               error={problems[`settings/${field.name}`]}
             >
               {(control) =>
@@ -186,7 +204,8 @@ export function ProviderDialog({ provider, onClose }: { provider: AdminProvider;
                 )
               }
             </Field>
-          ))}
+            ),
+          )}
           {secrets.map((field) => {
             const stored = storedSecret(provider, field.name);
             // The stored key by its fingerprint only; what leaving it empty does is the hint, so the field stays one short line at 390.

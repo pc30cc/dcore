@@ -29,6 +29,8 @@ const viewerSchema = z.object({
       intents: z.number().int(),
       flags: z.number().int(),
       filters: z.record(z.string(), z.array(z.number())),
+      /** Days of the "active recently" cut (1, 3, 7); absent: anyone. */
+      activeWithin: z.number().int().optional(),
     })
     .optional(),
   /** The viewer's own discovery attributes (absent while the viewer is not in discovery). */
@@ -151,25 +153,62 @@ export const deckCandidates = defineQuery(
         ? sql`${pool} UNION ALL SELECT true AS injected, ${COLUMNS} FROM ${candidateCall(search, { maxIdleDays: injected.maxIdleDays, after: null, limit: injected.ids.length }, injected.ids)} c`
         : pool;
     const rows = await many<CandidateRow>(db, statement);
-    return rows.map((r) => ({
-      userId: r.user_id,
-      profileVer: r.profile_ver,
-      distanceM: r.distance_m,
-      activeOn: r.active_on,
-      tie: r.tie,
-      birthDate: r.birth_date,
-      completeness: r.completeness,
-      quality: r.quality,
-      flags: r.flags,
-      intents: r.intents,
-      heightCm: r.height_cm,
-      cityId: r.city_id,
-      attrs: r.attrs ?? [],
-      cellR5: r.h3_r5,
-      injected: r.injected,
-    }));
+    return rows.map(candidateOf);
   },
 );
+
+function candidateOf(r: CandidateRow): DeckCandidate {
+  return {
+    userId: r.user_id,
+    profileVer: r.profile_ver,
+    distanceM: r.distance_m,
+    activeOn: r.active_on,
+    tie: r.tie,
+    birthDate: r.birth_date,
+    completeness: r.completeness,
+    quality: r.quality,
+    flags: r.flags,
+    intents: r.intents,
+    heightCm: r.height_cm,
+    cityId: r.city_id,
+    attrs: r.attrs ?? [],
+    cellR5: r.h3_r5,
+    injected: r.injected,
+  };
+}
+
+/** Explore kinds as `explore_candidates()` numbers them (`visitors` is not a candidate list). */
+export const EXPLORE_KIND_CODES = { top: 1, online: 2, nearby: 3, new: 4, goal: 5, collection: 6 } as const;
+export type ExploreListKind = keyof typeof EXPLORE_KIND_CODES;
+
+export interface ExploreSearch extends Omit<DeckSearch, 'center'> {
+  /** Distances are measured from it (null: none, which a nearby list cannot do without). */
+  center: { lat: number; lng: number } | null;
+  kind: ExploreListKind;
+  /** A goal list's intention code; null otherwise. */
+  goal: number | null;
+  /** A new list's account age in days. */
+  newDays: number;
+  /** A collection list's profile field (its catalogue id) and the options any of which a person chose; null otherwise. */
+  collection: { fieldId: number; options: readonly number[] } | null;
+  maxIdleDays: number;
+  limit: number;
+}
+
+/** One Explore tab's candidates (`explore_candidates()`, migrations 0046 and 0054): the deck's rules, the tab's order. */
+export const exploreCandidates = defineQuery({ name: 'deck.exploreCandidates', statements: 1 }, async (db, search: ExploreSearch): Promise<DeckCandidate[]> => {
+  const center = search.center ? sql`ST_SetSRID(ST_MakePoint(${search.center.lng}::float8, ${search.center.lat}::float8), 4326)::geography` : sql`NULL::geography`;
+  const rows = await many<CandidateRow>(
+    db,
+    sql`SELECT false AS injected, ${COLUMNS}
+          FROM explore_candidates(${search.viewerId}::bigint, ${search.res}::integer, ${search.cells}::bigint[], ${search.country}::text,
+                                  ${center}, ${search.radiusM}::integer, ${search.likers}::bigint[], ${search.maxIdleDays}::integer,
+                                  ${search.seed}::bigint, ${EXPLORE_KIND_CODES[search.kind]}::integer, ${search.goal}::integer,
+                                  ${search.newDays}::integer, ${search.limit}::integer,
+                                  ${search.collection?.fieldId ?? null}::smallint, ${search.collection ? [...search.collection.options] : null}::smallint[]) c`,
+  );
+  return rows.map(candidateOf);
+});
 
 /** `profile_card()` of many people in one statement; people without a card are left out. */
 export const profileCards = defineQuery({ name: 'deck.cards', statements: 1 }, async (db, userIds: readonly string[]) => {

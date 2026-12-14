@@ -9,6 +9,8 @@ export function signInProblem(error: ApiError, step: 'password' | 'code'): { key
       return { key: step === 'password' ? 'login.error.credentials' : 'login.error.ticket' };
     case 'otp_invalid':
       return error.attemptsLeft === undefined ? { key: 'login.error.code' } : { key: 'login.error.codeLeft', values: { count: error.attemptsLeft } };
+    case 'passkey_invalid':
+      return error.attemptsLeft === undefined ? { key: 'login.error.passkey' } : { key: 'login.error.passkeyLeft', values: { count: error.attemptsLeft } };
     case 'otp_locked':
       return { key: 'login.error.locked' };
     case 'rate_limited':
@@ -22,7 +24,7 @@ export function signInProblem(error: ApiError, step: 'password' | 'code'): { key
     case 'forbidden':
       return { key: 'login.error.origin' };
     case 'conflict':
-      return { key: error.reason === 'enroll_first' ? 'login.error.enrollFirst' : 'common.error.conflict' };
+      return { key: error.reason === 'enroll_first' ? 'login.error.enrollFirst' : error.reason === 'no_passkey' ? 'login.error.noPasskey' : 'common.error.conflict' };
     case 'already_set':
       return { key: 'enroll.alreadySet' };
     case 'bad_request':

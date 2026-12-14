@@ -146,6 +146,8 @@ describe('adminMessageOf', () => {
     const removed = adminMessageOf({ ...storedRow(idAt(5), { flags: 8, body: null, unsendId: idAt(4) }), pending: false }, SUBJECT, FULL_USER_SCOPE, []);
     expect(removed).toMatchObject({ body: null, flags: ['body_removed'] });
     expect(removed.unsentAt).not.toBeNull();
+    // A term let through: flags 1 and 128.
+    expect(adminMessageOf({ ...storedRow(idAt(2), { flags: 1 | 128 }), pending: false }, SUBJECT, FULL_USER_SCOPE, []).flags).toEqual(['risky', 'harsh']);
     // A caller who may not see shadowbans gets no such member at all.
     expect('shadowed' in adminMessageOf({ ...storedRow(idAt(3)), pending: false }, SUBJECT, NARROW, [])).toBe(false);
   });

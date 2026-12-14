@@ -291,6 +291,12 @@ describe.skipIf(!hasInfrastructure)('GET /v1/deck', () => {
     const whole = deckPageSchema.parse((await call(h, '/v1/deck', { token: me.token })).json());
     expect(whole.suggestions).toEqual(['widen_age', 'boost']);
 
+    // Only people active recently: widening that comes first.
+    await db.sql.query(`UPDATE preferences SET active_within = 3 WHERE user_id = $1`, [me.id]);
+    await h.app.account.changed(me.id);
+    const recent = deckPageSchema.parse((await call(h, '/v1/deck', { token: me.token })).json());
+    expect(recent.suggestions).toEqual(['widen_active', 'widen_age', 'boost']);
+
     await queue(me.id, [], { exhaustedAt: Date.now() - 11 * 60_000 });
     const later = deckPageSchema.parse((await call(h, '/v1/deck', { token: me.token })).json());
     expect(later.exhausted).toBe(false);

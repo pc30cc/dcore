@@ -38,6 +38,49 @@ describe('the reports page', () => {
     expect(api.of('GET /v1/admin/reports')[0]?.query).toMatchObject({ view: 'queue', limit: '25' });
   });
 
+  it('names the detector of an automatic report in place of a reporter', async () => {
+    const api = fakeApi({
+      'GET /v1/admin/reports': () =>
+        page([
+          reportSummary('311', { reason: 'spam', reporter: null, detector: 'like_burst' }),
+          reportSummary('312', { reason: 'spam', reporter: null, detector: 'copied_messages' }),
+          reportSummary('313', { reason: 'scam', reporter: null, detector: 'early_links' }),
+          reportSummary('314', { reason: 'fake', reporter: null, detector: 'shared_device' }),
+        ]),
+    });
+    renderPanel('/moderation/reports', api);
+    expect(await screen.findByText('Automatic: like burst')).toBeTruthy();
+    expect(screen.getByText('Automatic: copied messages')).toBeTruthy();
+    expect(screen.getByText('Automatic: links in new conversations')).toBeTruthy();
+    expect(screen.getByText('Automatic: several accounts on one phone')).toBeTruthy();
+    expect(screen.queryByText('Automatic')).toBeNull();
+  });
+
+  it('names the detectors in Persian and Turkish', async () => {
+    const api = fakeApi({
+      'GET /v1/admin/reports': () =>
+        page([
+          reportSummary('311', { reason: 'spam', reporter: null, detector: 'like_burst' }),
+          reportSummary('312', { reason: 'spam', reporter: null, detector: 'copied_messages' }),
+          reportSummary('313', { reason: 'scam', reporter: null, detector: 'early_links' }),
+          reportSummary('314', { reason: 'fake', reporter: null, detector: 'shared_device' }),
+        ]),
+    });
+    renderPanel('/moderation/reports', api, { locale: 'fa' });
+    expect(await screen.findByText('خودکار: لایک انبوه')).toBeTruthy();
+    expect(screen.getByText('خودکار: پیام تکراری')).toBeTruthy();
+    expect(screen.getByText('خودکار: لینک در گفتگوهای تازه')).toBeTruthy();
+    expect(screen.getByText('خودکار: چند حساب روی یک گوشی')).toBeTruthy();
+    resetPanel();
+    signInAs(moderator);
+    window.localStorage.clear();
+    renderPanel('/moderation/reports', api, { locale: 'tr' });
+    expect(await screen.findByText('Otomatik: toplu beğeni')).toBeTruthy();
+    expect(screen.getByText('Otomatik: kopya mesajlar')).toBeTruthy();
+    expect(screen.getByText('Otomatik: yeni sohbetlerde bağlantılar')).toBeTruthy();
+    expect(screen.getByText('Otomatik: tek telefonda birden çok hesap')).toBeTruthy();
+  });
+
   it('loads more with the cursor', async () => {
     const api = listApi();
     renderPanel('/moderation/reports', api);

@@ -4,6 +4,7 @@ export * from './appConfig.js';
 export * from './brand.js';
 export * from './codes.js';
 export * from './deckFilters.js';
+export * from './exploreCollections.js';
 export * from './health.js';
 export * from './ids.js';
 export * from './locale.js';
@@ -11,6 +12,7 @@ export * from './pagination.js';
 export * from './permissions.js';
 export * from './plans.js';
 export * from './problem.js';
+export * from './profileLinks.js';
 export * from './push.js';
 export * from './realtime.js';
 export * from './templates.js';
@@ -20,6 +22,7 @@ export * from './visibility.js';
 export * from './stats.js';
 
 // content
+export * from './help.js';
 export * from './texts.js';
 
 // revenue

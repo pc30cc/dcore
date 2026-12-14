@@ -17,9 +17,16 @@ export const CONFIG_PAGE_KEYS = [
   'onboarding.waitlist',
   'signup.countries',
   'calls.enabled',
+  'chat.gif',
+  'chat.view_once_days',
+  'chat.nudge',
+  'deck.quick_pass_ms',
+  'profile.links',
   'limits.rates',
   'legal.versions',
   'safety.child_safety_contact',
+  'safety.emergency',
+  'spam',
   'retention.deleted_account_days',
   'retention.message_requests_days',
   'retention.unsent_body_hours',
@@ -29,6 +36,8 @@ export const CONFIG_PAGE_KEYS = [
 ] as const satisfies readonly AdminConfigKey[];
 
 export const ROUTING_KEY = 'auth.sms_routing' satisfies AdminConfigKey;
+export const EXPLORE_KEY = 'explore.tabs' satisfies AdminConfigKey;
+export const COLLECTIONS_KEY = 'explore.collections' satisfies AdminConfigKey;
 
 export const appKeys = {
   config: ['app', 'config'] as const,
@@ -36,6 +45,8 @@ export const appKeys = {
   brand: ['app', 'brand'] as const,
   providers: ['app', 'providers'] as const,
   rtc: ['app', 'rtc'] as const,
+  explore: ['content', 'explore'] as const,
+  collections: ['content', 'collections'] as const,
 };
 
 function readConfig(keys: readonly AdminConfigKey[], signal: AbortSignal) {
@@ -46,6 +57,26 @@ export function useAppConfig() {
   return useQuery({
     queryKey: appKeys.config,
     queryFn: ({ signal }) => readConfig(CONFIG_PAGE_KEYS, signal),
+  });
+}
+
+/** The Explore tabs (read with `config.read`, written with `content.write`). */
+export function useExploreTabs() {
+  return useQuery({
+    queryKey: appKeys.explore,
+    queryFn: ({ signal }) => readConfig([EXPLORE_KEY], signal),
+  });
+}
+
+/**
+ * Explore's weekly collections, with the Explore tabs (whether one shows
+ * them): read with `content.read` (or `config.read`), written with
+ * `content.write`.
+ */
+export function useExploreCollections() {
+  return useQuery({
+    queryKey: appKeys.collections,
+    queryFn: ({ signal }) => readConfig([COLLECTIONS_KEY, EXPLORE_KEY], signal),
   });
 }
 
@@ -81,7 +112,7 @@ export function useRtcSettings() {
 
 /** One setting as the API now has it, in every read that holds it. */
 export function storeConfigItem(item: AdminConfigItem): void {
-  for (const key of [appKeys.config, appKeys.routing]) {
+  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections]) {
     queryClient.setQueryData<AdminConfigList>(key, (list) =>
       list
         ? {

@@ -1,5 +1,5 @@
 import type { AdminChatMessage, AdminChatRequest, AdminChatSummary, AdminUserDetail } from '@app/shared';
-import { ArrowLeft, ArrowRight, EyeOff, ImageIcon, Inbox, MessagesSquare, Mic, Phone, PhoneMissed, RefreshCw, SmilePlus, Undo2, Video } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, ImageIcon, Inbox, MessagesSquare, Mic, Phone, PhoneMissed, RefreshCw, SmilePlus, Undo2, Video } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ChatBubble, ChatLine } from '@/components/chat/ChatBubble';
@@ -527,7 +527,11 @@ function ConversationHeader({ chat, fetching, onRefresh }: { chat: AdminChatSumm
 
 // ─── Messages ───────────────────────────────────────────────────────────
 
+/** A view-once photo: only ever a card here (its file is opened once, by its recipient, in the app). */
+const isViewOnce = (message: AdminChatMessage) => message.kind === 'image' && message.flags.includes('view_once');
+
 function quoteOf(message: AdminChatMessage, t: Translate): string | null {
+  if (isViewOnce(message)) return t('chats.media.viewOnce');
   if (message.kind === 'image') return t('chats.media.image');
   if (message.kind === 'voice') return t('chats.media.voice');
   if (message.body === null || message.body === '') return null;
@@ -597,7 +601,14 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
   }
 
   let body: ReactNode = message.body;
-  if (message.kind === 'image' || message.kind === 'voice') {
+  if (isViewOnce(message)) {
+    body = (
+      <span data-testid="view-once" className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 py-1.5 text-muted-foreground">
+        <Eye className="size-4 shrink-0" aria-hidden="true" />
+        {t('chats.media.viewOnce')}
+      </span>
+    );
+  } else if (message.kind === 'image' || message.kind === 'voice') {
     const Icon = message.kind === 'image' ? ImageIcon : Mic;
     body = (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -621,7 +632,7 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
       tone={message.from === 'subject' ? 'end' : 'start'}
       label={<bdi>{name}</bdi>}
       kind={message.kind === 'image' || message.kind === 'voice' ? undefined : message.kind}
-      flags={message.flags.filter((flag) => flag !== 'body_removed')}
+      flags={message.flags.filter((flag) => flag !== 'body_removed' && flag !== 'view_once')}
       badges={badges}
       quote={
         reply ? (

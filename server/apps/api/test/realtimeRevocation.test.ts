@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { realtimeEnvelope, realtimeTokenSchema, userChannel } from '@app/shared';
+import { BROADCAST_CHANNEL, realtimeEnvelope, realtimeTokenSchema, userChannel } from '@app/shared';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSubscribeProxy, type SubscribeProxy } from '../src/realtime/subscribeProxy.js';
@@ -312,6 +312,40 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     const id = await publish(user);
     await eventually(() => (delivered(client, id) ? true : undefined), 3_000, 'the publication');
     expect(await presence(user)).toBe(1);
+  });
+
+  it('the shared channel: a connected person subscribes without the check and receives config, and can do nothing else there', async () => {
+    const user = await seedUser(h, { name: 'E2E Shared' });
+    const res = await call(h, '/v1/realtime/token', { method: 'POST', token: user.token });
+    const token = realtimeTokenSchema.parse(res.json());
+    expect(token.broadcast).toBe(BROADCAST_CHANNEL);
+    const client = await live(user, token.token);
+    // Taken with the subscribe check down: the shared channel never asks it.
+    await proxy.close();
+    let shared: Frame;
+    try {
+      shared = await client.subscribe(token.broadcast!);
+    } finally {
+      await startProxy();
+    }
+    expect(shared['subscribe'], JSON.stringify(shared)).toBeDefined();
+    // It is the namespace's only channel: any other name there is refused (channel_regex), check or no check.
+    for (const channel of [`${BROADCAST_CHANNEL.split(':')[0]}:other`, `${BROADCAST_CHANNEL}2`, `${BROADCAST_CHANNEL.split(':')[0]}:`]) {
+      const refused = await client.subscribe(channel);
+      expect(refused['subscribe'], channel).toBeUndefined();
+      expect(refused['error'], `${channel}: ${JSON.stringify(refused)}`).toMatchObject({ code: 107 });
+    }
+    const envelope = realtimeEnvelope('config', h.app.ids.nextId(), Date.now(), { v: 7 });
+    await h.app.realtime!.publish(BROADCAST_CHANNEL, envelope);
+    await eventually(() => (delivered(client, envelope.id) ? true : undefined), 3_000, 'the config event');
+    // No publishing, presence or history for a client, and no channel of the namespace is anyone's.
+    for (const command of [{ publish: { channel: BROADCAST_CHANNEL, data: { t: 'config' } } }, { presence: { channel: BROADCAST_CHANNEL } }, { history: { channel: BROADCAST_CHANNEL, limit: 10 } }]) {
+      const reply = await client.command(command);
+      expect(reply['error'], JSON.stringify(reply)).toBeDefined();
+    }
+    // Centrifugo keeps no history there: nothing to recover from a position.
+    const history = await serverApi('history', { channel: BROADCAST_CHANNEL, limit: 10 });
+    expect(JSON.stringify(history)).not.toContain(envelope.id);
   });
 
   it("refuses someone else's channel", async () => {

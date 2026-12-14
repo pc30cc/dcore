@@ -5,9 +5,11 @@ import {
   SeenFilter,
   flagApplies,
   jobId,
+  LIKE_BUCKET_TTL_SECONDS,
   likeWeeks,
   loadCards,
   readDeck,
+  readShowCounts,
   releaseDeckLock,
   takeDeckLock,
   utcDay,
@@ -26,22 +28,37 @@ import { bestPlanKey, deckSettingsOf, planHas, type DeckSettings, type DeckWeigh
  * runs low (`GET /v1/deck`) or is gone (a change of preferences):
  *
  * 1. Valkey: the refill guard (`deck:lock:<uid>`), the queue as it is, the
- *    like buckets (likers and super likers) and `lk:ready`, the seen filter.
+ *    like buckets (likers and super likers), the priority likers
+ *    (`lkp:<uid>`) and `lk:ready`, the seen filter; then, in one pipeline,
+ *    the boosted (`bst:<r5>`) and spotlighted (`spt:<r5>`) people of the
+ *    viewer's r5 cells.
  * 2. One read of the viewer (`deck_viewer()`): cell, preferences, plans;
  *    the likers too while the buckets are being rebuilt (lk:ready absent;
  *    the rebuild is queued).
  * 3. The search cells (h3-js), then one statement: a page of the pool
  *    (`deck_candidates()`, the shortest activity window first, widened only
- *    while the page comes back short) together with the injected people
+ *    while the page comes back short, never past the person's "active
+ *    recently" days when set) together with the injected people
  *    under the same rules: the queued entries (re-checked, their versions
- *    refreshed), super likers, a sample of likers, people boosted in the
- *    viewer's r5 cells. The pool's keyset cursor is kept with the queue, so
+ *    refreshed), super likers, priority likers, a sample of likers, people boosted
+ *    or spotlighted in the viewer's r5 cells. The pool's keyset cursor is kept with the queue, so
  *    the next refill continues where this one stopped; at the end of the
  *    pool it starts over (seen people are dropped by the filter).
- * 4. In memory: seen people dropped, advanced filters, the score of docs/10
+ * 4. In memory: seen people dropped, advanced filters, the daily show cap
+ *    (`daily_show_cap`, when above 0: today's shows of the candidates from
+ *    `shw:<day>:<bucket>` in kv-cache, one `HMGET` per bucket, read beside
+ *    the kv-core lookups; people at or over it are left out, except likers
+ *    and people boosted or spotlighted now), the score
  *    with the panel's weights (inbound load from the candidates' like
- *    buckets, boosts from `bst:<r5>`), the diversity pass; super likers go
- *    first, then the best until the queue holds `queue_size`.
+ *    buckets, boosts from `bst:<r5>`), the diversity pass. The spotlighted
+ *    people who pass every filter go first, nearest first, at most
+ *    `SPOTLIGHT_FIRST`; then super likers, then priority likers (the newest
+ *    `INJECT_PRIORITY`), then one place at a time until the queue holds
+ *    `queue_size`: with the chance `liker_chance` (drawn per place from the
+ *    viewer's seed) the best remaining liker, else the best remaining
+ *    candidate ({@link likersSooner}). A
+ *    spotlighted person beyond those is queued only as the page would have
+ *    queued them anyway; every spotlighted person carries the boosted flag.
  * 5. The cards of everyone queued: cached ones from one MGET, the rest built
  *    in one statement and cached.
  * 6. One transaction on kv-cache writes the queue and its metadata.
@@ -161,7 +178,17 @@ export function weightsFor(settings: DeckSettings, viewer: { userId: string; cou
 
 export type RefillResult =
   | { outcome: 'locked' }
-  | { outcome: 'preview'; trial: boolean; pool: number; seenDropped: number; filteredOut: number; likersHidden: number; current: PreviewEntry[]; proposed: PreviewEntry[] | null }
+  | {
+      outcome: 'preview';
+      trial: boolean;
+      pool: number;
+      seenDropped: number;
+      filteredOut: number;
+      likersHidden: number;
+      capped: number;
+      current: PreviewEntry[];
+      proposed: PreviewEntry[] | null;
+    }
   | { outcome: 'not_eligible'; reason: string }
   | {
       outcome: 'refilled';
@@ -173,6 +200,7 @@ export type RefillResult =
       injectedRows: number;
       seenDropped: number;
       filteredOut: number;
+      capped: number;
       cardsBuilt: number;
       pages: number;
       exhausted: boolean;
@@ -181,15 +209,31 @@ export type RefillResult =
 
 /** Likers sampled into the injected part (the rest still arrive through the pool). */
 export const INJECT_LIKERS = 300;
+/** Priority likers injected and put in front per refill (the newest likes). */
+export const INJECT_PRIORITY = 50;
 /** Boosted people injected per refill. */
 export const INJECT_BOOSTED = 300;
+/** Spotlighted people read per r5 cell (`spt:<cell>`). */
+export const SPOTLIGHT_READ = 20;
+/** Spotlighted people put first in a refill's new entries, nearest first. */
+export const SPOTLIGHT_FIRST = 3;
 const NEWCOMER_MS = 7 * 86_400_000;
 /** `discovery.flags` bit of a person who hides their distance. */
 const DISCOVERY_HIDE_DISTANCE = 4;
 const DAY_MS = 86_400_000;
 const LK_REBUILD_SLOT_MS = 10 * 60_000;
 
-function idleDays(activeOn: string, today: string): number {
+/** The longest idleness the refill reaches: the panel's `max_idle_days`, or the person's "active recently" days when shorter. */
+export function idleLimitOf(maxIdleDays: number, activeWithin: number | null | undefined): number {
+  return activeWithin !== null && activeWithin !== undefined && activeWithin > 0 ? Math.min(activeWithin, maxIdleDays) : maxIdleDays;
+}
+
+/** The activity windows the refill widens through: the panel's steps below the limit, then the limit. */
+export function idleWalkOf(idleSteps: readonly number[], limit: number): number[] {
+  return [...new Set([...idleSteps.filter((s) => s < limit), limit])].sort((a, b) => a - b);
+}
+
+export function idleDays(activeOn: string, today: string): number {
   return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${activeOn}T00:00:00Z`)) / DAY_MS));
 }
 
@@ -207,12 +251,63 @@ function sample(ids: readonly string[], n: number, seed: string): string[] {
   return [...ids].sort((a, b) => Number(((BigInt(a) ^ s) % 1_000_003n) - ((BigInt(b) ^ s) % 1_000_003n)) || (a < b ? -1 : 1)).slice(0, n);
 }
 
+/** Nearest first (an unknown distance last), then the per-viewer seeded order. */
+function nearestFirst(a: DeckCandidate, b: DeckCandidate): number {
+  const x = a.distanceM ?? Number.POSITIVE_INFINITY;
+  const y = b.distanceM ?? Number.POSITIVE_INFINITY;
+  if (x !== y) return x < y ? -1 : 1;
+  const p = BigInt(a.tie);
+  const q = BigInt(b.tie);
+  return p !== q ? (p < q ? -1 : 1) : a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
+}
+
+const GOLDEN_GAMMA = 0x9e3779b97f4a7c15n;
+
+/** Uniform in [0, 1) for one place of a refill: splitmix64 over the viewer's seed of the day and the place. */
+export function placeDraw(seed: string, place: number): number {
+  let z = BigInt.asUintN(64, BigInt.asUintN(64, BigInt(seed)) + BigInt(place + 1) * GOLDEN_GAMMA);
+  z = BigInt.asUintN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+  z = BigInt.asUintN(64, (z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+  z ^= z >> 31n;
+  return Number(z >> 11n) / 2 ** 53;
+}
+
+/**
+ * Fills `room` places from `ordered` (best first), one place at a time: with
+ * the chance `chance` (drawn by {@link placeDraw} for that place) the place
+ * takes the first remaining item `isLiker` holds for, else the first
+ * remaining item. A liker not drawn forward keeps its own place in the
+ * order. At 0 it is `ordered.slice(0, room)`; at 1 every liker comes first.
+ */
+export function likersSooner<T>(ordered: readonly T[], isLiker: (item: T) => boolean, room: number, chance: number, seed: string): T[] {
+  if (room <= 0) return [];
+  if (!(chance > 0)) return ordered.slice(0, room);
+  const taken = new Array<boolean>(ordered.length).fill(false);
+  const likerAt: number[] = [];
+  ordered.forEach((item, i) => {
+    if (isLiker(item)) likerAt.push(i);
+  });
+  const out: T[] = [];
+  let liker = 0;
+  let any = 0;
+  for (let place = 0; out.length < room; place += 1) {
+    while (liker < likerAt.length && taken[likerAt[liker]!]) liker += 1;
+    while (any < ordered.length && taken[any]) any += 1;
+    if (any >= ordered.length) break;
+    const pick = liker < likerAt.length && placeDraw(seed, place) < chance ? likerAt[liker]! : any;
+    taken[pick] = true;
+    out.push(ordered[pick]!);
+  }
+  return out;
+}
+
 /** Uniform in [0, 1) from the row's seeded hash (`tie`): the per-viewer shuffle. */
 function shuffleOf(tie: string): number {
   return Number(BigInt.asUintN(20, BigInt(tie))) / 2 ** 20;
 }
 
-function eligible(viewer: DeckViewer | null): string | null {
+/** Why a viewer gets no deck (or Explore list), or null. */
+export function eligible(viewer: DeckViewer | null): string | null {
   if (!viewer) return 'missing';
   if (viewer.status !== 3) return 'status';
   if (!viewer.preferences) return 'preferences';
@@ -239,6 +334,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     const core = redis.pipeline().exists(keys.likesReady()).get(keys.catalogueVersion());
     for (const w of weeks) core.smembers(keys.likesIn(userId, w));
     for (const w of weeks) core.smembers(keys.likesInSuper(userId, w));
+    core.zrevrangebyscore(keys.likesPriority(userId), '+inf', Math.floor(now - LIKE_BUCKET_TTL_SECONDS * 1000), 'WITHSCORES');
     const [coreReplies, existing, seen] = await Promise.all([
       core.exec(),
       preview ? { ids: [] as string[], meta: new Map<string, never>(), cursor: null } : readDeck(cache, keys, userId),
@@ -259,6 +355,10 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       for (const id of coreReplies[2 + i]![1] as string[]) bucketLikers.add(id);
       for (const id of coreReplies[2 + weeks.length + i]![1] as string[]) bucketSuper.add(id);
     });
+    // Newest priority like first.
+    const priorityReply = coreReplies[2 + 2 * weeks.length]![1] as string[];
+    const priorityOrder: string[] = [];
+    for (let i = 0; i < priorityReply.length; i += 2) priorityOrder.push(priorityReply[i]!);
     if (!lkReady && !preview) {
       // The buckets are incomplete (Valkey lost them): rebuild them; meanwhile the likers come from PostgreSQL.
       await addJob(redis, context.config.queuePrefix, 'maint', 'lk-rebuild', jobId('lk-rebuild', Math.floor(now / LK_REBUILD_SLOT_MS)), {}).catch(
@@ -284,28 +384,36 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     for (const id of superLikers) likers.add(id);
     likers.delete(userId);
     superLikers.delete(userId);
+    // Priority likers who still wait for an answer (a pass or a match took the others out of the likers).
+    const priorityLikers = new Set(priorityOrder.filter((id) => likers.has(id) && !superLikers.has(id) && id !== userId).slice(0, INJECT_PRIORITY));
     const seeLikes = planHas(settings, v.plans ?? [], 'see_likes');
 
-    // Boosted people in the viewer's r5 cells (kv-core), injected whatever their activity order.
+    // Boosted and spotlighted people in the viewer's r5 cells (kv-core, one pipeline), injected whatever their activity order.
     const boostedIds = new Set<string>();
+    const spotlightedIds = new Set<string>();
     if (area.res === 5 && area.cells.length > 0) {
       const boosts = redis.pipeline();
       for (const cell of area.cells) boosts.zrangebyscore(keys.boosted(cell), now, '+inf', 'LIMIT', 0, 50);
-      for (const [error, ids] of (await boosts.exec()) ?? []) if (!error) for (const id of ids as string[]) boostedIds.add(id);
+      for (const cell of area.cells) boosts.zrangebyscore(keys.spotlighted(cell), now, '+inf', 'LIMIT', 0, SPOTLIGHT_READ);
+      ((await boosts.exec()) ?? []).forEach(([error, ids], i) => {
+        if (!error) for (const id of ids as string[]) (i < area.cells.length ? boostedIds : spotlightedIds).add(id);
+      });
       boostedIds.delete(userId);
+      spotlightedIds.delete(userId);
     }
 
     const keptIds = existing.ids.filter((id) => existing.meta.has(id));
     const queued = new Set(existing.ids);
     const unseen = (id: string) => !queued.has(id) && !seen.has(id);
-    const only = [
-      ...new Set([
-        ...keptIds,
-        ...[...superLikers].filter(unseen),
-        ...sample([...likers].filter(unseen), INJECT_LIKERS, seed),
-        ...[...boostedIds].filter(unseen).slice(0, INJECT_BOOSTED),
-      ]),
-    ];
+    // Who the page injects without the spotlight; the spotlighted people are checked by the same statement.
+    const injectedIds = new Set([
+      ...keptIds,
+      ...[...superLikers].filter(unseen),
+      ...[...priorityLikers].filter(unseen),
+      ...sample([...likers].filter(unseen), INJECT_LIKERS, seed),
+      ...[...boostedIds].filter(unseen).slice(0, INJECT_BOOSTED),
+    ]);
+    const only = [...new Set([...injectedIds, ...[...spotlightedIds].filter(unseen)])];
 
     const search: DeckSearch = {
       viewerId: userId,
@@ -322,20 +430,20 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     // The pool's position, moved by every page (an object: the page reader below assigns it).
     const at: { cursor: PoolCursor | null } = { cursor: started?.fingerprint === fingerprint ? started : null };
     const limit = settings.refill.fetch_limit;
-    const steps = [...new Set([...settings.refill.idle_steps.filter((s) => s < settings.refill.max_idle_days), settings.refill.max_idle_days])].sort(
-      (a, b) => a - b,
-    );
+    // The person's "active recently" cut ends the walk early, and bounds the injected people too.
+    const maxIdleDays = idleLimitOf(settings.refill.max_idle_days, prefs.activeWithin);
+    const steps = idleWalkOf(settings.refill.idle_steps, maxIdleDays);
 
     const pool: DeckCandidate[] = [];
     const injected: DeckCandidate[] = [];
     let pages = 0;
     let ended = false;
-    const fetchPage = async (maxIdleDays: number, want: number): Promise<number> => {
+    const fetchPage = async (idleWindow: number, want: number): Promise<number> => {
       const rows = await deckCandidates(
         pg,
         search,
-        { maxIdleDays, after: at.cursor ? { activeOn: at.cursor.activeOn, tie: at.cursor.tie } : null, limit: want },
-        pages === 0 ? { ids: only, maxIdleDays: settings.refill.max_idle_days } : null,
+        { maxIdleDays: idleWindow, after: at.cursor ? { activeOn: at.cursor.activeOn, tie: at.cursor.tie } : null, limit: want },
+        pages === 0 ? { ids: only, maxIdleDays } : null,
       );
       pages += 1;
       const page = rows.filter((r) => !r.injected);
@@ -373,7 +481,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       if (row && passesFilters({ attrs: row.attrs, heightCm: row.heightCm }, filters)) kept.push(row);
     }
     const keptSet = new Set(kept.map((r) => r.userId));
-    const fresh: DeckCandidate[] = [];
+    const passed: DeckCandidate[] = [];
     for (const row of rowsById.values()) {
       if (keptSet.has(row.userId) || queued.has(row.userId)) continue;
       if (seen.has(row.userId)) {
@@ -384,24 +492,53 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
         filteredOut += 1;
         continue;
       }
-      fresh.push(row);
+      passed.push(row);
     }
+    // The spotlighted people who passed every filter: the nearest go first. The others stay only where
+    // the page has them anyway (the pool or another injection), so the rest of the page is as without them.
+    const spotlightFirst = passed.filter((row) => spotlightedIds.has(row.userId)).sort(nearestFirst).slice(0, SPOTLIGHT_FIRST);
+    const firstIds = new Set(spotlightFirst.map((row) => row.userId));
+    const inPool = new Set(pool.map((row) => row.userId));
+    const fresh = passed.filter((row) => firstIds.has(row.userId) || !spotlightedIds.has(row.userId) || injectedIds.has(row.userId) || inPool.has(row.userId));
 
-    // Inbound load (unanswered likes waiting for each candidate) and running boosts, from kv-core.
+    // The day's show cap (kv-cache), only while it is on: today's shows of the candidates it may leave out (no
+    // liker, nobody known to be boosted or spotlighted), read beside the kv-core lookups below. Unreadable, it
+    // leaves nobody out.
+    const showCap = settings.refill.daily_show_cap;
+    const capCandidates = showCap > 0 ? fresh.filter((row) => !likers.has(row.userId) && !boostedIds.has(row.userId) && !spotlightedIds.has(row.userId)).map((row) => row.userId) : [];
+    const showsRead =
+      capCandidates.length > 0
+        ? readShowCounts(cache, keys, capCandidates, now).catch((error: unknown) => {
+            log.warn({ err: error }, 'deck refill: show counts unreadable; nobody is capped this time');
+            return new Map<string, number>();
+          })
+        : Promise.resolve(new Map<string, number>());
+
+    // Inbound load (unanswered likes waiting for each candidate), running boosts and spotlights, from kv-core.
     const loads = new Map<string, number>();
     const boosted = new Set<string>(boostedIds);
+    // The boosted flag of the cards (a running boost also counts in the score; a spotlight only in the flag).
+    const spotlit = new Set<string>(spotlightedIds);
     if (fresh.length > 0) {
       const lookups = redis.pipeline();
       for (const row of fresh) for (const w of weeks) lookups.scard(keys.likesIn(row.userId, w));
       const byCell = new Map<string, string[]>();
+      const spotByCell = new Map<string, string[]>();
       for (const row of fresh) {
-        if (boosted.has(row.userId)) continue;
-        const ids = byCell.get(row.cellR5) ?? [];
-        ids.push(row.userId);
-        byCell.set(row.cellR5, ids);
+        for (const [known, groups] of [
+          [boosted, byCell],
+          [spotlit, spotByCell],
+        ] as const) {
+          if (known.has(row.userId)) continue;
+          const ids = groups.get(row.cellR5) ?? [];
+          ids.push(row.userId);
+          groups.set(row.cellR5, ids);
+        }
       }
       const cells = [...byCell.entries()];
+      const spotCells = [...spotByCell.entries()];
       for (const [cell, ids] of cells) lookups.zmscore(keys.boosted(cell), ...ids);
+      for (const [cell, ids] of spotCells) lookups.zmscore(keys.spotlighted(cell), ...ids);
       const replies = (await lookups.exec()) ?? [];
       fresh.forEach((row, i) => {
         let n = 0;
@@ -412,15 +549,31 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
         loads.set(row.userId, n);
       });
       let at = fresh.length * weeks.length;
-      for (const [, ids] of cells) {
-        const [error, scores] = replies[at] ?? [null, []];
-        at += 1;
-        if (error) continue;
-        (scores as (string | null)[]).forEach((score, j) => {
-          if (score !== null && Number(score) > now) boosted.add(ids[j]!);
-        });
+      for (const [groups, into] of [
+        [cells, boosted],
+        [spotCells, spotlit],
+      ] as const) {
+        for (const [, ids] of groups) {
+          const [error, scores] = replies[at] ?? [null, []];
+          at += 1;
+          if (error) continue;
+          (scores as (string | null)[]).forEach((score, j) => {
+            if (score !== null && Number(score) > now) into.add(ids[j]!);
+          });
+        }
       }
     }
+    const flaggedBoosted = (id: string) => boosted.has(id) || spotlit.has(id);
+    const shows = await showsRead;
+    let capped = 0;
+    const candidates =
+      shows.size === 0
+        ? fresh
+        : fresh.filter((row) => {
+            if ((shows.get(row.userId) ?? 0) < showCap || likers.has(row.userId) || flaggedBoosted(row.userId)) return true;
+            capped += 1;
+            return false;
+          });
 
     const nowDate = new Date(now);
     const inputOf = (row: DeckCandidate): ScoreInput => ({
@@ -446,7 +599,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       // are left out of both lists before they are ordered, and only counted. The others are
       // ordered and cut on the figures shown (`previewList`): the distance term follows the band
       // and a hidden distance has none, so a rank gives no more of a distance than its row does.
-      const listed = fresh.filter((row) => !likers.has(row.userId));
+      const listed = candidates.filter((row) => !likers.has(row.userId));
       const listOf = (weights: DeckWeights): PreviewEntry[] => {
         const c = ctxOf(weights);
         const candidates = listed.map((row): PreviewCandidate => {
@@ -455,7 +608,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
             input,
             parts: { ...scoreParts(input, c), shuffle: weights.shuffle * shuffleOf(row.tie) },
             hidesDistance: (row.flags & DISCOVERY_HIDE_DISTANCE) !== 0,
-            boosted: boosted.has(row.userId),
+            boosted: flaggedBoosted(row.userId),
             tie: row.tie,
           };
         });
@@ -467,24 +620,31 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
         pool: pool.length + injected.length,
         seenDropped,
         filteredOut,
-        likersHidden: fresh.filter((row) => likers.has(row.userId)).length,
+        likersHidden: candidates.filter((row) => likers.has(row.userId)).length,
+        capped,
         current: listOf(chosen.weights),
         proposed: preview.weights ? listOf(preview.weights) : null,
       };
     }
-    const scored = fresh.map((row) => {
+    const scored = candidates.map((row) => {
       const input = inputOf(row);
       return { row, input, score: scoreOf(input, ctx) + chosen.weights.shuffle * shuffleOf(row.tie) };
     });
-    const rowOf = new Map(fresh.map((row) => [row.userId, row]));
-    const front = scored
-      .filter((s) => superLikers.has(s.row.userId))
-      .sort((a, b) => b.score - a.score)
-      .map((s) => s.row);
+    const rowOf = new Map(candidates.map((row) => [row.userId, row]));
+    const byScore = (a: { score: number }, b: { score: number }) => b.score - a.score;
+    // The spotlight before any injection, then super likers, then priority likers.
+    const front = [
+      ...spotlightFirst,
+      ...[
+        ...scored.filter((s) => superLikers.has(s.row.userId) && !firstIds.has(s.row.userId)).sort(byScore),
+        ...scored.filter((s) => priorityLikers.has(s.row.userId) && !firstIds.has(s.row.userId)).sort(byScore),
+      ].map((s) => s.row),
+    ];
+    const inFront = (id: string) => firstIds.has(id) || superLikers.has(id) || priorityLikers.has(id);
     const room = Math.max(0, settings.refill.queue_size - kept.length - front.length);
-    const back = diversify(scored.filter((s) => !superLikers.has(s.row.userId)).map((s) => ({ input: s.input, score: s.score })))
-      .slice(0, room)
-      .map((input) => rowOf.get(input.userId)!);
+    const ordered = diversify(scored.filter((s) => !inFront(s.row.userId)).map((s) => ({ input: s.input, score: s.score })));
+    // Likers sooner: each place after the front may take the best remaining liker (`liker_chance`, seeded per place).
+    const back = likersSooner(ordered, (input) => likers.has(input.userId), room, settings.refill.liker_chance, seed).map((input) => rowOf.get(input.userId)!);
 
     // Cards for everyone queued (kept ones are usually cached).
     const queuedRows = [...front, ...kept, ...back];
@@ -504,7 +664,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
         (superLiker || (seeLikes && likers.has(row.userId)) ? DeckFlag.likesYou : 0) |
         (superLiker ? DeckFlag.superliked : 0) |
         (idleDays(row.activeOn, today) <= 1 ? DeckFlag.activeRecently : 0) |
-        (boosted.has(row.userId) ? DeckFlag.boosted : 0);
+        (flaggedBoosted(row.userId) ? DeckFlag.boosted : 0);
       return { userId: row.userId, version: card.v, km: row.distanceM === null ? null : row.distanceM / 1_000, flags };
     };
     const entries = (rows: readonly DeckCandidate[]) => rows.map(entryOf).filter((e): e is DeckEntry => e !== null);
@@ -525,7 +685,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       exhaustedAt: added === 0 ? now : null,
     });
     log.info(
-      { kept: keptEntries.length, dropped: dropped.length, added, pool: pool.length, injected: injected.length, seenDropped, filteredOut, pages, built: loaded.built },
+      { kept: keptEntries.length, dropped: dropped.length, added, pool: pool.length, injected: injected.length, seenDropped, filteredOut, capped, pages, built: loaded.built },
       'deck refilled',
     );
     return {
@@ -538,6 +698,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       injectedRows: injected.length,
       seenDropped,
       filteredOut,
+      capped,
       cardsBuilt: loaded.built,
       pages,
       exhausted: added === 0 && keptEntries.length === 0,

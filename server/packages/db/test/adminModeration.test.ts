@@ -14,9 +14,14 @@ import {
   adminReportListStatement,
   adminTextQueue,
   adminTextQueueStatement,
+  chatEvidenceRecordings,
   createPool,
+  evidenceRecordingOf,
+  ownReports,
+  ownReportsStatement,
   runMigrations,
   sweepReportEvidence,
+  sweepReportEvidenceRows,
   sweepReportEvidenceStatement,
   type Pool,
   type SqlFragment,
@@ -323,6 +328,96 @@ describe.skipIf(!hasDatabase)('admin moderation (migration 0027)', () => {
     }
   });
 
+  it('marks a person’s report told when it closes as actioned or dismissed, once; never a duplicate close or a detector’s report', async (ctx) => {
+    if (!ready) ctx.skip();
+    const notified = (id: string) => scalar<boolean>(`SELECT reporter_notified AS v FROM reports WHERE id = $1`, [id]);
+    const target = await person();
+    const [ana, ben, cem, dia] = [await person(), await person(), await person(), await person()];
+    const cases: { reporterId: string | null; status: 3 | 4 | 5; resolution: number; told: boolean }[] = [
+      { reporterId: ana, status: 3, resolution: 2, told: true },
+      { reporterId: ben, status: 4, resolution: 11, told: true },
+      { reporterId: cem, status: 5, resolution: 13, told: false },
+      { reporterId: null, status: 3, resolution: 5, told: false },
+    ];
+    for (const c of cases) {
+      const id = await report(target, { reporterId: c.reporterId, reason: 7 });
+      const closed = await adminCloseReports(pool, { reportId: id, status: c.status, resolution: c.resolution, adminId, sameTarget: false, retentionDays: 30 });
+      if (closed.outcome !== 'closed') throw new Error(closed.outcome);
+      expect(closed.told, JSON.stringify(c)).toEqual(c.told ? [{ reportId: id, reporterId: c.reporterId, status: c.status }] : []);
+      expect(closed.reports.map((r) => [r.id, r.reporterNotified])).toEqual([[id, c.told]]);
+      expect(await notified(id)).toBe(c.told);
+    }
+    // A row already marked is not told again (its push went with the first mark).
+    const marked = await report(target, { reporterId: dia, reason: 7 });
+    await client.query(`UPDATE reports SET reporter_notified = true WHERE id = $1`, [marked]);
+    const again = await adminCloseReports(pool, { reportId: marked, status: 3, resolution: 6, adminId, sameTarget: false, retentionDays: 30 });
+    expect(again).toMatchObject({ outcome: 'closed', told: [], reports: [{ id: marked, reporterNotified: true }] });
+    expect(await notified(marked)).toBe(true);
+  });
+
+  it('marks every person’s report a close of the person’s other open reports closes, and only those', async (ctx) => {
+    if (!ready) ctx.skip();
+    const target = await person();
+    const [ana, ben, cem, dia] = [await person(), await person(), await person(), await person()];
+    const asked = await report(target, { reporterId: ana });
+    const sibling = await report(target, { reporterId: ben });
+    const detector = await report(target);
+    const marked = await report(target, { reporterId: cem });
+    await client.query(`UPDATE reports SET reporter_notified = true WHERE id = $1`, [marked]);
+    // Left open: another reason.
+    const spam = await report(target, { reporterId: dia, reason: 7 });
+    const closed = await adminCloseReports(pool, { reportId: asked, status: 4, resolution: 12, adminId, sameTarget: true, retentionDays: 30 });
+    if (closed.outcome !== 'closed') throw new Error(closed.outcome);
+    expect(closed.reports.map((r) => r.id).sort()).toEqual([asked, sibling, detector, marked].sort());
+    expect(closed.told).toEqual([
+      { reportId: asked, reporterId: ana, status: 4 },
+      { reportId: sibling, reporterId: ben, status: 4 },
+    ]);
+    const { rows } = await client.query<{ id: string; reporter_notified: boolean; status: number }>(
+      `SELECT id::text, reporter_notified, status FROM reports WHERE id = ANY($1::bigint[]) ORDER BY id`,
+      [[asked, sibling, detector, marked, spam]],
+    );
+    expect(rows.map((r) => [r.id, r.status, r.reporter_notified])).toEqual([
+      [asked, 4, true],
+      [sibling, 4, true],
+      [detector, 4, false],
+      [marked, 4, true],
+      [spam, 1, false],
+    ]);
+    // A duplicate close of a batch tells nobody.
+    const other = await person();
+    const first = await report(other, { reporterId: ana });
+    const second = await report(other, { reporterId: ben });
+    const dup = await adminCloseReports(pool, { reportId: first, status: 5, resolution: 13, adminId, sameTarget: true, retentionDays: 30 });
+    expect(dup).toMatchObject({ outcome: 'closed', told: [] });
+    if (dup.outcome === 'closed') expect(dup.reports.map((r) => [r.id, r.reporterNotified])).toEqual([[first, false], [second, false]]);
+  });
+
+  it('reads the reports a person filed, newest first, from reports_reporter_idx, and nobody else’s', async (ctx) => {
+    if (!ready) ctx.skip();
+    const reporter = await person();
+    const other = await person();
+    const [t1, t2, t3] = [await person(), await person(), await person()];
+    const open = await report(t1, { reporterId: reporter, reason: 1 });
+    const actioned = await report(t2, { reporterId: reporter, status: 3 });
+    const dismissed = await report(t3, { reporterId: reporter, status: 4, reason: 99 });
+    await report(t1, { reporterId: other });
+    await report(t2);
+    const rows = await ownReports(pool, reporter, 50);
+    expect(rows.map((r) => [r.id, r.status, r.reason])).toEqual([
+      [dismissed, 4, 99],
+      [actioned, 3, 2],
+      [open, 1, 1],
+    ]);
+    expect(rows[0]!.resolvedAtMs).toBeGreaterThan(0);
+    expect(rows[2]!.resolvedAtMs).toBeNull();
+    expect((await ownReports(pool, reporter, 2)).map((r) => r.id)).toEqual([dismissed, actioned]);
+    expect(await ownReports(pool, t1, 20)).toEqual([]);
+    const text = await plan(ownReportsStatement(reporter, 21));
+    expect(text, text).toMatch(/Index Scan Backward using reports_reporter_idx on reports r/);
+    expect(text, text).not.toMatch(/Sort/);
+  });
+
   it('files once and holds the account and the conversation; holds are created and released by hand', async (ctx) => {
     if (!ready) ctx.skip();
     const target = await person();
@@ -402,6 +497,34 @@ describe.skipIf(!hasDatabase)('admin moderation (migration 0027)', () => {
     expect(await sweepReportEvidence(pool, 500)).toEqual([]);
     await client.query(`UPDATE legal_holds SET released_at = now() WHERE id = $1`, [hold]);
     expect(await sweepReportEvidence(pool, 500)).toEqual([held]);
+  });
+
+  it('finds the voice messages of a filing’s chat evidence, and says which swept reports kept any', async (ctx) => {
+    if (!ready) ctx.skip();
+    const target = await person();
+    const voiced = await report(target, { status: 3 });
+    const silent = await report(target, { status: 3 });
+    const body = '{"v":1,"mt":"audio/mp4","ms":4200}';
+    const evidence = {
+      v: 1,
+      chat: [
+        { filingId: '11', conversationId: '501', takenAtMs: 1, messages: [{ id: '21', kind: 3, refId: '701', body }, { id: '22', kind: 1, body: 'hi' }, { id: '23', kind: 3, body }] },
+        { filingId: '12', conversationId: '502', takenAtMs: 2, messages: [{ id: '24', kind: 3, refId: '702', body }] },
+      ],
+    };
+    await client.query(`UPDATE reports SET evidence = $2::jsonb, evidence_purge_at = now() - interval '1 day' WHERE id = $1`, [voiced, JSON.stringify(evidence)]);
+    await client.query(`UPDATE reports SET evidence = '{"v": 1, "chat": [{"filingId": "13", "messages": [{"id": "25", "kind": 1, "body": "x"}]}]}', evidence_purge_at = now() - interval '1 day' WHERE id = $1`, [silent]);
+    expect(await chatEvidenceRecordings(pool, voiced, '11')).toEqual([{ matchId: '501', mediaId: '701', body }]);
+    expect(await chatEvidenceRecordings(pool, voiced, '12')).toEqual([{ matchId: '502', mediaId: '702', body }]);
+    expect(await chatEvidenceRecordings(pool, silent, '13')).toEqual([]);
+    expect(await evidenceRecordingOf(pool, voiced, '24')).toEqual({ matchId: '502', mediaId: '702', body });
+    // A text message, a voice message without its media id, another report's message: none.
+    expect(await evidenceRecordingOf(pool, voiced, '22')).toBeNull();
+    expect(await evidenceRecordingOf(pool, voiced, '23')).toBeNull();
+    expect(await evidenceRecordingOf(pool, silent, '21')).toBeNull();
+    const swept = new Map((await sweepReportEvidenceRows(pool, 500)).map((r) => [r.id, r.recordings]));
+    expect([swept.get(voiced), swept.get(silent)]).toEqual([true, false]);
+    expect(await evidenceRecordingOf(pool, voiced, '24')).toBeNull();
   });
 
   it('keeps the evidence while a hold keeps the reported account, the reporter’s or the conversation, whatever report the hold names', async (ctx) => {

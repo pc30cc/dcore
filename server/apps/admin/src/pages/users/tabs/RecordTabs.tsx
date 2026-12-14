@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarClock, ChevronDown, ChevronUp, Flag, Gift, History, KeyRound, Receipt, ScrollText, Smartphone, Sparkles, Star, Wallet, Zap, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { CopyId } from '@/components/CopyId';
 import { DetailJson } from '@/components/DetailJson';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
@@ -415,6 +416,10 @@ export function DevicesTab({ user }: { user: AdminUserDetail }) {
             {device.disabledAt && <Badge variant="muted">{t('devices.disabled')}</Badge>}
           </div>
           <dl className="grid px-5 py-2 text-sm">
+            {/* The id the users search takes ("Device id"). */}
+            <Fact label={t('devices.id')}>
+              <CopyId value={device.id} />
+            </Fact>
             <Fact label={t('devices.appVersion')}>
               <span className="tabular-nums">{formatPlain(device.appVersion, locale)}</span>
             </Fact>
@@ -458,6 +463,7 @@ export function SessionsTab({ user }: { user: AdminUserDetail }) {
             <TableHead className="hidden sm:table-cell">{t('sessions.col.refreshed')}</TableHead>
             <TableHead className="hidden md:table-cell">{t('purchases.col.store')}</TableHead>
             <TableHead className="hidden md:table-cell">{t('devices.appVersion')}</TableHead>
+            <TableHead className="hidden lg:table-cell">{t('sessions.col.integrity')}</TableHead>
             <TableHead>{t('sessions.col.state')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -468,6 +474,7 @@ export function SessionsTab({ user }: { user: AdminUserDetail }) {
               <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDateTime(s.refreshedAt, locale)}</TableCell>
               <TableCell className="hidden text-sm md:table-cell">{t(sourceKey(s.store))}</TableCell>
               <TableCell className="hidden text-sm tabular-nums md:table-cell">{s.appVersion !== null ? formatPlain(s.appVersion, locale) : t('common.none')}</TableCell>
+              <TableCell className="hidden text-sm lg:table-cell">{t(`sessionIntegrity.${s.integrity ?? 'none'}` as MessageKey)}</TableCell>
               <TableCell>
                 {s.revokedAt ? (
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

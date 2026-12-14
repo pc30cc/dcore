@@ -1,5 +1,5 @@
 import { textRejectReason, type AdminUserDetail, type SideEffects } from '@app/shared';
-import { ArrowLeft, ArrowRight, ChevronDown, Lock, LogOut, MoreHorizontal, Pencil, ShieldAlert, ShieldOff, Trash2, TriangleAlert, Undo2, UserX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Download, Lock, LogOut, MoreHorizontal, Pencil, ShieldAlert, ShieldOff, Trash2, TriangleAlert, Undo2, UserX } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useFromList } from '@/lib/listState';
@@ -29,16 +29,19 @@ import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys, storeUser, useUser } from '@/lib/queries';
 import { can, isOwner } from '@/lib/session';
 import { showToast } from '@/lib/toast';
+import { askUserExport } from '@/lib/userExport';
 import { useSession } from '@/lib/useSession';
 import { savedToast, type UserTab } from '@/lib/users';
 import { PersonMarks, StatusBadge } from './parts';
 import { ChatsTab } from './tabs/ChatsTab';
+import { DetailsTab } from './tabs/DetailsTab';
 import { ModerationTab } from './tabs/ModerationTab';
 import { AuditTab, ConsentsTab, DevicesTab, PurchasesTab, ReportsTab, SessionsTab, WalletTab } from './tabs/RecordTabs';
 import { ProfileTab } from './tabs/ProfileTab';
+import { StatsTab } from './tabs/StatsTab';
 import { SupportTab } from './tabs/SupportTab';
 
-type Open = { kind: ActionKind } | { kind: 'signOut' } | { kind: 'delete' } | { kind: 'rename' } | { kind: 'test'; on: boolean } | null;
+type Open = { kind: ActionKind } | { kind: 'signOut' } | { kind: 'delete' } | { kind: 'rename' } | { kind: 'export' } | { kind: 'test'; on: boolean } | null;
 
 /** `/users/:id`: a person's header, actions and tabs. While it loads or when it fails, the header keeps the way back. */
 export function UserPage() {
@@ -129,12 +132,25 @@ function UserView({ user }: { user: AdminUserDetail }) {
     signOut: live && can(me, 'users.revoke_sessions'),
     rename: live && can(me, 'users.edit') && user.profile !== null,
     delete: live && can(me, 'users.delete'),
+    export: live && can(me, 'users.export'),
   };
   const penalties = live && (allow.warn || allow.suspend || allow.ban || allow.shadowban || allow.lift);
-  const anyAction = penalties || allow.signOut || allow.rename || allow.delete;
+  const anyAction = penalties || allow.signOut || allow.rename || allow.export || allow.delete;
+  // Without the chat permission the person's messages, and without support.read their support requests, are left out of an export.
+  const exportsMessages = can(me, 'users.chats');
+  const exportsSupport = can(me, 'support.read');
+  const exportBody: MessageKey = exportsMessages
+    ? exportsSupport
+      ? 'action.export.body'
+      : 'action.export.bodyNoSupport'
+    : exportsSupport
+      ? 'action.export.bodyNoMessages'
+      : 'action.export.bodyNoMessagesNoSupport';
 
   const tabs: { id: UserTab; label: MessageKey; shown: boolean }[] = [
     { id: 'profile', label: 'user.tab.profile', shown: true },
+    { id: 'details', label: 'user.tab.details', shown: true },
+    { id: 'stats', label: 'user.tab.stats', shown: true },
     { id: 'moderation', label: 'user.tab.moderation', shown: true },
     {
       id: 'reports',
@@ -167,6 +183,19 @@ function UserView({ user }: { user: AdminUserDetail }) {
   }
 
   const noteBody = () => (note.trim() ? { note: note.trim() } : {});
+
+  async function startExport() {
+    setBusy(true);
+    try {
+      await askUserExport(user.id);
+      showToast((t) => t('action.export.started'));
+      setOpen(null);
+    } catch (error) {
+      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
@@ -203,9 +232,10 @@ function UserView({ user }: { user: AdminUserDetail }) {
                   {live && allow.ban && <MenuItem icon={ShieldOff} labelKey="action.menu.ban" onSelect={() => setOpen({ kind: 'ban' })} />}
                   {live && allow.shadowban && <MenuItem icon={UserX} labelKey="action.menu.shadowban" onSelect={() => setOpen({ kind: 'shadowban' })} />}
                   {live && allow.lift && <MenuItem icon={Undo2} mirror labelKey="action.menu.lift" onSelect={() => setOpen({ kind: 'lift' })} />}
-                  {penalties && (allow.signOut || allow.rename) && <DropdownMenuSeparator />}
+                  {penalties && (allow.signOut || allow.rename || allow.export) && <DropdownMenuSeparator />}
                   {allow.signOut && <MenuItem icon={LogOut} mirror labelKey="action.menu.signOut" onSelect={() => setOpen({ kind: 'signOut' })} />}
                   {allow.rename && <MenuItem icon={Pencil} labelKey="action.menu.rename" onSelect={() => setOpen({ kind: 'rename' })} />}
+                  {allow.export && <MenuItem icon={Download} labelKey="action.menu.export" onSelect={() => setOpen({ kind: 'export' })} />}
                   {allow.delete && (
                     <>
                       <DropdownMenuSeparator />
@@ -243,6 +273,8 @@ function UserView({ user }: { user: AdminUserDetail }) {
         <TabsContent value="profile">
           <ProfileTab user={user} />
         </TabsContent>
+        <TabsContent value="details">{tab === 'details' && <DetailsTab user={user} />}</TabsContent>
+        <TabsContent value="stats">{tab === 'stats' && <StatsTab user={user} />}</TabsContent>
         <TabsContent value="moderation">{tab === 'moderation' && <ModerationTab user={user} />}</TabsContent>
         <TabsContent value="reports">{tab === 'reports' && <ReportsTab user={user} />}</TabsContent>
         <TabsContent value="support">{tab === 'support' && <SupportTab user={user} />}</TabsContent>
@@ -305,6 +337,21 @@ function UserView({ user }: { user: AdminUserDetail }) {
       >
         <NoteField value={note} onChange={setNote} />
       </ConfirmDialog>
+      <ConfirmDialog
+        open={open?.kind === 'export'}
+        onOpenChange={(value) => !value && !busy && setOpen(null)}
+        title={t('action.export.title', { name })}
+        description={
+          <>
+            <p>{t(exportBody)}</p>
+            {!exportsMessages && <p>{t('action.export.noMessages')}</p>}
+            {!exportsSupport && <p>{t('action.export.noSupport')}</p>}
+          </>
+        }
+        confirmLabel={t('action.export.confirm')}
+        busy={busy}
+        onConfirm={() => void startExport()}
+      />
       <ConfirmDialog
         open={open?.kind === 'test'}
         onOpenChange={(value) => !value && !busy && setOpen(null)}

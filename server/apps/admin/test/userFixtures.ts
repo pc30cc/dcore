@@ -22,6 +22,7 @@ export function summary(id: string, overrides: Partial<AdminUserSummary> = {}): 
     country: 'IR',
     createdAt: '2026-11-20T10:00:00.000Z',
     lastActiveOn: '2026-11-25',
+    locale: 'en',
     ...overrides,
   };
 }

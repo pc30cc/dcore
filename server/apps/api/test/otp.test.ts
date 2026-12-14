@@ -210,13 +210,13 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     expect(limited.json()).toMatchObject({ code: 'rate_limited' });
   });
 
-  it('creates an account with 5 statements, signs in to it with 4, and stores only hashes and the sealed number', async () => {
+  it('creates an account with 6 statements (the shared-device read included), signs in to it with 4, and stores only hashes and the sealed number', async () => {
     h = await authApp(db);
     const number = phone('ir');
     const dev = device('fa');
     const first = await signInWithPhone(h, number, dev);
     expect(first.statusCode).toBe(200);
-    expect(statements(first)).toBe(5);
+    expect(statements(first)).toBe(6);
     const result = first.json<{ accessToken: string; refreshToken: string; user: { id: string; status: string; onboardingStep: number }; isNew: boolean }>();
     expect(result).toMatchObject({ isNew: true, user: { status: 'onboarding', onboardingStep: 0 } });
     expect(result.user.id).toMatch(/^[a-z2-7]{13}$/);

@@ -5,3 +5,7 @@ import { lazy } from 'react';
 export const FieldsPage = lazy(() => import('./FieldsPage').then((m) => ({ default: m.FieldsPage })));
 export const PromptsPage = lazy(() => import('./PromptsPage').then((m) => ({ default: m.PromptsPage })));
 export const AppTextsPage = lazy(() => import('./AppTextsPage').then((m) => ({ default: m.AppTextsPage })));
+export const ExploreTabsPage = lazy(() => import('./ExploreTabsPage').then((m) => ({ default: m.ExploreTabsPage })));
+export const CollectionsPage = lazy(() => import('./CollectionsPage').then((m) => ({ default: m.CollectionsPage })));
+export const HelpPage = lazy(() => import('./HelpPage').then((m) => ({ default: m.HelpPage })));
+export const HelpArticlePage = lazy(() => import('./HelpArticlePage').then((m) => ({ default: m.HelpArticlePage })));

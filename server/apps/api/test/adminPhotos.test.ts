@@ -1,5 +1,5 @@
 import { adminPhotoDecisionSchema, adminPhotoQueueSchema, adminTextQueueSchema, decodeCursor, problemSchemaFor, realtimePayloads, userChannel, type RealtimeEnvelope } from '@app/shared';
-import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
+import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, voicePromptKey, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -271,6 +271,30 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
       expect(rest.items.map((i) => i.user.id)).toEqual([both.publicUid]);
       expect(rest.items[0]).toMatchObject({ job: { text: 'Pilot', state: 'checking' }, prompts: [{ status: 'approved' }, { status: 'checking' }] });
       expect((await send('/v1/admin/moderation/texts', undefined, 'support')).statusCode).toBe(403);
+    });
+
+    it('shows a voice answer with its length and a link to play it, and approves it with the texts', async () => {
+      const u = await person('Text Voice');
+      await seedTexts(h, u.id, { textState: 2 });
+      const def = await row<{ id: number }>(db, `INSERT INTO prompt_defs (kind, i18n) VALUES (2, '{"en": "In my voice"}') RETURNING id`);
+      await db.sql.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, status, audio_id, audio_mt, audio_ms) VALUES ($1, 1, $2, 1, 8801, 1, 4200)`, [u.id, def.id]);
+      await reloadConfig(h);
+
+      const queue = adminTextQueueSchema.parse((await send('/v1/admin/moderation/texts?limit=50')).json());
+      const item = queue.items.find((i) => i.user.id === u.publicUid);
+      expect(item?.prompts).toEqual([
+        expect.objectContaining({
+          position: 1,
+          promptId: Number(def.id),
+          answer: null,
+          voice: { durationMs: 4200, url: expect.stringContaining(`https://cdn.test.invalid/${voicePromptKey(u.publicUid, '8801')}?`) as string },
+          status: 'checking',
+        }),
+      ]);
+      const { version } = await row<{ version: number }>(db, `SELECT version FROM profiles WHERE user_id = $1`, [u.id]);
+      const res = await post(`/v1/admin/moderation/texts/${u.publicUid}/approve`, { version });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await row<{ status: number }>(db, `SELECT status FROM profile_prompts WHERE user_id = $1`, [u.id])).toEqual({ status: 2 });
     });
 
     it('leaves the queue once decided: approve answers the texts after it', async () => {

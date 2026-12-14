@@ -35,7 +35,7 @@ import { adminIdOf } from './adminAuth.js';
  * The prompt catalogue in the admin panel:
  *
  *   GET   /v1/admin/prompts          the catalogue, in its order
- *   POST  /v1/admin/prompts          a new prompt (text answers) → 201
+ *   POST  /v1/admin/prompts          a new prompt (text or voice answers) → 201
  *   PATCH /v1/admin/prompts/{id}     its texts or its switch, on `baseRev`
  *   PUT   /v1/admin/prompts/order    every id, in the new order
  *   GET   /v1/admin/prompts/{id}/impact  what turning it off costs (a count)
@@ -94,12 +94,11 @@ export const adminPromptRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       const body = request.body;
-      if (body.kind === 'voice') throw fieldInvalid('/kind', 'voice_not_supported', 'Prompts are answered in text.');
       const adminId = adminIdOf(request);
       const row = await adminWrite(app, request, async (tx, trail) => {
-        const created = await contentPromptCreate(tx, { kind: promptKind.code('text'), i18n: { ...body.texts }, active: body.active ?? true, adminId, max: PROMPTS_MAX });
+        const created = await contentPromptCreate(tx, { kind: promptKind.code(body.kind ?? 'text'), i18n: { ...body.texts }, active: body.active ?? true, adminId, max: PROMPTS_MAX });
         if (!created) throw fieldInvalid('/texts', 'catalogue_full', `The catalogue holds ${PROMPTS_MAX} prompts.`);
-        trail.record({ action: 'prompt.create', target: 'prompt', targetId: created.id, detail: { after: auditOf(promptOf(created)) } });
+        trail.record({ action: 'prompt.create', target: 'prompt', targetId: created.id, detail: { after: { ...auditOf(promptOf(created)), kind: promptKind.name(created.kind) } } });
         return created;
       });
       const sideEffects = await catalogueEffects(app, request, { announce: true });

@@ -11,7 +11,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly errors: readonly FieldIssue[];
-  /** `otp_invalid`: wrong codes left before the account locks. */
+  /** `otp_invalid`, `passkey_invalid`: failed attempts left before the account locks. */
   readonly attemptsLeft: number | undefined;
   /** `rate_limited`: seconds until a retry may succeed. */
   readonly retryAfterSeconds: number | undefined;
@@ -150,7 +150,7 @@ export async function send<T>(path: string, options: SendOptions = {}): Promise<
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-/** As {@link send}, the answer read as a file (an export); a refusal is still a problem document. */
-export async function sendBlob(path: string, options: SendOptions = {}): Promise<Blob> {
-  return (await request(path, options, 'text/csv, application/problem+json')).blob();
+/** As {@link send}, the answer read as a file (an export, or `accept` another type); a refusal is still a problem document. */
+export async function sendBlob(path: string, options: SendOptions = {}, accept = 'text/csv'): Promise<Blob> {
+  return (await request(path, options, `${accept}, application/problem+json`)).blob();
 }

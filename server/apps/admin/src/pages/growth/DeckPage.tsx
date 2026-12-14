@@ -367,6 +367,14 @@ function RefillCard({ form, set, err, locale }: { form: DeckForm; set: (patch: P
           </div>
           {err('idleSteps') && <p className="text-sm text-destructive">{err('idleSteps')}</p>}
         </div>
+        <div className="grid gap-5 border-t pt-5 sm:grid-cols-2 [&_label]:leading-snug">
+          <Field id="deck-likerChance" label={t('deck.refill.likerChance')} hint={t('deck.refill.likerChanceHint')} error={err('likerChance')}>
+            {(control) => <Input {...control} {...numberInput} value={form.likerPercent} onChange={(event) => set({ likerPercent: digitsTyped(event.target.value, locale) })} />}
+          </Field>
+          <Field id="deck-dailyShowCap" label={t('deck.refill.dailyShowCap')} hint={t('deck.refill.dailyShowCapHint')} error={err('dailyShowCap')}>
+            {(control) => <Input {...control} {...numberInput} value={form.dailyShowCap} onChange={(event) => set({ dailyShowCap: digitsTyped(event.target.value, locale) })} />}
+          </Field>
+        </div>
       </CardBody>
     </Card>
   );

@@ -11,11 +11,12 @@ import {
   type CreatedSession,
   type SignInIdentity,
 } from '@app/db';
-import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type TokenPair } from '@app/shared';
+import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type InstallCampaign, type TokenPair } from '@app/shared';
 import { IdGeneratorUnavailableError, announceTestAccount, hashDomains, type KeyedHash } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { endRealtime } from '../realtime/end.js';
+import { installCampaignOf, installSourceCode } from './installSource.js';
 import type { SessionScope } from './tokens.js';
 
 /**
@@ -140,25 +141,50 @@ export interface SignInSubject {
   sealed: Buffer | null;
   /** A review account (users.flags 1) when a new account is made. */
   testAccount: boolean;
+  /** The integrity tier of the code request (sessions.integrity's code); absent: NULL (Google). */
+  integrity?: number | undefined;
 }
 
 export interface DeviceBody {
   installId: string;
   deviceKey: string;
-  device: { model: string; osVersion: string; appVersion: string; locale: string };
+  device: {
+    model: string;
+    osVersion: string;
+    appVersion: string;
+    locale: string;
+    /** The installing package (absent when unknown, or dropped by the body's schema): a new account's install source. */
+    installer?: string | undefined;
+    /** The install referrer's campaign tags: a new account's install campaign. */
+    campaign?: InstallCampaign | undefined;
+  };
 }
 
 const BAN_CODES: Readonly<Record<number, ErrorCode>> = { 1: 'device_banned', 2: 'phone_banned', 3: 'phone_banned' };
 
 /**
+ * What a sign-up runs once its new account committed (never for a test
+ * account): the new account and its device key's hashes. It never fails
+ * the sign-in.
+ */
+export type AfterSignUp = (userId: string, fingerprints: readonly Buffer[]) => Promise<void>;
+
+/**
  * Signs in to the subject's account, or makes one: 1 read (identity,
  * account state, bans), then one transaction (3 statements for an existing
- * account, 4 for a new one). A ban of the subject or of this build's device
- * key refuses it, except for a suspended or banned account, which gets its
- * `restricted` session whatever those bans say; deleted ones get a `restore`
- * session.
+ * account, 4 for a new one); a new account then runs `afterSignUp` (the
+ * shared-device check: 1 read, and 1 insert when it files a report). A ban
+ * of the subject or of this build's device key refuses it, except for a
+ * suspended or banned account, which gets its `restricted` session whatever
+ * those bans say; deleted ones get a `restore` session.
  */
-export async function signIn(app: FastifyInstance, request: FastifyRequest, subject: SignInSubject, body: DeviceBody): Promise<AuthResult> {
+export async function signIn(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  subject: SignInSubject,
+  body: DeviceBody,
+  afterSignUp: AfterSignUp,
+): Promise<AuthResult> {
   const client = request.client;
   if (!client) throw new HttpProblem('bad_request', { detail: 'X-Client is required.' });
   const hasher = app.secrets.hasher;
@@ -183,6 +209,7 @@ export async function signIn(app: FastifyInstance, request: FastifyRequest, subj
     idleDays: settings.sessionIdleDays,
     store: client.storeCode,
     appVersion: client.versionCode,
+    integrity: subject.integrity ?? null,
   });
 
   let found = await lookup();
@@ -212,6 +239,9 @@ export async function signIn(app: FastifyInstance, request: FastifyRequest, subj
           tombstoneIdentityId: found.tombstoneIdentityId,
           flags: subject.testAccount ? 1 : 0,
           locale,
+          // Only the account's first sign-in writes them; a later one never changes them.
+          installSource: installSourceCode(body.device.installer),
+          installCampaign: installCampaignOf(body.device.campaign),
           device: deviceInput(),
           session: sessionInput(refresh, sessionId),
         }),
@@ -239,6 +269,13 @@ export async function signIn(app: FastifyInstance, request: FastifyRequest, subj
   // A review account made just now: the dashboard's figures leave it out at once.
   if (isNew && subject.testAccount) {
     await announceTestAccount(app.redis, app.keys, identity.userId, true).catch((error: unknown) => request.log.warn({ err: error }, 'test account: not announced'));
+  }
+  // Any other account made just now: the checks of a new account, after its commit (a test account is never reported).
+  if (isNew && !subject.testAccount) {
+    await afterSignUp(
+      identity.userId,
+      deviceHashes.map((h) => h.hash),
+    ).catch((error: unknown) => request.log.warn({ err: error }, 'sign-up checks failed'));
   }
 
   const scope = scopeOf(identity.state.status);

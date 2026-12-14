@@ -269,12 +269,18 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   profile_field: contentAuditLink,
   prompt: contentAuditLink,
   i18n_string: contentAuditLink,
+  // A deleted draft has no page, and a reorder names no article: those rows open the list.
+  help_article: (entry) =>
+    can(sessionState().me, 'content.read') ? (entry.targetRef && entry.action !== 'help.delete' ? `/content/help/${entry.targetRef}` : '/content/help') : null,
 
   // revenue
   purchase: (entry) => (entry.targetRef && can(sessionState().me, 'billing.read') ? `/revenue/purchases/${entry.targetRef}` : null),
 
   // growth
   campaign: (entry) => (entry.targetRef && can(sessionState().me, 'campaigns.read') ? `/growth/campaigns/${entry.targetRef}` : null),
+  // A deleted draft has no page: its rows open the list.
+  announcement: (entry) =>
+    can(sessionState().me, 'campaigns.read') ? (entry.targetRef && entry.action !== 'announcement.delete' ? `/growth/announcements/${entry.targetRef}` : '/growth/announcements') : null,
   feature_flag: () => (can(sessionState().me, 'config.read') ? '/growth/flags' : null),
 
   // app
@@ -332,6 +338,8 @@ function configLink(key: string | null): string | null {
   if (key === 'support.settings') return can(me, 'support.read') ? '/support/settings' : null;
   // Saved on the growth area's own pages.
   if (key === 'campaigns.settings') return can(me, 'campaigns.read') ? '/growth/campaigns' : null;
+  if (key === 'referral.settings') return can(me, 'campaigns.read') ? '/growth/referrals' : null;
+  if (key === 'social.settings') return can(me, 'campaigns.read') ? '/growth/social' : null;
   if (key.startsWith('deck.')) return can(me, 'config.read') ? '/growth/deck' : null;
   if (!can(me, 'config.read')) return null;
   if (key === 'brand') return '/app/brand';

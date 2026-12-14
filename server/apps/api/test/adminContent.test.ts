@@ -396,7 +396,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
     expect(list.headers['cache-control']).toBe('no-store');
   });
 
-  it('prompts: text only, edits on the revision read, off takes the answers off cards', async () => {
+  it('prompts: text or voice, edits on the revision read, off takes the answers off cards', async () => {
     const res = await go('POST', '/v1/admin/prompts', { texts: { fa: 'یک روز خوب', en: 'A good day' } });
     expect(res.statusCode, res.body).toBe(201);
     expect(statements(res)).toBe(2);
@@ -404,7 +404,11 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
     expect(prompt).toMatchObject({ kind: 'text', active: true, rev: 1, texts: { fa: 'یک روز خوب', en: 'A good day' } });
     expect(await auditRows(db, { action: 'prompt.create', targetType: PROMPT_TARGET, targetId: prompt.id })).toHaveLength(1);
     const voice = await go('POST', '/v1/admin/prompts', { texts: { en: 'Say it' }, kind: 'voice' });
-    expect(code(voice)).toMatchObject({ code: 'voice_not_supported' });
+    expect(voice.statusCode, voice.body).toBe(201);
+    const spoken = adminPromptResultSchema.parse(voice.json()).prompt;
+    expect(spoken).toMatchObject({ kind: 'voice', active: true, texts: { en: 'Say it' } });
+    expect((await auditRows(db, { action: 'prompt.create', targetType: PROMPT_TARGET, targetId: spoken.id }))[0]?.detail).toMatchObject({ after: { kind: 'voice' } });
+    expect(await row<{ kind: number }>(db, `SELECT kind FROM prompt_defs WHERE id = $1`, [spoken.id])).toEqual({ kind: 2 });
     expect((await go('POST', '/v1/admin/prompts', { texts: { en: 'x'.repeat(121) } })).statusCode).toBe(400);
 
     const stale = await go('PATCH', `/v1/admin/prompts/${prompt.id}`, { baseRev: 9, active: false });

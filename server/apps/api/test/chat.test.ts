@@ -9,7 +9,7 @@ import {
   conversationBodySchema,
   type Conversation,
 } from '@app/shared';
-import { chatKeys, FakePresence, FakeRealtimePublisher, readChatState } from '@app/shared/server';
+import { chatKeys, FakePresence, FakeRealtimePublisher, nudgeMember, readChatState } from '@app/shared/server';
 import { reportEvidenceJob } from '@app/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -25,6 +25,9 @@ import { hasInfrastructure } from './support.js';
  * route's budget is enforced; statement counts are the pool's
  * (`x-pg-statements`).
  */
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 describe.skipIf(!hasInfrastructure)('chat (PostgreSQL, Valkey)', () => {
   let db: TestDatabase;
@@ -121,9 +124,8 @@ describe.skipIf(!hasInfrastructure)('chat (PostgreSQL, Valkey)', () => {
       expect(jobs.jobs.slice(mark).filter((j) => j.queue === 'push')).toHaveLength(0);
     });
 
-    it('refuses image and voice for now, a refused term, and asks once for a doubtful one', async () => {
+    it('refuses a refused term, and asks once for a doubtful one', async () => {
       const { a, id } = await pair();
-      expect((await send(a, id, { kind: 'image', mediaId: '123' })).statusCode).toBe(422);
       await h.db.sql.query(`INSERT INTO banned_terms (match_kind, severity, scope, term) VALUES (2, 3, 8, 'scamword'), (2, 1, 8, 'doubtword')`);
       await setAppConfig(h, 'chat.max_body_chars', 2_000);
       const refused = await send(a, id, { kind: 'text', body: 'this is a scamword' });
@@ -279,6 +281,56 @@ describe.skipIf(!hasInfrastructure)('chat (PostgreSQL, Valkey)', () => {
       for (let i = 0; i < 21; i += 1) codes.push((await send(a, id, { kind: 'text', body: `n${i}` })).statusCode);
       expect(codes.slice(0, 20).every((c) => c === 201)).toBe(true);
       expect(codes[20]).toBe(429);
+    });
+
+    it('arms the recipient’s quiet-turn reminder in the send script and clears the sender’s, at no statement', async () => {
+      const { a, b, id } = await pair('Gia', 'Hal');
+      const due = h.app.keys.nudgeDue();
+      const scoreOf = async (user: SeededUser, kind: 't' | 'm') => {
+        const score = await h.app.redis.zscore(due, nudgeMember(id, user.id, kind));
+        return score === null ? null : Number(score);
+      };
+      // The match's own reminders, as the match announcement leaves them.
+      await h.app.redis.zadd(due, Date.now() + DAY, nudgeMember(id, a.id, 'm'), Date.now() + DAY, nudgeMember(id, b.id, 'm'));
+      const t0 = Date.now();
+      expect((await send(a, id, { kind: 'text', body: 'Hi Hal' })).statusCode).toBe(201);
+      expect(await scoreOf(b, 't')).toBeGreaterThanOrEqual(t0 + DAY);
+      expect(await scoreOf(b, 't')).toBeLessThanOrEqual(Date.now() + DAY);
+      expect(await scoreOf(a, 't')).toBeNull();
+      // Once somebody wrote, neither is reminded of the match.
+      expect(await scoreOf(a, 'm')).toBeNull();
+      expect(await scoreOf(b, 'm')).toBeNull();
+
+      // A warm send moves it later, with no statement.
+      const t1 = Date.now();
+      const again = await send(a, id, { kind: 'text', body: 'Are you there?' });
+      expect(again.statusCode).toBe(201);
+      expect(statements(again)).toBe(0);
+      expect(await scoreOf(b, 't')).toBeGreaterThanOrEqual(t1 + DAY);
+
+      // The reply hands the turn back.
+      const reply = await send(b, id, { kind: 'text', body: 'Yes!' });
+      expect(reply.statusCode).toBe(201);
+      expect(await scoreOf(b, 't')).toBeNull();
+      expect(await scoreOf(a, 't')).toBeGreaterThanOrEqual(t1 + DAY);
+    });
+
+    it('arms after the hours chat.nudge sets, and nothing while it is off', async () => {
+      const { a, b, id } = await pair('Ivy', 'Jon');
+      const due = h.app.keys.nudgeDue();
+      try {
+        await setAppConfig(h, 'chat.nudge', { enabled: false, afterHours: 24 });
+        expect((await send(a, id, { kind: 'text', body: 'one' })).statusCode).toBe(201);
+        expect(await h.app.redis.zscore(due, nudgeMember(id, b.id, 't'))).toBeNull();
+        await setAppConfig(h, 'chat.nudge', { enabled: true, afterHours: 6 });
+        const t0 = Date.now();
+        expect((await send(a, id, { kind: 'text', body: 'two' })).statusCode).toBe(201);
+        const score = Number(await h.app.redis.zscore(due, nudgeMember(id, b.id, 't')));
+        expect(score).toBeGreaterThanOrEqual(t0 + 6 * HOUR);
+        expect(score).toBeLessThanOrEqual(Date.now() + 6 * HOUR);
+      } finally {
+        await setAppConfig(h, 'chat.nudge', { enabled: true, afterHours: 24 });
+      }
     });
   });
 

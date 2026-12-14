@@ -1,15 +1,19 @@
 import type {
+  AdminStatsArppu,
   AdminStatsConversion,
   AdminStatsFunnel,
   AdminStatsLive,
+  AdminStatsLtv,
   AdminStatsModeration,
   AdminStatsPlaces,
+  AdminStatsRenewals,
   AdminStatsRetention,
   AdminStatsRevenue,
   AdminStatsSeries,
+  AdminStatsSources,
   StatsSeriesMetric,
 } from '@app/shared';
-import { signupStageKeys } from '@app/shared';
+import { signupStageKeys, statsAddDays, statsDaysBetween } from '@app/shared';
 import type { Call } from './panel';
 
 /** Answers of `GET /v1/admin/stats/*` for the dashboard and statistics tests. */
@@ -208,6 +212,70 @@ export function moderation(call: Call): AdminStatsModeration {
   };
 }
 
+/** Each day of the range: 10 sign-ups from Play, 5 from Bazaar, 2 direct, 1 other and 1 unknown. */
+export function sources(call: Call): AdminStatsSources {
+  const days = daysBetween(call.query['from']!, call.query['to']!);
+  const n = days.length;
+  return {
+    from: call.query['from']!,
+    to: call.query['to']!,
+    lastDay: LAST_DAY,
+    total: { play: 10 * n, bazaar: 5 * n, direct: 2 * n, other: n, unknown: n },
+    days: days.map((day) => ({ day, signups: { play: 10, bazaar: 5, direct: 2, other: 1, unknown: 1 } })),
+  };
+}
+
+/** Play (10 a day) and Bazaar (5 a day) cohorts: a unit per sign-up at 7 days, 2 at 30, 3 at 90, each once the cohort is that old. */
+export function ltv(call: Call): AdminStatsLtv {
+  const days = daysBetween(call.query['from']!, call.query['to']!);
+  const currency = call.query['currency'] ?? 'IRR';
+  const unit = currency === 'USD' ? 2_000_000n : 500_000_000_000n;
+  const known = (day: string, n: number, signups: number, times: bigint) => (statsAddDays(day, n) <= LAST_DAY ? (unit * times * BigInt(signups)).toString() : null);
+  return {
+    from: call.query['from']!,
+    to: call.query['to']!,
+    lastDay: LAST_DAY,
+    currencies: ['IRR', 'USD'],
+    currency,
+    cohorts: days.flatMap((day) =>
+      (
+        [
+          ['play', 10],
+          ['bazaar', 5],
+        ] as const
+      ).map(([source, signups]) => ({ day, source, signups, d7: known(day, 7, signups, 1n), d30: known(day, 30, signups, 2n), d90: known(day, 90, signups, 3n) })),
+    ),
+  };
+}
+
+/** The months the range touches: IRR (300 units over 100 payers) and USD ($50 over 10 payers). */
+export function arppu(call: Call): AdminStatsArppu {
+  const from = call.query['from']!;
+  const to = call.query['to']!;
+  const months: string[] = [];
+  for (let month = `${from.slice(0, 7)}-01`; month <= to; month = `${statsAddDays(month, 32).slice(0, 7)}-01`) months.push(month);
+  return {
+    from,
+    to,
+    lastDay: LAST_DAY,
+    months: months.flatMap((month) => [
+      { month, currency: 'IRR', netMicros: '150000000000000', payers: 100, arppuMicros: '1500000000000' },
+      { month, currency: 'USD', netMicros: '50000000', payers: 10, arppuMicros: '5000000' },
+    ]),
+  };
+}
+
+/** Each day: 2 Play and 1 Bazaar renewals failed, 1 Play recovered. */
+export function renewals(call: Call): AdminStatsRenewals {
+  const days = daysBetween(call.query['from']!, call.query['to']!);
+  return {
+    from: call.query['from']!,
+    to: call.query['to']!,
+    lastDay: LAST_DAY,
+    days: days.filter((day) => statsDaysBetween(day, LAST_DAY) > 0).map((day) => ({ day, failed: { play: 2, bazaar: 1 }, recovered: { play: 1, bazaar: 0 } })),
+  };
+}
+
 /** Every stats route with full answers. */
 export const statsHandlers = {
   'GET /v1/admin/stats/live': () => live(),
@@ -217,5 +285,9 @@ export const statsHandlers = {
   'GET /v1/admin/stats/places': places,
   'GET /v1/admin/stats/revenue': revenue,
   'GET /v1/admin/stats/conversion': conversion,
+  'GET /v1/admin/stats/sources': sources,
+  'GET /v1/admin/stats/ltv': ltv,
+  'GET /v1/admin/stats/arppu': arppu,
+  'GET /v1/admin/stats/renewals': renewals,
   'GET /v1/admin/stats/moderation': moderation,
 };

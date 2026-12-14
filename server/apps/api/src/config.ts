@@ -7,6 +7,7 @@ import {
   envList,
   envUrl,
   parseEnv,
+  playIntegrityEnvShape,
   redisEnvShape,
   storageConfigOf,
   storageEnvShape,
@@ -30,6 +31,29 @@ import { z } from 'zod';
 const originSchema = z.url({ protocol: /^https?$/ }).refine((value) => new URL(value).origin === value, {
   message: 'must be a bare origin such as https://admin.example.com (no path, no trailing slash)',
 });
+
+const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** A public host given as a URL or a bare host name (the first of a list); empty: unset. */
+const publicHost = z
+  .string()
+  .transform((value, ctx) => {
+    let text = value.trim().split(',')[0]?.trim() ?? '';
+    if (text === '') return undefined;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`;
+    let host: string;
+    try {
+      host = new URL(text).hostname.toLowerCase();
+    } catch {
+      host = '';
+    }
+    if (!HOST.test(host)) {
+      ctx.addIssue({ code: 'custom', message: 'must be a fully qualified host name or a URL' });
+      return z.NEVER;
+    }
+    return host;
+  })
+  .optional();
 
 const base64urlSecret = z
   .string()
@@ -67,6 +91,23 @@ function ringOf(value: string, name: string): Map<number, Buffer> | null {
  */
 export const ADMIN_TOTP_OFF_ACK_VALUE = 'test-stack-only';
 
+/**
+ * Why ADMIN_PASSKEY_RP_ID cannot serve the panel's origins, or null: it must
+ * be a domain (not an address, not a single label but `localhost`) equal to
+ * every origin's host or a suffix of it at a dot. Whether it is a public
+ * suffix is the browser's check (the Public Suffix List is not shipped here).
+ */
+export function passkeyRpIdProblem(rpId: string, origins: readonly string[]): string | null {
+  if (/^[0-9.]+$/.test(rpId)) return 'must be a domain, not an address';
+  if (!rpId.includes('.') && rpId !== 'localhost') return 'must have at least two labels (a registrable domain), or be localhost';
+  if (origins.length === 0) return 'needs CORS_ADMIN_ORIGINS (the panel origins it serves)';
+  const outside = origins.filter((origin) => {
+    const host = new URL(origin).hostname;
+    return host !== rpId && !host.endsWith(`.${rpId}`);
+  });
+  return outside.length === 0 ? null : `must be the host of every CORS_ADMIN_ORIGINS entry or a suffix of it (${outside.join(', ')} is outside it)`;
+}
+
 const pem = (label: 'PUBLIC KEY' | 'PRIVATE KEY') =>
   z
     .string()
@@ -86,6 +127,7 @@ const envSchema = z
     // How long the database backups are kept (the backup service's own setting): the storage page names it at an abandon.
     BACKUP_KEEP_DAYS: envInt(14, { min: 1, max: 3_650 }),
     ...storeEnvShape,
+    ...playIntegrityEnvShape,
     HOST: z.string().default('0.0.0.0'),
     PORT: envInt(8080, { min: 1, max: 65_535 }),
     DATABASE_APPLICATION_NAME: z.string().min(1).max(63).default('api'),
@@ -135,6 +177,16 @@ const envSchema = z
      * exactly `test-stack-only`. Empty everywhere but a test stack; it changes nothing while the switch is on.
      */
     ADMIN_TOTP_OFF_ACK: z.string().optional(),
+    /**
+     * The WebAuthn relying party id of admin passkeys. Unset: the host of the panel's origin the request came
+     * from. Set: a registrable suffix of every CORS_ADMIN_ORIGINS host (e.g. `example.com` for
+     * `admin.example.com`), so a passkey keeps working when the panel moves to another host under it.
+     */
+    ADMIN_PASSKEY_RP_ID: z
+      .string()
+      .max(253)
+      .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'must be a lower-case host name')
+      .optional(),
     /** The previous key during a rotation: still accepted, never used to sign. */
     AUTH_JWT_PREVIOUS_KID: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
     AUTH_JWT_PREVIOUS_PUBLIC_KEY: pem('PUBLIC KEY').optional(),
@@ -199,6 +251,8 @@ const envSchema = z
     SMS_FAKE: z.enum(['off', 'log', 'memory']).optional(),
     /** The website's origin: where the deletion forms are sent back to, and the only CORS origin of those routes; default https://<domains.legal>. */
     SITE_ORIGIN: originSchema.optional(),
+    /** The app-links host (invite links `https://<host>/i/<code>`), a URL or a bare host; unset or empty: the brand's domains.links. */
+    PUBLIC_LINKS_URL: publicHost,
     /** LiveKit's server API, reached directly (rooms, the room check); unset: calls answer 503. Clients get their signalling URL from the RTC settings. */
     LIVEKIT_API_URL: envUrl(['http', 'https', 'ws', 'wss']).optional(),
     LIVEKIT_API_KEY: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/).optional(),
@@ -249,6 +303,10 @@ const envSchema = z
         path: ['ADMIN_TOTP_REQUIRED'],
         message: `may be false in production only with ADMIN_TOTP_OFF_ACK=${ADMIN_TOTP_OFF_ACK_VALUE} beside it (test stacks); otherwise keep the second factor on`,
       });
+    }
+    if (env.ADMIN_PASSKEY_RP_ID !== undefined) {
+      const problem = passkeyRpIdProblem(env.ADMIN_PASSKEY_RP_ID, env.CORS_ADMIN_ORIGINS);
+      if (problem) ctx.addIssue({ code: 'custom', path: ['ADMIN_PASSKEY_RP_ID'], message: problem });
     }
     if (env.PG_BUDGET === 'enforce' && env.NODE_ENV === 'production') {
       ctx.addIssue({ code: 'custom', path: ['PG_BUDGET'], message: 'enforce refuses statements: tests only' });
@@ -355,6 +413,8 @@ export interface ApiConfig {
     totpRequired: boolean;
     /** ADMIN_TOTP_OFF_ACK is `test-stack-only` (required in production while totpRequired is false). */
     totpOffAck: boolean;
+    /** ADMIN_PASSKEY_RP_ID; null: each passkey ceremony uses the host of the request's panel origin. */
+    passkeyRpId: string | null;
   };
   ids: { publicKey: string; billingKey: string };
   /** `providerKeys` is always set in production; undefined elsewhere when PROVIDER_KEYS is unset (panel provider entries unreadable, saves refused). */
@@ -390,11 +450,16 @@ export interface ApiConfig {
   storagePool: { allowInsecure: boolean; privateAllow: string[]; backupKeepDays: number };
   /** The website's origin (account deletion without signing in); undefined: https://<the brand's domains.legal>. */
   siteOrigin: string | undefined;
+  /** The app-links host; undefined: the brand's domains.links. */
+  linksHost: string | undefined;
   /** LiveKit's server API and the identity key of calls; undefined: calls answer 503. */
   livekit: { apiUrl: string; apiKey: string; apiSecret: string; identitySecret: string } | undefined;
   /** The origins document's signing key (always set in production; undefined: not served) and lifetime. */
   origins: { signingKey: string | undefined; kid: string; ttlSeconds: number };
-  /** Store credentials; a store left undefined answers 503 store_unavailable on its purchase routes. */
+  /**
+   * Store credentials; a store left undefined answers 503 store_unavailable on its purchase routes.
+   * `playIntegrity`: the sign-in code request's Play Integrity check (undefined: off).
+   */
   store: StoreConfig;
   /** The admin actions offered for Cafe Bazaar (BAZAAR_ADMIN_ACTIONS); never beyond the documented ones. */
   bazaarAdminActions: AdminStoreActions;
@@ -471,6 +536,7 @@ export function loadConfig(source: Env = process.env): ApiConfig {
       sessionMaxSeconds: env.ADMIN_SESSION_MAX_DAYS * 86_400,
       totpRequired: env.ADMIN_TOTP_REQUIRED,
       totpOffAck: env.ADMIN_TOTP_OFF_ACK === ADMIN_TOTP_OFF_ACK_VALUE,
+      passkeyRpId: env.ADMIN_PASSKEY_RP_ID ?? null,
     },
     ids: { publicKey: env.ID_PUBLIC_KEY, billingKey: env.ID_BILLING_KEY },
     secrets: {
@@ -512,6 +578,7 @@ export function loadConfig(source: Env = process.env): ApiConfig {
     storage: storageConfigOf(env),
     storagePool: storagePoolOf(env),
     siteOrigin: env.SITE_ORIGIN,
+    linksHost: env.PUBLIC_LINKS_URL,
     livekit:
       env.LIVEKIT_API_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_IDENTITY_SECRET
         ? { apiUrl: env.LIVEKIT_API_URL, apiKey: env.LIVEKIT_API_KEY, apiSecret: env.LIVEKIT_API_SECRET, identitySecret: env.LIVEKIT_IDENTITY_SECRET }

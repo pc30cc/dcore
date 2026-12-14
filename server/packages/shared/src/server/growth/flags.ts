@@ -10,7 +10,12 @@ import { flagRulesOf } from '../../growth.js';
  */
 
 export function flagBucket(key: string, userId: string): number {
-  return createHash('sha256').update(`${key}:${userId}`).digest().readUInt32BE(0) % 100;
+  return idBucket(key, userId, 100);
+}
+
+/** `sha256("<label>:<id>")`'s first four bytes, big-endian, mod `buckets`: a stable bucket of an id, apart per label. */
+export function idBucket(label: string, id: string, buckets: number): number {
+  return createHash('sha256').update(`${label}:${id}`).digest().readUInt32BE(0) % buckets;
 }
 
 export interface FlagRow {

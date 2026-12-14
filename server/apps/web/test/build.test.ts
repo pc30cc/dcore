@@ -4,6 +4,7 @@ import { accountDeletionRoutes, locales, textDirection, type Locale } from '@app
 import { describe, expect, inject, it } from 'vitest';
 import { scriptHash } from '../src/lib/csp';
 import { appPageIds, documentSlugs, homePath, localeHomePath, pageIds, pagePath, unlistedPageIds, type PageId } from '../src/lib/i18n';
+import { INVITE_PATH } from '../src/lib/invite';
 import { PLAY_SUBSCRIPTIONS_URL } from '../src/lib/stores';
 import {
   FIXTURE_API_ORIGIN,
@@ -24,6 +25,7 @@ import {
   FIXTURE_SUPPORT_CLOSED_DAYS,
 } from './support/fixture';
 import { all, attr, byTag, first, textOf, type Element } from './support/html';
+import { runInvite } from './support/invite';
 import { BuiltSite } from './support/site';
 
 /**
@@ -39,6 +41,7 @@ const builds = [
     api: 'https://api.example.com',
     listings: ['https://play.google.com/store/apps/details?id=com.example.app', 'https://cafebazaar.ir/app/com.example.app'],
     live: false,
+    linksHost: 'link.example.com',
     defaultLocale: 'en' as Locale,
     gradient: { start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' },
     // brand.legal's URLs, as the stores and the apps were given them.
@@ -51,6 +54,7 @@ const builds = [
     api: FIXTURE_API_ORIGIN,
     listings: [FIXTURE_PLAY_LISTING, FIXTURE_BAZAAR_LISTING],
     live: true,
+    linksHost: 'link.fixture.example',
     defaultLocale: 'fa' as Locale,
     gradient: { start: FIXTURE_GRADIENT.start, mid: FIXTURE_BRAND_COLOR, end: FIXTURE_GRADIENT.end },
     legalPaths: ['/privacy/', '/terms/', '/rules/', '/account/delete/', '/child-safety/', '/help/'],
@@ -99,7 +103,7 @@ function homeCss(site: BuiltSite): string {
   ].join('\n');
 }
 
-describe.each(builds)('the $name build', ({ site, appName, api, listings, live, defaultLocale, gradient, legalPaths }) => {
+describe.each(builds)('the $name build', ({ site, appName, api, listings, live, linksHost, defaultLocale, gradient, legalPaths }) => {
   const htmlPages = site.htmlPages();
 
   it('has every page in fa, en and tr, with the right language and direction', () => {
@@ -199,7 +203,7 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
     }
   });
 
-  it('runs no script but the language redirect and the Google button', () => {
+  it('runs no script but the language redirect, the Google button and the invite page', () => {
     for (const urlPath of htmlPages) {
       const page = site.page(urlPath);
       const policy = csp(page);
@@ -211,7 +215,8 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
       const scripts = byTag(page, 'script').length;
       const isRedirect = first(page, (e) => e.tag === 'meta' && attr(e, 'http-equiv') === 'refresh') !== undefined;
       const isDeletion = /^\/[a-z]{2}\/delete-account\/$/.test(urlPath);
-      if (!isRedirect && !isDeletion) expect(scripts, urlPath).toBe(0);
+      const isInvite = urlPath === INVITE_PATH;
+      if (!isRedirect && !isDeletion && !isInvite) expect(scripts, urlPath).toBe(0);
       expect(policy.includes('accounts.google.com'), urlPath).toBe(isDeletion && live);
       // Hashes, 'none' or Google's client only: a script an edge in front adds (its own host, a path on the site) never runs.
       const sources = /(?:^|;)\s*script-src\s+([^;]*)/.exec(policy)?.[1]?.trim().split(/\s+/) ?? [];
@@ -332,6 +337,60 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
     }
   });
 
+  it('builds one invite page for every /i/<code>: the visitor’s language, the code, the stores with Play’s referrer and the app’s own open', () => {
+    const page = site.page(INVITE_PATH);
+    const html = first(page, (e) => e.tag === 'html')!;
+    expect([attr(html, 'lang'), attr(html, 'dir')]).toEqual([defaultLocale, textDirection(defaultLocale)]);
+    expect(meta(page, 'robots')).toBe('noindex');
+    expect(byTag(page, 'h1').map(textOf)).toHaveLength(1);
+    expect(textOf(byTag(page, 'h1')[0]!)).toContain(appName);
+    // Without JavaScript: the plain listings in the default language's order (Cafe Bazaar first in Persian).
+    const plain = live ? [FIXTURE_BAZAAR_LISTING, FIXTURE_PLAY_LISTING] : [];
+    expect(all(page, (e) => e.attrs.has('data-store')).map((e) => attr(e, 'href'))).toEqual(plain);
+
+    const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile';
+    const en = runInvite(page, '/i/k7m2-q9tx/', ['en-US', 'en'], android);
+    expect([en.lang, en.dir, en.title, en.code, en.lead, en.missing]).toEqual(['en', 'ltr', `You are invited to ${appName}`, 'K7M2Q9TX', true, false]);
+    if (!live) {
+      expect([en.stores, en.opens, en.soon]).toEqual([[], [], true]);
+      return;
+    }
+    expect(en.soon).toBe(false);
+    const play = `${FIXTURE_PLAY_LISTING}&referrer=ref_K7M2Q9TX`;
+    expect(en.stores).toEqual([
+      { store: 'play', href: play, text: 'Get it on Google Play' },
+      { store: 'bazaar', href: FIXTURE_BAZAAR_LISTING, text: 'Get it on Cafe Bazaar' },
+    ]);
+    // One open per application id, each falling back to its store's listing when the app is not installed.
+    expect(en.opens).toEqual([
+      {
+        href: `intent://${linksHost}/i/K7M2Q9TX#Intent;scheme=https;package=${FIXTURE_PLAY_PACKAGE};S.browser_fallback_url=${encodeURIComponent(play)};end`,
+        text: 'Open in the app · Google Play',
+      },
+      {
+        href: `intent://${linksHost}/i/K7M2Q9TX#Intent;scheme=https;package=${FIXTURE_BAZAAR_PACKAGE};S.browser_fallback_url=${encodeURIComponent(FIXTURE_BAZAAR_LISTING)};end`,
+        text: 'Open in the app · Cafe Bazaar',
+      },
+    ]);
+
+    const fa = runInvite(page, '/i/H4WJ8NRB', ['de-DE', 'fa-IR'], android);
+    expect([fa.lang, fa.dir, fa.code]).toEqual(['fa', 'rtl', 'H4WJ8NRB']);
+    expect(fa.stores.map((store) => store.store)).toEqual(['bazaar', 'play']);
+    expect(fa.stores[1]!.href).toBe(`${FIXTURE_PLAY_LISTING}&referrer=ref_H4WJ8NRB`);
+    expect(runInvite(page, '/i/H4WJ8NRB', ['ja'], android).lang).toBe(defaultLocale);
+
+    // Not on Android: the stores only.
+    expect(runInvite(page, '/i/K7M2Q9TX', ['en'], 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)').opens).toEqual([]);
+
+    // No code that can be one (a 0, a ninth character, a deeper path): the plain listings and a word that the link is incomplete.
+    for (const path of ['/i/K7M2Q9T0', '/i/K7M2Q9TXA', '/i/K7M2Q9TX/more', '/i/', '/i/%E0%A4%A']) {
+      const broken = runInvite(page, path, ['en'], android);
+      expect([broken.code, broken.lead, broken.missing], path).toEqual(['', false, true]);
+      expect(broken.stores.map((store) => store.href), path).toEqual(listings);
+      expect(broken.opens, path).toEqual([]);
+    }
+  });
+
   it('keeps the legal pages and the account deletion flow at their addresses', () => {
     for (const locale of locales) {
       for (const id of [...documentSlugs, 'delete-account', 'delete-account/verify', 'delete-account/done'] as const) {
@@ -401,7 +460,7 @@ describe('the fixture build', () => {
   it('builds nothing outside the expected files', () => {
     const top = readdirSync(site.dist).sort();
     expect(top).toEqual(
-      ['.well-known', '404.html', '_astro', 'account', 'child-safety', 'community-guidelines', 'delete-account', 'download', 'en', 'fa', 'help', 'index.html', 'privacy', 'robots.txt', 'rules', 'sitemap.xml', 'support', 'terms', 'tr'].sort(),
+      ['.well-known', '404.html', '_astro', 'account', 'child-safety', 'community-guidelines', 'delete-account', 'download', 'en', 'fa', 'help', 'i', 'index.html', 'privacy', 'robots.txt', 'rules', 'sitemap.xml', 'support', 'terms', 'tr'].sort(),
     );
     expect(readdirSync(path.join(site.dist, '.well-known')).sort()).toEqual(['assetlinks.json', 'security.txt']);
   });

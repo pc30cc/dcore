@@ -1,14 +1,18 @@
 import { z } from 'zod';
+import type { DistanceUnit } from '../appConfig.js';
 import {
   accountStatus,
   appealStatus,
   auditTarget,
   consentKind,
   deletedVia,
+  fieldType,
   gender,
+  installSource,
   integrity,
   intention,
   ledgerReason,
+  locationSource,
   moderationKind,
   moderationReason,
   photoRejectReason,
@@ -21,6 +25,7 @@ import {
   reportResolution,
   reportStatus,
   revokeReason,
+  sessionIntegrity,
   store,
   subscriptionStatus,
   textRejectReason,
@@ -30,7 +35,18 @@ import {
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { adminIdSchema } from './admin.js';
-import { dateSchema, httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
+import {
+  activeWithinDaysSchema,
+  countrySchema,
+  dateSchema,
+  httpUrl,
+  idSchema,
+  notificationPrefsSchema,
+  publicUidSchema,
+  settingsSchema,
+  timeSchema,
+} from './common.js';
+import { BULK_USERS_MAX, BULK_USERS_MIN } from './limits.js';
 
 /**
  * The admin panel's user routes (`/v1/admin/users*`, the text decisions of
@@ -66,6 +82,8 @@ export const adminUserSummarySchema = adminUserRefSchema.extend({
   country: z.string().nullable(),
   createdAt: timeSchema,
   lastActiveOn: dateSchema.nullable(),
+  /** users.locale as stored: the language the person reads their messages in follows its first two letters. */
+  locale: z.string(),
 });
 export type AdminUserSummary = z.infer<typeof adminUserSummarySchema>;
 
@@ -77,11 +95,21 @@ export type AdminUserFilter = z.infer<typeof adminUserFilterSchema>;
 export const adminUserListQuerySchema = pageQuerySchema.extend({ filter: adminUserFilterSchema.optional() });
 export const adminUserListSchema = pageSchema(adminUserSummarySchema);
 
-/** Search text: a public id, a phone number, a store order id, a purchase token or part of a name. */
-export const adminUserSearchRequestSchema = z.strictObject({ q: z.string().trim().min(1).max(4_096) });
-export const adminUserMatchSchema = z.enum(['id', 'phone', 'order', 'token', 'name']);
+/**
+ * Search text: a public id, a phone number, a store order id, a purchase
+ * token or part of a name; with `by: "device"`, a device id (the device's
+ * account and every account with a device of the same key).
+ */
+export const adminUserSearchRequestSchema = z.strictObject({ q: z.string().trim().min(1).max(4_096), by: z.enum(['device']).optional() });
+export const adminUserMatchSchema = z.enum(['id', 'phone', 'order', 'token', 'name', 'device']);
 export const adminUserSearchResultSchema = z.object({
-  items: z.array(adminUserSummarySchema.extend({ matchedBy: adminUserMatchSchema })),
+  items: z.array(
+    adminUserSummarySchema.extend({
+      matchedBy: adminUserMatchSchema,
+      /** A search by device: the account's device found (the one asked for, or its device of the same key) and its last use. */
+      device: z.object({ id: idSchema, lastUsedAt: timeSchema }).optional(),
+    }),
+  ),
 });
 export type AdminUserSearchResult = z.infer<typeof adminUserSearchResultSchema>;
 
@@ -137,6 +165,8 @@ export const adminProfilePromptSchema = z.object({
   question: promptQuestionSchema,
   /** Null for a voice answer. */
   answer: z.string().nullable(),
+  /** A voice answer: its length, and a link to play it (none without a CDN). */
+  voice: z.object({ durationMs: z.number().int().min(0), url: z.string().optional() }).optional(),
   status: textState.schema,
   rejectReason: textRejectReason.schema.optional(),
 });
@@ -153,6 +183,12 @@ export const adminUserProfileSchema = z.object({
   /** profiles.version: the text decisions and the rename send it back. */
   version: z.number().int().positive(),
   prompts: z.array(adminProfilePromptSchema),
+  /**
+   * The stored links, whatever the configuration shows (null: none): a
+   * handle and a `<type>:<id>`, shown as text. Absent from an API that
+   * predates them.
+   */
+  links: z.object({ instagram: z.string().nullable(), spotify: z.string().nullable() }).optional(),
 });
 
 export const adminUserDetailSchema = adminUserSummarySchema.extend({
@@ -166,6 +202,14 @@ export const adminUserDetailSchema = adminUserSummarySchema.extend({
   /** The status a deleted account returns to on a restore. */
   restoreStatus: accountStatus.schema.nullable(),
   onboardingStep: z.number().int(),
+  /**
+   * Where the install that made the account came from (null: the sign-up
+   * named no installer); written once, at sign-up. Absent from an API that
+   * predates it.
+   */
+  installSource: installSource.schema.nullable().optional(),
+  /** The install referrer's campaign tags the sign-up sent (null: none); absent from an API that predates them. */
+  installCampaign: z.object({ source: z.string().optional(), medium: z.string().optional(), name: z.string().optional() }).nullable().optional(),
   phoneOnFile: z.boolean(),
   googleOnFile: z.boolean(),
   /** An active legal hold names the account. */
@@ -199,6 +243,28 @@ export const adminUserPhotoSchema = z.object({
 export const adminUserPhotosSchema = z.object({ items: z.array(adminUserPhotoSchema) });
 export type AdminUserPhoto = z.infer<typeof adminUserPhotoSchema>;
 
+/** The automatic detectors that file reports (`reports.evidence.detector`). */
+export const spamDetectors = ['like_burst', 'copied_messages', 'early_links', 'shared_device'] as const;
+export type SpamDetector = (typeof spamDetectors)[number];
+export const spamDetectorSchema = z.enum(spamDetectors);
+
+/**
+ * A shared-device report's line (`reports.details`, the server's words,
+ * in English): a lower bound, since the read stops at the threshold and
+ * counts every account that signed in on the device.
+ */
+export function sharedDeviceDetails(accounts: number, days: number): string {
+  return `shared_device: at least ${accounts} accounts used this device in the last ${days} days`;
+}
+
+const SHARED_DEVICE_DETAILS = /^shared_device: at least ([1-9][0-9]{0,5}) accounts used this device in the last ([1-9][0-9]{0,5}) days$/;
+
+/** The numbers of a {@link sharedDeviceDetails} line, or null for any other text. */
+export function sharedDeviceCounts(details: string | null | undefined): { accounts: number; days: number } | null {
+  const match = details ? SHARED_DEVICE_DETAILS.exec(details) : null;
+  return match ? { accounts: Number(match[1]), days: Number(match[2]) } : null;
+}
+
 /** A report as the lists show it; `reporter` null: raised by an automatic detector. */
 export const adminReportSummarySchema = z.object({
   id: idSchema,
@@ -217,6 +283,10 @@ export const adminReportSummarySchema = z.object({
   resolvedAt: timeSchema.optional(),
   /** Filed with an outside authority (a report_filings row). */
   filed: z.boolean(),
+  /** The reporter was sent the outcome when it was closed (reports.reporter_notified). */
+  reporterNotified: z.boolean(),
+  /** The automatic detector that filed it (`reporter` null), while its evidence is kept. */
+  detector: spamDetectorSchema.optional(),
 });
 export type AdminReportSummary = z.infer<typeof adminReportSummarySchema>;
 
@@ -313,6 +383,8 @@ export const adminUserSessionsSchema = z.object({
       store: store.schema,
       appVersion: z.number().int().nullable(),
       deviceId: idSchema.nullable(),
+      /** The device check of the sign-in that made the session; null: none was made (not a phone sign-in, or older). */
+      integrity: sessionIntegrity.schema.nullable(),
     }),
   ),
 });
@@ -332,6 +404,49 @@ export const adminUserConsentsSchema = z.object({
 });
 
 export type AdminUserConsent = z.infer<typeof adminUserConsentsSchema>['items'][number];
+
+/** The stats tab's conversations: the person's newest this many matches made within the last `ADMIN_USER_STATS_DAYS` days. */
+export const ADMIN_USER_STATS_MATCHES = 50;
+export const ADMIN_USER_STATS_DAYS = 90;
+
+const tally = z.number().int().nonnegative();
+const requestTallySchema = z.object({ pending: tally, accepted: tally, declined: tally, expired: tally, withdrawn: tally });
+
+/**
+ * A person's figures (`GET /users/{id}/stats`), from stored rows and the
+ * quota counters. Counts are whole numbers and the reply rate a share from
+ * 0 to 1, unformatted.
+ */
+export const adminUserStatsSchema = z.object({
+  likes: z.object({
+    /** Likes received within the last `windowDays` days (`likes.window_days`; no older like is kept), super likes included. */
+    received: tally,
+    superReceived: tally,
+    windowDays: z.number().int().positive(),
+    /** Likes counted against today's allowance (UTC day) and super likes against this week's (ISO week); null: the counter could not be read. */
+    givenToday: tally.nullable(),
+    superGivenThisWeek: tally.nullable(),
+  }),
+  matches: z.object({
+    total: tally,
+    active: tally,
+    bySource: z.object({ like: tally, superLike: tally, request: tally, itemLike: tally, social: tally }),
+    /** Unmatched by the person or by the other one, ended by a block, by a ban or deletion, by an admin. */
+    ended: z.object({ byThem: tally, byOther: tally, byBlock: tally, byBanOrDeletion: tally, byAdmin: tally }),
+  }),
+  /** The requests still stored, by status: decided ones are deleted `keptDays` days after the decision. */
+  requests: z.object({ sent: requestTallySchema, received: requestTallySchema, keptDays: z.number().int().positive() }),
+  conversations: z.object({
+    /** The matches looked at (see `ADMIN_USER_STATS_MATCHES`). */
+    matches: tally,
+    withMessages: tally,
+    bothWrote: tally,
+    startedByThem: tally,
+    /** Of the matches the other one wrote in first, the share the person wrote in after; null when there is none. */
+    replyRate: z.number().min(0).max(1).nullable(),
+  }),
+});
+export type AdminUserStats = z.infer<typeof adminUserStatsSchema>;
 
 /**
  * One audit row. `targetRef` is the row's id (decimal); about a person it is
@@ -405,11 +520,210 @@ export const adminRevokeSessionsResultSchema = z.object({ sessions: z.number().i
 export const adminDeleteUserRequestSchema = z.strictObject({ note: note.optional() });
 export const adminDeleteUserResultSchema = z.object({ user: adminUserDetailSchema, purgeAt: timeSchema, sideEffects: sideEffectsSchema });
 
+// ─── Bulk actions ─────────────────────────────────────────────────────────
+
+export { BULK_USERS_MAX, BULK_USERS_MIN } from './limits.js';
+
+/** What a bulk action does to each chosen person (`POST /v1/admin/users/bulk/{kind}`): a penalty or a sign-out everywhere. */
+export const adminBulkKinds = ['warn', 'suspend', 'ban', 'shadowban', 'revoke-sessions'] as const;
+export type AdminBulkKind = (typeof adminBulkKinds)[number];
+
+/** The chosen people: public ids, each once, in the order they are written. */
+const bulkUsers = z
+  .array(publicUidSchema)
+  .min(BULK_USERS_MIN)
+  .max(BULK_USERS_MAX)
+  .refine((list) => new Set(list).size === list.length, 'each person once');
+
+/** The message per language; a person whose language is left out reads the reason's own text in it. */
+export const adminBulkReasonTextsSchema = z.strictObject({ fa: reasonText.optional(), en: reasonText.optional(), tr: reasonText.optional() });
+export type AdminBulkReasonTexts = z.infer<typeof adminBulkReasonTextsSchema>;
+
+/**
+ * Every bulk body names the request once (`requestId`, a retry of a request
+ * that wrote someone is refused), the people, and `confirm`: the count the
+ * admin typed, which must equal the number of people. A penalty takes what
+ * the single route takes, the message per language, and no report.
+ */
+const bulkBase = { requestId: z.uuid(), users: bulkUsers, confirm: z.number().int() };
+
+export const adminBulkSchemas = {
+  warn: z.strictObject({ ...bulkBase, reason: moderationReason.schema, reasonTexts: adminBulkReasonTextsSchema.optional(), note: note.optional() }),
+  suspend: z.strictObject({ ...bulkBase, reason: moderationReason.schema, reasonTexts: adminBulkReasonTextsSchema.optional(), note: note.optional(), endsAt: timeSchema }),
+  ban: z.strictObject({ ...bulkBase, reason: moderationReason.schema, reasonTexts: adminBulkReasonTextsSchema.optional(), note: note.optional(), endsAt: timeSchema.optional() }),
+  shadowban: z.strictObject({ ...bulkBase, reason: moderationReason.schema, note: note.optional(), endsAt: timeSchema.optional() }),
+  'revoke-sessions': z.strictObject({ ...bulkBase, note: note.optional() }),
+} as const satisfies Record<AdminBulkKind, z.ZodType>;
+
+/** Each person's outcome: written, already in the state (nothing written), no such account (or deleted), or a write that failed. */
+export const adminBulkOutcomes = ['done', 'already', 'missing', 'failed'] as const;
+export type AdminBulkOutcome = (typeof adminBulkOutcomes)[number];
+
+export const adminBulkItemSchema = z.object({
+  /** The person as read in their transaction; only the public id given for one not read. */
+  user: z.union([adminUserRefSchema, z.object({ id: publicUidSchema })]),
+  outcome: z.enum(adminBulkOutcomes),
+  /** The record written for the person (`done`). */
+  actionId: idSchema.optional(),
+  /** The sessions a sign-out revoked (`done`). */
+  sessions: z.number().int().min(0).optional(),
+  sideEffects: sideEffectsSchema.optional(),
+});
+export type AdminBulkItem = z.infer<typeof adminBulkItemSchema>;
+
+/** The people in the order given; `summaryRecorded` false: the request's own audit row was refused (the people's rows stay). */
+export const adminBulkResultSchema = z.object({
+  bulkId: idSchema,
+  results: z.array(adminBulkItemSchema),
+  summaryRecorded: z.boolean(),
+});
+export type AdminBulkResult = z.infer<typeof adminBulkResultSchema>;
+
+/** `POST /v1/admin/users/{id}/links/clear`: both links removed, with the reason the record keeps. */
+export const adminLinksClearRequestSchema = z.strictObject({ reason: textRejectReason.schema });
+export type AdminLinksClearRequest = z.infer<typeof adminLinksClearRequestSchema>;
+
 export const adminRenameRequestSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(40),
   reason: textRejectReason.schema,
   version: z.number().int().positive(),
 });
+
+/**
+ * `PATCH /v1/admin/users/{id}/basics`: a birth date or a gender corrected
+ * (at least one), with the reason the record keeps (never shown to the
+ * person) and, optionally, the person's support request that asked for it.
+ */
+export const adminBasicsRequestSchema = z
+  .strictObject({
+    birthDate: dateSchema.optional(),
+    gender: gender.schema.optional(),
+    reason: z.string().trim().min(3).max(500),
+    ticketId: idSchema.optional(),
+  })
+  .refine((body) => body.birthDate !== undefined || body.gender !== undefined, 'a birth date or a gender is required');
+export type AdminBasicsRequest = z.infer<typeof adminBasicsRequestSchema>;
+
+// ─── Details ──────────────────────────────────────────────────────────────
+
+/** A catalogue text in each language it has (a field, an option, a city): the panel shows its own language's. */
+const labelsSchema = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
+const optionLabelSchema = z.object({ id: z.number().int(), label: labelsSchema });
+
+/** Where discovery places the person: a city's names and a country code, never a point or a cell. */
+const placeSchema = z.object({ city: labelsSchema.nullable(), country: countrySchema });
+
+/**
+ * `GET /v1/admin/users/{id}/details`: what the app sets and the server
+ * stores. `preferences` is null before onboarding stored them; `place.travel`
+ * only while the stay runs. Private answers and the answers of sensitive
+ * fields are in `fields.items` for a role holding moderation.read only, else
+ * counted in `fields.hidden`.
+ */
+export const adminUserDetailsSchema = z.object({
+  preferences: z
+    .object({
+      interestedIn: z.array(gender.schema),
+      ageMin: z.number().int(),
+      ageMax: z.number().int(),
+      maxDistanceKm: z.number().int(),
+      wholeCountry: z.boolean(),
+      verifiedOnly: z.boolean(),
+      intents: z.array(intention.schema),
+      activeWithinDays: activeWithinDaysSchema,
+      /** The advanced filters: a choice field's options, or a number field's range (with its unit). */
+      filters: z.array(
+        z.object({
+          key: z.string(),
+          label: labelsSchema,
+          options: z.array(optionLabelSchema).optional(),
+          range: z.object({ min: z.number(), max: z.number() }).optional(),
+          unit: z.string().optional(),
+        }),
+      ),
+      /** Filters on private or sensitive fields left out without moderation.read (what a person asks for tells their own answer). */
+      hiddenFilters: z.number().int().min(0),
+    })
+    .nullable(),
+  place: z.object({
+    home: placeSchema.extend({ source: locationSource.schema.nullable() }).nullable(),
+    travel: placeSchema.extend({ until: timeSchema }).nullable(),
+  }),
+  fields: z.object({
+    items: z.array(
+      z.object({
+        id: z.number().int(),
+        key: z.string(),
+        label: labelsSchema,
+        kind: fieldType.schema,
+        public: z.boolean(),
+        sensitive: z.boolean(),
+        /** A choice answer's options; an option the catalogue no longer has is left out. */
+        options: z.array(optionLabelSchema).optional(),
+        number: z.number().optional(),
+        unit: z.string().optional(),
+        text: z.string().optional(),
+        /** A country answer's code. */
+        country: z.string().optional(),
+      }),
+    ),
+    hidden: z.number().int().min(0),
+  }),
+  settings: settingsSchema.extend({
+    notifications: notificationPrefsSchema,
+    /** users.locale: the app's language. */
+    language: z.string(),
+    /** Derived from the account's country (`signup.countries`): the server stores no unit of its own. */
+    distanceUnit: z.enum(['km', 'mi'] as const satisfies readonly DistanceUnit[]),
+  }),
+});
+export type AdminUserDetails = z.infer<typeof adminUserDetailsSchema>;
+
+// ─── Data export ──────────────────────────────────────────────────────────
+
+/**
+ * `POST /v1/admin/users/{id}/export` (202): the export asked for, or the same
+ * one asked within two minutes with the same contents (an admin whose
+ * permissions put in other contents gets an export of their own).
+ */
+export const adminUserExportStartedSchema = z.object({ exportId: idSchema, status: z.literal('pending') });
+export type AdminUserExportStarted = z.infer<typeof adminUserExportStartedSchema>;
+
+export const adminUserExportStates = ['none', 'pending', 'ready', 'failed'] as const;
+export const adminUserExportStateSchema = z.enum(adminUserExportStates);
+export type AdminUserExportState = z.infer<typeof adminUserExportStateSchema>;
+
+/** `GET /v1/admin/users/{id}/export`: `link=true` asks for a download link (signed for a minute, audited). */
+export const adminUserExportQuerySchema = z.object({ link: z.enum(['true', 'false']).optional() });
+
+/**
+ * `GET /v1/admin/users/{id}/export`: the latest export of the contents the
+ * reader's own permissions put in, else the latest of any contents.
+ * `none`: none, or its archive is gone; `pending`: being built; `ready`:
+ * stored until `expiresAt`, with `url` (valid until `urlExpiresAt`) only when
+ * a link was asked for and the reader may open what is in it; `failed`: given
+ * up. `requestedBy`: the admin who asked; `messages` and `support`: whether
+ * the archive holds the person's messages and their support requests.
+ */
+export const adminUserExportStatusSchema = z
+  .object({
+    status: adminUserExportStateSchema,
+    exportId: idSchema.optional(),
+    requestedAt: timeSchema.optional(),
+    requestedBy: adminRefSchema.optional(),
+    messages: z.boolean().optional(),
+    support: z.boolean().optional(),
+    url: httpUrl.optional(),
+    urlExpiresAt: timeSchema.optional(),
+    expiresAt: timeSchema.optional(),
+  })
+  .refine((value) => (value.url === undefined) === (value.urlExpiresAt === undefined) && (value.url === undefined || value.status === 'ready'), {
+    message: 'url and urlExpiresAt come together, with status ready only',
+  })
+  .refine((value) => (value.status === 'none') === (value.exportId === undefined) && (value.expiresAt === undefined || value.status === 'ready'), {
+    message: 'an export is named unless none; expiresAt only while ready',
+  });
+export type AdminUserExportStatus = z.infer<typeof adminUserExportStatusSchema>;
 
 // ─── Text decisions ───────────────────────────────────────────────────────
 

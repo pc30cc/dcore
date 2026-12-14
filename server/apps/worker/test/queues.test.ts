@@ -79,13 +79,16 @@ describe('the queues the worker runs', () => {
       'account/support-sweep',
       'campaigns/sweep',
       'campaigns/tick',
+      'chat/nudge-sweep',
       'chat/read-flush',
+      'chat/view-once-sweep',
       'iap/checks',
       'iap/voided',
       'maint/active-drain',
       'maint/lk-rebuild',
       'maint/partitions',
       'maint/sessions-cleanup',
+      'maint/travel-expire',
       'safety/evidence-sweep',
       'safety/moderation-sweep',
       'safety/requests-sweep',
@@ -102,6 +105,9 @@ describe('the queues the worker runs', () => {
       // revenue
 
       // growth
+      'account/referral-sweep',
+      'maint/social-map',
+      'maint/social-sweep',
 
       // app
       'storage-ctl/daily',

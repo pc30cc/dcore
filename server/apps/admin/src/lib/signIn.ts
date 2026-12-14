@@ -1,13 +1,16 @@
 /**
  * The sign-in in progress between its steps: the single-use ticket the
  * password step gave (5 minutes), whether the authenticator still has to be
- * set up, and where to go once signed in. Memory only, never storage or the
+ * set up, whether a passkey may stand in for the code, and where to go once
+ * signed in. Memory only, never storage or the
  * history state: a reload starts again from the e-mail and password.
  */
 
 export interface PendingSignIn {
   mfaToken: string;
   enrollRequired: boolean;
+  /** The account has a passkey for this panel's host: the code step offers it first. */
+  passkey: boolean;
   expiresAtMs: number;
   email: string;
   /** The panel path to open after the code step. */

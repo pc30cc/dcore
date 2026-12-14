@@ -29,6 +29,7 @@ const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
     'audit.read',
     'billing.catalog',
     'users.chats',
+    'users.bulk',
     'dashboard.revenue',
   ],
   moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],

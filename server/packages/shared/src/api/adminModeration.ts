@@ -16,6 +16,7 @@ import {
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { adminIdSchema } from './admin.js';
 import { adminChatCallSchema } from './adminChats.js';
+import { gifIdSchema } from './gif.js';
 import {
   adminActionSchema,
   adminRefSchema,
@@ -184,6 +185,8 @@ export type EvidenceRole = z.infer<typeof evidenceRoleSchema>;
 
 export const adminEvidenceSchema = z.object({
   evidenceAt: timeSchema.nullable(),
+  /** A detector's report (copied messages): the text as last sent, at most 300 characters; no conversation is named. */
+  sample: z.string().optional(),
   chat: z.array(
     z.object({
       filingId: idSchema,
@@ -196,10 +199,37 @@ export const adminEvidenceSchema = z.object({
           kind: messageKind.schema,
           /** `messageFlags` names. */
           flags: z.array(z.string()),
-          /** Null for a call line (see `call`). */
+          /** Null for a call line (see `call`) and a photo or voice message; a GIF's id for a GIF (see `gif`). */
           body: z.string().nullable(),
           /** A call line's summary (absent when its body is not one). */
           call: adminChatCallSchema.optional(),
+          /**
+           * A voice message's length; its recording is played through
+           * `POST /v1/admin/reports/{id}/evidence/{messageId}/recording`
+           * (audited), when the report kept one.
+           */
+          voice: z.object({ durationMs: z.number().int().min(0) }).optional(),
+          /**
+           * A photo message's size; the photo is shown through
+           * `POST /v1/admin/reports/{id}/evidence/{messageId}/photo`
+           * (audited), when the report kept one. `viewOnce`: a view-once
+           * photo; `cleared`: its file had been deleted (opened a day
+           * before, or expired unopened) when the evidence was taken, so
+           * the report kept none.
+           */
+          photo: z
+            .object({ width: z.number().int().min(1), height: z.number().int().min(1), viewOnce: z.literal(true).optional(), cleared: z.literal(true).optional() })
+            .optional(),
+          /**
+           * A GIF message: its id and the animation on the media host
+           * (`GET /gif/{id}/anim`, the route the app reads; absent without a
+           * media host), with its size when the message kept one. The file is
+           * served while the GIF is remembered (30 days after it was last
+           * listed, sent or loaded).
+           */
+          gif: z
+            .object({ id: gifIdSchema, url: httpUrl.optional(), width: z.number().int().min(1).optional(), height: z.number().int().min(1).optional() })
+            .optional(),
           at: timeSchema,
           /** Copied from the message stream (the database had not stored it yet). */
           late: z.boolean(),

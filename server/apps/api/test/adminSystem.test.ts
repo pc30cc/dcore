@@ -1,11 +1,14 @@
 import {
+  BACKUP_LATE_MS,
   adminDeadLetterPageSchema,
   adminJobGroupResultSchema,
+  adminSystemBackupsSchema,
   adminSystemHealthSchema,
   adminSystemPartitionsSchema,
   adminSystemQueuesSchema,
   adminSystemStreamsSchema,
   adminTaskRunResultSchema,
+  backupState,
   composeId,
   problemSchemaFor,
   PUBLIC_UID_PATTERN,
@@ -24,7 +27,9 @@ import { deadLetter, failJobs, failedKey, waitUntil } from './systemSupport.js';
  * at most one statement and name no person; its writes take the hourly
  * count, write their audit row, act after the commit, and write nothing when
  * they find nothing to do. Failed stream entries show no person, no
- * conversation and no public id (finding 8).
+ * conversation and no public id (finding 8). The backup runs pg-backup
+ * records are read in one statement and carry no file name, URL, key or
+ * host.
  */
 
 describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
@@ -35,7 +40,8 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
 
   beforeAll(async () => {
     db = await migratedDatabase();
-    h = await startAdminHarness(db);
+    // A keep figure of its own: the backups card answers the API's.
+    h = await startAdminHarness(db, { BACKUP_KEEP_DAYS: '21' });
     owner = await adminAs(h, 'superadmin');
   }, 120_000);
 
@@ -194,6 +200,103 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
       expect(parent.partitions[0]!.from < parent.partitions.at(-1)!.from).toBe(true);
     }
     expect(parents.find((p) => p.parent === 'likes')).toMatchObject({ period: 'week', retention: { months: 0, days: 37 } });
+  });
+
+  describe('the backups', () => {
+    const HOUR = 3_600_000;
+    /** Rows as pg-backup writes them: (started, finished ago, outcome, size, offsite), newest last. */
+    const runs = async (...rows: [finishedAgoMs: number, outcome: number, size: number | null, offsite: number][]) => {
+      await db.sql.query('DELETE FROM backup_runs');
+      for (const [ago, outcome, size, offsite] of rows) {
+        await db.sql.query(
+          `INSERT INTO backup_runs (started_at, finished_at, outcome, size_bytes, offsite, keep_days)
+           VALUES (now() - make_interval(secs => $1::double precision / 1000) - interval '4 minutes',
+                   now() - make_interval(secs => $1::double precision / 1000), $2, $3, $4, 14)`,
+          [ago, outcome, size, offsite],
+        );
+      }
+    };
+    const finishedOf = async (outcome: number) =>
+      new Date(Number((await db.sql.query<{ ms: string }>(`SELECT floor(extract(epoch FROM max(finished_at)) * 1000)::bigint::text AS ms FROM backup_runs WHERE outcome = $1`, [outcome])).rows[0]!.ms)).toISOString();
+    const backups = async () => {
+      const res = await get('/v1/admin/system/backups');
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(1);
+      expect(res.headers['cache-control']).toBe('no-store');
+      return { raw: res.json<Record<string, unknown>>(), body: adminSystemBackupsSchema.parse(res.json()) };
+    };
+
+    it('answers never with no run recorded, with the API\'s own keep figure', async () => {
+      await runs();
+      const { raw, body } = await backups();
+      expect(body).toEqual({ keepDays: 21, state: 'never', runs: [] });
+      expect(raw).not.toHaveProperty('lastSuccessAt');
+    });
+
+    it('answers ok while the newest run is done and finished within 26 hours, its finish the last success', async () => {
+      await runs([30 * HOUR, 2, 900, 2], [HOUR, 0, 5_000, 1]);
+      const { raw, body } = await backups();
+      expect(body.state).toBe('ok');
+      expect(body.lastSuccessAt).toBe(await finishedOf(0));
+      expect(body.runs).toEqual([
+        { startedAt: expect.any(String) as string, finishedAt: await finishedOf(0), outcome: 'done', sizeBytes: 5_000, offsite: 'uploaded' },
+        { startedAt: expect.any(String) as string, finishedAt: await finishedOf(2), outcome: 'upload_failed', sizeBytes: 900, offsite: 'not_uploaded' },
+      ]);
+      expect(Date.parse(body.runs[0]!.finishedAt) - Date.parse(body.runs[0]!.startedAt)).toBe(4 * 60_000);
+      // Nothing else on the wire: no file name, URL, key or host.
+      for (const run of raw['runs'] as Record<string, unknown>[]) expect(Object.keys(run).sort()).toEqual(['finishedAt', 'offsite', 'outcome', 'sizeBytes', 'startedAt']);
+      expect(Object.keys(raw).sort()).toEqual(['keepDays', 'lastSuccessAt', 'runs', 'state']);
+    });
+
+    it('answers late once the newest run, done, finished more than 26 hours ago (the boundary itself is not late)', async () => {
+      await runs([26 * HOUR - 30_000, 0, 5_000, 0]);
+      expect((await backups()).body.state).toBe('ok');
+      await runs([26 * HOUR + 30_000, 0, 5_000, 0]);
+      const { body } = await backups();
+      expect(body.state).toBe('late');
+      expect(body.lastSuccessAt).toBe(await finishedOf(0));
+      expect(body.runs[0]).toMatchObject({ outcome: 'done', offsite: 'none' });
+      const finishedAtMs = Date.parse(body.lastSuccessAt!);
+      expect(BACKUP_LATE_MS).toBe(26 * HOUR);
+      expect(backupState({ outcome: 'done', finishedAtMs }, finishedAtMs + BACKUP_LATE_MS)).toBe('ok');
+      expect(backupState({ outcome: 'done', finishedAtMs }, finishedAtMs + BACKUP_LATE_MS + 1)).toBe('late');
+      expect(backupState({ outcome: 'prune_failed', finishedAtMs }, finishedAtMs)).toBe('failing');
+      expect(backupState(undefined, finishedAtMs)).toBe('never');
+    });
+
+    it('answers failing when the newest run did not end done, keeping the last success; names every outcome and off-site state', async () => {
+      await runs(
+        [6 * 24 * HOUR, 0, 7_000, 1],
+        [5 * 24 * HOUR, 5, 7_100, 1],
+        [4 * 24 * HOUR, 4, 7_200, 1],
+        [3 * 24 * HOUR, 3, 7_300, 2],
+        [2 * 24 * HOUR, 2, 7_400, 2],
+        [HOUR, 1, null, 0],
+      );
+      const { raw, body } = await backups();
+      expect(body.state).toBe('failing');
+      expect(body.lastSuccessAt).toBe(await finishedOf(0));
+      expect(body.runs.map((r) => [r.outcome, r.offsite, r.sizeBytes ?? null])).toEqual([
+        ['not_written', 'none', null],
+        ['upload_failed', 'not_uploaded', 7_400],
+        ['offsite_settings', 'not_uploaded', 7_300],
+        ['offsite_kept', 'uploaded', 7_200],
+        ['prune_failed', 'uploaded', 7_100],
+        ['done', 'uploaded', 7_000],
+      ]);
+      // No file written: no size at all (not null).
+      expect((raw['runs'] as Record<string, unknown>[])[0]).not.toHaveProperty('sizeBytes');
+    });
+
+    it('lists the newest 30 runs, newest first, and the last success even when it is older than those', async () => {
+      await runs([40 * 24 * HOUR, 0, 8_000, 1], ...Array.from({ length: 34 }, (_, i) => [(34 - i) * 24 * HOUR, 2, 8_000 + i, 2] as [number, number, number, number]));
+      const { body } = await backups();
+      expect(body.runs).toHaveLength(30);
+      expect(body.runs.map((r) => r.sizeBytes)).toEqual(Array.from({ length: 30 }, (_, i) => 8_033 - i));
+      expect(body.state).toBe('failing');
+      expect(body.lastSuccessAt).toBe(await finishedOf(0));
+      await runs();
+    });
   });
 
   it('deletes failed entries by id and up to an id, writing nothing when nothing matches', async () => {
@@ -379,7 +482,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
 
   it('keeps the page to system.read and its actions to system.write', async () => {
     const support = await adminAs(h, 'support');
-    for (const url of ['/v1/admin/system/health', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/streams/like/dead-letters']) {
+    for (const url of ['/v1/admin/system/health', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/backups', '/v1/admin/system/streams/like/dead-letters']) {
       const res = await get(url, support);
       expect(res.statusCode, url).toBe(403);
       problemSchemaFor('forbidden').parse(res.json());
@@ -389,6 +492,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
     await h.app.adminAuth.roles.reload();
     const watcher = await adminAs(h, 'watcher');
     expect((await get('/v1/admin/system/queues', watcher)).statusCode).toBe(200);
+    expect((await get('/v1/admin/system/backups', watcher)).statusCode).toBe(200);
     for (const [url, body] of [
       ['/v1/admin/system/tasks/run', { queue: 'maint', name: 'partitions' }],
       ['/v1/admin/system/jobs/remove', { queue: 'push', name: 'send' }],

@@ -14,16 +14,19 @@ import {
   likeWeek,
   parentCell,
   readDeck,
+  showBucket,
   takeDeckLock,
+  utcDay,
   type DeckEntry,
 } from '@app/shared/server';
 import { Queue } from 'bullmq';
-import type { Redis } from 'ioredis';
+import type { ChainableCommander, Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeQueues } from '../src/deck/enqueue.js';
 import { lkRebuildJob } from '../src/deck/likeBuckets.js';
-import { refillDeck, type RefillResult } from '../src/deck/refill.js';
+import { SPOTLIGHT_FIRST, SPOTLIGHT_READ, likersSooner, refillDeck, type RefillResult } from '../src/deck/refill.js';
+import { deckSeed } from '../src/deck/search.js';
 import { DEFAULT_WEIGHTS } from '../src/deck/settings.js';
 import { loadConfig, type JobContext } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
@@ -67,6 +70,37 @@ function timeStatements(pool: Pool, sink: Timed[]): Pool {
     },
   });
   return pool;
+}
+
+/** kv-core as the refill sees it, with the commands of every pipeline it makes recorded (name and arguments). */
+function recordPipelines(target: Redis): { redis: Redis; pipelines: string[][][] } {
+  const pipelines: string[][][] = [];
+  const redis = new Proxy(target, {
+    get(t, prop) {
+      if (prop === 'pipeline') {
+        return () => {
+          const commands: string[][] = [];
+          pipelines.push(commands);
+          const real = t.pipeline();
+          const wrapped: ChainableCommander = new Proxy(real, {
+            get(p, name) {
+              const value: unknown = Reflect.get(p, name, p);
+              if (typeof value !== 'function') return value;
+              return (...args: unknown[]) => {
+                if (typeof name === 'string' && name !== 'exec') commands.push([name, ...args.map(String)]);
+                const out: unknown = (value as (...a: unknown[]) => unknown).apply(p, args);
+                return out === p ? wrapped : out;
+              };
+            },
+          });
+          return wrapped;
+        };
+      }
+      const value: unknown = Reflect.get(t, prop, t);
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(t) : value;
+    },
+  });
+  return { redis, pipelines };
 }
 
 function p95(values: readonly number[]): number {
@@ -393,13 +427,14 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     expect(await cardViolations(db.admin, viewer, queued)).toEqual([]);
   });
 
-  it('puts super likers first, injects likers and boosted people whatever their place, and marks the cards', async () => {
+  it('puts super likers first, then priority likers, injects likers and boosted people whatever their place, and marks the cards', async () => {
     const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 30 });
     const near = homeCell({ lat: 41.02, lng: 28.99 });
     // Active 40 days ago: far down the activity order, out of reach of a short pool page.
     const superLiker = await person({ cell: near, interestedIn: 4, activeDaysAgo: 40 });
     const incognitoLiker = await person({ cell: near, interestedIn: 4, activeDaysAgo: 40, incognito: true });
     const boosted = await person({ cell: near, interestedIn: 4, activeDaysAgo: 40 });
+    const priorityLiker = await person({ cell: near, interestedIn: 4, activeDaysAgo: 40 });
     const incognitoStranger = await person({ cell: near, interestedIn: 4, incognito: true });
     // Injected, but against the rules: a man (the viewer wants women), and a super liker the viewer blocked.
     const wrongGender = await person({ cell: near, gender: 2, interestedIn: 4 });
@@ -408,6 +443,9 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     await like(incognitoLiker, viewer, 1);
     await like(wrongGender, viewer, 1);
     await like(blockedSuper, viewer, 2);
+    await like(priorityLiker, viewer, 1);
+    // A priority like still waiting, and a stale one (no longer a liker: passed or matched) that changes nothing.
+    await redis.zadd(keys.likesPriority(viewer), Date.now(), priorityLiker, Date.now(), boosted);
     {
       const [lo, hi] = BigInt(blockedSuper) < BigInt(viewer) ? [blockedSuper, viewer] : [viewer, blockedSuper];
       await db.admin.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, 1)`, [lo, hi]);
@@ -420,8 +458,9 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
       const ctx = freshContext();
       const result = await refill(viewer, ctx);
       const { ids: queued, meta } = await queueOf(viewer);
-      expect(result.injectedRows).toBeGreaterThanOrEqual(3);
+      expect(result.injectedRows).toBeGreaterThanOrEqual(4);
       expect(queued[0]).toBe(superLiker);
+      expect(queued[1]).toBe(priorityLiker);
       expect(meta.get(superLiker)!.flags & (DeckFlag.superliked | DeckFlag.likesYou)).toBe(DeckFlag.superliked | DeckFlag.likesYou);
       expect(queued).toContain(incognitoLiker);
       // Without see-likes a like is not shown on the card (a super like is).
@@ -463,6 +502,237 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
         JSON.stringify({ queue_size: 200, refill_below: 30, fetch_limit: 600, max_idle_days: 45, idle_steps: [3, 14] }),
       ]);
       await redis.set(keys.likesReady(), '1');
+    }
+  });
+
+  it(`puts at most ${SPOTLIGHT_FIRST} spotlighted people first, nearest first and before any injection, keeps the filters, reads spt: with bst: in one pipeline and adds no statement`, async () => {
+    const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const cells = new Map<string, string>();
+    const at = async (lat: number, lng: number, options: { gender?: number } = {}): Promise<string> => {
+      const cell = homeCell({ lat, lng });
+      // Active 40 days ago: out of reach of a short pool page, so only the spotlight brings them.
+      const id = await person({ cell, interestedIn: 4, activeDaysAgo: 40, ...options });
+      cells.set(id, cell);
+      return id;
+    };
+    // Four who pass every filter, farther and farther away.
+    const s1 = await at(41.025, 28.99);
+    const s2 = await at(41.045, 29.01);
+    const s3 = await at(41.065, 29.03);
+    const s4 = await at(41.095, 29.06);
+    // Nearer than all of them, but dropped: the wrong gender (preferences), blocked (the visibility helper),
+    // already swiped (the seen filter), a spotlight that ended.
+    const wrongGender = await at(41.016, 28.98, { gender: 2 });
+    const blocked = await at(41.0165, 28.981);
+    const swiped = await at(41.017, 28.979);
+    const ended = await at(41.0175, 28.98);
+    const superLiker = await at(41.03, 28.99);
+    const boostedOne = await at(41.035, 28.995);
+    cells.set(viewer, ISTANBUL);
+    await like(superLiker, viewer, 2);
+    {
+      const [lo, hi] = BigInt(blocked) < BigInt(viewer) ? [blocked, viewer] : [viewer, blocked];
+      await db.admin.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, 1)`, [lo, hi]);
+    }
+    await addSeen(redis, keys, viewer, [swiped], { returnDays: 30 });
+    const until = Date.now() + 30 * 60_000;
+    for (const id of [s1, s2, s3, s4, wrongGender, blocked, swiped, viewer]) await redis.zadd(keys.spotlighted(parentCell(cells.get(id)!, 5)), until, id);
+    await redis.zadd(keys.spotlighted(parentCell(cells.get(ended)!, 5)), Date.now() - 1_000, ended);
+    await redis.zadd(keys.boosted(parentCell(cells.get(boostedOne)!, 5)), until, boostedOne);
+    await db.admin.query(`UPDATE public.app_config SET value = $1::jsonb WHERE key = 'deck.refill'`, [
+      JSON.stringify({ queue_size: 200, refill_below: 30, fetch_limit: 40, max_idle_days: 45, idle_steps: [3, 14] }),
+    ]);
+    try {
+      const ctx = freshContext();
+      await refill(viewer, ctx);
+      const first = await queueOf(viewer);
+      // The three nearest who pass, then the super liker; the injections after them as before.
+      expect(first.ids.slice(0, 4)).toEqual([s1, s2, s3, superLiker]);
+      for (const id of [s1, s2, s3]) expect(first.meta.get(id)!.flags & DeckFlag.boosted, id).toBe(DeckFlag.boosted);
+      expect(first.meta.get(superLiker)!.flags & DeckFlag.boosted).toBe(0);
+      expect(first.ids).toContain(boostedOne);
+      expect(first.meta.get(boostedOne)!.flags & DeckFlag.boosted).toBe(DeckFlag.boosted);
+      // The fourth came only for the spotlight: not in this page.
+      expect(first.ids).not.toContain(s4);
+      for (const id of [wrongGender, blocked, swiped, ended, viewer]) expect(first.ids, id).not.toContain(id);
+      expect(await cardViolations(db.admin, viewer, first.ids)).toEqual([]);
+
+      // The next refill: the three are queued already, so the fourth goes first.
+      await refill(viewer, ctx);
+      const next = await queueOf(viewer);
+      expect(next.ids[0]).toBe(s4);
+      expect(next.meta.get(s4)!.flags & DeckFlag.boosted).toBe(DeckFlag.boosted);
+      expect(next.ids.slice(1, 5)).toEqual([s1, s2, s3, superLiker]);
+
+      // Measured from a fresh queue: spt: is read in the pipeline that reads bst:, and no statement is added
+      // (the viewer, one per pool page, the missing cards).
+      await clearDeck(viewer);
+      const recorded = recordPipelines(redis);
+      const { result, tally } = await statementCounter.measure(() => refillDeck({ ...ctx, redis: recorded.redis }, { userId: viewer, store: 2 }));
+      if (result.outcome !== 'refilled') throw new Error(JSON.stringify(result));
+      expect(tally.statements).toBe(1 + result.pages + (result.cardsBuilt > 0 ? 1 : 0));
+      // First lines: the viewer, the candidates (pool and injected people in one statement), the cards.
+      expect(tally.texts.filter((text) => !/^SELECT (deck_viewer\(|false AS injected, )|profile_cards\(/.test(text))).toEqual([]);
+      const isRead = (prefixOf: string) => (command: string[]) => command[0] === 'zrangebyscore' && command[1]!.startsWith(`${prefix}${prefixOf}:`);
+      const reads = recorded.pipelines.filter((commands) => commands.some(isRead('bst')) || commands.some(isRead('spt')));
+      expect(reads).toHaveLength(1);
+      const spt = reads[0]!.filter(isRead('spt'));
+      const bst = reads[0]!.filter(isRead('bst'));
+      expect(spt.length).toBeGreaterThan(0);
+      expect(spt.map((command) => command[1]!.slice(`${prefix}spt:`.length))).toEqual(bst.map((command) => command[1]!.slice(`${prefix}bst:`.length)));
+      for (const command of spt) expect(command.slice(3)).toEqual(['+inf', 'LIMIT', '0', String(SPOTLIGHT_READ)]);
+      expect((await queueOf(viewer)).ids.slice(0, 4)).toEqual([s1, s2, s3, superLiker]);
+    } finally {
+      await db.admin.query(`UPDATE public.app_config SET value = $1::jsonb WHERE key = 'deck.refill'`, [
+        JSON.stringify({ queue_size: 200, refill_below: 30, fetch_limit: 600, max_idle_days: 45, idle_steps: [3, 14] }),
+      ]);
+      // The other viewers of these cells are not to meet them first.
+      await redis.del(...[...cells.values()].map((cell) => keys.spotlighted(parentCell(cell, 5))));
+      await redis.zrem(keys.boosted(parentCell(cells.get(boostedOne)!, 5)), boostedOne);
+    }
+  });
+
+  /** The refill row as the other tests expect it (the seeded one). */
+  const REFILL_ROW = { queue_size: 200, refill_below: 30, fetch_limit: 600, max_idle_days: 45, idle_steps: [3, 14] };
+
+  async function refillRow(change: Record<string, unknown>): Promise<JobContext> {
+    await db.admin.query(`UPDATE public.app_config SET value = $1::jsonb WHERE key = 'deck.refill'`, [JSON.stringify({ ...REFILL_ROW, ...change })]);
+    return freshContext();
+  }
+
+  it('places likers sooner by the panel\'s chance, drawn per place from the viewer\'s seed: by score at 0, all first at 1, the same places on every run', async () => {
+    // Far from the generated cities and from the other tests' people.
+    const HOME = homeCell({ lat: 40.601, lng: 43.097 });
+    const near = homeCell({ lat: 40.61, lng: 43.11 });
+    const viewer = await person({ cell: HOME, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const others: string[] = [];
+    for (let i = 0; i < 12; i += 1) others.push(await person({ cell: near, interestedIn: 4, verified: true }));
+    // Long inactive: by score they come after most of the others.
+    const likers: string[] = [];
+    for (let i = 0; i < 4; i += 1) likers.push(await person({ cell: near, interestedIn: 4, activeDaysAgo: 30 + i }));
+    for (const liker of likers) await like(liker, viewer, 1);
+    const isLiker = (id: string) => likers.includes(id);
+    const now = Date.now();
+    const queueWith = async (ctx: JobContext): Promise<string[]> => {
+      await clearDeck(viewer);
+      const out = await refillDeck(ctx, { userId: viewer, store: 2 }, { now });
+      if (out.outcome !== 'refilled') throw new Error(JSON.stringify(out));
+      return (await queueOf(viewer)).ids;
+    };
+    try {
+      const byScore = await queueWith(await refillRow({ liker_chance: 0 }));
+      expect([...byScore].sort()).toEqual([...others, ...likers].sort());
+      // Otherwise the test would prove nothing: the likers are not first by score.
+      expect(byScore.slice(0, likers.length).every(isLiker)).toBe(false);
+      // A row stored before the setting reads as 0: the same queue.
+      expect(await queueWith(await refillRow({}))).toEqual(byScore);
+
+      const all = await queueWith(await refillRow({ liker_chance: 1 }));
+      expect(all.slice(0, likers.length)).toEqual(byScore.filter(isLiker));
+      expect(all.slice(likers.length)).toEqual(byScore.filter((id) => !isLiker(id)));
+
+      const middle = await queueWith(await refillRow({ liker_chance: 0.5 }));
+      expect(middle).toEqual(likersSooner(byScore, isLiker, byScore.length, 0.5, deckSeed(viewer, utcDay(now))));
+      expect(middle).not.toEqual(byScore);
+      // The same day repeats the places.
+      expect(await queueWith(freshContext())).toEqual(middle);
+    } finally {
+      await refillRow({});
+    }
+  });
+
+  it('leaves out people at or over the daily show cap before scoring (likers, boosted and spotlighted people aside), reads their counts with one HMGET per bucket in one kv-cache pipeline, and nothing while it is off', async () => {
+    const HOME = homeCell({ lat: 41.001, lng: 39.717 });
+    const near = homeCell({ lat: 41.01, lng: 39.73 });
+    const viewer = await person({ cell: HOME, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const at = () => person({ cell: near, interestedIn: 4 });
+    const atCap = await at();
+    const over = await at();
+    const under = await at();
+    const unseen = await at();
+    const liker = await at();
+    const superLiker = await at();
+    const boosted = await at();
+    const spotlit = await at();
+    await like(liker, viewer, 1);
+    await like(superLiker, viewer, 2);
+    const until = Date.now() + 30 * 60_000;
+    await redis.zadd(keys.boosted(parentCell(near, 5)), until, boosted);
+    await redis.zadd(keys.spotlighted(parentCell(near, 5)), until, spotlit);
+    const now = Date.now();
+    const day = utcDay(now);
+    const shows: [string, number][] = [
+      [atCap, 20],
+      [over, 35],
+      [under, 19],
+      [liker, 50],
+      [superLiker, 50],
+      [boosted, 50],
+      [spotlit, 50],
+    ];
+    for (const [id, n] of shows) await redis.hset(keys.showCounts(day, showBucket(id)), id, n);
+    const isShows = (arg: string | undefined) => arg?.startsWith(`${prefix}shw:`) ?? false;
+    const run = async (ctx: JobContext) => {
+      await clearDeck(viewer);
+      const cache = recordPipelines(redis);
+      const core = recordPipelines(redis);
+      const out = await refillDeck({ ...ctx, redis: core.redis, services: { ...ctx.services, cache: cache.redis } }, { userId: viewer, store: 2 }, { now });
+      if (out.outcome !== 'refilled') throw new Error(JSON.stringify(out));
+      return {
+        out,
+        ids: (await queueOf(viewer)).ids,
+        cacheReads: cache.pipelines.filter((commands) => commands.some((command) => isShows(command[1]))),
+        coreReads: core.pipelines.flat().filter((command) => command.some(isShows)),
+      };
+    };
+    try {
+      const on = await run(await refillRow({ daily_show_cap: 20 }));
+      expect(on.out.capped).toBe(2);
+      for (const id of [under, unseen, liker, superLiker, boosted, spotlit]) expect(on.ids, id).toContain(id);
+      for (const id of [atCap, over]) expect(on.ids, id).not.toContain(id);
+      expect(await cardViolations(db.admin, viewer, on.ids)).toEqual([]);
+      // One kv-cache pipeline of HMGETs, one per bucket touched, and only of the people the cap may leave out.
+      expect(on.coreReads).toEqual([]);
+      expect(on.cacheReads).toHaveLength(1);
+      const reads = on.cacheReads[0]!;
+      expect(reads.every((command) => command[0] === 'hmget')).toBe(true);
+      const asked = reads.flatMap((command) => command.slice(2));
+      expect([...asked].sort()).toEqual([atCap, over, under, unseen].sort());
+      expect(reads.map((command) => command[1]).sort()).toEqual([...new Set(asked.map((id) => keys.showCounts(day, showBucket(id))))].sort());
+
+      // The preview counts them and lists neither.
+      const ctx = freshContext();
+      const preview = await refillDeck(ctx, { userId: viewer, store: 2 }, { now, preview: { weights: null, top: 30 } });
+      if (preview.outcome !== 'preview') throw new Error(preview.outcome);
+      expect(preview.capped).toBe(2);
+      expect(preview.current.map((e) => e.userId)).toEqual(expect.arrayContaining([under, unseen]));
+      for (const id of [atCap, over]) expect(preview.current.map((e) => e.userId)).not.toContain(id);
+
+      // Counts that cannot be read leave nobody out; the refill goes on.
+      const broken = keys.showCounts(day, showBucket(over));
+      const kept = await redis.hgetall(broken);
+      await redis.del(broken);
+      await redis.set(broken, 'not a hash');
+      const unread = await run(ctx);
+      expect(unread.out.capped).toBe(0);
+      expect(unread.ids).toEqual(expect.arrayContaining([atCap, over]));
+      await redis.del(broken);
+      await redis.hset(broken, kept);
+
+      // Off: nothing read, nobody left out.
+      const off = await run(await refillRow({ daily_show_cap: 0 }));
+      expect(off.out.capped).toBe(0);
+      expect(off.cacheReads).toEqual([]);
+      expect(off.coreReads).toEqual([]);
+      expect(off.ids).toEqual(expect.arrayContaining([atCap, over, under, unseen]));
+      const offPreview = await refillDeck(freshContext(), { userId: viewer, store: 2 }, { now, preview: { weights: null, top: 30 } });
+      if (offPreview.outcome !== 'preview') throw new Error(offPreview.outcome);
+      expect(offPreview.capped).toBe(0);
+    } finally {
+      await refillRow({});
+      await redis.del(...new Set(shows.map(([id]) => keys.showCounts(day, showBucket(id)))));
+      await redis.zrem(keys.boosted(parentCell(near, 5)), boosted);
+      await redis.zrem(keys.spotlighted(parentCell(near, 5)), spotlit);
     }
   });
 
@@ -524,6 +794,36 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     expect(result.dropped).toBeGreaterThanOrEqual(2);
     expect(after.slice(0, 3)).toEqual(queued.slice(0, 3));
     expect(after).toHaveLength(200);
+  });
+
+  it('stops the activity walk at the viewer’s active_within, injected likers included', async () => {
+    const activeDays = async (queued: readonly string[]) =>
+      (await sql<{ d: number }>(`SELECT (current_date - last_active_on)::int AS d FROM users WHERE id = ANY($1::bigint[])`, [queued])).map((r) => r.d);
+    const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 60 });
+    const near = homeCell({ lat: 41.02, lng: 28.99 });
+    const recentLiker = await person({ cell: near, interestedIn: 4, activeDaysAgo: 2 });
+    const idleLiker = await person({ cell: near, interestedIn: 4, activeDaysAgo: 10 });
+    await like(recentLiker, viewer, 2);
+    await like(idleLiker, viewer, 2);
+    // Without the setting a super liker idle for 10 days is injected.
+    await refill(viewer);
+    expect((await queueOf(viewer)).ids).toContain(idleLiker);
+
+    await db.admin.query(`UPDATE preferences SET active_within = 3 WHERE user_id = $1`, [viewer]);
+    await clearDeck(viewer);
+    await refill(viewer);
+    const queued = (await queueOf(viewer)).ids;
+    expect(queued.length).toBeGreaterThan(20);
+    expect(Math.max(...(await activeDays(queued)))).toBeLessThanOrEqual(3);
+    expect(queued.slice(0, 2)).toContain(recentLiker);
+    expect(queued).not.toContain(idleLiker);
+    expect(await cardViolations(db.admin, viewer, queued)).toEqual([]);
+
+    // With every recent person swiped the walk stops: nobody idle for longer comes in.
+    await addSeen(redis, keys, viewer, queued, { returnDays: 30 });
+    for (const id of queued) await redis.lrem(keys.deckQueue(viewer), 0, id);
+    await refill(viewer);
+    expect(Math.max(0, ...(await activeDays((await queueOf(viewer)).ids)))).toBeLessThanOrEqual(3);
   });
 
   it('costs the viewer, one pool page and the missing cards; cached cards cost nothing', async () => {

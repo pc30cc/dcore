@@ -15,6 +15,7 @@ import {
   appealStatus,
   walletItem,
 } from '../codes.js';
+import { profileLinksSchema } from '../profileLinks.js';
 import { templateChoiceSchema } from '../templates.js';
 
 /**
@@ -116,6 +117,20 @@ export const distanceSchema = z.object({
   lessThan: onlyTrue,
 });
 
+/**
+ * The sender of a message request as the recipient sees them: the summary,
+ * plus what the sender's card would show the recipient. `age` and
+ * `distance` follow the card's rules (absent when hidden; no distance while
+ * either cell is unknown); `superliked` only for a pending super like of the
+ * recipient inside the likes window, never for a plain like.
+ */
+export const requestPeerSchema = peerSummarySchema.extend({
+  age: z.number().int().min(18).optional(),
+  distance: distanceSchema.optional(),
+  superliked: onlyTrue,
+});
+export type RequestPeer = z.infer<typeof requestPeerSchema>;
+
 export const profilePromptSchema = z.object({
   promptId: z.number().int().positive(),
   answer: z.string().optional(),
@@ -159,6 +174,18 @@ export const profileCardSchema = z.object({
   fields: z.array(profileFieldValueSchema),
 });
 export type ProfileCard = z.infer<typeof profileCardSchema>;
+
+/**
+ * A card as `GET /v1/profiles/:publicUid` answers it: the card, plus the
+ * person's `links` while the viewer and they share an active conversation
+ * (only the kinds the configuration has on; absent when none). The lists,
+ * the deck and Explore answer {@link profileCardSchema}, which has no
+ * `links`: a serializer of theirs drops the key.
+ */
+export const openedProfileCardSchema = profileCardSchema.extend({
+  links: profileLinksSchema.optional(),
+});
+export type OpenedProfileCard = z.infer<typeof openedProfileCardSchema>;
 
 /**
  * One of the account's own photos, in any state. Size, blurhash and URL are
@@ -230,6 +257,8 @@ export const ownProfileSchema = z.object({
   completeness: z.number().int().min(0).max(100),
   birthDate: dateSchema.optional(),
   settings: settingsSchema,
+  /** The stored links of the kinds the configuration has on; absent when none. */
+  links: profileLinksSchema.optional(),
 });
 export type OwnProfile = z.infer<typeof ownProfileSchema>;
 
@@ -238,6 +267,14 @@ export const filtersSchema = z.record(
   z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
   z.array(z.number().int()).min(1).max(64),
 );
+
+/**
+ * The deck's activity window in days (`preferences.active_within`): 1, 3 or
+ * 7 bound the refill's idle walk; 0 is no bound of its own (stored as NULL).
+ */
+export const ACTIVE_WITHIN_DAYS = [0, 1, 3, 7] as const;
+export const activeWithinDaysSchema = z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(7)]);
+export type ActiveWithinDays = z.infer<typeof activeWithinDaysSchema>;
 
 export const preferencesSchema = z.object({
   interestedIn: z.array(genderSchema).min(1),
@@ -248,6 +285,7 @@ export const preferencesSchema = z.object({
   verifiedOnly: z.boolean(),
   intents: z.array(intentionSchema),
   filters: filtersSchema,
+  activeWithinDays: activeWithinDaysSchema,
 });
 export type Preferences = z.infer<typeof preferencesSchema>;
 
@@ -272,14 +310,32 @@ export const callLineSchema = z.object({
   caller: publicUidSchema,
 });
 
+/**
+ * A media message's file. A voice message names its recording (`id`) and is
+ * read through its conversation's media link; it carries no `url`.
+ */
 export const messageMediaSchema = z.object({
-  url: httpUrl,
+  id: idSchema.optional(),
+  url: httpUrl.optional(),
   mime: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/),
   w: z.number().int().positive().optional(),
   h: z.number().int().positive().optional(),
   durationMs: z.number().int().positive().optional(),
   blurhash: z.string().max(64).optional(),
+  /**
+   * A photo shown once: no size or blurhash (they would show the picture), read only through
+   * `POST /v1/conversations/:id/media/:mediaId/open` by the recipient, once.
+   */
+  viewOnce: onlyTrue,
+  /** A view-once photo the recipient has opened. */
+  opened: onlyTrue,
+  /** A view-once photo nobody opened in time; its file is gone. */
+  expired: onlyTrue,
 });
+
+/** A text message's caution, worked out on read (`messageOf`); clients ignore a value they do not know. */
+export const messageCautionSchema = z.enum(['harsh', 'money', 'link', 'contact']);
+export type MessageCaution = z.infer<typeof messageCautionSchema>;
 
 export const messageSchema = z.object({
   id: idSchema,
@@ -292,6 +348,12 @@ export const messageSchema = z.object({
   refId: idSchema.optional(),
   media: messageMediaSchema.optional(),
   call: callLineSchema.optional(),
+  /**
+   * Only on a text message whose body is served: `harsh` for a term let
+   * through or sent after a warning (flags 128 or 4); else, for a risky one
+   * (flag 1), the first of money, link, contact its body matches.
+   */
+  caution: messageCautionSchema.optional(),
   at: timeSchema,
 });
 export type Message = z.infer<typeof messageSchema>;
@@ -372,6 +434,10 @@ export const basePlanIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'm
 export const PLAN_KEY = /^[a-z][a-z0-9_]{1,31}$/;
 export const planKeySchema = z.string().regex(PLAN_KEY, 'must be a plan key');
 
+/** What a start of `POST /v1/boosts` runs: a boost (more visible nearby) or a spotlight (first in line nearby). */
+export const boostKindSchema = z.enum(['boost', 'spotlight']);
+export type BoostKind = z.infer<typeof boostKindSchema>;
+
 export const entitlementsSchema = z.object({
   /** The key of the best plan the session counts (`free` when none); any plan key, not only the seeded ones. */
   plan: planKeySchema,
@@ -406,6 +472,8 @@ export const entitlementsSchema = z.object({
     dm: z.number().int().nonnegative(),
   }),
   boostEndsAt: timeSchema.optional(),
+  /** What runs until `boostEndsAt`; both absent when nothing runs. */
+  boostKind: boostKindSchema.optional(),
 });
 export type Entitlements = z.infer<typeof entitlementsSchema>;
 
@@ -436,10 +504,41 @@ export type ModerationAction = z.infer<typeof moderationActionSchema>;
 /** An empty body: what a 204 or a request without fields carries. */
 export const emptySchema = z.object({}).strict();
 
-/** The device as sign-in sends it; nothing here names its holder. */
+/** An installing package's name as Android reports it. */
+export const INSTALLER_PATTERN = /^[A-Za-z0-9._]{1,100}$/;
+/** One campaign tag of an install referrer (`utm_source`, `utm_medium`, `utm_campaign`). */
+export const CAMPAIGN_TAG_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
+
+/**
+ * A value of `pattern`, else absent: the body is never refused for it. The
+ * rule is a refinement, not `.regex()`, so the generated document carries no
+ * `pattern` that would refuse what the server takes.
+ */
+const droppedUnless = (pattern: RegExp) =>
+  z
+    .string()
+    .refine((value) => pattern.test(value))
+    .optional()
+    .catch(undefined);
+
+/** A tag outside {@link CAMPAIGN_TAG_PATTERN} reads as absent: it never refuses the body. */
+const campaignTag = droppedUnless(CAMPAIGN_TAG_PATTERN);
+
+/** The campaign tags of the install referrer; a tag outside the rule is dropped, the others kept. */
+export const installCampaignSchema = z.object({ source: campaignTag, medium: campaignTag, name: campaignTag });
+export type InstallCampaign = z.infer<typeof installCampaignSchema>;
+
+/**
+ * The device as sign-in sends it; nothing here names its holder. Unknown
+ * keys are stripped. `installer` (the package that installed the app) and
+ * `campaign` are optional, and a value outside their rules is dropped (read
+ * as absent), never refused: a sign-in never fails on them.
+ */
 export const deviceInfoSchema = z.object({
   model: z.string().min(1).max(80),
   osVersion: z.string().min(1).max(40),
   appVersion: z.string().min(1).max(40),
   locale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
+  installer: droppedUnless(INSTALLER_PATTERN),
+  campaign: installCampaignSchema.optional().catch(undefined),
 });

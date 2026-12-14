@@ -1,5 +1,6 @@
 import type { AdminBrand, AdminConfigItem, AdminProfileReviewItem, AdminProvider, AdminProviders, AppConfig, ProviderKind, RtcSettingsView } from '@app/shared';
 import { adminConfigKeys } from '@app/shared';
+import type { StoredSpam } from '../src/lib/appConfigForm';
 import type { Call } from './panel';
 
 /** Shared fixtures of the app area's pages: settings, brand, providers, the calls network and new profiles. */
@@ -7,16 +8,23 @@ import type { Call } from './panel';
 /** A version as the API writes them (22 characters of base64url). */
 export const v = (n: number | string) => `v${String(n)}`.padEnd(22, 'x').slice(0, 22);
 
-export const STORED: Pick<
+/** As the API reads them; `spam` as stored before its early-links and shared-device thresholds. */
+export const STORED: { spam: StoredSpam } & Pick<
   AppConfig,
   | 'app.min_version'
   | 'app.maintenance'
   | 'onboarding.waitlist'
   | 'signup.countries'
   | 'calls.enabled'
+  | 'chat.gif'
+  | 'chat.view_once_days'
+  | 'chat.nudge'
+  | 'deck.quick_pass_ms'
+  | 'profile.links'
   | 'limits.rates'
   | 'legal.versions'
   | 'safety.child_safety_contact'
+  | 'safety.emergency'
   | 'retention.deleted_account_days'
   | 'retention.message_requests_days'
   | 'retention.unsent_body_hours'
@@ -35,6 +43,11 @@ export const STORED: Pick<
     countries: [{ code: 'IR', allowed: true, unit: 'km', language: 'fa' }],
   },
   'calls.enabled': { audio: true, video: true },
+  'chat.gif': { enabled: false, dailySearchCap: 20_000 },
+  'chat.view_once_days': 14,
+  'chat.nudge': { enabled: true, afterHours: 24 },
+  'deck.quick_pass_ms': 1500,
+  'profile.links': { instagram: true, spotify: true },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,
@@ -46,6 +59,18 @@ export const STORED: Pick<
     name: 'Safety Team',
     email: 'safety@example.com',
   },
+  'safety.emergency': {
+    numbers: {
+      IR: [
+        { kind: 'police', number: '110' },
+        { kind: 'ambulance', number: '115' },
+        { kind: 'fire', number: '125' },
+      ],
+      TR: [{ kind: 'emergency', number: '112' }],
+    },
+    fallback: [{ kind: 'emergency', number: '112' }],
+  },
+  spam: { likeBurst: { minSwipes: 200, ratio: 0.95 }, copied: { conversations: 8 }, autoShadowban: false },
   'retention.deleted_account_days': 30,
   'retention.message_requests_days': 30,
   'retention.unsent_body_hours': 24,
@@ -233,6 +258,15 @@ export function providersView(): AdminProviders {
             at: '2026-11-28T03:00:00.000Z',
           },
         ],
+      }),
+      provider('gif', {
+        source: 'panel',
+        panel: {
+          enabled: true,
+          settings: { adapter: 'giphy', rating: 'g', locale: null },
+          secrets: { apiKey: fp('eeeeeeeeeeee') },
+        },
+        applied: [{ process: 'api', name: 'api-1:12', source: 'panel', fingerprint: 'eeeeeeeeeeee', at: '2026-11-28T03:00:00.000Z' }],
       }),
     ],
     readOnly: {

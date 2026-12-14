@@ -1,7 +1,8 @@
 import type { AuthResult, GoogleNonce } from '@app/shared';
-import { GoogleIdTokenError, hashDomains, randomToken, type Limit } from '@app/shared/server';
+import { GoogleIdTokenError, hashDomains, randomToken, type GoogleIdentity, type Limit } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
+import { afterSignUp } from '../services/spam.js';
 import { ipSegment } from './otp.js';
 import { signIn, type DeviceBody } from './sessions.js';
 
@@ -16,7 +17,8 @@ import { signIn, type DeviceBody } from './sessions.js';
 const NONCE_TTL_SECONDS = 300;
 const HOUR_MS = 3_600_000;
 
-function playOnly(app: FastifyInstance, request: FastifyRequest): string {
+/** The Google client the ID token must name; 403 `store_not_supported` outside the play build, 503 when Google is not configured. */
+export function playOnly(app: FastifyInstance, request: FastifyRequest): string {
   if (request.client?.store !== 'play') throw new HttpProblem('store_not_supported', { detail: 'Google sign-in is offered in the Google Play build only.' });
   const audience = app.config.google.webClientId;
   if (!audience || !app.google) throw new HttpProblem('service_unavailable', { detail: 'Google sign-in is not configured.' });
@@ -50,13 +52,19 @@ export async function googleNonce(app: FastifyInstance, request: FastifyRequest)
   return { nonceId, nonce, ttlSeconds: NONCE_TTL_SECONDS };
 }
 
-export async function googleSignIn(
+/**
+ * Takes the nonce `nonceId` names (single use: GETDEL) and verifies the ID
+ * token against it and `audience`: Google's identity, or 400
+ * `google_token_invalid` (no such nonce, or a token Google's checks refuse)
+ * and 503 when Valkey or Google cannot be asked. Only the refusal's reason
+ * is logged, never a claim of the token.
+ */
+export async function verifiedGoogleIdentity(
   app: FastifyInstance,
   request: FastifyRequest,
-  body: DeviceBody & { idToken: string; nonceId: string },
-): Promise<AuthResult> {
-  const audience = playOnly(app, request);
-  await countIp(app, request, 's');
+  audience: string,
+  body: { idToken: string; nonceId: string },
+): Promise<GoogleIdentity> {
   let nonce: string | null;
   try {
     nonce = await app.redis.getdel(app.keys.googleNonce(body.nonceId));
@@ -64,9 +72,8 @@ export async function googleSignIn(
     throw new HttpProblem('service_unavailable', { detail: 'Sign-in is unavailable right now.', cause: error });
   }
   if (nonce === null) throw new HttpProblem('google_token_invalid', { detail: 'The sign-in expired; start again.' });
-  let identity;
   try {
-    identity = await (app.google ?? { verify: () => Promise.reject(new GoogleIdTokenError('unavailable')) }).verify(body.idToken, { audience, nonce });
+    return await (app.google ?? { verify: () => Promise.reject(new GoogleIdTokenError('unavailable')) }).verify(body.idToken, { audience, nonce });
   } catch (error) {
     if (error instanceof GoogleIdTokenError) {
       request.log.info({ reason: error.reason }, 'google token refused');
@@ -75,10 +82,21 @@ export async function googleSignIn(
     }
     throw error;
   }
+}
+
+export async function googleSignIn(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  body: DeviceBody & { idToken: string; nonceId: string },
+): Promise<AuthResult> {
+  const audience = playOnly(app, request);
+  await countIp(app, request, 's');
+  const identity = await verifiedGoogleIdentity(app, request, audience, body);
   return signIn(
     app,
     request,
     { provider: 2, hashes: app.secrets.hasher.hashAll(hashDomains.google, identity.sub), sealed: null, testAccount: false },
     body,
+    afterSignUp(app, request),
   );
 }

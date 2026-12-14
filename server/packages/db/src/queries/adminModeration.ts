@@ -392,17 +392,20 @@ export interface AdminChatEvidence {
   chat: ChatSnapshot[];
   /** The message ids the filings named. */
   named: string[];
+  /** A detector's sample of what was sent (reporter NULL), when it kept one. */
+  sample: string | null;
 }
 
 /** The chat snapshots of a report's evidence (the audited evidence view); null for no such report. */
 export const adminReportChat = defineQuery({ name: 'adminModeration.reportChat', statements: 1 }, async (db, reportId: string): Promise<AdminChatEvidence | null> => {
-  const row = await maybeOne<{ chat: unknown; named: unknown; evidence_at_ms: string | null; reporter_id: string | null; target_id: string }>(
+  const row = await maybeOne<{ chat: unknown; named: unknown; evidence_at_ms: string | null; reporter_id: string | null; target_id: string; sample: string | null }>(
     db,
     sql`SELECT coalesce(r.evidence -> 'chat', '[]'::jsonb) AS chat, ${ms(sql`r.evidence_at`)} AS evidence_at_ms,
                coalesce((SELECT jsonb_agg(DISTINCT n.id)
                            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.evidence -> 'items') = 'array' THEN r.evidence -> 'items' ELSE '[]'::jsonb END) i,
                                 jsonb_array_elements_text(CASE WHEN jsonb_typeof(i -> 'messageIds') = 'array' THEN i -> 'messageIds' ELSE '[]'::jsonb END) n(id)), '[]'::jsonb) AS named,
-               r.reporter_id::text AS reporter_id, r.target_id::text AS target_id
+               r.reporter_id::text AS reporter_id, r.target_id::text AS target_id,
+               CASE WHEN r.reporter_id IS NULL AND jsonb_typeof(r.evidence -> 'sample') = 'string' THEN r.evidence ->> 'sample' END AS sample
           FROM reports r WHERE r.id = ${reportId}::bigint`,
   );
   if (!row) return null;
@@ -412,7 +415,7 @@ export const adminReportChat = defineQuery({ name: 'adminModeration.reportChat',
     if (parsed.success) chat.push(parsed.data);
   }
   const named = z.array(z.string()).catch([]).parse(row.named);
-  return { evidenceAtMs: row.evidence_at_ms === null ? null : Number(row.evidence_at_ms), reporterId: row.reporter_id, targetId: row.target_id, chat, named };
+  return { evidenceAtMs: row.evidence_at_ms === null ? null : Number(row.evidence_at_ms), reporterId: row.reporter_id, targetId: row.target_id, chat, named, sample: row.sample };
 });
 
 export type AdminAssignOutcome =
@@ -482,7 +485,27 @@ export interface CloseReportsInput {
   penaltyKind?: number | null | undefined;
 }
 
-export type CloseReportsOutcome = { outcome: 'missing' } | { outcome: 'closed_already' } | { outcome: 'no_action' } | { outcome: 'closed'; reports: AdminReportRow[] };
+/** A report whose close marked reporter_notified: its reporter is to be told the outcome (once). */
+export interface ToldReporter {
+  reportId: string;
+  reporterId: string;
+  /** 3 actioned, 4 dismissed. */
+  status: 3 | 4;
+}
+
+const toldRow = z.object({ reportId: id, reporterId: id, status: z.union([z.literal(3), z.literal(4)]) });
+
+export type CloseReportsOutcome =
+  | { outcome: 'missing' }
+  | { outcome: 'closed_already' }
+  | { outcome: 'no_action' }
+  | {
+      outcome: 'closed';
+      reports: AdminReportRow[];
+      told: ToldReporter[];
+      /** Shadowbans an automatic rule (admin_id NULL) took on a report this close closed, still in force. */
+      automaticShadowbans: string[];
+    };
 
 /**
  * Closes a report (and, with `sameTarget`, its target's other open ones of
@@ -492,12 +515,15 @@ export type CloseReportsOutcome = { outcome: 'missing' } | { outcome: 'closed_al
  * the UPDATE then changes exactly those rows by key (never a scan of the
  * open queue). It sets status, resolution, who and when, and when the
  * evidence is emptied (a held report keeps it while the hold lasts: the
- * sweep skips it).
+ * sweep skips it). Closed as actioned (3) or dismissed (4), a row a
+ * person filed gets reporter_notified in the same UPDATE; `told` lists the
+ * rows it turned on (never a duplicate close, a detector's row, or one
+ * marked before), with their reporters.
  */
 export function adminCloseReportsStatement(input: CloseReportsInput): SqlFragment {
   return sql`WITH cur AS (SELECT x.id, x.target_id, x.reason, x.priority FROM reports x WHERE x.id = ${input.reportId}::bigint),
              locked AS MATERIALIZED (
-               SELECT x.id, x.status FROM reports x
+               SELECT x.id, x.status, x.reporter_notified FROM reports x
                 WHERE x.id = ANY (ARRAY(
                         SELECT cur.id FROM cur
                         UNION ALL
@@ -518,25 +544,35 @@ export function adminCloseReportsStatement(input: CloseReportsInput): SqlFragmen
                UPDATE reports x
                   SET status = ${input.status}::smallint, resolution = ${input.resolution}::smallint, resolved_at = now(),
                       resolved_by = ${input.adminId}::integer,
-                      evidence_purge_at = now() + make_interval(days => ${input.retentionDays}::integer)
+                      evidence_purge_at = now() + make_interval(days => ${input.retentionDays}::integer),
+                      reporter_notified = x.reporter_notified OR (x.reporter_id IS NOT NULL AND ${input.status}::smallint IN (3, 4))
                 WHERE x.id = ANY (ARRAY(SELECT l.id FROM locked l WHERE l.status IN (1, 2) AND (SELECT a.status FROM asked a) IN (1, 2)))
                   AND (SELECT p.ok FROM penalty p)
                RETURNING x.*)
         SELECT (SELECT a.status FROM asked a) AS status, (SELECT p.ok FROM penalty p) AS penalty_ok,
                coalesce((SELECT jsonb_agg(z.item ORDER BY z.id)
                            FROM (SELECT r.id, ${adminReportRowSql} AS item
-                                   FROM upd r JOIN users tu ON tu.id = r.target_id LEFT JOIN users ru ON ru.id = r.reporter_id) z), '[]'::jsonb) AS items`;
+                                   FROM upd r JOIN users tu ON tu.id = r.target_id LEFT JOIN users ru ON ru.id = r.reporter_id) z), '[]'::jsonb) AS items,
+               -- Turned on by this close (the locked row holds the value before it).
+               coalesce((SELECT jsonb_agg(jsonb_build_object('reportId', u.id::text, 'reporterId', u.reporter_id::text, 'status', u.status) ORDER BY u.id)
+                           FROM upd u JOIN locked l ON l.id = u.id
+                          WHERE u.reporter_notified AND NOT l.reporter_notified), '[]'::jsonb) AS told,
+               -- A detector's shadowban on a closed report (moderation_actions_user_idx), not lifted and not ended.
+               coalesce((SELECT jsonb_agg(m.id::text ORDER BY m.id)
+                           FROM upd u JOIN moderation_actions m ON m.user_id = u.target_id AND m.report_id = u.id
+                          WHERE u.reporter_id IS NULL AND m.kind = 4 AND m.admin_id IS NULL AND m.revoked_at IS NULL
+                            AND (m.ends_at IS NULL OR m.ends_at > now())), '[]'::jsonb) AS automatic`;
 }
 
 export const adminCloseReports = defineQuery({ name: 'adminModeration.close', statements: 1 }, async (db, input: CloseReportsInput): Promise<CloseReportsOutcome> => {
-  const row = await one<{ status: number | null; penalty_ok: boolean; items: unknown }>(db, adminCloseReportsStatement(input));
+  const row = await one<{ status: number | null; penalty_ok: boolean; items: unknown; told: unknown; automatic: unknown }>(db, adminCloseReportsStatement(input));
   if (row.status === null) return { outcome: 'missing' };
   if (row.status !== 1 && row.status !== 2) return { outcome: 'closed_already' };
   if (!row.penalty_ok) return { outcome: 'no_action' };
   const reports = z.array(z.unknown()).parse(row.items).map(parseAdminReportRow);
   // The asked report first.
   reports.sort((a, b) => (a.id === input.reportId ? -1 : b.id === input.reportId ? 1 : 0));
-  return { outcome: 'closed', reports };
+  return { outcome: 'closed', reports, told: z.array(toldRow).parse(row.told), automaticShadowbans: z.array(id).parse(row.automatic) };
 });
 
 export interface HoldAndFileInput {
@@ -769,10 +805,69 @@ export const sweepReportEvidence = defineQuery({ name: 'adminModeration.sweepEvi
   return rows.map((r) => r.id);
 });
 
+export interface SweptEvidence {
+  id: string;
+  /** Its chat evidence named a voice message: the report's copies of recordings go too. */
+  recordings: boolean;
+}
+
+/** {@link sweepReportEvidence}, saying which of the reports had recordings in their evidence. */
+export const sweepReportEvidenceRows = defineQuery({ name: 'adminModeration.sweepEvidenceRows', statements: 1 }, async (db, limit: number): Promise<SweptEvidence[]> => {
+  const rows = await many<{ id: string; recordings: boolean }>(db, sweepReportEvidenceStatement(limit));
+  return rows.map((r) => ({ id: r.id, recordings: r.recordings === true }));
+});
+
+const chatEvidenceMessages = sql`jsonb_array_elements(CASE WHEN jsonb_typeof(r.evidence -> 'chat') = 'array' THEN r.evidence -> 'chat' ELSE '[]'::jsonb END) s,
+           jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'messages') = 'array' THEN s -> 'messages' ELSE '[]'::jsonb END) m`;
+
+export interface EvidenceRecording {
+  /** The conversation the snapshot is of. */
+  matchId: string;
+  mediaId: string;
+  /** The message's stored summary (a recording's type and length, a photo's type, size and placeholder), as copied. */
+  body: string | null;
+}
+
+/** The voice and photo messages one filing's chat snapshot copied (what the report keeps a copy of). */
+export const chatEvidenceRecordings = defineQuery(
+  { name: 'adminModeration.evidenceRecordings', statements: 1 },
+  async (db, reportId: string, filingId: string): Promise<EvidenceRecording[]> => {
+    const rows = await many<{ match_id: string; media_id: string; body: string | null }>(
+      db,
+      sql`SELECT s ->> 'conversationId' AS match_id, m ->> 'refId' AS media_id, m ->> 'body' AS body
+            FROM reports r, ${chatEvidenceMessages}
+           WHERE r.id = ${reportId}::bigint AND s ->> 'filingId' = ${filingId}
+             AND m ->> 'kind' IN ('2', '3') AND m ? 'refId' AND s ? 'conversationId'`,
+    );
+    return rows.map((r) => ({ matchId: r.match_id, mediaId: r.media_id, body: r.body }));
+  },
+);
+
+/** The file of one voice or photo message of a report's chat evidence; null when the evidence holds no such message. */
+export const evidenceRecordingOf = defineQuery(
+  { name: 'adminModeration.evidenceRecording', statements: 1 },
+  async (db, reportId: string, messageId: string): Promise<EvidenceRecording | null> => {
+    const row = await maybeOne<{ match_id: string; media_id: string; body: string | null }>(
+      db,
+      sql`SELECT s ->> 'conversationId' AS match_id, m ->> 'refId' AS media_id, m ->> 'body' AS body
+            FROM reports r, ${chatEvidenceMessages}
+           WHERE r.id = ${reportId}::bigint AND m ->> 'id' = ${messageId}
+             AND m ->> 'kind' IN ('2', '3') AND m ? 'refId' AND s ? 'conversationId'
+           LIMIT 1`,
+    );
+    return row ? { matchId: row.match_id, mediaId: row.media_id, body: row.body } : null;
+  },
+);
+
 export function sweepReportEvidenceStatement(limit: number): SqlFragment {
   return sql`UPDATE reports r
            SET evidence = '{}'::jsonb, details = NULL, evidence_purge_at = NULL
-          FROM (SELECT x.id FROM reports x
+          FROM (SELECT x.id,
+                       EXISTS (SELECT 1
+                                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.evidence -> 'chat') = 'array' THEN x.evidence -> 'chat' ELSE '[]'::jsonb END) s,
+                                      jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'messages') = 'array' THEN s -> 'messages' ELSE '[]'::jsonb END) m
+                                WHERE m ->> 'kind' IN ('2', '3')) AS recordings
+                  FROM reports x
                  WHERE x.evidence_purge_at <= now()
                    AND NOT EXISTS (SELECT 1 FROM legal_holds h WHERE h.report_id = x.id AND h.released_at IS NULL)
                    AND NOT legal_hold_active(x.target_id, x.match_id)
@@ -781,5 +876,5 @@ export function sweepReportEvidenceStatement(limit: number): SqlFragment {
                  LIMIT ${limit}
                    FOR UPDATE SKIP LOCKED) d
          WHERE r.id = d.id
-        RETURNING r.id::text AS id`;
+        RETURNING r.id::text AS id, d.recordings`;
 }

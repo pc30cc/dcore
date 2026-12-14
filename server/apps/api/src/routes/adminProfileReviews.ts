@@ -27,6 +27,7 @@ import { afterCommit, publishToUser } from '../admin/effects.js';
 import { adminConflict } from '../admin/problems.js';
 import { adminRefOf, noSuchUser, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
+import { queueReferralCheck } from '../services/referrals.js';
 
 /**
  * New profiles waiting for review (the waitlist: app_config
@@ -67,7 +68,7 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
     rounds: row.rounds,
     about: row.about,
     job: row.job,
-    prompts: row.prompts.map((p) => promptOf(cfg, p)),
+    prompts: row.prompts.map((p) => promptOf(app, cfg, row.user.id, p)),
     photos: row.photos.map((photo) => {
       const thumbUrl = photo.status === photoStatus.code('processing') ? undefined : photoUrls(app, photo.id, photo.blobVer).thumbUrl;
       return { id: photo.id, position: photo.position, status: photoStatus.name(photo.status), ...(thumbUrl ? { thumbUrl } : {}) };
@@ -125,6 +126,8 @@ async function decide(app: FastifyInstance, request: FastifyRequest, publicUid: 
     },
     { userId: publicUid },
   );
+  // An approved account may qualify for an invite it claimed (best effort: the daily sweep checks it too).
+  if (decision.to === 'approved') await queueReferralCheck(app, request.log, userId);
   const status = decision.to === 'approved' ? accountStatus.code('active') : result.status;
   return adminProfileDecisionSchema.parse({ user: userRefOf(app, { ...result.ref, status }), review: decision.to, sideEffects });
 }
