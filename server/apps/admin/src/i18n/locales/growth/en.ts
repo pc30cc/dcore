@@ -137,6 +137,8 @@ export const en = {
   'campaign.cities.full': 'At most {max, plural, one {# city} other {# cities}}.',
   'campaign.cities.outside': '(outside the chosen countries)',
   'campaign.cities.unknown': 'City {id} (no longer listed)',
+  'campaign.cities.nearby': 'Add {count, plural, one {# nearby place} other {# nearby places}} (within {km} km)',
+  'campaign.cities.nearbyLeft': '{count, plural, one {# nearby place} other {# nearby places}} did not fit: at most {max, plural, one {# city} other {# cities}}.',
   'campaign.genders': 'Gender',
   'campaign.plans': 'Plan',
   'campaign.any': 'Everyone',

@@ -246,8 +246,12 @@ export const CAMPAIGN_LIMITS = {
   estimateExactMax: 20_000,
   /** Home cities an audience may name (GeoNames ids of the bundled table). */
   citiesMax: 50,
-  /** City searches of the audience's picker one admin may make in a minute. */
+  /** City searches of the audience's picker one admin may make in a minute (its nearby reads count in the same limit). */
   citySearchesPerMinute: 60,
+  /** A city's nearby places: the table's other entries of its country within this distance of its point (km). */
+  nearbyKm: 30,
+  /** A city's nearby places answered at most, nearest first. */
+  nearbyMax: 40,
 } as const;
 
 /** The largest GeoNames id a stored segment may hold (`user_locations.home_city_id` is an integer column). */

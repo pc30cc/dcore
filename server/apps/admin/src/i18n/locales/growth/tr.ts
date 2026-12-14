@@ -134,6 +134,8 @@ export const tr = {
   'campaign.cities.full': 'En fazla {max} şehir.',
   'campaign.cities.outside': '(seçilen ülkelerin dışında)',
   'campaign.cities.unknown': 'Şehir {id} (artık listede yok)',
+  'campaign.cities.nearby': 'Yakındaki {count} yeri ekle ({km} km içinde)',
+  'campaign.cities.nearbyLeft': 'Yakındaki {count} yer sığmadı: en fazla {max} şehir.',
   'campaign.genders': 'Cinsiyet',
   'campaign.plans': 'Planlar',
   'campaign.any': 'Herkes',

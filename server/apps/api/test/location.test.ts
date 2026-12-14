@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { BROADCAST_CHANNEL, cityListSchema, locationResultSchema, meSchema, PUBLIC_UID_PATTERN, realtimeTokenSchema, travelResultSchema } from '@app/shared';
-import { cellCentre, homeCell } from '@app/shared/server';
+import { cellCentre, haversineKm, homeCell } from '@app/shared/server';
 import { jwtVerify } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -36,6 +36,45 @@ describe('city table', () => {
     expect(near?.city.id).toBe(112931);
     expect(near?.km).toBeLessThan(5);
     expect(cities.nearest({ lat: -45, lng: -140 }, 400)).toBeUndefined();
+  });
+
+  it('lists every city within a distance of a point, nearest first, as a scan of the whole table would', () => {
+    const tehran = cities.get(112931)!;
+    const near = cities.within(tehran, 30);
+    expect(near[0]).toEqual({ city: tehran, km: 0 });
+    expect(near.length).toBeGreaterThan(10);
+    expect(near.every((hit, i) => hit.km <= 30 && (i === 0 || near[i - 1]!.km <= hit.km))).toBe(true);
+    expect(cities.within({ lat: -45, lng: -140 }, 30)).toEqual([]);
+
+    // A made-up table clustered around hard places: the antimeridian, the far north, both poles.
+    let seed = 7;
+    const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+    const centres = [
+      { lat: 0, lng: 179.9 },
+      { lat: -12, lng: -179.95 },
+      { lat: 41, lng: 29 },
+      { lat: 70, lng: 10 },
+      { lat: 89.8, lng: 0 },
+      { lat: -89.9, lng: 45 },
+    ];
+    const records = centres.flatMap((centre, c) =>
+      Array.from({ length: 400 }, (_, i) => {
+        const lat = Math.max(-90, Math.min(89.999, centre.lat + (random() - 0.5) * 3));
+        const lng = ((((centre.lng + (random() - 0.5) * 6 + 180) % 360) + 360) % 360) - 180;
+        return { id: c * 1000 + i + 1, lat, lng, country: 'XX', population: i, name: `Place ${c}-${i}`, fa: '', tr: '', en: '' };
+      }),
+    );
+    const made = new CityIndex(records);
+    for (const centre of centres) {
+      for (const km of [0, 5, 30, 120, 400]) {
+        const scan = records
+          .map((city) => ({ city, km: haversineKm(centre, city) }))
+          .filter((hit) => hit.km <= km)
+          .sort((a, b) => a.km - b.km || a.city.id - b.city.id)
+          .map((hit) => hit.city.id);
+        expect(made.within(centre, km).map((hit) => hit.city.id), `${centre.lat},${centre.lng} ${km} km`).toEqual(scan);
+      }
+    }
   });
 });
 

@@ -2,10 +2,11 @@ import { CAMPAIGN_LIMITS, type CampaignCity } from '@app/shared';
 import { MapPin, Plus, Search, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
-import { cityLabel, cityOutside, useCitySearch } from '@/lib/campaigns';
+import { cityLabel, cityOutside, useCitySearch, useNearbyCities, withNearby } from '@/lib/campaigns';
 import { regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
@@ -20,6 +21,10 @@ const PAUSE_MS = 300;
  * added by a click, up to {@link CAMPAIGN_LIMITS.citiesMax}. A chip of a
  * city outside the chosen countries is marked; `names` (the campaign as last
  * read) names a chip in the panel's current language when it holds that city.
+ * Once a city is added from the search, a line under the chips offers its
+ * nearby places (its country's within {@link CAMPAIGN_LIMITS.nearbyKm} km);
+ * only pressing it adds them, as ordinary chips, as many as fit, and the
+ * line then says how many did not fit.
  */
 export function CityPicker({
   id,
@@ -52,13 +57,32 @@ export function CityPicker({
   const search = useCitySearch(asked, country, !full);
   const found = asked === '' || full ? [] : (search.data ?? []).filter((city) => !cityOutside(city, countries) && !value.some((chosen) => chosen.id === city.id));
   const shown = value.map((city) => names?.find((named) => named.id === city.id) ?? city);
+  // The city last added from the search, whose nearby places are offered; how many did not fit once they were added.
+  const [offerFor, setOfferFor] = useState<number | null>(null);
+  const [leftOut, setLeftOut] = useState(0);
+  const nearby = useNearbyCities(offerFor);
+  const offered = offerFor !== null && value.some((city) => city.id === offerFor) ? withNearby(value, nearby.data ?? []) : null;
+  const offeredCount = offered ? offered.added + offered.left : 0;
   const add = (city: CampaignCity) => {
     onChange([...value, city]);
+    setOfferFor(city.id);
+    setLeftOut(0);
     setTyped('');
     setAsked('');
     input.current?.focus();
   };
-  const remove = (cityId: number) => onChange(value.filter((city) => city.id !== cityId));
+  const addNearby = () => {
+    if (!offered) return;
+    onChange(offered.cities);
+    setOfferFor(null);
+    setLeftOut(offered.left);
+    if (offered.cities.length < CAMPAIGN_LIMITS.citiesMax) input.current?.focus();
+  };
+  const remove = (cityId: number) => {
+    onChange(value.filter((city) => city.id !== cityId));
+    if (cityId === offerFor) setOfferFor(null);
+    setLeftOut(0);
+  };
   return (
     <div className="grid gap-2" role="group" aria-labelledby={`${id}-label`}>
       <span id={`${id}-label`} className="text-sm font-medium">
@@ -90,6 +114,15 @@ export function CityPicker({
             );
           })
         )}
+      </div>
+      <div aria-live="polite" className="empty:hidden">
+        {offeredCount > 0 && (
+          <Button type="button" variant="link" size="sm" className="whitespace-normal text-start" onClick={addNearby}>
+            <Plus aria-hidden="true" />
+            {t('campaign.cities.nearby', { count: offeredCount, km: CAMPAIGN_LIMITS.nearbyKm })}
+          </Button>
+        )}
+        {leftOut > 0 && <p className="text-sm text-muted-foreground">{t('campaign.cities.nearbyLeft', { count: leftOut, max: CAMPAIGN_LIMITS.citiesMax })}</p>}
       </div>
       <div className="relative sm:max-w-md">
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

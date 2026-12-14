@@ -134,6 +134,8 @@ export const fa = {
   'campaign.cities.full': 'حداکثر {max} شهر.',
   'campaign.cities.outside': '(بیرون از کشورهای انتخاب\u200cشده)',
   'campaign.cities.unknown': 'شهر {id} (دیگر در فهرست نیست)',
+  'campaign.cities.nearby': 'افزودن {count} مکان نزدیک (تا {km} کیلومتر)',
+  'campaign.cities.nearbyLeft': '{count} مکان نزدیک جا نشد: حداکثر {max} شهر.',
   'campaign.genders': 'جنسیت',
   'campaign.plans': 'پلن',
   'campaign.any': 'همه',

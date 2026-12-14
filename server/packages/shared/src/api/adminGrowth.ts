@@ -126,6 +126,15 @@ export type AdminCitiesQuery = z.infer<typeof adminCitiesQuerySchema>;
 export const adminCityListSchema = z.object({ items: z.array(campaignCitySchema) });
 export type AdminCityList = z.infer<typeof adminCityListSchema>;
 
+/** `GET /v1/admin/cities/{id}/nearby`: a city of the table by its GeoNames id (one the table does not hold is 404). */
+export const adminCityParamsSchema = z.object({ id: idSchema });
+/** A nearby place: a city as the picker draws it, with its distance from the city asked (whole km). */
+export const adminNearbyCitySchema = campaignCitySchema.extend({ km: z.number().int().min(0).max(CAMPAIGN_LIMITS.nearbyKm) });
+export type AdminNearbyCity = z.infer<typeof adminNearbyCitySchema>;
+/** The table's other entries of the city's country within `nearbyKm` of its point, nearest first, at most `nearbyMax`. */
+export const adminNearbyCityListSchema = z.object({ items: z.array(adminNearbyCitySchema).max(CAMPAIGN_LIMITS.nearbyMax) });
+export type AdminNearbyCityList = z.infer<typeof adminNearbyCityListSchema>;
+
 /** When: as soon as scheduled, at an instant, or at a wall time in each person's own zone (their city's, else their country's, else UTC). */
 export const campaignTimingSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('now') }),

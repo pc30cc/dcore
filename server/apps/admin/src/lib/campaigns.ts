@@ -10,6 +10,7 @@ import {
   type AdminCampaignSettings,
   type AdminCampaignSummary,
   type AdminCityList,
+  type AdminNearbyCityList,
   type CampaignAudience,
   type CampaignCity,
   type CampaignLinkTarget,
@@ -36,7 +37,8 @@ import { useSession } from './useSession';
 /**
  * The push campaigns' reads and writes (`/v1/admin/campaigns*`,
  * `/v1/admin/campaign-settings`, the audience's city search
- * `/v1/admin/cities`) and the rules the editor shares with the
+ * `/v1/admin/cities` and a city's nearby places
+ * `/v1/admin/cities/{id}/nearby`) and the rules the editor shares with the
  * API: what a draft's form holds (numbers as typed, in any digits), the body
  * a save sends (only what changed), the checks the API makes again, and
  * where each refusal of the API lands in the form.
@@ -59,6 +61,7 @@ export const campaignKeys = {
   audience: (id: string, rev: number) => ['campaign', id, 'audience', rev] as const,
   settings: ['campaignSettings'] as const,
   cities: (q: string, country: string | null, locale: Locale) => ['campaignCities', q, country, locale] as const,
+  nearby: (id: number, locale: Locale) => ['campaignNearby', id, locale] as const,
 };
 
 export function isCampaignFilter(value: string | null): value is CampaignFilter {
@@ -128,6 +131,37 @@ export function useCitySearch(q: string, country: string | null, enabled = true)
       return apiRequest<AdminCityList>(`/v1/admin/cities?${params.toString()}`, { signal, language: locale }).then((answer) => answer.items);
     },
   });
+}
+
+/**
+ * A city's nearby places: the table's other entries of its country within
+ * {@link CAMPAIGN_LIMITS.nearbyKm} km, nearest first, at most
+ * {@link CAMPAIGN_LIMITS.nearbyMax}, named in the panel's language. Read
+ * when a city is added in the picker (it counts in the search's 60 a minute).
+ */
+export function useNearbyCities(cityId: number | null) {
+  const { locale } = useI18n();
+  return useQuery<CampaignCity[], Error, CampaignCity[], ReturnType<typeof campaignKeys.nearby>>({
+    queryKey: campaignKeys.nearby(cityId ?? 0, locale),
+    enabled: cityId !== null,
+    staleTime: 600_000,
+    retry: false,
+    queryFn: ({ signal }) =>
+      apiRequest<AdminNearbyCityList>(`/v1/admin/cities/${String(cityId)}/nearby`, { signal, language: locale }).then((answer) =>
+        answer.items.map(({ id, name, country }) => ({ id, name, country })),
+      ),
+  });
+}
+
+/**
+ * The chosen cities with nearby places added after them, nearest first, as
+ * many as fit under {@link CAMPAIGN_LIMITS.citiesMax}; `left` counts those
+ * that did not fit. A place already chosen is neither added nor counted.
+ */
+export function withNearby(chosen: readonly CampaignCity[], nearby: readonly CampaignCity[]): { cities: CampaignCity[]; added: number; left: number } {
+  const fresh = nearby.filter((city) => !chosen.some((one) => one.id === city.id));
+  const added = fresh.slice(0, Math.max(0, CAMPAIGN_LIMITS.citiesMax - chosen.length));
+  return { cities: [...chosen, ...added], added: added.length, left: fresh.length - added.length };
 }
 
 /** About how many people the saved draft reaches; read only when asked (30 an hour per admin), kept 10 minutes per revision. */

@@ -7,8 +7,9 @@ import { z } from 'zod';
 /**
  * The bundled city table (GeoNames ids, CC BY 4.0; `data/cities.json.gz`,
  * built by `src/scripts/build-cities.ts`), held in memory: city search for
- * the location step, city names in the requested language, and the city
- * and country of a cell centre. Never read from PostgreSQL.
+ * the location step, city names in the requested language, the city and
+ * country of a cell centre, and the cities near a point. Never read from
+ * PostgreSQL.
  */
 
 export interface CityRecord {
@@ -105,6 +106,8 @@ export function foldName(value: string): string {
 }
 
 const GRID_DEGREES = 1;
+/** Kilometres in a degree of latitude, rounded down (the mean is about 111.2). */
+const KM_PER_DEGREE = 111;
 
 export class CityIndex {
   readonly size: number;
@@ -220,6 +223,40 @@ export class CityIndex {
       if (best !== undefined && best.km <= ring * kmPerStep) break;
     }
     return best;
+  }
+
+  /**
+   * Every city within `maxKm` of a point, nearest first (equal distances by
+   * id). Only the grid cells under the circle's bounding box are read: its
+   * latitude span, and its widest longitude span asin(sin r / cos lat), or
+   * every longitude when a pole is inside it.
+   */
+  within(point: LatLng, maxKm: number): NearestCity[] {
+    const rad = Math.PI / 180;
+    // With the kilometres per degree rounded down, the span errs wide: the box is never short of the circle.
+    const span = Math.max(0, maxKm) / KM_PER_DEGREE;
+    const south = point.lat - span;
+    const north = point.lat + span;
+    const sinSpan = Math.sin(Math.min(span, 90) * rad);
+    const cosLat = Math.cos(point.lat * rad);
+    const everyColumn = south <= -90 || north >= 90 || sinSpan >= cosLat;
+    const lngSpan = everyColumn ? 180 : Math.asin(sinSpan / cosLat) / rad;
+    const firstCol = Math.floor((point.lng - lngSpan) / GRID_DEGREES);
+    const lastCol = everyColumn ? firstCol + 359 : Math.min(firstCol + 359, Math.floor((point.lng + lngSpan) / GRID_DEGREES));
+    const firstRow = Math.max(-90, Math.floor(south / GRID_DEGREES));
+    const lastRow = Math.min(89, Math.floor(north / GRID_DEGREES));
+    const found: NearestCity[] = [];
+    for (let r = firstRow; r <= lastRow; r += 1) {
+      for (let col = firstCol; col <= lastCol; col += 1) {
+        const c = ((((col + 180) % 360) + 360) % 360) - 180;
+        for (const index of this.grid.get(this.gridKey(r, c)) ?? []) {
+          const city = this.cities[index]!;
+          const km = haversineKm(point, city);
+          if (km <= maxKm) found.push({ city, km });
+        }
+      }
+    }
+    return found.sort((a, b) => a.km - b.km || a.city.id - b.city.id);
   }
 
   private gridKey(row: number, col: number): string {

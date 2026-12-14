@@ -31,6 +31,8 @@ import {
   adminCampaignUpdateSchema,
   adminCitiesQuerySchema,
   adminCityListSchema,
+  adminCityParamsSchema,
+  adminNearbyCityListSchema,
   appConfigSchemas,
   campaignDeeplink,
   campaignIdFits,
@@ -96,6 +98,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   GET   /v1/admin/campaign-settings            campaigns.read
  *   PUT   /v1/admin/campaign-settings            campaigns.send   (the rate also needs config.write)
  *   GET   /v1/admin/cities                       campaigns.read   the audience's city search (60 a minute per admin)
+ *   GET   /v1/admin/cities/{id}/nearby           campaigns.read   the city's nearby places (in the same 60 a minute)
  *
  * A campaign reaches one store's build, so its texts may name that store
  * only. An audience may name home cities of the in-memory city table (each
@@ -584,6 +587,28 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       const { q, country } = request.query;
       reply.header('cache-control', 'no-store');
       return { items: app.cities.search(q, request.locale, country) };
+    },
+  );
+
+  app.get(
+    '/v1/admin/cities/:id/nearby',
+    {
+      preHandler: read,
+      // The in-memory city table; the limit (the search's own) is in Valkey.
+      config: { pgBudget: 0 },
+      schema: { tags, summary: "A city's nearby places in its country", params: adminCityParamsSchema, response: { 200: adminNearbyCityListSchema } },
+    },
+    async (request, reply) => {
+      await takeAdminLimit(app, request, 'campaign-cities', CAMPAIGN_LIMITS.citySearchesPerMinute, 60_000);
+      const city = app.cities.get(Number(request.params.id));
+      if (!city) throw new HttpProblem('not_found', { detail: 'No such city.' });
+      const items = app.cities
+        .within(city, CAMPAIGN_LIMITS.nearbyKm)
+        .filter((near) => near.city.id !== city.id && near.city.country === city.country)
+        .slice(0, CAMPAIGN_LIMITS.nearbyMax)
+        .map((near) => ({ id: near.city.id, name: app.cities.nameOf(near.city, request.locale), country: near.city.country, km: Math.round(near.km) }));
+      reply.header('cache-control', 'no-store');
+      return { items };
     },
   );
 

@@ -13,7 +13,8 @@ import { zoneName } from '../src/lib/campaigns';
  * scheduling and cancelling behind a confirmation, the results, the test
  * push, the read-only summary of a campaign that no longer changes, and an
  * audience's home cities (searched in the panel's language, at most 50,
- * within the chosen countries, kept by a copy).
+ * within the chosen countries, kept by a copy; a city's nearby places added
+ * only by a press, as many as fit).
  */
 
 beforeEach(() => {
@@ -602,6 +603,118 @@ describe('home cities', () => {
   });
 });
 
+describe('nearby places', () => {
+  const REY = { id: 404592, name: 'Rey', country: 'IR' };
+  const TAJRISH = { id: 113514, name: 'Tajrish', country: 'IR' };
+  const ESLAMSHAHR = { id: 1159301, name: 'Eslamshahr', country: 'IR' };
+  const nearbyOf = (...cities: (typeof TEHRAN)[]) => ({ items: cities.map((city, i) => ({ ...city, km: 5 + i * 7 })) });
+  /** The city chips' remove buttons, in order. */
+  const removable = () =>
+    within(screen.getByRole('group', { name: 'Cities' }))
+      .getAllByRole('button', { name: /^Remove / })
+      .map((button) => button.getAttribute('aria-label'));
+
+  it('offers the nearby places of a city added from the search; only the press adds them, as removable chips, and a save sends exactly the chips shown', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, countries: ['IR'], cities: [TAJRISH.id] }, cities: [TAJRISH] }) }),
+      'GET /v1/admin/cities': () => ({ items: [TEHRAN] }),
+      'GET /v1/admin/cities/112931/nearby': () => nearbyOf(REY, TAJRISH, ESLAMSHAHR),
+      'PATCH /v1/admin/campaigns/8': (call) => ({ campaign: campaignOf('8', { ...(call.body as object), rev: 3 }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    // A chip read with the campaign offers nothing.
+    expect(await screen.findByRole('button', { name: 'Remove Tajrish' })).toBeTruthy();
+    expect(fake.of('GET /v1/admin/cities/113514/nearby')).toHaveLength(0);
+    await user.type(screen.getByRole('searchbox', { name: 'Search cities' }), 'teh');
+    await user.click(await screen.findByRole('button', { name: 'Add Tehran (Iran)' }));
+    // Read in the panel's language; Tajrish, chosen already, is neither offered nor counted.
+    const offer = await screen.findByRole('button', { name: 'Add 2 nearby places (within 30 km)' });
+    expect(fake.of('GET /v1/admin/cities/112931/nearby').map((call) => call.language)).toEqual(['en']);
+    expect(removable()).toEqual(['Remove Tajrish', 'Remove Tehran']);
+    await user.click(offer);
+    expect(removable()).toEqual(['Remove Tajrish', 'Remove Tehran', 'Remove Rey', 'Remove Eslamshahr']);
+    expect(screen.queryByRole('button', { name: /nearby place/ })).toBeNull();
+    expect(screen.queryByText(/did not fit/)).toBeNull();
+    // An added place is an ordinary chip.
+    await user.click(screen.getByRole('button', { name: 'Remove Rey' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(1));
+    expect(fake.of('PATCH /v1/admin/campaigns/8')[0]!.body).toEqual({ baseRev: 2, audience: { ...AUDIENCE, countries: ['IR'], cities: [TEHRAN.id, TAJRISH.id, ESLAMSHAHR.id] } });
+  });
+
+  it('adds nothing without the press, and offers nothing for a city without nearby places or once the city is removed', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8') }),
+      'GET /v1/admin/cities': (call) => ({ items: [TABRIZ, TEHRAN].filter((city) => city.name.toLowerCase().startsWith(call.query['q']!)) }),
+      'GET /v1/admin/cities/112931/nearby': () => nearbyOf(REY, TAJRISH),
+      'GET /v1/admin/cities/113646/nearby': () => ({ items: [] }),
+      'PATCH /v1/admin/campaigns/8': (call) => ({ campaign: campaignOf('8', { ...(call.body as object), rev: 3, cities: [TEHRAN, TABRIZ] }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    const search = await screen.findByRole('searchbox', { name: 'Search cities' });
+    await user.type(search, 'tab');
+    await user.click(await screen.findByRole('button', { name: 'Add Tabriz (Iran)' }));
+    await waitFor(() => expect(fake.of('GET /v1/admin/cities/113646/nearby')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: /nearby place/ })).toBeNull();
+    await user.type(search, 'teh');
+    await user.click(await screen.findByRole('button', { name: 'Add Tehran (Iran)' }));
+    expect(await screen.findByRole('button', { name: 'Add 2 nearby places (within 30 km)' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(1));
+    expect(fake.of('PATCH /v1/admin/campaigns/8')[0]!.body).toEqual({ baseRev: 2, audience: { ...AUDIENCE, cities: [TEHRAN.id, TABRIZ.id] } });
+    // The saved draft is read back in the stored order.
+    expect(removable()).toEqual(['Remove Tehran', 'Remove Tabriz']);
+    await user.click(screen.getByRole('button', { name: 'Remove Tehran' }));
+    expect(screen.queryByRole('button', { name: /nearby place/ })).toBeNull();
+  });
+
+  it('adds as many as fit under 50 and says how many did not fit; a save sends exactly the 50 chips', async () => {
+    const ids = Array.from({ length: 47 }, (_, i) => i + 1);
+    const places = Array.from({ length: 5 }, (_, i) => ({ id: 1001 + i, name: `Place ${i + 1}`, country: 'IR' }));
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: ids }, cities: ids.map((id) => ({ id, name: `Town ${id}`, country: 'IR' })) }) }),
+      'GET /v1/admin/cities': () => ({ items: [TEHRAN] }),
+      'GET /v1/admin/cities/112931/nearby': () => nearbyOf(...places),
+      'PATCH /v1/admin/campaigns/8': (call) => ({ campaign: campaignOf('8', { ...(call.body as object), rev: 3 }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    await user.type(await screen.findByRole('searchbox', { name: 'Search cities' }), 'teh');
+    await user.click(await screen.findByRole('button', { name: 'Add Tehran (Iran)' }));
+    await user.click(await screen.findByRole('button', { name: 'Add 5 nearby places (within 30 km)' }));
+    expect(await screen.findByText('3 nearby places did not fit: at most 50 cities.')).toBeTruthy();
+    expect(removable().slice(47)).toEqual(['Remove Tehran', 'Remove Place 1', 'Remove Place 2']);
+    expect(removable()).toHaveLength(50);
+    expect(screen.getByText('At most 50 cities.')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search cities' }).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/campaigns/8')).toHaveLength(1));
+    const sent = (fake.of('PATCH /v1/admin/campaigns/8')[0]!.body as { audience: { cities: number[] } }).audience.cities;
+    expect(sent).toEqual([...ids, 1001, 1002, TEHRAN.id]);
+  });
+
+  it('counts one place that did not fit in the singular', async () => {
+    const ids = Array.from({ length: 48 }, (_, i) => i + 1);
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, cities: ids }, cities: ids.map((id) => ({ id, name: `Town ${id}`, country: 'IR' })) }) }),
+      'GET /v1/admin/cities': () => ({ items: [TEHRAN] }),
+      'GET /v1/admin/cities/112931/nearby': () => nearbyOf(REY, TAJRISH),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake);
+    await user.type(await screen.findByRole('searchbox', { name: 'Search cities' }), 'teh');
+    await user.click(await screen.findByRole('button', { name: 'Add Tehran (Iran)' }));
+    await user.click(await screen.findByRole('button', { name: 'Add 2 nearby places (within 30 km)' }));
+    expect(await screen.findByText('1 nearby place did not fit: at most 50 cities.')).toBeTruthy();
+    expect(removable().slice(48)).toEqual(['Remove Tehran', 'Remove Rey']);
+    // Removing a chip says nothing more about what did not fit.
+    await user.click(screen.getByRole('button', { name: 'Remove Rey' }));
+    expect(screen.queryByText(/did not fit/)).toBeNull();
+  });
+});
+
 describe('a scheduled or sent campaign', () => {
   const sending = campaignOf('5', {
     status: 'sending',
@@ -761,6 +874,22 @@ describe('in Persian', () => {
     expect(time.value).toBe('19:30');
     expect(time.selectedOptions[0]!.textContent).toBe('۱۹:۳۰');
     expect(await screen.findByText('ساعت‌های بی‌صدا: ۲۲:۰۰ تا ۰۹:۰۰ به وقت محلی')).toBeTruthy();
+  });
+
+  it('offers and adds the nearby places in Persian', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/8': () => ({ campaign: campaignOf('8', { audience: { ...AUDIENCE, countries: ['IR'] } }) }),
+      'GET /v1/admin/cities': () => ({ items: [{ ...TEHRAN, name: 'تهران' }] }),
+      'GET /v1/admin/cities/112931/nearby': () => ({ items: [{ id: 404592, name: 'ری', country: 'IR', km: 5 }, { id: 113514, name: 'تجریش', country: 'IR', km: 12 }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/8', fake, { locale: 'fa' });
+    await user.type(await screen.findByRole('searchbox', { name: /^جست.وجوی شهر$/ }), 'ته');
+    await user.click(await screen.findByRole('button', { name: 'افزودن تهران (ایران)' }));
+    await user.click(await screen.findByRole('button', { name: 'افزودن ۲ مکان نزدیک (تا ۳۰ کیلومتر)' }));
+    expect(fake.of('GET /v1/admin/cities/112931/nearby').map((call) => call.language)).toEqual(['fa']);
+    expect(screen.getByRole('button', { name: 'حذف ری' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'حذف تجریش' })).toBeTruthy();
   });
 
   it('reads the cities and searches them in Persian', async () => {

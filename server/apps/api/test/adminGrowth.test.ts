@@ -260,6 +260,70 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(statements(limited)).toBe(0);
   });
 
+  it("lists a city's nearby places: its country only, nearest first, within 30 km, at most 40, in the admin's language, no statement", async () => {
+    type Nearby = { items: { id: number; name: string; country: string; km: number }[] };
+    const reader = await adminAs(h, 'marketing');
+    const cities = h.app.cities;
+    /** What the route should answer: the table's entries within 30 km of the city, by a scan of those around it. */
+    const expected = (id: number, locale: 'en' | 'fa' = 'en') => {
+      const city = cities.get(id)!;
+      return cities
+        .within(city, 30)
+        .filter((near) => near.city.id !== id && near.city.country === city.country)
+        .map((near) => ({ id: near.city.id, name: cities.nameOf(near.city, locale), country: city.country, km: Math.round(near.km) }));
+    };
+
+    const persian = await admin(h, `/v1/admin/cities/${TEHRAN}/nearby`, undefined, { token: reader.accessToken, language: 'fa' });
+    expect(persian.statusCode, persian.body).toBe(200);
+    expect(statements(persian)).toBe(0);
+    expect(persian.headers['cache-control']).toBe('no-store');
+    const tehran = persian.json<Nearby>().items;
+    expect(tehran.length).toBeGreaterThan(10);
+    expect(tehran).toEqual(expected(TEHRAN, 'fa'));
+    expect(tehran.map((city) => city.id)).not.toContain(TEHRAN);
+    expect(tehran.every((city, i) => city.country === 'IR' && Number.isInteger(city.km) && city.km <= 30 && (i === 0 || tehran[i - 1]!.km <= city.km))).toBe(true);
+    expect(tehran.some((city) => /[؀-ۿ]/.test(city.name))).toBe(true);
+
+    // A border city: the other country's entries around it are left out.
+    const shenzhen = 1795565;
+    expect(cities.within(cities.get(shenzhen)!, 30).some((near) => near.city.country === 'HK')).toBe(true);
+    const border = (await as(reader, 'GET', `/v1/admin/cities/${shenzhen}/nearby`)).json<Nearby>().items;
+    expect(border.length).toBeGreaterThan(0);
+    expect(border).toEqual(expected(shenzhen));
+    expect(border.every((city) => city.country === 'CN')).toBe(true);
+    // Only the other country's entries around it: none.
+    const juarez = 4013708;
+    expect(cities.within(cities.get(juarez)!, 30).length).toBeGreaterThan(1);
+    expect((await as(reader, 'GET', `/v1/admin/cities/${juarez}/nearby`)).json<Nearby>()).toEqual({ items: [] });
+
+    // A dense metro area: the 40 nearest.
+    const paris = 2988507;
+    expect(expected(paris).length).toBeGreaterThan(40);
+    const dense = (await as(reader, 'GET', `/v1/admin/cities/${paris}/nearby`)).json<Nearby>().items;
+    expect(dense).toEqual(expected(paris).slice(0, 40));
+
+    // An id the table does not hold, and no id at all.
+    const unknown = await as(reader, 'GET', '/v1/admin/cities/999999999/nearby');
+    expect(unknown.statusCode).toBe(404);
+    expect(json(unknown)['code']).toBe('not_found');
+    expect(statements(unknown)).toBe(0);
+    expect((await as(reader, 'GET', '/v1/admin/cities/abc/nearby')).statusCode).toBe(400);
+    expect((await as(support, 'GET', `/v1/admin/cities/${TEHRAN}/nearby`)).statusCode).toBe(403);
+  });
+
+  it('counts nearby reads and searches in one limit of 60 a minute per admin', async () => {
+    const picker = await adminAs(h, 'marketing');
+    for (let i = 0; i < 30; i += 1) expect((await as(picker, 'GET', '/v1/admin/cities?q=teh')).statusCode).toBe(200);
+    for (let i = 0; i < 30; i += 1) expect((await as(picker, 'GET', `/v1/admin/cities/${TEHRAN}/nearby`)).statusCode).toBe(200);
+    const limited = await as(picker, 'GET', `/v1/admin/cities/${TABRIZ}/nearby`);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect(statements(limited)).toBe(0);
+    expect((await as(picker, 'GET', '/v1/admin/cities?q=tab')).statusCode).toBe(429);
+    // Another admin has a limit of their own.
+    expect((await as(marketing, 'GET', `/v1/admin/cities/${TABRIZ}/nearby`)).statusCode).toBe(200);
+  });
+
   it('holds estimates to 30 an hour per admin on a cache miss, and fails closed without Valkey', async () => {
     const busy = await adminAs(h, 'superadmin');
     const c = await draft(busy);
