@@ -2,6 +2,7 @@ package app.core.media
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +27,8 @@ import app.core.ui.theme.LocalReducedMotion
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.disk.DiskCache
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
@@ -61,7 +64,11 @@ object ImageLoading {
     private fun build(context: Context): ImageLoader {
         val client = OkHttpClient.Builder().build()
         return ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+                // Animated WebP and GIF (chat GIFs). Below Android 9 a WebP decodes as its first frame.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
+            }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, MEMORY_SHARE).build() }
             .diskCache {
                 DiskCache.Builder()

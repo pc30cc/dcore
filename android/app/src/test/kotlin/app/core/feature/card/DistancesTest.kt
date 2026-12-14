@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.model.City
 import app.core.model.Distance
 import app.core.model.DistanceUnit
+import app.core.model.ProfileCard
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -78,5 +80,20 @@ class DistancesTest {
     @Config(qualifiers = "tr")
     fun turkishTakesTheSuffixesOfMil() {
         assertEquals(listOf("5 mil", "2 milden az", "50 mile kadar ara", "31 mile kadar"), texts(DistanceUnit.Mi).single())
+    }
+
+    @Test
+    fun aTravellersCardSaysTheyAreVisiting() {
+        val out = mutableListOf<String?>()
+        compose.setContent {
+            val number = rememberNumbers()
+            val tehran = City(id = 112931, name = "Tehran")
+            out += locationLine(ProfileCard(id = "a", name = "Negar", city = tehran, traveling = true, distance = Distance(km = 8, lessThan = false)), number)
+            out += locationLine(ProfileCard(id = "a", name = "Negar", city = tehran, distance = Distance(km = 8, lessThan = false)), number)
+            out += cityText(tehran, traveling = true)
+            out += cityText(null, traveling = true)
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("\u2068Traveling in \u2068Tehran\u2069\u2069, 8 km", "\u2068Tehran\u2069, 8 km", "Traveling in \u2068Tehran\u2069", null), out)
     }
 }

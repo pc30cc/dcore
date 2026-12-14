@@ -17,6 +17,8 @@ data class RealtimeToken(
     val expiresAt: Instant,
     /** `user:#<publicUid>`. */
     val channel: String,
+    /** The channel every phone shares (`config` events only); null when the server names none. */
+    val broadcast: String? = null,
 )
 
 @Serializable

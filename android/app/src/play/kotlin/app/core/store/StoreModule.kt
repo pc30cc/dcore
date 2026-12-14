@@ -22,6 +22,7 @@ internal object StoreModule {
             externalSignIn = GoogleSignIn(context, BuildConfig.GOOGLE_WEB_CLIENT_ID, diag),
             smsCodes = PlaySmsRetriever(diag),
             ageSignals = PlayAgeSignals(diag),
+            installReferrer = PlayInstallReferrer(context, diag),
         )
     }
 }

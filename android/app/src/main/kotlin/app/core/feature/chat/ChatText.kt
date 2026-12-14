@@ -13,6 +13,9 @@ import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.JalaliDates
 import app.core.i18n.brandString
+import app.core.model.Conversation
+import app.core.model.ConversationState
+import app.core.model.ItemKind
 import app.core.model.Message
 import app.core.model.MessageKind
 import java.time.Instant
@@ -140,21 +143,56 @@ fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? 
 private val JUST_NOW: java.time.Duration = java.time.Duration.ofMinutes(1)
 
 /**
+ * «نوبت توئه»: the other person wrote last (words, a photo, a voice message,
+ * a GIF or a like with a note; not a call line, a reaction or an unsend), the
+ * viewer has read it and the conversation is not over. An unread message
+ * shows its count instead.
+ */
+fun isMyTurn(conversation: Conversation): Boolean {
+    val last = conversation.lastMessage ?: return false
+    return conversation.state != ConversationState.Ended &&
+        conversation.unread == 0 &&
+        last.senderId == conversation.peer.id &&
+        last.kind in TURN_KINDS
+}
+
+/**
+ * A like note in the list: its words after what was liked, when that is the
+ * reader's own answer or photo ([liked]), else after «لایکت کرد»; one's own
+ * note after «لایکش کردی».
+ */
+@Composable
+private fun likeNotePreview(note: String?, liked: ItemKind?, mine: Boolean): String = when {
+    mine -> note?.let { brandString(R.string.chat_preview_like_note_mine, isolate(it)) } ?: brandString(R.string.chat_like_note_mine)
+    else -> likeNotePreview(note, liked)
+}
+
+@Composable
+private fun likeNotePreview(note: String?, liked: ItemKind?): String = when (liked) {
+    ItemKind.Prompt -> note?.let { brandString(R.string.chat_preview_like_note_answer, isolate(it)) } ?: brandString(R.string.chat_like_note_answer)
+    ItemKind.Photo -> note?.let { brandString(R.string.chat_preview_like_note_photo, isolate(it)) } ?: brandString(R.string.chat_like_note_photo)
+    else -> note?.let { brandString(R.string.chat_preview_like_note, isolate(it)) } ?: brandString(R.string.chat_preview_liked)
+}
+
+private val TURN_KINDS = setOf(MessageKind.Text, MessageKind.Image, MessageKind.Voice, MessageKind.Gif, MessageKind.LikeNote)
+
+/**
  * A conversation's preview line: the last message as text, from the reader's
  * side ("You: …"), with unsent messages, calls and media named rather than
  * shown. [spoken] for TalkBack: a call's length with its units spelt out
  * ("Video call, 12 minutes, 34 seconds"); the rest reads as it is shown.
  */
 @Composable
-fun previewText(message: Message?, me: String?, spoken: Boolean = false): String? {
+fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: ItemKind? = null): String? {
     message ?: return null
     val mine = message.senderId == me
     val core = when (message.kind) {
-        MessageKind.Text, MessageKind.Gif -> message.body?.takeIf { it.isNotBlank() }?.let { isolate(it.lineSequence().first()) }
+        MessageKind.Text -> message.body?.takeIf { it.isNotBlank() }?.let { isolate(it.lineSequence().first()) }
             ?: brandString(R.string.chat_preview_message)
-        MessageKind.LikeNote -> message.body?.takeIf { it.isNotBlank() }?.let { brandString(R.string.chat_preview_like_note, isolate(it)) }
-            ?: brandString(R.string.chat_preview_liked)
-        MessageKind.Image -> brandString(R.string.chat_preview_photo)
+        MessageKind.Gif -> brandString(R.string.chat_preview_gif)
+        // Says whose like it was itself: no "You:" before it.
+        MessageKind.LikeNote -> return likeNotePreview(message.body?.takeIf { it.isNotBlank() }, liked, mine)
+        MessageKind.Image -> brandString(if (message.media?.viewOnce == true) R.string.chat_preview_view_once else R.string.chat_preview_photo)
         MessageKind.Voice -> message.media?.durationMs?.takeIf { it > 0 }
             ?.let { brandString(R.string.chat_preview_voice_length, app.core.feature.call.callDuration((it + 999) / 1000, app.core.feature.call.rememberLanguage())) }
             ?: brandString(R.string.chat_preview_voice)

@@ -39,4 +39,6 @@ class StoreServices(
     val smsCodes: SmsCodeReceiver = SmsCodeReceiver.None,
     /** The store's age band for the person (Play's Age Signals, in the Play build only). */
     val ageSignals: AgeSignals = AgeSignals.None,
+    /** The referrer the app was installed with (Play's install referrer, in the Play build only). */
+    val installReferrer: InstallReferrer = InstallReferrer.None,
 )

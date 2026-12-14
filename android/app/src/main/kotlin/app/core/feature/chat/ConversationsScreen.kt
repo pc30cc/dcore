@@ -64,6 +64,7 @@ import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Conversation
 import app.core.model.Id
+import app.core.model.OwnProfile
 import app.core.realtime.RealtimeHealth
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.AppIconButton
@@ -100,7 +101,7 @@ interface ConversationsActions {
 @Composable
 fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenRequests: () -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
     val graph = LocalAppGraph.current
-    val vm: ConversationsViewModel = viewModel { ConversationsViewModel(graph.chat.sync, graph.push.availability) }
+    val vm: ConversationsViewModel = viewModel { ConversationsViewModel(graph.chat.sync, graph.push.availability, ownProfile = { graph.api.cachedMe()?.profile }) }
     val state by vm.state.collectAsStateWithLifecycle()
     LifecycleStartEffect(vm) {
         vm.shown()
@@ -331,7 +332,7 @@ private fun ConversationList(state: ConversationsUiState, actions: Conversations
                 Label(brandString(R.string.chat_messages), if (first) ChatsLayout.firstLabelTop else ChatsLayout.messagesTop, bottom = ChatsLayout.messagesLabelBottom)
             }
             itemsIndexed(conversations, key = { _, it -> it.id }) { index, conversation ->
-                ConversationItem(conversation, state.me, typing = conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
+                ConversationItem(conversation, state.me, state.own, typing = conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
                     actions.open(conversation.id)
                 }
             }
@@ -400,6 +401,7 @@ private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier) {
 private fun ConversationItem(
     conversation: Conversation,
     me: String?,
+    own: OwnProfile?,
     typing: Boolean,
     clock: ChatClockText,
     today: LocalDate,
@@ -409,11 +411,13 @@ private fun ConversationItem(
 ) {
     val number = rememberNumbers()
     val unread = conversation.unread
-    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me).orEmpty()
+    val liked = likedKindOf(conversation.lastMessage, me, own)
+    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked).orEmpty()
     // What TalkBack reads: a call's length in words ("12 minutes, 34 seconds"), not the short units shown.
-    val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true).orEmpty()
+    val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true, liked = liked).orEmpty()
     val time = conversation.lastMessage?.at?.let { listTime(clock, it, today, now) }.orEmpty()
     val separator = brandString(R.string.chat_list_separator)
+    val turn = if (!typing && isMyTurn(conversation)) brandString(R.string.chat_your_turn) else null
     val description = buildList {
         add(conversation.peer.name)
         if (conversation.peer.verified) add(brandString(R.string.deck_verified))
@@ -422,6 +426,7 @@ private fun ConversationItem(
         if (spokenPreview.isNotEmpty()) add(spokenPreview)
         if (time.isNotEmpty()) add(time)
         if (conversation.muted) add(brandString(R.string.chat_muted))
+        turn?.let(::add)
     }.joinToString(separator)
     ConversationRow(
         name = conversation.peer.name,
@@ -438,6 +443,7 @@ private fun ConversationItem(
         divider = divider,
         description = description,
         photo = conversation.peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } },
+        turn = turn,
     )
 }
 

@@ -1,5 +1,6 @@
 package app.core.feature.chat
 
+import app.core.feature.safety.DatePlanSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,10 +51,12 @@ import app.core.ui.theme.Space
 
 sealed interface ChatSheet {
     data class Message(val item: ChatItem.Bubble) : ChatSheet
-    data class Report(val message: ChatMessage?) : ChatSheet
+    /** [reason]: the one preselected (a word of care's «گزارش» names harassment or a scam). */
+    data class Report(val message: ChatMessage?, val reason: ReportReason? = null) : ChatSheet
     data class Unsend(val message: ChatMessage) : ChatSheet
     data object Block : ChatSheet
     data object Unmatch : ChatSheet
+    data object DateSafety : ChatSheet
 }
 
 /** The quick reactions, in this order in every language. */
@@ -77,6 +80,7 @@ internal fun ChatSheets(
             name = name,
             catalog = catalog,
             withMessage = sheet.message != null,
+            initialReason = sheet.reason,
             onDismiss = onDismiss,
             onSend = { reason, details, block ->
                 actions.report(reason, details, block, sheet.message)
@@ -105,6 +109,18 @@ internal fun ChatSheets(
             confirm = brandString(R.string.chat_unmatch_confirm),
             onConfirm = { actions.unmatch(); onDismiss() },
             dismiss = brandString(R.string.chat_unmatch_keep),
+            onDismiss = onDismiss,
+        )
+        ChatSheet.DateSafety -> DatePlanSheet(
+            name = name,
+            onShare = { text, checkInAt ->
+                onDismiss()
+                actions.shareDatePlan(text, checkInAt)
+            },
+            onEmergency = {
+                onDismiss()
+                actions.openSafety()
+            },
             onDismiss = onDismiss,
         )
     }
@@ -151,7 +167,7 @@ private fun MessageSheet(
             val rows = buildList {
                 when (message.state) {
                     app.core.cache.SendState.FAILED -> {
-                        if (message.errorCode != app.core.model.ProblemCodes.MESSAGE_REFUSED && message.errorCode != app.core.model.ProblemCodes.CONVERSATION_ENDED && live) {
+                        if (message.errorCode !in NOT_RETRIED && live) {
                             add(SheetAction(brandString(R.string.chat_action_retry)) { actions.retry(message); onDismiss() })
                         }
                         if (message.body != null) {
@@ -234,9 +250,10 @@ fun ReportSheet(
     onDismiss: () -> Unit,
     onSend: (ReportReason, String?, Boolean) -> Unit,
     evidenceNote: String? = null,
+    initialReason: ReportReason? = null,
 ) {
     val t = AppTheme.template
-    var reason by rememberSaveable { mutableStateOf<String?>(null) }
+    var reason by rememberSaveable { mutableStateOf(initialReason?.takeIf { it != ReportReason.Unknown }?.wire) }
     var details by rememberSaveable { mutableStateOf("") }
     var block by rememberSaveable { mutableStateOf(true) }
     val reasons = reportReasons(catalog)
@@ -337,3 +354,15 @@ private fun reportReasons(catalog: Catalog): List<Pair<String, String>> {
         reason.wire to label
     }
 }
+
+/**
+ * Failures a retry cannot fix: the server's no, an ended conversation, a
+ * recording or photo no longer on the phone, a photo the server cannot read.
+ */
+private val NOT_RETRIED = setOf(
+    app.core.model.ProblemCodes.MESSAGE_REFUSED,
+    app.core.model.ProblemCodes.CONVERSATION_ENDED,
+    app.core.model.ProblemCodes.UNSUPPORTED_MEDIA_TYPE,
+    app.core.sync.ChatErrors.RECORDING_LOST,
+    app.core.sync.ChatErrors.PHOTO_LOST,
+)

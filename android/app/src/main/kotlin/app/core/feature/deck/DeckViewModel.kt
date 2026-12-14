@@ -7,6 +7,7 @@ import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
 import app.core.feature.match.ownMatchPhoto
 import app.core.media.PhotoPreloader
+import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.ProblemCodes
 import app.core.feature.paywall.PaywallEntry
@@ -52,6 +53,9 @@ interface DeckServices {
     suspend fun updateSettings(patch: SettingsPatch): Settings
     suspend fun boost(): BoostStarted
 
+    /** A spotlight from the wallet (`POST /v1/boosts` kind spotlight); offered only where the screen has the server. */
+    suspend fun spotlight(): BoostStarted = throw UnsupportedOperationException("no spotlight here")
+
     /** A report on someone from their profile (`POST /v1/reports`). */
     suspend fun report(request: ReportRequest)
 
@@ -67,6 +71,9 @@ sealed interface DeckSheet {
     data class OutOfQuota(val action: SwipeAction, val resetsAt: Instant?) : DeckSheet
     data object Filters : DeckSheet
     data class LikeItem(val target: LikeTarget) : DeckSheet
+
+    /** The bolt with spotlights in the wallet and nothing running: a boost or a spotlight. */
+    data object BoostChoice : DeckSheet
 }
 
 enum class ItemLikeError { Refused, Offline, Failed }
@@ -78,7 +85,8 @@ data class MatchUi(val card: ProfileCard, val conversationId: Id?, val myPhoto: 
 
 /** A one-line message under the deck. */
 enum class DeckNotice {
-    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, FiltersFailed, FiltersLimit, SnoozeFailed,
+    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, SpotlightStarted, SpotlightNone,
+    FiltersFailed, FiltersLimit, SnoozeFailed,
     Reported, Blocked, SafetyFailed,
 }
 
@@ -140,10 +148,16 @@ class DeckViewModel(
     private val preloader: PhotoPreloader,
     /** Opens the packs when no boost is left to start, and the plans for a rewind without the feature. */
     private val paywall: PaywallLauncher = PaywallLauncher.None,
+    private val now: () -> Instant = Instant::now,
+    /** `limits.quickPassMs`: a pass within it of the card coming on screen is quick; 0 sends none. */
+    private val quickPassMs: () -> Int = { 0 },
 ) : ViewModel() {
 
     private val local = MutableStateFlow(Local())
     private var messageIds = 0L
+
+    /** The top card on screen and when it came (epoch ms); null while the deck is not in front. */
+    private var shown: Pair<PublicUid, Long>? = null
 
     val state: StateFlow<DeckUiState> = combine(deck.state, entitlements.entitlements, local) { d, e, l ->
         DeckUiState(
@@ -184,10 +198,34 @@ class DeckViewModel(
         if (deck.state.value.status == DeckStatus.Offline) deck.retry()
     }
 
+    /**
+     * The top card [id] is on screen (it came on top, or the deck came back to
+     * the front). Its open profile is not: a card whose profile was read is
+     * never passed quickly.
+     */
+    fun topShown(id: PublicUid) {
+        if (local.value.details?.id == id) return
+        if (shown?.first != id) shown = id to now().toEpochMilli()
+    }
+
+    /** The deck left the screen: the next time counts from its return. */
+    fun topHidden() {
+        shown = null
+    }
+
+    /** A pass on [card] now is quick: it is the card on screen, shown for less than `quickPassMs`. */
+    private fun isQuick(card: ProfileCard): Boolean {
+        val limit = quickPassMs()
+        val (id, at) = shown ?: return false
+        return limit > 0 && id == card.id && now().toEpochMilli() - at < limit
+    }
+
     /** A card was thrown (by a finger, a button or TalkBack). */
-    fun swiped(card: ProfileCard, action: SwipeAction) {
+    fun swiped(card: ProfileCard, action: SwipeAction) = send(card, action, quick = isQuick(card))
+
+    private fun send(card: ProfileCard, action: SwipeAction, quick: Boolean) {
         when (action) {
-            SwipeAction.Pass -> deck.pass(card)
+            SwipeAction.Pass -> deck.pass(card, quick = quick)
             SwipeAction.Like, SwipeAction.Superlike -> viewModelScope.launch { handle(deck.like(card, action)) }
             SwipeAction.Unknown -> Unit
         }
@@ -195,7 +233,12 @@ class DeckViewModel(
 
     fun returnShown(id: String) = deck.returnShown(id)
 
-    fun openDetails(card: ProfileCard) = local.update { it.copy(details = card) }
+    fun openDetails(card: ProfileCard) {
+        deck.opened(card)
+        // The whole profile was read: no pass of it is quick.
+        if (shown?.first == card.id) shown = null
+        local.update { it.copy(details = card) }
+    }
 
     fun closeDetails() = local.update { it.copy(details = null) }
 
@@ -203,7 +246,7 @@ class DeckViewModel(
     fun fromDetails(action: SwipeAction) {
         val card = local.value.details ?: return
         local.update { it.copy(details = null) }
-        swiped(card, action)
+        send(card, action, quick = false)
     }
 
     fun openItemLike(target: LikeTarget) = local.update { it.copy(sheet = DeckSheet.LikeItem(target), itemLike = ItemLikeState()) }
@@ -282,6 +325,11 @@ class DeckViewModel(
         applyFilters(Widening.distance(prefs))
     }
 
+    /** «همه رو نشون بده» at the end of the deck: the "active recently" filter lifted. */
+    fun widenActive() {
+        applyFilters(PreferencesPatch(activeWithinDays = 0))
+    }
+
     /** "Widen ages to A-B" at the end of the deck. */
     fun widenAge() {
         val prefs = local.value.preferences ?: return loadMe()
@@ -289,24 +337,46 @@ class DeckViewModel(
     }
 
     /**
-     * A 30-minute boost from the plan's monthly ones or the wallet; one
-     * already running answers its own end. None left: the packs, when they
-     * are sold ([PaywallLauncher]).
+     * The bolt: with spotlights in the wallet and nothing running, the choice
+     * of the two ([DeckSheet.BoostChoice]); else a boost.
      */
     fun boost() {
         viewModelScope.launch {
+            // Not read yet: read first, so a wallet holding spotlights offers the choice.
+            val e = entitlements.ensure()
+            val running = e?.boostEndsAt?.isAfter(now()) == true
+            if (!running && (e?.wallet?.spotlight ?: 0) > 0) {
+                local.update { it.copy(sheet = DeckSheet.BoostChoice) }
+            } else {
+                start(BoostKind.Boost)
+            }
+        }
+    }
+
+    /**
+     * 30 minutes of a boost (the plan's monthly ones or the wallet) or a
+     * spotlight (the wallet only); one already running answers its own end
+     * and kind. None left: the packs of that item, when they are sold
+     * ([PaywallLauncher]). A spotlight reads the entitlements again: the
+     * wallet's count is what the choice says next time.
+     */
+    fun start(kind: BoostKind) {
+        local.update { if (it.sheet == DeckSheet.BoostChoice) it.copy(sheet = null) else it }
+        val spotlight = kind == BoostKind.Spotlight
+        viewModelScope.launch {
             try {
-                val started = services.boost()
-                entitlements.patch { it.copy(boostEndsAt = started.endsAt) }
-                notice(DeckNotice.BoostStarted, started.endsAt)
+                val started = if (spotlight) services.spotlight() else services.boost()
+                entitlements.patch { it.copy(boostEndsAt = started.endsAt, boostKind = started.kind) }
+                notice(if (started.kind == BoostKind.Spotlight) DeckNotice.SpotlightStarted else DeckNotice.BoostStarted, started.endsAt)
+                if (spotlight) entitlements.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
                 when {
                     e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED && e.problem.canBuy == true ->
-                        paywall.packs(WalletItem.Boost, PaywallEntry.BOOSTS)
+                        paywall.packs(if (spotlight) WalletItem.Spotlight else WalletItem.Boost, PaywallEntry.BOOSTS)
                     e is ApiError.Network -> notice(DeckNotice.Offline)
-                    else -> notice(DeckNotice.BoostNone)
+                    else -> notice(if (spotlight) DeckNotice.SpotlightNone else DeckNotice.BoostNone)
                 }
             }
         }

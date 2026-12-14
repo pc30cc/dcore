@@ -27,6 +27,7 @@ import app.core.R
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ConversationsRoute
 import app.core.feature.deck.DeckRoute
+import app.core.feature.explore.ExploreRoute
 import app.core.feature.likes.LikesRoute
 import app.core.feature.likes.LikesTotal
 import app.core.feature.match.LocalMatchMessages
@@ -34,7 +35,6 @@ import app.core.feature.match.MatchMessages
 import app.core.feature.profile.ProfileTab
 import app.core.i18n.brandString
 import app.core.model.Id
-import app.core.model.RealtimeEvent
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
@@ -48,15 +48,15 @@ import app.core.ui.theme.TabBarStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The four main tabs. The order is the bar's, start to end in the reading direction. */
+/** The five main tabs. The order is the bar's, start to end in the reading direction. */
 enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     DISCOVER(R.string.tab_discover, AppIcons.Discover, AppIcons.DiscoverSolid),
+    EXPLORE(R.string.tab_explore, AppIcons.Compass, AppIcons.Compass),
     LIKES(R.string.tab_likes, AppIcons.HeartLine, AppIcons.Heart),
     CHATS(R.string.tab_chats, AppIcons.Chat, AppIcons.ChatSolid),
     PROFILE(R.string.tab_profile, AppIcons.Profile, AppIcons.ProfileSolid),
@@ -89,11 +89,18 @@ fun MainRoute(
     tabRequests: Flow<MainTab> = emptyFlow(),
     onOpenSettings: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
+    onOpenInvite: () -> Unit = {},
+    onOpenSocial: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
+    onOpenStanding: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.DISCOVER) }
     BackHandler(enabled = tab != MainTab.DISCOVER) { tab = MainTab.DISCOVER }
     LaunchedEffect(tabRequests) { tabRequests.collect { tab = it } }
     val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else tab = MainTab.CHATS }
+    // An updated text to accept: a card over everything, the account's deletion still within reach.
+    TermsUpdateGate(onDeleteAccount)
+    WarningNotice(onOpenStanding)
 
     val t = AppTheme.template
     val graph = LocalAppGraph.current
@@ -109,12 +116,9 @@ fun MainRoute(
             if (who == null) flowOf(0) else graph.chat.conversations.observeList(who).map { list -> list.sumOf { it.unread } }
         }
     }.collectAsStateWithLifecycle(0)
-    // The likes count on Likes: the total of the last likes page, or of a `like` event on the open socket.
-    // Nothing is fetched for it (an app start reads nothing from the database).
-    var likes by remember { mutableStateOf<LikesTotal?>(null) }
-    LaunchedEffect(graph) {
-        graph.realtime.events.filterIsInstance<RealtimeEvent.LikeReceived>().collect { likes = LikesTotal(it.like.total) }
-    }
+    // The likes count on Likes: the total of the last likes page, or of a like since (app-wide, so one that came
+    // while a thread was open counts too). Nothing is fetched for it (an app start reads nothing from the database).
+    val likes by graph.likesFeed.total.collectAsStateWithLifecycle()
     val number = rememberNumbers()
     val tabs = MainTab.entries.map { item ->
         val badge = when {
@@ -145,12 +149,19 @@ fun MainRoute(
                         onOpenProfile = { tab = MainTab.PROFILE },
                         backdrop = backdrop,
                         onPhotoBehindBar = { deckPhoto = it },
+                        onOpenSocial = onOpenSocial,
+                        onOpenExplore = { tab = MainTab.EXPLORE },
+                    )
+                    MainTab.EXPLORE -> ExploreRoute(
+                        onOpenChat = chat,
+                        onBrowse = { tab = MainTab.DISCOVER },
+                        modifier = Modifier.tabTopInsets(),
                     )
                     MainTab.LIKES -> LikesRoute(
                         onOpenChat = chat,
                         onBrowse = { tab = MainTab.DISCOVER },
                         modifier = Modifier.tabTopInsets(),
-                        onTotal = { likes = it },
+                        onTotal = graph.likesFeed::listed,
                     )
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
@@ -158,7 +169,7 @@ fun MainRoute(
                         onBrowse = { tab = MainTab.DISCOVER },
                         modifier = Modifier.tabTopInsets(),
                     )
-                    MainTab.PROFILE -> ProfileTab(onOpenSettings = onOpenSettings, onOpenEdit = onOpenEditProfile)
+                    MainTab.PROFILE -> ProfileTab(onOpenSettings = onOpenSettings, onOpenEdit = onOpenEditProfile, onOpenInvite = onOpenInvite)
                 }
             }
         }

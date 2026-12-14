@@ -1,0 +1,13 @@
+{
+  "mediaId": "1287390234923417850",
+  "upload": {
+    "url": "https://uploads.example.com/m/1287390234923400001/1287390234923417850?X-Amz-Signature=abc",
+    "method": "PUT",
+    "headers": {
+      "Content-Type": "audio/mp4",
+      "Content-Length": "30120"
+    },
+    "expiresAt": "2026-11-06T10:14:03.120Z",
+    "unknownKey": true
+  }
+}

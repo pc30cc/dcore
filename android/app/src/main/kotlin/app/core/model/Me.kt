@@ -12,9 +12,16 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 import java.time.LocalDate
 
@@ -26,11 +33,16 @@ data class Travel(
     val until: Instant? = null,
 )
 
-/** Where the account is, as far as anyone is told: a city and a country, never a position. */
+/**
+ * Where the account is, as far as anyone is told: a city and a country, never
+ * a position. [source] is how the home was last set; [travel] a stay in
+ * another city that has not ended (`PUT /v1/me/travel` answers this too).
+ */
 @Serializable
 data class AccountLocation(
     val city: City? = null,
     val country: String? = null,
+    val source: LocationSource? = null,
     val travel: Travel? = null,
 )
 
@@ -132,12 +144,67 @@ data class FieldEdit(
     val text: String? = null,
 )
 
-/** A prompt in a position; [answer] `null` removes it from that position. */
-@Serializable
+/**
+ * A prompt in a position: a written question takes [answer], a spoken one
+ * [audio] (a recording uploaded with [VoicePromptTicket]); [answer] `null`
+ * without [audio] removes whatever is at that position. On the wire it
+ * carries one of the two, never both ([PromptEditSerializer]).
+ */
+@Serializable(with = PromptEditSerializer::class)
 data class PromptEdit(
     val position: Int,
     val promptId: Int,
     val answer: String?,
+    val audio: PromptAudio? = null,
+)
+
+/** A voice answer's recording, by the id its upload ticket gave. */
+@Serializable
+data class PromptAudio(val mediaId: Id)
+
+/**
+ * [PromptEdit] as the server reads it: `audio` when set, else `answer`
+ * (a string, or `null` to remove), so a spoken answer never sends a null
+ * `answer` beside it.
+ */
+internal object PromptEditSerializer : KSerializer<PromptEdit> {
+    override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor
+
+    override fun serialize(encoder: Encoder, value: PromptEdit) {
+        val output = encoder as? JsonEncoder ?: throw SerializationException("prompt edits are JSON only")
+        val body = buildJsonObject {
+            put("position", value.position)
+            put("promptId", value.promptId)
+            val audio = value.audio
+            if (audio != null) putJsonObject("audio") { put("mediaId", audio.mediaId) } else put("answer", value.answer)
+        }
+        output.encodeJsonElement(body)
+    }
+
+    override fun deserialize(decoder: Decoder): PromptEdit {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("prompt edits are JSON only")
+        val body = input.decodeJsonElement().jsonObject
+        val position = body["position"]?.jsonPrimitive?.intOrNull ?: throw SerializationException("position")
+        val promptId = body["promptId"]?.jsonPrimitive?.intOrNull ?: throw SerializationException("promptId")
+        val answer = (body["answer"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val mediaId = (body["audio"] as? JsonObject)?.get("mediaId")?.jsonPrimitive?.content
+        return PromptEdit(position, promptId, answer, mediaId?.let(::PromptAudio))
+    }
+}
+
+/** `POST /v1/me/prompts/voice`: a recording for a voice answer, 1 to 30 seconds. */
+@Serializable
+data class VoicePromptUpload(
+    val mime: String,
+    val bytes: Long,
+    val durationMs: Long,
+)
+
+/** Where the recording goes (a presigned PUT), and the id the profile edit names it by. */
+@Serializable
+data class VoicePromptTicket(
+    val mediaId: Id,
+    val upload: UploadTarget,
 )
 
 /** `PATCH /v1/me/profile`: only the fields set are changed. */
@@ -151,6 +218,8 @@ data class ProfilePatch(
     val onboardingStep: Int? = null,
     val fields: List<FieldEdit>? = null,
     val prompts: List<PromptEdit>? = null,
+    /** `{ instagram?, spotify? }`, each a value or null to remove it ([ProfileLinks.patch]). */
+    val links: JsonObject? = null,
 )
 
 /** `PATCH /v1/me/preferences`; `filters` needs the advanced-filters feature. */
@@ -164,6 +233,8 @@ data class PreferencesPatch(
     val verifiedOnly: Boolean? = null,
     val intents: List<Intention>? = null,
     val filters: Map<String, List<Int>>? = null,
+    /** 1, 3 or 7 days; 0 lifts it (null leaves it). */
+    val activeWithinDays: Int? = null,
 )
 
 /** `PATCH /v1/me/settings`; `incognito` needs its feature, `snoozed` pauses discovery. */
@@ -212,6 +283,19 @@ data class LocationResult(
 
 @Serializable
 data class CityList(val items: List<City> = emptyList())
+
+/**
+ * `PUT /v1/me/travel` (a plan feature): the account is placed in [cityId]
+ * for [days] (1 to [MAX_DAYS]; the server's default, [DEFAULT_DAYS], when
+ * null). A new stay replaces the running one.
+ */
+@Serializable
+data class TravelUpdate(val cityId: Int, val days: Int? = null) {
+    companion object {
+        const val MAX_DAYS = 14
+        const val DEFAULT_DAYS = 7
+    }
+}
 
 @Serializable
 data class PhotoUploadRequest(

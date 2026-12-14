@@ -10,9 +10,17 @@ import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.onboarding.FieldAnswer
 import app.core.media.LocalPhotoCache
+import app.core.media.MediaFiles
 import app.core.media.PhotoUploader
+import app.core.media.ProfileVoiceUploads
+import app.core.media.VoiceCapture
+import app.core.media.VoicePromptUploads
+import app.core.media.VoiceTake
+import app.core.model.Id
 import app.core.model.OwnProfile
 import app.core.model.ProfilePatch
+import app.core.model.TextState
+import app.core.net.ApiError
 import app.core.net.SampleApi
 import app.core.net.ServerApi
 import app.core.net.SampleData
@@ -32,12 +40,16 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
 
 /**
  * The profile editor saves each part on its own through `PATCH /v1/me/profile`
@@ -231,6 +243,171 @@ class EditProfileModelTest {
         advanceTimeBy(UPLOAD_MS)
         runCurrent()
         assertEquals(before + 1, api.me().value.profile!!.photos.size)
+    }
+
+    /** The microphone, as a fake: a take of [lengthMs] written to the outbox when it stops. */
+    private class FakeCapture(private val files: MediaFiles) : VoiceCapture {
+        override var recording = false
+        var opens = true
+        var lengthMs = 4_200L
+        var cancelled = 0
+        var maxReached: (() -> Unit)? = null
+
+        override fun start(onMaxReached: () -> Unit): Boolean {
+            if (!opens) return false
+            recording = true
+            maxReached = onMaxReached
+            return true
+        }
+
+        override fun stop(): VoiceTake? {
+            recording = false
+            if (lengthMs < VoicePromptUploads.MIN_MS) return null
+            val file = files.newRecording("m4a")
+            file.writeBytes(ByteArray(2_048) { (it % 251).toByte() })
+            return VoiceTake(file.name, "audio/mp4", lengthMs)
+        }
+
+        override fun cancel() {
+            recording = false
+            cancelled++
+        }
+
+        override fun elapsedMs(): Long = lengthMs
+
+        override fun level(): Float = 0.5f
+    }
+
+    private fun TestScope.voiceModel(api: SampleApi, capture: VoiceCapture, uploads: VoicePromptUploads): EditProfileModel {
+        val model = EditProfileModel(api, ownPhotos(api), clock, VoiceAnswers(capture, uploads)) { config }
+        runCurrent()
+        return model
+    }
+
+    @Test
+    fun aVoiceAnswerIsRecordedListenedToAndSavedForAModerator() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val files = MediaFiles(folder.newFolder(), folder.newFolder())
+        val capture = FakeCapture(files)
+        val model = voiceModel(api, capture, ProfileVoiceUploads(api, api, files))
+        assertTrue(model.recordsVoice)
+        assertTrue(model.voicePrompts().isEmpty())
+
+        assertTrue(model.startVoice())
+        advanceTimeBy(250)
+        runCurrent()
+        assertTrue(model.draft.value.recording)
+        assertEquals(4_200L, model.draft.value.elapsedMs)
+        assertEquals(0.5f, model.draft.value.level, 0f)
+        assertFalse("one recording at a time", model.startVoice())
+
+        model.stopVoice()
+        val take = model.draft.value.take!!
+        assertFalse(model.draft.value.recording)
+        assertEquals(files.outboxFile(take.local), model.takeFile())
+
+        // Written answers at 0 and 1 (the sample's): the spoken one takes 2.
+        assertEquals(SaveOutcome.Saved, model.saveVoicePrompt(promptId = 3))
+        val saved = api.me().value.profile!!.prompts.single { it.position == 2 }
+        assertEquals(3, saved.promptId)
+        assertEquals(4_200, saved.audioMs)
+        assertNull(saved.answer)
+        assertEquals("others hear it once a moderator approved it", TextState.Checking, saved.status)
+        assertEquals(listOf(saved), model.voicePrompts())
+        assertEquals("the take is done with", VoiceDraft(), model.draft.value)
+        assertNull("its file is gone from the phone", files.outboxFile(take.local))
+        assertTrue(api.requestLog.contains("me.prompts.voice"))
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aNewRecordingTakesTheOldOnesPlace() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val files = MediaFiles(folder.newFolder(), folder.newFolder())
+        val capture = FakeCapture(files)
+        val model = voiceModel(api, capture, ProfileVoiceUploads(api, api, files))
+        model.startVoice()
+        model.stopVoice()
+        assertEquals(SaveOutcome.Saved, model.saveVoicePrompt(3))
+        val first = model.voicePrompts().single()
+
+        capture.lengthMs = 9_000
+        model.startVoice()
+        model.stopVoice()
+        assertEquals(SaveOutcome.Saved, model.saveVoicePrompt(3, replacing = first))
+        val second = model.voicePrompts().single()
+        assertEquals(first.position, second.position)
+        assertEquals(9_000, second.audioMs)
+        assertNotEquals(first.audioUrl, second.audioUrl)
+        assertEquals(3, model.answered().size)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aTakeTooShortABusyMicrophoneAndAClosedSheetLeaveNothing() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val files = MediaFiles(folder.newFolder(), folder.newFolder())
+        val capture = FakeCapture(files)
+        val model = voiceModel(api, capture, ProfileVoiceUploads(api, api, files))
+
+        capture.lengthMs = 600
+        model.startVoice()
+        model.stopVoice()
+        assertTrue(model.draft.value.tooShort)
+        assertNull(model.draft.value.take)
+        assertEquals(SaveOutcome.NotSent, model.saveVoicePrompt(3))
+
+        capture.opens = false
+        assertFalse(model.startVoice())
+        assertTrue(model.draft.value.micBusy)
+
+        capture.opens = true
+        model.startVoice()
+        model.discardVoice()
+        assertEquals(1, capture.cancelled)
+        assertEquals(VoiceDraft(), model.draft.value)
+
+        // The limit reached stops the recording and keeps the take.
+        capture.lengthMs = VoicePromptUploads.MAX_MS
+        model.startVoice()
+        capture.maxReached!!.invoke()
+        runCurrent()
+        assertNotNull(model.draft.value.take)
+        assertEquals(VoicePromptUploads.MAX_MS, model.draft.value.take!!.durationMs)
+        model.discardVoice()
+        assertNull(model.draft.value.take)
+        assertTrue(api.me().value.profile!!.prompts.none { it.audioMs != null })
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun anUploadThatFailsKeepsTheTakeAndSaysWhy() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val files = MediaFiles(folder.newFolder(), folder.newFolder())
+        val capture = FakeCapture(files)
+        val offline = object : VoicePromptUploads {
+            override suspend fun upload(take: VoiceTake): Id = throw ApiError.Network(IOException("down"))
+
+            override suspend fun discard(take: VoiceTake) = Unit
+
+            override suspend fun preview(take: VoiceTake): File? = null
+        }
+        val model = voiceModel(api, capture, offline)
+        model.startVoice()
+        model.stopVoice()
+        assertEquals(SaveOutcome.Failed(R.string.error_offline), model.saveVoicePrompt(3))
+        assertNotNull("the take stays to try again", model.draft.value.take)
+        assertFalse(model.state.value.saving)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun anEditorWithoutAMicrophoneRecordsNothing() = runTest(dispatcher) {
+        val model = model()
+        assertFalse(model.recordsVoice)
+        assertFalse(model.startVoice())
+        assertEquals(SaveOutcome.Failed(R.string.settings_save_failed), model.saveVoicePrompt(3))
+        model.viewModelScope.cancel()
     }
 
     private companion object {

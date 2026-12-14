@@ -5,6 +5,7 @@ import app.core.cache.MessageEntity
 import app.core.cache.SendState
 import app.core.model.CallLine
 import app.core.model.Id
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import app.core.model.MessageMedia
 import app.core.model.MessagesPage
@@ -31,6 +32,8 @@ data class ChatMessage(
     val state: SendState,
     /** Why the last attempt failed (a problem code, or [ChatErrors.NETWORK]). */
     val errorCode: String?,
+    /** The server's word of care on a received text; null for none. */
+    val caution: MessageCaution? = null,
 ) {
     val sent: Boolean get() = state == SendState.SENT && serverId != null
 
@@ -50,6 +53,7 @@ data class ChatMessage(
             at = Instant.ofEpochMilli(row.at),
             state = SendState.of(row.sendState),
             errorCode = row.errorCode,
+            caution = MessageCaution.of(row.caution),
         )
     }
 }
@@ -64,6 +68,40 @@ object ChatErrors {
 
     /** Anything else the server said no to. */
     const val OTHER = "other"
+
+    /** A voice message whose recording is no longer on this phone: it can only be deleted. */
+    const val RECORDING_LOST = "recording_lost"
+
+    /** A photo message whose picture is no longer on this phone: it can only be deleted. */
+    const val PHOTO_LOST = "photo_lost"
+}
+
+/**
+ * The recordings of voice messages in the outbox: [upload] puts one on the
+ * server before its send (the media id the send names), [sent] keeps the
+ * file as the played copy of what was sent, [discard] deletes one never sent.
+ */
+interface VoiceOutbox {
+    /** @throws app.core.net.ApiError when the server refuses or cannot be reached; java.io.IOException when the file is gone. */
+    suspend fun upload(conversationId: Id, local: String, mime: String, durationMs: Long): Id
+
+    suspend fun sent(local: String, mediaId: Id)
+
+    suspend fun discard(local: String)
+}
+
+/**
+ * The pictures of photo messages in the outbox, as [VoiceOutbox] is for
+ * recordings: [upload] before the send, [sent] keeps the file as the shown
+ * copy of what was sent, [discard] deletes one never sent.
+ */
+interface PhotoOutbox {
+    /** @throws app.core.net.ApiError when the server refuses or cannot be reached; java.io.IOException when the file is gone. */
+    suspend fun upload(conversationId: Id, local: String, mime: String): Id
+
+    suspend fun sent(local: String, mediaId: Id)
+
+    suspend fun discard(local: String)
 }
 
 /** How one read of a thread went. */

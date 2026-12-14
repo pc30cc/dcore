@@ -48,6 +48,9 @@ import app.core.R
 import app.core.feature.auth.brandPlural
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
+import app.core.feature.chat.rememberChatClock
+import app.core.feature.chat.rememberMinuteNow
+import app.core.feature.chat.rememberToday
 import app.core.feature.onboarding.stepErrorText
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
@@ -57,6 +60,7 @@ import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.model.Catalog
 import app.core.model.Entitlements
+import app.core.model.FieldDef
 import app.core.model.Me
 import app.core.model.PlanKey
 import app.core.model.WalletItem
@@ -100,7 +104,7 @@ import app.core.ui.theme.Space
  * deleting the account live there).
  */
 @Composable
-fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}) {
+fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}, onOpenInvite: () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val paywall = LocalPaywall.current
     val model: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api) } })
@@ -119,10 +123,11 @@ fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}) {
         onPreview = { preview = true },
         onPlan = { paywall.plans(PaywallEntry.GENERAL) },
         onPacks = { paywall.packs(WalletItem.Superlike, PaywallEntry.GENERAL) },
+        onInvite = onOpenInvite.takeIf { config?.referral?.enabled == true },
     )
     Box(Modifier.fillMaxSize().background(AppTheme.template.colors.bg)) {
         when {
-            me?.profile != null -> MyProfile(me, entitlements, config?.planNames.orEmpty(), actions)
+            me?.profile != null -> MyProfile(me, entitlements, config?.planNames.orEmpty(), actions, fields = config?.catalog?.fields.orEmpty())
             state.loading -> MyProfileSkeleton(onOpenSettings)
             else -> MyProfileFailed(stepErrorText(state.error) ?: brandString(R.string.error_generic), onRetry = model::refresh, onOpenSettings = onOpenSettings)
         }
@@ -151,11 +156,16 @@ class MyProfileActions(
     val onPreview: () -> Unit,
     val onPlan: () -> Unit,
     val onPacks: () -> Unit,
+    /** Invite friends; null while invites are off. */
+    val onInvite: (() -> Unit)? = null,
 )
 
-/** The tab drawn from [me] (its profile is there), [entitlements] and the plans' names: see [ProfileTab]. */
+/**
+ * The tab drawn from [me] (its profile is there), [entitlements] and the plans' names: see [ProfileTab].
+ * [fields] are the catalogue's, for the completeness row's next step.
+ */
 @Composable
-fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions) {
+fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions, fields: List<FieldDef> = emptyList()) {
     val t = AppTheme.template
     val profile = me.profile ?: return
     val language = screenLanguage()
@@ -235,7 +245,7 @@ fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String
                 }
                 Spacer(Modifier.height(MeLayout.rowsGapFramed))
             }
-            Rows(profile.completeness, entitlements, planNames, actions)
+            Rows(profile.completeness, nextStepText(profile.completeness, nextStep(profile, fields)), entitlements, planNames, actions)
             Spacer(Modifier.height(listBottomPadding))
         }
         if (bleed) {
@@ -319,12 +329,13 @@ private fun TwoButtons(first: @Composable () -> Unit, second: @Composable () -> 
 }
 
 /**
- * Completion, the plan, the super likes. The plan and the super likes say
+ * Completion (with the one step that adds the most, «یه قدم تا …», until
+ * 100), the plan, the super likes. The plan and the super likes say
  * nothing until the entitlements are read (a paying account never sees
  * «رایگان» on the way).
  */
 @Composable
-private fun Rows(completeness: Int, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions) {
+private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions) {
     val language = screenLanguage()
     val superlikes = entitlements?.wallet?.superlike ?: 0
     SettingsGroup(Modifier.padding(horizontal = Space.gutter)) {
@@ -332,6 +343,7 @@ private fun Rows(completeness: Int, entitlements: Entitlements?, planNames: Map<
         SettingsRow(
             brandString(R.string.me_complete),
             value = Numerals.percent(percent, language),
+            subtitle = step,
             minHeight = MeLayout.row,
             below = {
                 Spacer(Modifier.height(MeLayout.barTop))
@@ -353,6 +365,14 @@ private fun Rows(completeness: Int, entitlements: Entitlements?, planNames: Map<
             minHeight = MeLayout.row,
             onClick = actions.onPacks,
         )
+        actions.onInvite?.let { invite ->
+            SettingsRow(
+                brandString(R.string.invite_row),
+                divider = true,
+                minHeight = MeLayout.row,
+                onClick = invite,
+            )
+        }
     }
 }
 
@@ -362,6 +382,21 @@ internal fun planValue(entitlements: Entitlements?, planNames: Map<String, Strin
     entitlements ?: return null
     val plan = entitlements.plan.takeIf(PlanKey::isPaid)
     return plan?.let { planName(it, planNames) } ?: brandString(R.string.me_free)
+}
+
+/**
+ * Under a paid plan with an end: «تمدید خودکار در ۲۲ دی» while it renews,
+ * «پایان در ۲۲ دی» once it will not (a cancelled subscription, a grant);
+ * nothing for the free plan or a plan without an end.
+ */
+@Composable
+internal fun planDateLine(entitlements: Entitlements?): String? {
+    val e = entitlements ?: return null
+    val ends = e.planExpiresAt?.takeIf { PlanKey.isPaid(e.plan) } ?: return null
+    val clock = rememberChatClock()
+    val today = rememberToday(rememberMinuteNow())
+    val day = clock.day(clock.date(ends), today)
+    return brandString(if (e.autoRenew == true) R.string.me_plan_renews else R.string.me_plan_ends, day)
 }
 
 /** The header row while there is no profile to draw (loading, failed): the settings button at its end. */

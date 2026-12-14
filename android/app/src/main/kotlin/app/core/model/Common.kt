@@ -30,6 +30,12 @@ data class PeerSummary(
     val name: String,
     val photo: Photo? = null,
     val verified: Boolean = false,
+    /** A request's sender only: their age, unless they hide it. */
+    val age: Int? = null,
+    /** A request's sender only: how far, unless they hide it. */
+    val distance: Distance? = null,
+    /** A request's sender only: they super liked the account too. */
+    val superliked: Boolean = false,
 )
 
 /** A city by its id in the server's bundled table. */
@@ -94,6 +100,8 @@ data class ProfileCard(
     val photos: List<Photo> = emptyList(),
     val prompts: List<ProfilePrompt> = emptyList(),
     val fields: List<ProfileFieldValue> = emptyList(),
+    /** Only on a profile opened from a conversation with them (`GET /v1/profiles/:id`), and only the ones on. */
+    val links: ProfileLinks? = null,
 )
 
 /** One of the account's own photos, in any moderation state. */
@@ -118,6 +126,8 @@ data class OwnPrompt(
     val audioMs: Int? = null,
     val audioUrl: String? = null,
     val status: TextState = TextState.Unknown,
+    /** While [status] is rejected: why, in the person's language. */
+    val rejectReason: String? = null,
 )
 
 /** The account's privacy and visibility switches. */
@@ -156,6 +166,10 @@ data class OwnProfile(
     val activeRecently: Boolean = false,
     val photos: List<OwnPhoto> = emptyList(),
     val textState: TextState = TextState.Unknown,
+    /** While [textState] is rejected: why, in the person's language. */
+    val textRejectReason: String? = null,
+    /** The team replaced the name: why, in the person's language (until they choose another name). */
+    val nameRejectReason: String? = null,
     val prompts: List<OwnPrompt> = emptyList(),
     /** Private fields included. */
     val fields: List<ProfileFieldValue> = emptyList(),
@@ -163,6 +177,8 @@ data class OwnProfile(
     val completeness: Int = 0,
     val birthDate: LocalDate? = null,
     val settings: Settings = Settings(),
+    /** The account's own links, shown to the people it has a conversation with. */
+    val links: ProfileLinks? = null,
 )
 
 /** Who the deck shows. `filters` (advanced filters) maps a field key to option ids or a `[min, max]` range. */
@@ -176,6 +192,8 @@ data class DiscoveryPreferences(
     val verifiedOnly: Boolean = false,
     val intents: List<Intention> = emptyList(),
     val filters: Map<String, List<Int>> = emptyMap(),
+    /** People active within this many days (1, 3 or 7); 0, everyone the deck reaches. */
+    val activeWithinDays: Int = 0,
 )
 
 @Serializable
@@ -189,14 +207,28 @@ data class NotificationPrefs(
     val previews: Boolean = false,
 )
 
+/**
+ * A media message's file. A voice message names its recording ([id]) and is
+ * played through the conversation's short-lived link; it carries no [url].
+ * [local] is this phone's own copy of a recording on its way (never on the
+ * wire).
+ */
 @Serializable
 data class MessageMedia(
-    val url: String,
+    val id: Id? = null,
+    val url: String? = null,
     val mime: String,
     val w: Int? = null,
     val h: Int? = null,
     val durationMs: Long? = null,
     val blurhash: String? = null,
+    val local: String? = null,
+    /** A photo the recipient opens once: it has no size or blurhash, and is read only through its open call. */
+    val viewOnce: Boolean = false,
+    /** A view-once photo the recipient opened. */
+    val opened: Boolean = false,
+    /** A view-once photo nobody opened in time; its file is gone. */
+    val expired: Boolean = false,
 )
 
 /** The record of a finished call, as a line in the chat. */
@@ -228,6 +260,8 @@ data class Message(
     val media: MessageMedia? = null,
     val call: CallLine? = null,
     val at: Instant,
+    /** A text message's word of care for its reader (`harsh`, `money`, `link`, `contact`). */
+    val caution: MessageCaution? = null,
 )
 
 @Serializable
@@ -370,6 +404,8 @@ data class Entitlements(
     val quotas: Quotas = Quotas(),
     val wallet: Wallet = Wallet(),
     val boostEndsAt: Instant? = null,
+    /** What runs until [boostEndsAt]: a boost or a spotlight (absent from an older server: a boost). */
+    val boostKind: BoostKind? = null,
 )
 
 @Serializable

@@ -1,6 +1,14 @@
 package app.core.ui.nav
 
 import androidx.compose.runtime.CompositionLocalProvider
+import app.core.feature.announce.AnnouncementPrompt
+import app.core.feature.referral.InviteRoute
+import app.core.feature.safety.BlockedRoute
+import app.core.feature.safety.StandingRoute
+import app.core.feature.safety.MyReportsRoute
+import app.core.feature.safety.SafetyRoute
+import app.core.feature.social.SocialRoute
+import app.core.feature.social.SocialStart
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.BottomBarRoom
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -46,7 +54,9 @@ import androidx.compose.ui.Modifier
 import app.core.feature.requests.RequestsRoute
 import app.core.feature.auth.DeleteAccountRoute
 import app.core.feature.profile.EditProfileRoute
+import app.core.feature.settings.PhoneChangeRoute
 import app.core.feature.settings.SettingsRoute
+import app.core.feature.support.HelpRoute
 import app.core.feature.support.SupportRoute
 import app.core.feature.support.SupportThreadRoute
 import app.core.feature.paywall.PaywallEntry
@@ -95,17 +105,35 @@ import kotlinx.serialization.Serializable
 /** Settings, over the tabs. */
 @Serializable data object SettingsKey : NavKey
 
+@Serializable data object InviteKey : NavKey
+/** Social, opened on its first view, or on the plans (a plan's notification). */
+@Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
+
 /** The profile editor, over the tabs, or over the review screen when the team asked for changes. */
 @Serializable data object EditProfileKey : NavKey
 
 /** Deleting the account: over Settings, the restricted screen or the review screen. */
 @Serializable data object DeleteAccountKey : NavKey
 
+/** Adding or changing the account's phone number: over Settings. */
+@Serializable data object PhoneNumberKey : NavKey
+
+/** The reports this account filed: over Settings, or opened by a decided report's notification. */
+@Serializable data object MyReportsKey : NavKey
+@Serializable data object HelpKey : NavKey
+/** Settings → Privacy and safety → «وضعیت حساب»: warnings, suspensions and bans, with their appeals. */
+@Serializable data object StandingKey : NavKey
+
+@Serializable data object BlockedKey : NavKey
+
 /** The support requests: over Settings, or over the restricted screen. */
 @Serializable data object SupportKey : NavKey
 
 /** One support request's thread: over the requests, or opened by its push. */
 @Serializable data class SupportThreadKey(val ticketId: String) : NavKey
+
+/** The safety page (emergency numbers, date check-ins): over Settings, a thread, or opened by a check-in's notification. */
+@Serializable data object SafetyKey : NavKey
 
 /** The root key for each place [AuthGate] can put the app. */
 private fun Root.key(): NavKey = when (this) {
@@ -162,14 +190,35 @@ fun AppNavHost(config: Config?) {
     // A tab asked for before the tabs are on screen (the root just moved to them) waits here until they take it.
     val tabs = remember { kotlinx.coroutines.channels.Channel<MainTab>(kotlinx.coroutines.channels.Channel.CONFLATED) }
     val tabRequests = remember(tabs) { tabs.receiveAsFlow() }
+    // An invite code kept on the phone is claimed once the account is in (sign-up finished).
+    val referralKept by graph.referrals.kept.collectAsStateWithLifecycle()
+    LaunchedEffect(root, referralKept) { if (root == Root.Main) graph.referrals.claimPending() }
     LaunchedEffect(root) {
         if (root != Root.Main && root != Root.Restricted && root != Root.Review) return@LaunchedEffect
+        fun openCampaignDestination(destination: CampaignDestination) {
+            when (destination) {
+                CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
+                CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
+                CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
+                CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
+                CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
+                is CampaignDestination.Plans -> {
+                    backStack.backToMain()
+                    graph.paywall.open(PaywallRequest.Plans(PaywallEntry.GENERAL, plan = destination.plan))
+                }
+            }
+        }
         links.pending.collect { target ->
             target ?: return@collect
             if (root == Root.Restricted || root == Root.Review) {
                 // A suspended or banned account, or a profile in review, reaches support only: other places wait for the app.
                 if (target is OpenTarget.Support) {
                     backStack.openOverRoot(root.key(), target.ticketId?.let(::SupportThreadKey) ?: SupportKey)
+                    links.taken(target)
+                }
+                // The emergency numbers are never held back.
+                if (target is OpenTarget.Safety) {
+                    backStack.openOverRoot(root.key(), SafetyKey)
                     links.taken(target)
                 }
                 return@collect
@@ -187,23 +236,22 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.Offer -> {
                     // Reported in the background, once per tap and only with the push's proof; the destination opens at once.
                     graph.campaignOpens.opened(target.campaignId, target.openSig)
-                    when (val destination = CampaignLink.of(target.deeplink)) {
-                        CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
-                        CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                        CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
-                        CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
-                        CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
-                        is CampaignDestination.Plans -> {
-                            backStack.backToMain()
-                            graph.paywall.open(PaywallRequest.Plans(PaywallEntry.GENERAL, plan = destination.plan))
-                        }
-                    }
+                    openCampaignDestination(CampaignLink.of(target.deeplink))
                 }
+                is OpenTarget.InApp -> openCampaignDestination(CampaignLink.of(target.deeplink))
+                OpenTarget.Invite -> backStack.openOver(InviteKey)
+                is OpenTarget.Social -> backStack.openOver(SocialKey(if (target.planId == null) SocialStart.Waves else SocialStart.MyPlans))
 
                 // app
 
                 // support
                 is OpenTarget.Support -> backStack.openOver(target.ticketId?.let(::SupportThreadKey) ?: SupportKey)
+                OpenTarget.Safety -> backStack.openOver(SafetyKey)
+                OpenTarget.MyReports -> {
+                    // Already open: it reads again instead.
+                    graph.reportNews.tryEmit(Unit)
+                    backStack.openOver(MyReportsKey)
+                }
 
                 else -> backStack.backToMain()
             }
@@ -248,18 +296,35 @@ fun AppNavHost(config: Config?) {
                                 tabRequests = tabRequests,
                                 onOpenSettings = { backStack.push(SettingsKey) },
                                 onOpenEditProfile = { backStack.push(EditProfileKey) },
+                                onOpenInvite = { backStack.push(InviteKey) },
+                                onOpenSocial = { backStack.push(SocialKey()) },
+                                onDeleteAccount = { backStack.push(DeleteAccountKey) },
+                                onOpenStanding = { backStack.push(StandingKey) },
                             )
                         }
+                        entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
+                        entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
                         entry<SettingsKey> {
                             SettingsRoute(
                                 onBack = { backStack.pop(SettingsKey) },
                                 onDelete = { backStack.push(DeleteAccountKey) },
                                 onSupport = { backStack.push(SupportKey) },
+                                onSafety = { backStack.push(SafetyKey) },
+                                onPhone = { backStack.push(PhoneNumberKey) },
+                                onReports = { backStack.push(MyReportsKey) },
+                                onBlocked = { backStack.push(BlockedKey) },
+                                onStanding = { backStack.push(StandingKey) },
+                                onQuestions = { backStack.push(HelpKey) },
                             )
                         }
+                        entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
+                        entry<MyReportsKey> { MyReportsRoute(onBack = { backStack.pop(MyReportsKey) }) }
+                        entry<BlockedKey> { BlockedRoute(onBack = { backStack.pop(BlockedKey) }) }
+                        entry<StandingKey> { StandingRoute(onBack = { backStack.pop(StandingKey) }) }
+                        entry<PhoneNumberKey> { PhoneChangeRoute(onBack = { backStack.pop(PhoneNumberKey) }) }
                         entry<EditProfileKey> { EditProfileRoute(onBack = { backStack.pop(EditProfileKey) }) }
                         entry<DeleteAccountKey> { DeleteAccountRoute(onBack = { backStack.pop(DeleteAccountKey) }) }
-                        entry<ChatKey> { key -> ChatRoute(key.conversationId, onBack = { backStack.pop(key) }) }
+                        entry<ChatKey> { key -> ChatRoute(key.conversationId, onBack = { backStack.pop(key) }, onOpenSafety = { backStack.push(SafetyKey) }) }
                         entry<RequestsKey> {
                             RequestsRoute(
                                 onBack = { backStack.pop(RequestsKey) },
@@ -282,6 +347,7 @@ fun AppNavHost(config: Config?) {
                         entry<SupportKey> {
                             SupportRoute(onBack = { backStack.pop(SupportKey) }, onOpenThread = { id -> backStack.push(SupportThreadKey(id)) })
                         }
+                        entry<SafetyKey> { SafetyRoute(onBack = { backStack.pop(SafetyKey) }) }
                         entry<SupportThreadKey> { key ->
                             SupportThreadRoute(
                                 key.ticketId,
@@ -293,6 +359,7 @@ fun AppNavHost(config: Config?) {
                     },
                 )
                 StorePrompts(root, config, Modifier.align(Alignment.BottomCenter))
+                AnnouncementPrompt(active = root == Root.Main)
             }
         }
     }
@@ -350,7 +417,7 @@ private fun NavBackStack<NavKey>.backToMain() {
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
     this is ChatKey || this is RequestsKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
-        this is SupportKey || this is SupportThreadKey
+        this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */
 private fun NavBackStack<NavKey>.replaceAll(key: NavKey) {

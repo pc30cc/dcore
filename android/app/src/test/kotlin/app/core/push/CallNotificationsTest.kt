@@ -2,6 +2,7 @@ package app.core.push
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
@@ -90,6 +91,18 @@ class CallNotificationsTest {
     fun aRingPastItsExpiryOrWithoutPermissionIsNotPosted() {
         assertFalse(CallNotifications.showRing(context, ring, photo = null, now = at(46_000), fullScreen = true))
         shadowOf(manager).setNotificationsEnabled(false)
+        assertFalse(CallNotifications.canRing(context))
+        assertFalse(CallNotifications.showRing(context, ring, photo = null, now = at(0), fullScreen = true))
+        assertTrue(posted().isEmpty())
+    }
+
+    @Test
+    fun aRingWhoseChannelIsTurnedOffIsNotPostedSoTheAppCanRingItself() {
+        assertTrue(CallNotifications.canRing(context))
+        val calls = manager.getNotificationChannel(CallNotifications.CHANNEL_CALLS)
+        manager.deleteNotificationChannel(calls.id)
+        manager.createNotificationChannel(NotificationChannel(calls.id, calls.name, NotificationManager.IMPORTANCE_NONE))
+        assertFalse(CallNotifications.canRing(context))
         assertFalse(CallNotifications.showRing(context, ring, photo = null, now = at(0), fullScreen = true))
         assertTrue(posted().isEmpty())
     }

@@ -1,5 +1,8 @@
 package app.core.feature.onboarding
 
+import app.core.feature.card.heightFact
+import app.core.feature.card.LocalDistanceUnit
+import app.core.feature.card.Distances
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
@@ -558,13 +561,21 @@ internal fun choicesHint(field: FieldDef, language: AppLanguage): String? {
     return brandString(R.string.fields_choose_up_to, Numerals.format(max, language))
 }
 
-/** A number with its unit: a height in the screen's language («۱۷۸ سانتی‌متر», "178 cm"), other units as the catalogue names them. */
+/**
+ * A number with its unit: a height in the screen's language («۱۷۸ سانتی‌متر», "178 cm"; where miles are shown
+ * the feet and inches first, "5′ 10″ (178 cm)", since the picker moves by the centimetre), other units as the
+ * catalogue names them.
+ */
 @Composable
 internal fun numberText(field: FieldDef, value: Int, language: AppLanguage): String {
     val number = Numerals.format(value, language)
     val unit = field.unit?.trim()
+    val distance = LocalDistanceUnit.current
     return when {
-        unit.equals("cm", ignoreCase = true) || (unit.isNullOrEmpty() && field.key == "height") -> brandString(R.string.onboarding_fields_height, number)
+        unit.equals("cm", ignoreCase = true) || (unit.isNullOrEmpty() && field.key == "height") -> {
+            val cm = brandString(R.string.onboarding_fields_height, number)
+            if (Distances.miles(distance)) brandString(R.string.fields_height_both, heightFact(value, distance) { Numerals.format(it, language) }, cm) else cm
+        }
         unit.isNullOrEmpty() -> number
         else -> "$number ${Digits.localize(unit, language)}"
     }

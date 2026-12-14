@@ -6,11 +6,14 @@ import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
 import app.core.feature.auth.Root
+import app.core.feature.paywall.PaywallEntry
 import app.core.model.ConsentKind
 import app.core.model.ConsentRecord
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
+import app.core.model.ProblemCodes
 import app.core.model.SettingsPatch
+import app.core.model.City
 import app.core.i18n.AppLanguage
 import app.core.model.Me
 import app.core.net.ApiError
@@ -32,6 +35,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -49,18 +53,48 @@ class SettingsModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun theNotificationGroupsAreSavedTogether() = runTest(dispatcher) {
+    fun eachNotificationKindIsSavedOnItsOwn() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
         val model = SettingsModel(api, gate, clock)
         runCurrent()
-        model.setNotifications(matches = false)
+        model.setNotifications(NotificationPrefsPatch(likes = false))
+        model.setNotifications(NotificationPrefsPatch(previews = true))
         runCurrent()
         val prefs = model.state.value.notifications!!
-        assertFalse(prefs.matches)
+        assertTrue(prefs.matches)
         assertFalse(prefs.likes)
         assertTrue(prefs.messages)
-        assertFalse(api.me().value.notifications!!.likes)
+        assertTrue(prefs.previews)
+        val saved = api.me().value.notifications!!
+        assertFalse(saved.likes)
+        assertTrue(saved.matches)
+        assertTrue(saved.previews)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun snoozeFromSettingsPausesTheDeckAndTellsIt() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        var deckTold = 0
+        val model = SettingsModel(api, gate, clock, onSnoozeChanged = { deckTold++ })
+        runCurrent()
+        model.setPrivacy(SettingsPatch(snoozed = true))
+        assertTrue("shown at once", model.state.value.settings!!.snoozed)
+        runCurrent()
+        assertTrue(api.me().value.profile!!.settings.snoozed)
+        assertEquals(1, deckTold)
+        try {
+            api.deck()
+            fail("the deck is paused")
+        } catch (e: ApiError.Http) {
+            assertEquals(ProblemCodes.SNOOZED, e.code)
+        }
+        // Another privacy switch does not touch the deck.
+        model.setPrivacy(SettingsPatch(hideAge = true))
+        runCurrent()
+        assertEquals(1, deckTold)
         model.viewModelScope.cancel()
     }
 
@@ -72,13 +106,52 @@ class SettingsModelTest {
         runCurrent()
         model.setPrivacy(SettingsPatch(incognito = true))
         runCurrent()
-        assertEquals(SettingsEvent.NeedsPlan, model.events.first())
+        assertEquals(SettingsEvent.NeedsPlan(PaywallEntry.INCOGNITO), model.events.first())
         assertFalse(model.state.value.settings!!.incognito)
         // A switch the plan does not gate is saved.
         model.setPrivacy(SettingsPatch(hideAge = true))
         runCurrent()
         assertTrue(model.state.value.settings!!.hideAge)
         assertTrue(api.me().value.profile!!.settings.hideAge)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun thePlaceIsTheAccountsAndAHandPickedCityChangesOnceAWeek() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        var changed = 0
+        val model = SettingsModel(api, gate, clock, onPlaceChanged = { changed++ })
+        runCurrent()
+        assertEquals(TEHRAN, model.place.state.value.location?.city?.id)
+
+        model.place.setHome(City(ISFAHAN, "Isfahan"))
+        runCurrent()
+        assertEquals(SettingsEvent.PlaceSaved, model.events.first())
+        assertEquals(ISFAHAN, model.place.state.value.location?.city?.id)
+        assertEquals(ISFAHAN, api.me().value.location?.city?.id)
+        assertEquals(1, changed)
+
+        // A minute on, the week has not passed: the home stays and the notice says why.
+        clock.millis += 61_000L
+        model.place.setHome(City(TEHRAN, "Tehran"))
+        runCurrent()
+        assertEquals(SettingsEvent.Notice(R.string.settings_location_weekly), model.events.first())
+        assertEquals(ISFAHAN, model.place.state.value.location?.city?.id)
+        assertEquals(1, changed)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aTripWithoutThePlanOpensThePlansForTravel() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock)
+        runCurrent()
+        model.place.startTravel(City(ISTANBUL, "Istanbul"), 7)
+        runCurrent()
+        assertEquals(SettingsEvent.NeedsPlan(PaywallEntry.TRAVEL), model.events.first())
+        assertEquals(null, model.place.state.value.location?.travel)
         model.viewModelScope.cancel()
     }
 
@@ -318,7 +391,7 @@ class SettingsModelTest {
             val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
             val model = SettingsModel(api, gate, clock)
             runCurrent()
-            model.setNotifications(matches = false)
+            model.setNotifications(NotificationPrefsPatch(matches = false, likes = false))
             runCurrent()
             // Offers goes on while the groups write is out, and the consent is recorded.
             model.setOffers(true)
@@ -350,5 +423,12 @@ class SettingsModelTest {
         assertEquals(listOf("marketing_push:1:true"), api.sent)
         assertTrue(model.state.value.notifications!!.offers)
         model.viewModelScope.cancel()
+    }
+
+    private companion object {
+        // Sample cities (SampleData).
+        const val TEHRAN = 112931
+        const val ISFAHAN = 418863
+        const val ISTANBUL = 745044
     }
 }

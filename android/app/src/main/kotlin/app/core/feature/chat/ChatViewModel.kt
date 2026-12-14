@@ -5,11 +5,23 @@ import androidx.lifecycle.viewModelScope
 import app.core.cache.ChatMapping
 import app.core.cache.SendState
 import app.core.common.Clock
+import app.core.common.Diag
+import app.core.common.runCatchingUnlessCancelled
+import app.core.media.PickedPhoto
+import app.core.media.VoiceCapture
+import app.core.media.VoiceEngine
+import app.core.media.VoicePlayback
+import app.core.media.VoicePlayer
 import app.core.model.Conversation
 import app.core.model.ConversationSource
 import app.core.model.ConversationState
+import app.core.model.GifItem
 import app.core.model.Id
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
+import app.core.model.MessageMedia
+import app.core.model.OwnProfile
+import app.core.model.ProblemCodes
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
 import app.core.model.ReportReason
@@ -22,6 +34,7 @@ import app.core.sync.OlderRead
 import app.core.sync.ThreadRead
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +46,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Duration
 import java.time.ZoneId
 
@@ -65,6 +80,10 @@ sealed interface ChatItem {
         /** The next older message is from the same person, close in time: no gap, a flatter corner. */
         val joinsOlder: Boolean,
         val joinsNewer: Boolean,
+        /** The word of care drawn under it, when one is due ([buildTranscript] decides). */
+        val caution: MessageCaution? = null,
+        /** For the peer's like note: the reader's own answer or photo it points at ([withLikedQuotes]). */
+        val liked: LikedQuote? = null,
     ) : ChatItem {
         override val key: String get() = message.localId
     }
@@ -97,7 +116,41 @@ sealed interface ChatNotice {
     data class Reported(override val id: Long, val blocked: Boolean) : ChatNotice
     data class UnsendFailed(override val id: Long) : ChatNotice
     data class Copied(override val id: Long) : ChatNotice
+
+    /** A voice message could not be fetched or played. */
+    data class VoiceFailed(override val id: Long, val offline: Boolean) : ChatNotice
+
+    /** A recording shorter than half a second: not sent. */
+    data class RecordingTooShort(override val id: Long) : ChatNotice
+
+    /** The microphone did not open (a call holds it). */
+    data class MicrophoneBusy(override val id: Long) : ChatNotice
+
+    /** The microphone's permission was refused: the person can allow it in the phone's settings. */
+    data class MicrophoneRefused(override val id: Long) : ChatNotice
+
+    /** The picked photo could not be read (not a picture, or one this phone cannot open): nothing was sent. */
+    data class PhotoUnreadable(override val id: Long) : ChatNotice
 }
+
+/** A recording being made: how long it has run and the microphone's level (0..1). */
+data class RecordingState(val elapsedMs: Long, val level: Float)
+
+/**
+ * What a thread needs to record and play voice messages: the microphone,
+ * where a message's sound is, and a fresh player per screen.
+ */
+class ChatVoice(
+    val capture: VoiceCapture,
+    val source: suspend (Id, MessageMedia) -> File?,
+    val engine: () -> VoiceEngine,
+)
+
+/**
+ * What a thread needs to send photos: [prepare] turns a picked picture (its
+ * content uri, as text) into an outbox file, null when it cannot be read.
+ */
+class ChatPhotos(val prepare: suspend (String) -> PickedPhoto?)
 
 /** What the thread screen shows. */
 data class ChatUiState(
@@ -125,6 +178,8 @@ data class ChatUiState(
     val confirm: ChatMessage? = null,
     val profile: ProfileCard? = null,
     val profileLoading: Boolean = false,
+    /** The account's own profile as last stored on the phone: what the peer's like notes quote. */
+    val own: OwnProfile? = null,
     val busy: Boolean = false,
     /** The conversation was left (unmatched, blocked): the screen closes. */
     val left: Boolean = false,
@@ -144,6 +199,13 @@ class ChatViewModel(
     private val entitlements: EntitlementRepository,
     private val profiles: suspend (PublicUid) -> ProfileCard,
     private val clock: Clock = Clock.System,
+    /** Recording and playing voice messages; null where the phone cannot (previews, tests). */
+    private val voice: ChatVoice? = null,
+    private val diag: Diag = Diag.Android,
+    /** Sending photos; null where the phone cannot (previews, tests). */
+    private val photos: ChatPhotos? = null,
+    /** The account's own profile as stored on the phone (no request); null when none is. */
+    private val ownProfile: suspend () -> OwnProfile? = { null },
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -165,14 +227,24 @@ class ChatViewModel(
         if (who == null) flowOf(emptyList()) else sync.messages.observeMarks(who, conversationId).map { list -> list.map { ChatMessage.of(it, who) } }
     }
 
+    private val hiddenCautions: Flow<Set<Long>> = account.flatMapLatest { who ->
+        if (who == null) flowOf(emptySet()) else sync.messages.observeHiddenCautions(who)
+    }
+
     val state: StateFlow<ChatUiState> = combine(
         combine(ui, account, conversation) { base, me, c -> Triple(base, me, c) },
-        combine(rows, marks) { r, m -> r to m },
+        combine(rows, marks, hiddenCautions) { r, m, h -> Triple(r, m, h) },
         combine(sync.typing, sync.health, entitlements.entitlements) { typing, health, ent -> Triple(typing, health, ent) },
-    ) { (base, me, conversation), (rows, marks), (typing, health, ent) ->
+    ) { (base, me, conversation), (rows, marks, hidden), (typing, health, ent) ->
         val ended = base.ended || conversation?.state == ConversationState.Ended
         val readReceipts = ent?.features?.readReceipts == true
-        val items = buildTranscript(rows, marks, conversation ?: base.conversation, readReceipts, atTop = !base.olderLoading && !base.moreOlder, me = me)
+        val items = withLikedQuotes(
+            buildTranscript(
+                rows, marks, conversation ?: base.conversation, readReceipts,
+                atTop = !base.olderLoading && !base.moreOlder, me = me, hiddenCautions = hidden,
+            ),
+            base.own,
+        )
         base.copy(
             me = me,
             conversation = conversation ?: base.conversation,
@@ -187,8 +259,25 @@ class ChatViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatUiState())
 
+    private val player: VoicePlayer? = voice?.let {
+        VoicePlayer(viewModelScope, it.source, it.engine(), diag, onFailed = { offline -> notify { id -> ChatNotice.VoiceFailed(id, offline) } })
+    }
+
+    /** The voice message playing (or paused, or being fetched), by its bubble's key. */
+    val playback: StateFlow<VoicePlayback?> = player?.state ?: MutableStateFlow<VoicePlayback?>(null)
+
+    private val _recording = MutableStateFlow<RecordingState?>(null)
+
+    /** The recording being made, ticking while it runs. */
+    val recording: StateFlow<RecordingState?> = _recording.asStateFlow()
+    private var recordingTicker: Job? = null
+
+    /** The read of [ownProfile] under way (declared before `init`, which starts the first). */
+    private var ownRead: Job? = null
+
     init {
         viewModelScope.launch { entitlements.ensure() }
+        readOwn()
         // Failed unsends and reactions are not left lying around: the target
         // shows as it was, and the person is told once.
         viewModelScope.launch {
@@ -231,10 +320,32 @@ class ChatViewModel(
     /** The screen is resumed (true) or not: receipts and push suppression follow. */
     fun visible(shown: Boolean) {
         sync.setVisible(conversationId, shown)
+        if (shown) readOwn()
+    }
+
+    /**
+     * The reader's own profile as last stored, for what the peer's like notes
+     * point at; read again on each return to the screen, so an edited answer
+     * or a newly signed photo link is the one quoted.
+     */
+    private fun readOwn() {
+        if (ownRead?.isActive == true) return
+        ownRead = viewModelScope.launch {
+            val own = runCatchingUnlessCancelled { ownProfile() }.getOrNull()
+            if (own != null) ui.update { it.copy(own = own) }
+        }
     }
 
     override fun onCleared() {
+        cancelRecording()
+        player?.stop()
         sync.closed(conversationId)
+    }
+
+    /** The screen left the front: a recording is thrown away (never sent unseen), what plays pauses. */
+    fun background() {
+        cancelRecording()
+        player?.pause()
     }
 
     /** The oldest loaded message came into view. */
@@ -276,6 +387,114 @@ class ChatViewModel(
 
     fun typed() = sync.typed(conversationId)
 
+    // MARK: - Voice
+
+    /** Whether this phone can record here (the microphone's permission is the screen's to ask). */
+    val canRecord: Boolean get() = voice != null
+
+    /** Starts a recording; false when it could not (the person is told). */
+    fun startRecording(): Boolean {
+        val capture = voice?.capture ?: return false
+        val now = state.value
+        if (now.ended || now.gone || capture.recording) return false
+        player?.stop()
+        if (!capture.start(onMaxReached = { finishRecording() })) {
+            notify { ChatNotice.MicrophoneBusy(it) }
+            return false
+        }
+        _recording.value = RecordingState(0, 0f)
+        recordingTicker = viewModelScope.launch {
+            while (isActive) {
+                _recording.value = RecordingState(capture.elapsedMs(), capture.level())
+                delay(RECORDING_TICK_MS)
+            }
+        }
+        return true
+    }
+
+    /** Stops the recording and sends it (through the outbox, as text is). */
+    fun finishRecording() {
+        val capture = voice?.capture ?: return
+        if (!capture.recording) return
+        stopTicker()
+        val take = capture.stop()
+        if (take == null) {
+            notify { ChatNotice.RecordingTooShort(it) }
+            return
+        }
+        viewModelScope.launch { sync.sendVoice(conversationId, take.local, take.mime, take.durationMs) }
+    }
+
+    fun cancelRecording() {
+        voice?.capture?.cancel()
+        stopTicker()
+    }
+
+    fun microphoneRefused() = notify { ChatNotice.MicrophoneRefused(it) }
+
+    // MARK: - Photos
+
+    /** Whether photos can be sent from here (the picker is the screen's). */
+    val canSendPhotos: Boolean get() = photos != null
+
+    /**
+     * Sends the picture at [uri] (a picked content uri): scaled and
+     * re-encoded on the phone, then through the outbox, as a recording is.
+     */
+    fun sendPhoto(uri: String, viewOnce: Boolean = false) {
+        val prepare = photos?.prepare ?: return
+        val now = state.value
+        if (now.ended || now.gone) return
+        viewModelScope.launch {
+            val picked = prepare(uri)
+            if (picked == null) {
+                notify { ChatNotice.PhotoUnreadable(it) }
+                return@launch
+            }
+            sync.sendPhoto(conversationId, picked.local, picked.mime, picked.width, picked.height, viewOnce)
+        }
+    }
+
+    /** The recipient's one look at a view-once photo: its short link, or why there is none. */
+    suspend fun openViewOnce(message: ChatMessage): ViewOnceOpen {
+        val media = message.media ?: return ViewOnceOpen.Gone
+        val mediaId = media.id ?: return ViewOnceOpen.Gone
+        val messageId = message.serverId?.toString() ?: return ViewOnceOpen.Gone
+        if (message.mine || media.opened) return ViewOnceOpen.Used
+        if (media.expired) return ViewOnceOpen.Gone
+        return sync.openViewOnce(conversationId, messageId, mediaId).fold(
+            onSuccess = { ViewOnceOpen.Ready(it.url) },
+            onFailure = { failure ->
+                val http = failure as? ApiError.Http
+                when {
+                    http?.code == ProblemCodes.VIEW_ONCE_OPENED -> ViewOnceOpen.Used
+                    http?.code == ProblemCodes.VIEW_ONCE_EXPIRED || http?.status == 404 || http?.status == 410 -> ViewOnceOpen.Gone
+                    else -> ViewOnceOpen.Failed
+                }
+            },
+        )
+    }
+
+    /** Sends [gif] (picked in the GIF sheet) through the outbox, as text is. */
+    fun sendGif(gif: GifItem) {
+        val now = state.value
+        if (now.ended || now.gone) return
+        viewModelScope.launch { sync.sendGif(conversationId, gif) }
+    }
+
+    /** Plays [message], or pauses it when it plays. */
+    fun togglePlay(message: ChatMessage) {
+        val media = message.media ?: return
+        if (message.kind != MessageKind.Voice || voice?.capture?.recording == true) return
+        player?.toggle(message.localId, conversationId, media)
+    }
+
+    private fun stopTicker() {
+        recordingTicker?.cancel()
+        recordingTicker = null
+        _recording.value = null
+    }
+
     fun retry(message: ChatMessage) = sync.retry(message.localId)
 
     fun delete(message: ChatMessage) = sync.discard(message.localId)
@@ -301,6 +520,13 @@ class ChatViewModel(
     fun setMuted(muted: Boolean) = act { sync.setMuted(conversationId, muted).map { } }
 
     fun unmatch() = act(leaves = true) { sync.unmatch(conversationId) }
+
+    /** «نه، مشکلی نیست»: the word of care under [message] goes away for good. */
+    fun hideCaution(message: ChatMessage) {
+        val who = account.value ?: return
+        val id = message.serverId ?: return
+        viewModelScope.launch { sync.messages.hideCaution(who, id) }
+    }
 
     fun block() {
         val peer = state.value.conversation?.peer?.id ?: return
@@ -361,6 +587,7 @@ class ChatViewModel(
     }
 
     private companion object {
+        const val RECORDING_TICK_MS = 100L
         const val WINDOW = 60
         const val WINDOW_STEP = 50
         const val MAX_EVIDENCE = 20
@@ -386,7 +613,10 @@ internal fun buildTranscript(
     atTop: Boolean,
     me: PublicUid?,
     zone: ZoneId = ZoneId.systemDefault(),
+    hiddenCautions: Set<Long> = emptySet(),
 ): List<ChatItem> {
+    // Harsh words are asked about under each such message; money, a link or contact details only under the newest of each.
+    val cautioned = HashSet<MessageCaution>()
     val reactions = HashMap<Long, LinkedHashMap<String, String>>()
     val unsent = HashMap<Long, Unsent>()
     val senderOf = rows.mapNotNull { m -> m.serverId?.let { it to m.senderId } }.toMap()
@@ -428,14 +658,20 @@ internal fun buildTranscript(
                 }
             }
             val people = id?.let { reactions[it] }.orEmpty()
+            val gone = id?.let { unsent[it] }
+            val caution = m.caution?.takeIf { c ->
+                !m.mine && m.kind == MessageKind.Text && id != null && gone == null && id !in hiddenCautions &&
+                    c != MessageCaution.Unknown && (c == MessageCaution.Harsh || cautioned.add(c))
+            }
             out += ChatItem.Bubble(
                 message = m,
                 delivery = delivery,
                 reactions = people.values.toList(),
                 mine = me?.let { people[it] },
-                unsent = id?.let { unsent[it] },
+                unsent = gone,
                 joinsOlder = older != null && joins(m, older, zone),
                 joinsNewer = newer != null && joins(newer, m, zone),
+                caution = caution,
             )
         }
         val olderDay = older?.at?.atZone(zone)?.toLocalDate()

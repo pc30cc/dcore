@@ -11,4 +11,8 @@
     <style name="Theme.App.Light" parent="Theme.App.Light.Base">
         <item name="android:windowSplashScreenBackground">@color/launch_background_light</item>
     </style>
+    <!-- Follows the phone's dark mode (values-night-v31 has the dark one). -->
+    <style name="Theme.App.Phone" parent="Theme.App.Light.Base">
+        <item name="android:windowSplashScreenBackground">@color/launch_background_light</item>
+    </style>
 </resources>

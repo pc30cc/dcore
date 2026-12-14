@@ -8,18 +8,23 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.request.headers
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
+import kotlinx.io.readByteArray
 
 /**
- * Where an upload's bytes go: the presigned URL the server handed out, never
- * the API itself. Nothing of the session travels with it (no
+ * Where an upload's bytes go, and a recording's come from: the presigned URL
+ * the server handed out, never the API itself. Nothing of the session travels with it (no
  * `Authorization`, no client headers): the URL's signature is the only
  * credential, and it names the photo, never the person.
  */
@@ -30,6 +35,12 @@ interface BlobTransport {
      * failure ([ApiError.Network] when there was no answer).
      */
     suspend fun put(target: UploadTarget, body: ByteArray, contentType: String, onProgress: (Float) -> Unit = {})
+
+    /**
+     * The bytes at a presigned GET [url], at most [maxBytes] (a longer body
+     * is refused, `413`). Throws [ApiError] on failure, as [put] does.
+     */
+    suspend fun get(url: String, maxBytes: Long): ByteArray
 }
 
 /** [BlobTransport] over plain HTTP(S), on its own client so no API header or token can leak into it. */
@@ -76,7 +87,30 @@ class HttpBlobTransport(engine: HttpClientEngine) : BlobTransport {
         onProgress(1f)
     }
 
+    override suspend fun get(url: String, maxBytes: Long): ByteArray {
+        val bytes = try {
+            http.prepareGet(url).execute { response ->
+                if (!response.status.isSuccess()) {
+                    runCatching { response.bodyAsText() }
+                    throw ApiError.Http(response.status.value, Problem(status = response.status.value, code = null))
+                }
+                val declared = response.contentLength()
+                if (declared != null && declared > maxBytes) throw ApiError.Http(TOO_LARGE, Problem(status = TOO_LARGE, code = null))
+                response.bodyAsChannel().readRemaining(maxBytes + 1).readByteArray()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: ApiError) {
+            throw refused
+        } catch (error: Exception) {
+            throw ApiError.Network(error)
+        }
+        if (bytes.size > maxBytes) throw ApiError.Http(TOO_LARGE, Problem(status = TOO_LARGE, code = null))
+        return bytes
+    }
+
     private companion object {
+        const val TOO_LARGE = 413
         val ENGINE_HEADERS = listOf("Content-Type", "Content-Length", "Host", "Transfer-Encoding")
     }
 }

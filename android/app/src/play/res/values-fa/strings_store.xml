@@ -3,4 +3,5 @@
     <string name="store_name">گوگل‌پلی</string>
     <!-- Play signs in with Google too: what only the service keeps names the account. -->
     <string name="privacy_only_us_1">شماره موبایل یا حساب گوگل</string>
+    <string name="restricted_refund">بستن یا تعلیق حساب، اشتراکت رو تو گوگل‌پلی لغو نمی‌کنه و پولش رو هم برنمی‌گردونه. برای پس گرفتن پولت، از سابقه‌ی سفارش‌های گوگل‌پلی درخواست بازپرداخت بده یا به پشتیبانی پیام بده.</string>
 </resources>

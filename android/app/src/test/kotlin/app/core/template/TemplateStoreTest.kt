@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 /** The stored choice, ui and pending flag survive a restart; the older appearance setting migrates once. */
 @RunWith(AndroidJUnit4::class)
@@ -134,14 +135,65 @@ class TemplateStoreTest {
     }
 
     @Test
-    fun `dark and system migrate to default`() {
-        for (older in listOf("dark", "system")) {
-            prefs("app.template").edit().clear().commit()
-            prefs("app.appearance").edit().putString("appearance", older).commit()
-            val state = restart().state.value
-            assertEquals(older, TemplateState(choice = "default"), state)
-            assertFalse(prefs("app.appearance").contains("appearance"))
-        }
+    fun `dark migrates to default`() {
+        prefs("app.appearance").edit().putString("appearance", "dark").commit()
+        assertEquals(TemplateState(choice = "default"), restart().state.value)
+        assertFalse(prefs("app.appearance").contains("appearance"))
+    }
+
+    @Test
+    fun `system migrates to system, pending, so the account gets it`() {
+        prefs("app.appearance").edit().putString("appearance", "system").commit()
+        assertEquals(TemplateState(choice = "system", pending = true), restart().state.value)
+        assertFalse(prefs("app.appearance").contains("appearance"))
+    }
+
+    @Test
+    fun `a choice kept on this phone after a refusal survives a restart with what the server held`() {
+        TemplateStore.get(context).update { it.copy(choice = "system", localOnly = true, serverHeld = "default") }
+        val again = restart().state.value
+        assertTrue(again.localOnly)
+        assertEquals("default", again.serverHeld)
+        assertEquals("system", again.choice)
+        TemplateStore.get(context).update { it.copy(localOnly = false, serverHeld = null) }
+        assertNull(restart().state.value.serverHeld)
+    }
+
+    @Test
+    fun `a system choice follows the phone only while both templates are offered`() {
+        assertTrue(TemplateState(choice = "system").followsPhone)
+        assertTrue(TemplateState(choice = "system", ui = UiConfig("white", listOf("white", "neon"))).followsPhone)
+        assertFalse(TemplateState(choice = "system", ui = UiConfig("neon", listOf("neon"))).followsPhone)
+        assertFalse(TemplateState(choice = "default").followsPhone)
+    }
+
+    @Test
+    fun `a system choice follows the phone's mode at once, and a fixed choice does not`() {
+        val store = TemplateStore(TemplatePersistence.InMemory(TemplateState(choice = "system")), night = false)
+        assertEquals("white", store.effective.value)
+        store.phoneNight(true)
+        assertEquals("neon", store.effective.value)
+        store.phoneNight(false)
+        assertEquals("white", store.effective.value)
+        store.update { it.copy(choice = "white") }
+        store.phoneNight(true)
+        assertEquals("white", store.effective.value)
+        // Never stored: the file holds the choice, not the phone's mode.
+        assertEquals("white", store.state.value.choice)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the first frame of a system choice is drawn in the phone's dark mode`() {
+        TemplateStore.get(context).update { it.copy(choice = "system") }
+        assertEquals("neon", restart().effective.value)
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `the first frame of a system choice is drawn in the phone's light mode`() {
+        TemplateStore.get(context).update { it.copy(choice = "system") }
+        assertEquals("white", restart().effective.value)
     }
 
     @Test

@@ -48,4 +48,64 @@
     <string name="support_category_privacy">Privacy and my data</string>
     <string name="support_category_feedback">Feedback</string>
     <string name="support_category_other">Something else</string>
+
+    <!-- The reports this account filed (Settings → Help): they name nobody. -->
+    <string name="my_reports_title">My reports</string>
+    <string name="my_reports_state_open">Being reviewed</string>
+    <string name="my_reports_state_actioned">Action taken</string>
+    <string name="my_reports_state_reviewed">Reviewed</string>
+    <string name="my_reports_context_profile">Profile</string>
+    <string name="my_reports_context_chat">Chat</string>
+    <string name="my_reports_context_photo">Photo</string>
+    <string name="my_reports_context_call">Call</string>
+    <string name="my_reports_empty_title">You haven’t reported anyone</string>
+    <string name="my_reports_empty_body">If someone bothers you, report them from their profile or your chat.</string>
+    <string name="my_reports_private">The person you reported is never told who reported them.</string>
+    <string name="my_reports_reviewed_note">“Reviewed” means we found no breach of our rules this time. You can always block someone.</string>
+
+    <!-- The people this account blocked (Settings → Privacy) -->
+    <string name="blocked_title">Blocked people</string>
+    <string name="blocked_row_meta">Blocked %1$s</string>
+    <string name="blocked_unblock">Unblock</string>
+    <string name="blocked_confirm_title">Unblock %1$s?</string>
+    <string name="blocked_confirm_body">If you never matched, you may see each other again. A chat that ended stays ended.</string>
+    <string name="blocked_empty_title">You haven’t blocked anyone</string>
+    <string name="blocked_empty_body">You can block someone from their profile or your chat.</string>
+    <string name="blocked_note">Nobody is told when you block or unblock them.</string>
+    <string name="blocked_unblock_failed">Couldn’t unblock. Try again.</string>
+    <string name="standing_title">Account status</string>
+    <string name="standing_good_title">Your account is in good standing</string>
+    <string name="standing_good_body">A warning or restriction from our team would show here, with the reason.</string>
+    <string name="standing_warning">Warning</string>
+    <string name="standing_suspension">Suspension</string>
+    <string name="standing_ban">Ban</string>
+    <string name="standing_other">Action by our team</string>
+    <string name="standing_since">From %1$s</string>
+    <string name="standing_until">until %1$s</string>
+    <string name="standing_ended">ended %1$s</string>
+    <string name="standing_lifted">Lifted by our team.</string>
+    <string name="standing_appeal">Appeal</string>
+    <string name="standing_appeal_title">Appeal this decision</string>
+    <string name="standing_appeal_open">Appeal sent. We’ll answer here.</string>
+    <string name="standing_appeal_upheld">Your appeal was reviewed. The decision stands.</string>
+    <string name="standing_appeal_overturned">Your appeal was accepted.</string>
+    <string name="standing_warning_notice">A warning from our team</string>
+    <string name="standing_details">See details</string>
+    <string name="help_title">Common questions</string>
+    <string name="help_search">Search questions</string>
+    <string name="help_no_match">No questions match “%1$s”.</string>
+    <string name="help_not_found">Didn’t find your answer?</string>
+    <string name="help_contact">Contact us</string>
+    <string name="help_expanded">Expanded</string>
+    <string name="help_collapsed">Collapsed</string>
+    <string name="help_email_copied">No e-mail app on this phone. The address is copied: %1$s</string>
+    <string name="help_topic_account">Account</string>
+    <string name="help_topic_profile">Profile</string>
+    <string name="help_topic_matching">Matching</string>
+    <string name="help_topic_chat_calls">Chats and calls</string>
+    <string name="help_topic_safety">Safety</string>
+    <string name="help_topic_subscriptions">Subscriptions</string>
+    <string name="help_topic_privacy">Privacy</string>
+    <string name="help_topic_sign_in">Signing in</string>
+    <string name="help_topic_other">Other</string>
 </resources>

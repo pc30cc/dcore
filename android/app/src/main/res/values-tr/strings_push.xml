@@ -31,4 +31,26 @@
     <string name="push_support_body">Yanıtı okumak için dokun.</string>
     <string name="push_offer_title">Sana bir teklif</string>
     <string name="push_offer_body">Görmek için dokun.</string>
+
+    <!-- The date check-in channel. -->
+    <string name="push_channel_safety">Buluşma hatırlatmaları</string>
+    <string name="push_channel_safety_about">Planladığın bir buluşmada haber vermen için hatırlatma.</string>
+    <string name="push_social_wave_title">Biri sana el salladı</string>
+    <string name="push_social_wave_body">Sohbet için sen de el salla.</string>
+    <string name="push_social_plan_request_title">Biri planına katılmak istiyor</string>
+    <string name="push_social_plan_request_body">Kim olduğuna bak ve yanıtla.</string>
+    <string name="push_social_plan_accepted_title">Kabul edildin</string>
+    <string name="push_social_plan_accepted_body">Ev sahibi kabul etti. Ayrıntıları sohbette konuşun.</string>
+    <string name="push_social_plan_cancelled_title">Bir plan iptal edildi</string>
+    <string name="push_social_plan_cancelled_body">Ev sahibi gideceğin bir planı iptal etti.</string>
+    <string name="push_referral_reward_title">Davetin işe yaradı</string>
+    <string name="push_referral_reward_body">Biri davetinle katıldı. Ödülün cüzdanında.</string>
+    <!-- A report this account filed was decided; it names nobody and never says which action. -->
+    <string name="push_report_title">Bildirimin incelendi</string>
+    <string name="push_report_actioned_body">Bildirdiğin için teşekkürler. İnceledik ve gerekeni yaptık.</string>
+    <string name="push_report_reviewed_body">Bildirdiğin için teşekkürler. İnceledik ve bu sefer kurallarımızın ihlalini görmedik. İstediğin zaman birini engelleyebilirsin.</string>
+    <string name="push_nudge_turn_title">Bir sohbet seni bekliyor</string>
+    <string name="push_nudge_turn_body">Cevap verme sırası sende.</string>
+    <string name="push_nudge_match_title">Bir merhaba yeter</string>
+    <string name="push_nudge_match_body">Yeni eşleşmen ilk mesajı bekliyor.</string>
 </resources>

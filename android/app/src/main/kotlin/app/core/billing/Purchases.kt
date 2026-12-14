@@ -930,7 +930,7 @@ class Purchases(
      */
     suspend fun boost(kind: BoostKind): BoostOutcome = try {
         val started = api.boost(kind)
-        entitlements.patch { it.copy(boostEndsAt = started.endsAt) }
+        entitlements.patch { it.copy(boostEndsAt = started.endsAt, boostKind = started.kind) }
         scope.launch { entitlements.refresh() }
         BoostOutcome.Started(started.endsAt)
     } catch (e: CancellationException) {

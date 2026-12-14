@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,11 +14,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -25,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.test.assertCountEquals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.common.Clock
 import app.core.common.Diag
@@ -43,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -200,5 +209,208 @@ class EditSheetsTest {
         compose.onNodeWithText("Change").assertIsEnabled()
         compose.onNodeWithText("Remove").assertIsEnabled()
     }
-}
 
+    @Test
+    fun aLinkIsTypedLeftToRightRefusedWhenItIsNotOneAndRemovedWithRemove() {
+        val config = SampleData.config("bazaar", "en", 1)
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Instagram)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        // Not a handle: said under the field, which keeps it.
+        compose.onNode(hasSetTextAction()).performTextInput("not a handle")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("That isn't an Instagram username.").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(EditSheet.Instagram, sheet)
+        // An address is reduced to its handle; the sheet closes.
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("https://www.instagram.com/Sara.K_92/?hl=en")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("sara.k_92", model.state.value.profile?.links?.instagram)
+        // Opened again: the handle with its @, and Remove takes it away.
+        sheet = EditSheet.Instagram
+        compose.waitForIdle()
+        val fields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.EditableText)?.text }
+        assertEquals(listOf("@sara.k_92"), fields)
+        compose.onNodeWithText("Remove").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(null, model.state.value.profile?.links)
+    }
+
+    @Test
+    fun theEditorListsTheLinksTheConfigurationHasOn() {
+        val base = SampleData.config("bazaar", "en", 1)
+        val config = base.copy(profileLinks = base.profileLinks.copy(spotify = false))
+        val model = editorWith(config)
+        val opened = mutableListOf<EditSheet>()
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditorBody(model, profile, config.catalog) { opened += it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNodeWithTag(EditTags.SPOTIFY).assertDoesNotExist()
+        compose.onNodeWithTag(EditTags.INSTAGRAM).performScrollTo().performClick()
+        assertEquals(listOf<EditSheet>(EditSheet.Instagram), opened)
+    }
+
+    @Test
+    fun whatTheTeamDeclinedSaysWhyAndARenamedPersonChoosesTheirOwnName() {
+        val config = SampleData.config("bazaar", "en", 1)
+        val sample = SampleApi(clock = Clock.System)
+        runBlocking { sample.declineTexts("contact details or links", prompt = 0, renameTo = "Member") }
+        val photos = OwnPhotos(sample, PhotoUploader(sample, sample, Clock.System, Diag.Silent), LocalPhotoCache(folder.newFolder()), scope, Diag.Silent)
+        val model = EditProfileModel(sample, photos, Clock.System) { config }.also { made = it }
+        var sheet by mutableStateOf<EditSheet?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile ->
+                    EditorBody(model, profile, config.catalog) { sheet = it }
+                    EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("Our team changed your name: contact details or links").assertExists()
+        compose.onNodeWithText("Not approved: contact details or links").performScrollTo().assertIsDisplayed()
+        // The answer still in review says nothing more.
+        assertEquals(1, compose.onAllNodesWithText("Not approved", substring = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Your bio or job wasn’t approved: contact details or links. Edit it and we’ll check it again.").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Choose a name").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(EditSheet.Name, sheet)
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("Sam")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("Sam", model.state.value.profile?.name)
+        assertEquals(null, model.state.value.profile?.nameRejectReason)
+        compose.waitForIdle()
+        compose.onNodeWithText("Choose a name").assertDoesNotExist()
+        // A changed text goes back to review without the old reason.
+        compose.onNodeWithText("Your bio or job wasn’t approved", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theWorkSheetSuggestsTitlesAndATapPutsOneInTheField() {
+        val config = SampleData.config("bazaar", "en", 1)
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Job)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile ->
+                    EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        // One letter suggests nothing yet.
+        compose.onNode(hasSetTextAction()).performTextInput("s")
+        compose.onNodeWithText("Suggestions").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextInput("oftw")
+        compose.onNodeWithText("Suggestions").assertIsDisplayed()
+        compose.onNode(hasClickAction() and hasText("Software Developer")).assertExists()
+        compose.onNode(hasClickAction() and hasText("Software Engineer")).performClick()
+        compose.waitForIdle()
+        // In the field, and nothing longer to offer: the list goes; the person still saves.
+        compose.onNode(hasSetTextAction() and hasText("Software Engineer")).assertExists()
+        compose.onNodeWithText("Suggestions").assertDoesNotExist()
+        assertEquals(EditSheet.Job, sheet)
+        // The caret is at the end of what was put in: typing goes on after it.
+        compose.onNode(hasSetTextAction()).performTextInput(" II")
+        compose.onNode(hasSetTextAction() and hasText("Software Engineer II")).assertExists()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("Software Engineer II", model.state.value.profile?.job)
+    }
+
+    @Test
+    fun aCountryFieldIsChosenFromTheListAndShownByItsName() {
+        val base = SampleData.config("bazaar", "en", 1)
+        val home = app.core.model.FieldDef(id = 99, key = "home_country", label = "Home country", kind = "country")
+        val config = base.copy(catalog = base.catalog.copy(fields = base.catalog.fields + home))
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile ->
+                    EditorBody(model, profile, config.catalog) { sheet = it }
+                    EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("Home country").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(EditSheet.Field(99), sheet)
+        // Searched by name; a code finds it too.
+        compose.onNode(hasSetTextAction()).performTextInput("iran")
+        compose.onNode(isSelectable() and hasText("Iran")).performClick()
+        compose.onNode(isSelectable() and hasText("Iran")).assertIsSelected()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("IR", model.state.value.profile?.fields?.firstOrNull { it.fieldId == 99 }?.text)
+        // The editor names it.
+        compose.waitForIdle()
+        compose.onNode(hasText("Home country") and hasText("Iran")).assertExists()
+    }
+
+    @Test
+    fun aSensitiveFieldAsksForTheConsentFirstAndWithdrawingItDeletesTheAnswer() {
+        val config = SampleData.config("bazaar", "en", 1)
+        val religion = config.catalog.fields.single { it.sensitive }
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile ->
+                    EditorBody(model, profile, config.catalog) { sheet = it }
+                    EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null && model.state.value.sensitiveConsent != null }
+        compose.waitForIdle()
+        // Not in "About me": a group of its own, with no way to withdraw what was never given.
+        compose.onAllNodes(hasText("Withdraw permission")).assertCountEquals(0)
+        compose.onNodeWithText(religion.label).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(EditSheet.SensitiveAsk(religion.id), sheet)
+        compose.onNodeWithText("Share sensitive details?").assertExists()
+        compose.onNodeWithText("Allow").performClick()
+        compose.waitUntil(5_000) { sheet == EditSheet.Field(religion.id) }
+        assertEquals(true, model.state.value.sensitiveConsent)
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("Buddhist")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("Buddhist", model.state.value.profile?.fields?.firstOrNull { it.fieldId == religion.id }?.text)
+
+        compose.waitForIdle()
+        compose.onNodeWithText("Withdraw permission").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(EditSheet.SensitiveWithdraw, sheet)
+        compose.onNodeWithText("Withdraw").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(false, model.state.value.sensitiveConsent)
+        assertEquals(null, model.state.value.profile?.fields?.firstOrNull { it.fieldId == religion.id })
+    }
+}

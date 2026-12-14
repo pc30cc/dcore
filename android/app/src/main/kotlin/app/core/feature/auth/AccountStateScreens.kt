@@ -300,7 +300,9 @@ private fun accountModel(): AccountStateViewModel {
  * with the reason and, for a suspension, until when; the appeal (a field and
  * its button) while one can be sent, else where it stands (sent or
  * decided); the one line a store subscription that keeps renewing needs,
- * with «مدیریت اشتراک»; and at the bottom «خروج از حساب» and «حذف حساب»
+ * with «مدیریت اشتراک», and for any subscription of this store how to ask
+ * it for the money back (the restriction does not cancel it); and at the
+ * bottom «خروج از حساب» and «حذف حساب»
  * (the in-app deletion, [onDelete]).
  * A lift the account has not caught up with yet shows none of that, only
  * its own title and line and a way to read again.
@@ -337,7 +339,7 @@ fun RestrictedRoute(onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) 
     val until = if (lifted) null else action?.endsAt ?: state.problem?.until
     val appealable = !lifted && (action != null && action.appeal == null && !state.appealSent) && (state.problem?.appealable != false)
     val appealOpen = state.appealSent || action?.appeal?.status == AppealStatus.Open
-    val renewing = renewingStorePlan(entitlements, graph.purchases.store)
+    val billing = storeBillingOf(entitlements, graph.purchases.store)
 
     RestrictedPage(
         banned = banned,
@@ -358,8 +360,9 @@ fun RestrictedRoute(onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) 
         busy = state.busy,
         error = stepErrorTextLocal(state.error),
         onRetry = model::refresh,
-        renewing = renewing != null,
-        onManage = { activity?.let { graph.store.info.openSubscriptions(it, null, renewing?.manageUrl) } },
+        renewing = billing.renewing != null,
+        subscribed = billing.subscribed,
+        onManage = { activity?.let { graph.store.info.openSubscriptions(it, null, billing.renewing?.manageUrl) } },
         onSignOut = askSignOut,
         onDelete = onDelete,
         onSupport = onSupport,
@@ -369,6 +372,16 @@ fun RestrictedRoute(onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) 
 /** A store subscription of this build's store that keeps renewing (the restricted screen says so); null otherwise. */
 internal fun renewingStorePlan(entitlements: Entitlements?, store: Store): Entitlements? =
     entitlements?.takeIf { it.storePlan(store) && it.autoRenew != false }
+
+/** A store subscription of this build's store, renewing or not (the restricted screen says how to ask for a refund); null otherwise. */
+internal fun paidStorePlan(entitlements: Entitlements?, store: Store): Entitlements? =
+    entitlements?.takeIf { it.storePlan(store) }
+
+/** What the restricted screen says about this store's subscription: the renewal line ([renewing]) and the refund line ([subscribed]). */
+internal data class StoreBilling(val renewing: Entitlements?, val subscribed: Boolean)
+
+internal fun storeBillingOf(entitlements: Entitlements?, store: Store): StoreBilling =
+    StoreBilling(renewing = renewingStorePlan(entitlements, store), subscribed = paidStorePlan(entitlements, store) != null)
 
 /** Where the appeal stands. */
 sealed interface AppealState {
@@ -389,8 +402,8 @@ sealed interface AppealState {
  * The restricted screen drawn from its parts: see [RestrictedRoute]. While
  * [lifted] (the action is lifted and the account has not caught up yet) it
  * draws none of the restriction: its own title and line, the way to read
- * again, and the footer; [reason], [until], [appeal] and [renewing] are not
- * shown then.
+ * again, and the footer; [reason], [until], [appeal], [renewing] and
+ * [subscribed] are not shown then.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -413,6 +426,8 @@ fun RestrictedPage(
     onDelete: () -> Unit,
     /** «پیام به پشتیبانی»: the support requests (null: not offered). */
     onSupport: (() -> Unit)? = null,
+    /** A subscription of this store, renewing or not: the line on asking the store for a refund. */
+    subscribed: Boolean = renewing,
 ) {
     val t = AppTheme.template
     val title = when {
@@ -503,6 +518,14 @@ fun RestrictedPage(
                 Text(brandString(R.string.restricted_billing), style = t.type.bodySm, color = t.colors.text2)
                 Text(brandString(R.string.manage_subscription), style = t.type.link, color = t.colors.primary, modifier = Modifier.overhangingTarget(onManage))
             }
+        }
+        if ((subscribed || renewing) && !lifted) {
+            Text(
+                brandString(R.string.restricted_refund),
+                style = t.type.bodySm,
+                color = t.colors.text2,
+                modifier = Modifier.padding(top = if (renewing) StateLayout.refundTop else StateLayout.billingTop),
+            )
         }
     }
 }
@@ -789,6 +812,9 @@ private object StateLayout {
     val retryTop: Dp = 4.dp
     val liftedRetryTop: Dp = 14.dp
     val manageGap: Dp = 6.dp
+
+    /** The refund line under the renewal line. */
+    val refundTop: Dp = 8.dp
     /** A link under a card (its 48 dp target overhangs this gap). */
     val linkTop: Dp = 18.dp
     /** A link under another link: their 48 dp touch targets do not overlap. */

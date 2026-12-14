@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="store_name">Cafe Bazaar</string>
+    <string name="restricted_refund">Hesabının askıya alınması ya da kapatılması Cafe Bazaar aboneliğini iptal etmez, ücretini de iade etmez. Paranı geri istemek için desteğe yaz.</string>
 </resources>

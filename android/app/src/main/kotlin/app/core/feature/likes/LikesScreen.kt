@@ -1,11 +1,14 @@
 package app.core.feature.likes
 
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,6 +85,7 @@ import app.core.media.BlurHashImage
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoImage
 import app.core.model.Catalog
+import app.core.model.ExplorePage
 import app.core.model.Id
 import app.core.model.LikeItem
 import app.core.model.LikeKind
@@ -91,9 +95,12 @@ import app.core.model.ProfileCard
 import app.core.model.PublicUid
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
+import app.core.model.QuickPassesPage
+import app.core.model.ViewsPage
 import app.core.net.ServerApi
 import app.core.net.internetAvailability
 import app.core.ui.components.AppDialog
+import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.ChipRow
 import app.core.ui.components.ChoiceChip
@@ -145,6 +152,10 @@ interface LikesActions {
 
 class ServerLikesServices(private val api: ServerApi, private val photos: LocalPhotoCache? = null) : LikesServices {
     override suspend fun likes(cursor: String?, limit: Int): LikesPage = api.likes(cursor, limit)
+    override suspend fun secondLook(cursor: String?, limit: Int): LikesPage = api.secondLook(cursor, limit)
+    override suspend fun views(cursor: String?, limit: Int): ViewsPage = api.views(cursor, limit)
+    override suspend fun quickPasses(cursor: String?, limit: Int): QuickPassesPage = api.quickPasses(cursor, limit)
+    override suspend fun explore(tab: String, cursor: String?, limit: Int): ExplorePage = api.explore(tab, cursor, limit)
     override fun ownPhotoFile(id: Id): File? = photos?.file(id)
     override suspend fun me(): Me = api.me().value
     override suspend fun report(request: ReportRequest) {
@@ -159,50 +170,123 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val vm: LikesViewModel = viewModel { LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock) }
+    val second: LikesViewModel = viewModel(key = SECOND_LOOK_KEY) {
+        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.SecondLook)
+    }
+    val quick: LikesViewModel = viewModel(key = QUICK_KEY) {
+        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.QuickPasses)
+    }
+    val views: LikesViewModel = viewModel(key = VIEWS_KEY) {
+        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.Views)
+    }
     val state by vm.state.collectAsStateWithLifecycle()
+    val secondState by second.state.collectAsStateWithLifecycle()
+    val quickState by quick.state.collectAsStateWithLifecycle()
+    val viewsState by views.state.collectAsStateWithLifecycle()
+    // Second Look or the views stand in for the list until the person goes back.
+    var section by rememberSaveable { mutableStateOf(LikesSource.Likes) }
+    BackHandler(enabled = section != LikesSource.Likes) { section = LikesSource.Likes }
     val config by graph.config.config.collectAsStateWithLifecycle()
     val total by rememberUpdatedState(onTotal)
     LaunchedEffect(state.status, state.total, state.totalPlus) {
         if (state.status == LikesStatus.Ready) total(LikesTotal(state.total, state.totalPlus))
     }
+    // A like that came while another screen was open, or comes now, reloads the list.
+    val likeAt by graph.likesFeed.arrivedAt.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, likeAt) { vm.likesArrived(likeAt) }
+    // Quick passes exist only while the server times them (a build ahead of its server shows no list).
+    val quickOn = (config?.limits?.quickPassMs ?: 0) > 0
+    val quickReady by rememberUpdatedState(quickOn)
     LifecycleStartEffect(vm) {
         vm.start()
+        second.start()
+        views.start()
         // The list on screen says what the "new likes" notification said.
         graph.push.notifications.clearLikes()
         onStopOrDispose { }
     }
-    LaunchedEffect(vm) { context.internetAvailability().collect { if (it) vm.online() } }
-    val chat by rememberUpdatedState(onOpenChat)
-    val browse by rememberUpdatedState(onBrowse)
-    val actions = remember(vm) {
-        object : LikesActions {
-            override fun refresh() = vm.refresh()
-            override fun loadMore() = vm.loadMore()
-            override fun open(item: LikeItem) = vm.open(item)
-            override fun closeDetails() = vm.closeDetails()
-            override fun likeBack() = vm.likeBack()
-            override fun likeBack(item: LikeItem) = vm.likeBack(item)
-            override fun pass() = vm.pass()
-            override fun openItemLike(target: LikeTarget) = vm.openItemLike(target)
-            override fun sendItemLike(target: LikeTarget, comment: String) = vm.sendItemLike(target, comment)
-            override fun dismissItemLike() = vm.dismissItemLike()
-            override fun dismissUpsell() = vm.dismissUpsell()
-            override fun dismissQuota() = vm.dismissQuota()
-            override fun dismissMatch() = vm.dismissMatch()
-            override fun messageShown(id: Long) = vm.messageShown(id)
-            override fun openChat(conversationId: Id?) = chat(conversationId)
-            override fun browse() = browse()
-            override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
-            override fun block(card: ProfileCard) = vm.block(card)
+    LifecycleStartEffect(quick, quickOn) {
+        if (quickOn) quick.start()
+        onStopOrDispose { }
+    }
+    LaunchedEffect(vm) {
+        context.internetAvailability().collect {
+            if (it) {
+                vm.online()
+                second.online()
+                if (quickReady) quick.online()
+                views.online()
+            }
         }
     }
-    LikesScreen(
-        state = state,
-        catalog = config?.catalog ?: Catalog(),
-        commentMax = config?.limits?.commentMax ?: 300,
-        actions = actions,
-        modifier = modifier,
-    )
+    val chat by rememberUpdatedState(onOpenChat)
+    val browse by rememberUpdatedState(onBrowse)
+    // A like passed in the list goes to Second Look.
+    val actions = remember(vm) { likesActions(vm, { chat(it) }, { browse() }, onPassed = second::passedElsewhere) }
+    val back = { section = LikesSource.Likes }
+    val secondActions = remember(second) { likesActions(second, { chat(it) }, back) }
+    val quickActions = remember(quick) { likesActions(quick, { chat(it) }, back) }
+    val viewsActions = remember(views) { likesActions(views, { chat(it) }, back) }
+    val catalog = config?.catalog ?: Catalog()
+    val commentMax = config?.limits?.commentMax ?: 300
+    when (section) {
+        LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back)
+        LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back)
+        LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back)
+        // The Likes tab never shows an Explore list (that is its own tab).
+        LikesSource.Likes, LikesSource.Explore -> {
+            // The other lists, while they hold someone.
+            val sections = listOfNotNull(
+                secondState.total.takeIf { secondState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.SecondLook to it },
+                quickState.total.takeIf { quickOn && quickState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.QuickPasses to it },
+                viewsState.total.takeIf { viewsState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.Views to it },
+            )
+            LikesScreen(
+                state = state,
+                catalog = catalog,
+                commentMax = commentMax,
+                actions = actions,
+                modifier = modifier,
+                sections = sections,
+                onSection = { to ->
+                    when (to) {
+                        LikesSource.Views -> views
+                        LikesSource.QuickPasses -> quick
+                        else -> second
+                    }.start()
+                    section = to
+                },
+            )
+        }
+    }
+}
+
+private const val SECOND_LOOK_KEY = "likes.second-look"
+private const val QUICK_KEY = "likes.quick-passes"
+internal const val VIEWS_KEY = "likes.views"
+
+/** The screen's actions on [vm]; [onPassed] hears a pass from an open profile. */
+internal fun likesActions(vm: LikesViewModel, chat: (Id?) -> Unit, browse: () -> Unit, onPassed: () -> Unit = {}): LikesActions = object : LikesActions {
+    override fun refresh() = vm.refresh()
+    override fun loadMore() = vm.loadMore()
+    override fun open(item: LikeItem) = vm.open(item)
+    override fun closeDetails() = vm.closeDetails()
+    override fun likeBack() = vm.likeBack()
+    override fun likeBack(item: LikeItem) = vm.likeBack(item)
+    override fun pass() {
+        if (vm.pass()) onPassed()
+    }
+    override fun openItemLike(target: LikeTarget) = vm.openItemLike(target)
+    override fun sendItemLike(target: LikeTarget, comment: String) = vm.sendItemLike(target, comment)
+    override fun dismissItemLike() = vm.dismissItemLike()
+    override fun dismissUpsell() = vm.dismissUpsell()
+    override fun dismissQuota() = vm.dismissQuota()
+    override fun dismissMatch() = vm.dismissMatch()
+    override fun messageShown(id: Long) = vm.messageShown(id)
+    override fun openChat(conversationId: Id?) = chat(conversationId)
+    override fun browse() = browse()
+    override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
+    override fun block(card: ProfileCard) = vm.block(card)
 }
 
 /** Which likes the grid shows: all, super likes, or those with a note. */
@@ -231,6 +315,11 @@ fun LikesScreen(
     commentMax: Int,
     actions: LikesActions,
     modifier: Modifier = Modifier,
+    sections: List<Pair<LikesSource, Int>> = emptyList(),
+    onSection: (LikesSource) -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    @StringRes title: Int? = null,
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -263,42 +352,77 @@ fun LikesScreen(
         if (state.upsell) {
             actions.dismissUpsell()
             // The title says how many like the person: the server's total, when it has one.
-            paywall.open(PaywallRequest.Plans(PaywallEntry.SEE_LIKES, likes = state.total.takeIf { it > 0 }))
+            val entry = when (state.source) {
+                LikesSource.Likes -> PaywallEntry.SEE_LIKES
+                LikesSource.SecondLook, LikesSource.QuickPasses -> PaywallEntry.SECOND_LOOK
+                LikesSource.Views -> PaywallEntry.PROFILE_VIEWS
+                LikesSource.Explore -> PaywallEntry.GENERAL
+            }
+            paywall.open(PaywallRequest.Plans(entry, likes = state.total.takeIf { it > 0 }))
         }
     }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // The title row as on Chats (`.thead`): 52 dp, the title centred in it, so it does not move between the tabs.
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = Space.gutter, end = Space.gutter, top = LikesLayout.titleTop)
+                    .padding(start = if (onBack != null) LikesLayout.backStart else Space.gutter, end = Space.gutter, top = LikesLayout.titleTop)
                     .heightIn(min = LikesLayout.titleHeight),
-                contentAlignment = Alignment.CenterStart,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
                 Text(
-                    brandString(R.string.tab_likes),
+                    brandString(
+                        title ?: when (state.source) {
+                            LikesSource.Likes -> R.string.tab_likes
+                            LikesSource.SecondLook -> R.string.likes_second_look
+                            LikesSource.QuickPasses -> R.string.likes_quick_passes
+                            LikesSource.Views -> R.string.likes_views
+                            LikesSource.Explore -> R.string.tab_explore
+                        },
+                    ),
                     style = t.type.h1,
                     color = t.colors.text,
                     maxLines = 1,
-                    modifier = Modifier.semantics { heading() },
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
             }
             val ready = state.status == LikesStatus.Ready && state.items.isNotEmpty()
-            if (ready) FilterChips(state, filter, number) { filter = it }
-            when {
-                state.status == LikesStatus.Loading && state.items.isEmpty() -> SkeletonGrid()
-                state.status == LikesStatus.Offline -> Pane(brandString(R.string.error_offline), brandString(R.string.action_try_again), actions::refresh)
-                state.status == LikesStatus.Failed -> Pane(brandString(R.string.error_generic), brandString(R.string.action_try_again), actions::refresh)
-                state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse)
-                else -> PullToRefreshBox(
+            if (header != null) {
+                header()
+            } else if (ready || sections.isNotEmpty()) {
+                FilterChips(state, filter, number, sections, onSection) { filter = it }
+            }
+            if (state.status == LikesStatus.Loading && state.items.isEmpty()) {
+                SkeletonGrid()
+            } else {
+                // Pull to reload, on the list and on what stands in for it (no likes yet, offline, failed).
+                PullToRefreshBox(
                     isRefreshing = state.refreshing,
                     onRefresh = actions::refresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LikesGrid(state, state.shown(filter), number, actions, filtered = filter != LikesFilter.All)
-                    ListFade(Modifier.align(Alignment.BottomCenter))
+                    when {
+                        state.status == LikesStatus.Offline -> Pane(brandString(R.string.error_offline), brandString(R.string.action_try_again), actions::refresh)
+                        state.status == LikesStatus.Failed -> Pane(brandString(R.string.error_generic), brandString(R.string.action_try_again), actions::refresh)
+                        // Back to the likes from a list opened over them; to the deck where the list is a tab of its own.
+                        state.items.isEmpty() && state.source == LikesSource.SecondLook ->
+                            Pane(brandString(R.string.likes_second_look_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                        state.items.isEmpty() && state.source == LikesSource.QuickPasses ->
+                            Pane(brandString(R.string.likes_quick_passes_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                        state.items.isEmpty() && state.source == LikesSource.Views ->
+                            Pane(brandString(R.string.likes_views_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                        state.items.isEmpty() && state.source == LikesSource.Explore ->
+                            Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse)
+                        state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse)
+                        else -> {
+                            LikesGrid(state, state.shown(filter), number, actions, filtered = filter != LikesFilter.All)
+                            ListFade(Modifier.align(Alignment.BottomCenter))
+                        }
+                    }
                 }
             }
         }
@@ -319,7 +443,8 @@ fun LikesScreen(
         ProfileDetailsDialog(
             card = card,
             catalog = catalog,
-            source = DetailsSource.Likes,
+            // Someone who liked the account is liked back; anyone else is liked as in the deck.
+            source = if (state.source == LikesSource.Likes || state.source == LikesSource.SecondLook) DetailsSource.Likes else DetailsSource.Deck,
             onDismiss = actions::closeDetails,
             onPass = actions::pass,
             onLike = actions::likeBack,
@@ -383,10 +508,17 @@ fun LikesScreen(
  * with nothing in it is left out, and the row with it when only «همه» is left.
  */
 @Composable
-private fun FilterChips(state: LikesUiState, filter: LikesFilter, number: (Int) -> String, onFilter: (LikesFilter) -> Unit) {
+private fun FilterChips(
+    state: LikesUiState,
+    filter: LikesFilter,
+    number: (Int) -> String,
+    sections: List<Pair<LikesSource, Int>>,
+    onSection: (LikesSource) -> Unit,
+    onFilter: (LikesFilter) -> Unit,
+) {
     val superlikes = state.items.count { it.kind == LikeKind.Superlike }
     val notes = state.items.count { !it.comment.isNullOrBlank() }
-    if (superlikes == 0 && notes == 0 && filter == LikesFilter.All) return
+    if (superlikes == 0 && notes == 0 && filter == LikesFilter.All && sections.isEmpty()) return
     // The server's total can run to thousands: grouped as the language writes them («۱٬۲۴۵», "1,245", "1.245").
     val language = rememberLanguage()
     val all = Numerals.format(state.total.coerceAtLeast(state.items.size), language) + if (state.totalPlus) "+" else ""
@@ -397,6 +529,15 @@ private fun FilterChips(state: LikesUiState, filter: LikesFilter, number: (Int) 
         }
         if (notes > 0 || filter == LikesFilter.Note) {
             ChoiceChip(brandString(R.string.likes_filter_note), filter == LikesFilter.Note, { onFilter(LikesFilter.Note) }, count = number(notes), kind = ChoiceKind.Tab)
+        }
+        // The other lists: a tap opens one in place of this one.
+        for ((source, count) in sections) {
+            val label = when (source) {
+                LikesSource.Views -> R.string.likes_views
+                LikesSource.QuickPasses -> R.string.likes_quick_passes
+                else -> R.string.likes_second_look
+            }
+            ChoiceChip(brandString(label), false, { onSection(source) }, count = number(count), kind = ChoiceKind.Tab)
         }
     }
 }
@@ -439,7 +580,15 @@ private fun LikesGrid(state: LikesUiState, shown: List<LikeItem>, number: (Int) 
         if (state.anyHidden) {
             item(key = "see-all", span = { GridItemSpan(maxLineSpan) }) {
                 PrimaryButton(
-                    brandString(R.string.likes_see_all),
+                    brandString(
+                        when (state.source) {
+                            LikesSource.Likes -> R.string.likes_see_all
+                            LikesSource.SecondLook -> R.string.likes_second_look_unlock
+                            LikesSource.QuickPasses -> R.string.likes_quick_passes_unlock
+                            LikesSource.Views -> R.string.likes_views_unlock
+                            LikesSource.Explore -> R.string.likes_see_all
+                        },
+                    ),
                     onClick = { actions.open(state.items.first { it.liker == null }) },
                     modifier = Modifier.padding(top = LikesLayout.buttonTop - LikesLayout.gap),
                 )
@@ -680,6 +829,9 @@ private object LikesLayout {
     /** The title row: 12 dp under the status bar, 52 dp tall (`.thead`). */
     val titleTop = 12.dp
     val titleHeight = 52.dp
+
+    /** Second Look's back button: its 48 dp target starts 4 dp in, so the arrow lines up with the gutter. */
+    val backStart = 4.dp
 
     /** The chips' 48 dp targets start 6 dp under the title row (the chips themselves at 104). */
     val chipsTop = 6.dp

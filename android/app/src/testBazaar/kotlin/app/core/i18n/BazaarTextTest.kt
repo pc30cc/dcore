@@ -16,8 +16,9 @@ import java.util.Locale
 /**
  * The Cafe Bazaar build signs in by phone only: no text it can show names
  * Google, in any of its languages. The only strings that still do are the
- * Play build's sign-in texts, which this build never reaches (the Google
- * button needs [BuildConfig.SUPPORTS_GOOGLE_SIGN_IN]). The store's name and
+ * Play build's sign-in texts and its Settings row that links a Google
+ * account, which this build never reaches (the Google button and the row
+ * need [BuildConfig.SUPPORTS_GOOGLE_SIGN_IN]). The store's name and
  * terms are each build's own (`strings_store.xml`).
  */
 @RunWith(AndroidJUnit4::class)
@@ -34,6 +35,16 @@ class BazaarTextTest {
         "auth_google_no_account",
         "auth_google_unavailable",
         "auth_google_failed",
+        // Settings → Account → the Google row and what it says.
+        "settings_google",
+        "google_link_done",
+        "google_link_in_use",
+        "google_link_other",
+        "google_link_banned",
+        "google_link_no_account",
+        "google_unlink_title",
+        "google_unlink_body",
+        "google_unlink_done",
     )
 
     private val google = Regex("google|گوگل", RegexOption.IGNORE_CASE)

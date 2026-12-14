@@ -1,5 +1,13 @@
 package app.core
 
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
+import app.core.feature.card.UnitChoice
+import app.core.feature.safety.SafetyCheckIns
+import app.core.feature.safety.WorkCheckInScheduler
 import android.app.Application
 import android.content.Context
 import android.util.Log
@@ -9,15 +17,26 @@ import app.core.cache.CacheDatabaseHolder
 import app.core.cache.ChatMapping
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.feature.announce.AnnouncementMarks
+import app.core.feature.announce.Announcements
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
+import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
+import app.core.feature.likes.LikesFeed
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
 import app.core.media.BlobTransport
+import app.core.media.ChatPhotoPrep
 import app.core.media.HttpBlobTransport
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
+import app.core.media.MediaVoiceEngine
+import app.core.media.PhotoPrep
+import app.core.media.ProfileVoice
+import app.core.media.ProfileVoiceUploads
+import app.core.media.VoicePromptUploads
+import app.core.media.VoiceRecorder
 import app.core.net.AndroidDeviceIdentity
 import app.core.net.ApiClient
 import app.core.net.Backend
@@ -168,9 +187,27 @@ class AppGraph(private val app: Application) {
     }
 
     private val unit = MutableStateFlow(DistanceUnit.Km)
+    private val _unitChoice = MutableStateFlow(UnitChoice.Auto)
 
-    /** The unit the account's distances are shown in (`GET /v1/me`); kilometres until the first answer. */
-    val distanceUnit: StateFlow<DistanceUnit> = unit.asStateFlow()
+    /** The person's units choice on this phone (Settings → «واحدها»); automatic until one is made. */
+    val unitChoice: StateFlow<UnitChoice> = _unitChoice.asStateFlow()
+
+    /**
+     * The unit distances (and heights) are shown in: the person's choice, or
+     * with «خودکار» the account's (`GET /v1/me`), kilometres until the first answer.
+     */
+    val distanceUnit: StateFlow<DistanceUnit> = combine(unit, _unitChoice) { account, choice -> choice.resolve(account) }
+        .stateIn(appScope, SharingStarted.Eagerly, DistanceUnit.Km)
+
+    init {
+        appScope.launch { _unitChoice.value = UnitChoice.of(preferences.units()) }
+    }
+
+    /** Keeps [choice] on this phone and shows every distance and height in it at once. */
+    fun chooseUnits(choice: UnitChoice) {
+        _unitChoice.value = choice
+        appScope.launch { preferences.setUnits(choice.key) }
+    }
 
     /** The template hears the settings; the unit comes along from the same answers. */
     private val accountTap: SettingsTap by lazy {
@@ -212,6 +249,8 @@ class AppGraph(private val app: Application) {
                 if (ownPhotosHolder.isInitialized()) ownPhotos.reset()
                 preferences.rememberSignIn(null)
                 support.clear()
+                referrals.clear()
+                safetyCheckIns.clear()
             })
         }
     }
@@ -294,12 +333,29 @@ class AppGraph(private val app: Application) {
     /** Conversations, messages, message requests and the realtime socket (sync/, realtime/). */
     val chat: ChatGraph by lazy {
         ChatGraph(
-            app, api, cacheDatabase, realtimeTransport, auth, entitlements, config, appScope, clock, diag,
+            app, api, cacheDatabase, realtimeTransport, blobs, auth, entitlements, config, appScope, clock, diag,
             realtimeAlternates = { origins.realtimeSockets() },
             // An answer lights the dot; a status change alone (a close, a reopen) only makes open screens read again.
             onSupport = { event -> if (event.reply) support.onReply(event.ticketId) else support.changed(event.ticketId) },
         )
     }
+
+    /** The microphone for voice messages: one recording at a time, into the chat's outbox folder. */
+    val voiceRecorder: VoiceRecorder by lazy { VoiceRecorder(app, chat.voiceFiles, diag) }
+
+    /** Photos picked for a chat: upright, scaled and re-encoded into the chat's photo outbox. */
+    val chatPhotoPrep: ChatPhotoPrep by lazy { ChatPhotoPrep(PhotoPrep(app), chat.photoFiles, diag) }
+
+    /** The microphone for voice answers on the profile: 1 to 30 seconds, into the same folder. */
+    val promptRecorder: VoiceRecorder by lazy {
+        VoiceRecorder(app, chat.voiceFiles, diag, minMs = VoicePromptUploads.MIN_MS, maxMs = VoicePromptUploads.MAX_MS, maxBytes = VoicePromptUploads.MAX_BYTES)
+    }
+
+    /** A voice answer's recording on its way to the profile. */
+    val promptUploads: VoicePromptUploads by lazy { ProfileVoiceUploads(api, blobs, chat.voiceFiles) }
+
+    /** Voice answers on profiles, one at a time across the app, cached once played. */
+    val profileVoice: ProfileVoice by lazy { ProfileVoice(appScope, blobs, java.io.File(app.cacheDir, "voice-answers"), MediaVoiceEngine(), diag) }
 
     /**
      * The one realtime connection, while the app is in front.
@@ -328,20 +384,43 @@ class AppGraph(private val app: Application) {
         )
     }
 
+    /**
+     * Likes reaching the phone, whatever screen is open: the Likes tab's count
+     * and when the last like came (feature/likes). It follows the realtime
+     * socket's `like` events from its first use for the life of the process.
+     */
+    val likesFeed: LikesFeed by lazy { LikesFeed(clock).also { it.follow(realtime.events, appScope) } }
+
     /** Push: the FCM transport, the registration, the router and the notification taps (push/). */
     val push: PushGraph by lazy {
         // Rings and their stops go to the calls, even for a push that cold-started the process.
         PushGraph(app, api, secureStore, chat.sync, appScope, clock, diag).also {
             it.router.calls = calls.pushHandler
             it.router.support = SupportPushHandler(support::onReply)
+            it.router.likes = likesFeed::arrived
+            it.router.reports = { reportNews.tryEmit(Unit) }
         }
     }
+
+    /**
+     * A report this account filed was decided (its push came), or its
+     * notification was tapped: the reports page, if open, reads again.
+     */
+    val reportNews = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     // content
 
     // growth
     /** Reports taps on campaign pushes, in the background (push/). */
     val campaignOpens: CampaignOpens by lazy { CampaignOpens(api, appScope, diag) }
+
+    /** Invite codes on their way to the server, and the account's invite link (feature/referral). */
+    val referrals: Referrals by lazy { Referrals(api, secureStore, store.installReferrer, diag) }
+
+    /** The panel's banners and dialogs: what this phone shows and closed, and their counts (feature/announce). */
+    val announcements: Announcements by lazy {
+        Announcements(AnnouncementMarks(secureStore), api, appScope, clock, diag, BuildConfig.VERSION_CODE)
+    }
 
     /** The Offers switch's consent writes, held here so closing Settings never drops one (feature/settings/). */
     val offersConsent: OffersConsent by lazy { OffersConsent(api, appScope) }
@@ -351,6 +430,9 @@ class AppGraph(private val app: Application) {
     // support
     /** Whether the team answered a support request the person has not seen: the dot on Settings → Help (sync/). */
     val support: SupportInbox by lazy { SupportInbox(secureStore, appScope, diag) }
+
+    /** Date check-ins on this phone (feature/safety): encrypted, local, gone at sign-out. */
+    val safetyCheckIns: SafetyCheckIns by lazy { SafetyCheckIns(secureStore, WorkCheckInScheduler(app), clock) }
 }
 
 val Context.appGraph: AppGraph get() = (applicationContext as CoreApp).graph

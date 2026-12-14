@@ -1,6 +1,9 @@
 package app.core.feature.auth
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.telephony.TelephonyManager
 import androidx.activity.compose.BackHandler
@@ -25,7 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +48,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,12 +63,15 @@ import app.core.feature.auth.welcome.WelcomeContent
 import app.core.feature.auth.welcome.WelcomeFaces
 import app.core.feature.auth.welcome.WelcomeScreen
 import app.core.feature.legal.PrivacyNoticeScreen
+import app.core.feature.support.HelpRoute
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.LocalAppName
 import app.core.i18n.brandString
 import app.core.i18n.brandText
 import app.core.model.DeviceInfo
+import app.core.model.InstallCampaign
+import app.core.model.InstallSource
 import app.core.store.IntegrityResult
 import app.core.store.Store
 import app.core.ui.components.AppDialog
@@ -69,6 +80,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -97,7 +109,7 @@ fun AuthRoute() {
                     clock = graph.clock,
                     saved = createSavedStateHandle(),
                     config = { graph.config.config.value },
-                    device = { deviceInfo(requestLanguage.tag) },
+                    device = { deviceInfo(requestLanguage.tag, installerOf(app), graph.referrals.campaign.value) },
                     locale = { requestLanguage.tag },
                     appHash = { graph.auth.smsCodes.appHash(app) },
                     integrity = { hash ->
@@ -120,6 +132,8 @@ fun AuthRoute() {
     }
 
     BackHandler(enabled = state.stage != AuthStage.Welcome) { model.back() }
+    // The common questions over the sign-in pages («مشکل در ورود؟»), until Back.
+    var help by rememberSaveable { mutableStateOf(false) }
 
     val brand = remember { BrandWelcome.load(context.applicationContext) }
     val pictures = remember(brand, config?.welcome) { WelcomeContent.pictures(brand, config?.welcome) }
@@ -130,7 +144,14 @@ fun AuthRoute() {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
+        if (help) {
+            // In place of the sign-in pages, not over them: nothing under it takes a tap, the keyboard or TalkBack.
+            BackHandler { help = false }
+            SignInHelp(
+                email = config?.legal?.supportEmail?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.supportEmail,
+                onBack = { help = false },
+            )
+        } else AnimatedContent(
             targetState = state.stage,
             transitionSpec = {
                 if (reduced) {
@@ -156,7 +177,7 @@ fun AuthRoute() {
                 }
                 AuthStage.Privacy -> PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy)
                 AuthStage.Phone -> PhoneStep(state, model, language)
-                AuthStage.Code -> CodeStep(state, model, language)
+                AuthStage.Code -> CodeStep(state, model, language, onHelp = { help = true })
             }
         }
         Notices()
@@ -165,15 +186,33 @@ fun AuthRoute() {
 
 private const val INTEGRITY_WAIT_MS = 3_000L
 
-/** The phone, as sign-in names it: model, Android version, app version and language. Nothing about its holder. */
-internal fun deviceInfo(language: String) = DeviceInfo(
+/**
+ * The phone, as sign-in names it: model, Android version, app version and
+ * language, and where the install came from (the installing package and the
+ * store listing's campaign tags). Nothing about its holder.
+ */
+internal fun deviceInfo(language: String, installer: String? = null, campaign: InstallCampaign? = null) = DeviceInfo(
     model = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.joinToString(" ").take(64),
     osVersion = Build.VERSION.RELEASE.orEmpty(),
     appVersion = BuildConfig.VERSION_NAME,
     locale = language,
+    installer = InstallSource.installer(installer),
+    campaign = campaign,
 )
 
-private fun defaultCountry(context: Context, language: AppLanguage): DialCountry {
+/** The package Android says installed this app, or null (an adb install, or the call failed). */
+internal fun installerOf(context: Context): String? = runCatching {
+    val manager = context.packageManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        manager.getInstallSourceInfo(context.packageName).installingPackageName
+    } else {
+        @Suppress("DEPRECATION")
+        manager.getInstallerPackageName(context.packageName)
+    }
+}.getOrNull()
+
+/** The country the number field starts on: the store's, else the SIM's or the network's, else the language's. */
+internal fun defaultCountry(context: Context, language: AppLanguage): DialCountry {
     val telephony = context.getSystemService(TelephonyManager::class.java)
     return PhoneNumbers.defaultCountry(
         storeDefault = if (AppBrand.store == Store.BAZAAR) "IR" else null,
@@ -184,6 +223,37 @@ private fun defaultCountry(context: Context, language: AppLanguage): DialCountry
 }
 
 /** The session-ended note and the closed-account notice, wherever sign-in was reached from. */
+/**
+ * The common questions from the code page; "Contact us" opens a mail to the
+ * team, or, on a phone with no mail app, copies the address and says so.
+ */
+@Composable
+private fun SignInHelp(email: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val copied = remember { SnackbarHostState() }
+    val copiedText = brandString(R.string.help_email_copied, email)
+    Box(Modifier.fillMaxSize()) {
+        HelpRoute(
+            onBack = onBack,
+            onContact = {
+                if (email.isNotBlank()) {
+                    val opened = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:$email".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.isSuccess
+                    if (!opened) {
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(email, email))
+                        scope.launch { copied.showSnackbar(copiedText) }
+                    }
+                }
+            },
+        )
+        SnackbarHost(copied, Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = Notes.snackbarTop, start = Space.gutter, end = Space.gutter)) { data ->
+            AppSnackbar(data.visuals.message)
+        }
+    }
+}
+
 @Composable
 private fun Notices() {
     val graph = LocalAppGraph.current

@@ -278,6 +278,27 @@ class SupportScreensTest {
     }
 
     @Test
+    fun helpListsTheCommonQuestionsFirst() {
+        compose.setContent {
+            AppTheme(template = Templates.White) {
+                HelpSheet(
+                    supportEmail = "",
+                    onDismiss = {},
+                    onEmail = {},
+                    onRate = {},
+                    onUpdates = {},
+                    onSupport = { calls += "support" },
+                    onQuestions = { calls += "questions" },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Common questions").performClick()
+        compose.onNodeWithText("Message support").performClick()
+        assertEquals(listOf("questions", "support"), calls)
+    }
+
+    @Test
     @Config(qualifiers = "+fa")
     fun inPersianTheThreadIsRightToLeftAndTheTeamIsTheAppsTeam() {
         var direction: LayoutDirection? = null

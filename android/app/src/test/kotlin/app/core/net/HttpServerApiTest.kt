@@ -7,10 +7,13 @@ import app.core.model.AppEvent
 import app.core.model.ConsentKind
 import app.core.model.ConsentVersions
 import app.core.model.AuthResult
+import app.core.model.SocialProfileBody
+import app.core.model.NewPlanBody
 import app.core.model.AuthUser
 import app.core.model.BazaarPurchaseRequest
 import app.core.model.BoostKind
 import app.core.model.CallKind
+import app.core.model.ChatMediaUploadRequest
 import app.core.model.ConversationPatch
 import app.core.model.DeviceInfo
 import app.core.model.DeviceUpdate
@@ -38,6 +41,8 @@ import app.core.model.Settings
 import app.core.model.SettingsPatch
 import app.core.model.Swipe
 import app.core.model.SwipeAction
+import app.core.model.TravelUpdate
+import app.core.model.VoicePromptUpload
 import app.core.storage.MemorySecretStore
 import app.core.storage.SessionStore
 import app.core.testing.Fixtures
@@ -127,19 +132,29 @@ class HttpServerApiTest {
 
     private val cases = listOf(
         Case("config", HttpMethod.Get, "/v1/config", "config", authenticated = false, query = mapOf("store" to "play", "locale" to "fa")) { config("fa") },
+        Case("help", HttpMethod.Get, "/v1/help", "help", authenticated = false, query = mapOf("store" to "play", "locale" to "tr")) { help("tr") },
         Case("startOtp", HttpMethod.Post, "/v1/auth/otp/start", "otp-start", authenticated = false) { startOtp(OtpStartRequest("+989121234567", "fa")) },
         Case("googleNonce", HttpMethod.Post, "/v1/auth/google/nonce", "google-nonce", authenticated = false) { googleNonce() },
         Case("startPhoneChange", HttpMethod.Post, "/v1/me/phone/start", "otp-start") { startPhoneChange(PhoneStartRequest("+905321234567", "tr")) },
         Case("verifyPhoneChange", HttpMethod.Post, "/v1/me/phone/verify", null, HttpStatusCode.NoContent) { verifyPhoneChange("ch_1", "123456") },
+        Case("signInMethods", HttpMethod.Get, "/v1/me/sign-in", "sign-in-methods") { signInMethods() },
+        Case("linkGoogle", HttpMethod.Post, "/v1/me/google", null, HttpStatusCode.NoContent) { linkGoogle("id-token", "gn_1") },
+        Case("unlinkGoogle", HttpMethod.Delete, "/v1/me/google", null, HttpStatusCode.NoContent) { unlinkGoogle() },
         Case("me", HttpMethod.Get, "/v1/me", "me") { me() },
         Case("setBasics", HttpMethod.Put, "/v1/me/basics", "own-profile") { setBasics(LocalDate.of(1995, 4, 2), Gender.Woman, ConsentVersions(1, 1)) },
         Case("consents", HttpMethod.Get, "/v1/me/consents", "consents") { consents() },
         Case("setConsent", HttpMethod.Put, "/v1/me/consents/marketing_push", "consents") { setConsent(ConsentKind.MarketingPush, 1, accepted = true) },
         Case("updateProfile", HttpMethod.Patch, "/v1/me/profile", "own-profile") { updateProfile(ProfilePatch(about = "Hi")) },
+        // The ticket has the chat recording's shape: an id and the presigned PUT.
+        Case("startVoicePrompt", HttpMethod.Post, "/v1/me/prompts/voice", "chat-media", HttpStatusCode.Created) {
+            startVoicePrompt(VoicePromptUpload(mime = "audio/mp4", bytes = 30_120, durationMs = 7_420))
+        },
         Case("updatePreferences", HttpMethod.Patch, "/v1/me/preferences", "preferences") { updatePreferences(PreferencesPatch(ageMax = 40)) },
         Case("updateSettings", HttpMethod.Patch, "/v1/me/settings", "settings") { updateSettings(SettingsPatch(hideAge = true)) },
         Case("updateNotifications", HttpMethod.Patch, "/v1/me/notifications", "notifications") { updateNotifications(NotificationPrefsPatch(previews = false)) },
         Case("updateLocation", HttpMethod.Put, "/v1/me/location", "location") { updateLocation(LocationUpdate(35.7, 51.4, LocationSource.Gps)) },
+        Case("startTravel", HttpMethod.Put, "/v1/me/travel", "location") { startTravel(TravelUpdate(745044, 7)) },
+        Case("endTravel", HttpMethod.Delete, "/v1/me/travel", "location") { endTravel() },
         Case("cities", HttpMethod.Get, "/v1/cities", "cities", query = mapOf("q" to "teh", "country" to "IR")) { cities("teh", "IR") },
         Case("startPhotoUpload", HttpMethod.Post, "/v1/me/photos", "photo-upload", HttpStatusCode.Created) { startPhotoUpload(3, PhotoMime.Jpeg, 2_000_000) },
         Case("completePhotoUpload", HttpMethod.Post, "/v1/me/photos/$photo/complete", "photo-complete", HttpStatusCode.Accepted) { completePhotoUpload(photo) },
@@ -153,6 +168,11 @@ class HttpServerApiTest {
         Case("deck", HttpMethod.Get, "/v1/deck", "deck", query = mapOf("limit" to "10")) { deck(10) },
         Case("swipe", HttpMethod.Post, "/v1/swipes", "swipes") { swipe(listOf(Swipe(uid, SwipeAction.Like))) },
         Case("likes", HttpMethod.Get, "/v1/likes", "likes", query = mapOf("limit" to "20")) { likes() },
+        Case("secondLook", HttpMethod.Get, "/v1/likes/second-look", "likes", query = mapOf("limit" to "20")) { secondLook() },
+        Case("quickPasses", HttpMethod.Get, "/v1/likes/second-look", "quick-passes", query = mapOf("kind" to "quick", "limit" to "20")) { quickPasses() },
+        Case("views", HttpMethod.Get, "/v1/views", "views", query = mapOf("limit" to "20")) { views() },
+        Case("exploreTabs", HttpMethod.Get, "/v1/explore", "explore-tabs") { exploreTabs() },
+        Case("explore", HttpMethod.Get, "/v1/explore/marriage", "explore", query = mapOf("cursor" to "c20", "limit" to "20")) { explore("marriage", "c20") },
         Case("conversations", HttpMethod.Get, "/v1/conversations", "conversations", query = mapOf("limit" to "50")) { conversations() },
         Case("messagesBefore", HttpMethod.Get, "/v1/conversations/$conv/messages", "messages", query = mapOf("before" to "1287390234923417605", "limit" to "50")) {
             messagesBefore(conv, "1287390234923417605")
@@ -163,6 +183,11 @@ class HttpServerApiTest {
         Case("sendMessage", HttpMethod.Post, "/v1/conversations/$conv/messages", "message-sent", HttpStatusCode.Created) {
             sendMessage(conv, SendMessageRequest("7d1c5b8e-3f2a-4c55-9a51-6e2f9d3c1b21", MessageKind.Text, "Hi"))
         },
+        Case("startChatMedia", HttpMethod.Post, "/v1/conversations/$conv/media", "chat-media", HttpStatusCode.Created) {
+            startChatMedia(conv, ChatMediaUploadRequest(kind = ChatMediaUploadRequest.VOICE, mime = "audio/mp4", bytes = 30_120, durationMs = 7_420))
+        },
+        Case("chatMediaLink", HttpMethod.Get, "/v1/conversations/$conv/media/1287390234923417850", "chat-media-link") { chatMediaLink(conv, "1287390234923417850") },
+        Case("openViewOnce", HttpMethod.Post, "/v1/conversations/$conv/media/1287390234923417942/open", "chat-media-link") { openViewOnce(conv, "1287390234923417942") },
         Case("sendReceipts", HttpMethod.Post, "/v1/conversations/$conv/receipts", null, HttpStatusCode.NoContent) { sendReceipts(conv, ReceiptsRequest(readUpTo = "1")) },
         Case("sendTyping", HttpMethod.Post, "/v1/conversations/$conv/typing", null, HttpStatusCode.NoContent) { sendTyping(conv) },
         Case("updateConversation", HttpMethod.Patch, "/v1/conversations/$conv", "conversation") { updateConversation(conv, ConversationPatch(muted = true)) },
@@ -193,6 +218,7 @@ class HttpServerApiTest {
         Case("blocks", HttpMethod.Get, "/v1/blocks", "blocks") { blocks() },
         Case("unblock", HttpMethod.Delete, "/v1/blocks/$uid", null, HttpStatusCode.NoContent) { unblock(uid) },
         Case("moderation", HttpMethod.Get, "/v1/me/moderation", "moderation") { moderation() },
+        Case("myReports", HttpMethod.Get, "/v1/me/reports", "my-reports", query = mapOf("limit" to "20")) { myReports(20) },
         Case("appeal", HttpMethod.Post, "/v1/appeals", "appeal", HttpStatusCode.Created) { appeal("1287390234923455001", "This was a mistake.") },
         Case("products", HttpMethod.Get, "/v1/store/products", "products-play") { products() },
         Case("verifyPlayPurchase", HttpMethod.Post, "/v1/store/play/purchases", "purchase") {
@@ -233,13 +259,52 @@ class HttpServerApiTest {
             sendEvents(listOf(AppEvent("app_open", Instant.parse("2026-11-06T09:14:03.120Z"))))
         },
         Case("campaignOpened", HttpMethod.Post, "/v1/campaigns/42/opened", null, HttpStatusCode.NoContent) { campaignOpened("42", "Jx3fQ0mZtR8bWk-2") },
+        Case("announcementEvent", HttpMethod.Post, "/v1/announcements/7/events", null, HttpStatusCode.NoContent) { announcementEvent(7, "tapped") },
+        Case("referral", HttpMethod.Get, "/v1/me/referral", "referral") { referral() },
+        Case("claimReferral", HttpMethod.Post, "/v1/me/referral/claim", null, HttpStatusCode.NoContent) { claimReferral("H4WJ8NRB") },
+        Case("socialProfile", HttpMethod.Get, "/v1/me/social", "social-profile") { socialProfile() },
+        Case("updateSocialProfile", HttpMethod.Put, "/v1/me/social", "social-profile") {
+            updateSocialProfile(SocialProfileBody(on = true, purposes = listOf(1, 4), line = "Weekend hikes and good coffee.", onMap = true))
+        },
+        Case("socialMap", HttpMethod.Get, "/v1/social/map", "social-map", query = mapOf("bbox" to "51.20000,35.50000,51.60000,35.90000")) {
+            socialMap(51.2, 35.5, 51.6, 35.9)
+        },
+        Case("socialPeople", HttpMethod.Get, "/v1/social/people", "social-people-page", query = mapOf("cell" to "872cf3016ffffff", "purpose" to "4", "limit" to "20")) {
+            socialPeople("872cf3016ffffff", 4, null)
+        },
+        Case("wave", HttpMethod.Post, "/v1/social/waves", "social-wave-result") { wave("cn5wy6l3naf5b") },
+        Case("socialWaves", HttpMethod.Get, "/v1/social/waves", "social-waves-page", query = mapOf("limit" to "20")) { socialWaves(null) },
+        Case("hideWave", HttpMethod.Delete, "/v1/social/waves/cn5wy6l3naf5b", null, HttpStatusCode.NoContent) { hideWave("cn5wy6l3naf5b") },
+        Case("socialPlans", HttpMethod.Get, "/v1/social/plans", "social-plans-page", query = mapOf("purpose" to "1", "limit" to "20")) {
+            socialPlans(1, null)
+        },
+        Case("myPlans", HttpMethod.Get, "/v1/social/plans/mine", "social-plans-mine") { myPlans() },
+        Case("createPlan", HttpMethod.Post, "/v1/social/plans", "social-plan") {
+            createPlan(NewPlanBody(1, "Friday hike in Darband", "An easy trail, about three hours.", Instant.parse("2026-11-13T05:30:00Z"), 4))
+        },
+        Case("cancelPlan", HttpMethod.Delete, "/v1/social/plans/1287390234923430001", null, HttpStatusCode.NoContent) {
+            cancelPlan("1287390234923430001")
+        },
+        Case("requestPlan", HttpMethod.Post, "/v1/social/plans/1287390234923430001/requests", "social-plan-request-result") {
+            requestPlan("1287390234923430001", "I’d love to come.")
+        },
+        Case("withdrawPlanRequest", HttpMethod.Delete, "/v1/social/plans/1287390234923430001/requests", null, HttpStatusCode.NoContent) {
+            withdrawPlanRequest("1287390234923430001")
+        },
+        Case("planRequests", HttpMethod.Get, "/v1/social/plans/1287390234923430001/requests", "social-plan-requests") {
+            planRequests("1287390234923430001")
+        },
+        Case("decidePlanRequest", HttpMethod.Post, "/v1/social/plans/1287390234923430001/requests/q3zt7mbkdawzx", "social-plan-decision") {
+            decidePlanRequest("1287390234923430001", "q3zt7mbkdawzx", accept = true)
+        },
+        Case("gifs", HttpMethod.Get, "/v1/gifs", "gifs-page", query = mapOf("q" to "hello", "limit" to "24")) { gifs("hello", null) },
     )
 
     /** Sign-in and sign-out change the session, so they have tests of their own below. */
     private val testedApart = setOf("verifyOtp", "signInWithGoogle", "logout")
 
     /** Members that are not routes. */
-    private val notRoutes = setOf("getEvents", "hasSession", "sessionUser", "discardSession", "cachedConfig")
+    private val notRoutes = setOf("getEvents", "hasSession", "sessionUser", "discardSession", "cachedConfig", "cachedHelp", "cachedMe")
 
     @Test
     fun everyRouteOfTheInterfaceHasACase() {

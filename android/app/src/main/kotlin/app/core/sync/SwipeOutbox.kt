@@ -75,11 +75,13 @@ class SwipeOutbox(
     /**
      * Records a pass; it leaves with the next batch. A [rewindable] pass is
      * held back while it is the last action (a rewind may still take it); one
-     * that is not (after a report) leaves with the batch at once.
+     * that is not (after a report) leaves with the batch at once. [opened]:
+     * the whole profile was opened first (a profile view); [quick]: it came
+     * soon after the card did (Second Look keeps it).
      */
-    fun pass(target: PublicUid, rewindable: Boolean = true) {
+    fun pass(target: PublicUid, rewindable: Boolean = true, opened: Boolean = false, quick: Boolean = false) {
         if (pending.any { it.target == target }) return
-        pending.addLast(Swipe(target, SwipeAction.Pass))
+        pending.addLast(Swipe(target, SwipeAction.Pass, opened = true.takeIf { opened }, quick = true.takeIf { quick }))
         lastIsPass = rewindable
         changed()
         if (sendableCount() >= batchSize) {

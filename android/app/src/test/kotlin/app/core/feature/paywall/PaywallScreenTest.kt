@@ -354,7 +354,7 @@ class PaywallScreenTest {
         show(ready())
         val option = catalogue.defaultOption("plus")!!
         if (option.price.startsWith("€")) {
-            compose.onNodeWithText("Continue for ⁨${option.price}⁩").assertExists()
+            compose.onNodeWithText("Continue for \u2068${option.price}\u2069").assertExists()
         } else {
             compose.onNodeWithText("Continue for 120,000 Toman").assertExists()
         }

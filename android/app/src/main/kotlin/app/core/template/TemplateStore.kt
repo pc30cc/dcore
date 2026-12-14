@@ -3,6 +3,7 @@ package app.core.template
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import androidx.core.content.edit
 import app.core.model.UiConfig
 import app.core.ui.theme.Templates
@@ -12,19 +13,28 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * What the phone knows about the template: the person's [choice]
- * (`default` or a template id), the last `config.ui` the server sent
+ * (`default`, `system` or a template id), the last `config.ui` the server sent
  * ([ui]; null until one arrived) with the config version it came in
  * ([uiVersion]), and whether the choice still has to reach the server
  * ([pending]).
+ *
+ * [localOnly]: the server refused [choice] (a server older than it), so it
+ * is kept on this phone only; [serverHeld] is what the server held in its
+ * first answer after that (null until one came). The server's value is
+ * adopted again only once it differs from [serverHeld] (a pick made
+ * elsewhere), never because it still holds what it held.
  */
 data class TemplateState(
     val choice: String = TemplateRule.DEFAULT,
     val ui: UiConfig? = null,
     val pending: Boolean = false,
     val uiVersion: Long = 0,
+    val localOnly: Boolean = false,
+    val serverHeld: String? = null,
 ) {
-    /** The template drawn ([TemplateRule]). */
-    val effective: String get() = TemplateRule.effective(choice, ui)
+    /** A [TemplateRule.SYSTEM] choice that follows the phone's dark mode (both of its templates offered). */
+    val followsPhone: Boolean
+        get() = choice == TemplateRule.SYSTEM && TemplateRule.followsPhone((ui ?: UiConfig.Default).templates)
 }
 
 /** Where [TemplateStore] keeps its state between launches. */
@@ -50,9 +60,13 @@ interface TemplatePersistence {
  * a few SharedPreferences values, never the DataStore, whose first read is
  * asynchronous. One instance per process ([get]).
  */
-class TemplateStore(private val persistence: TemplatePersistence) {
+class TemplateStore(private val persistence: TemplatePersistence, night: Boolean = false) {
     private val _state = MutableStateFlow(persistence.load())
-    private val _effective = MutableStateFlow(_state.value.effective)
+
+    /** The phone's dark mode, for a [TemplateRule.SYSTEM] choice; never stored. */
+    @Volatile
+    private var night: Boolean = night
+    private val _effective = MutableStateFlow(effectiveOf(_state.value))
 
     val state: StateFlow<TemplateState> = _state.asStateFlow()
 
@@ -66,10 +80,20 @@ class TemplateStore(private val persistence: TemplatePersistence) {
         if (next != _state.value) {
             persistence.save(next)
             _state.value = next
-            _effective.value = next.effective
+            _effective.value = effectiveOf(next)
         }
         return next
     }
+
+    /** The phone's dark mode now (an activity starts, or the mode changed and recreated it). */
+    @Synchronized
+    fun phoneNight(night: Boolean) {
+        if (this.night == night) return
+        this.night = night
+        _effective.value = effectiveOf(_state.value)
+    }
+
+    private fun effectiveOf(state: TemplateState): String = TemplateRule.effective(state.choice, state.ui, night = night)
 
     companion object {
         @Volatile
@@ -78,8 +102,12 @@ class TemplateStore(private val persistence: TemplatePersistence) {
         /** The process's store, over the app's SharedPreferences (migrating the older appearance setting once). */
         fun get(context: Context): TemplateStore =
             instance ?: synchronized(this) {
-                instance ?: TemplateStore(SharedPreferencesPersistence(context.applicationContext)).also { instance = it }
+                instance ?: TemplateStore(SharedPreferencesPersistence(context.applicationContext), isNight(context)).also { instance = it }
             }
+
+        /** Whether [context]'s configuration is in the phone's dark mode. */
+        fun isNight(context: Context): Boolean =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
         /** Forgets the process's store (tests: the next [get] reads the file again). */
         @Synchronized
@@ -94,8 +122,8 @@ class TemplateStore(private val persistence: TemplatePersistence) {
  * are fixed neutral constants; nothing in it is a credential.
  *
  * The first read migrates the older dark/light/system preference once:
- * light becomes `white` (pending, so the account gets it), dark and system
- * become `default`. The older value is removed only once the migrated
+ * light becomes `white` and system `system` (both pending, so the account
+ * gets them), dark becomes `default`. The older value is removed only once the migrated
  * state is on disk (a synchronous commit), so a process death in between
  * leaves the older value to migrate again.
  */
@@ -118,11 +146,14 @@ internal class SharedPreferencesPersistence(private val context: Context) : Temp
         } else {
             null
         }
+        val localOnly = p.getBoolean(KEY_LOCAL_ONLY, false)
         return TemplateState(
             choice = choice,
             ui = ui,
             pending = p.getBoolean(KEY_PENDING, false),
             uiVersion = if (ui != null) p.getLong(KEY_UI_VERSION, 0L) else 0L,
+            localOnly = localOnly,
+            serverHeld = if (localOnly) p.getString(KEY_SERVER_HELD, null)?.takeIf { TemplateRule.isWireChoice(it) } else null,
         )
     }
 
@@ -140,6 +171,8 @@ internal class SharedPreferencesPersistence(private val context: Context) : Temp
         val editor = prefs.edit()
             .putString(KEY_CHOICE, state.choice)
             .putBoolean(KEY_PENDING, state.pending)
+            .putBoolean(KEY_LOCAL_ONLY, state.localOnly)
+        if (state.serverHeld != null) editor.putString(KEY_SERVER_HELD, state.serverHeld) else editor.remove(KEY_SERVER_HELD)
         if (state.ui != null) {
             editor.putString(KEY_UI_DEFAULT, state.ui.defaultTemplate)
                 .putString(KEY_UI_OFFERED, state.ui.templates.joinToString(","))
@@ -158,6 +191,7 @@ internal class SharedPreferencesPersistence(private val context: Context) : Temp
         val value = older.getString(OLDER_KEY, null) ?: return null
         return when (value) {
             OLDER_LIGHT -> TemplateState(choice = LIGHT_TEMPLATE, pending = true)
+            OLDER_SYSTEM -> TemplateState(choice = TemplateRule.SYSTEM, pending = true)
             else -> TemplateState(choice = TemplateRule.DEFAULT)
         }
     }
@@ -169,11 +203,14 @@ internal class SharedPreferencesPersistence(private val context: Context) : Temp
         const val KEY_UI_DEFAULT = "ui.default"
         const val KEY_UI_OFFERED = "ui.offered"
         const val KEY_UI_VERSION = "ui.v"
+        const val KEY_LOCAL_ONLY = "local"
+        const val KEY_SERVER_HELD = "held"
 
         /** The appearance setting builds before the templates kept (dark, light or system). */
         const val OLDER_PREFS = "app.appearance"
         const val OLDER_KEY = "appearance"
         const val OLDER_LIGHT = "light"
+        const val OLDER_SYSTEM = "system"
 
         /** What a light appearance becomes. */
         const val LIGHT_TEMPLATE = Templates.WHITE

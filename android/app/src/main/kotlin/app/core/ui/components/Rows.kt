@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -225,6 +226,8 @@ fun ConversationRow(
     divider: Boolean = false,
     description: String? = null,
     photo: (@Composable BoxScope.() -> Unit)? = null,
+    /** «نوبت توئه», under the time when it is the viewer's turn to answer and nothing is unread. */
+    turn: String? = null,
 ) {
     val t = AppTheme.template
     val language = screenLanguage()
@@ -284,11 +287,15 @@ fun ConversationRow(
                     contentColor = t.colors.text2,
                 )
                 unread > 0 -> UnreadCount(unreadText ?: Numerals.format(unread, language), Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() })
+                turn != null -> Pill(turn, Modifier.widthIn(max = TURN_MAX), kind = PillKind.Tint)
                 else -> Spacer(Modifier.height(22.dp))
             }
         }
     }
 }
+
+/** The turn pill's widest: a long translation is cut short before it squeezes the preview out. */
+private val TURN_MAX = 112.dp
 
 /** The list's avatar and its gap to the text: the divider starts after them. */
 private val CONVERSATION_AVATAR = 54.dp

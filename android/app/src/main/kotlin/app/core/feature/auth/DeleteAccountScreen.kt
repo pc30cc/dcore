@@ -143,7 +143,8 @@ fun DeleteAccountRoute(onBack: () -> Unit) {
             when (event) {
                 is SettingsEvent.Notice -> snackbar.showSnackbar(resources.brandString(event.text))
                 is SettingsEvent.Open -> runCatching { uri.openUri(event.url) }
-                SettingsEvent.NeedsPlan -> Unit
+                // Settings' own: this screen never raises them.
+                is SettingsEvent.NeedsPlan, SettingsEvent.PlaceSaved, SettingsEvent.PickCity -> Unit
             }
         }
     }

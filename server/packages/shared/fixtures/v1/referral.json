@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "code": "K7M2Q9TX",
+  "link": "https://link.example.com/i/K7M2Q9TX",
+  "invited": 2,
+  "rewarded": 1,
+  "rewards": {
+    "inviter": { "item": "boost", "quantity": 1 },
+    "invitee": { "item": "superlike", "quantity": 3 }
+  },
+  "claimUntil": "2026-12-18T09:30:00.000Z"
+}

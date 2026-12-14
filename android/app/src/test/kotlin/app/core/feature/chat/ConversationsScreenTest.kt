@@ -1,6 +1,7 @@
 package app.core.feature.chat
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -111,7 +112,7 @@ class ConversationsScreenTest {
         compose.onNodeWithText("New matches").assertIsDisplayed()
         // The faces alone: no advice under them.
         compose.onNodeWithText("Say hello", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("⁨Elif⁩, new match. Open the conversation.").performClick()
+        compose.onNodeWithContentDescription("\u2068Elif\u2069, new match. Open the conversation.").performClick()
         assertEquals("open:2001", actions.calls.last())
     }
 
@@ -120,11 +121,53 @@ class ConversationsScreenTest {
         show(ready(newMatch, talking, mineLast))
         compose.onNodeWithText("Messages").assertIsDisplayed()
         compose.onNode(
-            hasContentDescription("Negar, Verified, 3 unread, ⁨Are you free on Friday?⁩", substring = true),
+            hasContentDescription("Negar, Verified, 3 unread, \u2068Are you free on Friday?\u2069", substring = true),
         ).assertIsDisplayed().performClick()
         assertEquals("open:2002", actions.calls.last())
         // The account's own last message, muted, read yesterday.
-        compose.onNode(hasContentDescription("Sara, You: ⁨See you there⁩, Yesterday, Muted")).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Sara, You: \u2068See you there\u2069, Yesterday, Muted")).assertIsDisplayed()
+    }
+
+    @Test
+    fun aReadMessageFromThemSaysItIsTheViewersTurn() {
+        show(ready(talking.copy(id = "2004", unread = 0), mineLast))
+        // The row is one sentence for TalkBack (its pill is drawn, not a node of its own): the turn comes last.
+        compose.onNode(
+            hasContentDescription("Negar, Verified, \u2068Are you free on Friday?\u2069, ", substring = true) and
+                hasContentDescription(", Your turn", substring = true),
+        ).assertIsDisplayed()
+        // The account's own last word: no turn.
+        compose.onNode(hasContentDescription("Sara, You: \u2068See you there\u2069, Yesterday, Muted")).assertIsDisplayed()
+    }
+
+    @Test
+    fun anUnreadMessageShowsItsCountNotTheTurn() {
+        show(ready(talking, mineLast))
+        compose.onNode(hasContentDescription("3 unread", substring = true)).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Your turn", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun whileTheyTypeTheTurnWaits() {
+        val read = talking.copy(id = "2004", unread = 0)
+        show(ready(read, typing = setOf(read.id)))
+        compose.onNode(hasContentDescription("Negar", substring = true)).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Your turn", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun theTurnIsAPillUnderTheTimeWhenNothingIsUnread() {
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                androidx.compose.foundation.layout.Column {
+                    app.core.ui.components.ConversationRow("Negar", "Are you free on Friday?", "10:24", onClick = {}, turn = "Your turn")
+                    // A count wins over the turn.
+                    app.core.ui.components.ConversationRow("Sara", "See you there", "Yesterday", onClick = {}, unread = 2, turn = "Your turn")
+                }
+            }
+        }
+        compose.onNodeWithText("Your turn", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Your turn"), useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
@@ -329,5 +372,44 @@ class ConversationsScreenTest {
         show(ready(talking, requests = 2))
         compose.onNodeWithText("گفتگوها").assertExists()
         compose.onNode(hasContentDescription("Negar، تأییدشده، ۳ پیام نخونده", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    fun aLikeNoteOnYourAnswerOrPhotoSaysWhatWasLiked() {
+        val own = app.core.model.OwnProfile(
+            id = ME,
+            photos = listOf(app.core.model.OwnPhoto(id = "7001", position = 0, url = "https://media.test/p/7001/1/320.webp")),
+            prompts = listOf(app.core.model.OwnPrompt(promptId = 12, answer = "Sunday hikes")),
+        )
+        val onAnswer = conversation(
+            id = "3001",
+            lastMessage = wire(3101, NEGAR, "Love this", kind = MessageKind.LikeNote, conversation = "3001").copy(refId = "12"),
+        )
+        val onPhoto = conversation(
+            id = "3002",
+            peer = peer(ELIF, "Elif"),
+            lastMessage = wire(3102, ELIF, "", kind = MessageKind.LikeNote, conversation = "3002").copy(body = null, refId = "7001"),
+        )
+        show(ready(onAnswer, onPhoto).copy(own = own))
+        compose.onNodeWithText("Liked your answer: \u201c\u2068Love this\u2069\u201d", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Liked your photo", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Liked your answer: \u201c\u2068Love this\u2069\u201d", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    fun yourOwnLikeNoteSaysYouLikedThem() {
+        val mineWithWords = conversation(
+            id = "3003",
+            lastMessage = wire(3103, ME, "See you Sunday", kind = MessageKind.LikeNote, conversation = "3003").copy(refId = "12"),
+        )
+        val mineWithout = conversation(
+            id = "3004",
+            peer = peer(ELIF, "Elif"),
+            lastMessage = wire(3104, ME, "", kind = MessageKind.LikeNote, conversation = "3004").copy(body = null, refId = "12"),
+        )
+        show(ready(mineWithWords, mineWithout))
+        compose.onNodeWithText("You liked them: \u201c\u2068See you Sunday\u2069\u201d", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("You liked their profile", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("You: ", substring = true)).assertCountEquals(0)
     }
 }

@@ -32,40 +32,46 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
@@ -82,57 +88,100 @@ import app.core.BuildConfig
 import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.brand.AppBrand
+import app.core.feature.announce.BANNER_TAG as ANNOUNCE_BANNER
+import app.core.feature.announce.CLOSE_TAG as ANNOUNCE_CLOSE
 import app.core.feature.call.CallActivityHooks
 import app.core.feature.call.CallHost
 import app.core.feature.call.CallPhase
+import app.core.feature.call.CallTags
 import app.core.feature.call.ProvideCallsToChat
-import app.core.brand.AppBrand
+import app.core.feature.chat.GIF_SEARCH_TAG as CHAT_GIF_SEARCH
+import app.core.feature.chat.GIF_TAG as CHAT_GIF
+import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
+import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
+import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
+import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
+import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.PaywallRequest
+import app.core.feature.referral.LINK_TAG as INVITE_LINK
+import app.core.feature.safety.DATE_PLACE_TAG as DATE_PLACE
+import app.core.feature.safety.DATE_PLAN_TAG as DATE_PLAN
+import app.core.feature.safety.DATE_SHARE_TAG as DATE_SHARE
+import app.core.feature.safety.EMERGENCY_ROW_TAG as EMERGENCY_ROW
+import app.core.feature.safety.SAFETY_SCREEN_TAG as SAFETY_SCREEN
+import app.core.feature.settings.signInLabel
+import app.core.feature.social.BUBBLE_TAG_PREFIX as SOCIAL_CELL
+import app.core.feature.social.MAP_TAG as SOCIAL_MAP
+import app.core.feature.social.PLANS_MINE_TAG as SOCIAL_PLANS_MINE
+import app.core.feature.social.PLANS_TAG as SOCIAL_PLANS
+import app.core.feature.social.PLAN_ACCEPT_TAG as SOCIAL_PLAN_ACCEPT
+import app.core.feature.social.PLAN_ASK_TAG as SOCIAL_PLAN_ASK
+import app.core.feature.social.PLAN_HOST_SHEET_TAG as SOCIAL_PLAN_HOST
+import app.core.feature.social.PLAN_MESSAGE_TAG as SOCIAL_PLAN_MESSAGE
+import app.core.feature.social.PLAN_MINE_ROW_TAG as SOCIAL_PLAN_MINE_ROW
+import app.core.feature.social.PLAN_NEW_SHEET_TAG as SOCIAL_PLAN_NEW_SHEET
+import app.core.feature.social.PLAN_NEW_TAG as SOCIAL_PLAN_NEW
+import app.core.feature.social.PLAN_POST_TAG as SOCIAL_PLAN_POST
+import app.core.feature.social.PLAN_REQUEST_TAG as SOCIAL_PLAN_REQUEST
+import app.core.feature.social.PLAN_ROW_TAG as SOCIAL_PLAN_ROW
+import app.core.feature.social.PLAN_SHEET_TAG as SOCIAL_PLAN_SHEET
+import app.core.feature.social.PLAN_TITLE_TAG as SOCIAL_PLAN_TITLE
+import app.core.feature.social.ROW_TAG_PREFIX as SOCIAL_ROW
+import app.core.feature.social.WAVE_TAG_PREFIX as SOCIAL_WAVE
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
-import app.core.i18n.Numerals
 import app.core.i18n.JalaliDate
 import app.core.i18n.JalaliDates
 import app.core.i18n.LocalAppName
+import app.core.i18n.Numerals
 import app.core.media.LocalRemoteImages
 import app.core.model.AccountStatus
-import app.core.model.ReviewState
-import app.core.model.TicketStatus
-import app.core.push.OpenTarget
+import app.core.model.Announcement
+import app.core.model.AnnouncementKind
+import app.core.model.AnnouncementLink
 import app.core.model.CallKind
-import app.core.model.SettingsPatch
-import app.core.model.WalletItem
-import app.core.feature.paywall.PaywallEntry
-import app.core.feature.paywall.PaywallRequest
-import app.core.store.BillingUnavailableReason
-import app.core.store.SampleBilling
-import app.core.store.Store
 import app.core.model.Id
-import app.core.feature.call.CallTags
+import app.core.model.PlanRequestStatus
+import app.core.model.PlanStatus
+import app.core.model.ReportContext
+import app.core.model.ReportReason
+import app.core.model.ReportRequest
+import app.core.model.ReviewState
+import app.core.model.SettingsPatch
+import app.core.model.TicketStatus
+import app.core.model.WalletItem
 import app.core.net.Backend
 import app.core.net.SampleApi
 import app.core.net.SampleData
-import app.core.ui.nav.AppNavHost
+import app.core.net.SampleSocial
+import app.core.push.CallNotifications
+import app.core.push.OpenTarget
+import app.core.store.BillingUnavailableReason
+import app.core.store.SampleBilling
+import app.core.store.Store
 import app.core.ui.LocalIoDispatcher
+import app.core.ui.nav.AppNavHost
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
-import app.core.push.CallNotifications
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.time.LocalDate
-import java.util.Locale
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowWindowManagerImpl
-import androidx.compose.runtime.getValue
 
 /**
  * The whole app on the sample backend, driven as a person would, in Persian
@@ -524,6 +573,10 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa") fun profileTabPersianLight() = profileTab()
     @Test @Config(qualifiers = "+fa-night") fun profileTabPersianDark() = profileTab()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun profileTabPersianLargeText() = profileTab()
+    @Test @Config(qualifiers = "+fa") fun phoneNumberPersianLight() = phoneNumber()
+    @Test @Config(qualifiers = "+en-night") fun phoneNumberEnglishDark() = phoneNumber()
+    @Test @Config(qualifiers = "+fa") fun myReportsPersian() = myReports()
+    @Test @Config(qualifiers = "+en-night") fun myReportsEnglishDark() = myReports()
     @Test @Config(qualifiers = "+fa") fun restrictedPersian() = restricted()
     @Test @Config(qualifiers = "+en") fun restrictedEnglish() = restricted()
     @Test @Config(qualifiers = "+fa") fun restorePersian() = restore()
@@ -635,6 +688,111 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.delete_sub)), timeoutMs = 10_000)
         compose.waitForIdle()
         capture("m20-delete-account")
+    }
+
+    /**
+     * Settings → «حساب» → «شماره‌ی موبایل»: the number page, a number another
+     * account holds (the right code is refused and used up; «یه شماره‌ی
+     * دیگه» goes back to the number), then a number of its own: kept, the
+     * page closes and the account's rows show the new one.
+     */
+    private fun phoneNumber() {
+        flow = "n"
+        TourPhotos.photoAliases = ownPhotos
+        start(signedIn = true) { sample -> runBlocking { sample.stageOwnProfile() } }
+        runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
+        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        tab(R.string.tab_profile)
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        openSheet(list, str(R.string.settings_account))
+        waitFor(hasText(signInLabel("+989123456789", ui())) and hasAnyAncestor(isDialog()))
+        captureWithSheet("phone-account")
+        compose.onNode(hasText(str(R.string.settings_phone)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.phone_change_title)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("phone-number")
+
+        // Another account's number: its right code is refused, and the cells close.
+        val number = hasSetTextAction() and hasContentDescription(str(R.string.auth_phone_label))
+        compose.onNode(number).performTextInput("9120000001")
+        waitFor(hasText(str(R.string.auth_send_code)) and isEnabled())
+        compose.onNodeWithText(str(R.string.auth_send_code)).performClick()
+        waitFor(hasText(str(R.string.auth_code_title)))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(str(R.string.auth_code_label, 6)).performTextInput(SampleData.CODE)
+        waitFor(hasText(str(R.string.phone_change_taken)))
+        compose.waitForIdle()
+        capture("phone-taken")
+        compose.onNodeWithText(str(R.string.phone_change_other)).performClick()
+        waitFor(hasText(str(R.string.phone_change_title)))
+        compose.waitForIdle()
+
+        // A number of its own: kept, and Settings shows it.
+        compose.onNode(number).performTextClearance()
+        compose.onNode(number).performTextInput("9121112233")
+        waitFor(hasText(str(R.string.auth_send_code)) and isEnabled())
+        compose.onNodeWithText(str(R.string.auth_send_code)).performClick()
+        waitFor(hasText(str(R.string.auth_code_title)))
+        compose.waitForIdle()
+        capture("phone-code")
+        compose.onNodeWithContentDescription(str(R.string.auth_code_label, 6)).performTextInput(SampleData.CODE)
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        assertEquals("+989121112233", runBlocking { app.graph.preferences.phone() })
+        val changed = signInLabel("+989121112233", ui())
+        waitFor(hasText(changed) and !hasAnyAncestor(isDialog()))
+        openSheet(list, str(R.string.settings_account))
+        waitFor(hasText(changed) and hasAnyAncestor(isDialog()))
+        captureWithSheet("phone-account-changed")
+    }
+
+    /**
+     * «گزارش‌هایم»: three reports filed (one acted on, one reviewed, one open)
+     * from Settings → Help; then the open one is decided and its push, tapped
+     * while the app is in, opens the list over the tabs with the new state.
+     */
+    private fun myReports() {
+        flow = "k"
+        TourPhotos.photoAliases = ownPhotos
+        lateinit var server: SampleApi
+        val filed = mutableListOf<String>()
+        start(signedIn = true, chat = true) { sample ->
+            server = sample
+            runBlocking {
+                sample.stageOwnProfile()
+                val people = sample.conversations().value.items.map { it.peer.id }.distinct()
+                filed += sample.report(ReportRequest(people[0], ReportContext.Photo, ReportReason.Inappropriate))
+                filed += sample.report(ReportRequest(people[1], ReportContext.Profile, ReportReason.Fake))
+                filed += sample.report(ReportRequest(people[2], ReportContext.Chat, ReportReason.Harassment))
+                sample.decideReport(filed[0], actioned = false)
+                sample.decideReport(filed[1], actioned = true)
+            }
+        }
+        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        tab(R.string.tab_profile)
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        compose.onNode(list).performScrollToNode(hasText(str(R.string.settings_help)))
+        openSheet(list, str(R.string.settings_help))
+        captureWithSheet("reports-help")
+        compose.onNode(hasText(str(R.string.my_reports_title)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.my_reports_state_open), substring = true), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.my_reports_reviewed_note)))
+        compose.waitForIdle()
+        capture("reports-list")
+
+        // The open one is decided; its push, tapped with the app in, opens the list again over the tabs.
+        runBlocking { server.decideReport(filed[2], actioned = true) }
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.MyReports) }
+        waitFor(hasText(str(R.string.my_reports_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.my_reports_state_actioned), substring = true))
+        compose.waitForIdle()
+        compose.onAllNodes(hasText(str(R.string.my_reports_state_open), substring = true)).assertCountEquals(0)
+        capture("reports-push")
     }
 
     /** A suspended account (m19): the reason, until when, the appeal, the renewing plan, sign out and delete. */
@@ -1194,6 +1352,254 @@ class ScreenTourTest {
         assertEquals(ids.map { SampleApi.CampaignOpen(it, proof(it)) }, server.campaignOpens)
     }
 
+    @Test @Config(qualifiers = "+fa") fun announcementsPersianLight() = announcements()
+    @Test @Config(qualifiers = "+en-night") fun announcementsEnglishDark() = announcements()
+
+    /**
+     * The panel's announcements: the launch's dialog (its action opens the
+     * plans with its plan first), then the banner at the top of Discover
+     * (closed, it stays closed), each event counted once; a second launch
+     * shows neither.
+     */
+    private fun announcements() {
+        flow = "h"
+        TourPhotos.photoAliases = deckFaces
+        val fa = language == "fa"
+        val now = java.time.Instant.now()
+        val dialog = Announcement(
+            id = 31,
+            kind = AnnouncementKind.Dialog,
+            title = if (fa) "حالا با پلاس" else "Now with Plus",
+            body = if (fa) "ببین چه کسی لایکت کرده.\nتا آخر هفته با تخفیف." else "See who liked you.\nOn offer until the weekend.",
+            action = if (fa) "دیدن پلن‌ها" else "See plans",
+            link = AnnouncementLink("plans", "plus"),
+            startsAt = now.minusSeconds(3_600),
+            endsAt = now.plusSeconds(7 * 86_400),
+        )
+        val banner = Announcement(
+            id = 32,
+            kind = AnnouncementKind.Banner,
+            title = if (fa) "پروفایلت رو کامل کن" else "Finish your profile",
+            body = if (fa) "پروفایل‌های کامل‌تر بیشتر دیده می‌شن." else "Fuller profiles are seen more often.",
+            action = if (fa) "ویرایش پروفایل" else "Edit profile",
+            link = AnnouncementLink("profile_edit"),
+            startsAt = now.minusSeconds(60),
+            endsAt = now.plusSeconds(86_400),
+        )
+        // What this phone showed and closed outlives a test in this JVM.
+        runBlocking {
+            app.graph.secureStore.remove("announce.shown")
+            app.graph.secureStore.remove("announce.dismissed")
+        }
+        lateinit var server: SampleApi
+        start(signedIn = true) { sample ->
+            server = sample
+            runBlocking { sample.setAnnouncements(listOf(banner, dialog)) }
+        }
+        waitFor(hasText(dialog.title) and hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        capture("announce-dialog", compose.onNode(isDialog()))
+        compose.onNodeWithText(dialog.action!!).performClick()
+        compose.waitUntil(10_000) { app.graph.paywall.request.value == PaywallRequest.Plans(PaywallEntry.GENERAL, plan = "plus") }
+        compose.runOnUiThread { app.graph.paywall.close() }
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+
+        waitFor(hasTestTag(ANNOUNCE_BANNER), timeoutMs = 20_000)
+        compose.onNodeWithText(banner.title).assertExists()
+        compose.waitForIdle()
+        capture("announce-banner")
+        compose.onNodeWithTag(ANNOUNCE_CLOSE).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(ANNOUNCE_BANNER)).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { server.announcementEvents.size == 4 }
+        assertEquals(
+            setOf(31L to "shown", 31L to "tapped", 32L to "shown", 32L to "dismissed"),
+            server.announcementEvents.toSet(),
+        )
+        // Both are written off the main thread: wait for them, as for the events.
+        pump(10_000) { runBlocking { app.graph.secureStore.read("announce.dismissed") } == "32" }
+        runBlocking {
+            assertEquals("31", app.graph.secureStore.read("announce.shown"))
+            assertEquals("32", app.graph.secureStore.read("announce.dismissed"))
+        }
+        // The same launch asks for no second dialog, and the closed banner stays closed.
+        assertNull(runBlocking { app.graph.announcements.takeDialog(app.graph.config.fresh.value!!, paid = false) })
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasTestTag(ANNOUNCE_BANNER)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test @Config(qualifiers = "+fa") fun invitePersianLight() = invite()
+    @Test @Config(qualifiers = "+en-night") fun inviteEnglishDark() = invite()
+
+    /**
+     * Invite friends from the profile: the reward, the link and the counts;
+     * this account's own code typed in is refused, a friend's is taken once
+     * and the field goes away.
+     */
+    private fun invite() {
+        flow = "i"
+        TourPhotos.photoAliases = deckFaces
+        lateinit var server: SampleApi
+        start(signedIn = true) { sample -> server = sample }
+        val like = str(R.string.deck_action_like)
+        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        tab(R.string.tab_profile)
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        compose.onNodeWithText(str(R.string.invite_row)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(INVITE_LINK), timeoutMs = 20_000)
+        compose.onNodeWithText("https://link.example.com/i/K7M2Q9TX", substring = true).assertExists()
+        compose.waitForIdle()
+        capture("invite")
+        captureRest("invite-end")
+        scrollToTop()
+
+        val field = hasSetTextAction() and hasContentDescription(str(R.string.invite_code_label))
+        compose.onNode(field).performScrollTo().performTextInput("k7m2-q9tx")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.invite_code_self)), timeoutMs = 10_000)
+        compose.waitForIdle()
+        capture("invite-own-code")
+        assertNull(server.referralClaimed)
+
+        compose.onNode(field).performTextClearance()
+        compose.onNode(field).performTextInput("H4WJ8NRB")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.invite_claimed)), timeoutMs = 10_000)
+        assertEquals("H4WJ8NRB", server.referralClaimed)
+        assertTrue(compose.onAllNodes(field).fetchSemanticsNodes().isEmpty())
+        compose.waitForIdle()
+        capture("invite-claimed")
+    }
+
+    @Test @Config(qualifiers = "+fa") fun socialPersianLight() = social()
+    @Test @Config(qualifiers = "+en-night") fun socialEnglishDark() = social()
+
+    /**
+     * Social mode from the deck's header: the set-up (purposes, a line, the
+     * map switch), the map's counts per cell and a cell's people, the people
+     * nearby with a wave, then a wave back from the waves list opening the
+     * conversation.
+     */
+    private fun social() {
+        flow = "j"
+        TourPhotos.photoAliases = deckFaces
+        // A tile source the panel would set: the map is offered (nothing is fetched from it here).
+        System.setProperty(SampleSocial.TILES_PROPERTY, "https://tiles.invalid/{z}/{x}/{y}.png")
+        System.setProperty(SampleSocial.ATTRIBUTION_PROPERTY, "© Map data")
+        try {
+            lateinit var server: SampleApi
+            // The chat runs as MainActivity starts it: a wave back opens its conversation.
+            start(signedIn = true, chat = true) { sample -> server = sample }
+            val fa = language == "fa"
+            val like = str(R.string.deck_action_like)
+            waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+            compose.onNodeWithTag(DECK_SOCIAL).performClick()
+
+            waitFor(hasText(str(R.string.social_setup_title)), timeoutMs = 20_000)
+            compose.waitForIdle()
+            capture("social-setup")
+            compose.onNodeWithText(if (fa) "ورزش" else "Sport").performScrollTo().performClick()
+            compose.onNodeWithText(if (fa) "قهوه" else "Coffee").performScrollTo().performClick()
+            val line = hasSetTextAction() and hasContentDescription(str(R.string.social_line_label))
+            compose.onNode(line).performScrollTo().performTextInput(if (fa) "جمعه‌ها کوه و یه قهوه بعدش" else "Friday hikes, then coffee")
+            compose.onNodeWithText(str(R.string.social_start)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+
+            // The map: counts per cell, never a person.
+            waitFor(hasTestTag(SOCIAL_MAP), timeoutMs = 20_000)
+            val firstCell = SampleSocial.cells.first().id
+            // The map asks for its cells once it has settled (a delay on the main looper, whose clock the test drives).
+            pump(20_000) { compose.onAllNodes(hasTestTag(SOCIAL_CELL + firstCell), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            capture("social-map")
+            assertEquals(listOf(1, 4), runBlocking { server.socialProfile() }.purposes.sorted())
+            compose.onNodeWithTag(SOCIAL_CELL + firstCell).performClick()
+            waitFor(hasText(str(R.string.social_cell_title)), timeoutMs = 10_000)
+            waitFor(hasTestTag(SOCIAL_ROW + SampleData.people.first().id), timeoutMs = 20_000)
+            compose.waitForIdle()
+            captureWithSheet("social-cell")
+            dismissSheet()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText(str(R.string.social_cell_title))).fetchSemanticsNodes().isEmpty() }
+
+            // Nearby, and a wave.
+            compose.onNodeWithText(str(R.string.social_view_list)).performSemanticsAction(SemanticsActions.OnClick)
+            // The nearest of those who have not waved first (the sample's second and fifth have).
+            val someone = SampleData.people.withIndex().filter { it.index != 1 && it.index != 4 }.minBy { it.value.distance?.km ?: Int.MAX_VALUE }.value.id
+            waitFor(hasTestTag(SOCIAL_ROW + someone), timeoutMs = 20_000)
+            // A small screen shows two or three rows: theirs may sit below the fold.
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(SOCIAL_ROW + someone))
+            compose.waitForIdle()
+            capture("social-nearby")
+            compose.onNodeWithTag(SOCIAL_WAVE + someone).performSemanticsAction(SemanticsActions.OnClick)
+            // The wave reaches the server, then its notice shows.
+            pump(10_000) { server.socialWavesSent.isNotEmpty() }
+            dumpingOnFailure("social wave notice") { waitFor(hasText(str(R.string.social_wave_sent)), timeoutMs = 10_000) }
+            assertEquals(listOf(someone), server.socialWavesSent)
+
+            // Plans: others' near this account and asking to join one; posting one, the ask it gets, and accepting it.
+            compose.onNodeWithText(str(R.string.social_view_plans)).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasTestTag(SOCIAL_PLANS), timeoutMs = 20_000)
+            val hike = runBlocking { server.socialPlans(null, null) }.plans.first { it.status == PlanStatus.Open }
+            waitFor(hasTestTag(SOCIAL_PLAN_ROW + hike.id), timeoutMs = 20_000)
+            compose.waitForIdle()
+            capture("social-plans")
+            compose.onNodeWithTag(SOCIAL_PLAN_ROW + hike.id).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasTestTag(SOCIAL_PLAN_SHEET), timeoutMs = 10_000)
+            compose.onNode(hasSetTextAction() and (hasTestTag(SOCIAL_PLAN_MESSAGE) or hasAnyAncestor(hasTestTag(SOCIAL_PLAN_MESSAGE))))
+                .performScrollTo()
+                .performTextInput(if (fa) "منم میام، کفش کوه دارم." else "I’d love to come, I have boots.")
+            captureWithSheet("social-plan")
+            compose.onNodeWithTag(SOCIAL_PLAN_ASK).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            pump(10_000) { server.planAsks[hike.id] == PlanRequestStatus.Pending }
+            waitFor(hasText(str(R.string.social_plan_asked)), timeoutMs = 10_000)
+            dismissSheet()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(SOCIAL_PLAN_SHEET)).fetchSemanticsNodes().isEmpty() }
+
+            compose.onNodeWithTag(SOCIAL_PLAN_NEW).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasTestTag(SOCIAL_PLAN_NEW_SHEET), timeoutMs = 10_000)
+            compose.onNode(hasText(if (fa) "ورزش" else "Sport") and hasAnyAncestor(hasTestTag(SOCIAL_PLAN_NEW_SHEET)))
+                .performScrollTo()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNode(hasSetTextAction() and (hasTestTag(SOCIAL_PLAN_TITLE) or hasAnyAncestor(hasTestTag(SOCIAL_PLAN_TITLE))))
+                .performScrollTo()
+                .performTextInput(if (fa) "دوچرخه‌سواری صبح جمعه" else "Friday morning bike ride")
+            captureWithSheet("social-plan-new")
+            compose.onNodeWithTag(SOCIAL_PLAN_POST).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasText(str(R.string.social_plan_posted)), timeoutMs = 10_000)
+            val posted = runBlocking { server.myPlans() }.hosting.single()
+            val asker = SampleData.people.first().id
+
+            compose.onNodeWithTag(SOCIAL_PLANS_MINE).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasTestTag(SOCIAL_PLAN_MINE_ROW + posted.id), timeoutMs = 10_000)
+            captureWithSheet("social-plans-mine")
+            compose.onNodeWithTag(SOCIAL_PLAN_MINE_ROW + posted.id).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasTestTag(SOCIAL_PLAN_REQUEST + asker), timeoutMs = 10_000)
+            captureWithSheet("social-plan-asks")
+            compose.onNodeWithTag(SOCIAL_PLAN_ACCEPT + asker).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            // Accepting opens the conversation with them.
+            waitFor(hasSetTextAction() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+            assertEquals(PlanRequestStatus.Accepted, runBlocking { server.planRequests(posted.id) }.requests.single { it.user.id == asker }.status)
+            compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+            waitFor(hasTestTag(SOCIAL_PLANS), timeoutMs = 20_000)
+            // Back on Social, the asks are still open for the others waiting: closed here.
+            waitFor(hasTestTag(SOCIAL_PLAN_HOST), timeoutMs = 10_000)
+            dismissSheet()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(SOCIAL_PLAN_HOST)).fetchSemanticsNodes().isEmpty() }
+
+            // Someone who waved first: waving back opens the chat.
+            compose.onNodeWithText(str(R.string.social_view_waves)).performSemanticsAction(SemanticsActions.OnClick)
+            val waver = SampleData.people[1].id
+            waitFor(hasTestTag(SOCIAL_ROW + waver), timeoutMs = 20_000)
+            compose.waitForIdle()
+            capture("social-waves")
+            compose.onNodeWithTag(SOCIAL_WAVE + waver).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(hasText(str(R.string.chat_intro_social)), timeoutMs = 20_000)
+            compose.waitForIdle()
+            capture("social-chat")
+            assertEquals(listOf(someone, waver), server.socialWavesSent)
+        } finally {
+            System.clearProperty(SampleSocial.TILES_PROPERTY)
+            System.clearProperty(SampleSocial.ATTRIBUTION_PROPERTY)
+        }
+    }
+
     // MARK: - Match, thread, chats, requests
 
     @Test @Config(qualifiers = "+en") fun matchToChatEnglishLight() = matchToChat()
@@ -1231,9 +1637,74 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.chat_matched_today)), timeoutMs = 20_000)
         capture("thread-sent")
 
+        // A GIF: the picker opens on trending, a search narrows it (once typing pauses), a tap sends one.
+        val sample = app.graph.api as SampleApi
+        compose.onNodeWithTag(CHAT_GIF).performClick()
+        val tile = { id: String -> compose.onAllNodes(hasTestTag(CHAT_GIF_ITEM + id), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        pump(20_000) { tile("sa:g02") }
+        captureWithSheet("gif-picker")
+        compose.onNode(hasSetTextAction() and (hasTestTag(CHAT_GIF_SEARCH) or hasAnyAncestor(hasTestTag(CHAT_GIF_SEARCH))))
+            .performTextInput(if (language == "fa") "سلام" else "hi")
+        pump(20_000) { tile("sa:g06") && !tile("sa:g02") }
+        captureWithSheet("gif-results")
+        // Large text pushes the grid below a half-open sheet's fold on a small screen: the tile's own click.
+        compose.onNodeWithTag(CHAT_GIF_ITEM + "sa:g06", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(ownBubble(str(R.string.chat_gif), listOf(R.string.chat_status_sent, R.string.chat_status_delivered, R.string.chat_status_read)), timeoutMs = 20_000)
+        assertEquals(listOf("", if (language == "fa") "سلام" else "hi"), sample.gifQueries.toList())
+        compose.waitForIdle()
+        capture("thread-gif")
+
+        // A view-once photo from them: a card, opened once full screen (kept out of screenshots), then "opened".
+        assertTrue(runBlocking { sample.stageViewOnce() } != null)
+        val tapToView = hasText(str(R.string.chat_view_once_tap))
+        waitFor(tapToView, timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("thread-view-once")
+        compose.onNode(hasClickAction() and hasAnyDescendant(hasTestTag(CHAT_VIEW_ONCE)), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(CHAT_VIEW_ONCE_VIEWER), timeoutMs = 20_000)
+        pump(10_000) { sample.viewOnceOpens.size == 1 }
+        captureWithSheet("view-once-open")
+        compose.onNodeWithContentDescription(str(R.string.chat_photo_close)).performClick()
+        waitFor(hasText(str(R.string.chat_view_once_opened)), timeoutMs = 20_000)
+        assertTrue(compose.onAllNodes(tapToView).fetchSemanticsNodes().isEmpty())
+        compose.waitForIdle()
+        capture("thread-view-once-opened")
+
+        // Date safety: the plan goes to a friend through the share sheet, a check-in waits on the phone,
+        // and the safety page lists it beside the emergency numbers.
+        compose.onNodeWithContentDescription(str(R.string.action_more)).performClick()
+        compose.onNodeWithText(str(R.string.chat_date_safety)).performClick()
+        waitFor(hasTestTag(DATE_PLAN), timeoutMs = 20_000)
+        val place = if (language == "fa") "کافه‌ی پارک ملت" else "The park café"
+        compose.onNode(hasSetTextAction() and (hasTestTag(DATE_PLACE) or hasAnyAncestor(hasTestTag(DATE_PLACE))))
+            .performScrollTo()
+            .performTextInput(place)
+        captureWithSheet("date-plan")
+        compose.onNodeWithTag(DATE_SHARE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        val started = generateSequence { shadowOf(compose.activity).nextStartedActivity }.toList() +
+            generateSequence { shadowOf(app).nextStartedActivity }.toList()
+        val chooser = checkNotNull(started.lastOrNull { it.action == Intent.ACTION_CHOOSER }) { "no share sheet among $started" }
+        @Suppress("DEPRECATION")
+        val shared = checkNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(shared, shared.contains(place))
+        pump(10_000) { app.graph.safetyCheckIns.list.value.size == 1 }
+        compose.onNodeWithContentDescription(str(R.string.action_more)).performClick()
+        compose.onNodeWithText(str(R.string.chat_date_safety)).performClick()
+        waitFor(hasTestTag(DATE_PLAN), timeoutMs = 20_000)
+        compose.onNodeWithText(str(R.string.safety_emergency)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(SAFETY_SCREEN), timeoutMs = 20_000)
+        waitFor(hasTestTag(EMERGENCY_ROW + "112"), timeoutMs = 10_000)
+        waitFor(hasText(str(R.string.safety_checkin_cancel)), timeoutMs = 10_000)
+        compose.waitForIdle()
+        capture("safety")
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasSetTextAction() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         compose.onNodeWithText(str(R.string.tab_chats)).performClick()
-        waitFor(hasContentDescription(text, substring = true), timeoutMs = 20_000)
+        // The row previews the thread's newest message: their view-once photo.
+        waitFor(hasContentDescription(str(R.string.chat_preview_view_once), substring = true), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("chats")
 
@@ -1872,6 +2343,16 @@ class ScreenTourTest {
                     }
                 }
             }
+        }
+    }
+
+    /** Runs [block]; when it fails, every window's semantics tree goes to the test's output first. */
+    private fun dumpingOnFailure(label: String, block: () -> Unit) {
+        runCatching(block).onFailure { failure ->
+            val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true)
+            println("== $label: ${roots.fetchSemanticsNodes().size} roots")
+            roots.fetchSemanticsNodes().indices.forEach { println(roots[it].printToString(Int.MAX_VALUE)) }
+            throw failure
         }
     }
 

@@ -27,6 +27,9 @@
     <!-- A ring takes the whole screen, as a phone call does; from Android 14
          the person can turn that off, and the ring is a heads-up notification. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- With the app's notifications off, a ring reaching the app in front
+         opens there and buzzes like a phone call (no notification to do it). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- A call in progress runs under a foreground service typed for what it
          uses (the microphone, and the camera while it is on), or Android
          silences the microphone once the app is behind another or the screen
@@ -80,10 +83,16 @@
           window when the person leaves for another app. configChanges: size,
           orientation and window-mode changes are handled by Compose, so turning
           the phone or entering that window never rebuilds a call's video.
+          screenOrientation: the app is portrait only, every screen of it; on a
+          large screen (600 dp and wider) Android 16 may ignore the request.
+          Lint's two warnings against a fixed orientation are about exactly
+          that, and the choice is deliberate.
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="portrait"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
@@ -92,6 +101,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Invite links (https://<links host>/i/<code>), verified against the site's assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${linksHost}" />
+                <data android:pathPrefix="/i/" />
             </intent-filter>
         </activity>
 
@@ -149,6 +167,10 @@
              exported: only this app's own notifications send it. -->
         <receiver
             android:name=".push.CallActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".feature.safety.SafetyActionReceiver"
             android:exported="false" />
 
         <!-- A call in progress: started from the call while the app is in

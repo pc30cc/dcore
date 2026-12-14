@@ -1,0 +1,21 @@
+{
+  "v": 7,
+  "topics": [
+    {
+      "topic": "account",
+      "articles": [
+        { "id": 12, "question": "How do I delete my account?", "answer": "Settings → Account → Delete account.\nEverything is deleted after 30 days." }
+      ]
+    },
+    {
+      "topic": "sign_in",
+      "articles": [
+        { "id": 31, "question": "I didn’t get the code", "answer": "Wait a minute, then ask for a call. More: https://example.com/help." }
+      ]
+    },
+    {
+      "topic": "a_topic_from_a_newer_server",
+      "articles": []
+    }
+  ]
+}

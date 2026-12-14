@@ -10,6 +10,7 @@ import app.core.model.ConversationPeer
 import app.core.model.ConversationSource
 import app.core.model.ConversationState
 import app.core.model.Message
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import app.core.model.Photo
 import app.core.sync.ChatMessage
@@ -76,6 +77,7 @@ object ChatTestData {
         errorCode: String? = null,
         sender: String = if (mine) ME else NEGAR,
         call: CallLine? = null,
+        caution: MessageCaution? = null,
     ) = ChatMessage(
         localId = "local-$id",
         serverId = if (state == SendState.SENT) id else null,
@@ -91,6 +93,7 @@ object ChatTestData {
         at = at,
         state = state,
         errorCode = errorCode,
+        caution = caution,
     )
 
     fun callLine(id: Long, caller: String, outcome: CallOutcome, seconds: Long = 0, kind: CallKind = CallKind.Audio) =

@@ -20,6 +20,7 @@
     <string name="auth_error_rate_limited">Birkaç saniye bekle.</string>
     <string name="auth_error_rate_limited_wait">%1$d:%2$02d sonra tekrar dene.</string>
     <string name="auth_error_sms_unavailable">Şu an SMS gönderemiyoruz. Birkaç dakika sonra tekrar dene.</string>
+    <string name="auth_error_wrong_build">Uygulamanın bu kopyasıyla giriş yapılamıyor. Uygulamayı uygulama mağazandan yükle.</string>
     <string name="auth_code_title">Kodu gir</string>
     <string name="auth_code_label">%1$d haneli kod</string>
     <string name="auth_resend_in">%1$s sonra tekrar gönder</string>
@@ -69,6 +70,7 @@
     <string name="auth_code_sent_to">%1$s numarasına gönderdik.</string>
     <string name="auth_code_calling">%1$s numarasını arıyoruz.</string>
     <string name="auth_code_edit">Düzenle</string>
+    <string name="auth_trouble">Giriş yapmakta sorun mu var?</string>
     <string name="auth_new_code">Yeni kod gönder</string>
     <string name="privacy_others_see">Başkaları görür</string>
     <string name="privacy_others_1">Ad ve yaş</string>

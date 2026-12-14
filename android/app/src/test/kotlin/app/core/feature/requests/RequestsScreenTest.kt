@@ -112,7 +112,7 @@ class RequestsScreenTest {
         show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar), loaded = true)))
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Report").performClick()
-        compose.onNodeWithText("Report ⁨Negar⁩").assertIsDisplayed()
+        compose.onNodeWithText("Report \u2068Negar\u2069").assertIsDisplayed()
         compose.onNodeWithText("Their message goes with the report, and the request is declined.").assertIsDisplayed()
         compose.onNodeWithText("Spam").performClick()
         compose.onNodeWithText("Send report").performClick()
@@ -175,5 +175,22 @@ class RequestsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Loading requests").assertDoesNotExist()
         assertEquals(emptyList<String>(), actions.calls)
+    }
+
+    @Test
+    fun aRequestSaysTheSendersAgeHowFarAndASuperLike() {
+        val detailed = fromNegar.copy(peer = fromNegar.peer.copy(age = 26, distance = app.core.model.Distance(7), superliked = true))
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(detailed), loaded = true)))
+        compose.onNodeWithText("\u2068Negar\u2069, 26").assertIsDisplayed()
+        compose.onNodeWithText("7 km, ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Super like").assertIsDisplayed()
+    }
+
+    @Test
+    fun withoutThemARequestIsTheNameAndWhenItCame() {
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar), loaded = true)))
+        compose.onNodeWithText("Negar").assertIsDisplayed()
+        compose.onNodeWithText("Super like").assertDoesNotExist()
+        compose.onNodeWithText(" km", substring = true).assertDoesNotExist()
     }
 }

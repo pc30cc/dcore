@@ -200,7 +200,7 @@ class CallScreenTest {
     @Test
     fun theOtherPersonDroppingOutIsShown() {
         show(state(CallPhase.Live(since = at(0), peerAway = true)))
-        status().assertTextEquals("Waiting for ⁨Negar⁩ to reconnect…")
+        status().assertTextEquals("Waiting for \u2068Negar\u2069 to reconnect…")
     }
 
     @Test

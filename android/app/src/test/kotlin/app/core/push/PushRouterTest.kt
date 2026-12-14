@@ -170,6 +170,40 @@ class PushRouterTest {
         assertTrue(shade.shown.none { SIG in it.first.toString() })
     }
 
+    /** A like push in front is drawn and tells the app, so the Likes list and count follow it. */
+    @Test
+    fun aLikePushInFrontTellsTheLikesList() = runTest {
+        val likes = mutableListOf<Int?>()
+        router.likes = { likes += it }
+        assertEquals(PushHandled.Shown, router.onMessage(mapOf("type" to "like", "total" to "4"), "New like", null, 0))
+        assertEquals(PushData.NewLike(4), shade.shown.last().first)
+        router.onMessage(mapOf("type" to "like"), null, null, 0)
+        assertEquals(listOf<Int?>(4, null), likes)
+    }
+
+    @Test
+    fun aDecidedReportInFrontIsDrawnAndTellsTheReportsPage() = runTest {
+        var told = 0
+        router.reports = { told++ }
+        val data = mapOf("type" to "report_outcome", "reportId" to "122804992858927105", "outcome" to "reviewed")
+        assertEquals(PushHandled.Shown, router.onMessage(data, "Your report was reviewed", "Thanks for reporting.", 0))
+        assertEquals(PushData.ReportOutcome("122804992858927105", app.core.model.ReportState.Reviewed), shade.shown.single().first)
+        assertEquals("Your report was reviewed", shade.shown.single().second)
+        assertEquals(1, told)
+    }
+
+    @Test
+    fun aReminderIsShownUnlessItsConversationIsOnScreen() = runTest {
+        val data = mapOf("type" to "nudge", "conversationId" to "1287390234923400001", "kind" to "turn")
+        chat.viewing = "1287390234923400001"
+        assertEquals(PushHandled.OnScreen, router.onMessage(data, "Negar is waiting for your reply", null, 0))
+        assertTrue(shade.shown.isEmpty())
+        chat.viewing = null
+        assertEquals(PushHandled.Shown, router.onMessage(data, "Negar is waiting for your reply", null, 0))
+        assertEquals(PushData.Nudge("1287390234923400001", "turn"), shade.shown.single().first)
+        assertTrue("a reminder is no new message", chat.arrived.isEmpty())
+    }
+
     private companion object {
         /** The shared offer fixture's proof. */
         const val SIG = "Jx3fQ0mZtR8bWk-2"

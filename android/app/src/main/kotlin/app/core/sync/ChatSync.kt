@@ -5,9 +5,12 @@ import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
 import app.core.model.Conversation
 import app.core.model.ConversationChange
+import app.core.model.ChatMediaLink
 import app.core.model.ConversationPatch
+import app.core.model.GifItem
 import app.core.model.Id
 import app.core.model.MessageKind
+import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.model.RealtimeEvent
 import app.core.model.ReceiptsRequest
@@ -108,6 +111,8 @@ class ChatSync(
     private val clearStore: suspend () -> Unit,
     /** Drops the rows of every account but this one. */
     private val keepOnly: suspend (PublicUid) -> Unit,
+    /** Each time the socket is up again (after the first too), for what else may have been missed while it was down. */
+    private val reconnected: () -> Unit = {},
     private val clock: Clock = Clock.System,
     private val diag: Diag = Diag.Android,
     private val timing: ChatTiming = ChatTiming(),
@@ -233,6 +238,7 @@ class ChatSync(
     }
 
     override fun onConnected(recovered: Boolean, first: Boolean) {
+        reconnected()
         if (recovered) {
             diag.info(AREA, "reconnected and recovered: nothing to read")
             return
@@ -286,6 +292,7 @@ class ChatSync(
                 if (visible.value == id) conversations.end(who, id) else conversations.remove(who, id)
                 _typing.update { it - id }
             }
+            is RealtimeEvent.MessageOpened -> messages.markOpened(who, event.opened.conversationId, event.opened.messageId)
             is RealtimeEvent.RequestReceived -> requests.onRealtime(event.request)
             else -> Unit
         }
@@ -465,6 +472,52 @@ class ChatSync(
 
     /** Takes back the account's own message [target]. */
     suspend fun unsend(conversationId: Id, target: Long): String? = sendKind(conversationId, MessageKind.Unsend, null, target)
+
+    /**
+     * A recording ([local], this phone's file) to the outbox: uploaded, then
+     * sent, by the same delivery loop as text. Returns its local id.
+     */
+    suspend fun sendVoice(conversationId: Id, local: String, mime: String, durationMs: Long): String? {
+        val who = _account.value ?: return null
+        val localId = messages.enqueueVoice(who, conversationId, local, mime, durationMs) ?: return null
+        deliver(who, localId)
+        return localId
+    }
+
+    /**
+     * A photo ([local], this phone's file, scaled and re-encoded) to the
+     * outbox: uploaded, then sent, as a recording is. Returns its local id.
+     */
+    suspend fun sendPhoto(conversationId: Id, local: String, mime: String, width: Int, height: Int, viewOnce: Boolean = false): String? {
+        val who = _account.value ?: return null
+        val localId = messages.enqueuePhoto(who, conversationId, local, mime, width, height, viewOnce) ?: return null
+        deliver(who, localId)
+        return localId
+    }
+
+    /**
+     * The recipient's one look at a view-once photo ([messageId], file
+     * [mediaId]): its short link. The row reads "opened" once the server took
+     * the opening (or says it was opened before), "expired" when it says so.
+     */
+    suspend fun openViewOnce(conversationId: Id, messageId: Id, mediaId: Id): Result<ChatMediaLink> {
+        val who = _account.value ?: return Result.failure(IllegalStateException("no account"))
+        val link = runCatchingUnlessCancelled { api.openViewOnce(conversationId, mediaId) }
+        when ((link.exceptionOrNull() as? ApiError.Http)?.code) {
+            null -> if (link.isSuccess) messages.markOpened(who, conversationId, messageId)
+            ProblemCodes.VIEW_ONCE_OPENED -> messages.markOpened(who, conversationId, messageId)
+            ProblemCodes.VIEW_ONCE_EXPIRED -> messages.markOpened(who, conversationId, messageId, expired = true)
+        }
+        return link
+    }
+
+    /** A GIF from the picker: its id is the message; nothing to upload. Returns its local id. */
+    suspend fun sendGif(conversationId: Id, gif: GifItem): String? {
+        val who = _account.value ?: return null
+        val localId = messages.enqueueGif(who, conversationId, gif) ?: return null
+        deliver(who, localId)
+        return localId
+    }
 
     private suspend fun sendKind(conversationId: Id, kind: MessageKind, body: String?, refId: Long?): String? {
         val who = _account.value ?: return null

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A choice that follows the phone's dark mode, in dark mode: the dark template's splash. -->
+    <style name="Theme.App.Phone" parent="Theme.App.Base">
+        <item name="android:windowSplashScreenBackground">@color/launch_background</item>
+    </style>
+</resources>

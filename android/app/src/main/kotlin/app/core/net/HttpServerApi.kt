@@ -1,6 +1,8 @@
 package app.core.net
 
 import app.core.common.Clock
+import app.core.model.AccountLocation
+import app.core.model.AnnouncementEventBody
 import app.core.model.AppEvent
 import app.core.model.Appeal
 import app.core.model.AppealBody
@@ -8,11 +10,6 @@ import app.core.model.AppealRequest
 import app.core.model.AuthResult
 import app.core.model.AuthUser
 import app.core.model.BasicsRequest
-import app.core.model.ConsentKind
-import app.core.model.ConsentList
-import app.core.model.ConsentRecord
-import app.core.model.ConsentUpdate
-import app.core.model.ConsentVersions
 import app.core.model.BazaarPurchaseRequest
 import app.core.model.BlockList
 import app.core.model.BlockRequest
@@ -25,9 +22,17 @@ import app.core.model.CallBody
 import app.core.model.CallKind
 import app.core.model.CallToken
 import app.core.model.CampaignOpenedBody
+import app.core.model.ChatMediaLink
+import app.core.model.ChatMediaTicket
+import app.core.model.ChatMediaUploadRequest
 import app.core.model.City
 import app.core.model.CityList
 import app.core.model.Config
+import app.core.model.ConsentKind
+import app.core.model.ConsentList
+import app.core.model.ConsentRecord
+import app.core.model.ConsentUpdate
+import app.core.model.ConsentVersions
 import app.core.model.Conversation
 import app.core.model.ConversationBody
 import app.core.model.ConversationPatch
@@ -41,10 +46,16 @@ import app.core.model.DeviceUpdate
 import app.core.model.DiscoveryPreferences
 import app.core.model.Entitlements
 import app.core.model.EventsRequest
+import app.core.model.ExplorePage
+import app.core.model.ExploreTabs
 import app.core.model.ExportStarted
 import app.core.model.ExportStatus
 import app.core.model.Gender
+import app.core.model.HelpDocument
+import app.core.model.GifPage
+import app.core.model.GoogleLinkRequest
 import app.core.model.GoogleNonce
+import app.core.model.SignInMethods
 import app.core.model.GoogleSignInRequest
 import app.core.model.Id
 import app.core.model.LikesPage
@@ -56,6 +67,9 @@ import app.core.model.MessageRequestCreate
 import app.core.model.MessageRequestsPage
 import app.core.model.MessagesPage
 import app.core.model.ModerationHistory
+import app.core.model.MyPlans
+import app.core.model.MyReports
+import app.core.model.NewPlanBody
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
 import app.core.model.OtpChallenge
@@ -71,6 +85,11 @@ import app.core.model.PhotoProcessing
 import app.core.model.PhotoUploadRequest
 import app.core.model.PhotoUploadTicket
 import app.core.model.PlaceCallRequest
+import app.core.model.PlanAnswer
+import app.core.model.PlanDecisionBody
+import app.core.model.PlanRequestBody
+import app.core.model.PlanRequestResult
+import app.core.model.PlanRequests
 import app.core.model.PlayPurchaseRequest
 import app.core.model.PreferencesPatch
 import app.core.model.ProfileCard
@@ -84,6 +103,8 @@ import app.core.model.PublicUid
 import app.core.model.PurchaseResult
 import app.core.model.RealtimeToken
 import app.core.model.ReceiptsRequest
+import app.core.model.ReferralClaimBody
+import app.core.model.ReferralInfo
 import app.core.model.ReportReceipt
 import app.core.model.ReportRequest
 import app.core.model.RequestBox
@@ -99,6 +120,14 @@ import app.core.model.SentRequest
 import app.core.model.SentRequestBody
 import app.core.model.Settings
 import app.core.model.SettingsPatch
+import app.core.model.SocialMap
+import app.core.model.SocialPeoplePage
+import app.core.model.SocialPlan
+import app.core.model.SocialPlansPage
+import app.core.model.SocialProfile
+import app.core.model.SocialProfileBody
+import app.core.model.SocialWaveBody
+import app.core.model.SocialWaveResult
 import app.core.model.StoreProducts
 import app.core.model.SupportMessageBody
 import app.core.model.SupportMessageCreate
@@ -110,13 +139,20 @@ import app.core.model.SupportTickets
 import app.core.model.Swipe
 import app.core.model.SwipesRequest
 import app.core.model.SwipesResult
+import app.core.model.TravelUpdate
 import app.core.model.VerificationSession
 import app.core.model.VerificationState
+import app.core.model.QuickPassesPage
+import app.core.model.ViewsPage
+import app.core.model.VoicePromptTicket
+import app.core.model.VoicePromptUpload
 import app.core.storage.SessionStore
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
-import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 /**
  * [ServerApi] on the real server, through the [ApiClient] funnel.
@@ -167,6 +203,20 @@ class HttpServerApi(
         )
 
     override suspend fun cachedConfig(locale: String): Config? = client.cached(configKey(locale), Config.serializer())
+
+    private fun helpKey(locale: String) = "help:$store:$locale"
+
+    override suspend fun help(locale: String): Fetched<HelpDocument> =
+        client.revalidate(
+            route = "help",
+            path = "v1/help",
+            response = HelpDocument.serializer(),
+            cacheKey = helpKey(locale),
+            query = listOf("store" to store, "locale" to locale),
+            authenticated = false,
+        )
+
+    override suspend fun cachedHelp(locale: String): HelpDocument? = client.cached(helpKey(locale), HelpDocument.serializer())
 
     // MARK: - Auth
 
@@ -231,6 +281,18 @@ class HttpServerApi(
             PhoneVerifyRequest(challengeId, code), PhoneVerifyRequest.serializer(), Idempotency.NONE,
         )
 
+    override suspend fun signInMethods(): SignInMethods =
+        client.get("me.sign_in", "v1/me/sign-in", SignInMethods.serializer()).value
+
+    override suspend fun linkGoogle(idToken: String, nonceId: String) =
+        client.sendNoContent(
+            "me.google.link", HttpMethod.Post, "v1/me/google",
+            GoogleLinkRequest(idToken, nonceId), GoogleLinkRequest.serializer(), Idempotency.NONE,
+        )
+
+    override suspend fun unlinkGoogle() =
+        client.sendNoContent("me.google.unlink", HttpMethod.Delete, "v1/me/google", null, null, Idempotency.IDEMPOTENT)
+
     // MARK: - Me, profile, photos, location
 
     override suspend fun me(): Fetched<Me> {
@@ -244,6 +306,9 @@ class HttpServerApi(
         settingsTap.distanceUnit(fetched.value.distanceUnit)
         return fetched
     }
+
+    // The stored reply is the whole account: decoded off the caller's (often the main) thread.
+    override suspend fun cachedMe(): Me? = withContext(Dispatchers.Default) { personal("me")?.let { client.cached(it, Me.serializer()) } }
 
     override suspend fun setBasics(birthDate: LocalDate, gender: Gender, consents: ConsentVersions): OwnProfile {
         val begun = settingsTap.begin()
@@ -270,6 +335,14 @@ class HttpServerApi(
         ).value.also { settingsTap.received(begun, it.settings) }
     }
 
+    override suspend fun startVoicePrompt(request: VoicePromptUpload): VoicePromptTicket =
+        client.send(
+            "me.prompts.voice", HttpMethod.Post, "v1/me/prompts/voice",
+            request, VoicePromptUpload.serializer(), VoicePromptTicket.serializer(),
+            // A second ticket costs nothing: the one not used is deleted by the server.
+            Idempotency.NONE,
+        ).value
+
     override suspend fun updatePreferences(patch: PreferencesPatch): DiscoveryPreferences =
         client.send(
             "me.preferences", HttpMethod.Patch, "v1/me/preferences",
@@ -295,6 +368,15 @@ class HttpServerApi(
             "me.location", HttpMethod.Put, "v1/me/location",
             update, LocationUpdate.serializer(), LocationResult.serializer(), Idempotency.IDEMPOTENT,
         ).value
+
+    override suspend fun startTravel(update: TravelUpdate): AccountLocation =
+        client.send(
+            "me.travel", HttpMethod.Put, "v1/me/travel",
+            update, TravelUpdate.serializer(), AccountLocation.serializer(), Idempotency.IDEMPOTENT,
+        ).value
+
+    override suspend fun endTravel(): AccountLocation =
+        client.delete("me.travel.end", "v1/me/travel", AccountLocation.serializer(), Idempotency.IDEMPOTENT).value
 
     override suspend fun cities(query: String, country: String?): List<City> =
         client.get("cities", "v1/cities", CityList.serializer(), listOf("q" to query, "country" to country)).value.items
@@ -363,6 +445,27 @@ class HttpServerApi(
     override suspend fun likes(cursor: String?, limit: Int): LikesPage =
         client.get("likes", "v1/likes", LikesPage.serializer(), listOf("cursor" to cursor, "limit" to limit.toString())).value
 
+    override suspend fun secondLook(cursor: String?, limit: Int): LikesPage =
+        client.get("likes.second-look", "v1/likes/second-look", LikesPage.serializer(), listOf("cursor" to cursor, "limit" to limit.toString())).value
+
+    override suspend fun quickPasses(cursor: String?, limit: Int): QuickPassesPage =
+        client.get(
+            "likes.second-look.quick",
+            "v1/likes/second-look",
+            QuickPassesPage.serializer(),
+            listOf("kind" to "quick", "cursor" to cursor, "limit" to limit.toString()),
+        ).value
+
+    override suspend fun views(cursor: String?, limit: Int): ViewsPage =
+        client.get("views", "v1/views", ViewsPage.serializer(), listOf("cursor" to cursor, "limit" to limit.toString())).value
+
+    // MARK: - Explore
+
+    override suspend fun exploreTabs(): ExploreTabs = client.get("explore.tabs", "v1/explore", ExploreTabs.serializer()).value
+
+    override suspend fun explore(tab: String, cursor: String?, limit: Int): ExplorePage =
+        client.get("explore.page", "v1/explore/${seg(tab)}", ExplorePage.serializer(), listOf("cursor" to cursor, "limit" to limit.toString())).value
+
     // MARK: - Conversations and messages
 
     override suspend fun conversations(cursor: String?, limit: Int): Fetched<ConversationsPage> =
@@ -398,6 +501,24 @@ class HttpServerApi(
         )
         return SentMessage(answer.value.message, replayed = answer.status == STATUS_OK)
     }
+
+    override suspend fun startChatMedia(conversationId: Id, request: ChatMediaUploadRequest): ChatMediaTicket =
+        client.send(
+            "conversations.media.start", HttpMethod.Post, "v1/conversations/${seg(conversationId)}/media",
+            request, ChatMediaUploadRequest.serializer(), ChatMediaTicket.serializer(),
+            // A second ticket costs nothing: the one not used is deleted by the server.
+            Idempotency.NONE,
+        ).value
+
+    override suspend fun chatMediaLink(conversationId: Id, mediaId: Id): ChatMediaLink =
+        client.get("conversations.media.link", "v1/conversations/${seg(conversationId)}/media/${seg(mediaId)}", ChatMediaLink.serializer()).value
+
+    override suspend fun openViewOnce(conversationId: Id, mediaId: Id): ChatMediaLink =
+        client.post(
+            "conversations.media.open", "v1/conversations/${seg(conversationId)}/media/${seg(mediaId)}/open",
+            // The server answers a repeat within the first opening's minute with that minute's link.
+            ChatMediaLink.serializer(), Idempotency.NONE,
+        ).value
 
     override suspend fun sendReceipts(conversationId: Id, receipts: ReceiptsRequest) =
         client.sendNoContent(
@@ -490,6 +611,9 @@ class HttpServerApi(
             "reports", HttpMethod.Post, "v1/reports",
             request, ReportRequest.serializer(), ReportReceipt.serializer(), Idempotency.NONE,
         ).value.reportId
+
+    override suspend fun myReports(limit: Int): MyReports =
+        client.get("me.reports", "v1/me/reports", MyReports.serializer(), listOf("limit" to limit.coerceIn(1, 50).toString())).value
 
     override suspend fun block(target: PublicUid) =
         client.sendNoContent(
@@ -640,6 +764,106 @@ class HttpServerApi(
             "v1/campaigns/${seg(campaignId)}/opened",
             CampaignOpenedBody(openSig),
             CampaignOpenedBody.serializer(),
+            Idempotency.NONE,
+        )
+
+    override suspend fun referral(): ReferralInfo =
+        client.get("me.referral", "v1/me/referral", ReferralInfo.serializer()).value
+
+    override suspend fun claimReferral(code: String) =
+        client.sendNoContent(
+            "me.referral.claim",
+            HttpMethod.Post,
+            "v1/me/referral/claim",
+            ReferralClaimBody(code),
+            ReferralClaimBody.serializer(),
+            Idempotency.NONE,
+        )
+
+    override suspend fun socialProfile(): SocialProfile =
+        client.get("me.social", "v1/me/social", SocialProfile.serializer()).value
+
+    override suspend fun updateSocialProfile(body: SocialProfileBody): SocialProfile =
+        client.send(
+            "me.social.update", HttpMethod.Put, "v1/me/social",
+            body, SocialProfileBody.serializer(), SocialProfile.serializer(), Idempotency.IDEMPOTENT,
+        ).value
+
+    override suspend fun socialMap(west: Double, south: Double, east: Double, north: Double): SocialMap {
+        val bbox = listOf(west, south, east, north).joinToString(",") { String.format(java.util.Locale.ROOT, "%.5f", it) }
+        return client.get("social.map", "v1/social/map", SocialMap.serializer(), listOf("bbox" to bbox)).value
+    }
+
+    override suspend fun socialPeople(cell: String?, purpose: Int?, cursor: String?, limit: Int): SocialPeoplePage =
+        client.get(
+            "social.people", "v1/social/people", SocialPeoplePage.serializer(),
+            listOf("cell" to cell, "purpose" to purpose?.toString(), "cursor" to cursor, "limit" to limit.toString()),
+        ).value
+
+    override suspend fun wave(to: PublicUid): SocialWaveResult =
+        client.send(
+            "social.waves.send", HttpMethod.Post, "v1/social/waves",
+            SocialWaveBody(to), SocialWaveBody.serializer(), SocialWaveResult.serializer(), Idempotency.NONE,
+        ).value
+
+    override suspend fun socialWaves(cursor: String?, limit: Int): SocialPeoplePage =
+        client.get("social.waves", "v1/social/waves", SocialPeoplePage.serializer(), listOf("cursor" to cursor, "limit" to limit.toString())).value
+
+    override suspend fun hideWave(from: PublicUid) =
+        client.sendNoContent<Unit>(
+            "social.waves.hide", HttpMethod.Delete, "v1/social/waves/${seg(from)}", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage =
+        client.get(
+            "social.plans", "v1/social/plans", SocialPlansPage.serializer(),
+            listOf("purpose" to purpose?.toString(), "cursor" to cursor, "limit" to limit.toString()),
+        ).value
+
+    override suspend fun myPlans(): MyPlans =
+        client.get("social.plans.mine", "v1/social/plans/mine", MyPlans.serializer()).value
+
+    override suspend fun createPlan(body: NewPlanBody): SocialPlan =
+        client.send(
+            "social.plans.create", HttpMethod.Post, "v1/social/plans",
+            body, NewPlanBody.serializer(), PlanAnswer.serializer(), Idempotency.NONE,
+        ).value.plan
+
+    override suspend fun cancelPlan(id: Id) =
+        client.sendNoContent<Unit>(
+            "social.plans.cancel", HttpMethod.Delete, "v1/social/plans/${seg(id)}", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun requestPlan(id: Id, message: String?): PlanRequestResult =
+        client.send(
+            "social.plans.request", HttpMethod.Post, "v1/social/plans/${seg(id)}/requests",
+            PlanRequestBody(message), PlanRequestBody.serializer(), PlanRequestResult.serializer(), Idempotency.NONE,
+        ).value
+
+    override suspend fun withdrawPlanRequest(id: Id) =
+        client.sendNoContent<Unit>(
+            "social.plans.withdraw", HttpMethod.Delete, "v1/social/plans/${seg(id)}/requests", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun planRequests(id: Id): PlanRequests =
+        client.get("social.plans.requests", "v1/social/plans/${seg(id)}/requests", PlanRequests.serializer()).value
+
+    override suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult =
+        client.send(
+            "social.plans.decide", HttpMethod.Post, "v1/social/plans/${seg(id)}/requests/${seg(user)}",
+            PlanDecisionBody.of(accept), PlanDecisionBody.serializer(), SocialWaveResult.serializer(), Idempotency.IDEMPOTENT,
+        ).value
+
+    override suspend fun gifs(query: String?, cursor: String?, limit: Int): GifPage =
+        client.get("gifs", "v1/gifs", GifPage.serializer(), listOf("q" to query, "cursor" to cursor, "limit" to limit.toString())).value
+
+    override suspend fun announcementEvent(id: Long, event: String) =
+        client.sendNoContent(
+            "announcements.events",
+            HttpMethod.Post,
+            "v1/announcements/$id/events",
+            AnnouncementEventBody(event),
+            AnnouncementEventBody.serializer(),
             Idempotency.NONE,
         )
 

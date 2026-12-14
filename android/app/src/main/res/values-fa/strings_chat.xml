@@ -20,6 +20,8 @@
     <string name="chat_online">آنلاین</string>
     <string name="chat_unread_count">%1$s پیام نخونده</string>
     <string name="chat_muted">بی‌صدا</string>
+    <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
+    <string name="chat_your_turn">نوبت توئه</string>
     <string name="chat_day_today">امروز</string>
     <string name="chat_day_yesterday">دیروز</string>
 
@@ -27,6 +29,9 @@
     <string name="chat_preview_you">تو: %1$s</string>
     <string name="chat_preview_message">پیام</string>
     <string name="chat_preview_like_note">لایکت کرد: «%1$s»</string>
+    <string name="chat_preview_like_note_answer">جوابت رو لایک کرد: «%1$s»</string>
+    <string name="chat_preview_like_note_photo">عکست رو لایک کرد: «%1$s»</string>
+    <string name="chat_preview_like_note_mine">لایکش کردی: «%1$s»</string>
     <string name="chat_preview_liked">لایکت کرد</string>
     <string name="chat_preview_photo">عکس</string>
     <string name="chat_preview_voice">پیام صوتی</string>
@@ -54,15 +59,32 @@
     <string name="chat_older_failed">پیام‌های قبلی باز نشد</string>
     <string name="chat_jump_newest">برو به تازه‌ترین پیام</string>
     <string name="chat_intro_request">گفتگو با یه درخواست شروع شد</string>
+    <string name="chat_intro_social">با دست تکون دادن توی بخش دوستی شروع شد</string>
     <string name="chat_you">تو</string>
     <string name="chat_unsent_mine">این پیام رو پس گرفتی</string>
     <string name="chat_unsent_theirs">این پیام پس گرفته شد</string>
     <string name="chat_removed">این پیام پاک شد</string>
     <string name="chat_like_note_theirs">پروفایلت رو لایک کرد</string>
     <string name="chat_like_note_mine">پروفایلش رو لایک کردی</string>
+    <string name="chat_like_note_answer">جوابت رو لایک کرد</string>
+    <string name="chat_like_note_photo">عکست رو لایک کرد</string>
     <string name="chat_photo">عکس</string>
-    <string name="chat_voice_unavailable">پیام صوتی هنوز تو این نسخه پخش نمی‌شه.</string>
+    <string name="chat_photo_send">فرستادن عکس</string>
+    <string name="chat_photo_open">باز کردن عکس</string>
+    <string name="chat_photo_close">بستن عکس</string>
+    <string name="chat_photo_failed">این عکس باز نشد. برای امتحان دوباره بزن.</string>
+    <string name="chat_photo_unreadable">این عکس باز نشد. یه عکس دیگه رو امتحان کن.</string>
     <string name="chat_voice_play">پخش</string>
+    <string name="chat_voice_pause">مکث</string>
+    <string name="chat_voice_record">ضبط پیام صوتی</string>
+    <string name="chat_voice_cancel">حذف صدای ضبط‌شده</string>
+    <string name="chat_voice_send">فرستادن پیام صوتی</string>
+    <string name="chat_voice_recording">در حال ضبط، %1$s</string>
+    <string name="chat_voice_recording_hint">در حال ضبط…</string>
+    <string name="chat_voice_failed">این پیام صوتی پخش نشد. دوباره امتحان کن.</string>
+    <string name="chat_voice_too_short">خیلی کوتاه بود. میکروفون رو بزن و حرف بزن.</string>
+    <string name="chat_voice_mic_busy">میکروفون دست یه برنامهٔ دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
+    <string name="chat_voice_mic_refused">برای فرستادن پیام صوتی، از تنظیمات گوشی اجازهٔ میکروفون رو بده.</string>
     <string name="chat_unknown">این پیام تو این نسخه‌ی اپ نشون داده نمی‌شه.</string>
     <string name="chat_reactions">واکنش‌ها: %1$s</string>
     <string name="chat_status_sending">در حال فرستادن</string>
@@ -75,6 +97,9 @@
     <string name="chat_not_sent">فرستاده نشد. برای گزینه‌ها بزن.</string>
     <string name="chat_not_sent_refused">فرستاده نشد: این پیام با قوانین جور نیست.</string>
     <string name="chat_not_sent_expired">فرستاده نشد. دوباره امتحان کن.</string>
+    <string name="chat_not_sent_recording_lost">فرستاده نشد: صدای ضبط‌شده دیگه روی این گوشی نیست.</string>
+    <string name="chat_not_sent_photo_lost">فرستاده نشد: عکس دیگه روی این گوشی نیست.</string>
+    <string name="chat_not_sent_photo_unreadable">فرستاده نشد: این عکس خونده نشد. یه عکس دیگه رو امتحان کن.</string>
     <string name="chat_message_actions">گزینه‌های پیام</string>
     <string name="chat_list_separator">"، "</string>
 
@@ -107,6 +132,13 @@
     <string name="chat_confirm_generic">شاید این پیام با قوانین جور نباشه.</string>
     <string name="chat_confirm_send">بازم بفرست</string>
     <string name="chat_confirm_edit">ویرایش</string>
+    <string name="chat_caution_harsh">اذیتت کرد؟</string>
+    <string name="chat_caution_money">مراقب باش: برای کسی که ندیده‌ای پول یا رمز ارز نفرست.</string>
+    <string name="chat_caution_link">این پیام لینک دارد؛ فقط لینکی را باز کن که به آن اعتماد داری.</string>
+    <string name="chat_caution_contact">تا مطمئن نشده‌ای شماره یا ایمیل نده؛ گفتگو را همین‌جا نگه دار.</string>
+    <string name="chat_caution_report">گزارش</string>
+    <string name="chat_caution_fine">نه، مشکلی نیست</string>
+    <string name="chat_caution_ok">فهمیدم</string>
     <string name="report_title">گزارش %1$s</string>
     <string name="report_subtitle">گزارش‌ها محرمانه‌ان؛ به هیچ‌کس گفته نمی‌شه کی گزارش داده.</string>
     <string name="report_reason_fake">پروفایل جعلی</string>
@@ -176,4 +208,60 @@
         <item quantity="one">%1$s ساعت پیش</item>
         <item quantity="other">%1$s ساعت پیش</item>
     </plurals>
+    <string name="chat_gif">گیف</string>
+    <string name="chat_gif_open">فرستادن گیف</string>
+    <string name="chat_gif_search">جستجوی گیف</string>
+    <string name="chat_gif_empty">گیفی برای این پیدا نشد</string>
+    <string name="chat_gif_failed">گیف‌ها بار نشدند</string>
+    <string name="chat_gif_unavailable">فعلاً گیف در دسترس نیست</string>
+    <string name="chat_preview_gif">گیف</string>
+    <string name="chat_preview_view_once">عکس یک‌بار دیدنی</string>
+    <string name="chat_view_once">عکس یک‌بار دیدنی</string>
+    <string name="chat_view_once_tap">برای دیدن بزن</string>
+    <string name="chat_view_once_opened">دیده شد</string>
+    <string name="chat_view_once_expired">منقضی شد</string>
+    <string name="chat_view_once_switch">یک‌بار دیدنی</string>
+    <string name="chat_view_once_hint">فقط یک بار و حداکثر یک دقیقه می‌تونه ببینه و نمی‌تونه ازش اسکرین‌شات بگیره.</string>
+    <string name="chat_photo_preview_title">این عکس فرستاده بشه؟</string>
+    <string name="chat_photo_preview_send">فرستادن</string>
+    <string name="chat_view_once_used">این عکس قبلاً باز شده.</string>
+    <string name="chat_view_once_gone">این عکس دیگه در دسترس نیست.</string>
+
+    <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
+    <string name="chat_date_safety">ایمنی قرار</string>
+    <string name="safety_title">ایمنی</string>
+    <string name="safety_emergency_intro">اگه در خطری، همین حالا زنگ بزن. با زدن روی هر شماره، شماره‌گیر گوشی باز می‌شه.</string>
+    <string name="safety_emergency">شماره‌های اضطراری</string>
+    <string name="safety_kind_emergency">اضطراری</string>
+    <string name="safety_kind_police">پلیس</string>
+    <string name="safety_kind_ambulance">اورژانس</string>
+    <string name="safety_kind_fire">آتش‌نشانی</string>
+    <string name="safety_kind_helpline">خط کمک</string>
+    <string name="safety_checkins">یادآوری‌های روی این گوشی</string>
+    <string name="safety_checkin_with">یادآوری قرار با %1$s</string>
+    <string name="safety_checkin_at">%1$s، ساعت %2$s</string>
+    <string name="safety_checkin_cancel">لغو</string>
+    <string name="safety_tips">نکته‌ها</string>
+    <string name="safety_tip_public">جای عمومی قرار بذار و خودت برو اونجا.</string>
+    <string name="safety_tip_friend">به یه دوست بگو کجا و کی هستی.</string>
+    <string name="safety_tip_money">هیچ‌وقت برای کسی که ندیدیش پول نفرست.</string>
+    <string name="safety_tip_leave">اگه چیزی درست به نظر نمی‌رسه، برو. لازم نیست به کسی توضیح بدی.</string>
+    <string name="safety_plan_title">ایمنی قرار</string>
+    <string name="safety_plan_intro">به یه دوست بگو کی و کجا با %1$s قرار داری. از راه اپ‌های خودت فرستاده می‌شه: %1$s خبردار نمی‌شه و چیزی برای ما فرستاده نمی‌شه.</string>
+    <string name="safety_plan_day">روز</string>
+    <string name="safety_plan_time">ساعت</string>
+    <string name="safety_plan_place">کجا</string>
+    <string name="safety_plan_place_hint">یه کافه، یه پارک، یه آدرس…</string>
+    <string name="safety_checkin_switch">یادم بنداز خبر بدم</string>
+    <string name="safety_checkin_hint">این گوشی ازت می‌پرسه حالت خوبه یا نه. کس دیگه‌ای خبردار نمی‌شه.</string>
+    <string name="safety_checkin_notifications_off">برای دیدن یادآوری، اعلان‌ها رو روشن کن.</string>
+    <string name="safety_checkin_hours">%1$s ساعت بعد</string>
+    <string name="safety_plan_share">فرستادن برای یه دوست</string>
+    <string name="safety_share_text">دارم می‌رم سر قرار و خواستم در جریان باشی.\nبا: %1$s\nکی: %2$s، ساعت %3$s\nکجا: %4$s</string>
+    <string name="safety_share_checkin">تا ساعت %1$s خبر می‌دم.</string>
+    <string name="safety_day_tomorrow">فردا</string>
+    <string name="safety_checkin_title">قرارت با %1$s چطور پیش می‌ره؟</string>
+    <string name="safety_checkin_body">اگه کمک لازم داری، بزن تا شماره‌های اضطراری رو ببینی.</string>
+    <string name="safety_checkin_public">یه یادآوری</string>
+    <string name="safety_checkin_ok">خوبم</string>
 </resources>

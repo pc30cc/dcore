@@ -26,6 +26,7 @@ import app.core.model.ProblemCodes
 import app.core.model.PurchaseKind
 import app.core.model.ReportContext
 import app.core.model.ReportReason
+import app.core.model.ReportState
 import app.core.model.ReportRequest
 import app.core.model.RequestBox
 import app.core.model.SendMessageRequest
@@ -308,6 +309,28 @@ class SampleApiTest {
     }
 
     @Test
+    fun theReportsFiledAreListedWithWhereTheyStand() = runTest {
+        val api = SampleApi(clock = clock)
+        val people = api.conversations().value.items.map { it.peer.id }.distinct().take(2)
+        val first = api.report(ReportRequest(people[0], ReportContext.Profile, ReportReason.Fake))
+        clock.advance(60_000)
+        val second = api.report(ReportRequest(people[1], ReportContext.Chat, ReportReason.Harassment))
+        assertEquals("one open report per person", first, api.report(ReportRequest(people[0], ReportContext.Chat, ReportReason.Spam)))
+
+        val listed = api.myReports().items
+        assertEquals("newest first", listOf(second, first), listed.map { it.id })
+        assertTrue(listed.all { it.state == ReportState.Open && it.decidedAt == null })
+        assertEquals(listOf(second), api.myReports(limit = 1).items.map { it.id })
+        expectProblem(422, ProblemCodes.FIELD_INVALID) { api.myReports(limit = 51) }
+
+        api.decideReport(first, actioned = false)
+        val decided = api.myReports().items.single { it.id == first }
+        assertEquals(ReportState.Reviewed, decided.state)
+        assertNotNull(decided.decidedAt)
+        assertEquals(ReportState.Open, api.myReports().items.single { it.id == second }.state)
+    }
+
+    @Test
     fun aSuspendedAccountKeepsOnlyItsOwnRoutes() = runTest {
         val api = SampleApi(clock = clock)
         api.setAccountStatus(AccountStatus.Suspended, "Spam reports.")
@@ -320,7 +343,10 @@ class SampleApiTest {
         val appeal = api.appeal(action.id, "I did not send spam.")
         expectProblem(409, ProblemCodes.APPEAL_OPEN) { api.appeal(action.id, "Again") }
         assertEquals(appeal.id, api.moderation().active.single().appeal?.id)
-        expectProblem(422, ProblemCodes.NOT_APPEALABLE) { api.appeal(api.moderation().history.first().id, "warning") }
+        // As the server: a warning is never in force, but one still standing (not lifted, not ended) takes an appeal, once.
+        val warning = api.moderation().history.first { it.kind == app.core.model.ModerationKind.Warning }
+        assertEquals(app.core.model.AppealStatus.Open, api.appeal(warning.id, "I was quoting them.").status)
+        expectProblem(409, ProblemCodes.APPEAL_OPEN) { api.appeal(warning.id, "Again") }
     }
 
     @Test
@@ -367,6 +393,18 @@ class SampleApiTest {
         assertTrue(api.conversations().value.items.isNotEmpty())
         api.updateSettings(SettingsPatch(snoozed = false))
         assertTrue(api.deck().cards.isNotEmpty())
+    }
+
+    @Test
+    fun activeRecentlyNarrowsTheDeckAndZeroLiftsIt() = runTest {
+        val api = SampleApi(clock = clock)
+        val everyone = api.deck(limit = 50).cards
+        assertEquals(1, api.updatePreferences(PreferencesPatch(activeWithinDays = 1)).activeWithinDays)
+        val lately = api.deck(limit = 50).cards
+        assertTrue(lately.isNotEmpty() && lately.size < everyone.size && lately.all { it.activeRecently })
+        expectProblem(400, ProblemCodes.VALIDATION_FAILED) { api.updatePreferences(PreferencesPatch(activeWithinDays = 2)) }
+        assertEquals(0, api.updatePreferences(PreferencesPatch(activeWithinDays = 0)).activeWithinDays)
+        assertEquals(everyone.size, api.deck(limit = 50).cards.size)
     }
 
     @Test

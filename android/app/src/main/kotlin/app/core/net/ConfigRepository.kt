@@ -10,8 +10,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 
 /**
  * The server's `GET /v1/config`, in the app's language.
@@ -24,9 +27,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The copy follows the language: a switch recreates the activity, whose
  * [start] then reads the document of the new language (its stored copy
  * first). A copy is asked again when the app comes back to the front and the
- * last answer is older than an hour ([refreshIfStale]), so the panel's
- * changes (catalogue, texts, maintenance, minimum version) reach a running
- * app without a restart.
+ * last answer is older than an hour ([refreshIfStale]), and when the
+ * realtime `config` event names a newer version ([refreshIfNewer]), so the
+ * panel's changes (catalogue, texts, maintenance, minimum version) reach a
+ * running app without a restart.
  */
 class ConfigRepository(
     private val api: ServerApi,
@@ -93,6 +97,39 @@ class ConfigRepository(
         loading = scope.launch { fetch(language) }
     }
 
+    /** The read a `config` event asked for, waiting out its spread; later events fold into it. */
+    @Volatile private var announced: Job? = null
+
+    /** The newest version a `config` event named. */
+    private val announcedVersion = AtomicLong(-1)
+
+    private fun held(): Long = _config.value?.v ?: -1
+
+    /**
+     * The server says the document is now at [version] (the realtime `config`
+     * event): read it again when the copy in hand is older, after a random
+     * wait of up to [spreadMs], so the phones that heard it do not all ask in
+     * the same second. Events that arrive meanwhile fold into it. A read that
+     * still comes back older than the newest version named (an edge copy not
+     * yet replaced) is tried once more after another wait, and no more: the
+     * next event, return to the front or reconnection asks again.
+     */
+    fun refreshIfNewer(version: Long, spreadMs: Long = ANNOUNCED_SPREAD_MS, random: Random = Random.Default) {
+        if (!started.get()) return
+        announcedVersion.accumulateAndGet(version, ::maxOf)
+        if (held() >= version) return
+        if (announced?.isActive == true) return
+        announced = scope.launch {
+            repeat(ANNOUNCED_READS) {
+                if (spreadMs > 0) delay(random.nextLong(spreadMs + 1))
+                if (held() >= announcedVersion.get()) return@launch
+                val language = locale()
+                if (language != requested) return@launch
+                fetch(language)
+            }
+        }
+    }
+
     private fun load(language: String) {
         requested = language
         // The last answer was in the language before: until this one's answer comes, the copy counts as stale.
@@ -129,5 +166,18 @@ class ConfigRepository(
     companion object {
         /** How old the server's last answer may be when the app comes back to the front. */
         const val STALE_AFTER_MS: Long = 3_600_000L
+
+        /** How long a `config` event's read may be put off, at random, to spread the phones' reads. */
+        const val ANNOUNCED_SPREAD_MS: Long = 120_000L
+
+        /** Reads one `config` event may cost at most. */
+        const val ANNOUNCED_READS: Int = 2
+
+        /**
+         * How old the server's last answer may be when the realtime socket
+         * connects again: a `config` event published while it was down is not
+         * kept for it.
+         */
+        const val RECONNECTED_STALE_MS: Long = 15 * 60_000L
     }
 }

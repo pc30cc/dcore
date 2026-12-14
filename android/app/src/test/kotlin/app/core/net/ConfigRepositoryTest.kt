@@ -7,6 +7,7 @@ import app.core.model.Config
 import app.core.testing.unsupportedApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import kotlin.random.Random
 
 /**
  * The configuration follows the app's language and the panel's changes: the
@@ -163,5 +165,81 @@ class ConfigRepositoryTest {
         config.refreshIfStale()
         runCurrent()
         assertEquals(4, api.reads.size)
+    }
+
+    @Test
+    fun aConfigEventReadsANewerVersionOnceAfterItsSpread() = runTest {
+        val api = Api()
+        val config = repository(api)
+        // Before the first start there is nothing to refresh.
+        config.refreshIfNewer(5)
+        advanceTimeBy(ConfigRepository.ANNOUNCED_SPREAD_MS + 1)
+        runCurrent()
+        assertEquals(emptyList<String>(), api.reads)
+
+        config.start()
+        runCurrent()
+        assertEquals(1L, config.config.value?.v)
+        // The version in hand: nothing to read.
+        config.refreshIfNewer(1)
+        advanceTimeBy(ConfigRepository.ANNOUNCED_SPREAD_MS + 1)
+        runCurrent()
+        assertEquals(1, api.reads.size)
+
+        // A newer one: read after a random wait no longer than the spread; a second event folds into it.
+        config.refreshIfNewer(2, random = Random(3))
+        config.refreshIfNewer(2)
+        runCurrent()
+        assertEquals(1, api.reads.size)
+        advanceTimeBy(ConfigRepository.ANNOUNCED_SPREAD_MS + 1)
+        runCurrent()
+        assertEquals(2, api.reads.size)
+        // Reached: nothing more.
+        advanceTimeBy(ConfigRepository.ANNOUNCED_SPREAD_MS + 1)
+        runCurrent()
+        assertEquals(2, api.reads.size)
+    }
+
+    @Test
+    fun withoutASpreadTheNewerVersionIsReadAtOnce() = runTest {
+        val api = Api()
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        config.refreshIfNewer(2, spreadMs = 0)
+        runCurrent()
+        assertEquals(2, api.reads.size)
+    }
+
+    @Test
+    fun aReadThatComesBackOlderIsTriedOnceMoreAndNoMore() = runTest {
+        val api = Api()
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        // The fake's document is at the number of reads so far: the first read after the event is still older.
+        config.refreshIfNewer(3, spreadMs = 0)
+        runCurrent()
+        assertEquals(3, api.reads.size)
+        assertEquals(3L, config.config.value?.v)
+        // Far ahead: two reads, then it waits for the next event, return to the front or reconnection.
+        config.refreshIfNewer(10, spreadMs = 0)
+        runCurrent()
+        assertEquals(5, api.reads.size)
+    }
+
+    @Test
+    fun anEventDuringTheWaitRaisesWhatTheReadMustReach() = runTest {
+        val api = Api()
+        val config = repository(api)
+        config.start()
+        runCurrent()
+        config.refreshIfNewer(2, spreadMs = 1_000, random = Random(1))
+        config.refreshIfNewer(3, spreadMs = 1_000, random = Random(1))
+        advanceTimeBy(3_000)
+        runCurrent()
+        // The first read reached 2, short of the 3 named during the wait, so a second read followed.
+        assertEquals(3, api.reads.size)
+        assertEquals(3L, config.config.value?.v)
     }
 }

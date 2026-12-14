@@ -1,5 +1,6 @@
 package app.core.net
 
+import app.core.model.AccountLocation
 import app.core.model.AppEvent
 import app.core.model.Appeal
 import app.core.model.AuthResult
@@ -12,6 +13,9 @@ import app.core.model.Call
 import app.core.model.CallAcceptance
 import app.core.model.CallKind
 import app.core.model.CallToken
+import app.core.model.ChatMediaLink
+import app.core.model.ChatMediaTicket
+import app.core.model.ChatMediaUploadRequest
 import app.core.model.City
 import app.core.model.Config
 import app.core.model.ConsentKind
@@ -27,9 +31,16 @@ import app.core.model.DeviceInfo
 import app.core.model.DeviceUpdate
 import app.core.model.DiscoveryPreferences
 import app.core.model.Entitlements
+import app.core.model.ExplorePage
+import app.core.model.ExploreTabs
 import app.core.model.ExportStarted
 import app.core.model.ExportStatus
+import app.core.model.Gender
+import app.core.model.HelpDocument
+import app.core.model.GifLimits
+import app.core.model.GifPage
 import app.core.model.GoogleNonce
+import app.core.model.SignInMethods
 import app.core.model.Id
 import app.core.model.LikesPage
 import app.core.model.LocationResult
@@ -38,6 +49,9 @@ import app.core.model.Me
 import app.core.model.MessageRequestsPage
 import app.core.model.MessagesPage
 import app.core.model.ModerationHistory
+import app.core.model.MyPlans
+import app.core.model.MyReports
+import app.core.model.NewPlanBody
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
 import app.core.model.OtpChallenge
@@ -47,6 +61,8 @@ import app.core.model.PhoneStartRequest
 import app.core.model.PhotoMime
 import app.core.model.PhotoProcessing
 import app.core.model.PhotoUploadTicket
+import app.core.model.PlanRequestResult
+import app.core.model.PlanRequests
 import app.core.model.PlayPurchaseRequest
 import app.core.model.PreferencesPatch
 import app.core.model.ProfileCard
@@ -57,6 +73,7 @@ import app.core.model.PublicUid
 import app.core.model.PurchaseResult
 import app.core.model.RealtimeToken
 import app.core.model.ReceiptsRequest
+import app.core.model.ReferralInfo
 import app.core.model.ReportRequest
 import app.core.model.RequestBox
 import app.core.model.RestorePurchase
@@ -66,6 +83,13 @@ import app.core.model.SentMessage
 import app.core.model.SentRequest
 import app.core.model.Settings
 import app.core.model.SettingsPatch
+import app.core.model.SocialMap
+import app.core.model.SocialPeoplePage
+import app.core.model.SocialPlan
+import app.core.model.SocialPlansPage
+import app.core.model.SocialProfile
+import app.core.model.SocialProfileBody
+import app.core.model.SocialWaveResult
 import app.core.model.StoreProducts
 import app.core.model.SupportMessageBody
 import app.core.model.SupportMessages
@@ -73,11 +97,15 @@ import app.core.model.SupportTicket
 import app.core.model.SupportTickets
 import app.core.model.Swipe
 import app.core.model.SwipesResult
+import app.core.model.TravelUpdate
 import app.core.model.VerificationSession
 import app.core.model.VerificationState
-import app.core.model.Gender
-import kotlinx.coroutines.flow.Flow
+import app.core.model.QuickPassesPage
+import app.core.model.ViewsPage
+import app.core.model.VoicePromptTicket
+import app.core.model.VoicePromptUpload
 import java.time.LocalDate
+import kotlinx.coroutines.flow.Flow
 
 /**
  * An answer to a revalidated read. [changed] is false when the server said
@@ -123,6 +151,12 @@ interface ServerApi {
     /** The last config this phone stored for [locale], without a request: what a cold start shows first. */
     suspend fun cachedConfig(locale: String): Config?
 
+    /** `GET /v1/help?store=&locale=`, revalidated with its ETag. No session needed. */
+    suspend fun help(locale: String): Fetched<HelpDocument>
+
+    /** The last help document this phone stored for [locale], without a request (offline). */
+    suspend fun cachedHelp(locale: String): HelpDocument?
+
     // MARK: - Auth
 
     /** `POST /v1/auth/otp/start`: sends a code by SMS (or a call). Never retried: each try may send a text. */
@@ -150,10 +184,22 @@ interface ServerApi {
     /** `POST /v1/me/phone/verify`. */
     suspend fun verifyPhoneChange(challengeId: String, code: String)
 
+    /** `GET /v1/me/sign-in`: the account's ways in. */
+    suspend fun signInMethods(): SignInMethods
+
+    /** `POST /v1/me/google`: adds the Google account of [idToken] (bound to [nonceId]) as a way in. Play builds only. */
+    suspend fun linkGoogle(idToken: String, nonceId: String)
+
+    /** `DELETE /v1/me/google`: removes the Google way in (refused while there is no number). */
+    suspend fun unlinkGoogle()
+
     // MARK: - Me, profile, photos, location
 
     /** `GET /v1/me`, revalidated with its ETag. Also callable by restricted and deleting accounts. */
     suspend fun me(): Fetched<Me>
+
+    /** The last `GET /v1/me` this phone stored for the signed-in account, without a request; null when none. */
+    suspend fun cachedMe(): Me?
 
     /**
      * `PUT /v1/me/basics`: once, during onboarding, with the legal text
@@ -174,6 +220,13 @@ interface ServerApi {
     /** `PATCH /v1/me/profile`. */
     suspend fun updateProfile(patch: ProfilePatch): OwnProfile
 
+    /**
+     * `POST /v1/me/prompts/voice`: where a voice answer's recording goes (a
+     * presigned PUT); the profile edit then names it by the ticket's id. A
+     * ticket not used is deleted by the server.
+     */
+    suspend fun startVoicePrompt(request: VoicePromptUpload): VoicePromptTicket
+
     /** `PATCH /v1/me/preferences`: the deck is rebuilt for them. */
     suspend fun updatePreferences(patch: PreferencesPatch): DiscoveryPreferences
 
@@ -185,6 +238,12 @@ interface ServerApi {
 
     /** `PUT /v1/me/location`: the server keeps a coarse cell only. At most once a minute. */
     suspend fun updateLocation(update: LocationUpdate): LocationResult
+
+    /** `PUT /v1/me/travel`: a stay in another city (a plan feature); the account's location as it is now. At most once a minute. */
+    suspend fun startTravel(update: TravelUpdate): AccountLocation
+
+    /** `DELETE /v1/me/travel`: the stay ends now (no plan needed). */
+    suspend fun endTravel(): AccountLocation
 
     /** `GET /v1/cities?q=&country=`. */
     suspend fun cities(query: String, country: String? = null): List<City>
@@ -234,6 +293,23 @@ interface ServerApi {
     /** `GET /v1/likes?cursor=&limit=`. */
     suspend fun likes(cursor: String? = null, limit: Int = 20): LikesPage
 
+    /** `GET /v1/likes/second-look?cursor=&limit=`: the likers passed, newest pass first (open with `second_look`). */
+    suspend fun secondLook(cursor: String? = null, limit: Int = 20): LikesPage
+
+    /** `GET /v1/likes/second-look?kind=quick&cursor=&limit=`: the people passed quickly in the deck, newest first (open with `second_look`). */
+    suspend fun quickPasses(cursor: String? = null, limit: Int = 20): QuickPassesPage
+
+    /** `GET /v1/views?cursor=&limit=`: who opened the account's profile, the latest first (open with `profile_views`). */
+    suspend fun views(cursor: String? = null, limit: Int = 20): ViewsPage
+
+    // MARK: - Explore
+
+    /** `GET /v1/explore`: the Explore tabs, in the panel's order, named in the app's language. */
+    suspend fun exploreTabs(): ExploreTabs
+
+    /** `GET /v1/explore/{tab}?cursor=&limit=`: one page of a tab (`building` while the server prepares it). */
+    suspend fun explore(tab: String, cursor: String? = null, limit: Int = 20): ExplorePage
+
     // MARK: - Conversations and messages
 
     /** `GET /v1/conversations?cursor=&limit=`, revalidated with its ETag (the first page). */
@@ -250,6 +326,23 @@ interface ServerApi {
      * `clientId`: the server answers with the message it already has.
      */
     suspend fun sendMessage(conversationId: Id, request: SendMessageRequest): SentMessage
+
+    /**
+     * `POST /v1/conversations/:id/media`: a presigned upload for one voice
+     * message's recording. A new ticket each call (an unused one is deleted
+     * by the server after two hours).
+     */
+    suspend fun startChatMedia(conversationId: Id, request: ChatMediaUploadRequest): ChatMediaTicket
+
+    /** `GET /v1/conversations/:id/media/:mediaId`: a 10-minute link to one of the conversation's recordings. */
+    suspend fun chatMediaLink(conversationId: Id, mediaId: Id): ChatMediaLink
+
+    /**
+     * `POST /v1/conversations/:id/media/:mediaId/open`: the recipient's one look at a view-once photo, a link
+     * of about a minute. A repeat within that minute gets the same moment's link; later, 410 `view_once_opened`
+     * (or `view_once_expired` for one never opened in time).
+     */
+    suspend fun openViewOnce(conversationId: Id, mediaId: Id): ChatMediaLink
 
     /** `POST /v1/conversations/:id/receipts`. Debounced by the caller; sent only when a pointer moves. */
     suspend fun sendReceipts(conversationId: Id, receipts: ReceiptsRequest)
@@ -310,6 +403,9 @@ interface ServerApi {
 
     /** `POST /v1/reports`; returns the report id. */
     suspend fun report(request: ReportRequest): Id
+
+    /** `GET /v1/me/reports`: the reports this account filed, newest first, at most [limit] (1-50). */
+    suspend fun myReports(limit: Int = 20): MyReports
 
     /** `POST /v1/blocks`. */
     suspend fun block(target: PublicUid)
@@ -417,6 +513,103 @@ interface ServerApi {
      * [app.core.push.CampaignOpens] decides about one more try.
      */
     suspend fun campaignOpened(campaignId: Id, openSig: String)
+
+    /**
+     * `POST /v1/announcements/:id/events` with `{event}`: announcement [id]
+     * was shown, tapped or dismissed on this phone (always 204; the server
+     * counts only an id it is showing). Never retried:
+     * [app.core.feature.announce.Announcements] sends it once.
+     */
+    suspend fun announcementEvent(id: Long, event: String)
+
+    /** `GET /v1/me/referral`: the invite link (made on the first read) and its counts. */
+    suspend fun referral(): ReferralInfo
+
+    /**
+     * `POST /v1/me/referral/claim` with `{code}`: this account was invited
+     * by [code]'s owner (204). 404 `referral_code_unknown`, 409
+     * `referral_claimed`, 410 `referral_too_late`, 422 `referral_self`.
+     */
+    suspend fun claimReferral(code: String)
+
+    // MARK: - Social mode
+
+    /** `GET /v1/me/social`: this account's social profile (off, with no purposes, until set). */
+    suspend fun socialProfile(): SocialProfile
+
+    /**
+     * `PUT /v1/me/social`: turns the mode on or off with its purposes, line
+     * and place on the map. 422 `field_invalid` or `line_rejected`, 409
+     * `social_disabled` while the mode is closed.
+     */
+    suspend fun updateSocialProfile(body: SocialProfileBody): SocialProfile
+
+    /** `GET /v1/social/map?bbox=w,s,e,n`: counts per cell in the box (never a person). 409 `social_off`. */
+    suspend fun socialMap(west: Double, south: Double, east: Double, north: Double): SocialMap
+
+    /**
+     * `GET /v1/social/people`: the people in [cell] (an H3 index), or near
+     * this account without one; [purpose] narrows them. `building` while the
+     * list is being prepared. 409 `social_off`.
+     */
+    suspend fun socialPeople(cell: String?, purpose: Int?, cursor: String?, limit: Int = 20): SocialPeoplePage
+
+    /**
+     * `POST /v1/social/waves` with `{to}`: a wave, or the conversation when
+     * [to] had waved first. 404 `not_found`, 409 `already_waved` or
+     * `social_off`, 429 `quota_exceeded` (`social_waves`).
+     */
+    suspend fun wave(to: PublicUid): SocialWaveResult
+
+    /** `GET /v1/social/waves`: the people who waved at this account, newest first. */
+    suspend fun socialWaves(cursor: String?, limit: Int = 20): SocialPeoplePage
+
+    /** `DELETE /v1/social/waves/:id`: hides [from]'s wave (they are not told). */
+    suspend fun hideWave(from: PublicUid)
+
+    /**
+     * `GET /v1/social/plans`: others' open and full plans near this account,
+     * soonest first; [purpose] narrows them. 409 `social_off`.
+     */
+    suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int = 20): SocialPlansPage
+
+    /** `GET /v1/social/plans/mine`: the plans this account hosts and those it asked to join. */
+    suspend fun myPlans(): MyPlans
+
+    /**
+     * `POST /v1/social/plans`. 409 `social_off`, 422 `validation_failed`,
+     * 429 `quota_exceeded` (`social_plans`: too many open plans).
+     */
+    suspend fun createPlan(body: NewPlanBody): SocialPlan
+
+    /** `DELETE /v1/social/plans/:id`: cancels this account's plan; those going are told. */
+    suspend fun cancelPlan(id: Id)
+
+    /**
+     * `POST /v1/social/plans/:id/requests`: asks to join. 404 `not_found`,
+     * 409 `plan_full`, `already_requested` or `social_off`, 429
+     * `quota_exceeded` (`social_plan_requests`).
+     */
+    suspend fun requestPlan(id: Id, message: String?): PlanRequestResult
+
+    /** `DELETE /v1/social/plans/:id/requests`: withdraws this account's ask. */
+    suspend fun withdrawPlanRequest(id: Id)
+
+    /** `GET /v1/social/plans/:id/requests`: the asks to join this account's plan, newest first. */
+    suspend fun planRequests(id: Id): PlanRequests
+
+    /**
+     * `POST /v1/social/plans/:id/requests/:userId`: accepts or declines.
+     * Accepting opens (or returns) the conversation with [user]. 409
+     * `plan_full`.
+     */
+    suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult
+
+    /**
+     * `GET /v1/gifs`: GIFs for [query], or trending ones without it. 503
+     * `gif_unavailable` when the provider cannot answer.
+     */
+    suspend fun gifs(query: String?, cursor: String?, limit: Int = GifLimits.PAGE): GifPage
 
     // app
     /**

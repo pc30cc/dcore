@@ -1,0 +1,30 @@
+{
+  "v": 1765432100000,
+  "topics": [
+    {
+      "topic": "account",
+      "articles": [
+        {
+          "id": 12,
+          "question": "How do I change the phone number on my account?",
+          "answer": "Open Settings, then Account, and tap Phone number.\nWe send a code to the new number; once you enter it, you sign in with that number from then on."
+        },
+        {
+          "id": 7,
+          "question": "Can I pause my account without deleting it?",
+          "answer": "Yes. In Settings, turn on Hide my profile. Nobody sees you in Discover while it is on, and your matches and chats stay as they are."
+        }
+      ]
+    },
+    {
+      "topic": "safety",
+      "articles": [
+        {
+          "id": 31,
+          "question": "What happens after I report someone?",
+          "answer": "Our team looks at every report, usually within a day. The person is not told who reported them.\nYou can follow your reports under Settings, Safety, My reports."
+        }
+      ]
+    }
+  ]
+}

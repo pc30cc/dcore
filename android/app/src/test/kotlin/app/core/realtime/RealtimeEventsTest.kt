@@ -40,6 +40,7 @@ class RealtimeEventsTest {
             "typing" to RealtimeEvent.PeerTyping::class,
             "conversation" to RealtimeEvent.ConversationChanged::class,
             "conversation_end" to RealtimeEvent.ConversationEnded::class,
+            "message_opened" to RealtimeEvent.MessageOpened::class,
             "like" to RealtimeEvent.LikeReceived::class,
             "request" to RealtimeEvent.RequestReceived::class,
             "call" to RealtimeEvent.CallChanged::class,
@@ -55,6 +56,20 @@ class RealtimeEventsTest {
             val event = RealtimeEvents.decode(Wire.json.parseToJsonElement(text))
             assertTrue("$name decoded as $event", expected.getValue(name).isInstance(event))
         }
+    }
+
+    @Test
+    fun aRequestNamesTheSendersAgeHowFarAndASuperLike() {
+        val fixtures = files("realtime")
+        val request = RealtimeEvents.decode(Wire.json.parseToJsonElement(fixtures.getValue("request"))) as RealtimeEvent.RequestReceived
+        assertEquals(26, request.request.from.age)
+        assertEquals(7, request.request.from.distance?.km)
+        assertTrue(request.request.from.superliked)
+        val page = Wire.json.decodeFromString(app.core.model.MessageRequestsPage.serializer(), File(root, "v1/message-requests-page.json").readText())
+        val plain = page.items.last().peer
+        assertNull(plain.age)
+        assertEquals(true, plain.distance?.lessThan)
+        assertEquals(false, plain.superliked)
     }
 
     @Test
@@ -118,6 +133,10 @@ class RealtimeEventsTest {
             "account" to PushData.AccountNotice::class,
             "support" to PushData.SupportReply::class,
             "offer" to PushData.Offer::class,
+            "social" to PushData.Social::class,
+            "referral_reward" to PushData.ReferralReward::class,
+            "report_outcome" to PushData.ReportOutcome::class,
+            "nudge" to PushData.Nudge::class,
         )
         assertEquals(expected.keys.sorted(), pushes.keys.sorted())
         for ((name, data) in pushes) {
@@ -128,6 +147,9 @@ class RealtimeEventsTest {
         assertEquals("Negar", ring.peerName)
         assertTrue(ring.isRing)
         assertEquals(7, (PushData.parse(pushes.getValue("like")) as PushData.NewLike).total)
+        val plan = PushData.parse(pushes.getValue("social")) as PushData.Social
+        assertEquals("plan_request", plan.kind)
+        assertEquals("1287390234923430001", plan.planId)
     }
 
     @Test

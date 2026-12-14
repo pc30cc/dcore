@@ -207,7 +207,8 @@
     "promptsMax": 3,
     "aboutMax": 500,
     "messageMax": 2000,
-    "commentMax": 300
+    "commentMax": 300,
+    "quickPassMs": 1500
   },
   "calls": {
     "audio": true,
@@ -236,5 +237,74 @@
       "neon",
       "white"
     ]
+  },
+  "announcements": [
+    {
+      "id": 7,
+      "kind": "dialog",
+      "title": "Voice prompts are here",
+      "body": "Answer a prompt with your voice and let people hear you before you match.\nFind them in your profile.",
+      "action": "Try it",
+      "link": {
+        "to": "profile_edit"
+      },
+      "startsAt": "2026-12-10T08:00:00.000Z",
+      "endsAt": "2026-12-24T08:00:00.000Z",
+      "dismissible": true,
+      "plans": "any",
+      "minVersion": 42
+    },
+    {
+      "id": 5,
+      "kind": "banner",
+      "title": "Plus is 30% off this week",
+      "body": "See who liked you and rewind your last pass.",
+      "link": {
+        "to": "plans",
+        "plan": "plus"
+      },
+      "startsAt": "2026-12-08T00:00:00.000Z",
+      "endsAt": "2026-12-15T00:00:00.000Z",
+      "dismissible": false,
+      "plans": "free"
+    }
+  ],
+  "referral": {
+    "enabled": false
+  },
+  "social": {
+    "enabled": true,
+    "purposes": [
+      { "id": 1, "label": "Sport" },
+      { "id": 4, "label": "Coffee" }
+    ],
+    "map": {
+      "tiles": "https://tiles.example.com/{z}/{x}/{y}.png",
+      "attribution": "© OpenStreetMap contributors",
+      "maxZoom": 17
+    }
+  },
+  "gif": {
+    "enabled": true,
+    "attribution": "Powered by KLIPY"
+  },
+  "safety": {
+    "numbers": {
+      "IR": [
+        { "kind": "police", "number": "110" },
+        { "kind": "ambulance", "number": "115" },
+        { "kind": "fire", "number": "125" }
+      ],
+      "TR": [
+        { "kind": "emergency", "number": "112" }
+      ]
+    },
+    "fallback": [
+      { "kind": "emergency", "number": "112" }
+    ]
+  },
+  "profileLinks": {
+    "instagram": true,
+    "spotify": true
   }
 }

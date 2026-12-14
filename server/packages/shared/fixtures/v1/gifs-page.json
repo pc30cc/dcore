@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "kl:7Hq2vX9mRt",
+      "w": 220,
+      "h": 165,
+      "still": "https://cdn.example.com/gif/kl:7Hq2vX9mRt/still",
+      "anim": "https://cdn.example.com/gif/kl:7Hq2vX9mRt/anim"
+    },
+    {
+      "id": "kl:Pz4c_Lw81a",
+      "w": 220,
+      "h": 293,
+      "still": "https://cdn.example.com/gif/kl:Pz4c_Lw81a/still",
+      "anim": "https://cdn.example.com/gif/kl:Pz4c_Lw81a/anim"
+    }
+  ],
+  "nextCursor": "Z2lmOjI0"
+}

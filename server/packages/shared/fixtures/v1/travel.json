@@ -1,0 +1,15 @@
+{
+  "city": {
+    "id": 112931,
+    "name": "Tehran"
+  },
+  "country": "IR",
+  "source": "gps",
+  "travel": {
+    "city": {
+      "id": 745044,
+      "name": "Istanbul"
+    },
+    "until": "2026-11-13T09:30:00.000Z"
+  }
+}

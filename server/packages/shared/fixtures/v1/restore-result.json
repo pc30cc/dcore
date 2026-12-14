@@ -63,6 +63,7 @@
       "spotlight": 0,
       "dm": 0
     },
-    "boostEndsAt": "2026-11-09T08:30:00.000Z"
+    "boostEndsAt": "2026-11-09T08:30:00.000Z",
+    "boostKind": "boost"
   }
 }

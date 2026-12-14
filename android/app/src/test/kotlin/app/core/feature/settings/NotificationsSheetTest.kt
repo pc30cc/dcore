@@ -12,8 +12,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.model.NotificationPrefs
+import app.core.model.NotificationPrefsPatch
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
@@ -23,10 +25,11 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * The Notifications sheet: the two groups sign-up asked about, then «Offers»
- * with its line, off unless the person turned it on; its switch says only
- * whether offers are on (the groups are a separate callback); nothing moves
- * until the account's own values are read; in Persian too.
+ * The Notifications sheet: a switch per kind, then «Offers» with its line,
+ * off unless the person turned it on (its switch says only whether offers
+ * are on; the kinds are a separate callback, each naming only itself), then
+ * names and message text, off by default; nothing moves until the account's
+ * own values are read; in Persian too.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w411dp-h891dp")
@@ -44,7 +47,7 @@ class NotificationsSheetTest {
                     loaded = loaded(),
                     onDismiss = {},
                     onOffers = { calls += "offers:$it" },
-                ) { matches, messages -> calls += "groups:$matches:$messages" }
+                ) { patch -> calls += "kinds:$patch" }
             }
         }
         compose.waitForIdle()
@@ -53,13 +56,25 @@ class NotificationsSheetTest {
     private val offers get() = compose.onNode(isToggleable() and hasText("Offers"))
 
     @Test
-    fun threeSwitchesWithOffersOffByDefaultAndItsLine() {
+    fun aSwitchPerKindWithOffersAndPreviewsOffByDefault() {
         show({ NotificationPrefs() })
-        compose.onAllNodes(isToggleable()).assertCountEquals(3)
+        compose.onAllNodes(isToggleable()).assertCountEquals(6)
         offers.assertIsOff()
         offers.assertIsEnabled()
         compose.onNode(isToggleable() and hasText("Occasional offers. Off unless you turn them on.")).assertExists()
-        compose.onNode(isToggleable() and hasText("Matches and likes")).assertIsOn()
+        for (kind in listOf("New matches", "Likes", "Messages", "Calls")) compose.onNode(isToggleable() and hasText(kind)).assertIsOn()
+        compose.onNode(isToggleable() and hasText("Show names and messages")).performScrollTo().assertIsOff()
+    }
+
+    @Test
+    fun eachSwitchAsksForItsOwnKindOnly() {
+        show({ NotificationPrefs() })
+        compose.onNode(isToggleable() and hasText("Likes")).performClick()
+        compose.onNode(isToggleable() and hasText("Show names and messages")).performScrollTo().performClick()
+        assertEquals(
+            listOf("kinds:${NotificationPrefsPatch(likes = false)}", "kinds:${NotificationPrefsPatch(previews = true)}"),
+            calls,
+        )
     }
 
     @Test

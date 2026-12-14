@@ -84,6 +84,25 @@ class OpenTargetsIntentTest {
     }
 
     @Test
+    fun socialAndReferralPushesOpenTheirPlacesAndTakeTheirOwnSlots() {
+        val plan = PushData.parse(mapOf("type" to "social", "kind" to "plan_request", "planId" to "1287390234923430001"))!!
+        assertEquals(OpenTarget.Social("1287390234923430001"), OpenTargets.fromIntent(tap(plan)))
+        assertEquals("plan:1287390234923430001", NotificationTags.of(plan))
+        assertEquals(PushChannels.MATCHES, NotificationTags.channel(plan))
+
+        val wave = PushData.parse(mapOf("type" to "social", "kind" to "wave"))!!
+        assertEquals(OpenTarget.Social(null), OpenTargets.fromIntent(tap(wave)))
+        assertEquals("social:waves", NotificationTags.of(wave))
+        // A kind this build does not know is no push at all.
+        assertNull(PushData.parse(mapOf("type" to "social", "kind" to "party")))
+
+        val reward = PushData.parse(mapOf("type" to "referral_reward"))!!
+        assertEquals(OpenTarget.Invite, OpenTargets.fromIntent(tap(reward)))
+        assertEquals("referral", NotificationTags.of(reward))
+        assertEquals(PushChannels.ACCOUNT, NotificationTags.channel(reward))
+    }
+
+    @Test
     fun anIntentReopenedFromRecentsIsNoTap() {
         for (push in listOf(PushData.Offer("42", "/likes", SIG), PushData.NewMessage("12", "13"))) {
             val again = tap(push).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)

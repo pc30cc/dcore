@@ -3,9 +3,14 @@ package app.core.feature.call
 import android.app.Application
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import app.core.R
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
+import app.core.i18n.AppLocales
+import app.core.i18n.brandString
 import app.core.model.ConversationPeer
 import app.core.model.Call
 import app.core.model.CallKind
@@ -18,10 +23,14 @@ import app.core.realtime.RealtimeHealth
 import app.core.push.CallNotifications
 import app.core.push.CallPushHandler
 import app.core.push.CallRangReporter
+import app.core.push.CallRing
 import app.core.push.CallerFace
+import app.core.push.IncomingCallLink
 import app.core.push.IncomingCallRouter
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -74,11 +83,50 @@ class CallGraph(
         return peers[conversationId]
     }
 
+    /** The ringtone of a ring shown only in the app (notifications off). */
+    private val ringer = InAppRinger(app, diag)
+
+    private val presenter = RingPresenter(
+        canNotify = { CallNotifications.canRing(app) },
+        notify = { ring -> CallNotifications.showRing(app, ring, CallerFace.photo(app, ring.peerPhotoUrl), clock.now()) },
+        openInApp = ::ringInApp,
+        diag = diag,
+    )
+
+    /**
+     * The ring screen in the app, ringing, for a ring no notification can
+     * carry: only with the app in front (a ring is never forced over another
+     * app), and not while another call is on here.
+     */
+    private suspend fun ringInApp(ring: CallRing): Boolean = withContext(Dispatchers.Main.immediate) {
+        val now = clock.now()
+        if (ring.expired(now)) return@withContext false
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@withContext false
+        val link = IncomingCallLink(
+            callId = ring.callId,
+            conversationId = ring.conversationId,
+            kind = ring.kind,
+            peerName = ring.peerName.ifBlank { AppLocales.wrap(app).brandString(R.string.call_peer_fallback) },
+            peerPhotoUrl = ring.peerPhotoUrl,
+            answer = false,
+            expiresAt = ring.expiresAt,
+        )
+        if (!controller.openRing(link)) return@withContext false
+        ringer.start(ring.callId, ring.expiresAt.toEpochMilli() - now.toEpochMilli())
+        true
+    }
+
+    /** The ring comes down, whichever way it rang. */
+    private fun ringDown(callId: Id, missed: Boolean) {
+        ringer.stop(callId)
+        CallNotifications.stopRing(app, callId, missed)
+    }
+
     val incoming = IncomingCallRouter(
         signedIn = { api().hasSession() },
-        ring = { ring -> CallNotifications.showRing(app, ring, CallerFace.photo(app, ring.peerPhotoUrl), clock.now()) },
+        ring = presenter::show,
         stop = { callId, missed, reason ->
-            CallNotifications.stopRing(app, callId, missed)
+            ringDown(callId, missed)
             signals.ringStopped(callId, reason)
         },
         peerOf = ::peerOf,
@@ -92,7 +140,7 @@ class CallGraph(
         scope = scope,
         onRingEnded = { callId, end ->
             incoming.dealtWith(callId)
-            CallNotifications.stopRing(app, callId, missed = end == CallEnd.MISSED || end == CallEnd.CANCELLED)
+            ringDown(callId, missed = end == CallEnd.MISSED || end == CallEnd.CANCELLED)
         },
         cachedFace = cachedFace,
         hasPermission = { permission -> ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED },
@@ -134,7 +182,7 @@ class CallGraph(
     /** This phone dealt with its ring here (Answer on the ring screen): the ring comes down, not as a missed call. */
     fun silenceRing(callId: Id) {
         incoming.dealtWith(callId)
-        CallNotifications.stopRing(app, callId, missed = false)
+        ringDown(callId, missed = false)
         CallNotifications.forget(callId)
     }
 

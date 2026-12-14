@@ -9,6 +9,7 @@ import app.core.model.ConversationPeer
 import app.core.model.ConversationSource
 import app.core.model.ConversationState
 import app.core.model.Message
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import app.core.model.MessageMedia
 import app.core.model.Photo
@@ -72,6 +73,7 @@ class ChatStore(
             db.messages().clearAll()
             db.conversations().clearAll()
             db.syncState().clearAll()
+            db.cautionHidden().clearAll()
         }
     }
 
@@ -81,6 +83,7 @@ class ChatStore(
             db.messages().clearExcept(account)
             db.conversations().clearExcept(account)
             db.syncState().clearExcept(account)
+            db.cautionHidden().clearExcept(account)
         }
     }
 
@@ -173,10 +176,13 @@ object ChatMapping {
             errorCode = null,
             confirmToken = null,
             cachedAt = now,
+            caution = m.caution?.takeIf { it != MessageCaution.Unknown }?.wire,
         )
     }
 
     fun media(row: MessageEntity): MessageMedia? = decode(MessageMedia.serializer(), row.mediaJson)
+
+    fun mediaJson(media: MessageMedia?): String? = encode(MessageMedia.serializer(), media)
 
     fun call(row: MessageEntity): CallLine? = decode(CallLine.serializer(), row.callJson)
 

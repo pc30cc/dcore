@@ -130,7 +130,7 @@ class ProfileDetailsChromeTest {
         compose.waitForIdle()
         // The sheet's row (its window is the newest): it closes the sheet and reports.
         val reported = reports
-        compose.onAllNodesWithText("Report ⁨Negar⁩").onLast().performClick()
+        compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().performClick()
         compose.waitForIdle()
         assertEquals(reported + 1, reports)
     }
@@ -176,11 +176,11 @@ class ProfileDetailsChromeTest {
             show(dark)
             closeBounds()
             // The app bar's heading is not up while the first screen is.
-            compose.onAllNodesWithText("⁨Negar⁩, 27").assertCountEquals(0)
+            compose.onAllNodesWithText("\u2068Negar\u2069, 27").assertCountEquals(0)
             compose.onNode(hasScrollAction()).performScrollToIndex(1)
             compose.waitForIdle()
             closeBounds()
-            compose.onAllNodesWithText("⁨Negar⁩, 27").assertCountEquals(1)
+            compose.onAllNodesWithText("\u2068Negar\u2069, 27").assertCountEquals(1)
             scrolled = 0.dp
             if (!dark) compose.onNode(hasScrollAction()).performScrollToIndex(0)
             compose.waitForIdle()

@@ -1,6 +1,8 @@
 package app.core.sync
 
 import app.core.cache.CacheDatabase
+import app.core.cache.CautionHiddenDao
+import app.core.cache.CautionHiddenEntity
 import app.core.cache.ChatMapping
 import app.core.cache.ChatStore
 import app.core.cache.MessageEntity
@@ -11,9 +13,11 @@ import app.core.cache.SyncKeys
 import app.core.cache.SyncStateEntity
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.model.GifItem
 import app.core.model.Id
 import app.core.model.Message
 import app.core.model.MessageKind
+import app.core.model.MessageMedia
 import app.core.model.MessagesPage
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
@@ -22,6 +26,7 @@ import app.core.net.ApiError
 import app.core.net.ServerApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -78,6 +83,10 @@ class MessageRepository(
     private val clock: Clock = Clock.System,
     private val newClientId: () -> String = { UUID.randomUUID().toString() },
     private val diag: Diag = Diag.Android,
+    /** Recordings: their upload before the send, their file after it. None: a voice row cannot be sent. */
+    private val voice: VoiceOutbox? = null,
+    /** Photos, as [voice] is for recordings. None: a photo row cannot be sent. */
+    private val photos: PhotoOutbox? = null,
 ) {
     /** One read at a time per thread: two overlapping reads would each move the cursor. */
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -105,6 +114,18 @@ class MessageRepository(
 
     fun observeMarks(account: PublicUid, conversationId: Id): Flow<List<MessageEntity>> =
         store.observe(emptyList()) { it.messages().observeMarks(account, conversationId) }
+
+    /** The server ids of the words of care the person put away. */
+    fun observeHiddenCautions(account: PublicUid): Flow<Set<Long>> =
+        store.observe(emptyList()) { it.cautionHidden().observe(account) }.map { it.toSet() }
+
+    /** Puts a word of care away for good; the newest [CautionHiddenDao.KEEP] are kept. */
+    suspend fun hideCaution(account: PublicUid, serverId: Long) {
+        store.write("hide caution") { db ->
+            db.cautionHidden().upsert(CautionHiddenEntity(account, serverId, clock.nowMillis()))
+            db.cautionHidden().trim(account)
+        }
+    }
 
     suspend fun syncState(account: PublicUid, conversationId: Id): SyncStateEntity? =
         store.read("sync state") { it.syncState().get(account, SyncKeys.thread(conversationId)) }
@@ -300,6 +321,25 @@ class MessageRepository(
     }
 
     /**
+     * A view-once photo was opened (by the peer, or on another of this
+     * account's phones), or [expired] unopened: its bubble says so from now
+     * on. A row this phone does not hold is left to the next read of the thread.
+     */
+    suspend fun markOpened(account: PublicUid, conversationId: Id, messageId: Id, expired: Boolean = false) {
+        val serverId = ChatMapping.idOf(messageId) ?: return
+        lockFor(conversationId).withLock {
+            store.write("view once opened") { db ->
+                val key = db.messages().keysByServerId(account, conversationId, listOf(serverId)).firstOrNull() ?: return@write
+                val row = db.messages().get(account, key.localId) ?: return@write
+                val media = ChatMapping.media(row) ?: return@write
+                if (!media.viewOnce || media.opened || media.expired) return@write
+                val marked = if (expired) media.copy(expired = true) else media.copy(opened = true)
+                db.messages().upsert(listOf(row.copy(mediaJson = ChatMapping.mediaJson(marked))))
+            }
+        }
+    }
+
+    /**
      * Merges server rows into one thread, in the caller's transaction. A row
      * that names another conversation is not this thread's, however it got
      * into the answer.
@@ -389,7 +429,44 @@ class MessageRepository(
      * before any request is made, and survives the process dying before one
      * is.
      */
-    suspend fun enqueue(account: PublicUid, conversationId: Id, kind: MessageKind, body: String?, refId: Long? = null): String? {
+    suspend fun enqueue(account: PublicUid, conversationId: Id, kind: MessageKind, body: String?, refId: Long? = null): String? =
+        enqueueRow(account, conversationId, kind, body, refId, media = null)
+
+    /**
+     * A voice message to the outbox: its recording at [local] (this phone's
+     * file, kept until it is sent or discarded), uploaded by [deliver]
+     * before the send.
+     */
+    suspend fun enqueueVoice(account: PublicUid, conversationId: Id, local: String, mime: String, durationMs: Long): String? =
+        enqueueRow(account, conversationId, MessageKind.Voice, null, null, MessageMedia(mime = mime, durationMs = durationMs, local = local))
+
+    /**
+     * A photo message to the outbox: its picture at [local] (this phone's
+     * file, already scaled and re-encoded, [width] × [height]), uploaded by
+     * [deliver] before the send.
+     */
+    suspend fun enqueuePhoto(
+        account: PublicUid,
+        conversationId: Id,
+        local: String,
+        mime: String,
+        width: Int,
+        height: Int,
+        viewOnce: Boolean = false,
+    ): String? = enqueueRow(
+        account, conversationId, MessageKind.Image, null, null,
+        MessageMedia(mime = mime, w = width, h = height, local = local, viewOnce = viewOnce),
+    )
+
+    /**
+     * A GIF message to the outbox: [gif]'s id is the body the server takes;
+     * its animated file and size draw the bubble until the server's copy
+     * of the message replaces it.
+     */
+    suspend fun enqueueGif(account: PublicUid, conversationId: Id, gif: GifItem): String? =
+        enqueueRow(account, conversationId, MessageKind.Gif, gif.id, null, MessageMedia(url = gif.anim, mime = GIF_MIME, w = gif.w, h = gif.h))
+
+    private suspend fun enqueueRow(account: PublicUid, conversationId: Id, kind: MessageKind, body: String?, refId: Long?, media: MessageMedia?): String? {
         val clientId = newClientId()
         val localId = "l:$clientId"
         val now = clock.nowMillis()
@@ -403,7 +480,7 @@ class MessageRepository(
             kind = kind.wire,
             body = body,
             refId = refId,
-            mediaJson = null,
+            mediaJson = ChatMapping.mediaJson(media),
             callJson = null,
             at = now,
             sortKey = MessageEntity.PENDING_SORT_FLOOR + now,
@@ -442,12 +519,23 @@ class MessageRepository(
             }
         }
         val kind = ChatMapping.kind(row)
+        val mediaId = if (kind.carriesFile()) {
+            when (val uploaded = uploadFile(account, row, kind)) {
+                is Uploaded.Done -> uploaded.mediaId
+                is Uploaded.Failed -> return uploaded.outcome
+            }
+        } else {
+            null
+        }
+        val viewOnce = kind == MessageKind.Image && ChatMapping.media(row)?.viewOnce == true
         val request = SendMessageRequest(
             clientId = clientId,
             kind = kind,
             body = row.body,
             refId = row.refId?.toString(),
+            mediaId = mediaId,
             confirm = row.confirmToken?.takeIf { row.sendState == SendState.PENDING.code },
+            viewOnce = true.takeIf { viewOnce },
         )
         val answer = try {
             api.sendMessage(row.conversationId, request)
@@ -456,10 +544,89 @@ class MessageRepository(
             // the truth, and a resume sends again with the same client id.
             throw e
         } catch (e: ApiError) {
+            if (mediaId != null && e.code == ProblemCodes.UPLOAD_MISSING) return uploadAgain(account, row)
             return refused(account, row, e)
+        }
+        // This phone's file becomes the played (or shown) copy of what was sent.
+        val sentMedia = answer.message.media?.id
+        val local = ChatMapping.media(row)?.local
+        if (sentMedia != null && local != null) {
+            when {
+                kind == MessageKind.Voice -> voice?.sent(local, sentMedia)
+                // A view-once photo is not kept here either: the sender sees its card, never the picture again.
+                kind == MessageKind.Image && viewOnce -> photos?.discard(local)
+                kind == MessageKind.Image -> photos?.sent(local, sentMedia)
+                else -> Unit
+            }
         }
         confirm(account, row, answer.message)
         return SendOutcome.Sent(answer.message)
+    }
+
+    private sealed interface Uploaded {
+        data class Done(val mediaId: Id) : Uploaded
+        data class Failed(val outcome: SendOutcome) : Uploaded
+    }
+
+    /** A voice or photo message: its file goes up before the send. */
+    private fun MessageKind.carriesFile(): Boolean = this == MessageKind.Voice || this == MessageKind.Image
+
+    /**
+     * A voice or photo row's file on the server: uploaded before (its media
+     * id is in the row), or now, and the id written to the row so a retry, or
+     * a resume after the process died, sends the same one.
+     */
+    private suspend fun uploadFile(account: PublicUid, row: MessageEntity, kind: MessageKind): Uploaded {
+        val media = ChatMapping.media(row) ?: return Uploaded.Failed(lost(account, row, kind))
+        media.id?.let { return Uploaded.Done(it) }
+        val local = media.local ?: return Uploaded.Failed(lost(account, row, kind))
+        val durationMs = media.durationMs
+        val mediaId = try {
+            when {
+                kind == MessageKind.Voice && voice != null && durationMs != null -> voice.upload(row.conversationId, local, media.mime, durationMs)
+                kind == MessageKind.Image && photos != null -> photos.upload(row.conversationId, local, media.mime)
+                else -> return Uploaded.Failed(lost(account, row, kind))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiError) {
+            return Uploaded.Failed(refused(account, row, e))
+        } catch (e: java.io.IOException) {
+            // The file is gone (storage cleared): nothing to send.
+            diag.warn(AREA, "${kind.wire} file unreadable in ${Diag.id(row.conversationId)}: ${e.javaClass.simpleName}")
+            return Uploaded.Failed(lost(account, row, kind))
+        }
+        store.write("media uploaded") { db ->
+            val current = db.messages().get(account, row.localId) ?: return@write
+            if (current.sendState != SendState.PENDING.code) return@write
+            db.messages().upsert(listOf(current.copy(mediaJson = ChatMapping.mediaJson(media.copy(id = mediaId)))))
+        }
+        return Uploaded.Done(mediaId)
+    }
+
+    /** A voice or photo row whose file this phone no longer has: it fails for good (the person can only delete it). */
+    private suspend fun lost(account: PublicUid, row: MessageEntity, kind: MessageKind): SendOutcome {
+        val code = if (kind == MessageKind.Image) ChatErrors.PHOTO_LOST else ChatErrors.RECORDING_LOST
+        store.write("media lost") { db ->
+            val current = db.messages().get(account, row.localId) ?: return@write
+            db.messages().upsert(listOf(current.copy(sendState = SendState.FAILED.code, errorCode = code, confirmToken = null)))
+        }
+        return SendOutcome.Refused(code)
+    }
+
+    /**
+     * The server no longer has the upload the row names (its send window
+     * passed): the next attempt uploads the file again.
+     */
+    private suspend fun uploadAgain(account: PublicUid, row: MessageEntity): SendOutcome {
+        store.write("media again") { db ->
+            val current = db.messages().get(account, row.localId) ?: return@write
+            val media = ChatMapping.media(current) ?: return@write
+            db.messages().upsert(listOf(current.copy(mediaJson = ChatMapping.mediaJson(media.copy(id = null)), errorCode = ChatErrors.NETWORK)))
+        }
+        diag.info(AREA, "media upload gone in ${Diag.id(row.conversationId)}; uploading again")
+        // The usual backoff: a server that keeps saying so is not asked in a tight loop.
+        return SendOutcome.RetryLater(null)
     }
 
     private suspend fun refused(account: PublicUid, row: MessageEntity, e: ApiError): SendOutcome {
@@ -569,7 +736,8 @@ class MessageRepository(
                     (it.clientId == null || it.clientId == current.clientId) &&
                     it.cachedAt >= current.cachedAt &&
                     it.refId == current.refId &&
-                    it.body.orEmpty() == current.body.orEmpty()
+                    it.body.orEmpty() == current.body.orEmpty() &&
+                    sameRecording(it, current)
             } ?: return Earlier.None
         dao.delete(account, listOf(twin.localId))
         dao.upsert(
@@ -626,6 +794,8 @@ class MessageRepository(
                     listOf(
                         current.copy(
                             serverId = serverId,
+                            // A recording's id and length as the server has them.
+                            mediaJson = if (echo.media != null) ChatMapping.mediaJson(echo.media) else current.mediaJson,
                             at = echo.at.toEpochMilli(),
                             sortKey = serverId,
                             sendState = SendState.SENT.code,
@@ -719,15 +889,45 @@ class MessageRepository(
 
     /** The person gave up on an unsent message. Only an unsent row can go. */
     suspend fun discard(account: PublicUid, localId: String) {
-        store.write("discard") { db ->
-            val row = db.messages().get(account, localId) ?: return@write
-            if (row.sendState == SendState.SENT.code && row.serverId != null) return@write
+        val gone = store.write("discard") { db ->
+            val row = db.messages().get(account, localId) ?: return@write null
+            if (row.sendState == SendState.SENT.code && row.serverId != null) return@write null
             db.messages().delete(account, listOf(localId))
+            ChatMapping.media(row)?.local?.let { ChatMapping.kind(row) to it }
+        } ?: return
+        // A file never sent leaves the phone with its bubble.
+        val (kind, local) = gone
+        when (kind) {
+            MessageKind.Voice -> voice?.discard(local)
+            MessageKind.Image -> photos?.discard(local)
+            else -> Unit
         }
+    }
+
+    /** The recordings the outbox still holds (pending or failed): the files of any other can go. */
+    suspend fun outboxRecordings(account: PublicUid): Set<String> = outboxFiles(account, MessageKind.Voice)
+
+    /** The photos the outbox still holds (pending or failed), as [outboxRecordings]. */
+    suspend fun outboxPhotos(account: PublicUid): Set<String> = outboxFiles(account, MessageKind.Image)
+
+    private suspend fun outboxFiles(account: PublicUid, kind: MessageKind): Set<String> =
+        store.read("outbox files") { it.messages().outbox(account) }.orEmpty()
+            .filter { ChatMapping.kind(it) == kind }
+            .mapNotNull { ChatMapping.media(it)?.local }
+            .toSet()
+
+    /** A voice or photo message is its file: a twin from history is only the one this row uploaded. */
+    private fun sameRecording(twin: MessageEntity, row: MessageEntity): Boolean {
+        if (!ChatMapping.kind(row).carriesFile()) return true
+        val uploaded = ChatMapping.media(row)?.id ?: return false
+        return ChatMapping.media(twin)?.id == uploaded
     }
 
     companion object {
         private const val AREA = "Sync"
+
+        /** A GIF's animated file, as the media host serves it. */
+        const val GIF_MIME = "image/webp"
 
         /** The first read of a thread and every page back. */
         const val PAGE = 50

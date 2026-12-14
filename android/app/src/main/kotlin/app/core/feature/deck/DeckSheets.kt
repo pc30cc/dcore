@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,6 +57,7 @@ import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.model.BoostKind
 import app.core.model.Catalog
 import app.core.model.DiscoveryPreferences
 import app.core.model.FieldDef
@@ -71,6 +73,7 @@ import app.core.ui.components.AppSlider
 import app.core.ui.components.AppSwitch
 import app.core.ui.components.ChipRow
 import app.core.ui.components.ChoiceChip
+import app.core.ui.components.ChoiceKind
 import app.core.ui.components.HelperLine
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
@@ -105,6 +108,41 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
 private fun SheetTitle(text: String, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     Text(text, style = t.type.h2, color = t.colors.text, modifier = modifier.semantics { heading() })
+}
+
+/**
+ * The bolt with spotlights in the wallet: a boost (more visible nearby) or a
+ * spotlight (first in line for people nearby, from the wallet; how many are
+ * left said), each 30 minutes, one row each.
+ */
+@Composable
+fun BoostChoiceSheet(spotlights: Int, number: (Int) -> String, onChoose: (BoostKind) -> Unit, onDismiss: () -> Unit) {
+    Sheet(onDismiss) {
+        SheetTitle(brandString(R.string.deck_boost_choice_title))
+        Spacer(Modifier.height(SheetLayout.lineGap))
+        BoostChoiceRow(brandString(R.string.deck_boost_choice_boost), brandString(R.string.deck_boost_choice_boost_line)) { onChoose(BoostKind.Boost) }
+        HorizontalDivider(thickness = 1.dp, color = AppTheme.template.colors.line)
+        BoostChoiceRow(
+            brandString(R.string.deck_boost_choice_spotlight),
+            brandString(R.string.deck_boost_choice_spotlight_line, number(spotlights)),
+        ) { onChoose(BoostKind.Spotlight) }
+    }
+}
+
+@Composable
+private fun BoostChoiceRow(title: String, line: String, onClick: () -> Unit) {
+    val t = AppTheme.template
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = SheetLayout.row)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = SheetLayout.choicePadding),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = t.type.bodyStrong, color = t.colors.text)
+        Text(line, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.padding(top = SheetLayout.choiceLineGap))
+    }
 }
 
 /**
@@ -314,6 +352,7 @@ fun FiltersSheet(
     var wholeCountry by remember(preferences) { mutableStateOf(start.wholeCountry) }
     var ages by remember(preferences) { mutableStateOf(start.ageMin.toFloat()..start.ageMax.toFloat()) }
     var verifiedOnly by remember(preferences) { mutableStateOf(start.verifiedOnly) }
+    var active by remember(preferences) { mutableIntStateOf(start.activeWithinDays.takeIf { it in ACTIVE_DAYS } ?: 0) }
     var intents by remember(preferences) { mutableStateOf(start.intents.toSet()) }
     var picking by remember { mutableStateOf<FieldDef?>(null) }
     var pickingRange by remember { mutableStateOf<FieldDef?>(null) }
@@ -334,6 +373,7 @@ fun FiltersSheet(
                     wholeCountry = defaults.wholeCountry
                     ages = defaults.ageMin.toFloat()..defaults.ageMax.toFloat()
                     verifiedOnly = defaults.verifiedOnly
+                    active = defaults.activeWithinDays
                     intents = defaults.intents.toSet()
                     chosen = emptyMap()
                 },
@@ -373,6 +413,15 @@ fun FiltersSheet(
             endText = number(ages.endInclusive.roundToInt()),
         )
         SwitchRow(brandString(R.string.filters_verified_only), verifiedOnly) { verifiedOnly = it }
+        Separator()
+
+        // People active lately; "online now" is Explore's list, which a deck built ahead could not keep up with.
+        SliderHeader(brandString(R.string.filters_active), activeLabel(active))
+        ChipRow(Modifier.padding(top = Space.sm), group = true) {
+            (listOf(0) + ACTIVE_DAYS).forEach { days ->
+                ChoiceChip(activeLabel(days), selected = active == days, onClick = { active = days }, kind = ChoiceKind.Single)
+            }
+        }
 
         if (advancedFields.isNotEmpty() || intentions.isNotEmpty()) {
             Separator()
@@ -422,6 +471,7 @@ fun FiltersSheet(
                         ageMin = min.takeIf { it != start.ageMin },
                         ageMax = max.takeIf { it != start.ageMax },
                         verifiedOnly = verifiedOnly.takeIf { it != start.verifiedOnly },
+                        activeWithinDays = active.takeIf { it != start.activeWithinDays },
                         intents = Intention.entries.filter { it in intents }.takeIf { intents != start.intents.toSet() },
                         filters = filtersPatch(chosen, start.filters, advancedFields, advanced),
                     ),
@@ -565,6 +615,18 @@ internal fun filtersPatch(
     return mine.takeIf { it != before.filterKeys { key -> key in free } }
 }
 
+/** The "active recently" choices besides everyone (0), in days. */
+internal val ACTIVE_DAYS = listOf(1, 3, 7)
+
+/** «همه», «امروز», «۳ روز اخیر», «این هفته». */
+@Composable
+internal fun activeLabel(days: Int): String = when (days) {
+    1 -> brandString(R.string.filters_active_today)
+    3 -> brandString(R.string.filters_active_3d, rememberNumbers()(3))
+    7 -> brandString(R.string.filters_active_week)
+    else -> brandString(R.string.filters_active_any)
+}
+
 /** A filter's row: its label, the «اشتراک» pill when [paid] names it, its value in `--text-3` and a chevron (52 dp). */
 @Composable
 private fun ChoiceRow(label: String, value: String, paid: String? = null, onClick: () -> Unit) {
@@ -657,6 +719,8 @@ private object SheetLayout {
     val moreBottom = 2.dp
     val applyGap = 18.dp
     val row = 52.dp
+    val choicePadding = 12.dp
+    val choiceLineGap = 2.dp
     val chevron = 20.dp
     val liked = 228.dp
     val likedAlignment = androidx.compose.ui.BiasAlignment(0f, -0.64f)

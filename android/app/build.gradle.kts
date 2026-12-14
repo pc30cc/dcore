@@ -253,6 +253,15 @@ android {
         resValue("color", "brand_gradient_end", brandString("colors.gradientEnd.light") ?: requireBrandString("colors.brand.light"))
 
         buildConfigField("String", "BRAND_ID", literal(brandJsonId))
+        // The invite links' host (`https://<host>/i/<code>`), a verified App Link: the platform reads it from the
+        // manifest, so it is the one host fixed at build time (`-PlinksHost` or `LINKS_HOST`, else brand.json
+        // `domains.links`).
+        val linksHost = buildValue("linksHost", "LINKS_HOST") ?: requireBrandString("domains.links")
+        if (!Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$").matches(linksHost)) {
+            throw GradleException("the links host must be a host name, got '$linksHost'")
+        }
+        manifestPlaceholders["linksHost"] = linksHost
+        buildConfigField("String", "LINKS_HOST", literal(linksHost))
         // The signed origins list (net/origins): the keys it may be signed
         // with (`kid:key`, comma-separated) and its published copies
         // (space-separated). Public values, the same in both stores.
@@ -746,10 +755,37 @@ val brandFonts = tasks.register<BrandFonts>("brandFonts") {
     outputDir.set(layout.buildDirectory.dir("generated/brandFonts"))
 }
 
+// MARK: - BuildConfig names
+//
+// Everything in BuildConfig ships readable in the APK. A field whose name says
+// it holds a secret fails the build; the public values (the origins and store
+// public keys, the Firebase client values, the web client id) never match.
+
+abstract class CheckBuildConfigNames : DefaultTask() {
+    @get:Input abstract val fieldNames: SetProperty<String>
+    @get:Input abstract val variantName: Property<String>
+
+    @TaskAction
+    fun check() {
+        val forbidden = Regex("SECRET|PASSWORD|PRIVATE|API_KEY_SERVER", RegexOption.IGNORE_CASE)
+        val found = fieldNames.get().filter { forbidden.containsMatchIn(it) }.sorted()
+        if (found.isNotEmpty()) {
+            throw GradleException("BuildConfig of ${variantName.get()} has fields named like secrets: ${found.joinToString()}. Secrets stay on the server.")
+        }
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(brandWelcomeAssets, BrandWelcomeAssets::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(brandFonts, BrandFonts::outputDir)
+        val variantTitle = variant.name.replaceFirstChar { it.uppercase() }
+        val fields = variant.buildConfigFields
+        val check = tasks.register<CheckBuildConfigNames>("check${variantTitle}BuildConfigNames") {
+            variantName.set(variant.name)
+            if (fields != null) fieldNames.set(fields.keySet()) else fieldNames.set(emptySet())
+        }
+        tasks.matching { it.name == "pre${variantTitle}Build" }.configureEach { dependsOn(check) }
     }
 }
 
@@ -810,6 +846,7 @@ dependencies {
     // Photos: memory and disk cache, downsampling, crossfade (media/ImageLoading).
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.gif)
 
     // Calls: WebRTC through LiveKit's SDK (feature/call: LiveKitRoom, VideoView
     // and CallVideoEncoding are the only files that name it).
@@ -824,6 +861,8 @@ dependencies {
     "playImplementation"(libs.play.integrity)
     // Play's Age Signals (beta): the age band Play holds, checked once at sign-up (store/PlayAgeSignals).
     "playImplementation"(libs.play.age.signals)
+    // The Play install referrer (an invite link's code): Play only.
+    "playImplementation"(libs.install.referrer)
     // Sign in with Google (Credential Manager) and the SMS Retriever: Google
     // Play services APIs, so the Play build only.
     "playImplementation"(libs.androidx.credentials)

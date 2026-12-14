@@ -72,6 +72,10 @@ data class ConversationEvent(
 @Serializable
 data class ConversationEndEvent(val conversationId: Id)
 
+/** `message_opened`: the recipient opened a view-once photo. */
+@Serializable
+data class MessageOpenedEvent(val conversationId: Id, val messageId: Id)
+
 /** `like`: someone liked the account. [from] only with see-likes, or for a super like. */
 @Serializable
 data class LikeEvent(
@@ -103,6 +107,7 @@ data class PhotoModeration(
 data class PromptModeration(
     val position: Int,
     val status: TextState = TextState.Unknown,
+    val rejectReason: String? = null,
 )
 
 /** `profile`: moderation results for the account's own profile. */
@@ -110,6 +115,11 @@ data class PromptModeration(
 data class ProfileEvent(
     val photo: PhotoModeration? = null,
     val textState: TextState? = null,
+    /** While [textState] is rejected: why, in the person's language. */
+    val textRejectReason: String? = null,
+    /** The team replaced the name with this one, and why. */
+    val name: String? = null,
+    val nameRejectReason: String? = null,
     val prompts: List<PromptModeration>? = null,
     val verification: VerificationStatus? = null,
     /** The team decided on a profile waiting for review: what to change, or why it was not accepted. */
@@ -180,6 +190,7 @@ sealed interface RealtimeEvent {
     data class PeerTyping(override val id: Id, override val at: Instant?, val typing: TypingEvent) : RealtimeEvent
     data class ConversationChanged(override val id: Id, override val at: Instant?, val change: ConversationEvent) : RealtimeEvent
     data class ConversationEnded(override val id: Id, override val at: Instant?, val conversationId: Id) : RealtimeEvent
+    data class MessageOpened(override val id: Id, override val at: Instant?, val opened: MessageOpenedEvent) : RealtimeEvent
     data class LikeReceived(override val id: Id, override val at: Instant?, val like: LikeEvent) : RealtimeEvent
     data class RequestReceived(override val id: Id, override val at: Instant?, val request: IncomingRequest) : RealtimeEvent
     data class CallChanged(override val id: Id, override val at: Instant?, val call: Call) : RealtimeEvent
@@ -203,6 +214,7 @@ object RealtimeTypes {
     const val TYPING = "typing"
     const val CONVERSATION = "conversation"
     const val CONVERSATION_END = "conversation_end"
+    const val MESSAGE_OPENED = "message_opened"
     const val LIKE = "like"
     const val REQUEST = "request"
     const val CALL = "call"
@@ -238,6 +250,7 @@ object RealtimeEvents {
                 RealtimeTypes.CONVERSATION -> RealtimeEvent.ConversationChanged(id, at, read(ConversationEvent.serializer(), d))
                 RealtimeTypes.CONVERSATION_END ->
                     RealtimeEvent.ConversationEnded(id, at, read(ConversationEndEvent.serializer(), d).conversationId)
+                RealtimeTypes.MESSAGE_OPENED -> RealtimeEvent.MessageOpened(id, at, read(MessageOpenedEvent.serializer(), d))
                 RealtimeTypes.LIKE -> RealtimeEvent.LikeReceived(id, at, read(LikeEvent.serializer(), d))
                 RealtimeTypes.REQUEST -> RealtimeEvent.RequestReceived(id, at, read(RequestEvent.serializer(), d).request)
                 RealtimeTypes.CALL -> RealtimeEvent.CallChanged(id, at, read(Call.serializer(), d))

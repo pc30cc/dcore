@@ -2,11 +2,15 @@
 
 package app.core.feature.profile
 
+import app.core.feature.card.heightFact
+import app.core.feature.card.LocalDistanceUnit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -15,12 +19,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.R
 import app.core.feature.onboarding.FieldAnswer
+import app.core.feature.onboarding.OnboardingViewModel
 import app.core.feature.onboarding.PromptPickSheet
 import app.core.feature.onboarding.atChoiceLimit
 import app.core.feature.onboarding.choicesHint
@@ -30,6 +40,7 @@ import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
+import app.core.media.LocalProfileVoice
 import app.core.model.Catalog
 import app.core.model.FieldDef
 import app.core.model.OwnProfile
@@ -46,6 +57,21 @@ import app.core.ui.components.SheetBody
 import app.core.ui.components.SliderLabel
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import app.core.i18n.Countries
+import app.core.i18n.JobTitles
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import app.core.ui.icons.AppIcons
+import app.core.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -53,10 +79,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun fieldValueText(field: FieldDef, value: ProfileFieldValue?, language: AppLanguage, separator: String): String? = when (field.kind) {
     "number" -> value?.number?.let { n ->
-        if (field.isCentimetres()) brandString(R.string.profile_fact_cm, Numerals.format(n, language)) else numberText(field, n, language)
+        if (field.isCentimetres()) heightFact(n, LocalDistanceUnit.current) { Numerals.format(it, language) } else numberText(field, n, language)
     }
     "single" -> field.options.firstOrNull { it.id == value?.option }?.label
     "multi" -> value?.options.orEmpty().mapNotNull { id -> field.options.firstOrNull { it.id == id }?.label }.takeIf { it.isNotEmpty() }?.joinToString(separator)
+    "country" -> value?.text?.takeIf { it.isNotBlank() }?.let { Countries.name(it, language) }
     else -> value?.text?.takeIf { it.isNotBlank() }
 }
 
@@ -72,8 +99,11 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
     // A sheet whose save is on its way stays until the server answers: closed then, what was written would be lost unsaid.
     val dismiss = { if (!saving) close() }
     val questions = catalog.prompts.filter { it.category != VOICE_CATEGORY }
+    val voiceQuestions = catalog.prompts.filter { it.category == VOICE_CATEGORY }
     val prompts = model.prompts()
     val answered = model.answered()
+    val draft by model.draft.collectAsStateWithLifecycle()
+    val player = LocalProfileVoice.current
     val scope = rememberCoroutineScope()
     val open by rememberUpdatedState(sheet)
     // Why the last save of the open sheet did not go through; cleared when another sheet opens.
@@ -128,8 +158,49 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 onDismiss = dismiss,
             )
         }
+        EditSheet.PickVoice -> PromptPickSheet(
+            catalog = voiceQuestions,
+            answered = answered.map { it.promptId }.toSet(),
+            current = null,
+            onPick = { id -> onSheet(EditSheet.Voice(id, null)) },
+            onDismiss = close,
+        )
+        is EditSheet.Voice -> {
+            val replacing = sheet.position?.let { p -> model.voicePrompts().firstOrNull { it.position == p } }
+            val question = voiceQuestions.firstOrNull { it.id == sheet.promptId }?.text
+            // Closing throws away what was recorded and not saved, and stops what plays.
+            val leave = {
+                if (!saving) {
+                    model.discardVoice()
+                    player?.stop()
+                    close()
+                }
+            }
+            VoiceAnswerSheet(
+                question = question ?: brandString(R.string.edit_prompt_retired),
+                retired = question == null,
+                existing = replacing,
+                draft = draft,
+                saving = saving,
+                error = error,
+                player = player,
+                takeFile = model::takeFile,
+                onRecord = { model.startVoice() },
+                onStop = model::stopVoice,
+                onAgain = model::discardVoice,
+                onSave = {
+                    player?.stop()
+                    saveThen { model.saveVoicePrompt(sheet.promptId, replacing) }
+                },
+                onRemove = {
+                    player?.stop()
+                    replacing?.let { prompt -> saveThen { model.removePrompt(prompt) } }
+                },
+                onDismiss = leave,
+            )
+        }
         is EditSheet.Field -> {
-            val field = model.fields().firstOrNull { it.id == sheet.fieldId }
+            val field = model.field(sheet.fieldId)
             if (field == null) {
                 close()
             } else {
@@ -138,12 +209,71 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 }
             }
         }
-        EditSheet.Job -> TextSheet(brandString(R.string.edit_work), profile.job.orEmpty(), EditProfileModel.JOB_MAX, area = false, saving = saving, error = error, onDismiss = dismiss) {
-            saveThen { model.saveJob(it) }
+        is EditSheet.SensitiveAsk -> ConsentSheet(
+            title = brandString(R.string.edit_sensitive_ask_title),
+            body = brandString(R.string.edit_sensitive_ask_body),
+            action = brandString(R.string.edit_sensitive_allow),
+            saving = saving,
+            error = error,
+            onDismiss = dismiss,
+        ) {
+            val started = sheet
+            scope.launch {
+                val outcome = model.allowSensitive()
+                if (open != started) return@launch
+                when (outcome) {
+                    // Allowed: on to the field it was asked for.
+                    SaveOutcome.Saved -> onSheet(EditSheet.Field(sheet.fieldId))
+                    is SaveOutcome.Failed -> failed = outcome.text
+                    SaveOutcome.NotSent -> Unit
+                }
+            }
+        }
+        EditSheet.SensitiveWithdraw -> ConsentSheet(
+            title = brandString(R.string.edit_sensitive_withdraw_title),
+            body = brandString(R.string.edit_sensitive_withdraw_body),
+            action = brandString(R.string.edit_sensitive_withdraw_confirm),
+            saving = saving,
+            error = error,
+            onDismiss = dismiss,
+        ) { saveThen { model.withdrawSensitive() } }
+        EditSheet.Name -> TextSheet(brandString(R.string.edit_name), profile.name, OnboardingViewModel.NAME_MAX, area = false, saving = saving, error = error, onDismiss = dismiss) {
+            saveThen { model.saveName(it) }
+        }
+        EditSheet.Job -> {
+            val language = screenLanguage()
+            TextSheet(
+                brandString(R.string.edit_work),
+                profile.job.orEmpty(),
+                EditProfileModel.JOB_MAX,
+                area = false,
+                saving = saving,
+                error = error,
+                onDismiss = dismiss,
+                suggest = { JobTitles.suggest(it, language) },
+            ) { saveThen { model.saveJob(it) } }
         }
         EditSheet.About -> TextSheet(brandString(R.string.edit_bio), profile.about.orEmpty(), model.aboutMax(), area = true, saving = saving, error = error, onDismiss = dismiss) {
             saveThen { model.saveAbout(it) }
         }
+        EditSheet.Instagram -> LinkSheet(
+            title = brandString(R.string.edit_link_instagram),
+            initial = profile.links?.instagram?.let { "@$it" }.orEmpty(),
+            hint = brandString(R.string.edit_link_instagram_hint),
+            saving = saving,
+            error = error,
+            onDismiss = dismiss,
+            onRemove = profile.links?.instagram?.let { { saveThen { model.saveInstagram("") } } },
+        ) { saveThen { model.saveInstagram(it) } }
+        EditSheet.Spotify -> LinkSheet(
+            title = brandString(R.string.edit_link_spotify),
+            initial = profile.links?.spotifyUrl.orEmpty(),
+            hint = brandString(R.string.edit_link_spotify_hint),
+            saving = saving,
+            error = error,
+            onDismiss = dismiss,
+            onRemove = profile.links?.spotify?.let { { saveThen { model.saveSpotify("") } } },
+        ) { saveThen { model.saveSpotify(it) } }
     }
 }
 
@@ -189,6 +319,16 @@ private fun AnswerSheet(
 }
 
 /** One catalogue field: a slider for a number, chips for choices (several for a multiple one), a field for a text; «ذخیره». */
+/** A consent asked or withdrawn: what it means, and the one action. */
+@Composable
+private fun ConsentSheet(title: String, body: String, action: String, saving: Boolean, error: String?, onDismiss: () -> Unit, onAction: () -> Unit) {
+    AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
+        SheetBody(title = title, body = body, action = action, onAction = onAction, actionLoading = saving) {
+            error?.let { HelperLine(it, error = true) }
+        }
+    }
+}
+
 @Composable
 private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (FieldAnswer) -> Unit) {
     val language = screenLanguage()
@@ -237,6 +377,7 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
                         }
                     }
                 }
+                "country" -> CountryChoice(text, language) { text = it }
                 else -> AppTextField(value = text, onValueChange = { text = it }, maxLength = FIELD_TEXT_MAX, placeholder = field.label)
             }
             SaveError(error)
@@ -244,9 +385,59 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
     }
 }
 
+/**
+ * A link: a handle or an address, typed left to right whatever the page's
+ * language, saved as typed (the server reduces it); Remove when one is set.
+ */
+@Composable
+private fun LinkSheet(
+    title: String,
+    initial: String,
+    hint: String,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)?,
+    onSave: (String) -> Unit,
+) {
+    // Keyed on the stored value too: the server reduces what was typed, and the sheet opened again shows what it kept.
+    var text by rememberSaveable(title, initial) { mutableStateOf(initial) }
+    AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
+        SheetBody(title = title, action = brandString(R.string.edit_save), onAction = { onSave(text) }, actionLoading = saving) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                AppTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    maxLength = LINK_MAX,
+                    placeholder = hint,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    modifier = Modifier.testTag(EditTags.LINK_FIELD),
+                )
+            }
+            SaveError(error)
+            if (onRemove != null) {
+                TextAction(brandString(R.string.edit_remove), onRemove, kind = TextActionKind.Destructive, enabled = !saving)
+            }
+        }
+    }
+}
+
+/** A pasted address with its query: longer than any link the server keeps, short enough to type. */
+private const val LINK_MAX = 200
+
 /** The job or the about text: the field, «ذخیره» (an empty one clears it). */
 @Composable
-private fun TextSheet(title: String, initial: String, maxLength: Int, area: Boolean, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun TextSheet(
+    title: String,
+    initial: String,
+    maxLength: Int,
+    area: Boolean,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    suggest: ((String) -> List<String>)? = null,
+    onSave: (String) -> Unit,
+) {
     var text by rememberSaveable(title) { mutableStateOf(initial) }
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
         SheetBody(title = title, action = brandString(R.string.edit_save), onAction = { onSave(text) }, actionLoading = saving) {
@@ -255,7 +446,79 @@ private fun TextSheet(title: String, initial: String, maxLength: Int, area: Bool
             } else {
                 AppTextField(value = text, onValueChange = { text = it }, maxLength = maxLength, placeholder = title)
             }
+            if (suggest != null) {
+                val options = remember(text) { suggest(text).filter { it.length <= maxLength } }
+                Suggestions(options) { text = it }
+            }
             SaveError(error)
+        }
+    }
+}
+
+/**
+ * Titles that fit what is typed so far, under a small "Suggestions" label;
+ * a tap puts one in the field (the person still saves). Nothing while there
+ * is no match.
+ */
+@Composable
+private fun Suggestions(options: List<String>, onPick: (String) -> Unit) {
+    if (options.isEmpty()) return
+    val t = AppTheme.template
+    Column(Modifier.fillMaxWidth().padding(top = EditSheetLayout.hintBottom).testTag("suggestions")) {
+        Text(brandString(R.string.edit_suggestions), style = t.type.bodySm, color = t.colors.text3)
+        options.forEach { option ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = EditSheetLayout.countryRow)
+                    .clickable(role = Role.Button) { onPick(option) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(option, style = t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * A country field's answer: a search over the countries' names (in the
+ * screen's language and in English) and their codes, then the list, the
+ * chosen one first with a check; a tap chooses, a second tap on it clears.
+ */
+@Composable
+private fun CountryChoice(selected: String, language: AppLanguage, onChange: (String) -> Unit) {
+    val t = AppTheme.template
+    var query by rememberSaveable { mutableStateOf("") }
+    val all = remember(language) { Countries.sorted(language) }
+    val shown = remember(query, all, selected) {
+        val q = query.trim().lowercase()
+        val matches = if (q.isEmpty()) all else all.filter { (code, name) ->
+            name.lowercase().contains(q) || Countries.name(code, AppLanguage.EN).lowercase().contains(q) || code.equals(q, ignoreCase = true)
+        }
+        matches.sortedByDescending { it.first == selected }
+    }
+    AppTextField(
+        value = query,
+        onValueChange = { query = it },
+        placeholder = brandString(R.string.auth_country_search),
+        modifier = Modifier.fillMaxWidth().padding(bottom = EditSheetLayout.hintBottom),
+    )
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = EditSheetLayout.countryList)) {
+        items(shown, key = { it.first }) { (code, name) ->
+            val on = code == selected
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = EditSheetLayout.countryRow)
+                    .selectable(selected = on, role = Role.RadioButton) { onChange(if (on) "" else code) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, style = t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
+                if (on) Icon(AppIcons.Check, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(EditSheetLayout.check))
+            }
+        }
+        if (shown.isEmpty()) {
+            item { Text(brandString(R.string.auth_country_none), style = t.type.bodySm, color = t.colors.text3) }
         }
     }
 }
@@ -267,6 +530,9 @@ private object EditSheetLayout {
     val actionsTop = 8.dp
     val actionsGap = 4.dp
     val errorTop = 8.dp
+    val countryList = 320.dp
+    val countryRow = 48.dp
+    val check = 20.dp
 }
 
 private const val VOICE_CATEGORY = "voice"

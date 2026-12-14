@@ -70,6 +70,13 @@ enum class PlanNeed {
     INCOGNITO,
     ADVANCED_FILTERS,
     REWIND,
+    TRAVEL,
+
+    /** The likers passed, seen again. */
+    SECOND_LOOK,
+
+    /** Who viewed the profile. */
+    PROFILE_VIEWS,
 
     /** Out of likes: a plan without a daily limit. */
     MORE_LIKES,
@@ -86,6 +93,9 @@ enum class PlanNeed {
         INCOGNITO -> plan.features.incognito
         ADVANCED_FILTERS -> plan.features.advancedFilters
         REWIND -> plan.features.rewind
+        TRAVEL -> plan.features.travelMode
+        SECOND_LOOK -> plan.features.secondLook
+        PROFILE_VIEWS -> plan.features.profileViews
         MORE_LIKES -> plan.quotas.dailyLikes == PlanQuotas.UNLIMITED
         MORE_SUPERLIKES -> plan.quotas.weeklySuperlikes != 0
         BOOSTS -> plan.quotas.monthlyBoosts != 0

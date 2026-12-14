@@ -37,13 +37,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,8 +64,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.call.CallLineRow
@@ -66,7 +75,9 @@ import app.core.feature.call.callDuration
 import app.core.feature.call.rememberLanguage
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.VoicePlayback
 import app.core.model.ConversationSource
+import app.core.model.ItemKind
 import app.core.model.MessageKind
 import app.core.model.Photo
 import app.core.model.ProblemCodes
@@ -90,7 +101,13 @@ import java.time.Instant
 
 /** The transcript: newest at the bottom, older pages as the person scrolls up. */
 @Composable
-internal fun Transcript(state: ChatUiState, actions: ChatActions, onSheet: (ChatSheet) -> Unit, onVoice: () -> Unit = {}, now: Instant = rememberMinuteNow()) {
+internal fun Transcript(
+    state: ChatUiState,
+    actions: ChatActions,
+    onSheet: (ChatSheet) -> Unit,
+    playback: VoicePlayback? = null,
+    now: Instant = rememberMinuteNow(),
+) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val clock = rememberChatClock()
@@ -135,7 +152,7 @@ internal fun Transcript(state: ChatUiState, actions: ChatActions, onSheet: (Chat
             if (state.typing) item(key = "typing") { TypingBubble(peerName(state)) }
             items(items, key = { it.key }) { item ->
                 when (item) {
-                    is ChatItem.Bubble -> BubbleRow(item, bubbleMax, clock, state, actions, onSheet, onVoice, meta = item.key == newestOwn)
+                    is ChatItem.Bubble -> BubbleRow(item, bubbleMax, clock, state, actions, onSheet, playback?.takeIf { it.key == item.key }, meta = item.key == newestOwn)
                     is ChatItem.Call -> CallLine(item, state)
                     is ChatItem.Day -> ChatSystemLine(dayHeader(clock, item.date, today))
                     is ChatItem.Intro -> Intro(item, clock, now)
@@ -183,15 +200,15 @@ private class ShownNewest {
 
 /**
  * The top of a thread, as one system line: when they matched («۳ روز پیش
- * مچ شدین», «امروز مچ شدین»), or that it began with a message request.
+ * مچ شدین», «امروز مچ شدین»), or that it began with a message request or a wave.
  */
 @Composable
 private fun Intro(item: ChatItem.Intro, clock: ChatClockText, now: Instant) {
     val conversation = item.conversation
-    val text = if (conversation.source == ConversationSource.Request) {
-        brandString(R.string.chat_intro_request)
-    } else {
-        matchedAgo(clock, conversation.createdAt, now)
+    val text = when (conversation.source) {
+        ConversationSource.Request -> brandString(R.string.chat_intro_request)
+        ConversationSource.Social -> brandString(R.string.chat_intro_social)
+        else -> matchedAgo(clock, conversation.createdAt, now)
     }
     ChatSystemLine(text)
 }
@@ -219,7 +236,7 @@ private fun BubbleRow(
     state: ChatUiState,
     actions: ChatActions,
     onSheet: (ChatSheet) -> Unit,
-    onVoice: () -> Unit,
+    playback: VoicePlayback?,
     meta: Boolean,
 ) {
     val t = AppTheme.template
@@ -239,6 +256,18 @@ private fun BubbleRow(
         onSheet(ChatSheet.Message(item))
     }
     val failed = item.delivery == Delivery.Failed
+    // A photo opens full screen; closing it asks the bubble's picture again if it had failed.
+    val viewOnce = message.kind == MessageKind.Image && message.media?.viewOnce == true && !unsent
+    val photo = message.kind == MessageKind.Image && message.media != null && !unsent && !viewOnce
+    val openOnce = viewOnce && viewOnceOpenable(message)
+    var viewing by remember { mutableStateOf(false) }
+    var photoAttempt by remember { mutableIntStateOf(0) }
+    val openLabel = when {
+        failed -> null
+        photo -> brandString(R.string.chat_photo_open)
+        openOnce -> brandString(R.string.chat_view_once_tap)
+        else -> null
+    }
     val actionsLabel = brandString(R.string.chat_message_actions)
     val metaText = when {
         unsent || failed || item.delivery == Delivery.Confirm -> null
@@ -267,7 +296,13 @@ private fun BubbleRow(
                 maxWidth = maxWidth,
                 interaction = Modifier
                     .combinedClickable(
-                        onClick = { if (failed) onSheet(ChatSheet.Message(item)) },
+                        onClickLabel = openLabel,
+                        onClick = {
+                            when {
+                                failed -> onSheet(ChatSheet.Message(item))
+                                photo || openOnce -> viewing = true
+                            }
+                        },
                         onLongClick = openSheet,
                         onLongClickLabel = actionsLabel,
                     )
@@ -276,7 +311,7 @@ private fun BubbleRow(
                         customActions = listOf(CustomAccessibilityAction(actionsLabel) { onSheet(ChatSheet.Message(item)); true })
                     },
             ) {
-                BubbleContent(item, content, mine, onVoice)
+                BubbleContent(item, content, mine, playback, photoAttempt) { actions.togglePlay(message) }
                 if (metaText != null) ChatBubbleMeta(metaText, mine, metaClick.testTag(metaTag(item.delivery)))
             }
             if (item.reactions.isNotEmpty() && !unsent) {
@@ -294,6 +329,30 @@ private fun BubbleRow(
         }
         if (item.reactions.isNotEmpty() && !unsent) Spacer(Modifier.height(TranscriptLayout.reactionDrop))
         if (failed || item.delivery == Delivery.Confirm) FailedLine(message.errorCode) { onSheet(ChatSheet.Message(item)) }
+        item.caution?.let { caution ->
+            CautionCard(
+                caution,
+                maxWidth,
+                onReport = { onSheet(ChatSheet.Report(message, cautionReason(caution))) },
+                onHide = { actions.hideCaution(message) },
+            )
+        }
+    }
+    if (viewing && photo) {
+        ChatPhotoViewer(message) {
+            viewing = false
+            photoAttempt++
+        }
+    }
+    if (viewing && viewOnce) {
+        ViewOnceViewer(
+            open = { actions.openViewOnce(message) },
+            onReport = {
+                viewing = false
+                onSheet(ChatSheet.Report(message))
+            },
+            onDismiss = { viewing = false },
+        )
     }
 }
 
@@ -307,7 +366,7 @@ private fun metaLine(time: String, delivery: Delivery?): String = when (delivery
 }
 
 @Composable
-private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, onVoice: () -> Unit) {
+private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, playback: VoicePlayback?, photoAttempt: Int, onPlay: () -> Unit) {
     val t = AppTheme.template
     val message = item.message
     // What people write takes its own direction: English in a Persian thread reads left to right, and the other way round.
@@ -317,31 +376,42 @@ private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, 
         item.unsent == Unsent.BySender -> Placeholder(brandString(if (mine) R.string.chat_unsent_mine else R.string.chat_unsent_theirs), content)
         else -> when (message.kind) {
             MessageKind.Text -> Text(message.body.orEmpty(), style = body, color = content)
-            // The note as a plain bubble: the message does not carry what was liked, so there is
-            // no quote (`.qbox`) to draw, and no line is written in its place. TalkBack hears
-            // that it was a like's note.
-            MessageKind.LikeNote -> {
+            // The note, under the quote of what was liked when it is the reader's own answer or photo
+            // (`.qbox`; [ChatItem.Bubble.liked]). TalkBack hears that it was a like's note.
+            MessageKind.LikeNote -> Column {
+                item.liked?.let { LikedQuoteBox(it, content) }
                 val note = message.body?.takeIf { it.isNotBlank() }
                 if (note != null) {
                     Text(note, style = body, color = content)
                 } else {
-                    Text(brandString(if (mine) R.string.chat_like_note_mine else R.string.chat_like_note_theirs), style = body, color = content)
+                    Text(brandString(likeNoteLabel(mine, item.liked)), style = body, color = content)
                 }
             }
-            MessageKind.Image, MessageKind.Gif -> {
+            MessageKind.Image -> if (message.media?.viewOnce == true) {
+                ViewOnceCard(message, message.media, content)
+            } else if (message.media != null) {
+                ChatPhotoBubble(message, photoAttempt, TranscriptLayout.photo)
+            } else {
+                Text(message.body ?: brandString(R.string.chat_photo), style = body, color = content)
+            }
+            MessageKind.Gif -> {
                 val media = message.media
                 if (media != null) {
                     val ratio = if ((media.w ?: 0) > 0 && (media.h ?: 0) > 0) (media.w!!.toFloat() / media.h!!).coerceIn(0.5f, 2f) else 1f
+                    // Animated unless motion is reduced (its still then).
+                    val url = media.url.orEmpty().let { if (LocalReducedMotion.current) gifStill(it) else it }
                     PhotoImage(
-                        photo = Photo(id = message.localId, w = media.w ?: 0, h = media.h ?: 0, blurhash = media.blurhash.orEmpty(), url = media.url),
-                        contentDescription = brandString(R.string.chat_photo),
+                        photo = Photo(id = message.localId, w = media.w ?: 0, h = media.h ?: 0, blurhash = media.blurhash.orEmpty(), url = url),
+                        contentDescription = brandString(R.string.chat_gif),
                         modifier = Modifier.width(TranscriptLayout.photo).aspectRatio(ratio).clip(RoundedCornerShape(t.radii.md)),
+                        placeholder = { Box(Modifier.matchParentSize().background(t.colors.surface2)) },
                     )
                 } else {
-                    Text(message.body ?: brandString(R.string.chat_photo), style = body, color = content)
+                    // The body is the GIF's id, never shown.
+                    Text(brandString(R.string.chat_gif), style = body, color = content)
                 }
             }
-            MessageKind.Voice -> VoiceMessage(item, mine, onVoice)
+            MessageKind.Voice -> VoiceMessage(item, mine, playback, onPlay)
             else -> Placeholder(brandString(R.string.chat_unknown), content)
         }
     }
@@ -349,14 +419,19 @@ private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, 
 
 /**
  * A voice message (`.vm`): the 34 dp play (48 dp target), the waveform and
- * its length («۰:۱۸»). Playing is not in this version yet: the play says so.
+ * its length («۰:۱۸»). While it plays the button pauses, the bars fill as
+ * far as it got and the length counts what is left.
  */
 @Composable
-private fun VoiceMessage(item: ChatItem.Bubble, mine: Boolean, onPlay: () -> Unit) {
+private fun VoiceMessage(item: ChatItem.Bubble, mine: Boolean, playback: VoicePlayback?, onPlay: () -> Unit) {
     val t = AppTheme.template
-    val seconds = ((item.message.media?.durationMs ?: 0) + 999) / 1000
+    val length = playback?.durationMs?.takeIf { it > 0 } ?: item.message.media?.durationMs ?: 0L
+    val shown = if (playback != null && playback.positionMs > 0) (length - playback.positionMs).coerceAtLeast(0) else length
+    val seconds = (shown + 999) / 1000
     val ink = if (mine) t.colors.onBubbleOut else t.colors.onBubbleIn
-    val play = brandString(R.string.chat_voice_play)
+    val playing = playback?.playing == true
+    val play = brandString(if (playing) R.string.chat_voice_pause else R.string.chat_voice_play)
+    val buttonInk = if (mine) t.colors.primary else t.colors.bubbleIn
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TranscriptLayout.voiceGap)) {
         // The 34 dp play keeps the bubble at the design's height: its 48 dp target reaches over the padding.
         Box(
@@ -366,17 +441,20 @@ private fun VoiceMessage(item: ChatItem.Bubble, mine: Boolean, onPlay: () -> Uni
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(TranscriptLayout.voicePlay).background(ink, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Play, contentDescription = null, tint = if (mine) t.colors.primary else t.colors.bubbleIn, modifier = Modifier.size(TranscriptLayout.voiceIcon))
+                when {
+                    playback?.loading == true -> CircularProgressIndicator(color = buttonInk, strokeWidth = 2.dp, modifier = Modifier.size(TranscriptLayout.voiceIcon))
+                    else -> Icon(if (playing) AppIcons.Pause else AppIcons.Play, contentDescription = null, tint = buttonInk, modifier = Modifier.size(TranscriptLayout.voiceIcon))
+                }
             }
         }
-        Wave(item.key.hashCode(), ink, Modifier.width(TranscriptLayout.waveWidth))
+        Wave(item.key.hashCode(), ink, playback?.progress ?: 0f, Modifier.width(TranscriptLayout.waveWidth))
         if (seconds > 0) Text(callDuration(seconds.toLong(), rememberLanguage()), style = t.type.caption, color = if (mine) t.colors.onBubbleOut2 else t.colors.text3)
     }
 }
 
-/** The waveform: bars 3 dp wide, their heights fixed by the message, none played yet. */
+/** The waveform: bars 3 dp wide, their heights fixed by the message; those [played] (0..1) are full. */
 @Composable
-private fun Wave(seed: Int, color: Color, modifier: Modifier) {
+private fun Wave(seed: Int, color: Color, played: Float, modifier: Modifier) {
     val heights = remember(seed) {
         val random = kotlin.random.Random(seed)
         List(WAVE_BARS) { TranscriptLayout.waveMin + (TranscriptLayout.waveMax - TranscriptLayout.waveMin) * random.nextFloat() }
@@ -386,8 +464,9 @@ private fun Wave(seed: Int, color: Color, modifier: Modifier) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        heights.forEach { h ->
-            Box(Modifier.width(TranscriptLayout.waveBar).height(h).clip(CircleShape).background(color.copy(alpha = WAVE_REST)))
+        val full = (played * WAVE_BARS).toInt()
+        heights.forEachIndexed { index, h ->
+            Box(Modifier.width(TranscriptLayout.waveBar).height(h).clip(CircleShape).background(if (index < full) color else color.copy(alpha = WAVE_REST)))
         }
     }
 }
@@ -396,6 +475,57 @@ private const val WAVE_BARS = 26
 
 /** `.wave i{opacity:.45}`: bars not played yet. */
 private const val WAVE_REST = 0.45f
+
+/**
+ * What the peer liked, quoted over their note: the answer after a 3 dp bar in
+ * the bubble's own text colour (no tinted box, so it reads as the note does),
+ * or the photo as a small rounded picture. The bubble's description says it.
+ */
+@Composable
+private fun LikedQuoteBox(quote: LikedQuote, content: Color) {
+    val t = AppTheme.template
+    when (quote) {
+        is LikedQuote.Answer -> Row(
+            Modifier
+                .padding(bottom = TranscriptLayout.quoteGap)
+                .drawBehind {
+                    val w = TranscriptLayout.quoteBar.toPx()
+                    val start = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
+                    drawRoundRect(content, topLeft = Offset(start, 0f), size = Size(w, size.height), cornerRadius = CornerRadius(w / 2f))
+                },
+        ) {
+            Text(
+                quote.text,
+                style = t.type.bodySm.copy(textDirection = TextDirection.Content),
+                color = content,
+                maxLines = TranscriptLayout.quoteLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = TranscriptLayout.quoteBar + TranscriptLayout.quoteIndent).testTag(LIKED_QUOTE_TAG),
+            )
+        }
+        is LikedQuote.Picture -> PhotoImage(
+            quote.photo,
+            contentDescription = null,
+            modifier = Modifier
+                .padding(bottom = TranscriptLayout.quoteGap)
+                .size(TranscriptLayout.quotePhoto)
+                .clip(RoundedCornerShape(t.radii.sm))
+                .testTag(LIKED_QUOTE_TAG),
+        )
+        // Named by the note's words only.
+        is LikedQuote.Named -> Unit
+    }
+}
+
+internal const val LIKED_QUOTE_TAG = "chat.likedQuote"
+
+/** A like note's words when it has none of its own, or for TalkBack: what was liked, from the reader's side. */
+private fun likeNoteLabel(mine: Boolean, liked: LikedQuote?): Int = when {
+    mine -> R.string.chat_like_note_mine
+    liked?.kind == ItemKind.Prompt -> R.string.chat_like_note_answer
+    liked?.kind == ItemKind.Photo -> R.string.chat_like_note_photo
+    else -> R.string.chat_like_note_theirs
+}
 
 @Composable
 private fun Placeholder(text: String, content: Color) {
@@ -411,6 +541,9 @@ private fun FailedLine(code: String?, onClick: () -> Unit) {
     val text = when (code) {
         ProblemCodes.MESSAGE_REFUSED, ProblemCodes.TEXT_REFUSED -> brandString(R.string.chat_not_sent_refused)
         ChatErrors.EXPIRED -> brandString(R.string.chat_not_sent_expired)
+        ChatErrors.RECORDING_LOST -> brandString(R.string.chat_not_sent_recording_lost)
+        ChatErrors.PHOTO_LOST -> brandString(R.string.chat_not_sent_photo_lost)
+        ProblemCodes.UNSUPPORTED_MEDIA_TYPE -> brandString(R.string.chat_not_sent_photo_unreadable)
         ProblemCodes.CONVERSATION_ENDED -> brandString(R.string.chat_ended_title)
         else -> brandString(R.string.chat_not_sent)
     }
@@ -434,10 +567,20 @@ private fun bubbleDescription(item: ChatItem.Bubble, time: String): String {
         item.unsent == Unsent.BySender -> brandString(if (m.mine) R.string.chat_unsent_mine else R.string.chat_unsent_theirs)
         m.kind == MessageKind.Text -> m.body.orEmpty()
         m.kind == MessageKind.LikeNote -> listOfNotNull(
-            brandString(if (m.mine) R.string.chat_like_note_mine else R.string.chat_like_note_theirs),
-            m.body,
+            brandString(likeNoteLabel(m.mine, item.liked)),
+            (item.liked as? LikedQuote.Answer)?.text,
+            m.body?.takeIf { it.isNotBlank() },
         ).joinToString(": ")
-        m.kind == MessageKind.Image || m.kind == MessageKind.Gif -> brandString(R.string.chat_photo)
+        m.kind == MessageKind.Image && m.media?.viewOnce == true -> listOfNotNull(
+            brandString(R.string.chat_view_once),
+            when {
+                m.media.expired -> brandString(R.string.chat_view_once_expired)
+                m.media.opened -> brandString(R.string.chat_view_once_opened)
+                else -> null
+            },
+        ).joinToString(brandString(R.string.chat_list_separator))
+        m.kind == MessageKind.Image -> brandString(R.string.chat_photo)
+        m.kind == MessageKind.Gif -> brandString(R.string.chat_gif)
         m.kind == MessageKind.Voice -> brandString(R.string.chat_preview_voice)
         else -> brandString(R.string.chat_unknown)
     }
@@ -559,4 +702,9 @@ private object TranscriptLayout {
     val jump = 40.dp
     val jumpInset = 12.dp
     val skeletonBubble = 40.dp
+    val quoteBar = 3.dp
+    val quoteIndent = 10.dp
+    val quoteGap = 8.dp
+    val quotePhoto = 64.dp
+    const val quoteLines = 3
 }

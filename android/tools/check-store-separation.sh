@@ -105,7 +105,10 @@ mapping_for() {
   esac
   flavor="$(basename "$(dirname "$(dirname "$apk")")")"
   type="$(basename "$(dirname "$apk")")"
-  local candidate="$outputs/mapping/${flavor}${type^}/mapping.txt"
+  # Capitalized without ${type^}: macOS ships bash 3.2.
+  local capital
+  capital="$(printf '%s' "${type:0:1}" | tr '[:lower:]' '[:upper:]')${type:1}"
+  local candidate="$outputs/mapping/${flavor}${capital}/mapping.txt"
   [[ -f "$candidate" ]] && echo "$candidate"
   return 0
 }

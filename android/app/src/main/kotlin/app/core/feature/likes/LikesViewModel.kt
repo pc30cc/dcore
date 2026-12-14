@@ -11,6 +11,7 @@ import app.core.feature.deck.MatchUi
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
 import app.core.feature.match.ownMatchPhoto
+import app.core.model.ExplorePage
 import app.core.model.Id
 import app.core.model.LikeItem
 import app.core.model.LikeKind
@@ -22,12 +23,15 @@ import app.core.model.ReportContext
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
 import app.core.model.SwipeAction
+import app.core.model.QuickPassesPage
+import app.core.model.ViewsPage
 import app.core.net.ApiError
 import app.core.sync.DeckRepository
 import app.core.sync.EntitlementRepository
 import app.core.sync.LikeOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +43,18 @@ import java.io.File
 /** The server calls behind the likes list. */
 interface LikesServices {
     suspend fun likes(cursor: String?, limit: Int): LikesPage
+
+    /** Second Look: the likers passed. */
+    suspend fun secondLook(cursor: String?, limit: Int): LikesPage = LikesPage()
+
+    /** Who opened the account's profile. */
+    suspend fun views(cursor: String?, limit: Int): ViewsPage = ViewsPage()
+
+    /** Second Look's quick passes: people passed in the deck soon after they came on screen. */
+    suspend fun quickPasses(cursor: String?, limit: Int): QuickPassesPage = QuickPassesPage()
+
+    /** One page of an Explore tab. */
+    suspend fun explore(tab: String, cursor: String?, limit: Int): ExplorePage = ExplorePage()
     suspend fun me(): Me
 
     /** A report on someone from their profile (`POST /v1/reports`). */
@@ -52,6 +68,31 @@ interface LikesServices {
 }
 
 enum class LikesStatus { Loading, Ready, Offline, Failed }
+
+/**
+ * What the list holds: the likes waiting for an answer, Second Look (the
+ * likers passed; `second_look` opens them), the quick passes (people passed
+ * in the deck soon after they came; `second_look` too), who viewed the profile
+ * (`profile_views` opens them) or one Explore tab (people to like or pass,
+ * all open).
+ */
+enum class LikesSource { Likes, SecondLook, QuickPasses, Views, Explore }
+
+/** A views page as tiles of the same grid: a viewer is a person to like or pass, like a liker. */
+internal fun ViewsPage.asLikes(): LikesPage =
+    LikesPage(total = total, items = items.map { LikeItem(liker = it.viewer, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor)
+
+/** Quick passes as tiles of the same grid: someone passed is a person to like or pass again, like a liker. */
+internal fun QuickPassesPage.asLikes(): LikesPage =
+    LikesPage(total = total, items = items.map { LikeItem(liker = it.card, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor)
+
+/** An Explore page as tiles of the same grid: someone who super liked the account says so. */
+internal fun ExplorePage.asLikes(): LikesPage =
+    LikesPage(
+        total = cards.size,
+        items = cards.map { LikeItem(liker = it, kind = if (it.superliked) LikeKind.Superlike else LikeKind.Like) },
+        nextCursor = nextCursor,
+    )
 
 enum class LikesNotice { LikeOffline, LikeFailed, RateLimited, Passed, Reported, Blocked, Offline, SafetyFailed }
 
@@ -80,13 +121,14 @@ data class LikesUiState(
     val message: LikesMessage? = null,
     /** The likers whose like back is on its way: their tiles' buttons wait for the answer. */
     val liking: Set<Id> = emptySet(),
+    val source: LikesSource = LikesSource.Likes,
 ) {
     /** True when at least one like is hidden: the plan does not include seeing them. */
     val anyHidden: Boolean get() = items.any { it.liker == null }
 
     /** Free plan: the like shown open that is neither a super like nor bought access is the day's free look. */
     fun isDailyReveal(item: LikeItem): Boolean =
-        item.liker != null && item.kind != LikeKind.Superlike && (seeLikes == false || (seeLikes == null && anyHidden))
+        source == LikesSource.Likes && item.liker != null && item.kind != LikeKind.Superlike && (seeLikes == false || (seeLikes == null && anyHidden))
 }
 
 /**
@@ -94,29 +136,63 @@ data class LikesUiState(
  * only blurhashes, except the day's free look and super likes; with
  * `see_likes`, every card and comment. Liking back is a normal swipe through
  * the deck's [DeckRepository], so that person also leaves the deck.
+ *
+ * Its [source] may instead be Second Look (`GET /v1/likes/second-look`: the
+ * likers passed, open with `second_look`; a like back is a match and a pass
+ * is final), the profile's views (`GET /v1/views`, open with
+ * `profile_views`) or the Explore tab [exploreTab] (`GET /v1/explore/{tab}`:
+ * while the server prepares the list it is asked for again, a few times).
  */
 class LikesViewModel(
     private val services: LikesServices,
     private val deck: DeckRepository,
     private val entitlements: EntitlementRepository,
     private val clock: Clock = Clock.System,
+    private val source: LikesSource = LikesSource.Likes,
+    private val exploreTab: String? = null,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(LikesUiState())
+    private val _state = MutableStateFlow(LikesUiState(source = source))
     val state: StateFlow<LikesUiState> = _state.asStateFlow()
 
     private var loadedAt = 0L
+    private var likeAt = 0L
     private var loading: Job? = null
     private var messageIds = 0L
     private var myPhoto: MatchPhoto? = null
 
-    /** The tab is in front: load, or reload when the list is older than a few minutes. */
+    /** The tab is in front: load, or reload when the list is older than a few minutes or a like came since. */
     fun start() {
         val stale = clock.nowMillis() - loadedAt > STALE_MS
-        if (_state.value.status != LikesStatus.Ready || stale) refresh(pull = false)
-        viewModelScope.launch {
-            entitlements.ensure()?.let { e -> _state.update { it.copy(seeLikes = e.features.seeLikes) } }
+        if (_state.value.status != LikesStatus.Ready || stale || likeAt > loadedAt) refresh(pull = false)
+        // An Explore tab is open to everyone it is shown to (a locked tab never gets this far).
+        if (source == LikesSource.Explore) {
+            _state.update { it.copy(seeLikes = true) }
+            return
         }
+        viewModelScope.launch {
+            entitlements.ensure()?.let { e ->
+                val open = when (source) {
+                    LikesSource.Likes -> e.features.seeLikes
+                    LikesSource.SecondLook, LikesSource.QuickPasses -> e.features.secondLook
+                    LikesSource.Views -> e.features.profileViews
+                    LikesSource.Explore -> true
+                }
+                _state.update { it.copy(seeLikes = open) }
+            }
+        }
+    }
+
+    /**
+     * A like reached the phone at [at] ([LikesFeed.arrivedAt]): a list on
+     * screen that was asked for before it reloads, quietly. A list not loaded
+     * yet keeps loading; one asked for while the like was on its way is
+     * reloaded by the next [start] or like.
+     */
+    fun likesArrived(at: Long) {
+        if (at <= likeAt) return
+        likeAt = at
+        if (_state.value.status == LikesStatus.Ready && at > loadedAt) refresh(pull = false)
     }
 
     fun refresh(pull: Boolean = true) {
@@ -124,8 +200,10 @@ class LikesViewModel(
         _state.update { if (pull) it.copy(refreshing = true) else if (it.items.isEmpty()) it.copy(status = LikesStatus.Loading) else it }
         loading = viewModelScope.launch {
             try {
-                val page = services.likes(null, PAGE)
-                loadedAt = clock.nowMillis()
+                // When it was asked for: a like arriving while it loads may not be in it.
+                val asked = clock.nowMillis()
+                val page = page(null)
+                loadedAt = asked
                 _state.update {
                     it.copy(
                         status = LikesStatus.Ready,
@@ -158,13 +236,15 @@ class LikesViewModel(
         _state.update { it.copy(loadingMore = true, moreFailed = false) }
         loading = viewModelScope.launch {
             try {
-                val page = services.likes(cursor, PAGE)
+                val page = page(cursor)
                 _state.update { s ->
                     val known = s.items.mapNotNull { it.liker?.id }.toSet()
+                    val items = s.items + page.items.filter { it.liker == null || it.liker.id !in known }
                     s.copy(
-                        items = s.items + page.items.filter { it.liker == null || it.liker.id !in known },
+                        items = items,
                         nextCursor = page.nextCursor,
-                        total = page.total,
+                        // An Explore page has no total: the tiles are it.
+                        total = if (source == LikesSource.Explore) items.size else page.total,
                         totalPlus = page.totalPlus,
                         loadingMore = false,
                     )
@@ -177,6 +257,37 @@ class LikesViewModel(
         }
     }
 
+    private suspend fun page(cursor: String?): LikesPage = when (source) {
+        LikesSource.Likes -> services.likes(cursor, PAGE)
+        LikesSource.SecondLook -> services.secondLook(cursor, PAGE)
+        LikesSource.QuickPasses -> services.quickPasses(cursor, PAGE).asLikes()
+        LikesSource.Views -> services.views(cursor, PAGE).asLikes()
+        LikesSource.Explore -> explorePage(cursor)
+    }
+
+    /** A page of the Explore tab; while the server builds the list, asked for again after a short wait, a few times. */
+    private suspend fun explorePage(cursor: String?): LikesPage {
+        val tab = exploreTab ?: return LikesPage()
+        var page = services.explore(tab, cursor, PAGE)
+        var tries = 0
+        while (page.building && tries < BUILD_TRIES) {
+            delay(BUILD_WAIT_MS)
+            page = services.explore(tab, cursor, PAGE)
+            tries += 1
+        }
+        return page.asLikes()
+    }
+
+    /**
+     * Someone who liked the account was passed elsewhere (the likes list, the
+     * deck): Second Look has one more, and reads its list again when next in
+     * front.
+     */
+    fun passedElsewhere() {
+        loadedAt = 0L
+        _state.update { it.copy(total = it.total + 1) }
+    }
+
     fun online() {
         if (_state.value.status == LikesStatus.Offline) refresh(pull = false)
     }
@@ -184,6 +295,7 @@ class LikesViewModel(
     /** A tile was tapped: an open like shows the profile, a hidden one what would open it. */
     fun open(item: LikeItem) {
         val card = item.liker
+        if (card != null) deck.opened(card)
         _state.update { if (card != null) it.copy(details = card) else it.copy(upsell = true) }
     }
 
@@ -228,11 +340,12 @@ class LikesViewModel(
         }
     }
 
-    /** Pass from the open profile: the like leaves the list. */
-    fun pass() {
-        val card = _state.value.details ?: return
+    /** Pass from the open profile: the like leaves the list. False when no profile was open. */
+    fun pass(): Boolean {
+        val card = _state.value.details ?: return false
         deck.pass(card)
         _state.update { s -> s.without(card).copy(details = null, message = LikesMessage(LikesNotice.Passed, ++messageIds, card.name)) }
+        return true
     }
 
     /**
@@ -328,5 +441,9 @@ class LikesViewModel(
     companion object {
         const val PAGE = 20
         const val STALE_MS = 5 * 60 * 1000L
+
+        /** An Explore list being built is asked for again this often, at most [BUILD_TRIES] times. */
+        const val BUILD_WAIT_MS = 1_200L
+        const val BUILD_TRIES = 5
     }
 }

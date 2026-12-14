@@ -547,7 +547,7 @@ object ComponentGallery {
     private fun Extras(x: Texts) {
         val t = AppTheme.template
         Card("Template picker, calls, name line") {
-            TemplatePicker(choice = "default", offered = listOf("neon", "white"), onChoose = {})
+            TemplatePicker(choice = "default", offered = listOf("neon", "white"), drawn = "neon", onChoose = {})
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(t.radii.md)).background(androidx.compose.ui.graphics.Color(0xFF2A2A30)).padding(12.dp)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

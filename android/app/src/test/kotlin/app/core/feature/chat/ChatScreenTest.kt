@@ -36,11 +36,13 @@ import app.core.feature.chat.ChatTestData.minutesAgo
 import app.core.feature.chat.ChatTestData.peer
 import app.core.feature.chat.ChatTestData.row
 import app.core.media.LocalRemoteImages
+import app.core.media.VoicePlayback
 import app.core.model.CallKind
 import app.core.model.CallOutcome
 import app.core.model.CallsAllowed
 import app.core.model.Conversation
 import app.core.model.ConversationState
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import app.core.model.ReportReason
 import app.core.realtime.RealtimeHealth
@@ -90,6 +92,11 @@ class ChatScreenTest {
             calls += "report:${reason.wire}:$block:${message?.serverId}"
         }
         override fun noticeShown(id: Long) {}
+        override fun startRecording(): Boolean { calls += "startRecording"; return true }
+        override fun finishRecording() { calls += "finishRecording" }
+        override fun cancelRecording() { calls += "cancelRecording" }
+        override fun togglePlay(message: ChatMessage) { calls += "togglePlay:${message.localId}" }
+        override fun hideCaution(message: ChatMessage) { calls += "hideCaution:${message.serverId}" }
     }
 
     private val actions = Recorder()
@@ -306,7 +313,7 @@ class ChatScreenTest {
 
         compose.onNode(bubble("Look at this view")).performTouchInput { longClick() }
         compose.onNodeWithText("Report message").performClick()
-        compose.onNodeWithText("Report ⁨Negar⁩").assertIsDisplayed()
+        compose.onNodeWithText("Report \u2068Negar\u2069").assertIsDisplayed()
         compose.onNodeWithText("The message you picked goes with the report.").assertIsDisplayed()
         compose.onNodeWithText("Send report").assertIsNotEnabled()
         compose.onNodeWithText("Harassment or bullying").performClick()
@@ -360,7 +367,7 @@ class ChatScreenTest {
     fun typingShowsAsABubbleAndNotInTheHeader() {
         show(thread(listOf(row(1, mine = false, body = "Hey"))).copy(typing = true))
         compose.onNodeWithText("typing…").assertDoesNotExist()
-        compose.onNodeWithContentDescription("⁨Negar⁩ is typing").assertIsDisplayed()
+        compose.onNodeWithContentDescription("\u2068Negar\u2069 is typing").assertIsDisplayed()
     }
 
     @Test
@@ -378,7 +385,7 @@ class ChatScreenTest {
         // The reader is at the newest message when the other person starts typing.
         state = state.copy(typing = true)
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("⁨Negar⁩ is typing").assertIsDisplayed()
+        compose.onNodeWithContentDescription("\u2068Negar\u2069 is typing").assertIsDisplayed()
     }
 
     @Test
@@ -432,7 +439,7 @@ class ChatScreenTest {
         show(thread(listOf(row(1, mine = false, body = "Hey"))))
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Block").performClick()
-        compose.onNodeWithText("Block ⁨Negar⁩?").assertIsDisplayed()
+        compose.onNodeWithText("Block \u2068Negar\u2069?").assertIsDisplayed()
         compose.onNodeWithText("Block").performClick()
         assertEquals(listOf("block"), actions.calls)
 
@@ -453,6 +460,26 @@ class ChatScreenTest {
         compose.onNodeWithText("Also block them").performClick()
         compose.onNodeWithText("Send report").performClick()
         assertEquals(listOf("report:fake:false:null"), actions.calls)
+    }
+
+    @Test
+    fun harshWordsAskWhetherTheyBotheredAndReportWithHarassmentChosen() {
+        show(thread(listOf(row(7, mine = false, body = "Hey", caution = MessageCaution.Harsh))))
+        compose.onNodeWithTag("chat.caution.harsh").assertIsDisplayed()
+        compose.onNodeWithText("Did this bother you?").assertIsDisplayed()
+        compose.onNodeWithText("Report").performClick()
+        // The reason is chosen already and the message goes with it; blocking stays on by default.
+        compose.onNodeWithText("Send report").performClick()
+        assertEquals(listOf("report:harassment:true:7"), actions.calls)
+    }
+
+    @Test
+    fun aWordOfCareIsPutAwayAndContactDetailsOfferNoReport() {
+        show(thread(listOf(row(8, mine = false, body = "Hey", caution = MessageCaution.Contact))))
+        compose.onNodeWithTag("chat.caution.contact").assertIsDisplayed()
+        compose.onNodeWithText("Report").assertDoesNotExist()
+        compose.onNodeWithText("Got it").performClick()
+        assertEquals(listOf("hideCaution:8"), actions.calls)
     }
 
     @Test
@@ -640,5 +667,89 @@ class ChatScreenTest {
         // The other phone is off: the newest says «sent», and that line is the way to the plans.
         compose.onNodeWithTag(metaTag(Delivery.Sent), useUnmergedTree = true).performClick()
         assertEquals(listOf(app.core.feature.paywall.PaywallRequest.Plans(app.core.feature.paywall.PaywallEntry.READ_RECEIPTS)), opened)
+    }
+
+    private fun showVoice(state: ChatUiState, recording: RecordingState? = null, playback: VoicePlayback? = null) {
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(
+                        state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog,
+                        canRecord = true, recording = recording, playback = playback,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anEmptyDraftOffersTheMicrophoneAndTypingTurnsItIntoSend() {
+        showVoice(thread(listOf(row(100, mine = false))))
+        compose.onNodeWithContentDescription("Record a voice message").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("hi")
+        compose.onNodeWithContentDescription("Record a voice message").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send").assertIsEnabled()
+    }
+
+    @Test
+    fun aRecordingTakesTheComposersPlaceWithItsTimeAndIsSentOrThrownAway() {
+        showVoice(thread(listOf(row(100, mine = false))), recording = RecordingState(elapsedMs = 7_400, level = 0.5f))
+        compose.onNodeWithContentDescription("Recording, 0:07").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send voice message").performClick()
+        compose.onNodeWithContentDescription("Delete recording").performClick()
+        assertEquals(listOf("finishRecording", "cancelRecording"), actions.calls)
+    }
+
+    @Test
+    fun aVoiceMessagePlaysPausesAndCountsWhatIsLeft() {
+        val voice = row(100, mine = false, body = null, kind = MessageKind.Voice)
+            .copy(media = app.core.model.MessageMedia(id = "1287390234923417850", mime = "audio/mp4", durationMs = 18_000))
+        var playback by mutableStateOf<VoicePlayback?>(null)
+        val state = thread(listOf(voice))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog, canRecord = true, playback = playback)
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Play").performClick()
+        assertEquals(listOf("togglePlay:local-100"), actions.calls)
+        compose.onAllNodesWithText("0:18", useUnmergedTree = true).assertCountEquals(1)
+
+        playback = VoicePlayback("local-100", playing = true, loading = false, positionMs = 5_000, durationMs = 18_000)
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+        compose.onAllNodesWithText("0:13", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun theirLikeNoteQuotesTheAnswerOrPhotoOfYoursTheyLiked() {
+        val own = app.core.model.OwnProfile(
+            id = ME,
+            photos = listOf(app.core.model.OwnPhoto(id = "7001", position = 0, url = "https://media.test/p/7001/1/320.webp")),
+            prompts = listOf(
+                app.core.model.OwnPrompt(promptId = 12, answer = "Sunday hikes"),
+                app.core.model.OwnPrompt(promptId = 14, audioMs = 9_000, audioUrl = "https://media.test/a/14.m4a"),
+            ),
+        )
+        val base = thread(
+            listOf(
+                row(1, mine = false, body = "Love this", kind = MessageKind.LikeNote, refId = 12),
+                row(2, mine = false, body = null, kind = MessageKind.LikeNote, refId = 7001),
+                // A voice answer is named, not quoted.
+                row(4, mine = false, body = "", kind = MessageKind.LikeNote, refId = 14, at = minutesAgo(2)),
+                row(3, mine = true, body = "Thanks!", at = minutesAgo(1)),
+            ),
+        )
+        show(base.copy(items = withLikedQuotes(base.items, own)))
+        compose.onNodeWithText("Sunday hikes").assertIsDisplayed()
+        compose.onNode(bubble("Liked your answer: Sunday hikes: Love this")).assertExists()
+        // A note with no words of its own says what was liked; the photo is beside it.
+        compose.onNodeWithText("Liked your photo").assertIsDisplayed()
+        compose.onNodeWithText("Liked your answer").assertIsDisplayed()
+        // A blank note adds nothing after the label: only the answer's own bubble goes on after it.
+        compose.onAllNodes(hasContentDescription("Liked your answer: ", substring = true)).assertCountEquals(1)
+        compose.onAllNodesWithTag(LIKED_QUOTE_TAG, useUnmergedTree = true).assertCountEquals(2)
     }
 }

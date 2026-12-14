@@ -13,7 +13,13 @@ import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.auth.AuthGate
 import app.core.feature.auth.Root
+import app.core.media.BlobTransport
+import app.core.media.ChatPhotoUploads
+import app.core.media.ChatVoiceUploads
+import app.core.media.MediaFiles
+import app.core.media.MediaSource
 import app.core.model.AuthUser
+import app.core.model.ModerationKind
 import app.core.model.RealtimeEvent
 import app.core.model.StoreName
 import app.core.model.SupportEvent
@@ -24,9 +30,12 @@ import app.core.realtime.RealtimeClient
 import app.core.realtime.RealtimeCoordinator
 import app.core.realtime.RealtimeTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,6 +54,8 @@ class ChatGraph(
     private val api: ServerApi,
     holder: CacheDatabaseHolder,
     transport: RealtimeTransport,
+    /** Where recordings go up to and come down from (presigned URLs, never the API). */
+    blobs: BlobTransport,
     private val auth: AuthGate,
     private val entitlements: EntitlementRepository,
     private val config: ConfigRepository,
@@ -59,8 +70,24 @@ class ChatGraph(
     private val onSupport: (SupportEvent) -> Unit = {},
 ) {
     val store = ChatStore(holder, diag)
+
+    /** Voice messages' recordings: the outbox's in app storage, the played copies in the cache. */
+    val voiceFiles = MediaFiles(File(context.filesDir, "voice-out"), File(context.cacheDir, "voice"))
+    val voiceSource = MediaSource(api, blobs, voiceFiles)
+
+    /** Photo messages' pictures, as [voiceFiles]: the outbox's in app storage, the shown copies in the cache. */
+    val photoFiles = MediaFiles(File(context.filesDir, "photo-out"), File(context.cacheDir, "photos"))
+    val photoSource = MediaSource(api, blobs, photoFiles, maxFetchBytes = ChatPhotoUploads.MAX_FETCH_BYTES, keepBytes = ChatPhotoUploads.SHOWN_MAX_BYTES)
+
     val conversations = ConversationRepository(api, store, clock, diag)
-    val messages = MessageRepository(api, store, clock, diag = diag)
+    val messages = MessageRepository(
+        api,
+        store,
+        clock,
+        diag = diag,
+        voice = ChatVoiceUploads(api, blobs, voiceFiles),
+        photos = ChatPhotoUploads(api, blobs, photoFiles),
+    )
     val requests = MessageRequestsRepository(api, clock, diag = diag)
 
     val sync = ChatSync(
@@ -69,8 +96,25 @@ class ChatGraph(
         messages = messages,
         requests = requests,
         scope = scope,
-        clearStore = store::clearAll,
-        keepOnly = store::keepOnly,
+        clearStore = {
+            store.clearAll()
+            withContext(Dispatchers.IO) {
+                voiceFiles.clear()
+                photoFiles.clear()
+            }
+        },
+        keepOnly = { who ->
+            store.keepOnly(who)
+            // Once per process: recordings and photos no outbox row names any more (sent elsewhere, a crash) go.
+            val keep = messages.outboxRecordings(who)
+            val keepPhotos = messages.outboxPhotos(who)
+            withContext(Dispatchers.IO) {
+                voiceFiles.sweep(keep, clock.nowMillis())
+                photoFiles.sweep(keepPhotos, clock.nowMillis())
+            }
+        },
+        // The shared channel keeps nothing for a socket that was down: a config change may have been missed.
+        reconnected = { config.refreshIfStale(ConfigRepository.RECONNECTED_STALE_MS) },
         clock = clock,
         diag = diag,
     )
@@ -146,11 +190,17 @@ class ChatGraph(
     private suspend fun sideEffects(event: RealtimeEvent) {
         when (event) {
             is RealtimeEvent.EntitlementsChanged -> entitlementEvents.onEvent(event)
-            is RealtimeEvent.ConfigChanged -> config.refresh()
+            is RealtimeEvent.ConfigChanged -> config.refreshIfNewer(event.config.v)
             is RealtimeEvent.SupportReplied -> onSupport(event.support)
             is RealtimeEvent.ProfileModerated -> event.profile.review?.let(auth::reviewDecided)
-            is RealtimeEvent.AccountChanged -> runCatchingUnlessCancelled { api.me().value }.getOrNull()?.let { me ->
-                auth.accountChanged(AuthUser(me.id, me.status, me.onboardingStep))
+            is RealtimeEvent.AccountChanged -> {
+                // Only a new warning is shown: the same event also carries an appeal's decision or a lift.
+                event.account.moderation
+                    ?.takeIf { it.kind == ModerationKind.Warning && it.revokedAt == null && it.appeal == null }
+                    ?.let(auth::warned)
+                runCatchingUnlessCancelled { api.me().value }.getOrNull()?.let { me ->
+                    auth.accountChanged(AuthUser(me.id, me.status, me.onboardingStep))
+                }
             }
             else -> Unit
         }

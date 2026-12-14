@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -46,11 +47,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.announce.AnnouncementBannerSlot
 import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
@@ -119,7 +122,13 @@ interface DeckActions {
     fun applyFilters(patch: PreferencesPatch)
     fun widenDistance()
     fun widenAge()
+
+    /** The end of the deck's «همه رو نشون بده»: the "active recently" filter lifted. */
+    fun widenActive() {}
     fun boost()
+
+    /** A choice made in [DeckSheet.BoostChoice]. */
+    fun startBoost(kind: BoostKind) {}
     fun wakeUp()
     fun retry()
     fun dismissSheet()
@@ -127,6 +136,9 @@ interface DeckActions {
     fun messageShown(id: Long)
     fun openChat(conversationId: Id?)
     fun openProfile()
+
+    /** The Explore tab, offered at the end of the deck; null-op where the screen has none. */
+    fun openExplore() {}
 
     /** Write to [card] before matching (a message request); null-op where the screen offers none. */
     fun writeTo(card: ProfileCard) {}
@@ -148,6 +160,7 @@ class ServerDeckServices(private val api: ServerApi, private val photos: LocalPh
     override suspend fun updatePreferences(patch: PreferencesPatch): DiscoveryPreferences = api.updatePreferences(patch)
     override suspend fun updateSettings(patch: SettingsPatch): Settings = api.updateSettings(patch)
     override suspend fun boost(): BoostStarted = api.boost(BoostKind.Boost)
+    override suspend fun spotlight(): BoostStarted = api.boost(BoostKind.Spotlight)
     override suspend fun report(request: ReportRequest) {
         api.report(request)
     }
@@ -167,11 +180,20 @@ fun DeckRoute(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     onPhotoBehindBar: (Boolean) -> Unit = {},
+    onOpenSocial: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val vm: DeckViewModel = viewModel {
-        DeckViewModel(graph.deck, graph.entitlements, ServerDeckServices(graph.api, graph.photoCache), CoilPhotoPreloader(context.applicationContext), graph.paywall)
+        DeckViewModel(
+            graph.deck,
+            graph.entitlements,
+            ServerDeckServices(graph.api, graph.photoCache),
+            CoilPhotoPreloader(context.applicationContext),
+            graph.paywall,
+            quickPassMs = { graph.config.config.value?.limits?.quickPassMs ?: 0 },
+        )
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
@@ -180,12 +202,19 @@ fun DeckRoute(
         vm.start()
         onStopOrDispose { vm.stop() }
     }
+    // When the top card came on screen: a pass soon after is a quick one.
+    val topId = state.deck.cards.firstOrNull()?.id
+    LifecycleResumeEffect(vm, topId) {
+        topId?.let(vm::topShown)
+        onPauseOrDispose { vm.topHidden() }
+    }
     LaunchedEffect(vm) {
         context.internetAvailability().collect { online -> if (online) vm.online() }
     }
 
     val open by rememberUpdatedState(onOpenChat)
     val profile by rememberUpdatedState(onOpenProfile)
+    val explore by rememberUpdatedState(onOpenExplore)
     // Whom the request is for survives the activity being made again (the sheet keeps its own text); looked up by id.
     var writingToId by rememberSaveable { mutableStateOf<String?>(null) }
     val actions = remember(vm) {
@@ -204,6 +233,7 @@ fun DeckRoute(
             override fun widenDistance() = vm.widenDistance()
             override fun widenAge() = vm.widenAge()
             override fun boost() = vm.boost()
+            override fun startBoost(kind: BoostKind) = vm.start(kind)
             override fun wakeUp() = vm.wakeUp()
             override fun retry() = vm.retry()
             override fun dismissSheet() = vm.dismissSheet()
@@ -211,6 +241,8 @@ fun DeckRoute(
             override fun messageShown(id: Long) = vm.messageShown(id)
             override fun openChat(conversationId: Id?) = open(conversationId)
             override fun openProfile() = profile()
+            override fun openExplore() = explore()
+            override fun widenActive() = vm.widenActive()
             override fun writeTo(card: ProfileCard) {
                 writingToId = card.id
             }
@@ -226,6 +258,8 @@ fun DeckRoute(
         modifier = modifier,
         backdrop = backdrop,
         onPhotoBehindBar = onPhotoBehindBar,
+        banner = { m, overPhoto -> AnnouncementBannerSlot(m, overPhoto) },
+        onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
     )
     val writingTo = writingToId?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: state.deck.cards.firstOrNull { it.id == wanted } }
     writingTo?.let { card ->
@@ -257,6 +291,8 @@ fun DeckScreen(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     onPhotoBehindBar: (Boolean) -> Unit = {},
+    banner: (@Composable (modifier: Modifier, overPhoto: Boolean) -> Unit)? = null,
+    onSocial: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
     val bleed = t.switches.deck == DeckStyle.Bleed
@@ -285,6 +321,8 @@ fun DeckScreen(
             DeckNotice.Offline -> brandString(R.string.error_offline)
             DeckNotice.BoostStarted -> brandString(R.string.deck_boost_started, message.at?.let(time) ?: "")
             DeckNotice.BoostNone -> brandString(R.string.deck_boost_none)
+            DeckNotice.SpotlightStarted -> brandString(R.string.deck_spotlight_started, message.at?.let(time) ?: "")
+            DeckNotice.SpotlightNone -> brandString(R.string.deck_spotlight_none)
             DeckNotice.FiltersFailed -> brandString(R.string.filters_failed)
             DeckNotice.FiltersLimit -> brandString(R.string.filters_limit)
             DeckNotice.SnoozeFailed -> brandString(R.string.deck_snooze_failed)
@@ -339,6 +377,11 @@ fun DeckScreen(
                 glass = deckUp,
                 backdrop = glass,
                 modifier = Modifier.padding(top = statusTop + DeckLayout.headerTopBleed, start = DeckLayout.headerStartBleed, end = DeckLayout.headerEndBleed),
+                onSocial = onSocial,
+            )
+            banner?.invoke(
+                Modifier.padding(top = statusTop + DeckLayout.headerTopBleed + DeckLayout.header + DeckLayout.bannerGap, start = Space.gutter, end = Space.gutter),
+                deckUp,
             )
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -347,7 +390,9 @@ fun DeckScreen(
                     glass = false,
                     backdrop = null,
                     modifier = Modifier.padding(top = statusTop + DeckLayout.headerTopCard, start = Space.gutter, end = DeckLayout.headerEndCard),
+                    onSocial = onSocial,
                 )
+                banner?.invoke(Modifier.padding(start = Space.gutter, end = Space.gutter, top = DeckLayout.bannerGap), false)
                 if (deckUp) {
                     Box(
                         Modifier
@@ -459,6 +504,12 @@ fun DeckScreen(
             country = state.country,
             catalog = catalog,
         )
+        DeckSheet.BoostChoice -> BoostChoiceSheet(
+            spotlights = state.entitlements?.wallet?.spotlight ?: 0,
+            number = number,
+            onChoose = actions::startBoost,
+            onDismiss = actions::dismissSheet,
+        )
         is DeckSheet.LikeItem -> ItemLikeSheet(
             target = sheet.target,
             state = state.itemLike,
@@ -492,10 +543,20 @@ fun DeckScreen(
  * (glass over the photo; a plain icon on the page).
  */
 @Composable
-private fun DeckHeader(onFilters: () -> Unit, glass: Boolean, backdrop: GlassBackdrop?, modifier: Modifier = Modifier) {
+private fun DeckHeader(onFilters: () -> Unit, glass: Boolean, backdrop: GlassBackdrop?, modifier: Modifier = Modifier, onSocial: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().height(DeckLayout.header), verticalAlignment = Alignment.CenterVertically) {
         LogoMark(DeckLayout.mark, contentDescription = brandString(R.string.ui_logo))
         Spacer(Modifier.weight(1f))
+        if (onSocial != null) {
+            AppIconButton(
+                icon = AppIcons.People,
+                contentDescription = brandString(R.string.social_title),
+                onClick = onSocial,
+                kind = if (glass) IconButtonKind.Glass else IconButtonKind.Plain,
+                backdrop = backdrop,
+                modifier = Modifier.testTag(SOCIAL_TAG),
+            )
+        }
         AppIconButton(
             icon = AppIcons.Tune,
             contentDescription = brandString(R.string.deck_filters),
@@ -538,6 +599,7 @@ private fun ActionRow(
 ) {
     val enabled = state.deck.cards.isNotEmpty()
     val left = boostMinutesLeft(state.entitlements?.boostEndsAt)
+    val spotlight = state.entitlements?.boostKind == BoostKind.Spotlight
     val superDescription = state.superlikesLeft
         ?.let { "${brandString(R.string.deck_action_superlike)}. ${brandString(R.string.deck_superlikes_left, number(it))}" }
     DeckActions(
@@ -552,7 +614,7 @@ private fun ActionRow(
         progress = { controller.progress },
         boostActive = left != null,
         superLikeDescription = superDescription,
-        boostDescription = left?.let { brandString(R.string.deck_boost_active, number(it)) },
+        boostDescription = left?.let { brandString(if (spotlight) R.string.deck_spotlight_active else R.string.deck_boost_active, number(it)) },
     )
 }
 
@@ -611,16 +673,19 @@ private fun StatusPane(state: DeckUiState, number: (Int) -> String, actions: Dec
  * whole country), the ages, a boost when the server suggests one, else
  * checking again. Under it, as text buttons, checking again and the boost
  * the server suggests (its minutes left while one runs) when the fix is
- * something else: the action row with the boost is not drawn here. The
- * filters themselves are the button in the corner.
+ * something else (the action row with the boost is not drawn here), then
+ * Explore, whose lists do not end with the deck. The filters themselves
+ * are the button in the corner.
  */
 @Composable
 private fun OutOfCards(state: DeckUiState, number: (Int) -> String, actions: DeckActions, modifier: Modifier) {
     val fix = outOfCardsFix(state)
     val prefs = state.preferences
     val boostLeft = boostMinutesLeft(state.entitlements?.boostEndsAt)
-    val boostLabel = boostLeft?.let { brandString(R.string.deck_boost_active, number(it)) } ?: brandString(R.string.deck_boost)
+    val activeRes = if (state.entitlements?.boostKind == BoostKind.Spotlight) R.string.deck_spotlight_active else R.string.deck_boost_active
+    val boostLabel = boostLeft?.let { brandString(activeRes, number(it)) } ?: brandString(R.string.deck_boost)
     val (label, onClick) = when (fix) {
+        OutOfCardsFix.Active -> brandString(R.string.deck_widen_active) to actions::widenActive
         OutOfCardsFix.Distance -> when {
             prefs == null -> brandString(R.string.deck_widen_distance_generic)
             Widening.widensToCountry(prefs) -> brandString(R.string.deck_widen_country)
@@ -637,10 +702,10 @@ private fun OutOfCards(state: DeckUiState, number: (Int) -> String, actions: Dec
     }
     val boostSuggested = DeckSuggestion.Boost in state.deck.suggestions
     Pane(brandString(R.string.deck_exhausted_title), null, label, onClick, modifier, enabled = !state.saving) {
-        if (fix != OutOfCardsFix.CheckAgain) {
-            TextAction(brandString(R.string.deck_check_again), actions::retry, Modifier.padding(top = DeckLayout.paneMoreGap), enabled = !state.saving)
-        }
+        Spacer(Modifier.height(DeckLayout.paneMoreGap))
+        if (fix != OutOfCardsFix.CheckAgain) TextAction(brandString(R.string.deck_check_again), actions::retry, enabled = !state.saving)
         if (boostSuggested && fix != OutOfCardsFix.Boost) TextAction(boostLabel, actions::boost)
+        TextAction(brandString(R.string.deck_explore), actions::openExplore)
     }
 }
 
@@ -657,14 +722,21 @@ private fun boostMinutesLeft(endsAt: Instant?): Int? {
 }
 
 /** The one fix the end of the deck offers. */
-enum class OutOfCardsFix { Distance, Age, Boost, CheckAgain }
+enum class OutOfCardsFix { Active, Distance, Age, Boost, CheckAgain }
 
-/** The first of the server's suggestions (or distance, then ages) that still widens something; else checking again. */
+/**
+ * Lifting the "active recently" filter while one is set (the person chose
+ * it, so it is the first thing to undo), else the first of the server's
+ * suggestions (or distance, then ages) that still widens something; else
+ * checking again.
+ */
 fun outOfCardsFix(state: DeckUiState): OutOfCardsFix {
     val prefs = state.preferences
+    if ((prefs?.activeWithinDays ?: 0) != 0) return OutOfCardsFix.Active
     val suggestions = state.deck.suggestions.ifEmpty { listOf(DeckSuggestion.WidenDistance, DeckSuggestion.WidenAge) }
     for (suggestion in suggestions) {
         when (suggestion) {
+            DeckSuggestion.WidenActive -> Unit
             DeckSuggestion.WidenDistance -> if (prefs?.wholeCountry != true) return OutOfCardsFix.Distance
             DeckSuggestion.WidenAge -> if (prefs == null || !Widening.ageIsWidest(prefs)) return OutOfCardsFix.Age
             DeckSuggestion.Boost -> return OutOfCardsFix.Boost
@@ -714,6 +786,8 @@ internal object DeckLayout {
     val storyBelowStatus = 8.dp
     val storyInset = 12.dp
     val photoBelowHeader = 4.dp
+    /** Between the header and an announcement's banner under it. */
+    val bannerGap = 4.dp
     val infoBelowPhoto = 12.dp
     val cardInfo = 66.dp
     val infoAboveActionsCard = 16.dp
@@ -737,3 +811,6 @@ internal object DeckLayout {
     val skeletonMeta: Dp = 120.dp
     val skeletonMetaHeight = 16.dp
 }
+
+/** The deck header's way into Social mode (shown while the panel has it open). */
+const val SOCIAL_TAG = "deck.social"

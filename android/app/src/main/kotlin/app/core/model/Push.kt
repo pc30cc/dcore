@@ -75,6 +75,47 @@ sealed interface PushData {
         override fun toString(): String = "Offer(campaignId=$campaignId, deeplink=$deeplink, openSig=${if (openSig == null) "none" else "kept"})"
     }
 
+    /**
+     * Social: a wave received ([KIND_WAVE]), an ask to join this account's
+     * plan, the host's yes, or a plan this account was going to cancelled
+     * (each with [planId]).
+     */
+    data class Social(val kind: String, val planId: Id?) : PushData {
+        override val type: String get() = PushTypes.SOCIAL
+
+        companion object {
+            const val KIND_WAVE = "wave"
+            val KINDS = setOf(KIND_WAVE, "plan_request", "plan_accepted", "plan_cancelled")
+        }
+    }
+
+    /** Someone joined with this account's invite: its reward is in the wallet. */
+    data object ReferralReward : PushData {
+        override val type: String get() = PushTypes.REFERRAL_REWARD
+    }
+
+    /**
+     * A report this account filed was decided: [outcome] is [ReportState.Actioned]
+     * or [ReportState.Reviewed] (anything else reads [ReportState.Unknown]). It
+     * names nobody and never says which action.
+     */
+    data class ReportOutcome(val reportId: Id, val outcome: ReportState) : PushData {
+        override val type: String get() = PushTypes.REPORT_OUTCOME
+    }
+
+    /**
+     * A gentle reminder of a quiet conversation: the person's turn to reply
+     * ([KIND_TURN]) or a new match nobody has written in yet ([KIND_MATCH]).
+     */
+    data class Nudge(val conversationId: Id, val kind: String) : PushData {
+        override val type: String get() = PushTypes.NUDGE
+
+        companion object {
+            const val KIND_TURN = "turn"
+            const val KIND_MATCH = "match"
+        }
+    }
+
     data class Unknown(override val type: String) : PushData
 
     /** The data-only types the call layer owns: rings and their stops. */
@@ -114,6 +155,17 @@ sealed interface PushData {
                 PushTypes.CALL_MISSED -> CallMissed(id("callId") ?: return null, id("conversationId") ?: return null)
                 PushTypes.ACCOUNT -> AccountNotice
                 PushTypes.SUPPORT -> SupportReply(id("ticketId") ?: return null)
+                PushTypes.REFERRAL_REWARD -> ReferralReward
+                PushTypes.NUDGE -> Nudge(
+                    id("conversationId") ?: return null,
+                    if (data["kind"]?.trim() == Nudge.KIND_MATCH) Nudge.KIND_MATCH else Nudge.KIND_TURN,
+                )
+                PushTypes.REPORT_OUTCOME -> ReportOutcome(
+                    id("reportId") ?: return null,
+                    ReportState.entries.firstOrNull { it != ReportState.Open && it != ReportState.Unknown && it.wire == data["outcome"]?.trim() }
+                        ?: ReportState.Unknown,
+                )
+                PushTypes.SOCIAL -> Social(data["kind"]?.trim()?.takeIf { it in Social.KINDS } ?: return null, id("planId"))
                 PushTypes.OFFER -> {
                     val campaign = data["campaignId"]?.trim()?.takeIf { DECIMAL.matches(it) } ?: return null
                     val link = data["deeplink"]?.trim()?.takeIf { IN_APP_PATH.matches(it) } ?: return null
@@ -145,4 +197,8 @@ object PushTypes {
     const val ACCOUNT = "account"
     const val SUPPORT = "support"
     const val OFFER = "offer"
+    const val SOCIAL = "social"
+    const val REFERRAL_REWARD = "referral_reward"
+    const val REPORT_OUTCOME = "report_outcome"
+    const val NUDGE = "nudge"
 }

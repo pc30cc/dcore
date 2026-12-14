@@ -105,6 +105,23 @@ enum class MessageKind(override val wire: String) : WireEnum {
     internal object Serializer : WireEnumSerializer<MessageKind>("MessageKind", MessageKind.entries.toTypedArray(), MessageKind.Unknown)
 }
 
+/**
+ * Why a received text message carries a word of care: [Harsh] words the
+ * sender was warned about or that were let through, or money, a link or
+ * contact details (the server's patterns; one source for its flag and this).
+ */
+@Serializable(with = MessageCaution.Serializer::class)
+enum class MessageCaution(override val wire: String) : WireEnum {
+    Harsh("harsh"), Money("money"), Link("link"), Contact("contact"), Unknown("");
+
+    internal object Serializer : WireEnumSerializer<MessageCaution>("MessageCaution", MessageCaution.entries.toTypedArray(), MessageCaution.Unknown)
+
+    companion object {
+        /** A stored wire value; null for none or one this build cannot name. */
+        fun of(wire: String?): MessageCaution? = entries.firstOrNull { it != Unknown && it.wire == wire }
+    }
+}
+
 @Serializable(with = CallKind.Serializer::class)
 enum class CallKind(override val wire: String) : WireEnum {
     Audio("audio"), Video("video"), Unknown("");
@@ -160,7 +177,7 @@ enum class ConversationState(override val wire: String) : WireEnum {
 /** How the pair came to talk: mutual like, super like, an accepted request, a like on a photo or prompt. */
 @Serializable(with = ConversationSource.Serializer::class)
 enum class ConversationSource(override val wire: String) : WireEnum {
-    Like("like"), SuperLike("super_like"), Request("request"), ItemLike("item_like"), Unknown("");
+    Like("like"), SuperLike("super_like"), Request("request"), ItemLike("item_like"), Social("social"), Unknown("");
 
     internal object Serializer : WireEnumSerializer<ConversationSource>("ConversationSource", ConversationSource.entries.toTypedArray(), ConversationSource.Unknown)
 }
@@ -211,7 +228,7 @@ enum class ItemKind(override val wire: String) : WireEnum {
 
 @Serializable(with = DeckSuggestion.Serializer::class)
 enum class DeckSuggestion(override val wire: String) : WireEnum {
-    WidenDistance("widen_distance"), WidenAge("widen_age"), Boost("boost"), Unknown("");
+    WidenActive("widen_active"), WidenDistance("widen_distance"), WidenAge("widen_age"), Boost("boost"), Unknown("");
 
     internal object Serializer : WireEnumSerializer<DeckSuggestion>("DeckSuggestion", DeckSuggestion.entries.toTypedArray(), DeckSuggestion.Unknown)
 }
@@ -240,7 +257,7 @@ enum class RequestBox(val wire: String) { Inbox("inbox"), Sent("sent") }
 
 @Serializable(with = ReportContext.Serializer::class)
 enum class ReportContext(override val wire: String) : WireEnum {
-    Profile("profile"), Chat("chat"), Photo("photo"), Call("call"), Unknown("");
+    Profile("profile"), Chat("chat"), Photo("photo"), Call("call"), Social("social"), Unknown("");
 
     internal object Serializer : WireEnumSerializer<ReportContext>("ReportContext", ReportContext.entries.toTypedArray(), ReportContext.Unknown)
 }
@@ -260,6 +277,18 @@ enum class ReportReason(override val wire: String) : WireEnum {
     ;
 
     internal object Serializer : WireEnumSerializer<ReportReason>("ReportReason", ReportReason.entries.toTypedArray(), ReportReason.Unknown)
+}
+
+/**
+ * Where a report this account filed stands: still with the team ([Open]), acted
+ * on ([Actioned]) or looked at with nothing to do ([Reviewed]). Never which
+ * action, and never about whom beyond what the reporter chose.
+ */
+@Serializable(with = ReportState.Serializer::class)
+enum class ReportState(override val wire: String) : WireEnum {
+    Open("open"), Actioned("actioned"), Reviewed("reviewed"), Unknown("");
+
+    internal object Serializer : WireEnumSerializer<ReportState>("ReportState", ReportState.entries.toTypedArray(), ReportState.Unknown)
 }
 
 @Serializable(with = LocationSource.Serializer::class)

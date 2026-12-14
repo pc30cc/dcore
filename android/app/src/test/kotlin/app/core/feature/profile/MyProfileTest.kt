@@ -79,6 +79,19 @@ class MyProfileTest {
     private fun count(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
 
     @Test
+    fun theCompletenessRowNamesTheStepThatAddsTheMost() {
+        // No "about" yet: 15 points, the most a single step adds.
+        show(me(completeness = 70))
+        compose.onNodeWithText("One step to 85%: write a few lines about yourself", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aCompleteProfileHasNoStepLeft() {
+        show(me(completeness = 100))
+        assertEquals(0, count("One step to"))
+    }
+
+    @Test
     fun theTabShowsTheProfileAndOneGroupOfRows() {
         show(me())
         compose.onNodeWithText("Arash", substring = true).assertIsDisplayed()

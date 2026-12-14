@@ -35,6 +35,46 @@ object Distances {
         if (!miles(unit) || km <= 0) km else ceil(km / KM_PER_MILE).toInt()
 }
 
+/**
+ * The person's units, kept on this phone: [Auto] follows the account's
+ * country (`distanceUnit`), [Metric] is kilometres and centimetres,
+ * [Imperial] miles and feet. A height follows the distance's unit.
+ */
+enum class UnitChoice(val key: String) {
+    Auto("auto"), Metric("metric"), Imperial("imperial");
+
+    /** The unit shown when the account's country says [account]. */
+    fun resolve(account: DistanceUnit): DistanceUnit = when (this) {
+        Auto -> if (account == DistanceUnit.Mi) DistanceUnit.Mi else DistanceUnit.Km
+        Metric -> DistanceUnit.Km
+        Imperial -> DistanceUnit.Mi
+    }
+
+    companion object {
+        fun of(key: String?): UnitChoice = entries.firstOrNull { it.key == key } ?: Auto
+    }
+}
+
+/** Centimetres as whole feet and inches (rounded to the nearest inch, 12 inches carried). */
+object Heights {
+    private const val CM_PER_INCH = 2.54
+
+    fun feetInches(cm: Int): Pair<Int, Int> {
+        val inches = (cm / CM_PER_INCH).roundToInt().coerceAtLeast(0)
+        return inches / 12 to inches % 12
+    }
+}
+
+/** A height on a profile («۱۶۸ سانت», or "5′ 6″" where miles are shown). */
+@Composable
+fun heightFact(cm: Int, unit: DistanceUnit, number: (Int) -> String): String =
+    if (Distances.miles(unit)) {
+        val (feet, inches) = Heights.feetInches(cm)
+        brandString(R.string.profile_fact_ft_in, number(feet), number(inches))
+    } else {
+        brandString(R.string.profile_fact_cm, number(cm))
+    }
+
 /** The out-of-cards button: «تا ۴۰ کیلومتر بگرد», or in miles. [km] is the radius asked for. */
 @Composable
 fun widenDistanceLabel(km: Int, unit: DistanceUnit, number: (Int) -> String): String =

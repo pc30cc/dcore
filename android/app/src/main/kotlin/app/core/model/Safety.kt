@@ -26,6 +26,25 @@ data class ReportRequest(
 @Serializable
 data class ReportReceipt(val reportId: Id)
 
+/**
+ * One report this account filed (`GET /v1/me/reports`): what it was about and
+ * where it stands. It names nobody: the person reported is not in it.
+ */
+@Serializable
+data class MyReport(
+    val id: Id,
+    val filedAt: Instant,
+    val context: ReportContext,
+    val reason: ReportReason,
+    val state: ReportState,
+    /** When the team decided; none while the report is open. */
+    val decidedAt: Instant? = null,
+)
+
+/** `GET /v1/me/reports`: newest first. */
+@Serializable
+data class MyReports(val items: List<MyReport> = emptyList())
+
 @Serializable
 data class BlockRequest(val target: PublicUid)
 

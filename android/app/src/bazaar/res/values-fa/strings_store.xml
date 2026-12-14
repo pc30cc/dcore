@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="store_name">کافه‌بازار</string>
+    <string name="restricted_refund">بستن یا تعلیق حساب، اشتراکت رو تو کافه‌بازار لغو نمی‌کنه و پولش رو هم برنمی‌گردونه. برای پس گرفتن پولت به پشتیبانی پیام بده.</string>
 </resources>

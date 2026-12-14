@@ -17,6 +17,9 @@ sealed interface SendError {
     data object SmsUnavailable : SendError
     data object Offline : SendError
     data object Maintenance : SendError
+
+    /** Not the build the server serves (its store check named another app). */
+    data object WrongBuild : SendError
     data object Failed : SendError
 }
 
@@ -30,6 +33,9 @@ sealed interface CodeError {
     /** Too many wrong tries: this code is dead, a new one has to be sent. */
     data object Locked : CodeError
     data object Banned : CodeError
+
+    /** The number belongs to another account (a number change only): the code is used up, another number is needed. */
+    data object Taken : CodeError
     data class RateLimited(val untilMillis: Long?) : CodeError
     data object Offline : CodeError
     data object Failed : CodeError
@@ -203,7 +209,7 @@ object OtpFlow {
         val c = state.challenge ?: return state to null
         val code = PhoneNumbers.digits(input).filter { it.isDigit() }.take(c.codeLength)
         // Typing again clears a "wrong code", not an expiry or a lock.
-        val keptError = state.codeError.takeIf { it == CodeError.Expired || it == CodeError.Locked || it is CodeError.Banned }
+        val keptError = state.codeError.takeIf { it == CodeError.Expired || it == CodeError.Locked || it == CodeError.Banned || it == CodeError.Taken }
         var next = state.copy(code = code, codeError = keptError)
         if (code.length == c.codeLength && !state.verifying && keptError == null && code != state.lastVerified && !next.expired) {
             next = next.copy(verifying = true, lastVerified = code)
@@ -219,9 +225,9 @@ object OtpFlow {
         return state.copy(verifying = true, codeError = null, lastVerified = state.code) to OtpEffect.Verify(c.id, state.code)
     }
 
-    fun verifyFailed(state: OtpState, error: Throwable, nowMillis: Long): OtpState {
-        val reason = codeError(error, nowMillis)
-        val clearCode = reason is CodeError.Wrong || reason == CodeError.Locked || reason == CodeError.Expired
+    /** [reason] is the sign-in's reading of [error] unless the caller reads it its own way (a number change's `conflict`). */
+    fun verifyFailed(state: OtpState, error: Throwable, nowMillis: Long, reason: CodeError = codeError(error, nowMillis)): OtpState {
+        val clearCode = reason is CodeError.Wrong || reason == CodeError.Locked || reason == CodeError.Expired || reason == CodeError.Taken
         return state.copy(
             verifying = false,
             codeError = reason,
@@ -246,6 +252,7 @@ object OtpFlow {
                 SendError.RateLimited(error.problem.retryAfterSeconds?.let { nowMillis + it * 1000 })
             ProblemCodes.SMS_UNAVAILABLE -> SendError.SmsUnavailable
             ProblemCodes.MAINTENANCE -> SendError.Maintenance
+            ProblemCodes.STORE_NOT_SUPPORTED -> SendError.WrongBuild
             else -> if (error.status == 429) SendError.RateLimited(error.problem.retryAfterSeconds?.let { nowMillis + it * 1000 }) else SendError.Failed
         }
         else -> SendError.Failed

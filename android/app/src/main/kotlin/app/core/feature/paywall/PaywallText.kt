@@ -343,6 +343,14 @@ fun RestoreNotice.message(): Int = when (this) {
     RestoreNotice.STORE_UNAVAILABLE -> R.string.paywall_restore_store
 }
 
+/** The packs switch's label of an item. */
+@StringRes
+fun WalletItem.packsTab(): Int = when (this) {
+    WalletItem.Boost -> R.string.packs_tab_boost
+    WalletItem.Spotlight -> R.string.packs_tab_spotlight
+    else -> R.string.packs_tab_superlike
+}
+
 @StringRes
 fun WalletItem.packsTitle(): Int = when (this) {
     WalletItem.Boost -> R.string.packs_title_boost

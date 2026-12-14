@@ -32,10 +32,45 @@
         "caller": "a7xq2m4kz3p5r"
       },
       "at": "2026-11-06T09:32:41.500Z"
+    },
+    {
+      "id": "1287390234923417900",
+      "conversationId": "1287390234923400001",
+      "senderId": "cn5wy6l3naf5b",
+      "kind": "voice",
+      "media": {
+        "id": "1287390234923417850",
+        "mime": "audio/mp4",
+        "durationMs": 7420
+      },
+      "at": "2026-11-06T09:40:12.010Z"
+    },
+    {
+      "id": "1287390234923417950",
+      "conversationId": "1287390234923400001",
+      "senderId": "a7xq2m4kz3p5r",
+      "kind": "image",
+      "media": {
+        "id": "1287390234923417940",
+        "mime": "image/webp",
+        "w": 800,
+        "h": 1600,
+        "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
+      },
+      "at": "2026-11-06T09:41:03.250Z"
+    },
+    {
+      "id": "1287390234923418000",
+      "conversationId": "1287390234923400001",
+      "senderId": "cn5wy6l3naf5b",
+      "kind": "text",
+      "body": "Answer me now.",
+      "caution": "harsh",
+      "at": "2026-11-06T09:42:20.400Z"
     }
   ],
   "hasMore": false,
-  "syncCursor": "1287390234923417800",
+  "syncCursor": "1287390234923417950",
   "readCursors": {
     "me": "1287390234923417800",
     "peer": "1287390234923417600"

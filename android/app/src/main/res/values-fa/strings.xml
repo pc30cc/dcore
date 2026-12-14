@@ -19,6 +19,7 @@
     <string name="error_generic">یه مشکلی پیش اومد. دوباره امتحان کن.</string>
     <string name="error_offline">اینترنت قطعه.</string>
     <string name="tab_discover">کشف</string>
+    <string name="tab_explore">کاوش</string>
     <string name="tab_likes">لایک‌ها</string>
     <string name="tab_chats">گفتگوها</string>
     <string name="tab_profile">پروفایل</string>

@@ -9,6 +9,7 @@ import app.core.feature.chat.ChatTestData.minutesAgo
 import app.core.feature.chat.ChatTestData.row
 import app.core.feature.chat.ChatTestData.zone
 import app.core.model.CallOutcome
+import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -174,5 +175,64 @@ class TranscriptRulesTest {
         assertEquals(Unsent.BySender, items.getValue(20).unsent)
         assertEquals(Unsent.Removed, items.getValue(21).unsent)
         assertNull(items.getValue(21).delivery)
+    }
+
+    @Test
+    fun harshWordsAreAskedAboutUnderEachMessageTheRestOnlyUnderTheNewestOfTheirKind() {
+        // Newest first.
+        val rows = listOf(
+            row(40, mine = false, caution = MessageCaution.Link),
+            row(39, mine = false, caution = MessageCaution.Harsh),
+            row(38, mine = false, caution = MessageCaution.Link),
+            row(37, mine = false, caution = MessageCaution.Money),
+            row(36, mine = false, caution = MessageCaution.Harsh),
+            row(35, mine = true, caution = MessageCaution.Harsh),
+            row(34, mine = false, caution = MessageCaution.Money, kind = MessageKind.Gif),
+            row(33, mine = false, caution = MessageCaution.Unknown),
+            row(32, mine = false, caution = MessageCaution.Contact, state = SendState.PENDING),
+        )
+        val shown = bubbles(buildTranscript(rows, emptyList(), conversation(), readReceipts = false, atTop = false, me = ME, zone = zone))
+            .associate { (it.message.localId) to it.caution }
+        assertEquals(MessageCaution.Link, shown["local-40"])
+        assertEquals(MessageCaution.Harsh, shown["local-39"])
+        // An older link under a newer one: the newest says it.
+        assertNull(shown["local-38"])
+        assertEquals(MessageCaution.Money, shown["local-37"])
+        assertEquals(MessageCaution.Harsh, shown["local-36"])
+        // Never under the account's own words, nor a GIF, nor a kind this build cannot name, nor a row the server has not.
+        assertNull(shown["local-35"])
+        assertNull(shown["local-34"])
+        assertNull(shown["local-33"])
+        assertNull(shown["local-32"])
+    }
+
+    @Test
+    fun aCautionPutAwayOrUnderAMessageTakenBackIsNotShown() {
+        val rows = listOf(
+            row(52, mine = false, caution = MessageCaution.Money),
+            row(51, mine = false, caution = MessageCaution.Harsh),
+            row(50, mine = false, caution = MessageCaution.Harsh),
+        )
+        val marks = listOf(row(53, mine = false, kind = MessageKind.Unsend, body = null, refId = 50))
+        val items = bubbles(
+            buildTranscript(rows, marks, conversation(), readReceipts = false, atTop = false, me = ME, zone = zone, hiddenCautions = setOf(52L)),
+        ).associateBy { it.message.serverId }
+        assertNull(items.getValue(52).caution)
+        assertEquals(MessageCaution.Harsh, items.getValue(51).caution)
+        assertNull(items.getValue(50).caution)
+    }
+
+    @Test
+    fun theCardNamesItsKindAndOnlyHarshWordsAndMoneyOfferAReport() {
+        assertTrue(cautionReports(MessageCaution.Harsh))
+        assertTrue(cautionReports(MessageCaution.Money))
+        assertFalse(cautionReports(MessageCaution.Link))
+        assertFalse(cautionReports(MessageCaution.Contact))
+        assertEquals(app.core.model.ReportReason.Scam, cautionReason(MessageCaution.Money))
+        assertEquals(app.core.model.ReportReason.Harassment, cautionReason(MessageCaution.Harsh))
+        assertEquals("chat.caution.harsh", cautionTag(MessageCaution.Harsh))
+        assertEquals(MessageCaution.Contact, MessageCaution.of("contact"))
+        assertNull(MessageCaution.of("shouting"))
+        assertNull(MessageCaution.of(null))
     }
 }

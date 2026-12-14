@@ -5,14 +5,38 @@ import app.core.media.BlobTransport
 import app.core.store.ExternalSignIn
 import app.core.store.ExternalSignInResult
 import app.core.store.SmsCodeReceiver
+import app.core.model.ChatMediaLink
+import app.core.model.ChatMediaTicket
+import app.core.model.ChatMediaUploadRequest
 import app.core.model.ConsentKind
 import app.core.model.ConsentRecord
 import app.core.model.ConsentVersions
+import app.core.model.ExploreKind
+import app.core.model.ExplorePage
+import app.core.model.ExploreTab
+import app.core.model.ExploreTabs
+import app.core.model.GifConfig
+import app.core.model.GifLimits
+import app.core.model.GifPage
 import app.core.model.Intention
 import app.core.model.OnboardingCodes
 import app.core.BuildConfig
 import app.core.model.AccountLocation
 import app.core.model.AccountStatus
+import app.core.model.Announcement
+import app.core.model.WalletItem
+import app.core.model.ReferralCodes
+import app.core.model.ReferralConfig
+import app.core.model.SocialLimits
+import app.core.model.SocialMap
+import app.core.model.SocialPeoplePage
+import app.core.model.SocialProfile
+import app.core.model.SocialProfileBody
+import app.core.model.SocialWaveChat
+import app.core.model.SocialWaveResult
+import app.core.model.ReferralInfo
+import app.core.model.ReferralReward
+import app.core.model.ReferralRewards
 import app.core.model.AppEvent
 import app.core.model.Appeal
 import app.core.model.AppealStatus
@@ -57,19 +81,30 @@ import app.core.model.ExportState
 import app.core.model.ExportStatus
 import app.core.model.Features
 import app.core.model.Gender
+import app.core.model.HelpTopicKind
+import app.core.model.HelpTopic
+import app.core.model.HelpDocument
+import app.core.model.HelpArticle
 import app.core.model.GoogleNonce
+import app.core.model.QuickPassItem
+import app.core.model.QuickPassesPage
+import app.core.model.SignInMethods
+import app.core.model.SignInPhone
 import app.core.model.IcePolicy
 import app.core.model.Id
+import app.core.model.LegalVersions
 import app.core.model.LikeItem
 import app.core.model.LikeKind
 import app.core.model.LikedItem
 import app.core.model.LikesPage
 import app.core.model.LocationResult
+import app.core.model.LocationSource
 import app.core.model.LocationUpdate
 import app.core.model.Me
 import app.core.model.Message
 import app.core.model.MessageKind
 import app.core.model.MessageMedia
+import app.core.model.MessageOpenedEvent
 import app.core.model.MessageRequest
 import app.core.model.MessageRequestsPage
 import app.core.model.MessagesPage
@@ -97,9 +132,12 @@ import app.core.model.PreferencesPatch
 import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.model.ProfileCard
+import app.core.model.ProfileLinks
+import kotlinx.serialization.json.JsonNull
 import app.core.model.ProfileFieldValue
 import app.core.model.ProfilePatch
 import app.core.model.ProfileEvent
+import app.core.model.PromptModeration
 import app.core.model.ProfileReview
 import app.core.model.PushData
 import app.core.model.ReviewState
@@ -116,6 +154,7 @@ import app.core.model.ReadCursors
 import app.core.model.RealtimeToken
 import app.core.model.ReceiptsRequest
 import app.core.model.ReportRequest
+import app.core.model.ReportState
 import app.core.model.RequestBox
 import app.core.model.RequestStatus
 import app.core.model.RestorePurchase
@@ -143,10 +182,16 @@ import app.core.model.SwipesResult
 import app.core.model.TextState
 import app.core.model.TicketAuthor
 import app.core.model.TicketStatus
+import app.core.model.Travel
+import app.core.model.TravelUpdate
 import app.core.model.UploadTarget
+import app.core.model.VoicePromptTicket
+import app.core.model.VoicePromptUpload
 import app.core.model.VerificationSession
 import app.core.model.VerificationState
 import app.core.model.VerificationStatus
+import app.core.model.ViewItem
+import app.core.model.ViewsPage
 import app.core.model.Wallet
 import app.core.model.ConversationChange
 import app.core.model.ConversationEndEvent
@@ -154,6 +199,20 @@ import app.core.model.ConversationEvent
 import app.core.model.RealtimeTypes
 import app.core.model.ReceiptEvent
 import app.core.model.TypingEvent
+import app.core.model.MyPlans
+import app.core.model.MyReport
+import app.core.model.MyReports
+import app.core.model.NewPlanBody
+import app.core.model.Photo
+import app.core.model.PlanLimits
+import app.core.model.PlanRequest
+import app.core.model.PlanRequestResult
+import app.core.model.PlanRequestStatus
+import app.core.model.PlanRequests
+import app.core.model.PlanStatus
+import app.core.model.SocialCard
+import app.core.model.SocialPlan
+import app.core.model.SocialPlansPage
 import app.core.realtime.RealtimeSocket
 import app.core.realtime.RealtimeTransport
 import app.core.realtime.SampleChannel
@@ -229,8 +288,12 @@ class SampleApi(
     private var profile: OwnProfile = SampleData.ownProfile()
     private var preferences: DiscoveryPreferences = SampleData.preferences
     private var notifications = NotificationPrefs()
-    private var location = AccountLocation(city = SampleData.city(112931), country = "IR")
+    private var location = AccountLocation(city = SampleData.city(112931), country = "IR", source = LocationSource.Gps)
+    private var lastTravelAt: Long? = null
     private var lastLocationAt: Long? = null
+
+    /** When a city was last picked by hand after sign-up: like the server's `rl:locm`, once a week. */
+    private var lastManualCityAt: Long? = null
     private var deletion: PendingDeletion? = null
     private var meVersion = 1L
     private val served = mutableMapOf<String, Long>()
@@ -241,6 +304,12 @@ class SampleApi(
     private val knownPhones = mutableSetOf(SampleData.KNOWN_PHONE)
 
     private val swiped = mutableSetOf<PublicUid>()
+
+    /** Likers passed, kept for Second Look (as the server's `lk2`), with when: a like back matches, a second pass forgets. */
+    private val passedLikers = linkedMapOf<PublicUid, Instant>()
+
+    /** People passed quickly in the deck (Second Look's quick passes), newest last. */
+    private val quickPassed = linkedMapOf<PublicUid, Instant>()
     private val blocked = mutableMapOf<PublicUid, Instant>()
     private val deckQueue = ArrayDeque<PublicUid>()
 
@@ -263,10 +332,26 @@ class SampleApi(
     private val purchases = mutableMapOf<String, PurchaseResult>()
 
     private val moderation = mutableListOf<ModerationAction>()
+
+    /** The reports this account filed, with whom they were about (never shown: the list names nobody). */
+    private data class FiledReport(val target: PublicUid, val report: MyReport)
+    private val filedReports = mutableListOf<FiledReport>()
     private val appeals = mutableMapOf<Id, Appeal>()
 
     private class PendingUpload(val position: Int, val startedAt: Long, var uploaded: Boolean = false)
     private val uploads = mutableMapOf<Id, PendingUpload>()
+
+    /** A recording's or photo's upload ticket, as the server's `cmd:<mediaId>`; [body] once the PUT came. A photo has no [durationMs]. */
+    private class ChatUpload(val conversationId: Id, val sender: PublicUid, val mime: String, val bytes: Long, val durationMs: Long, var body: ByteArray? = null) {
+        val photo: Boolean get() = mime.startsWith("image/")
+    }
+    private val chatUploads = mutableMapOf<Id, ChatUpload>()
+
+    /** Voice answers' uploads, by ticket id (the conversation id is unused: the account's own). */
+    private val promptUploads = mutableMapOf<Id, ChatUpload>()
+
+    /** Recordings and photos sent here, by media id (the seeded recordings are made up as a tone when asked for). */
+    private val recordings = mutableMapOf<Id, ByteArray>()
     private val processingSince = mutableMapOf<Id, Long>()
     private var uploadCount = 0
     private val toReject = mutableSetOf<Id>()
@@ -398,6 +483,10 @@ class SampleApi(
 
     private fun summary(card: ProfileCard) = PeerSummary(card.id, card.name, card.photos.firstOrNull(), card.verified)
 
+    /** A request's sender as the inbox shows them: what their card shows of age and distance, and a super like. */
+    private fun sender(card: ProfileCard, superliked: Boolean = false) =
+        summary(card).copy(age = card.age, distance = card.distance, superliked = superliked)
+
     private fun visible(id: PublicUid): ProfileCard? = if (id in blocked) null else SampleData.person(id)
 
     private fun nextMidnight(): Instant = now().atOffset(ZoneOffset.UTC).toLocalDate().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
@@ -429,6 +518,9 @@ class SampleApi(
     private fun quotaAt(q: Quota?): Quota? = q?.copy(resetsAt = q.resetsAt ?: nextMidnight())
 
     private fun currentEntitlements(): Entitlements = entitlements.copy(
+        // As the server: both absent when nothing runs.
+        boostEndsAt = entitlements.boostEndsAt?.takeIf { it.isAfter(now()) },
+        boostKind = entitlements.boostKind?.takeIf { entitlements.boostEndsAt?.isAfter(now()) == true },
         quotas = Quotas(
             likes = quotaAt(entitlements.quotas.likes),
             superlikes = quotaAt(entitlements.quotas.superlikes),
@@ -501,7 +593,7 @@ class SampleApi(
         swiped += threads.values.map { it.conversation.peer.id }
 
         val zeynep = SampleData.person("gzeynep4hq2wv")!!
-        requests += RequestBox.Inbox to MessageRequest(nextId(), summary(zeynep), "Merhaba! Profilindeki harita koleksiyonu çok ilginç.", RequestStatus.Pending, at(90))
+        requests += RequestBox.Inbox to MessageRequest(nextId(), sender(zeynep), "Merhaba! Profilindeki harita koleksiyonu çok ilginç.", RequestStatus.Pending, at(90))
 
         moderation += ModerationAction(
             nextId(), ModerationKind.Warning, "Please keep messages respectful.", startsAt = t0.minus(Duration.ofDays(40)),
@@ -559,6 +651,8 @@ class SampleApi(
             // Like the server: the distance limit (unless the whole country) and verified only.
             .filter { preferences.wholeCountry || (it.distance?.km ?: 0) <= preferences.maxDistanceKm }
             .filter { !preferences.verifiedOnly || it.verified }
+            // The sample people have no activity days: any "active recently" choice keeps those active lately.
+            .filter { preferences.activeWithinDays == 0 || it.activeRecently }
             .sortedByDescending { it.likesYou }
             .forEach { deckQueue += it.id }
     }
@@ -654,7 +748,7 @@ class SampleApi(
         fun MutableList<Message>.line(conversationId: Id, from: PublicUid, minutesAgo: Long, body: String?, kind: MessageKind = MessageKind.Text, media: MessageMedia? = null, call: CallLine? = null) {
             this += Message(nextId(), conversationId, from, kind = kind, body = body, media = media, call = call, at = at(minutesAgo))
         }
-        fun voice(seconds: Long) = MessageMedia("https://media.example.com/v/${nextId()}.m4a", "audio/mp4", durationMs = seconds * 1000)
+        fun voice(seconds: Long) = MessageMedia(id = nextId(), mime = "audio/mp4", durationMs = seconds * 1000)
 
         // The thread m10 draws; the first row of m09.
         val mahsa = "jmahsa4kq7abi"
@@ -685,8 +779,8 @@ class SampleApi(
         swiped += names.keys
         bumpConversations()
 
-        requests += RequestBox.Inbox to MessageRequest(nextId(), summary(who("gelnaz7kq7abf")), "سلام! دیدم تو هم ماسوله رفتی. اون مسیر جنگلی پشت روستا رو هم رفتی؟", RequestStatus.Pending, at(120))
-        requests += RequestBox.Inbox to MessageRequest(nextId(), summary(who("enegar5kq7abd")), "جواب «بهترین سفر»ت خیلی خوب بود. منم دفترچه‌ی طراحی دارم!", RequestStatus.Pending, at(day + 60))
+        requests += RequestBox.Inbox to MessageRequest(nextId(), sender(who("gelnaz7kq7abf"), superliked = true), "سلام! دیدم تو هم ماسوله رفتی. اون مسیر جنگلی پشت روستا رو هم رفتی؟", RequestStatus.Pending, at(120))
+        requests += RequestBox.Inbox to MessageRequest(nextId(), sender(who("enegar5kq7abd")), "جواب «بهترین سفر»ت خیلی خوب بود. منم دفترچه‌ی طراحی دارم!", RequestStatus.Pending, at(day + 60))
 
         if (premium) {
             entitlements = entitlements.copy(plan = "premium", planExpiresAt = t0.plus(Duration.ofDays(30)), features = premiumFeatures())
@@ -738,6 +832,27 @@ class SampleApi(
         bumpEntitlements()
         bumpMe()
     }
+
+    /**
+     * A view-once photo from the peer of the newest live conversation, as
+     * realtime brings one (a card until it is opened). Returns its conversation.
+     */
+    suspend fun stageViewOnce(): Id? = route("sample.stage") {
+        val thread = threads.values.filter { it.conversation.state == ConversationState.Active }.maxByOrNull { it.conversation.createdAt } ?: return@route null
+        val conversation = thread.conversation
+        val message = Message(
+            id = nextId(), conversationId = conversation.id, senderId = conversation.peer.id,
+            kind = MessageKind.Image, media = MessageMedia(id = nextId(), mime = "image/webp", viewOnce = true), at = now(),
+        )
+        thread.messages += message
+        thread.conversation = conversation.copy(lastMessage = message, unread = conversation.unread + 1)
+        bumpConversations()
+        channel.publish(RealtimeTypes.MESSAGE, message.id, Message.serializer(), message)
+        conversation.id
+    }
+
+    /** The view-once photos this account opened, by media id. */
+    val viewOnceOpens: Set<Id> get() = viewOnceOpenedAt.keys.toSet()
 
     /** What the wallet holds, for the packs sheet's balance («۱ تا داری»). */
     suspend fun stageWallet(superlikes: Int, boosts: Int = 0) = route("sample.stage") {
@@ -804,7 +919,21 @@ class SampleApi(
         config.copy(
             minVersion = MinVersion(required = requiredVersion, recommended = maxOf(requiredVersion, config.minVersion.recommended)),
             maintenance = Maintenance(enabled = maintenanceMessage != null, message = maintenanceMessage),
+            announcements = announcements,
+            referral = ReferralConfig(enabled = true),
+            social = SampleSocial.config(locale),
+            gif = GifConfig(enabled = true, attribution = SampleGifs.ATTRIBUTION),
+            legal = config.legal.copy(versions = legalVersions),
         )
+    }
+
+    /** The panel's published announcements, as the configuration carries them (none until a test sets some). */
+    @Volatile private var announcements: List<Announcement> = emptyList()
+
+    /** Publishes [items] as they are (the sample sends them to every language), as a panel save bumps the version. */
+    suspend fun setAnnouncements(items: List<Announcement>) = route("sample.announcements") {
+        announcements = items
+        configVersion++
     }
 
     override suspend fun config(locale: String): Fetched<Config> = route("config") {
@@ -813,6 +942,59 @@ class SampleApi(
 
     override suspend fun cachedConfig(locale: String): Config? = lock.withLock {
         if (served.containsKey("config:$locale")) configNow(locale) else null
+    }
+
+    /** The help document's version; [publishHelp] moves it. */
+    private var helpVersion = 1L
+
+    /** Questions the panel added since ([publishHelp]), shown after the seeded ones of their topic. */
+    private val extraHelp = mutableListOf<Pair<HelpTopicKind, HelpArticle>>()
+
+    override suspend fun help(locale: String): Fetched<HelpDocument> = route("help") {
+        fetched("help:$locale", helpVersion, helpNow(locale))
+    }
+
+    override suspend fun cachedHelp(locale: String): HelpDocument? = lock.withLock {
+        if (served.containsKey("help:$locale")) helpNow(locale) else null
+    }
+
+    private fun helpNow(locale: String): HelpDocument {
+        val seeded = SampleData.help(locale)
+        val topics = (seeded.map { it.topic } + extraHelp.map { it.first }).distinct().sortedBy { it.ordinal }
+        return HelpDocument(
+            v = helpVersion,
+            topics = topics.map { topic ->
+                HelpTopic(topic, seeded.filter { it.topic == topic }.flatMap { it.articles } + extraHelp.filter { it.first == topic }.map { it.second })
+            },
+        )
+    }
+
+    /** The panel publishes a question: the document's version moves, so the next read is a change. */
+    suspend fun publishHelp(topic: HelpTopicKind, question: String, answer: String) = route("sample.help") {
+        extraHelp += topic to HelpArticle(1000 + extraHelp.size, question, answer)
+        helpVersion++
+    }
+
+    /** The legal texts' versions the configuration asks for; [raiseLegalVersion] moves one. */
+    private var legalVersions = LegalVersions()
+
+    private fun legalVersion(kind: ConsentKind): Int = when (kind) {
+        ConsentKind.Terms -> legalVersions.terms
+        ConsentKind.Privacy -> legalVersions.privacy
+        ConsentKind.Guidelines -> legalVersions.guidelines
+        else -> 1
+    }
+
+    /** The panel publishes a new version of [kind]: everyone who accepted an older one is asked again. */
+    suspend fun raiseLegalVersion(kind: ConsentKind) = route("sample.legal") {
+        legalVersions = when (kind) {
+            ConsentKind.Terms -> legalVersions.copy(terms = legalVersions.terms + 1)
+            ConsentKind.Privacy -> legalVersions.copy(privacy = legalVersions.privacy + 1)
+            ConsentKind.Guidelines -> legalVersions.copy(guidelines = legalVersions.guidelines + 1)
+            else -> legalVersions
+        }
+        configVersion++
+        bumpMe()
     }
 
     /** Maintenance on with [message] (the server always has one, in the request's language), or off with null. */
@@ -885,8 +1067,10 @@ class SampleApi(
     override suspend fun verifyOtp(challengeId: String, code: String, device: DeviceInfo): AuthResult = route("auth.otp.verify") {
         val phone = check(challengeId, code)
         val isNew = knownPhones.add(phone)
+        accountPhone = phone
         if (isNew) {
             startNewAccount()
+            googleLinked = false
             issue(AuthUser(NEW_ACCOUNT, AccountStatus.Onboarding, 0), isNew = true)
         } else {
             issue(AuthUser(SampleData.ME, AccountStatus.Active, 0), isNew = false)
@@ -900,6 +1084,8 @@ class SampleApi(
         notifications = NotificationPrefs()
         location = AccountLocation()
         lastLocationAt = null
+        lastManualCityAt = null
+        lastTravelAt = null
         consents.clear()
         consentAcceptedAt.clear()
         withdrawnConsents.clear()
@@ -914,6 +1100,10 @@ class SampleApi(
     // MARK: - The phone's side of sign-in, for the sample
 
     private var googleSignUps = 0
+
+    /** The signed-in account's ways in (`GET /v1/me/sign-in`). */
+    private var accountPhone: String? = null
+    private var googleLinked = false
 
     override val available: Boolean get() = store == "play"
 
@@ -942,8 +1132,10 @@ class SampleApi(
     override suspend fun signInWithGoogle(idToken: String, nonceId: String, device: DeviceInfo): AuthResult = route("auth.google") {
         if (store != "play") fail(403, ProblemCodes.STORE_NOT_SUPPORTED)
         if (idToken.isBlank()) fail(400, ProblemCodes.GOOGLE_TOKEN_INVALID)
+        googleLinked = true
         if (idToken.startsWith(NEW_GOOGLE_TOKEN)) {
             startNewAccount()
+            accountPhone = null
             issue(AuthUser(NEW_ACCOUNT, AccountStatus.Onboarding, 0), isNew = true)
         } else {
             issue(AuthUser(SampleData.ME, AccountStatus.Active, 0), isNew = false)
@@ -962,7 +1154,32 @@ class SampleApi(
 
     override suspend fun verifyPhoneChange(challengeId: String, code: String) = route("me.phone.verify") {
         user()
-        knownPhones += check(challengeId, code)
+        // As the server: the code is used up first, then a number held by another account is refused.
+        val phone = check(challengeId, code)
+        if (phone == SampleData.TAKEN_PHONE) fail(409, ProblemCodes.CONFLICT, "detail" to "This number belongs to another account.")
+        knownPhones += phone
+        accountPhone = phone
+        Unit
+    }
+
+    override suspend fun signInMethods(): SignInMethods = route("me.sign_in") {
+        user()
+        SignInMethods(accountPhone?.let { SignInPhone(it.takeLast(2)) }, googleLinked)
+    }
+
+    override suspend fun linkGoogle(idToken: String, nonceId: String) = route("me.google.link") {
+        user()
+        if (store != "play") fail(403, ProblemCodes.STORE_NOT_SUPPORTED)
+        if (idToken.isBlank()) fail(400, ProblemCodes.GOOGLE_TOKEN_INVALID)
+        if (googleLinked) fail(409, ProblemCodes.CONFLICT, "reason" to "google_already_linked")
+        googleLinked = true
+        Unit
+    }
+
+    override suspend fun unlinkGoogle() = route("me.google.unlink") {
+        user()
+        if (googleLinked && accountPhone == null) fail(409, ProblemCodes.CONFLICT, "reason" to "last_sign_in_method")
+        googleLinked = false
         Unit
     }
 
@@ -1024,7 +1241,7 @@ class SampleApi(
             flags = mapOf("voice_prompts" to true, "message_requests" to true),
             moderation = moderation.filter(::standing),
             deletion = deletion,
-            consentsDue = LEGAL.filter { (consents[it] ?: 0) < 1 },
+            consentsDue = LEGAL.filter { (consents[it] ?: 0) < legalVersion(it) },
             review = review.takeIf { me.status == AccountStatus.PendingReview },
             distanceUnit = distanceUnit,
         )
@@ -1040,6 +1257,11 @@ class SampleApi(
             fetched.value.profile?.let { settingsTap.received(begun, it.settings) }
             settingsTap.distanceUnit(fetched.value.distanceUnit)
         }
+    }
+
+    override suspend fun cachedMe(): Me? = lock.withLock {
+        val me = session ?: return@withLock null
+        if (served.containsKey("me:${me.id}")) meNow() else null
     }
 
     override suspend fun setBasics(birthDate: LocalDate, gender: Gender, consents: ConsentVersions): OwnProfile = route("me.basics") {
@@ -1086,6 +1308,13 @@ class SampleApi(
         }
         // As the server: the marketing consent turns the offers notifications on or off in the same write.
         if (kind == ConsentKind.MarketingPush) notifications = notifications.copy(offers = accepted)
+        // As the server: withdrawing the sensitive-fields consent deletes those answers.
+        if (kind == ConsentKind.SensitiveFields && !accepted) {
+            val sensitive = configNow(language()).catalog.fields.filter { it.sensitive }.map { it.id }.toSet()
+            if (profile.fields.any { it.fieldId in sensitive }) {
+                profile = profile.copy(v = profile.v + 1, fields = profile.fields.filterNot { it.fieldId in sensitive })
+            }
+        }
         bumpMe()
         consentRecords()
     }
@@ -1129,17 +1358,43 @@ class SampleApi(
             intention = patch.intention ?: profile.intention,
             settings = patch.modeRomance?.let { profile.settings.copy(modeRomance = it) } ?: profile.settings,
         )
-        patch.fields?.forEach { edit ->
+        val catalog = configNow(language()).catalog.fields.associateBy { it.id }
+        patch.fields?.forEachIndexed { index, edit ->
             val rest = next.fields.filterNot { it.fieldId == edit.fieldId }
             val cleared = edit.option == null && edit.options == null && edit.number == null && edit.text == null
+            // As the server: a sensitive field takes an answer only with the sensitive-fields consent.
+            if (!cleared && catalog[edit.fieldId]?.sensitive == true && ConsentKind.SensitiveFields !in consents) {
+                fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/fields/$index")
+            }
             next = next.copy(fields = if (cleared) rest else rest + ProfileFieldValue(edit.fieldId, edit.option, edit.options, edit.number, edit.text))
         }
         patch.prompts?.forEach { edit ->
             val rest = next.prompts.filterNot { it.position == edit.position }
-            next = next.copy(prompts = if (edit.answer == null) rest else rest + OwnPrompt(edit.promptId, edit.position, edit.answer, status = TextState.Checking))
+            val audio = edit.audio
+            next = next.copy(
+                prompts = when {
+                    audio != null -> rest.filterNot { it.audioUrl == recordingUrl(audio.mediaId) } + spokenAnswer(edit.promptId, edit.position, audio.mediaId)
+                    edit.answer == null -> rest
+                    else -> rest + OwnPrompt(edit.promptId, edit.position, edit.answer, status = TextState.Checking)
+                },
+            )
+        }
+        patch.links?.let { links ->
+            val on = SampleData.config("bazaar", "en", 1).profileLinks
+            if (links["instagram"].let { it != null && it !is JsonNull } && !on.instagram) fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/links/instagram")
+            if (links["spotify"].let { it != null && it !is JsonNull } && !on.spotify) fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/links/spotify")
+            next = next.copy(
+                links = try {
+                    SampleLinks.apply(next.links, links)
+                } catch (e: SampleLinks.Invalid) {
+                    fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/links/${e.key}")
+                },
+            )
         }
         val textChanged = patch.about != null || patch.jobTitle != null || patch.displayName != null || patch.prompts != null
-        profile = if (textChanged) next.copy(textState = TextState.Checking, v = next.v + 1) else next.copy(v = next.v + 1)
+        // A name chosen ends the team's rename; changed texts go back to review without the old reason.
+        if (patch.displayName != null) next = next.copy(nameRejectReason = null)
+        profile = if (textChanged) next.copy(textState = TextState.Checking, textRejectReason = null, v = next.v + 1) else next.copy(v = next.v + 1)
         patch.onboardingStep?.let { step ->
             session = if (step >= OnboardingCodes.DONE && me.status == AccountStatus.Onboarding) finishOnboarding(me) else me.copy(onboardingStep = step)
         }
@@ -1157,6 +1412,7 @@ class SampleApi(
         val ageMin = patch.ageMin ?: preferences.ageMin
         val ageMax = patch.ageMax ?: preferences.ageMax
         if (ageMin < 18 || ageMax < ageMin) fail(422, ProblemCodes.FIELD_INVALID)
+        if (patch.activeWithinDays != null && patch.activeWithinDays !in ACTIVE_WITHIN) fail(400, ProblemCodes.VALIDATION_FAILED)
         preferences = preferences.copy(
             interestedIn = patch.interestedIn ?: preferences.interestedIn,
             ageMin = ageMin,
@@ -1166,6 +1422,7 @@ class SampleApi(
             verifiedOnly = patch.verifiedOnly ?: preferences.verifiedOnly,
             intents = patch.intents ?: preferences.intents,
             filters = patch.filters ?: preferences.filters,
+            activeWithinDays = patch.activeWithinDays ?: preferences.activeWithinDays,
         )
         refillDeck()
         bumpMe()
@@ -1219,6 +1476,11 @@ class SampleApi(
 
     override suspend fun updateLocation(update: LocationUpdate): LocationResult = route("me.location") {
         full()
+        val signedUp = session?.status != AccountStatus.Onboarding
+        val manual = lastManualCityAt
+        if (update.source == LocationSource.City && signedUp && manual != null && nowMs() - manual < MANUAL_CITY_EVERY_MS) {
+            fail(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to (MANUAL_CITY_EVERY_MS - (nowMs() - manual) + 999) / 1000)
+        }
         val last = lastLocationAt
         if (last != null && nowMs() - last < LOCATION_EVERY_MS) {
             fail(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to (LOCATION_EVERY_MS - (nowMs() - last) + 999) / 1000)
@@ -1232,12 +1494,39 @@ class SampleApi(
         // An account still signing up cannot place itself where sign-up is closed; a finished one is never held back.
         if (session?.status == AccountStatus.Onboarding && city?.country in closedCountries) fail(403, ProblemCodes.COUNTRY_NOT_SUPPORTED)
         lastLocationAt = nowMs()
-        location = location.copy(city = city, country = city?.country)
+        if (update.source == LocationSource.City && signedUp) lastManualCityAt = nowMs()
+        location = location.copy(city = city, country = city?.country, source = update.source)
         bumpMe()
         LocationResult(city, city?.country)
     }
 
     private fun sq(x: Double) = x * x
+
+    override suspend fun startTravel(update: TravelUpdate): AccountLocation = route("me.travel") {
+        full()
+        if (location.city == null && location.country == null) fail(403, ProblemCodes.LOCATION_REQUIRED)
+        if (!currentEntitlements().features.travelMode) fail(403, ProblemCodes.ENTITLEMENT_REQUIRED, "feature" to "travel_mode")
+        val days = update.days ?: TravelUpdate.DEFAULT_DAYS
+        if (days !in 1..TravelUpdate.MAX_DAYS) fail(400, ProblemCodes.VALIDATION_FAILED)
+        val city = SampleData.cities(language()).firstOrNull { it.id == update.cityId } ?: fail(422, ProblemCodes.FIELD_INVALID)
+        val last = lastTravelAt
+        if (last != null && nowMs() - last < LOCATION_EVERY_MS) {
+            fail(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to (LOCATION_EVERY_MS - (nowMs() - last) + 999) / 1000)
+        }
+        lastTravelAt = nowMs()
+        location = location.copy(travel = Travel(City(city.id, city.name), Instant.ofEpochMilli(nowMs() + days * DAY_MS)))
+        bumpMe()
+        location
+    }
+
+    override suspend fun endTravel(): AccountLocation = route("me.travel.end") {
+        full()
+        if (location.travel != null) {
+            location = location.copy(travel = null)
+            bumpMe()
+        }
+        location
+    }
 
     override suspend fun cities(query: String, country: String?): List<City> = route("cities") {
         user()
@@ -1274,6 +1563,18 @@ class SampleApi(
      */
     override suspend fun put(target: UploadTarget, body: ByteArray, contentType: String, onProgress: (Float) -> Unit) {
         synchronized(_requestLog) { _requestLog += "sample.upload" }
+        if (target.url.contains("/m/") || target.url.contains("/vu/")) {
+            // A recording or a chat photo: the size and type its ticket was asked for, before it expires.
+            val id = target.url.substringAfterLast('/').substringBefore('?')
+            lock.withLock {
+                val upload = chatUploads[id] ?: promptUploads[id] ?: throw ApiError.Http(403, Problem(status = 403, code = null))
+                if (target.expiresAt != null && now() > target.expiresAt) throw ApiError.Http(403, Problem(status = 403, code = null))
+                if (body.size.toLong() != upload.bytes || contentType != upload.mime) throw ApiError.Http(403, Problem(status = 403, code = null))
+                upload.body = body
+            }
+            onProgress(1f)
+            return
+        }
         val id = target.url.substringAfter("/u/", "").substringBefore('?')
         // A slow uplink, in a few steps, so the progress ring has something to show.
         for (step in 1..UPLOAD_STEPS) {
@@ -1286,6 +1587,20 @@ class SampleApi(
             if (body.isEmpty() || !contentType.startsWith("image/")) throw ApiError.Http(400, Problem(status = 400, code = null))
             upload.uploaded = true
         }
+    }
+
+    /** A recording's presigned GET: what was sent here, or a tone as long as a seeded message says. */
+    override suspend fun get(url: String, maxBytes: Long): ByteArray {
+        synchronized(_requestLog) { _requestLog += "sample.download" }
+        // A seeded card's voice answer: a tone as long as the card says (or a few seconds).
+        if (url.startsWith(ANSWERS)) return tone(seededAnswerMs(url.substringBefore('?')) ?: SEEDED_ANSWER_MS)
+        if (!url.startsWith(RECORDINGS)) throw ApiError.Http(403, Problem(status = 403, code = null))
+        val id = url.removePrefix(RECORDINGS).substringBefore('?')
+        val bytes = lock.withLock {
+            recordings[id] ?: threads.values.asSequence().flatMap { it.messages.asSequence() }.firstOrNull { it.media?.id == id }?.media?.durationMs?.let(::tone)
+        } ?: throw ApiError.Http(404, Problem(status = 404, code = null))
+        if (bytes.size > maxBytes) throw ApiError.Http(413, Problem(status = 413, code = null))
+        return bytes
     }
 
     override suspend fun completePhotoUpload(photoId: Id): PhotoProcessing = route("me.photos.complete") {
@@ -1326,8 +1641,17 @@ class SampleApi(
 
     override suspend fun profile(id: PublicUid): ProfileCard = route("profiles.get") {
         active(snoozedOk = true)
-        visible(id) ?: fail(404, ProblemCodes.NOT_FOUND)
+        val card = visible(id) ?: fail(404, ProblemCodes.NOT_FOUND)
+        // As the server: links only while the two share an active conversation.
+        val talking = threads.values.any { it.conversation.peer.id == id && it.conversation.state == ConversationState.Active }
+        if (talking) card.copy(links = peerLinks(id)) else card
     }
+
+    /** A peer's links in the sample: a handle from their id and one playlist. */
+    private fun peerLinks(id: PublicUid) = ProfileLinks(
+        instagram = "user_" + id.lowercase().filter { it.isLetterOrDigit() }.takeLast(8),
+        spotify = "playlist:37i9dQZF1DXcBWIGoYBM5M",
+    )
 
     override suspend fun startVerification(): VerificationSession = route("verification.start") {
         full()
@@ -1378,7 +1702,11 @@ class SampleApi(
             cards = cards,
             remaining = remaining,
             exhausted = exhausted,
-            suggestions = if (exhausted) listOf(DeckSuggestion.WidenDistance, DeckSuggestion.WidenAge, DeckSuggestion.Boost) else emptyList(),
+            suggestions = when {
+                !exhausted -> emptyList()
+                preferences.activeWithinDays != 0 -> listOf(DeckSuggestion.WidenActive, DeckSuggestion.WidenDistance, DeckSuggestion.WidenAge, DeckSuggestion.Boost)
+                else -> listOf(DeckSuggestion.WidenDistance, DeckSuggestion.WidenAge, DeckSuggestion.Boost)
+            },
         )
     }
 
@@ -1393,12 +1721,22 @@ class SampleApi(
 
     private fun outcome(swipe: Swipe): SwipeOutcome {
         val card = visible(swipe.target) ?: return SwipeOutcome.Skipped
-        if (swipe.target in swiped) return SwipeOutcome.Duplicate
+        if (passedLikers.remove(card.id) != null) {
+            // From Second Look: a like back is a match, a pass is final.
+            if (swipe.action == SwipeAction.Pass) return SwipeOutcome.Passed
+            if (swipe.action == SwipeAction.Unknown) return SwipeOutcome.Skipped
+            return SwipeOutcome.Matched
+        }
+        // From the quick passes: a pass is final, a like goes as anywhere.
+        val fromQuick = quickPassed.remove(card.id) != null
+        if (fromQuick && swipe.action == SwipeAction.Pass) return SwipeOutcome.Passed
+        if (!fromQuick && swipe.target in swiped) return SwipeOutcome.Duplicate
         val q = entitlements.quotas
         when (swipe.action) {
             SwipeAction.Pass -> {
                 swiped += card.id
                 deckQueue.remove(card.id)
+                if (card.likesYou) passedLikers[card.id] = now() else if (swipe.quick == true) quickPassed[card.id] = now()
                 return SwipeOutcome.Passed
             }
             SwipeAction.Like -> {
@@ -1475,6 +1813,92 @@ class SampleApi(
         }
         val next = (start + page.size).takeIf { it < likers.size }?.let { "c$it" }
         LikesPage(total = likers.size, items = items, nextCursor = next)
+    }
+
+    override suspend fun secondLook(cursor: String?, limit: Int): LikesPage = route("likes.second-look") {
+        active()
+        val open = currentEntitlements().features.secondLook
+        val passed = passedLikers.entries.filter { it.key !in blocked }.sortedByDescending { it.value }.mapNotNull { SampleData.person(it.key) }
+        val start = cursor?.removePrefix("c")?.toIntOrNull() ?: 0
+        val page = passed.drop(start).take(limit.coerceIn(1, 50))
+        val items = page.map { card -> LikeItem(liker = if (open) card.copy(likesYou = true) else null, blurhash = card.photos.firstOrNull()?.blurhash, kind = LikeKind.Like) }
+        val next = (start + page.size).takeIf { it < passed.size }?.let { "c$it" }
+        LikesPage(total = passed.size, items = items, nextCursor = next)
+    }
+
+    override suspend fun quickPasses(cursor: String?, limit: Int): QuickPassesPage = route("likes.second-look.quick") {
+        active()
+        val open = currentEntitlements().features.secondLook
+        val passed = quickPassed.entries.filter { it.key !in blocked }.sortedByDescending { it.value }
+        val start = cursor?.removePrefix("c")?.toIntOrNull() ?: 0
+        val page = passed.drop(start).take(limit.coerceIn(1, 50))
+        val items = page.mapNotNull { (id, at) ->
+            SampleData.person(id)?.let { card ->
+                QuickPassItem(card = card.takeIf { open }, blurhash = card.photos.firstOrNull()?.blurhash.takeUnless { open }, at = at)
+            }
+        }
+        val next = (start + page.size).takeIf { it < passed.size }?.let { "c$it" }
+        QuickPassesPage(total = passed.size, items = items, nextCursor = next)
+    }
+
+    override suspend fun views(cursor: String?, limit: Int): ViewsPage = route("views") {
+        active()
+        val open = currentEntitlements().features.profileViews
+        // A few people of the sample looked at the profile in the last hours.
+        val viewers = SampleData.people.filter { !it.likesYou && it.id !in blocked }.take(SAMPLE_VIEWERS)
+        val start = cursor?.removePrefix("c")?.toIntOrNull() ?: 0
+        val page = viewers.drop(start).take(limit.coerceIn(1, 50))
+        val items = page.mapIndexed { i, card ->
+            ViewItem(viewer = card.takeIf { open }, blurhash = card.photos.firstOrNull()?.blurhash.takeUnless { open }, at = now().minusSeconds(3_600L * (start + i + 1)))
+        }
+        val next = (start + page.size).takeIf { it < viewers.size }?.let { "c$it" }
+        ViewsPage(total = viewers.size, items = items, nextCursor = next)
+    }
+
+    override suspend fun exploreTabs(): ExploreTabs = route("explore.tabs") {
+        active()
+        val views = currentEntitlements().features.profileViews
+        fun label(en: String, fa: String, tr: String) = when (language()) {
+            "fa" -> fa
+            "tr" -> tr
+            else -> en
+        }
+        ExploreTabs(
+            listOf(
+                ExploreTab("top", ExploreKind.Top, label("Top picks", "برترین‌ها", "En iyiler")),
+                ExploreTab("online", ExploreKind.Online, label("Online now", "آنلاین حالا", "Şimdi çevrimiçi")),
+                ExploreTab("nearby", ExploreKind.Nearby, label("Nearby", "نزدیک", "Yakındakiler")),
+                ExploreTab("new", ExploreKind.New, label("New here", "تازه‌واردها", "Yeni gelenler")),
+                ExploreTab("visitors", ExploreKind.Visitors, label("Visitors", "بازدیدکنندگان", "Ziyaretçiler"), locked = !views, feature = "profile_views"),
+                ExploreTab("marriage", ExploreKind.Goal, label("Marriage", "ازدواج", "Evlilik")),
+                // This week's collection ends at next Monday's midnight.
+                ExploreTab(
+                    "this_week",
+                    ExploreKind.Collection,
+                    label("Travellers", "اهل سفر", "Gezginler"),
+                    until = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+                        .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(),
+                ),
+            ),
+        )
+    }
+
+    override suspend fun explore(tab: String, cursor: String?, limit: Int): ExplorePage = route("explore.page") {
+        active()
+        // Each tab its own slice of the sample, in its own order.
+        val people = SampleData.people.filter { it.id !in blocked && it.id !in passedLikers }
+        val listed = when (tab) {
+            "top" -> people.sortedByDescending { it.photos.size }
+            "online" -> people.filter { it.activeRecently }
+            "nearby" -> people.filter { it.distance != null }.sortedBy { it.distance?.km ?: Int.MAX_VALUE }
+            "new" -> people.reversed().take(6)
+            "marriage" -> people.filter { it.intention == Intention.Marriage }
+            "this_week" -> people.filterIndexed { index, _ -> index % 2 == 0 }
+            else -> throw ApiError.Http(404, Problem.of(404, ProblemCodes.NOT_FOUND))
+        }
+        val start = cursor?.removePrefix("c")?.toIntOrNull() ?: 0
+        val page = listed.drop(start).take(limit.coerceIn(1, 30))
+        ExplorePage(cards = page, nextCursor = (start + page.size).takeIf { it < listed.size }?.let { "c$it" })
     }
 
     /** The sample super like's note, in the reader's language as a person there would write it. */
@@ -1573,8 +1997,32 @@ class SampleApi(
         // Sending into an ended conversation is a 404, like every action on it (only history says 410).
         if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
         val body = request.body
+        var media: MessageMedia? = null
+        if (request.viewOnce == true && request.kind != MessageKind.Image) fail(400, ProblemCodes.VALIDATION_FAILED)
         when (request.kind) {
-            MessageKind.Text, MessageKind.Gif -> if (body.isNullOrBlank()) fail(422, ProblemCodes.FIELD_INVALID)
+            MessageKind.Text -> if (body.isNullOrBlank()) fail(422, ProblemCodes.FIELD_INVALID)
+            MessageKind.Gif -> {
+                // Only an id an answer listed, as the server takes it; the bubble draws its animated file.
+                val gif = SampleGifs.byId(body.orEmpty()) ?: fail(422, SampleGifs.GIF_UNKNOWN)
+                media = MessageMedia(url = gif.anim, mime = "image/webp", w = gif.w, h = gif.h)
+            }
+            MessageKind.Voice, MessageKind.Image -> {
+                // Held to its upload, as the server holds it: this sender, this conversation, this kind, uploaded, not sent.
+                val mediaId = request.mediaId ?: fail(400, ProblemCodes.VALIDATION_FAILED)
+                val upload = chatUploads[mediaId]
+                if (upload == null || upload.sender != me.id || upload.conversationId != conversationId) fail(422, ProblemCodes.UPLOAD_MISSING)
+                if (upload.photo != (request.kind == MessageKind.Image)) fail(422, ProblemCodes.FIELD_INVALID)
+                val file = upload.body ?: fail(422, ProblemCodes.UPLOAD_MISSING)
+                chatUploads.remove(mediaId)
+                recordings[mediaId] = file
+                media = if (upload.photo) {
+                    val (w, h) = pictureSize(file) ?: fail(415, ProblemCodes.VALIDATION_FAILED)
+                    // A view-once photo carries no size or blurhash: they would show it.
+                    if (request.viewOnce == true) MessageMedia(id = mediaId, mime = upload.mime, viewOnce = true) else MessageMedia(id = mediaId, mime = upload.mime, w = w, h = h)
+                } else {
+                    MessageMedia(id = mediaId, mime = upload.mime, durationMs = upload.durationMs)
+                }
+            }
             MessageKind.Reaction, MessageKind.Unsend -> {
                 val target = thread.messages.firstOrNull { it.id == request.refId } ?: fail(404, ProblemCodes.NOT_FOUND)
                 if (request.kind == MessageKind.Unsend && target.senderId != me.id) fail(404, ProblemCodes.NOT_FOUND)
@@ -1588,7 +2036,7 @@ class SampleApi(
         }
         val message = Message(
             id = nextId(), conversationId = conversationId, senderId = me.id, clientId = request.clientId,
-            kind = request.kind, body = body, refId = request.refId, at = now(),
+            kind = request.kind, body = body, refId = request.refId, media = media, at = now(),
         )
         thread.messages += message
         sentByClientId[request.clientId] = message
@@ -1597,6 +2045,112 @@ class SampleApi(
         channel.publish(RealtimeTypes.MESSAGE, message.id, Message.serializer(), message)
         if (message.kind == MessageKind.Text || message.kind == MessageKind.Gif) channel.mine(message)
         SentMessage(message, replayed = false)
+    }
+
+    /** When each view-once photo was first opened here (by this account): a repeat within the minute gets that minute's link. */
+    private val viewOnceOpenedAt = java.util.concurrent.ConcurrentHashMap<Id, Instant>()
+
+    private fun markViewOnce(thread: Thread, messageId: Id, opened: Boolean) {
+        val index = thread.messages.indexOfFirst { it.id == messageId }.takeIf { it >= 0 } ?: return
+        val message = thread.messages[index]
+        val media = message.media ?: return
+        thread.messages[index] = message.copy(media = if (opened) media.copy(opened = true) else media.copy(expired = true))
+        if (opened) channel.publish(RealtimeTypes.MESSAGE_OPENED, nextId(), MessageOpenedEvent.serializer(), MessageOpenedEvent(thread.conversation.id, messageId))
+    }
+
+    override suspend fun openViewOnce(conversationId: Id, mediaId: Id): ChatMediaLink = route("conversations.media.open") {
+        val me = active(snoozedOk = true)
+        val thread = liveThread(conversationId)
+        if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
+        // Only the recipient opens one; to the sender it is not there.
+        val message = thread.messages.firstOrNull { it.media?.id == mediaId && it.media?.viewOnce == true && it.senderId != me.id } ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (message.media?.expired == true) fail(410, ProblemCodes.VIEW_ONCE_EXPIRED)
+        val now = now()
+        val first = viewOnceOpenedAt[mediaId]
+        if (first != null && now.isAfter(first.plusSeconds(VIEW_ONCE_LINK_SECONDS))) fail(410, ProblemCodes.VIEW_ONCE_OPENED)
+        if (first == null && message.media?.opened == true) fail(410, ProblemCodes.VIEW_ONCE_OPENED)
+        val at = first ?: now.also {
+            viewOnceOpenedAt[mediaId] = it
+            markViewOnce(thread, message.id, opened = true)
+        }
+        ChatMediaLink("$RECORDINGS$mediaId?X-Amz-Signature=sample", at.plusSeconds(VIEW_ONCE_LINK_SECONDS))
+    }
+
+    override suspend fun startChatMedia(conversationId: Id, request: ChatMediaUploadRequest): ChatMediaTicket = route("conversations.media.start") {
+        val me = active(snoozedOk = true)
+        val thread = liveThread(conversationId)
+        if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
+        val durationMs = when (request.kind) {
+            ChatMediaUploadRequest.VOICE -> {
+                val ms = request.durationMs ?: fail(400, ProblemCodes.VALIDATION_FAILED)
+                if (request.mime !in VOICE_MIMES || request.bytes !in VOICE_MIN_BYTES..VOICE_MAX_BYTES || ms !in VOICE_MIN_MS..VOICE_MAX_MS) fail(400, ProblemCodes.VALIDATION_FAILED)
+                ms
+            }
+            ChatMediaUploadRequest.IMAGE -> {
+                if (request.mime !in PHOTO_MIMES || request.bytes !in PHOTO_MIN_BYTES..PHOTO_MAX_BYTES || request.durationMs != null) fail(400, ProblemCodes.VALIDATION_FAILED)
+                0L
+            }
+            else -> fail(400, ProblemCodes.VALIDATION_FAILED)
+        }
+        val id = nextId()
+        chatUploads[id] = ChatUpload(conversationId, me.id, request.mime, request.bytes, durationMs)
+        ChatMediaTicket(
+            id,
+            UploadTarget(
+                url = "https://uploads.example.com/m/$conversationId/$id?X-Amz-Signature=sample",
+                method = "PUT",
+                headers = mapOf("Content-Type" to request.mime, "Content-Length" to request.bytes.toString()),
+                expiresAt = now().plusSeconds(900),
+            ),
+        )
+    }
+
+    override suspend fun startVoicePrompt(request: VoicePromptUpload): VoicePromptTicket = route("me.prompts.voice") {
+        val me = full()
+        if (request.mime !in VOICE_MIMES) fail(400, ProblemCodes.VALIDATION_FAILED)
+        if (request.bytes !in VOICE_MIN_BYTES..PROMPT_MAX_BYTES || request.durationMs !in PROMPT_MIN_MS..PROMPT_MAX_MS) fail(400, ProblemCodes.VALIDATION_FAILED)
+        val id = nextId()
+        promptUploads[id] = ChatUpload("", me.id, request.mime, request.bytes, request.durationMs)
+        VoicePromptTicket(
+            id,
+            UploadTarget(
+                url = "https://uploads.example.com/vu/${me.id}/$id?X-Amz-Signature=sample",
+                method = "PUT",
+                headers = mapOf("Content-Type" to request.mime, "Content-Length" to request.bytes.toString()),
+                expiresAt = now().plusSeconds(900),
+            ),
+        )
+    }
+
+    /**
+     * A voice answer as the server keeps it: one the profile already holds
+     * keeps its state where it moves; a new upload (this account's, sent)
+     * waits for a moderator.
+     */
+    private fun spokenAnswer(promptId: Int, position: Int, mediaId: Id): OwnPrompt {
+        val url = recordingUrl(mediaId)
+        profile.prompts.firstOrNull { it.audioUrl == url }?.let { held -> return held.copy(promptId = promptId, position = position) }
+        val upload = promptUploads[mediaId]
+        if (upload == null || upload.sender != user().id) fail(422, ProblemCodes.UPLOAD_MISSING)
+        val file = upload.body ?: fail(422, ProblemCodes.UPLOAD_MISSING)
+        promptUploads.remove(mediaId)
+        recordings[mediaId] = file
+        return OwnPrompt(promptId, position = position, audioMs = upload.durationMs.toInt(), audioUrl = url, status = TextState.Checking)
+    }
+
+    private fun recordingUrl(mediaId: Id): String = "$RECORDINGS$mediaId?X-Amz-Signature=sample"
+
+    /** How long a seeded card's voice answer at [url] is. */
+    private fun seededAnswerMs(url: String): Long? =
+        (SampleData.people + SampleData.boardPeople).asSequence().flatMap { it.prompts.asSequence() }.firstOrNull { it.audioUrl?.substringBefore('?') == url }?.audioMs?.toLong()
+
+    override suspend fun chatMediaLink(conversationId: Id, mediaId: Id): ChatMediaLink = route("conversations.media.link") {
+        active(snoozedOk = true)
+        val thread = liveThread(conversationId)
+        if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
+        // A view-once photo is read only through its open call.
+        if (thread.messages.none { it.media?.id == mediaId && it.media?.viewOnce != true }) fail(404, ProblemCodes.NOT_FOUND)
+        ChatMediaLink("$RECORDINGS$mediaId?X-Amz-Signature=sample", now().plusSeconds(600))
     }
 
     override suspend fun sendReceipts(conversationId: Id, receipts: ReceiptsRequest) = route("conversations.receipts") {
@@ -1888,8 +2442,34 @@ class SampleApi(
         if (SampleData.person(request.target) == null) fail(404, ProblemCodes.NOT_FOUND)
         if ((request.messageIds?.size ?: 0) > 20) fail(422, ProblemCodes.FIELD_INVALID)
         if (request.block) blockNow(request.target)
-        nextId()
+        // As the server: one open report per person reported; a second one about them is the same report.
+        filedReports.firstOrNull { it.target == request.target && it.report.state == ReportState.Open }?.let { return@route it.report.id }
+        val id = nextId()
+        filedReports += FiledReport(request.target, MyReport(id, now(), request.context, request.reason, ReportState.Open))
+        id
     }
+
+    override suspend fun myReports(limit: Int): MyReports = route("me.reports") {
+        user()
+        if (limit !in 1..50) fail(422, ProblemCodes.FIELD_INVALID)
+        MyReports(filedReports.map { it.report }.sortedByDescending { it.filedAt }.take(limit))
+    }
+
+    /**
+     * The team decides [reportId] as the panel's close does: acted on
+     * ([actioned]) or looked at with nothing to do. The reporter would hear
+     * it by push (none here); the list shows it at once.
+     */
+    suspend fun decideReport(reportId: Id, actioned: Boolean) = route("sample.report") {
+        val index = filedReports.indexOfFirst { it.report.id == reportId }
+        if (index < 0) fail(404, ProblemCodes.NOT_FOUND)
+        val filed = filedReports[index]
+        if (filed.report.state != ReportState.Open) return@route
+        filedReports[index] = filed.copy(report = filed.report.copy(state = if (actioned) ReportState.Actioned else ReportState.Reviewed, decidedAt = now()))
+    }
+
+    /** The reports this account filed, newest first, for tests and tours. */
+    val filedReportIds: List<Id> get() = filedReports.sortedByDescending { it.report.filedAt }.map { it.report.id }
 
     private fun blockNow(target: PublicUid) {
         if (target in blocked) return
@@ -1931,11 +2511,11 @@ class SampleApi(
     override suspend fun appeal(actionId: Id, body: String): Appeal = route("appeals") {
         user()
         val action = moderation.firstOrNull { it.id == actionId } ?: fail(404, ProblemCodes.NOT_FOUND)
-        // As the server: a lifted or ended action takes no appeal.
-        if (action.kind == ModerationKind.Warning || action.revokedAt != null || (action.endsAt != null && action.endsAt <= now())) {
-            fail(422, ProblemCodes.NOT_APPEALABLE)
-        }
-        if (appeals[actionId]?.status == AppealStatus.Open) fail(409, ProblemCodes.APPEAL_OPEN)
+        // As the server: a lifted or ended action takes no appeal, and each action one appeal (a decided one ends it).
+        if (action.revokedAt != null || (action.endsAt != null && action.endsAt <= now())) fail(422, ProblemCodes.NOT_APPEALABLE)
+        val filed = appeals[actionId]
+        if (filed?.status == AppealStatus.Open) fail(409, ProblemCodes.APPEAL_OPEN)
+        if (filed != null) fail(422, ProblemCodes.NOT_APPEALABLE)
         if (body.isBlank()) fail(422, ProblemCodes.FIELD_INVALID)
         Appeal(nextId(), AppealStatus.Open).also { appeals[actionId] = it }
     }
@@ -2070,7 +2650,7 @@ class SampleApi(
     override suspend fun boost(kind: BoostKind): BoostStarted = route("boosts") {
         active()
         // As the server: one at a time, and a request while one runs answers its end and spends nothing.
-        entitlements.boostEndsAt?.takeIf { it.isAfter(now()) }?.let { return@route BoostStarted(it) }
+        entitlements.boostEndsAt?.takeIf { it.isAfter(now()) }?.let { return@route BoostStarted(it, entitlements.boostKind ?: BoostKind.Boost) }
         val boosts = entitlements.quotas.boosts
         when {
             kind == BoostKind.Unknown -> fail(422, ProblemCodes.FIELD_INVALID)
@@ -2083,9 +2663,9 @@ class SampleApi(
             else -> fail(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "boosts", "canBuy" to true)
         }
         val ends = now().plus(Duration.ofMinutes(30))
-        entitlements = entitlements.copy(boostEndsAt = ends)
+        entitlements = entitlements.copy(boostEndsAt = ends, boostKind = kind)
         bumpEntitlements()
-        BoostStarted(ends)
+        BoostStarted(ends, kind)
     }
 
     // MARK: - Realtime
@@ -2327,6 +2907,349 @@ class SampleApi(
         if (PushData.CAMPAIGN_OPEN_SIG.matches(openSig)) synchronized(_campaignOpens) { _campaignOpens += CampaignOpen(campaignId, openSig) }
     }
 
+    // Referrals: this account's code, the people who joined with it, and the one code it may still claim.
+    override suspend fun referral(): ReferralInfo = route("me.referral") {
+        full()
+        ReferralInfo(
+            enabled = true,
+            code = SAMPLE_REFERRAL_CODE,
+            link = "https://link.example.com/i/$SAMPLE_REFERRAL_CODE",
+            invited = referralInvited,
+            rewarded = referralRewarded,
+            rewards = ReferralRewards(ReferralReward(WalletItem.Boost, 1), ReferralReward(WalletItem.Boost, 1)),
+            claimUntil = if (referralClaimed == null) java.time.Instant.ofEpochMilli(nowMs() + 7L * 86_400_000) else null,
+        )
+    }
+
+    override suspend fun claimReferral(code: String) = route("me.referral.claim") {
+        full()
+        val normalized = ReferralCodes.normalize(code) ?: fail(404, "referral_code_unknown")
+        if (normalized == SAMPLE_REFERRAL_CODE) fail(422, "referral_self")
+        if (referralClaimed != null) fail(409, "referral_claimed")
+        if (normalized !in SAMPLE_OTHER_CODES) fail(404, "referral_code_unknown")
+        referralClaimed = normalized
+    }
+
+    @Volatile private var referralInvited = 2
+
+    @Volatile private var referralRewarded = 1
+
+    /** The code this account claimed; null while it may still claim one. */
+    @Volatile var referralClaimed: String? = null
+        private set
+
+    // MARK: - Social mode
+    // The sample people spread over a few real cells around Tehran; the second and fifth have waved at this account.
+
+    @Volatile private var socialState = SocialProfile()
+
+    private val _socialWavesSent = mutableListOf<PublicUid>()
+
+    /** The waves this account sent, oldest first. */
+    val socialWavesSent: List<PublicUid> get() = synchronized(_socialWavesSent) { _socialWavesSent.toList() }
+
+    private val socialWavers = mutableSetOf<PublicUid>().apply { SampleData.people.getOrNull(1)?.let { add(it.id) }; SampleData.people.getOrNull(4)?.let { add(it.id) } }
+
+    private fun socialMembers(): List<Pair<Int, ProfileCard>> =
+        SampleData.people.withIndex().filter { (_, card) -> card.id !in blocked }.map { (index, card) -> index to card }
+
+    private fun socialOn() {
+        if (!socialState.on) fail(409, "social_off")
+    }
+
+    override suspend fun socialProfile(): SocialProfile = route("me.social") {
+        full()
+        socialState
+    }
+
+    override suspend fun updateSocialProfile(body: SocialProfileBody): SocialProfile = route("me.social.update") {
+        full()
+        val purposes = body.purposes.distinct()
+        if (body.on && purposes.isEmpty()) fail(422, ProblemCodes.FIELD_INVALID, "field" to "purposes")
+        if (purposes.size > SocialLimits.PURPOSES_MAX || purposes.any { it !in 1..6 }) fail(422, ProblemCodes.FIELD_INVALID, "field" to "purposes")
+        val line = body.line?.trim()?.takeIf { it.isNotEmpty() }
+        if ((line?.length ?: 0) > SocialLimits.LINE_MAX) fail(422, ProblemCodes.FIELD_INVALID, "field" to "line")
+        socialState = SocialProfile(on = body.on, purposes = purposes, line = line, onMap = body.onMap)
+        socialState
+    }
+
+    override suspend fun socialMap(west: Double, south: Double, east: Double, north: Double): SocialMap = route("social.map") {
+        active()
+        socialOn()
+        if (west >= east || south >= north) fail(400, "bbox_invalid")
+        val counts = socialMembers().groupingBy { (index, _) -> SampleSocial.cellOf(index).id }.eachCount()
+        val cells = SampleSocial.cells
+            .filter { it.lat in south..north && it.lng in west..east }
+            .mapNotNull { cell -> counts[cell.id]?.let { cell.copy(count = it) } }
+        SocialMap(res = 7, cells = cells, me = SampleSocial.me)
+    }
+
+    override suspend fun socialPeople(cell: String?, purpose: Int?, cursor: String?, limit: Int): SocialPeoplePage = route("social.people") {
+        active()
+        socialOn()
+        if (cell != null && SampleSocial.cells.none { it.id == cell }) fail(422, ProblemCodes.FIELD_INVALID, "field" to "cell")
+        val listed = socialMembers()
+            .filter { (index, _) -> cell == null || SampleSocial.cellOf(index).id == cell }
+            .filter { (index, _) -> purpose == null || purpose in SampleSocial.purposesOf(index) }
+            .sortedBy { (_, card) -> if (cell == null) card.distance?.km ?: Int.MAX_VALUE else 0 }
+        val start = cursor?.removePrefix("s")?.toIntOrNull() ?: 0
+        val page = listed.drop(start).take(limit.coerceIn(1, 30))
+        SocialPeoplePage(
+            cards = page.map { (index, card) -> SampleSocial.card(card, index, language(), card.id in socialWavers) },
+            nextCursor = (start + page.size).takeIf { it < listed.size }?.let { "s$it" },
+        )
+    }
+
+    override suspend fun wave(to: PublicUid): SocialWaveResult = route("social.waves.send") {
+        active()
+        socialOn()
+        val card = SampleData.people.firstOrNull { it.id == to && it.id !in blocked } ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (to in socialWavesSent) fail(409, "already_waved")
+        synchronized(_socialWavesSent) { _socialWavesSent += to }
+        if (!socialWavers.remove(to)) return@route SocialWaveResult()
+        SocialWaveResult(SocialWaveChat(openSocialChat(card).id))
+    }
+
+    private fun openSocialChat(card: ProfileCard): Conversation {
+        val id = nextId()
+        val thread = Thread(
+            Conversation(
+                id = id,
+                peer = ConversationPeer(card.id, card.name, card.photos.firstOrNull(), card.verified, activeRecently = card.activeRecently),
+                state = ConversationState.Active,
+                source = ConversationSource.Social,
+                createdAt = now(),
+            ),
+            mutableListOf(),
+        )
+        threads[id] = thread
+        bumpConversations()
+        channel.publish(RealtimeTypes.CONVERSATION, id, ConversationEvent.serializer(), ConversationEvent(thread.conversation, ConversationChange.Matched))
+        return thread.conversation
+    }
+
+    override suspend fun socialWaves(cursor: String?, limit: Int): SocialPeoplePage = route("social.waves") {
+        active()
+        val listed = socialMembers().filter { (_, card) -> card.id in socialWavers }
+        val start = cursor?.removePrefix("w")?.toIntOrNull() ?: 0
+        val page = listed.drop(start).take(limit.coerceIn(1, 50))
+        SocialPeoplePage(
+            cards = page.map { (index, card) -> SampleSocial.card(card, index, language(), wavedAtYou = true) },
+            nextCursor = (start + page.size).takeIf { it < listed.size }?.let { "w$it" },
+        )
+    }
+
+    override suspend fun hideWave(from: PublicUid) = route("social.waves.hide") {
+        active()
+        socialWavers.remove(from)
+        Unit
+    }
+
+    // MARK: - Social plans
+    // Four plans by sample people near this account (one of them full), and the ones this account posts; the first
+    // ask to join this account's plan arrives as soon as it is posted.
+
+    private class SamplePlan(
+        val id: Id,
+        val host: Int?,
+        val purpose: Int,
+        val title: String,
+        val note: String?,
+        val startsAt: Instant,
+        val capacity: Int,
+        var going: Int,
+        var status: PlanStatus,
+        val asks: LinkedHashMap<PublicUid, PlanRequest> = linkedMapOf(),
+    )
+
+    private val plans = mutableListOf<SamplePlan>()
+
+    /** This account's asks to join others' plans, by plan. */
+    private val myPlanAsks = mutableMapOf<Id, PlanRequestStatus>()
+
+    private fun seedPlans() {
+        if (plans.isNotEmpty()) return
+        val zone = java.time.ZoneId.of("Asia/Tehran")
+        val today = now().atZone(zone).toLocalDate()
+        fun at(days: Long, hour: Int, minute: Int = 0) = today.plusDays(days).atTime(hour, minute).atZone(zone).toInstant()
+        fun text(faText: String, en: String, tr: String) = when (language()) { "fa" -> faText; "tr" -> tr; else -> en }
+        plans += SamplePlan(nextId(), 0, 1, text("جمعه کوه دربند", "Friday hike in Darband", "Cuma Darband yürüyüşü"),
+            text("مسیر آسون، حدود سه ساعت. کفش خوب و آب بیارید.", "An easy trail, about three hours. Good shoes and water.", "Kolay bir parkur, yaklaşık üç saat. İyi ayakkabı ve su getirin."),
+            at(2, 7), 4, 1, PlanStatus.Open)
+        plans += SamplePlan(nextId(), 2, 5, text("قهوه و تمرین انگلیسی", "English–Persian coffee", "İngilizce–Farsça kahve"), null, at(1, 17, 30), 2, 2, PlanStatus.Full)
+        plans += SamplePlan(nextId(), 3, 3, text("پیاده‌روی عصر توی پارک لاله", "Evening walk in Laleh Park", "Laleh Parkı’nda akşam yürüyüşü"),
+            text("آروم قدم می‌زنیم و آخرش یه چای.", "A slow walk and a tea at the end.", "Yavaş bir yürüyüş ve sonunda bir çay."), at(3, 18), 5, 2, PlanStatus.Open)
+        plans += SamplePlan(nextId(), 5, 4, text("صبحونه‌ی آخر هفته", "Weekend breakfast", "Hafta sonu kahvaltısı"), null, at(4, 10), 3, 0, PlanStatus.Open)
+    }
+
+    private fun ownSocialCard(): SocialCard = SocialCard(
+        id = SampleData.ME,
+        name = profile.name,
+        age = profile.age,
+        verified = profile.verified,
+        photos = profile.photos.filter { it.status == PhotoStatus.Approved && it.url != null }.map { Photo(it.id, it.w, it.h, it.blurhash, it.url!!) }.take(3),
+        city = profile.city,
+        purposes = socialState.purposes,
+        line = socialState.line,
+    )
+
+    private fun hostCard(index: Int): SocialCard? {
+        val person = SampleData.people.getOrNull(index)?.takeIf { it.id !in blocked } ?: return null
+        return SampleSocial.card(person, index, language(), wavedAtYou = false)
+    }
+
+    private fun planView(plan: SamplePlan): SocialPlan? {
+        val mine = plan.host == null
+        val host = if (mine) ownSocialCard() else hostCard(plan.host!!) ?: return null
+        return SocialPlan(
+            id = plan.id,
+            host = host,
+            purpose = plan.purpose,
+            title = plan.title,
+            note = plan.note,
+            startsAt = plan.startsAt,
+            city = host.city,
+            distance = if (mine) null else host.distance,
+            capacity = plan.capacity,
+            going = plan.going,
+            status = plan.status,
+            mine = mine,
+            myRequest = if (mine) null else myPlanAsks[plan.id]?.takeIf { it != PlanRequestStatus.Withdrawn },
+            pending = if (mine) plan.asks.values.count { it.status == PlanRequestStatus.Pending } else null,
+        )
+    }
+
+    override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage = route("social.plans") {
+        active()
+        socialOn()
+        seedPlans()
+        val listed = plans
+            .filter { it.host != null && (it.status == PlanStatus.Open || it.status == PlanStatus.Full) && (purpose == null || it.purpose == purpose) }
+            .sortedBy { it.startsAt }
+            .mapNotNull(::planView)
+        val start = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+        val page = listed.drop(start).take(limit.coerceIn(1, 30))
+        SocialPlansPage(page, nextCursor = (start + page.size).takeIf { it < listed.size }?.let { "p$it" })
+    }
+
+    override suspend fun myPlans(): MyPlans = route("social.plans.mine") {
+        active()
+        seedPlans()
+        MyPlans(
+            hosting = plans.filter { it.host == null && it.status != PlanStatus.Ended }.sortedBy { it.startsAt }.mapNotNull(::planView),
+            joined = plans.filter { it.host != null && myPlanAsks[it.id].let { ask -> ask != null && ask != PlanRequestStatus.Withdrawn } }
+                .sortedBy { it.startsAt }.mapNotNull(::planView),
+        )
+    }
+
+    override suspend fun createPlan(body: NewPlanBody): SocialPlan = route("social.plans.create") {
+        active()
+        socialOn()
+        seedPlans()
+        val title = body.title.trim()
+        if (title.isEmpty() || title.length > PlanLimits.TITLE_MAX || '\n' in title) fail(422, ProblemCodes.FIELD_INVALID, "field" to "title")
+        if ((body.note?.length ?: 0) > PlanLimits.NOTE_MAX) fail(422, ProblemCodes.FIELD_INVALID, "field" to "note")
+        if (body.capacity !in 1..PlanLimits.CAPACITY_MAX) fail(422, ProblemCodes.FIELD_INVALID, "field" to "capacity")
+        val earliest = now().plusSeconds(PlanLimits.LEAD_MINUTES * 60 - 60)
+        if (body.startsAt.isBefore(earliest) || body.startsAt.isAfter(now().plus(java.time.Duration.ofDays(PlanLimits.DAYS_AHEAD.toLong())))) {
+            fail(422, ProblemCodes.FIELD_INVALID, "field" to "startsAt")
+        }
+        if (plans.count { it.host == null && it.status == PlanStatus.Open } >= MAX_OPEN_PLANS) fail(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "social_plans")
+        val plan = SamplePlan(nextId(), null, body.purpose, title, body.note?.trim()?.takeIf { it.isNotEmpty() }, body.startsAt, body.capacity, 0, PlanStatus.Open)
+        // Someone nearby asks to join at once, so the host has an ask to answer.
+        SampleData.people.withIndex().firstOrNull { (_, card) -> card.id !in blocked }?.let { (index, card) ->
+            plan.asks[card.id] = PlanRequest(
+                user = SampleSocial.card(card, index, language(), wavedAtYou = false),
+                message = when (language()) { "fa" -> "منم میام، اگه جا باشه."; "tr" -> "Yer varsa ben de gelirim."; else -> "I’d love to come if there’s room." },
+                status = PlanRequestStatus.Pending,
+                createdAt = now(),
+            )
+        }
+        plans += plan
+        planView(plan)!!
+    }
+
+    override suspend fun cancelPlan(id: Id) = route("social.plans.cancel") {
+        active()
+        val plan = plans.firstOrNull { it.id == id && it.host == null } ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (plan.status == PlanStatus.Open || plan.status == PlanStatus.Full) plan.status = PlanStatus.Cancelled
+        Unit
+    }
+
+    override suspend fun requestPlan(id: Id, message: String?): PlanRequestResult = route("social.plans.request") {
+        active()
+        socialOn()
+        val plan = plans.firstOrNull { it.id == id && it.host != null && hostCard(it.host) != null } ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (plan.status != PlanStatus.Open && plan.status != PlanStatus.Full) fail(404, ProblemCodes.NOT_FOUND)
+        val ask = myPlanAsks[id]
+        if (ask != null && ask != PlanRequestStatus.Withdrawn) fail(409, ProblemCodes.ALREADY_REQUESTED)
+        if (plan.status == PlanStatus.Full) fail(409, ProblemCodes.PLAN_FULL)
+        if ((message?.length ?: 0) > PlanLimits.MESSAGE_MAX) fail(422, ProblemCodes.FIELD_INVALID, "field" to "message")
+        myPlanAsks[id] = PlanRequestStatus.Pending
+        PlanRequestResult(PlanRequestStatus.Pending)
+    }
+
+    override suspend fun withdrawPlanRequest(id: Id) = route("social.plans.withdraw") {
+        active()
+        if (myPlanAsks[id] == PlanRequestStatus.Pending) myPlanAsks[id] = PlanRequestStatus.Withdrawn
+        Unit
+    }
+
+    override suspend fun planRequests(id: Id): PlanRequests = route("social.plans.requests") {
+        active()
+        val plan = plans.firstOrNull { it.id == id && it.host == null } ?: fail(404, ProblemCodes.NOT_FOUND)
+        PlanRequests(plan.asks.values.filter { it.user.id !in blocked }.sortedWith(compareBy<PlanRequest> { it.status != PlanRequestStatus.Pending }.thenByDescending { it.createdAt }))
+    }
+
+    override suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult = route("social.plans.decide") {
+        active()
+        val plan = plans.firstOrNull { it.id == id && it.host == null } ?: fail(404, ProblemCodes.NOT_FOUND)
+        val ask = plan.asks[user] ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (ask.status != PlanRequestStatus.Pending) return@route SocialWaveResult()
+        if (!accept) {
+            plan.asks[user] = ask.copy(status = PlanRequestStatus.Declined)
+            return@route SocialWaveResult()
+        }
+        if (plan.going >= plan.capacity) fail(409, ProblemCodes.PLAN_FULL)
+        plan.asks[user] = ask.copy(status = PlanRequestStatus.Accepted)
+        plan.going++
+        if (plan.going >= plan.capacity) plan.status = PlanStatus.Full
+        val card = SampleData.people.first { it.id == user }
+        val existing = threads.values.firstOrNull { it.conversation.peer.id == user && it.conversation.state == ConversationState.Active }
+        SocialWaveResult(SocialWaveChat((existing?.conversation ?: openSocialChat(card)).id))
+    }
+
+    /** The plans this account asked to join and what it asked, for tests. */
+    val planAsks: Map<Id, PlanRequestStatus> get() = myPlanAsks.toMap()
+
+    /** Every GIF that served: the sample's own list, filtered by its words; `unavailable` answers as a provider that is down. */
+    override suspend fun gifs(query: String?, cursor: String?, limit: Int): GifPage = route("gifs") {
+        full()
+        val q = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (q == SampleGifs.DOWN_QUERY) fail(503, SampleGifs.GIF_UNAVAILABLE)
+        if ((q?.length ?: 0) > GifLimits.QUERY_MAX || limit !in 1..30) fail(400, ProblemCodes.VALIDATION_FAILED)
+        gifQueries += q.orEmpty()
+        val found = SampleGifs.search(q)
+        val from = cursor?.removePrefix("g")?.toIntOrNull() ?: 0
+        val page = found.drop(from).take(limit)
+        GifPage(items = page, nextCursor = (from + page.size).takeIf { it < found.size }?.let { "g$it" })
+    }
+
+    /** The queries the GIF search was asked, in order (trending as ""). */
+    val gifQueries: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    // Counted only for an id the configuration carries, as the server does (204 either way).
+    override suspend fun announcementEvent(id: Long, event: String) = route("announcements.events") {
+        full()
+        if (event !in ANNOUNCEMENT_EVENTS) fail(422, ProblemCodes.FIELD_INVALID)
+        if (announcements.any { it.id == id }) synchronized(_announcementEvents) { _announcementEvents += id to event }
+    }
+
+    private val _announcementEvents = mutableListOf<Pair<Long, String>>()
+
+    /** The counted announcement events, oldest first. */
+    val announcementEvents: List<Pair<Long, String>> get() = synchronized(_announcementEvents) { _announcementEvents.toList() }
+
     /** One open report as the sample received it. */
     data class CampaignOpen(val campaignId: Id, val openSig: String)
 
@@ -2364,6 +3287,35 @@ class SampleApi(
         reviewSince = null
         bumpMe()
         channel.publish(RealtimeTypes.PROFILE, nextId(), ProfileEvent.serializer(), ProfileEvent(review = review))
+    }
+
+    /**
+     * The team declines the profile's texts with [reason] (the bio and job, and the text answer at
+     * [prompt] when given) and, with [renameTo], replaces the name; the account's channel hears `profile`.
+     */
+    suspend fun declineTexts(reason: String, prompt: Int? = null, renameTo: String? = null) = route("sample.moderation") {
+        user()
+        profile = profile.copy(
+            v = profile.v + 1,
+            textState = TextState.Rejected,
+            textRejectReason = reason,
+            name = renameTo ?: profile.name,
+            nameRejectReason = if (renameTo != null) reason else profile.nameRejectReason,
+            prompts = profile.prompts.map { if (it.position == prompt && !it.answer.isNullOrBlank()) it.copy(status = TextState.Rejected, rejectReason = reason) else it },
+        )
+        bumpMe()
+        val prompts = prompt?.let { listOf(PromptModeration(it, TextState.Rejected, reason)) }
+        val event = ProfileEvent(textState = TextState.Rejected, textRejectReason = reason, name = renameTo, nameRejectReason = renameTo?.let { reason }, prompts = prompts)
+        channel.publish(RealtimeTypes.PROFILE, nextId(), ProfileEvent.serializer(), event)
+    }
+
+    /** The team warns the account with [reason]: it joins the history, and the account's channel hears `account` with it. */
+    suspend fun warn(reason: String = "Please keep messages respectful.") = route("sample.warn") {
+        val me = user()
+        val action = ModerationAction(nextId(), ModerationKind.Warning, reason, startsAt = now())
+        moderation += action
+        channel.publish(RealtimeTypes.ACCOUNT, nextId(), AccountEvent.serializer(), AccountEvent(me.status, moderation = action))
+        action
     }
 
     /** The team approves the profile: the account is shown, and its channel hears `account`. */
@@ -2443,6 +3395,62 @@ class SampleApi(
         /** Message and other ids count up from here, like the server's time-based ids. */
         private const val ID_BASE = 1_287_390_234_923_417_600L
 
+        /** Voice messages, as the server holds them. */
+        private val VOICE_MIMES = setOf("audio/mp4", "audio/ogg")
+
+        /** Chat photos, as the server takes them (it keeps a WebP; here the bytes stay as sent). */
+        private val PHOTO_MIMES = setOf("image/jpeg", "image/webp")
+        private const val PHOTO_MIN_BYTES = 128L
+        private const val PHOTO_MAX_BYTES = 4_000_000L
+
+        private val ANNOUNCEMENT_EVENTS = setOf("shown", "tapped", "dismissed")
+
+        /** Open plans one account may host at once (the server's `social.plans.maxOpen`). */
+        private const val MAX_OPEN_PLANS = 3
+
+        /** This account's invite code, and the codes of other people the sample knows. */
+        const val SAMPLE_REFERRAL_CODE = "K7M2Q9TX"
+        val SAMPLE_OTHER_CODES = setOf("H4WJ8NRB", "P3VZ6CEA")
+
+        /** A sent photo's width and height, read from its bytes; null when they are not a picture. */
+        internal fun pictureSize(bytes: ByteArray): Pair<Int, Int>? {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+        }
+        private const val VOICE_MIN_BYTES = 64L
+        private const val VOICE_MAX_BYTES = 2_500_000L
+        private const val VOICE_MIN_MS = 500L
+        private const val VOICE_MAX_MS = 120_000L
+        private const val RECORDINGS = "https://media.example.com/v/"
+        /** How long a view-once photo's link lasts from its first opening. */
+        private const val VIEW_ONCE_LINK_SECONDS = 60L
+
+        /** Voice answers, as the server holds them, and the seeded cards' (a tone when played). */
+        private const val PROMPT_MAX_BYTES = 640_000L
+        private const val PROMPT_MIN_MS = 1_000L
+        private const val PROMPT_MAX_MS = 30_000L
+        private const val ANSWERS = "https://media.example.com/a/"
+        private const val SEEDED_ANSWER_MS = 4_000L
+        private const val TONE_RATE = 8_000
+
+        /** A seeded voice message's sound: a soft tone that rises and falls each second, as long as the message (8 kHz, 8-bit WAV). */
+        internal fun tone(durationMs: Long): ByteArray {
+            val samples = (TONE_RATE * durationMs / 1_000).toInt().coerceAtLeast(1)
+            val out = java.io.ByteArrayOutputStream(44 + samples)
+            fun int(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte()))
+            fun short(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte()))
+            out.write("RIFF".toByteArray()); int(36 + samples); out.write("WAVE".toByteArray())
+            out.write("fmt ".toByteArray()); int(16); short(1); short(1); int(TONE_RATE); int(TONE_RATE); short(1); short(8)
+            out.write("data".toByteArray()); int(samples)
+            for (i in 0 until samples) {
+                val t = i.toDouble() / TONE_RATE
+                val envelope = kotlin.math.sin(Math.PI * (t % 1.0))
+                out.write((128 + 40 * envelope * kotlin.math.sin(2 * Math.PI * 220 * t)).toInt().coerceIn(0, 255))
+            }
+            return out.toByteArray()
+        }
+
         /** The public id a new sample account gets. */
         const val NEW_ACCOUNT = "nnewacct2zzzz"
 
@@ -2450,12 +3458,17 @@ class SampleApi(
         const val CONFIRM_TOKEN = "cf_sample"
 
         /** The template choices the sample server takes. */
-        private val TEMPLATE_CHOICES = setOf("default", "neon", "white")
+        private val TEMPLATE_CHOICES = setOf("default", "neon", "white", "system")
+        private val ACTIVE_WITHIN = setOf(0, 1, 3, 7)
 
         private const val OTP_TTL_MS = 300_000L
         private const val RESEND_AFTER_MS = 60_000L
         private const val OTP_ATTEMPTS = 5
         private const val LOCATION_EVERY_MS = 60_000L
+        private const val DAY_MS = 86_400_000L
+        /** How many of the sample viewed the profile. */
+        private const val SAMPLE_VIEWERS = 4
+        private const val MANUAL_CITY_EVERY_MS = 7 * DAY_MS
         private const val SUPPORT_PAGE = 20
         private const val SUPPORT_MESSAGES_PAGE = 50
         private const val SUPPORT_MAX_OPEN = 3

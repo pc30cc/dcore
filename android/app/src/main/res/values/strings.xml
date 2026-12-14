@@ -24,6 +24,7 @@
     <string name="error_generic">Something went wrong. Try again.</string>
     <string name="error_offline">You’re offline.</string>
     <string name="tab_discover">Discover</string>
+    <string name="tab_explore">Explore</string>
     <string name="tab_likes">Likes</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_profile">Profile</string>

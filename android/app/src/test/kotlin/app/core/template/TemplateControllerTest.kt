@@ -199,6 +199,74 @@ class TemplateControllerTest {
     }
 
     @Test
+    fun `a refused choice stays on this phone while the server still holds what it held`() = test { h ->
+        h.server.failWith = http(400)
+        h.controller.setChoice("system")
+        advanceUntilIdle()
+        assertEquals("system", h.store.state.value.choice)
+        assertTrue(h.store.state.value.localOnly)
+        // Every later answer that carries the settings, e.g. a privacy switch or GET /v1/me.
+        h.meLands(h.meLeaves(), "default")
+        h.meLands(h.meLeaves(), "default")
+        assertEquals("system", h.store.state.value.choice)
+        assertEquals("default", h.store.state.value.serverHeld)
+        // A pick made elsewhere: adopted.
+        h.meLands(h.meLeaves(), "white")
+        assertEquals("white", h.store.state.value.choice)
+        assertFalse(h.store.state.value.localOnly)
+    }
+
+    @Test
+    fun `an answer that left before the refusal does not count as what the server holds`() = test { h ->
+        h.server.failWith = http(400)
+        val before = h.meLeaves()
+        h.controller.setChoice("system")
+        advanceUntilIdle()
+        h.meLands(before, "white")
+        assertEquals("system", h.store.state.value.choice)
+        assertEquals(null, h.store.state.value.serverHeld)
+    }
+
+    @Test
+    fun `a refused choice is offered again once per process and kept when the server takes it`() = test(
+        TemplateState(choice = "system", localOnly = true, serverHeld = "default"),
+    ) { h ->
+        h.controller.start(MutableStateFlow(null))
+        advanceUntilIdle()
+        assertEquals(listOf("system"), h.server.sent)
+        assertFalse(h.store.state.value.localOnly)
+        assertFalse(h.store.state.value.pending)
+        assertEquals("system", h.server.template)
+        // A later activity start of the same process sends nothing more.
+        h.controller.start(MutableStateFlow(null))
+        advanceUntilIdle()
+        assertEquals(listOf("system"), h.server.sent)
+    }
+
+    @Test
+    fun `refused again on the next start, it stays on this phone and keeps what the server held`() = test(
+        TemplateState(choice = "system", localOnly = true, serverHeld = "default"),
+    ) { h ->
+        h.server.failWith = http(400)
+        h.controller.start(MutableStateFlow(null))
+        advanceUntilIdle()
+        assertEquals("system", h.store.state.value.choice)
+        assertTrue(h.store.state.value.localOnly)
+        assertEquals("default", h.store.state.value.serverHeld)
+        h.meLands(h.meLeaves(), "default")
+        assertEquals("system", h.store.state.value.choice)
+    }
+
+    @Test
+    fun `signing out forgets that the choice was kept here, so the next account's value applies`() = test(
+        TemplateState(choice = "system", localOnly = true, serverHeld = "default"),
+    ) { h ->
+        h.controller.onSignedOut()
+        h.meLands(h.meLeaves(), "default")
+        assertEquals("default", h.store.state.value.choice)
+    }
+
+    @Test
     fun `a passing failure keeps the choice pending`() {
         for (status in listOf(408, 429, 500, 503)) {
             test { h ->

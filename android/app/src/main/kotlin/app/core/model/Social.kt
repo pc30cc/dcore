@@ -31,6 +31,10 @@ data class Swipe(
     val item: LikedItem? = null,
     /** At most 300 characters; only with a like. */
     val comment: String? = null,
+    /** True when the whole profile was opened before the swipe (a profile view); never false. */
+    val opened: Boolean? = null,
+    /** A pass made within `limits.quickPassMs` of the card coming on top (Second Look's quick passes); never false. */
+    val quick: Boolean? = null,
 )
 
 @Serializable
@@ -65,6 +69,38 @@ data class LikeItem(
     val kind: LikeKind = LikeKind.Unknown,
     val item: LikedItem? = null,
     val comment: String? = null,
+)
+
+/** Someone passed quickly in the deck: the card with `second_look`, else a placeholder; [at] the pass. */
+@Serializable
+data class QuickPassItem(
+    val card: ProfileCard? = null,
+    val blurhash: String? = null,
+    val at: Instant? = null,
+)
+
+/** `GET /v1/likes/second-look?kind=quick`. */
+@Serializable
+data class QuickPassesPage(
+    val total: Int = 0,
+    val items: List<QuickPassItem> = emptyList(),
+    val nextCursor: String? = null,
+)
+
+/** Someone who opened the account's profile: the card with `profile_views`, else a placeholder; [at] the last view. */
+@Serializable
+data class ViewItem(
+    val viewer: ProfileCard? = null,
+    val blurhash: String? = null,
+    val at: Instant? = null,
+)
+
+/** `GET /v1/views`. */
+@Serializable
+data class ViewsPage(
+    val total: Int = 0,
+    val items: List<ViewItem> = emptyList(),
+    val nextCursor: String? = null,
 )
 
 @Serializable
@@ -130,10 +166,45 @@ data class SendMessageRequest(
     val mediaId: Id? = null,
     /** The confirm token of a `confirm_required` answer, to send anyway. */
     val confirm: String? = null,
+    /** A photo the recipient can open once (only written when true). */
+    val viewOnce: Boolean? = null,
 )
 
 @Serializable
 data class SentMessageBody(val message: Message)
+
+/**
+ * `POST /v1/conversations/:id/media`: one recording, held to its type, size
+ * and length, or one photo, held to its type and size ([durationMs] null).
+ */
+@Serializable
+data class ChatMediaUploadRequest(
+    /** No default: defaults are not written ([Wire]), and the server needs it. */
+    val kind: String,
+    val mime: String,
+    val bytes: Long,
+    /** A recording's length; a photo has none (not written). */
+    val durationMs: Long? = null,
+) {
+    companion object {
+        const val VOICE = "voice"
+        const val IMAGE = "image"
+    }
+}
+
+/** A presigned PUT for a recording or a photo; the message then names [mediaId]. */
+@Serializable
+data class ChatMediaTicket(
+    val mediaId: Id,
+    val upload: UploadTarget,
+)
+
+/** Where a member reads one of the conversation's recordings or photos, for a few minutes. */
+@Serializable
+data class ChatMediaLink(
+    val url: String,
+    val expiresAt: Instant? = null,
+)
 
 /** A sent message. [replayed] is true when the server already had it (the same client id). */
 data class SentMessage(val message: Message, val replayed: Boolean)

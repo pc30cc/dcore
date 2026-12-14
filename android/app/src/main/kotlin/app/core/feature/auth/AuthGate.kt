@@ -6,6 +6,7 @@ import app.core.model.AccountStatus
 import app.core.model.AuthUser
 import app.core.model.Problem
 import app.core.model.ProblemCodes
+import app.core.model.ModerationAction
 import app.core.model.ProfileReview
 import app.core.net.ApiEvent
 import app.core.net.ServerApi
@@ -116,6 +117,16 @@ class AuthGate(
      */
     val reviews: SharedFlow<ProfileReview> = _reviews.asSharedFlow()
 
+    private val _warning = MutableStateFlow<ModerationAction?>(null)
+
+    /**
+     * The latest warning from the team (realtime `account` with a warning),
+     * until the main screens have shown it ([warningSeen]); kept while they
+     * are not on screen, not across a restart: the account's status page
+     * lists every one.
+     */
+    val warning: StateFlow<ModerationAction?> = _warning.asStateFlow()
+
     /**
      * Sign-in with an account on the phone. A debug build on the in-memory
      * sample backend gets the sample's own (the sample answers for Google too).
@@ -201,6 +212,7 @@ class AuthGate(
             runHooks { it.after }
             _accountProblem.value = null
             _notice.value = notice
+            _warning.value = null
             _root.value = Root.SignIn
         }
     }
@@ -230,11 +242,21 @@ class AuthGate(
         runHooks { it.after }
         _accountProblem.value = null
         _notice.value = null
+        _warning.value = null
         _root.value = Root.SignIn
     }
 
     fun clearNotice() {
         _notice.value = null
+    }
+
+    /** The team warned the account ([action] carries the reason the person reads). */
+    fun warned(action: ModerationAction) {
+        _warning.value = action
+    }
+
+    fun warningSeen() {
+        _warning.value = null
     }
 
     /** The team decided on the profile waiting for review (asked for changes, or did not accept it). */

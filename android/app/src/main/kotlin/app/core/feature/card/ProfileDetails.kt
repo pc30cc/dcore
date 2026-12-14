@@ -34,22 +34,28 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -82,24 +88,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.core.R
+import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.deck.CardInfo
+import app.core.i18n.Countries
 import app.core.i18n.brandString
+import app.core.i18n.screenLanguage
+import app.core.media.LocalProfileVoice
 import app.core.media.PhotoImage
+import app.core.media.ProfileVoice
+import app.core.media.VoicePlayback
 import app.core.model.Catalog
 import app.core.model.ItemKind
 import app.core.model.LikedItem
+import app.core.model.OwnProfile
 import app.core.model.ProfileCard
 import app.core.model.ProfilePrompt
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.Avatar
+import app.core.ui.components.ChipRow
 import app.core.ui.components.DeckAction
 import app.core.ui.components.DeckActionButton
 import app.core.ui.components.Fact
 import app.core.ui.components.FactRow
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.IconButtonKind
+import app.core.ui.components.InterestChip
 import app.core.ui.components.PhotoScrimBottom
 import app.core.ui.components.PhotoScrimTop
 import app.core.ui.components.LikeAnswerButton
@@ -122,6 +137,7 @@ import app.core.ui.theme.HeroStyle
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Where the full profile was opened from: the deck, the likes list, or a conversation with a match (no swipe actions there). */
@@ -212,7 +228,16 @@ fun ProfileDetails(
     val likeItem: (LikeTarget) -> Unit = if (match) { _ -> } else onLikeItem
     val writeTo = onMessage?.takeIf { !match }
     val separator = brandString(R.string.profile_list_separator)
-    val sections = remember(card, catalog, number, separator) { profileSections(card, catalog, number, separator) }
+    val language = screenLanguage()
+    val sections = remember(card, catalog, number, separator, language) {
+        profileSections(card, catalog, number, separator) { iso -> Countries.name(iso, language) }
+    }
+    // The reader's own choices, to mark what both chose (never on the reader's own profile).
+    val ownProfile = LocalOwnProfile.current
+    val ownFields by produceState(emptyMap<Int, Set<Int>>(), card.id, ownProfile) {
+        val own = ownProfile?.let { load -> runCatchingUnlessCancelled { load() }.getOrNull() }
+        value = if (own == null || own.id == card.id) emptyMap() else own.fields.associate { it.fieldId to it.options.orEmpty().toSet() }
+    }
     val reduced = LocalReducedMotion.current
     val rise = with(LocalDensity.current) { DetailsLayout.rise.toPx() }
     val enter = remember(card.id) { Animatable(if (reduced) 1f else 0f) }
@@ -230,6 +255,15 @@ fun ProfileDetails(
     }
     val scope = rememberCoroutineScope()
     val voiceUnavailable = brandString(R.string.profile_view_voice_unavailable)
+    val voiceFailed = brandString(R.string.profile_view_voice_failed)
+    val offline = brandString(R.string.error_offline)
+    val voice = LocalProfileVoice.current
+    val playback by (voice?.state ?: remember { MutableStateFlow<VoicePlayback?>(null) }).collectAsState()
+    if (voice != null) {
+        LaunchedEffect(voice) { voice.failures.collect { wasOffline -> snackbar.showSnackbar(if (wasOffline) offline else voiceFailed) } }
+        // Leaving the profile stops its voice answer.
+        DisposableEffect(card.id) { onDispose { voice.stop() } }
+    }
     val statusTop = maxOf(WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), DetailsLayout.statusBar)
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barHeight = statusTop + DetailsLayout.appBar
@@ -299,11 +333,20 @@ fun ProfileDetails(
                     is ProfileSection.PromptBlock -> if (section.voice) {
                         Block(DetailsLayout.firstGap) {
                             SectionLabel(brandString(R.string.profile_view_voice), Modifier.padding(bottom = DetailsLayout.labelGap))
+                            val url = section.prompt.audioUrl
+                            val now = playback?.takeIf { url != null && it.key == ProfileVoice.keyOf(url) }
                             VoiceCard(
                                 section.question,
                                 section.prompt,
                                 number,
-                                onPlay = { scope.launch { snackbar.showSnackbar(voiceUnavailable) } },
+                                playback = now,
+                                onPlay = {
+                                    if (voice != null && url != null) {
+                                        voice.toggle(url, section.prompt.audioMs?.toLong())
+                                    } else {
+                                        scope.launch { snackbar.showSnackbar(voiceUnavailable) }
+                                    }
+                                },
                                 // A voice answer is liked like a written one (not on a match's profile).
                                 onLike = if (match) {
                                     null
@@ -344,9 +387,16 @@ fun ProfileDetails(
                         }
                     }
                     is ProfileSection.Fields -> Block(DetailsLayout.factsGap) { FactGrid(card, catalog, section, number) }
+                    is ProfileSection.Chips -> Block(DetailsLayout.sectionGap) {
+                        SectionLabel(section.label, Modifier.padding(bottom = DetailsLayout.labelGap))
+                        ChipsBlock(section, sharedOptions(section, ownFields))
+                    }
                     is ProfileSection.PhotoBlock -> InlinePhoto(card, section, number, if (match) null else { { likePhoto(section.index) } })
                 }
                 }
+            }
+            card.links?.takeIf { !it.isEmpty }?.let { links ->
+                item(key = "links", contentType = "links") { ProfileLinksBlock(links) }
             }
             if (onReport != null || onBlock != null) {
                 item(key = "safety", contentType = "safety") { Safety(card, onReport, onBlock) }
@@ -507,19 +557,24 @@ private fun PhotoPager(
     val nextLabel = brandString(R.string.deck_action_next_photo)
     val previousLabel = brandString(R.string.deck_action_previous_photo)
     val likeLabel = brandString(R.string.like_photo)
+    // The gesture outlives a recomposition: it reads where the pager stands now, not where it stood when it began.
+    val now by rememberUpdatedState(shown)
+    val count by rememberUpdatedState(photos.size)
+    val show by rememberUpdatedState(onIndex)
+    val like by rememberUpdatedState(onLike)
     PhotoImage(
         photo = photos.getOrNull(shown),
         contentDescription = null,
         alignment = DetailsLayout.photoAlignment,
         modifier = modifier
-            .pointerInput(card.id, rtl, photos.size, onLike) {
+            .pointerInput(card.id, rtl) {
                 detectTapGestures(
                     onTap = { offset ->
                         val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
-                        val next = if (endSide) shown + 1 else shown - 1
-                        if (next in photos.indices) onIndex(next)
+                        val next = if (endSide) now + 1 else now - 1
+                        if (next in 0 until count) show(next)
                     },
-                    onLongPress = { onLike?.invoke(shown) },
+                    onLongPress = { like?.invoke(now) },
                 )
             }
             .semantics {
@@ -543,17 +598,18 @@ private fun Block(top: Dp, content: @Composable () -> Unit) {
 
 /**
  * The fact grid: what they look for and the catalogue's public fields
- * (a height in the reader's words, «۱۶۸ سانت»), three to a row.
+ * (a height in the reader's words and units, «۱۶۸ سانت» or "5′ 6″"), three to a row.
  */
 @Composable
 private fun FactGrid(card: ProfileCard, catalog: Catalog, section: ProfileSection.Fields, number: (Int) -> String) {
     val defs = catalog.fields.associateBy { it.id }
     val values = card.fields.associateBy { it.fieldId }
+    val unit = LocalDistanceUnit.current
     val facts = section.lines.map { line ->
         val def = defs[line.fieldId]
         val n = values[line.fieldId]?.number
         val cm = def?.kind == "number" && n != null && (def.unit.equals(CM, ignoreCase = true) || (def.unit.isNullOrEmpty() && def.key == HEIGHT))
-        Fact(line.label, if (cm) brandString(R.string.profile_fact_cm, number(n)) else line.value)
+        Fact(line.label, if (cm) heightFact(n, unit, number) else line.value)
     }.toMutableList()
     intentionLabel(section.intention, catalog)?.let { label ->
         facts.add(minOf(INTENTION_AT, facts.size), Fact(brandString(R.string.profile_fact_looking_for), label))
@@ -562,6 +618,29 @@ private fun FactGrid(card: ProfileCard, catalog: Catalog, section: ProfileSectio
 }
 
 private const val CM = "cm"
+
+/** A multiple-choice field's options as chips; the ones the reader chose too are drawn shared and said so. */
+@Composable
+private fun ChipsBlock(section: ProfileSection.Chips, shared: Set<Int>) {
+    ChipRow {
+        section.options.forEach { option ->
+            val both = option.id in shared
+            val spoken = if (both) brandString(R.string.profile_chip_shared, option.label) else null
+            InterestChip(
+                option.label,
+                // One node with the whole sentence: the label's own text node would otherwise be what TalkBack stops on.
+                modifier = if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier,
+                shared = both,
+            )
+        }
+    }
+}
+
+/**
+ * Where the reader's own profile is read from (the copy stored on the phone),
+ * to mark shared interests; null where none is (previews, tests that do not set it).
+ */
+val LocalOwnProfile = staticCompositionLocalOf<(suspend () -> OwnProfile?)?> { null }
 private const val HEIGHT = "height"
 
 /**
@@ -592,16 +671,17 @@ private const val INTENTION_AT = 2
 
 /**
  * A voice answer: the question (`--type-section`, `--text-2`), the 48 dp
- * play (`--primary-fill`), the waveform in `--wave` and the length. Playing
- * is not in this version yet; the play says so.
+ * play (`--primary-fill`; pause while it plays, a ring while it is fetched),
+ * the waveform in `--wave` (the played part in full ink) and the length.
  */
 @Composable
-private fun VoiceCard(question: String?, prompt: ProfilePrompt, number: (Int) -> String, onPlay: () -> Unit, onLike: (() -> Unit)?) {
+private fun VoiceCard(question: String?, prompt: ProfilePrompt, number: (Int) -> String, playback: VoicePlayback?, onPlay: () -> Unit, onLike: (() -> Unit)?) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.card)
     val seconds = ((prompt.audioMs ?: 0) + 999) / 1000
     val length = "${number(seconds / 60)}:${number(seconds % 60).padStart(2, number(0).first())}"
-    val play = brandString(R.string.profile_view_play)
+    val playing = playback?.playing == true
+    val play = brandString(if (playing) R.string.chat_voice_pause else R.string.profile_view_play)
     Column(Modifier.fillMaxWidth().templateCard(shape).padding(horizontal = DetailsLayout.voicePadH, vertical = DetailsLayout.voicePadV)) {
         if (question != null) Text(question, style = t.type.section, color = t.colors.text2)
         Row(Modifier.fillMaxWidth().padding(top = DetailsLayout.voiceGap), verticalAlignment = Alignment.CenterVertically) {
@@ -615,9 +695,13 @@ private fun VoiceCard(question: String?, prompt: ProfilePrompt, number: (Int) ->
                     .semantics { contentDescription = play },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(AppIcons.Play, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(DetailsLayout.playIcon))
+                if (playback?.loading == true) {
+                    CircularProgressIndicator(color = t.colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(DetailsLayout.playIcon))
+                } else {
+                    Icon(if (playing) AppIcons.Pause else AppIcons.Play, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(DetailsLayout.playIcon))
+                }
             }
-            Wave(prompt.promptId, Modifier.weight(1f).padding(horizontal = DetailsLayout.voiceGap))
+            Wave(prompt.promptId, playback?.progress ?: 0f, Modifier.weight(1f).padding(horizontal = DetailsLayout.voiceGap))
             Text(length, style = t.type.caption, color = t.colors.text3)
             if (onLike != null) {
                 Spacer(Modifier.width(DetailsLayout.voiceGap))
@@ -628,12 +712,12 @@ private fun VoiceCard(question: String?, prompt: ProfilePrompt, number: (Int) ->
 }
 
 /**
- * The waveform: 24 bars in `--wave`, none played yet. Their heights follow
- * a speech-like line fixed by the answer ([waveLevels]): low at both ends,
- * rising and falling in between, never a flat row of equal bars.
+ * The waveform: 24 bars in `--wave`, the share [played] in full ink. Their
+ * heights follow a speech-like line fixed by the answer ([waveLevels]): low
+ * at both ends, rising and falling in between, never a flat row of equal bars.
  */
 @Composable
-private fun Wave(seed: Int, modifier: Modifier) {
+private fun Wave(seed: Int, played: Float, modifier: Modifier) {
     val t = AppTheme.template
     val heights = remember(seed) {
         waveLevels(seed, DetailsLayout.WAVE_BARS).map { DetailsLayout.waveMin + (DetailsLayout.waveMax - DetailsLayout.waveMin) * it }
@@ -643,8 +727,10 @@ private fun Wave(seed: Int, modifier: Modifier) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        heights.forEach { h ->
-            Box(Modifier.width(DetailsLayout.waveBar).height(h).clip(CircleShape).background(t.colors.wave.copy(alpha = DetailsLayout.WAVE_REST)))
+        val done = (played * heights.size).toInt()
+        heights.forEachIndexed { i, h ->
+            val alpha = if (i < done) 1f else DetailsLayout.WAVE_REST
+            Box(Modifier.width(DetailsLayout.waveBar).height(h).clip(CircleShape).background(t.colors.wave.copy(alpha = alpha)))
         }
     }
 }

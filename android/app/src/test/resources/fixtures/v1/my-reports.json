@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "id": "124581429953703937",
+      "filedAt": "2026-12-10T18:42:07.512Z",
+      "context": "chat",
+      "reason": "harassment",
+      "state": "open"
+    },
+    {
+      "id": "123714058321932289",
+      "filedAt": "2026-12-08T09:15:30.000Z",
+      "context": "profile",
+      "reason": "fake",
+      "state": "actioned",
+      "decidedAt": "2026-12-09T11:02:44.120Z"
+    },
+    {
+      "id": "122804992858927105",
+      "filedAt": "2026-12-05T21:03:11.904Z",
+      "context": "photo",
+      "reason": "inappropriate",
+      "state": "reviewed",
+      "decidedAt": "2026-12-06T08:30:00.000Z"
+    }
+  ]
+}

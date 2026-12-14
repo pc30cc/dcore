@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import app.core.R
 import app.core.i18n.brandString
 import app.core.model.Catalog
+import app.core.model.City
 import app.core.model.Distance
 import app.core.model.Intention
 import app.core.model.ProfileCard
@@ -75,11 +76,18 @@ fun distanceText(distance: Distance?, number: (Int) -> String): String? = distan
 @Composable
 fun locationLine(card: ProfileCard, number: (Int) -> String): String? {
     val distance = distanceText(card.distance, number)
-    val city = card.city?.name?.takeIf { it.isNotBlank() }
+    val city = cityText(card.city, card.traveling)
     return when {
         city != null && distance != null -> brandString(R.string.deck_city_distance, isolate(city), distance)
         else -> city ?: distance
     }
+}
+
+/** The city's name, or «در سفرِ تهران» while the person is travelling there; null when unknown. */
+@Composable
+fun cityText(city: City?, traveling: Boolean): String? {
+    val name = city?.name?.takeIf { it.isNotBlank() } ?: return null
+    return if (traveling) brandString(R.string.deck_city_traveling, isolate(name)) else name
 }
 
 /** What someone is looking for, in the panel's words when the config has them, else the app's. */

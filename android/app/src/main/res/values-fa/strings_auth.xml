@@ -20,6 +20,7 @@
     <string name="auth_error_rate_limited">چند ثانیه صبر کن.</string>
     <string name="auth_error_rate_limited_wait">%1$d:%2$02d دیگه دوباره امتحان کن.</string>
     <string name="auth_error_sms_unavailable">الان نمی‌تونیم پیامک بفرستیم. چند دقیقه‌ی دیگه دوباره امتحان کن.</string>
+    <string name="auth_error_wrong_build">با این نسخه‌ی اپ نمی‌شه وارد شد. اپ رو از فروشگاه برنامه‌ها نصب کن.</string>
     <string name="auth_code_title">کد تأیید رو بزن</string>
     <string name="auth_code_label">کد %1$d رقمی</string>
     <string name="auth_resend_in">ارسال دوباره تا %1$s</string>
@@ -69,6 +70,7 @@
     <string name="auth_code_sent_to">به %1$s فرستادیم.</string>
     <string name="auth_code_calling">به %1$s زنگ می‌زنیم.</string>
     <string name="auth_code_edit">ویرایش</string>
+    <string name="auth_trouble">مشکل در ورود؟</string>
     <string name="auth_new_code">یه کد تازه بفرست</string>
     <string name="privacy_others_see">بقیه می‌بینن</string>
     <string name="privacy_others_1">اسم کوچک و سن</string>

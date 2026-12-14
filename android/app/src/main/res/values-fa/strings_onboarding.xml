@@ -87,6 +87,7 @@
     <string name="onboarding_fields_not_set">انتخاب نشده</string>
     <string name="onboarding_fields_clear">پاک کردن %1$s</string>
     <string name="fields_choose_up_to">حداکثر %1$s تا انتخاب کن</string>
+    <string name="fields_height_both">%1$s (%2$s)</string>
 
     <string name="onboarding_location_title">کجایی؟</string>
     <string name="onboarding_location_body">فقط شهر و فاصله‌ی تقریبی دیده می‌شه.</string>

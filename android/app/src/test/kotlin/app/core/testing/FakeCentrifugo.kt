@@ -43,6 +43,9 @@ class FakeCentrifugo(val channel: String = CHANNEL) : RealtimeTransport {
     /** Answer every client subscribe with this error. */
     var subscribeError: ReplyError? = null
 
+    /** Answer a subscribe to any channel but [channel] (the shared one) with this error. */
+    var sharedError: ReplyError? = null
+
     /** How many of the next opens fail at once. */
     var failOpens = 0
 
@@ -77,6 +80,19 @@ class FakeCentrifugo(val channel: String = CHANNEL) : RealtimeTransport {
     /** A publication that is not kept in history (typing). */
     fun publishEphemeral(envelope: String) {
         sockets.filter { it.subscribed && !it.closed }.forEach { it.push("""{"push":{"channel":"$channel","pub":{"data":$envelope}}}""") }
+    }
+
+    /** Ends the sockets' subscription to a shared channel with [code], as the server's unsubscribe push. */
+    fun unsubscribeShared(shared: String, code: Int) {
+        sockets.filter { shared in it.shared && !it.closed }.forEach {
+            it.shared -= shared
+            it.push("""{"push":{"channel":"$shared","unsubscribe":{"code":$code}}}""")
+        }
+    }
+
+    /** Publishes an envelope on a shared channel ([shared]), to the sockets subscribed to it. */
+    fun publishShared(shared: String, envelope: String) {
+        sockets.filter { shared in it.shared && !it.closed }.forEach { it.push("""{"push":{"channel":"$shared","pub":{"data":$envelope}}}""") }
     }
 
     fun ping() {
@@ -129,6 +145,9 @@ class FakeCentrifugo(val channel: String = CHANNEL) : RealtimeTransport {
         private val inbox = Channel<String>(Channel.UNLIMITED)
         var subscribed = false
             private set
+
+        /** The shared channels this socket subscribed to. */
+        val shared = mutableSetOf<String>()
         var closed = false
             private set
         private var code: Int? = null
@@ -175,6 +194,16 @@ class FakeCentrifugo(val channel: String = CHANNEL) : RealtimeTransport {
                 }
                 frame["subscribe"] != null -> {
                     val sub = frame["subscribe"] as JsonObject
+                    val target = sub["channel"]?.jsonPrimitive?.content
+                    if (target != null && target != channel) {
+                        sharedError?.let {
+                            push("""{"id":$id,"error":{"code":${it.code},"message":"${it.message.orEmpty()}","temporary":${it.temporary}}}""")
+                            return
+                        }
+                        shared += target
+                        push("""{"id":$id,"subscribe":{}}""")
+                        return
+                    }
                     subscribeClose?.let {
                         serverClose(it)
                         return

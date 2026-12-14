@@ -1,7 +1,14 @@
 package app.core.feature.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +34,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,7 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +63,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,11 +75,16 @@ import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
+import app.core.media.MediaVoiceEngine
 import app.core.media.PhotoImage
+import app.core.media.VoicePlayback
 import app.core.model.CallKind
 import app.core.model.Catalog
 import app.core.model.Conversation
+import app.core.model.GifConfig
+import app.core.model.GifItem
 import app.core.model.Id
+import app.core.model.MessageMedia
 import app.core.model.ReportReason
 import app.core.sync.ChatMessage
 import app.core.ui.components.AppIconButton
@@ -83,7 +100,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
-import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * What another feature adds to a thread's top bar, for the conversation on
@@ -93,6 +110,13 @@ val LocalChatHeaderActions = staticCompositionLocalOf<@Composable RowScope.(Conv
 
 /** A tap on a call line ("call back"); the call layer provides it. Null: the line is not tappable. */
 val LocalChatCallBack = staticCompositionLocalOf<((Conversation, CallKind) -> Unit)?> { null }
+
+/**
+ * Where a photo message's picture is on this phone (its own file on the way,
+ * the shown copy, else fetched now); null where nothing is fetched
+ * (previews): the bubble then shows its blurhash only.
+ */
+val LocalChatPhotoFiles = staticCompositionLocalOf<(suspend (Id, MessageMedia) -> File?)?> { null }
 
 /** What the thread screen can be asked to do. */
 interface ChatActions {
@@ -115,24 +139,73 @@ interface ChatActions {
     fun block()
     fun report(reason: ReportReason, details: String?, block: Boolean, message: ChatMessage?)
     fun noticeShown(id: Long)
+
+    /** Starts a recording (the microphone's permission granted); false when it could not. */
+    fun startRecording(): Boolean = false
+    fun finishRecording() {}
+    fun cancelRecording() {}
+
+    /** Plays a voice message, or pauses it when it plays. */
+    fun togglePlay(message: ChatMessage) {}
+
+    /** The microphone's permission was refused. */
+    fun microphoneRefused() {}
+
+    /** Sends the picture the picker gave ([uri], a content uri as text); [viewOnce]: the recipient opens it once. */
+    fun sendPhoto(uri: String, viewOnce: Boolean = false) {}
+
+    /** The recipient's one look at a view-once photo. */
+    suspend fun openViewOnce(message: ChatMessage): ViewOnceOpen = ViewOnceOpen.Gone
+
+    /** Sends the GIF picked in the GIF sheet. */
+    fun sendGif(item: GifItem) {}
+
+    /** Date safety: hands [text] to the share sheet, and keeps a check-in at [checkInAt] on this phone (none when null). */
+    fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {}
+
+    /** The safety page (emergency numbers). */
+    fun openSafety() {}
+
+    /** «نه، مشکلی نیست»: the word of care under [message] goes away for good. */
+    fun hideCaution(message: ChatMessage) {}
 }
 
 /** A thread, by its conversation (match) id. */
 @Composable
-fun ChatRoute(conversationId: Id, onBack: () -> Unit) {
+fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val vm: ChatViewModel = viewModel(key = "chat:$conversationId") {
-        ChatViewModel(conversationId, graph.chat.sync, graph.entitlements, { graph.api.profile(it) }, graph.clock)
+        ChatViewModel(
+            conversationId,
+            graph.chat.sync,
+            graph.entitlements,
+            { graph.api.profile(it) },
+            graph.clock,
+            voice = ChatVoice(
+                capture = graph.voiceRecorder,
+                source = graph.chat.voiceSource::file,
+                engine = { MediaVoiceEngine() },
+            ),
+            diag = graph.diag,
+            photos = ChatPhotos { uri -> graph.chatPhotoPrep.prepare(Uri.parse(uri)) },
+            ownProfile = { graph.api.cachedMe()?.profile },
+        )
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val recording by vm.recording.collectAsStateWithLifecycle()
+    val playback by vm.playback.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.visible(true)
         graph.push.notifications.clearConversation(conversationId)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { vm.visible(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.background() }
     val back by rememberUpdatedState(onBack)
+    val safety by rememberUpdatedState(onOpenSafety)
     LaunchedEffect(state.left) { if (state.left) back() }
+    val context = LocalContext.current
+    val shareTitle = brandString(R.string.safety_plan_share)
 
     val actions = remember(vm) {
         object : ChatActions {
@@ -156,6 +229,22 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit) {
             override fun report(reason: ReportReason, details: String?, block: Boolean, message: ChatMessage?) =
                 vm.report(reason, details, block, message)
             override fun noticeShown(id: Long) = vm.noticeShown(id)
+            override fun startRecording() = vm.startRecording()
+            override fun finishRecording() = vm.finishRecording()
+            override fun cancelRecording() = vm.cancelRecording()
+            override fun togglePlay(message: ChatMessage) = vm.togglePlay(message)
+            override fun microphoneRefused() = vm.microphoneRefused()
+            override fun sendPhoto(uri: String, viewOnce: Boolean) = vm.sendPhoto(uri, viewOnce)
+            override suspend fun openViewOnce(message: ChatMessage) = vm.openViewOnce(message)
+            override fun hideCaution(message: ChatMessage) = vm.hideCaution(message)
+            override fun sendGif(item: GifItem) = vm.sendGif(item)
+            override fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }
+                val name = vm.state.value.conversation?.peer?.name.orEmpty()
+                if (checkInAt != null) graph.appScope.launch { graph.safetyCheckIns.plan(conversationId, name, checkInAt) }
+            }
+            override fun openSafety() = safety()
         }
     }
     ChatScreen(
@@ -163,6 +252,12 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit) {
         actions = actions,
         messageMax = config?.limits?.messageMax ?: DEFAULT_MESSAGE_MAX,
         catalog = config?.catalog ?: Catalog(),
+        canRecord = vm.canRecord,
+        recording = recording,
+        playback = playback,
+        canSendPhotos = vm.canSendPhotos,
+        photoFiles = graph.chat.photoSource::file,
+        gifs = config?.gif?.takeIf { it.enabled },
     )
 }
 
@@ -181,13 +276,40 @@ fun ChatScreen(
     messageMax: Int,
     catalog: Catalog,
     modifier: Modifier = Modifier,
+    /** The microphone button shows while the draft is empty. */
+    canRecord: Boolean = false,
+    recording: RecordingState? = null,
+    playback: VoicePlayback? = null,
+    /** The photo button shows beside the field. */
+    canSendPhotos: Boolean = false,
+    /** Where photo messages' pictures come from ([LocalChatPhotoFiles]). */
+    photoFiles: (suspend (Id, MessageMedia) -> File?)? = null,
+    /** The GIF button shows beside the field while set (`gif.enabled`). */
+    gifs: GifConfig? = null,
 ) {
     val t = AppTheme.template
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf("") }
     var sheet by remember { mutableStateOf<ChatSheet?>(null) }
-    val voiceUnavailable = brandString(R.string.chat_voice_unavailable)
+    var gifSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) actions.startRecording() else actions.microphoneRefused()
+    }
+    val record: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            actions.startRecording()
+        } else {
+            askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    // The system's photo picker: no storage permission, only the picture chosen reaches the app.
+    // The picked picture waits in its send sheet (view once or not) until Send.
+    var pickedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) pickedPhoto = uri.toString()
+    }
+    val photo: () -> Unit = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     NoticeEffect(state.notice, snackbar, actions)
 
@@ -210,7 +332,9 @@ fun ChatScreen(
                         onAction = actions::reload,
                         modifier = Modifier.align(Alignment.Center),
                     )
-                    else -> Transcript(state, actions, onSheet = { sheet = it }, onVoice = { scope.launch { snackbar.showSnackbar(voiceUnavailable) } })
+                    else -> CompositionLocalProvider(LocalChatPhotoFiles provides photoFiles) {
+                        Transcript(state, actions, onSheet = { sheet = it }, playback = playback)
+                    }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter, vertical = ChatLayout.snackbarGap)) { data ->
                     AppSnackbar(data.visuals.message)
@@ -220,6 +344,7 @@ fun ChatScreen(
                 when {
                     state.gone -> Unit
                     state.ended -> EndedBar()
+                    recording != null -> RecordingBar(recording, onCancel = actions::cancelRecording, onSend = actions::finishRecording)
                     else -> Column {
                         Composer(
                             text = draft,
@@ -229,10 +354,33 @@ fun ChatScreen(
                                 if (value.isNotBlank()) actions.typed()
                             },
                             onSend = { if (actions.send(draft)) draft = "" },
+                            onRecord = if (canRecord) record else null,
+                            onPhoto = if (canSendPhotos) photo else null,
+                            onGif = if (gifs != null) ({ gifSheet = true }) else null,
                         )
                     }
                 }
             }
+        }
+    }
+
+    if (gifSheet && gifs != null && !state.ended && !state.gone) {
+        GifSheet(
+            attribution = gifs.attribution,
+            onPick = { item -> gifSheet = false; actions.sendGif(item) },
+            onDismiss = { gifSheet = false },
+        )
+    }
+    pickedPhoto?.let { uri ->
+        if (!state.ended && !state.gone) {
+            PhotoSendSheet(
+                uri = uri,
+                onSend = { viewOnce ->
+                    pickedPhoto = null
+                    actions.sendPhoto(uri, viewOnce)
+                },
+                onDismiss = { pickedPhoto = null },
+            )
         }
     }
 
@@ -279,6 +427,11 @@ private fun NoticeEffect(notice: ChatNotice?, snackbar: SnackbarHostState, actio
         is ChatNotice.Reported -> brandString(if (notice.blocked) R.string.report_sent_blocked else R.string.report_sent)
         is ChatNotice.UnsendFailed -> brandString(R.string.chat_unsend_failed)
         is ChatNotice.Copied -> brandString(R.string.chat_copied)
+        is ChatNotice.VoiceFailed -> brandString(if (notice.offline) R.string.chat_action_offline else R.string.chat_voice_failed)
+        is ChatNotice.RecordingTooShort -> brandString(R.string.chat_voice_too_short)
+        is ChatNotice.MicrophoneBusy -> brandString(R.string.chat_voice_mic_busy)
+        is ChatNotice.MicrophoneRefused -> brandString(R.string.chat_voice_mic_refused)
+        is ChatNotice.PhotoUnreadable -> brandString(R.string.chat_photo_unreadable)
     }
     LaunchedEffect(notice?.id) {
         if (notice != null && text != null) {
@@ -309,6 +462,7 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
                     AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
                         AppMenuItem(brandString(if (conversation.muted) R.string.chat_unmute else R.string.chat_mute)) { menu = false; actions.setMuted(!conversation.muted) }
+                        AppMenuItem(brandString(R.string.chat_date_safety)) { menu = false; onSheet(ChatSheet.DateSafety) }
                         AppMenuItem(brandString(R.string.chat_report)) { menu = false; onSheet(ChatSheet.Report(null)) }
                         AppMenuItem(brandString(R.string.chat_block), danger = true) { menu = false; onSheet(ChatSheet.Block) }
                         AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
@@ -358,11 +512,20 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
  * `--field-line`, `--r-button` but never rounder than its one-line height,
  * «یه پیام بفرست…»), growing to five lines, and the 52 dp send button at the
  * end: `--surface-2` while there is nothing to send, `--primary-fill` with
- * `--on-primary` once there is. No attach or voice button: this version
- * sends text only. The count shows near the limit.
+ * `--on-primary` once there is. While the field is empty and [onRecord] is
+ * given, the button records a voice message instead (the microphone). The
+ * count shows near the limit.
  */
 @Composable
-private fun Composer(text: String, max: Int, onText: (String) -> Unit, onSend: () -> Unit) {
+private fun Composer(
+    text: String,
+    max: Int,
+    onText: (String) -> Unit,
+    onSend: () -> Unit,
+    onRecord: (() -> Unit)? = null,
+    onPhoto: (() -> Unit)? = null,
+    onGif: (() -> Unit)? = null,
+) {
     val t = AppTheme.template
     val number = rememberNumbers()
     val shape = RoundedCornerShape(min(t.radii.button, ChatLayout.composer / 2))
@@ -383,6 +546,42 @@ private fun Composer(text: String, max: Int, onText: (String) -> Unit, onSend: (
             )
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(ChatLayout.composerGap)) {
+            if (onPhoto != null) {
+                val photoLabel = brandString(R.string.chat_photo_send)
+                Box(
+                    Modifier
+                        .size(ChatLayout.composer)
+                        .clip(CircleShape)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhoto)
+                        .semantics { contentDescription = photoLabel }
+                        .testTag(PHOTO_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Image, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(ChatLayout.sendIcon))
+                }
+            }
+            if (onGif != null) {
+                val gifLabel = brandString(R.string.chat_gif_open)
+                Box(
+                    Modifier
+                        .size(ChatLayout.composer)
+                        .clip(CircleShape)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onGif)
+                        .semantics { contentDescription = gifLabel }
+                        .testTag(GIF_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // The word is the same in every language; drawn as a small framed label.
+                    Text(
+                        "GIF",
+                        style = t.type.caption,
+                        color = t.colors.text2,
+                        modifier = Modifier
+                            .border(ChatLayout.gifStroke, t.colors.text2, RoundedCornerShape(ChatLayout.gifCorner))
+                            .padding(horizontal = ChatLayout.gifPadH, vertical = ChatLayout.gifPadV),
+                    )
+                }
+            }
             val hint = brandString(R.string.chat_composer_hint)
             BasicTextField(
                 value = text,
@@ -405,17 +604,33 @@ private fun Composer(text: String, max: Int, onText: (String) -> Unit, onSend: (
                     }
                 },
             )
-            val send = brandString(R.string.chat_send)
-            Box(
-                Modifier
-                    .size(ChatLayout.composer)
-                    .clip(CircleShape)
-                    .then(if (canSend) Modifier.background(t.paints.primaryFill, CircleShape) else Modifier.background(t.colors.surface2, CircleShape))
-                    .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button, onClick = onSend)
-                    .semantics { contentDescription = send },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.Forward, contentDescription = null, tint = if (canSend) t.colors.onPrimary else t.colors.text3, modifier = Modifier.size(ChatLayout.sendIcon))
+            if (!canSend && onRecord != null) {
+                val recordLabel = brandString(R.string.chat_voice_record)
+                Box(
+                    Modifier
+                        .size(ChatLayout.composer)
+                        .clip(CircleShape)
+                        .background(t.colors.surface2, CircleShape)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRecord)
+                        .semantics { contentDescription = recordLabel }
+                        .testTag(RECORD_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Mic, contentDescription = null, tint = t.colors.text, modifier = Modifier.size(ChatLayout.sendIcon))
+                }
+            } else {
+                val send = brandString(R.string.chat_send)
+                Box(
+                    Modifier
+                        .size(ChatLayout.composer)
+                        .clip(CircleShape)
+                        .then(if (canSend) Modifier.background(t.paints.primaryFill, CircleShape) else Modifier.background(t.colors.surface2, CircleShape))
+                        .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button, onClick = onSend)
+                        .semantics { contentDescription = send },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Forward, contentDescription = null, tint = if (canSend) t.colors.onPrimary else t.colors.text3, modifier = Modifier.size(ChatLayout.sendIcon))
+                }
             }
         }
     }
@@ -423,6 +638,86 @@ private fun Composer(text: String, max: Int, onText: (String) -> Unit, onSend: (
 
 private const val COUNTER_AT = 100
 private const val COMPOSER_LINES = 5
+
+/** Test tags of the voice controls. */
+internal const val RECORD_TAG = "chat.record"
+internal const val PHOTO_TAG = "chat.photo"
+internal const val RECORDING_SEND_TAG = "chat.recording.send"
+internal const val RECORDING_CANCEL_TAG = "chat.recording.cancel"
+
+/**
+ * In place of the composer while a recording runs: throw it away, how long
+ * it has run (a dot that follows the voice), send it. Two minutes at most:
+ * the recording then stops and is sent on its own.
+ */
+@Composable
+private fun RecordingBar(recording: RecordingState, onCancel: () -> Unit, onSend: () -> Unit) {
+    val t = AppTheme.template
+    val language = app.core.feature.call.rememberLanguage()
+    val density = LocalDensity.current
+    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val bottom = maxOf(ChatLayout.composerMinBottom, ChatLayout.composerBottom - navigation)
+    val shape = RoundedCornerShape(min(t.radii.button, ChatLayout.composer / 2))
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ChatLayout.composerTop, bottom = bottom),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ChatLayout.composerGap),
+    ) {
+        val cancel = brandString(R.string.chat_voice_cancel)
+        Box(
+            Modifier
+                .size(ChatLayout.composer)
+                .clip(CircleShape)
+                .background(t.colors.surface2, CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onCancel)
+                .semantics { contentDescription = cancel }
+                .testTag(RECORDING_CANCEL_TAG),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Trash, contentDescription = null, tint = t.colors.error, modifier = Modifier.size(ChatLayout.sendIcon))
+        }
+        val elapsed = app.core.feature.call.callDuration(recording.elapsedMs / 1000, language)
+        val label = brandString(R.string.chat_voice_recording, elapsed)
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = ChatLayout.composer)
+                .background(t.colors.surfaceField, shape)
+                .insetShadow(shape, t.shadows.fieldLine)
+                .padding(horizontal = ChatLayout.fieldPadH)
+                .semantics(mergeDescendants = true) { contentDescription = label },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ChatLayout.recordingGap),
+        ) {
+            // The dot grows with the voice: the person sees the microphone hears them.
+            val dot = ChatLayout.recordingDot * (0.6f + 0.4f * recording.level)
+            Box(Modifier.size(ChatLayout.recordingDot), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(dot).background(t.colors.error, CircleShape))
+            }
+            Text(elapsed, style = t.type.bodyStrong, color = t.colors.text)
+            Text(
+                brandString(R.string.chat_voice_recording_hint),
+                style = t.type.bodySm,
+                color = t.colors.text3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val send = brandString(R.string.chat_voice_send)
+        Box(
+            Modifier
+                .size(ChatLayout.composer)
+                .clip(CircleShape)
+                .background(t.paints.primaryFill, CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSend)
+                .semantics { contentDescription = send }
+                .testTag(RECORDING_SEND_TAG),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Forward, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(ChatLayout.sendIcon))
+        }
+    }
+}
 
 @Composable
 private fun EndedBar() {
@@ -456,6 +751,12 @@ private object ChatLayout {
     val fieldPadV = 12.dp
     val endedPad = 16.dp
     val snackbarGap = 12.dp
+    val recordingDot = 12.dp
+    val recordingGap = 10.dp
+    val gifStroke = 1.5.dp
+    val gifCorner = 4.dp
+    val gifPadH = 4.dp
+    val gifPadV = 1.dp
 }
 
 /** The copy action, shared by the message sheet. */

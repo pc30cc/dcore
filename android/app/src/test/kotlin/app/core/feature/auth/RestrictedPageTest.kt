@@ -33,7 +33,8 @@ import java.time.Instant
 /**
  * The restricted screen (m19): the reason and until when, the appeal while
  * one can be sent, the renewal line only for a plan of this store that keeps
- * renewing (with its store page), signing out or deleting at the bottom; and
+ * renewing (with its store page), the refund line for any plan of this store,
+ * signing out or deleting at the bottom; and
  * for a lifted action none of the restriction, only its own lines and a way
  * to read again.
  */
@@ -55,6 +56,7 @@ class RestrictedPageTest {
         until: String? = "November 17, 2026, 6:00 PM",
         appeal: AppealState = AppealState.Open,
         renewing: Boolean = false,
+        subscribed: Boolean = renewing,
         error: String? = null,
         support: Boolean = true,
     ) {
@@ -78,6 +80,7 @@ class RestrictedPageTest {
                     onSignOut = { calls += "signOut" },
                     onDelete = { calls += "delete" },
                     onSupport = if (support) ({ calls += "support" }) else null,
+                    subscribed = subscribed,
                 )
             }
         }
@@ -236,6 +239,58 @@ class RestrictedPageTest {
         absent("Your subscription still renews")
         absent("Manage subscription")
         absent("Restore")
+        absent(refund)
+    }
+
+    /** The store's own refund way: Google Play's order history on Play, support on Bazaar; never the other store. */
+    private val refund: String
+        get() = if (store == Store.PLAY) {
+            "Suspending or closing your account doesn't cancel or refund your Google Play subscription. To ask for your money back, request a refund from your Google Play order history, or message support."
+        } else {
+            "Suspending or closing your account doesn't cancel or refund your Cafe Bazaar subscription. To ask for your money back, message support."
+        }
+
+    @Test
+    fun aRenewingPlanAlsoSaysHowToAskTheStoreForTheMoneyBack() {
+        show(renewing = true)
+        compose.onNodeWithText(refund).assertIsDisplayed()
+    }
+
+    @Test
+    fun aPlanThatNoLongerRenewsStillSaysHowToAskForTheMoneyBack() {
+        show(renewing = false, subscribed = true)
+        compose.onNodeWithText(refund).assertIsDisplayed()
+        absent("Your subscription still renews")
+        absent("Manage subscription")
+    }
+
+    @Test
+    fun aLiftedActionSaysNothingAboutTheSubscription() {
+        show(lifted = true, appeal = AppealState.None, renewing = true)
+        absent(refund)
+        absent("Manage subscription")
+    }
+
+    @Test
+    @Config(qualifiers = "fa-w411dp-h891dp")
+    fun theRefundLineInPersianNamesThisStore() {
+        show(renewing = true)
+        val name = if (store == Store.PLAY) "گوگل‌پلی" else "کافه‌بازار"
+        val other = if (store == Store.PLAY) "کافه‌بازار" else "گوگل‌پلی"
+        compose.onNodeWithText("پس گرفتن پولت", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("اشتراکت رو تو $name لغو نمی‌کنه", substring = true).assertIsDisplayed()
+        absent(other)
+    }
+
+    /** The route's wiring: the refund line for any plan of this store, the renewal line (and its page) only while it renews. */
+    @Test
+    fun theRouteShowsTheRefundLineForAnyPlanAndTheRenewalLineOnlyWhileItRenews() {
+        val renewingPlan = Entitlements(plan = "plus", source = storeSource, autoRenew = true, manageUrl = "https://example.test/manage")
+        assertEquals(StoreBilling(renewing = renewingPlan, subscribed = true), storeBillingOf(renewingPlan, store))
+        val stopped = Entitlements(plan = "plus", source = storeSource, autoRenew = false)
+        assertEquals(StoreBilling(renewing = null, subscribed = true), storeBillingOf(stopped, store))
+        assertEquals(StoreBilling(renewing = null, subscribed = false), storeBillingOf(Entitlements(plan = "plus", source = EntitlementSource.Grant), store))
+        assertEquals(StoreBilling(renewing = null, subscribed = false), storeBillingOf(null, store))
     }
 
     @Test
@@ -244,6 +299,17 @@ class RestrictedPageTest {
         compose.onNodeWithText("Sign out").performClick()
         compose.onNodeWithText("Delete account").performClick()
         assertEquals(listOf("signOut", "delete"), calls)
+    }
+
+    @Test
+    fun anyPlanOfThisStoreGetsTheRefundLine() {
+        assertNotNull(paidStorePlan(Entitlements(plan = "plus", source = storeSource, autoRenew = false), store))
+        assertNotNull(paidStorePlan(Entitlements(plan = "plus", source = storeSource, autoRenew = true), store))
+        assertNull(paidStorePlan(Entitlements(plan = "plus", source = EntitlementSource.Grant), store))
+        assertNull(paidStorePlan(Entitlements(), store))
+        assertNull(paidStorePlan(null, store))
+        val other = if (store == Store.PLAY) EntitlementSource.Bazaar else EntitlementSource.Play
+        assertNull(paidStorePlan(Entitlements(plan = "plus", source = other), store))
     }
 
     @Test

@@ -43,4 +43,64 @@
     <string name="support_category_privacy">Gizlilik ve verilerim</string>
     <string name="support_category_feedback">Geri bildirim</string>
     <string name="support_category_other">Başka bir konu</string>
+
+    <!-- The reports this account filed (Settings → Help): they name nobody. -->
+    <string name="my_reports_title">Bildirimlerim</string>
+    <string name="my_reports_state_open">İnceleniyor</string>
+    <string name="my_reports_state_actioned">Gereği yapıldı</string>
+    <string name="my_reports_state_reviewed">İncelendi</string>
+    <string name="my_reports_context_profile">Profil</string>
+    <string name="my_reports_context_chat">Sohbet</string>
+    <string name="my_reports_context_photo">Fotoğraf</string>
+    <string name="my_reports_context_call">Arama</string>
+    <string name="my_reports_empty_title">Henüz kimseyi bildirmedin</string>
+    <string name="my_reports_empty_body">Biri seni rahatsız ederse profilinden ya da sohbetinizden bildir.</string>
+    <string name="my_reports_private">Bildirdiğin kişiye kimin bildirdiği asla söylenmez.</string>
+    <string name="my_reports_reviewed_note">“İncelendi”, bu sefer kurallarımızın ihlalini görmediğimiz anlamına gelir. İstediğin zaman birini engelleyebilirsin.</string>
+
+    <!-- The people this account blocked (Settings → Privacy) -->
+    <string name="blocked_title">Engellenenler</string>
+    <string name="blocked_row_meta">%1$s engellendi</string>
+    <string name="blocked_unblock">Engeli kaldır</string>
+    <string name="blocked_confirm_title">%1$s kişisinin engeli kaldırılsın mı?</string>
+    <string name="blocked_confirm_body">Hiç eşleşmediyseniz birbirinizi yeniden görebilirsiniz. Biten bir sohbet geri gelmez.</string>
+    <string name="blocked_empty_title">Kimseyi engellemedin</string>
+    <string name="blocked_empty_body">Birini profilinden ya da sohbetinizden engelleyebilirsin.</string>
+    <string name="blocked_note">Birini engellediğinde ya da engelini kaldırdığında ona haber verilmez.</string>
+    <string name="blocked_unblock_failed">Engel kaldırılamadı. Yeniden dene.</string>
+    <string name="standing_title">Hesap durumu</string>
+    <string name="standing_good_title">Hesabın iyi durumda</string>
+    <string name="standing_good_body">Ekibimizden bir uyarı ya da kısıtlama gelirse nedeniyle birlikte burada görünür.</string>
+    <string name="standing_warning">Uyarı</string>
+    <string name="standing_suspension">Askıya alma</string>
+    <string name="standing_ban">Yasaklama</string>
+    <string name="standing_other">Ekibimizin işlemi</string>
+    <string name="standing_since">%1$s tarihinden</string>
+    <string name="standing_until">%1$s tarihine kadar</string>
+    <string name="standing_ended">%1$s tarihinde bitti</string>
+    <string name="standing_lifted">Ekibimiz kaldırdı.</string>
+    <string name="standing_appeal">İtiraz et</string>
+    <string name="standing_appeal_title">Bu karara itiraz et</string>
+    <string name="standing_appeal_open">İtirazın gönderildi. Yanıtı burada olacak.</string>
+    <string name="standing_appeal_upheld">İtirazın incelendi. Karar geçerli.</string>
+    <string name="standing_appeal_overturned">İtirazın kabul edildi.</string>
+    <string name="standing_warning_notice">Ekibimizden bir uyarı</string>
+    <string name="standing_details">Ayrıntılar</string>
+    <string name="help_title">Sık sorulan sorular</string>
+    <string name="help_search">Sorularda ara</string>
+    <string name="help_no_match">“%1$s” ile eşleşen soru yok.</string>
+    <string name="help_not_found">Cevabını bulamadın mı?</string>
+    <string name="help_contact">Bize ulaş</string>
+    <string name="help_expanded">Açık</string>
+    <string name="help_collapsed">Kapalı</string>
+    <string name="help_email_copied">Bu telefonda e-posta uygulaması yok. Adres kopyalandı: %1$s</string>
+    <string name="help_topic_account">Hesap</string>
+    <string name="help_topic_profile">Profil</string>
+    <string name="help_topic_matching">Eşleşme</string>
+    <string name="help_topic_chat_calls">Sohbet ve aramalar</string>
+    <string name="help_topic_safety">Güvenlik</string>
+    <string name="help_topic_subscriptions">Abonelikler</string>
+    <string name="help_topic_privacy">Gizlilik</string>
+    <string name="help_topic_sign_in">Giriş</string>
+    <string name="help_topic_other">Diğer</string>
 </resources>

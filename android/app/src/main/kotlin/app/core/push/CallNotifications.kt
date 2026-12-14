@@ -77,6 +77,19 @@ object CallNotifications {
     fun canPost(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     /**
+     * Whether a ring's notification would show: notifications allowed, and
+     * the calls channel not turned off (a ring posted into a channel that is
+     * off shows nothing and rings nothing).
+     */
+    fun canRing(context: Context): Boolean {
+        if (!canPost(context)) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val manager = ContextCompat.getSystemService(context, NotificationManager::class.java) ?: return true
+        // Not made yet (the first ring of a fresh install): [showRing] makes it, as the person left it.
+        return manager.getNotificationChannel(CHANNEL_CALLS)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /**
      * Whether a ring can take the whole screen (Android 14+ asks the person;
      * before, always). Without it the ring is a heads-up notification.
      */
@@ -90,9 +103,9 @@ object CallNotifications {
      * Rings: the match's name and face, "Incoming voice call" or "Incoming
      * video call", Answer and Decline, full screen where allowed. [photo] is
      * their picture, already fetched ([CallerFace.photo]); without one the
-     * face is the silhouette. False when nothing was posted.
+     * face is the silhouette. False when nothing was posted ([canRing]).
      */
-    @SuppressLint("MissingPermission") // canPost() is the check, and it runs first.
+    @SuppressLint("MissingPermission") // canRing() is the check, and it runs first.
     fun showRing(
         context: Context,
         ring: CallRing,
@@ -100,7 +113,7 @@ object CallNotifications {
         now: Instant = Instant.now(),
         fullScreen: Boolean = canUseFullScreen(context),
     ): Boolean {
-        if (!canPost(context)) return false
+        if (!canRing(context)) return false
         val remaining = ring.expiresAt.toEpochMilli() - now.toEpochMilli()
         if (remaining <= 0) return false
         ensureChannels(context)

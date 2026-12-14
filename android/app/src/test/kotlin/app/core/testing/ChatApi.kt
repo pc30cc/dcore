@@ -2,6 +2,9 @@ package app.core.testing
 
 import app.core.model.AuthUser
 import app.core.model.AccountStatus
+import app.core.model.ChatMediaLink
+import app.core.model.ChatMediaTicket
+import app.core.model.ChatMediaUploadRequest
 import app.core.model.Conversation
 import app.core.model.ConversationPeer
 import app.core.model.ConversationSource
@@ -11,12 +14,14 @@ import app.core.model.DeviceUpdate
 import app.core.model.Id
 import app.core.model.Message
 import app.core.model.MessageKind
+import app.core.model.MessageMedia
 import app.core.model.MessagesPage
 import app.core.model.Problem
 import app.core.model.ReadCursors
 import app.core.model.ReceiptsRequest
 import app.core.model.SendMessageRequest
 import app.core.model.SentMessage
+import app.core.model.UploadTarget
 import app.core.net.ApiError
 import app.core.net.ApiEvent
 import app.core.net.Fetched
@@ -141,7 +146,19 @@ class ChatApi(val me: String = ME) : ServerApi by unsupportedApi() {
         sent += request
         sendError?.let { throw it }
         byClientId[request.clientId]?.let { return SentMessage(it, replayed = true) }
-        val message = Message((nextId++).toString(), conversationId, me, request.clientId, request.kind, request.body, request.refId, at = now())
+        // A voice or photo message names its upload; the server answers with the recording's id, type and
+        // length, or the photo's id, type, size and blurhash.
+        val media = request.mediaId?.let {
+            if (request.kind == MessageKind.Image && request.viewOnce == true) {
+                // A view-once photo has no size or blurhash.
+                MessageMedia(id = it, mime = "image/webp", viewOnce = true)
+            } else if (request.kind == MessageKind.Image) {
+                MessageMedia(id = it, mime = "image/webp", w = 800, h = 1600, blurhash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj")
+            } else {
+                MessageMedia(id = it, mime = "audio/mp4", durationMs = voiceLengths[it])
+            }
+        }
+        val message = Message((nextId++).toString(), conversationId, me, request.clientId, request.kind, request.body, request.refId, media = media, at = now())
         byClientId[request.clientId] = message
         threads.getOrPut(conversationId) { mutableListOf() } += message
         if (loseNextAnswer) {
@@ -149,6 +166,41 @@ class ChatApi(val me: String = ME) : ServerApi by unsupportedApi() {
             throw ApiError.Network(java.io.IOException("answer lost"))
         }
         return SentMessage(message, replayed = false)
+    }
+
+    /** Recordings' lengths by media id, from their tickets. */
+    val voiceLengths = mutableMapOf<Id, Long>()
+    val mediaRequests = mutableListOf<ChatMediaUploadRequest>()
+
+    /** Thrown by every ticket while set. */
+    var mediaError: ApiError? = null
+    private var nextMediaId = 1_287_390_234_923_417_850L
+
+    override suspend fun startChatMedia(conversationId: Id, request: ChatMediaUploadRequest): ChatMediaTicket {
+        log += "media:$conversationId"
+        mediaRequests += request
+        mediaError?.let { throw it }
+        val id = (nextMediaId++).toString()
+        request.durationMs?.let { voiceLengths[id] = it }
+        return ChatMediaTicket(id, UploadTarget(url = "https://storage.example.com/m/$conversationId/$id?X-Amz-Signature=put", headers = mapOf("Content-Type" to request.mime)))
+    }
+
+    override suspend fun chatMediaLink(conversationId: Id, mediaId: Id): ChatMediaLink {
+        log += "media-link:$mediaId"
+        mediaError?.let { throw it }
+        return ChatMediaLink("https://storage.example.com/m/$conversationId/$mediaId?X-Amz-Signature=get", null)
+    }
+
+    /** View-once photos opened (by media id), and those past their window. */
+    val viewOnceOpened = mutableSetOf<Id>()
+    val viewOnceExpired = mutableSetOf<Id>()
+
+    override suspend fun openViewOnce(conversationId: Id, mediaId: Id): ChatMediaLink {
+        log += "open:$mediaId"
+        mediaError?.let { throw it }
+        if (mediaId in viewOnceExpired) throw ApiError.Http(410, Problem.of(410, "view_once_expired"))
+        if (!viewOnceOpened.add(mediaId)) throw ApiError.Http(410, Problem.of(410, "view_once_opened"))
+        return ChatMediaLink("https://storage.example.com/vo/$conversationId/$mediaId?X-Amz-Signature=get", null)
     }
 
     /** The server's records of sends ran out (`idem:msg` lives 15 minutes): a client id is new to it again. */

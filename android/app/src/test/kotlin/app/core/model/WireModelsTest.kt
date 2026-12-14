@@ -46,6 +46,8 @@ class WireModelsTest {
         "entitlements" to Entitlements.serializer(),
         "entitlements-free" to Entitlements.serializer(),
         "export" to ExportStarted.serializer(),
+        "explore" to ExplorePage.serializer(),
+        "explore-tabs" to ExploreTabs.serializer(),
         "export-status" to ExportStatus.serializer(),
         "google-nonce" to GoogleNonce.serializer(),
         "likes" to LikesPage.serializer(),
@@ -55,11 +57,14 @@ class WireModelsTest {
         "message-sent" to SentMessageBody.serializer(),
         "messages" to MessagesPage.serializer(),
         "moderation" to ModerationHistory.serializer(),
+        "my-reports" to MyReports.serializer(),
         "notifications" to NotificationPrefs.serializer(),
         "otp-start" to OtpChallenge.serializer(),
         "own-profile" to OwnProfile.serializer(),
         "photo-complete" to PhotoCompleted.serializer(),
         "photo-upload" to PhotoUploadTicket.serializer(),
+        "chat-media" to ChatMediaTicket.serializer(),
+        "chat-media-link" to ChatMediaLink.serializer(),
         "preferences" to DiscoveryPreferences.serializer(),
         "products-play" to StoreProducts.serializer(),
         "profile-card" to ProfileCard.serializer(),
@@ -67,6 +72,9 @@ class WireModelsTest {
         "purchase" to PurchaseResult.serializer(),
         "purchase-pending" to PurchaseResult.serializer(),
         "realtime-token" to RealtimeToken.serializer(),
+        "gifs-page" to GifPage.serializer(),
+        "help" to HelpDocument.serializer(),
+        "referral" to ReferralInfo.serializer(),
         "report" to ReportReceipt.serializer(),
         "request-sent" to SentRequestBody.serializer(),
         "requests" to MessageRequestsPage.serializer(),
@@ -75,6 +83,17 @@ class WireModelsTest {
         "review-resubmit" to ReviewResubmitted.serializer(),
         "settings" to Settings.serializer(),
         "settings-template" to Settings.serializer(),
+        "social-map" to SocialMap.serializer(),
+        "social-people-page" to SocialPeoplePage.serializer(),
+        "social-plan" to PlanAnswer.serializer(),
+        "social-plan-decision" to SocialWaveResult.serializer(),
+        "social-plan-request-result" to PlanRequestResult.serializer(),
+        "social-plan-requests" to PlanRequests.serializer(),
+        "social-plans-mine" to MyPlans.serializer(),
+        "social-plans-page" to SocialPlansPage.serializer(),
+        "social-profile" to SocialProfile.serializer(),
+        "social-wave-result" to SocialWaveResult.serializer(),
+        "social-waves-page" to SocialPeoplePage.serializer(),
         "support-message" to SupportMessageBody.serializer(),
         "support-messages" to SupportMessages.serializer(),
         "support-ticket" to SupportTicketBody.serializer(),
@@ -83,6 +102,9 @@ class WireModelsTest {
         "token-pair" to TokenPair.serializer(),
         "verification-session" to VerificationSession.serializer(),
         "verification-state" to VerificationState.serializer(),
+        "views" to ViewsPage.serializer(),
+        "quick-passes" to QuickPassesPage.serializer(),
+        "sign-in-methods" to SignInMethods.serializer(),
     )
 
     @Test
@@ -111,6 +133,64 @@ class WireModelsTest {
         assertEquals("Nobody new nearby", config.strings["deck.empty"])
         assertEquals("#E8466A", config.colors?.brand?.light)
         assertFalse(config.calls.video)
+    }
+
+    @Test
+    fun announcementsReadLenientlyAndOneThatDoesNotReadIsLeftOut() {
+        // A server older than announcements sends none.
+        assertTrue(Wire.json.decodeFromString(Config.serializer(), """{"v":1}""").announcements.isEmpty())
+        // The contract's example: a dialog to the profile editor, a banner to the plans with one shown first.
+        val example = Fixtures.decode("config", Config.serializer()).announcements
+        assertEquals(listOf(7L, 5L), example.map { it.id })
+        assertEquals("/profile/edit", example[0].link?.deeplink())
+        assertEquals("/store?plan=plus", example[1].link?.deeplink())
+        assertEquals(AnnouncementPlans.Free, example[1].plans)
+        assertFalse(example[1].dismissible)
+        val config = Wire.json.decodeFromString(
+            Config.serializer(),
+            """
+            {"v":3,"announcements":[
+              {"id":12,"kind":"dialog","title":"New","body":"Line one\nline two","action":"See plans",
+               "link":{"to":"plans","plan":"plus"},"startsAt":"2026-12-10T08:00:00.000Z","endsAt":"2026-12-20T08:00:00.000Z",
+               "dismissible":true,"plans":"free","minVersion":40,"maxVersion":null,"later":"ignored"},
+              {"id":11,"kind":"ticker","title":"t","body":"b","startsAt":"2026-12-01T00:00:00Z","endsAt":"2026-12-02T00:00:00Z","plans":"everyone"},
+              {"id":"broken","kind":"banner"},
+              {"id":10,"kind":"banner","title":"t","body":"b","startsAt":"not a time","endsAt":"2026-12-02T00:00:00Z"},
+              7
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals(listOf(12L, 11L), config.announcements.map { it.id })
+        val dialog = config.announcements[0]
+        assertEquals(AnnouncementKind.Dialog, dialog.kind)
+        assertEquals("Line one\nline two", dialog.body)
+        assertEquals("/store?plan=plus", dialog.link?.deeplink())
+        assertEquals(Instant.parse("2026-12-10T08:00:00Z"), dialog.startsAt)
+        assertEquals(AnnouncementPlans.Free, dialog.plans)
+        assertEquals(40, dialog.minVersion)
+        assertNull(dialog.maxVersion)
+        // A kind and a plan rule this build does not know degrade; the picker then shows nothing of it.
+        assertEquals(AnnouncementKind.Unknown, config.announcements[1].kind)
+        assertEquals(AnnouncementPlans.Unknown, config.announcements[1].plans)
+        assertNull(config.announcements[1].link)
+        // A list that is not one reads as none rather than failing the configuration.
+        assertTrue(Wire.json.decodeFromString(Config.serializer(), """{"announcements":{"id":1}}""").announcements.isEmpty())
+        assertTrue(Wire.json.decodeFromString(Config.serializer(), """{"announcements":null}""").announcements.isEmpty())
+    }
+
+    @Test
+    fun anAnnouncementLinkIsAlwaysAnInAppPath() {
+        assertEquals("/", AnnouncementLink("discover").deeplink())
+        assertEquals("/likes", AnnouncementLink("likes").deeplink())
+        assertEquals("/chats", AnnouncementLink("chats").deeplink())
+        assertEquals("/profile", AnnouncementLink("profile").deeplink())
+        assertEquals("/profile/edit", AnnouncementLink("profile_edit").deeplink())
+        assertEquals("/store", AnnouncementLink("plans").deeplink())
+        assertEquals("/store", AnnouncementLink("plans", "Not A Key").deeplink())
+        assertEquals("/likes", AnnouncementLink("likes", "plus").deeplink())
+        // A place this build does not know opens Discover, never an address.
+        assertEquals("/", AnnouncementLink("https://example.com").deeplink())
+        assertEquals("""{"event":"shown"}""", Wire.json.encodeToString(AnnouncementEventBody.serializer(), AnnouncementEventBody("shown")))
     }
 
     @Test
@@ -154,6 +234,29 @@ class WireModelsTest {
         assertNull(me.profile)
         assertNull(me.preferences)
         assertTrue(me.moderation.isEmpty())
+    }
+
+    @Test
+    fun exploreTabsKeepAKindTheAppDoesNotKnow() {
+        val tabs = Fixtures.decode("explore-tabs", ExploreTabs.serializer()).tabs
+        assertEquals(listOf(ExploreKind.Top, ExploreKind.Online, ExploreKind.Visitors, ExploreKind.Goal, ExploreKind.Unknown), tabs.map { it.kind })
+        val visitors = tabs[2]
+        assertTrue(visitors.locked)
+        assertEquals("profile_views", visitors.feature)
+        assertTrue(tabs.filter { it.id != "visitors" }.none { it.locked })
+        val page = Fixtures.decode("explore", ExplorePage.serializer())
+        assertTrue(page.cards.isNotEmpty())
+        assertTrue("a page that is ready is not building", !page.building)
+    }
+
+    @Test
+    fun thisWeeksCollectionTabSaysWhenItChanges() {
+        val tab = Wire.json.decodeFromString(
+            ExploreTab.serializer(),
+            """{"id":"this_week","kind":"collection","label":"Travellers","until":"2026-12-14T00:00:00.000Z"}""",
+        )
+        assertEquals(ExploreKind.Collection, tab.kind)
+        assertEquals(java.time.Instant.parse("2026-12-14T00:00:00Z"), tab.until)
     }
 
     @Test
@@ -336,6 +439,22 @@ class WireModelsTest {
         assertEquals("""{"pushToken":null,"notificationsEnabled":false,"appVersion":"1.0.0","locale":"fa"}""", device)
         val prompt = Wire.json.encodeToString(PromptEdit.serializer(), PromptEdit(position = 1, promptId = 4, answer = null))
         assertEquals("""{"position":1,"promptId":4,"answer":null}""", prompt)
+    }
+
+    @Test
+    fun aVoiceAnswerSendsItsRecordingAndNoAnswer() {
+        val spoken = Wire.json.encodeToString(PromptEdit.serializer(), PromptEdit(position = 2, promptId = 3, answer = null, audio = PromptAudio("1287390234923417900")))
+        assertEquals("""{"position":2,"promptId":3,"audio":{"mediaId":"1287390234923417900"}}""", spoken)
+        val written = Wire.json.encodeToString(PromptEdit.serializer(), PromptEdit(position = 0, promptId = 1, answer = "Night trains"))
+        assertEquals("""{"position":0,"promptId":1,"answer":"Night trains"}""", written)
+        // Inside a patch, as the server reads it.
+        val patch = Wire.json.encodeToString(ProfilePatch.serializer(), ProfilePatch(prompts = listOf(PromptEdit(2, 3, null, PromptAudio("9")))))
+        assertEquals("""{"prompts":[{"position":2,"promptId":3,"audio":{"mediaId":"9"}}]}""", patch)
+        // And back.
+        assertEquals(PromptEdit(2, 3, null, PromptAudio("9")), Wire.json.decodeFromString(PromptEdit.serializer(), """{"position":2,"promptId":3,"audio":{"mediaId":"9"}}"""))
+        assertEquals(PromptEdit(0, 1, "Hi"), Wire.json.decodeFromString(PromptEdit.serializer(), """{"position":0,"promptId":1,"answer":"Hi"}"""))
+        val upload = Wire.json.encodeToString(VoicePromptUpload.serializer(), VoicePromptUpload("audio/mp4", 48_000, 7_420))
+        assertEquals("""{"mime":"audio/mp4","bytes":48000,"durationMs":7420}""", upload)
     }
 
     @Test

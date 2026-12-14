@@ -71,14 +71,16 @@ class LikesScreenTest {
     private val actions = Recorder()
     private val sent = mutableListOf<Pair<String, String>>()
 
-    private fun show(state: LikesUiState) {
+    private val opened = mutableListOf<LikesSource>()
+
+    private fun show(state: LikesUiState, sections: List<Pair<LikesSource, Int>> = emptyList(), onBack: (() -> Unit)? = null) {
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
                     app.core.feature.match.LocalMatchMessages provides app.core.feature.match.MatchMessages { id, text -> sent += id to text },
                 ) {
-                    LikesScreen(state, ScreenTestData.catalog, 300, actions)
+                    LikesScreen(state, ScreenTestData.catalog, 300, actions, sections = sections, onSection = { opened += it }, onBack = onBack)
                 }
             }
         }
@@ -162,6 +164,24 @@ class LikesScreenTest {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true))
         compose.onNodeWithContentDescription("Like").performClick()
         assertEquals(listOf("likeBack:${ScreenTestData.negar.id}"), actions.calls)
+    }
+
+    @Test
+    fun secondLookAndTheViewsAreChipsBesideTheFiltersEvenWithNoLikes() {
+        show(LikesUiState(status = LikesStatus.Ready, items = emptyList(), total = 0, seeLikes = false), sections = listOf(LikesSource.SecondLook to 3, LikesSource.Views to 9))
+        compose.onNode(hasText("Second look") and hasText("3")).performClick()
+        compose.onNode(hasText("Views") and hasText("9")).performClick()
+        assertEquals(listOf(LikesSource.SecondLook, LikesSource.Views), opened)
+    }
+
+    @Test
+    fun secondLookHasItsTitleABackButtonAndItsOwnWayToThePlans() {
+        var back = 0
+        show(LikesUiState(status = LikesStatus.Ready, items = listOf(hidden), total = 1, seeLikes = false, source = LikesSource.SecondLook), onBack = { back++ })
+        compose.onNodeWithText("Second look").assertIsDisplayed()
+        compose.onNodeWithText("See who you passed").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, back)
     }
 
     @Test

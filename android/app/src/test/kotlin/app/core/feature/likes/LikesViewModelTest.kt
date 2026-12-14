@@ -6,6 +6,8 @@ import app.core.model.Conversation
 import app.core.model.ConversationPeer
 import app.core.model.DeckPage
 import app.core.model.Entitlements
+import app.core.model.ExplorePage
+import app.core.model.Features
 import app.core.model.LikeItem
 import app.core.model.LikeKind
 import app.core.model.LikesPage
@@ -19,6 +21,10 @@ import app.core.model.Swipe
 import app.core.model.SwipeOutcome
 import app.core.model.SwipeResult
 import app.core.model.SwipesResult
+import app.core.model.ViewItem
+import app.core.model.QuickPassItem
+import app.core.model.QuickPassesPage
+import app.core.model.ViewsPage
 import app.core.net.ApiError
 import app.core.net.Fetched
 import app.core.sync.DeckRepository
@@ -60,8 +66,21 @@ class LikesViewModelTest {
     private var safetyError: ApiError? = null
     private var likesBackMatch = false
     private var myPhotos = emptyList<OwnPhoto>()
+    private val clock = FakeClock()
+    private var likers = listOf(pariya)
+    private var passedLikers = emptyList<ProfileCard>()
+    private var secondLookPages = 0
+    private var pages = 0
+    private var features = Features()
 
-    private fun TestScope.model(): LikesViewModel {
+    private var viewers = emptyList<ProfileCard>()
+    private var quickPassed = emptyList<ProfileCard>()
+
+    /** The Explore answers in order (the last one repeats), and what was asked. */
+    private var explorePages = listOf(ExplorePage())
+    private val exploreAsked = mutableListOf<Pair<String, String?>>()
+
+    private fun TestScope.model(source: LikesSource = LikesSource.Likes, exploreTab: String? = null): LikesViewModel {
         val deck = DeckRepository(
             scope = backgroundScope,
             fetchPage = { DeckPage(cards = emptyList(), exhausted = true) },
@@ -84,8 +103,30 @@ class LikesViewModelTest {
             clock = FakeClock(),
         )
         val services = object : LikesServices {
-            override suspend fun likes(cursor: String?, limit: Int) =
-                LikesPage(total = 1, items = listOf(LikeItem(liker = pariya, kind = LikeKind.Like)))
+            override suspend fun likes(cursor: String?, limit: Int): LikesPage {
+                pages++
+                return LikesPage(total = likers.size, items = likers.map { LikeItem(liker = it, kind = LikeKind.Like) })
+            }
+            override suspend fun secondLook(cursor: String?, limit: Int): LikesPage {
+                secondLookPages++
+                val open = features.secondLook
+                return LikesPage(
+                    total = passedLikers.size,
+                    items = passedLikers.map { LikeItem(liker = it.takeIf { open }, blurhash = "LKO2?U".takeUnless { open }, kind = LikeKind.Like) },
+                )
+            }
+            override suspend fun quickPasses(cursor: String?, limit: Int): QuickPassesPage {
+                val open = features.secondLook
+                return QuickPassesPage(total = quickPassed.size, items = quickPassed.map { QuickPassItem(card = it.takeIf { open }, blurhash = "LKO2?U".takeUnless { open }, at = Instant.EPOCH) })
+            }
+            override suspend fun views(cursor: String?, limit: Int): ViewsPage {
+                val open = features.profileViews
+                return ViewsPage(total = viewers.size, items = viewers.map { ViewItem(viewer = it.takeIf { open }, blurhash = "LKO2?U".takeUnless { open }, at = Instant.EPOCH) })
+            }
+            override suspend fun explore(tab: String, cursor: String?, limit: Int): ExplorePage {
+                exploreAsked += tab to cursor
+                return explorePages[(exploreAsked.size - 1).coerceAtMost(explorePages.size - 1)]
+            }
             override suspend fun me() = Me(id = "me00000000000", profile = OwnProfile(id = "me00000000000", photos = myPhotos))
             override suspend fun report(request: app.core.model.ReportRequest) {
                 safetyError?.let { throw it }
@@ -96,13 +137,218 @@ class LikesViewModelTest {
                 blocks += target
             }
         }
-        val entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) })
-        return LikesViewModel(services, deck, entitlements, FakeClock()).also { it.start() }
+        val entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(features = features), changed = true) })
+        return LikesViewModel(services, deck, entitlements, clock, source, exploreTab).also { it.start() }
     }
 
     private fun TestScope.settle() {
         advanceTimeBy(10_000)
         runCurrent()
+    }
+
+    @Test
+    fun anExploreTabIsAskedForAgainWhileTheServerBuildsItThenListsItsCards() = runTest(dispatcher) {
+        val sara = ProfileCard(id = "sara000000001", v = 1, name = "Sara")
+        explorePages = listOf(
+            ExplorePage(building = true),
+            ExplorePage(building = true),
+            ExplorePage(cards = listOf(pariya.copy(superliked = true)), nextCursor = "c1"),
+            ExplorePage(cards = listOf(pariya, sara)),
+        )
+        val tab = model(LikesSource.Explore, "top")
+        runCurrent()
+        assertEquals(1, exploreAsked.size)
+        assertEquals(LikesStatus.Loading, tab.state.value.status)
+        advanceTimeBy(LikesViewModel.BUILD_WAIT_MS + 1)
+        runCurrent()
+        assertEquals(2, exploreAsked.size)
+        settle()
+        assertEquals(listOf("top" to null, "top" to null, "top" to null), exploreAsked)
+        val ready = tab.state.value
+        assertEquals(LikesStatus.Ready, ready.status)
+        // Open to everyone it is shown to: no plan is read, nothing is blurred.
+        assertEquals(true, ready.seeLikes)
+        assertEquals(listOf(LikeKind.Superlike), ready.items.map { it.kind })
+        assertEquals(1, ready.total)
+        // The next page adds only who is not listed yet; the total is the tiles.
+        tab.loadMore()
+        settle()
+        assertEquals("top" to "c1", exploreAsked.last())
+        assertEquals(listOf(pariya.id, sara.id), tab.state.value.items.map { it.liker?.id })
+        assertEquals(2, tab.state.value.total)
+        assertEquals(null, tab.state.value.nextCursor)
+        // A like from an opened profile is an ordinary like, which says it was opened.
+        answer.complete(Unit)
+        tab.open(tab.state.value.items.last())
+        tab.likeBack()
+        settle()
+        assertEquals(sara.id, sent.last().target)
+        assertEquals(true, sent.last().opened)
+        assertEquals(listOf(pariya.id), tab.state.value.items.map { it.liker?.id })
+    }
+
+    @Test
+    fun anExploreListStillBuildingAfterAFewTriesShowsAsEmpty() = runTest(dispatcher) {
+        explorePages = listOf(ExplorePage(building = true))
+        val tab = model(LikesSource.Explore, "online")
+        settle()
+        assertEquals(1 + LikesViewModel.BUILD_TRIES, exploreAsked.size)
+        assertEquals(LikesStatus.Ready, tab.state.value.status)
+        assertTrue(tab.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun secondLookListsThePassedLikersBlurredWithoutThePlanAndOpenWithIt() = runTest(dispatcher) {
+        passedLikers = listOf(pariya)
+        val locked = model(LikesSource.SecondLook)
+        settle()
+        assertEquals(0, pages)
+        assertEquals(1, secondLookPages)
+        val shut = locked.state.value
+        assertEquals(LikesSource.SecondLook, shut.source)
+        assertEquals(false, shut.seeLikes)
+        assertTrue(shut.anyHidden)
+        // No free daily look here, and a tap opens the plans.
+        assertEquals(false, shut.items.any { shut.isDailyReveal(it) })
+        locked.open(shut.items.single())
+        assertTrue(locked.state.value.upsell)
+
+        features = Features(secondLook = true)
+        likesBackMatch = true
+        answer.complete(Unit)
+        val open = model(LikesSource.SecondLook)
+        settle()
+        assertEquals(true, open.state.value.seeLikes)
+        assertEquals(listOf(pariya.id), open.state.value.items.map { it.liker?.id })
+        // A like back from Second Look is a match, and the tile goes.
+        open.likeBack(open.state.value.items.single())
+        settle()
+        assertEquals(pariya.id, open.state.value.match?.card?.id)
+        assertTrue(open.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun quickPassesAreBlurredWithoutSecondLookAndOpenWithIt() = runTest(dispatcher) {
+        quickPassed = listOf(pariya)
+        val locked = model(LikesSource.QuickPasses)
+        settle()
+        assertEquals(0, pages)
+        assertEquals(0, secondLookPages)
+        val shut = locked.state.value
+        assertEquals(LikesSource.QuickPasses, shut.source)
+        assertEquals(1, shut.total)
+        assertEquals(false, shut.seeLikes)
+        assertTrue(shut.anyHidden)
+        assertEquals(false, shut.items.any { shut.isDailyReveal(it) })
+        locked.open(shut.items.single())
+        assertTrue(locked.state.value.upsell)
+
+        features = Features(secondLook = true)
+        answer.complete(Unit)
+        val open = model(LikesSource.QuickPasses)
+        settle()
+        assertEquals(true, open.state.value.seeLikes)
+        assertEquals(listOf(pariya.id), open.state.value.items.map { it.liker?.id })
+        // A like from the list goes as anywhere, and the tile goes.
+        open.likeBack(open.state.value.items.single())
+        settle()
+        assertEquals(pariya.id, sent.last().target)
+        assertTrue(open.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun theViewsListShowsViewersOpenWithThePlanAndALikeFromAnOpenedProfileSaysItWasViewed() = runTest(dispatcher) {
+        viewers = listOf(pariya)
+        val locked = model(LikesSource.Views)
+        settle()
+        assertEquals(false, locked.state.value.seeLikes)
+        assertTrue(locked.state.value.anyHidden)
+
+        features = Features(profileViews = true)
+        answer.complete(Unit)
+        val open = model(LikesSource.Views)
+        settle()
+        assertEquals(true, open.state.value.seeLikes)
+        val tile = open.state.value.items.single()
+        assertEquals(pariya.id, tile.liker?.id)
+        open.open(tile)
+        open.likeBack()
+        settle()
+        assertEquals(true, sent.last().opened)
+        // A like from the grid without opening the profile is no view.
+        viewers = listOf(pariya.copy(id = "pariya0000002"))
+        open.refresh()
+        settle()
+        open.likeBack(open.state.value.items.single())
+        settle()
+        assertEquals(null, sent.last().opened)
+    }
+
+    @Test
+    fun aPassInTheListCountsInSecondLookAndItReadsAgainNextTime() = runTest(dispatcher) {
+        val list = model()
+        val second = model(LikesSource.SecondLook)
+        settle()
+        assertEquals(0, second.state.value.total)
+        list.open(list.state.value.items.single())
+        assertTrue(list.pass())
+        second.passedElsewhere()
+        assertEquals(1, second.state.value.total)
+        assertEquals(false, list.pass())
+        passedLikers = listOf(pariya)
+        second.start()
+        settle()
+        assertEquals(2, secondLookPages)
+        assertEquals(1, second.state.value.total)
+    }
+
+    @Test
+    fun aLikeArrivingWhileTheListIsShownReloadsIt() = runTest(dispatcher) {
+        likers = emptyList()
+        val vm = model()
+        settle()
+        assertTrue(vm.state.value.items.isEmpty())
+        assertEquals(1, pages)
+        likers = listOf(pariya)
+        clock.millis += 1_000
+        vm.likesArrived(clock.millis)
+        settle()
+        assertEquals(2, pages)
+        assertEquals(listOf(pariya.id), vm.state.value.items.map { it.liker?.id })
+        // The same like again changes nothing.
+        vm.likesArrived(clock.millis)
+        settle()
+        assertEquals(2, pages)
+    }
+
+    @Test
+    fun aLikeThatCameWhileAnotherScreenWasOpenReloadsTheListWhenItIsBack() = runTest(dispatcher) {
+        likers = emptyList()
+        val vm = model()
+        settle()
+        // A minute later, while a thread is open: the like is noted, and the tab comes back.
+        likers = listOf(pariya)
+        clock.millis += 60_000
+        vm.likesArrived(clock.millis)
+        clock.millis += 1_000
+        vm.start()
+        settle()
+        assertEquals(listOf(pariya.id), vm.state.value.items.map { it.liker?.id })
+        // Back again with nothing new, within a few minutes: no reload.
+        val before = pages
+        clock.millis += 60_000
+        vm.start()
+        settle()
+        assertEquals(before, pages)
+    }
+
+    @Test
+    fun aLikeBeforeTheListLoadedDoesNotReloadIt() = runTest(dispatcher) {
+        clock.millis += 1_000
+        val vm = model()
+        vm.likesArrived(clock.millis - 500)
+        settle()
+        assertEquals("the first load already has it", 1, pages)
     }
 
     @Test

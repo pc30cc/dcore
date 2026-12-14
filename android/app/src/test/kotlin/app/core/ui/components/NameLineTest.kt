@@ -101,7 +101,7 @@ class NameLineTest {
             compose.mainClock.autoAdvance = true
         }
         assertEquals("no state changes once settled", emptyList<Set<Any>>(), applied)
-        val nameLayout = layout("⁨Alessandra⁩, ")
+        val nameLayout = layout("\u2068Alessandra\u2069, ")
         val ageLayout = layout("27")
         assertEquals(nameLayout.layoutInput.style.fontSize, ageLayout.layoutInput.style.fontSize)
         val size = nameLayout.layoutInput.style.fontSize.value

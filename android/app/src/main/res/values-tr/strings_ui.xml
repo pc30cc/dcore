@@ -20,9 +20,10 @@
     <string name="ui_logo">Logo</string>
     <!-- The remove button on a photo slot. -->
     <string name="ui_remove_photo">Kaldır</string>
-    <!-- The template picker in Settings: its title and the three options. -->
+    <!-- The template picker in Settings: its title, the three options and the switch that follows the phone's dark mode. -->
     <string name="settings_template">Tema</string>
     <string name="template_default">Varsayılan</string>
     <string name="template_neon">Koyu</string>
     <string name="template_white">Beyaz</string>
+    <string name="template_system">Telefonun koyu temasına uy</string>
 </resources>

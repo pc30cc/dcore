@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,23 +48,33 @@ import app.core.ui.theme.Templates
  * font scale), the options go one a row instead, the swatch at the start: a
  * name is never cut short, broken inside a word or pushed under its radio.
  *
- * The checked option is the stored [choice], never the template being
- * drawn: a person on `default` sees «پیش‌فرض» checked whichever template
- * that is. A stored choice that is not among the options (no longer
+ * The checked option is the stored [choice], not the template being drawn
+ * (except while the switch below follows the phone): a person on `default`
+ * sees «پیش‌فرض» checked whichever template that is. A stored choice that is not among the options (no longer
  * offered, or a template a newer build ships) is drawn as the default,
  * which is what the rule then draws, so «پیش‌فرض» is checked.
+ *
+ * Under the swatches, while both of its templates are offered
+ * ([TemplateRule.followsPhone]), a switch follows the phone's dark mode
+ * (the choice [TemplateRule.SYSTEM]). While it is on, the radio of the
+ * template being drawn ([drawn]) is checked; picking a swatch turns it off
+ * and keeps that pick, and turning it off keeps the template being drawn.
  */
 @Composable
 fun TemplatePicker(
     choice: String,
     offered: List<String>,
+    /** The template drawn now: the one checked while the switch follows the phone. */
+    drawn: String,
     onChoose: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.card)
     val options = listOf(TemplateRule.DEFAULT) + offered.filter { it in Templates.ids }.distinct()
-    val checked = if (choice in options) choice else TemplateRule.DEFAULT
+    val followsPhone = choice == TemplateRule.SYSTEM && TemplateRule.followsPhone(offered)
+    val shown = if (followsPhone) drawn else choice
+    val checked = if (shown in options) shown else TemplateRule.DEFAULT
     Column(
         modifier
             .fillMaxWidth()
@@ -95,6 +107,28 @@ fun TemplatePicker(
                 }
             }
         }
+        if (TemplateRule.followsPhone(offered)) {
+            // Off keeps what is drawn now, so turning it off changes nothing on screen.
+            PhoneModeRow(followsPhone) { on -> onChoose(if (on) TemplateRule.SYSTEM else checked) }
+        }
+    }
+}
+
+/** The switch that follows the phone's dark mode: the whole row toggles, one TalkBack stop. */
+@Composable
+private fun PhoneModeRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    val t = AppTheme.template
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(t.radii.md))
+            .heightIn(min = 48.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(brandString(R.string.template_system), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
+        AppSwitch(checked = on, onCheckedChange = null)
     }
 }
 

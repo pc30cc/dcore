@@ -101,6 +101,7 @@
     <!-- Packs (m15). -->
     <string name="packs_tab_superlike">Super likes</string>
     <string name="packs_tab_boost">Boosts</string>
+    <string name="packs_tab_spotlight">Spotlights</string>
     <string name="packs_title_superlike">More super likes</string>
     <string name="packs_title_boost">More boosts</string>
     <string name="packs_title_spotlight">More spotlights</string>

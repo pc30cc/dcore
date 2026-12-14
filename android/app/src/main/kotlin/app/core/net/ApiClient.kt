@@ -275,6 +275,17 @@ class ApiClient(
         return Answer(decode(reply.body, response), reply.status, reply.headers)
     }
 
+    /** A DELETE with no body that returns one. */
+    suspend fun <T> delete(
+        route: String,
+        path: String,
+        response: KSerializer<T>,
+        idempotency: Idempotency,
+    ): Answer<T> {
+        val reply = exchange(Outgoing(route, HttpMethod.Delete, path, emptyList(), null, true, idempotency))
+        return Answer(decode(reply.body, response), reply.status, reply.headers)
+    }
+
     /** Forgets every stored answer: at sign-out, and when the session is lost. */
     suspend fun clearCache() = guardCache("clear") { cache.clear() }
 

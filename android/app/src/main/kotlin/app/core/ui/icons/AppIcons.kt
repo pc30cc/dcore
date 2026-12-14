@@ -109,6 +109,10 @@ object AppIcons {
     }
     /** The voice answer's play: a solid triangle, never mirrored. */
     val Play: ImageVector by lazy { icon("play", solid("M8,5.2v13.6l10.8,-6.8z")) }
+    val Pause: ImageVector by lazy { icon("pause", solid("M7,5h3.6v14h-3.6z"), solid("M13.4,5h3.6v14h-3.6z")) }
+    val Trash: ImageVector by lazy {
+        icon("trash", line("M4.5,6.5h15"), line("M9.5,6.5v-2h5v2"), line("M6.5,6.5l1,13h9l1,-13"), line("M10.5,10.5v5.5"), line("M13.5,10.5v5.5"))
+    }
     val Tune: ImageVector by lazy {
         icon("tune", line("M4,7h9"), line("M19,7h1"), line(circle(16f, 7f, 2.5f)), line("M4,17h1"), line("M11,17h9"), line(circle(8f, 17f, 2.5f)))
     }
@@ -153,6 +157,15 @@ object AppIcons {
 
     // Media and calls.
     val Camera: ImageVector by lazy { icon("camera", line("M4.5,8h3l2,-3h5l2,3h3a1.5,1.5 0 0,1 1.5,1.5v9a1.5,1.5 0 0,1 -1.5,1.5h-15A1.5,1.5 0 0,1 3,18.5v-9A1.5,1.5 0 0,1 4.5,8z"), line(circle(12f, 13.5f, 3.5f))) }
+    /** A picture (the photo picker, a photo message). */
+    val Image: ImageVector by lazy {
+        icon(
+            "image",
+            line("M5,4.5h14a1.5,1.5 0 0,1 1.5,1.5v12a1.5,1.5 0 0,1 -1.5,1.5H5A1.5,1.5 0 0,1 3.5,18V6A1.5,1.5 0 0,1 5,4.5z"),
+            line("M3.5,16l5,-5l4.5,4.5l2.5,-2.5l5,5"),
+            line(circle(15.5f, 8.8f, 1.6f)),
+        )
+    }
     val Phone: ImageVector by lazy { icon("phone", line("M5,4h3.5l1.5,4l-2,1.5a12,12 0 0,0 6.5,6.5l1.5,-2l4,1.5V19a2,2 0 0,1 -2,2A16,16 0 0,1 3,6a2,2 0 0,1 2,-2z")) }
     val Video: ImageVector by lazy { icon("video", line("M5,6.5h8a2,2 0 0,1 2,2v7a2,2 0 0,1 -2,2H5a2,2 0 0,1 -2,-2v-7a2,2 0 0,1 2,-2z"), line("M15,10.5l6,-3.5v10l-6,-3.5")) }
     val VideoOff: ImageVector by lazy {
@@ -198,6 +211,40 @@ object AppIcons {
     val Globe: ImageVector by lazy { icon("globe", line(circle(12f, 12f, 8.5f)), line("M3.5,12h17"), line("M12,3.5c2.3,2.4 3.5,5.2 3.5,8.5s-1.2,6.1 -3.5,8.5c-2.3,-2.4 -3.5,-5.2 -3.5,-8.5S9.7,5.9 12,3.5z")) }
     val Bell: ImageVector by lazy { icon("bell", line("M6,16.5V11a6,6 0 0,1 12,0v5.5l1.5,1.5h-15z"), line("M10,20.5a2,2 0 0,0 4,0")) }
     val WifiOff: ImageVector by lazy { icon("wifiOff", line("M5,12.5a10,10 0 0,1 4,-2.3"), line("M14.5,10.2a10,10 0 0,1 4.5,2.3"), line("M8.5,16a5,5 0 0,1 7,0"), line("M12,19.5v0.01"), line("M4,4l16,16")) }
+    /** Zooming out (the map). */
+    val Minus: ImageVector by lazy { icon("minus", line("M5,12h14")) }
+    /** People together: the social mode. */
+    val People: ImageVector by lazy {
+        icon(
+            "people",
+            line(circle(9f, 8.5f, 3.3f)),
+            line("M3,20c0.4,-3.6 3,-6 6,-6s5.6,2.4 6,6"),
+            line(circle(16.6f, 9.2f, 2.6f)),
+            line("M15.9,14.1c2.7,0.3 4.6,2.5 5.1,5.9"),
+        )
+    }
+    /** A raised hand: a wave in the social mode. */
+    val Wave: ImageVector by lazy {
+        icon(
+            "wave",
+            line("M8.5,12.5V6.8a1.5,1.5 0 0,1 3,0v4.7"),
+            line("M11.5,11V5a1.5,1.5 0 0,1 3,0v6"),
+            line("M14.5,11.2V6.8a1.5,1.5 0 0,1 3,0v6.7c0,4 -2.6,6.5 -6.1,6.5c-2.5,0 -4.2,-1.2 -5.5,-3.3l-2.2,-3.6a1.4,1.4 0 0,1 2.3,-1.6l2,2.5"),
+            line("M19.5,3.5c0.9,0.6 1.5,1.5 1.7,2.6"),
+        )
+    }
+    /** A folded map: the social map. */
+    val MapFolded: ImageVector by lazy {
+        icon("map", line("M3.5,6.5l5.5,-2l6,2l5.5,-2v13l-5.5,2l-6,-2l-5.5,2z"), line("M9,4.5v13"), line("M15,6.5v13"))
+    }
+    /** Rows: a list in place of the map. */
+    val Rows: ImageVector by lazy {
+        icon(
+            "list",
+            line("M9,7h11.5"), line("M9,12h11.5"), line("M9,17h11.5"),
+            solid(circle(4.8f, 7f, 1.3f)), solid(circle(4.8f, 12f, 1.3f)), solid(circle(4.8f, 17f, 1.3f)),
+        )
+    }
     val Pin: ImageVector by lazy { icon("pin", line("M12,21c0,0 -6.5,-5.6 -6.5,-11a6.5,6.5 0 0,1 13,0c0,5.4 -6.5,11 -6.5,11z"), line(circle(12f, 10f, 2.3f))) }
 
     // Facts and interests.

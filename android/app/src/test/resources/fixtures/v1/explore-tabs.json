@@ -1,0 +1,9 @@
+{
+  "tabs": [
+    { "id": "top", "kind": "top", "label": "Top picks" },
+    { "id": "online", "kind": "online", "label": "Online now" },
+    { "id": "visitors", "kind": "visitors", "label": "Visitors", "locked": true, "feature": "profile_views" },
+    { "id": "marriage", "kind": "goal", "label": "Marriage" },
+    { "id": "weekend", "kind": "weekend", "label": "This weekend" }
+  ]
+}

@@ -20,6 +20,7 @@
     <string name="auth_error_rate_limited">Wait a few seconds.</string>
     <string name="auth_error_rate_limited_wait">Try again in %1$d:%2$02d.</string>
     <string name="auth_error_sms_unavailable">We can’t send texts right now. Try again in a few minutes.</string>
+    <string name="auth_error_wrong_build">This copy of the app can’t sign in. Install the app from your app store.</string>
     <string name="auth_code_title">Enter the code</string>
     <string name="auth_code_label">%1$d-digit code</string>
     <string name="auth_resend_in">Resend in %1$s</string>
@@ -69,6 +70,7 @@
     <string name="auth_code_sent_to">Sent to %1$s.</string>
     <string name="auth_code_calling">Calling %1$s.</string>
     <string name="auth_code_edit">Edit</string>
+    <string name="auth_trouble">Trouble signing in?</string>
     <string name="auth_new_code">Send a new code</string>
     <string name="privacy_others_see">Others see</string>
     <string name="privacy_others_1">First name and age</string>

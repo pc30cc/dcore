@@ -4,4 +4,6 @@
     <string name="store_name">Google Play</string>
     <!-- Play signs in with Google too: what only the service keeps names the account. -->
     <string name="privacy_only_us_1">Phone number or Google account</string>
+    <!-- The restricted screen: a ban or suspension leaves the store subscription alone; how to ask for the money back. -->
+    <string name="restricted_refund">Suspending or closing your account doesn\'t cancel or refund your Google Play subscription. To ask for your money back, request a refund from your Google Play order history, or message support.</string>
 </resources>

@@ -7,17 +7,27 @@ import androidx.lifecycle.viewModelScope
 import app.core.R
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
+import app.core.feature.onboarding.FIELD_KINDS
 import app.core.feature.onboarding.FieldAnswer
 import app.core.feature.onboarding.editFor
 import app.core.feature.onboarding.PhotosController
 import app.core.feature.onboarding.StepError
 import app.core.feature.onboarding.offeredInOnboarding
+import app.core.media.VoiceCapture
+import app.core.media.VoicePromptUploads
+import app.core.media.VoiceTake
 import app.core.model.Config
+import app.core.model.ConsentKind
+import app.core.model.ConsentRecord
+import app.core.model.EXPLICIT_CONSENT_VERSION
 import app.core.model.FieldDef
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
 import app.core.model.ProblemCodes
+import app.core.model.ProfileLinks
+import app.core.model.ProfileLinksConfig
 import app.core.model.ProfilePatch
+import app.core.model.PromptAudio
 import app.core.model.PromptEdit
 import app.core.net.ApiError
 import app.core.net.ServerApi
@@ -36,7 +46,30 @@ data class EditProfileUi(
     val loadError: StepError? = null,
     /** A text, a field or a question on its way to the server. */
     val saving: Boolean = false,
+    /**
+     * Whether the sensitive-fields consent is in effect (`GET /v1/me/consents`);
+     * null until read. Without it a sensitive field asks for it first.
+     */
+    val sensitiveConsent: Boolean? = null,
 )
+
+/**
+ * A voice answer being made in its sheet: recording (its length so far and
+ * the microphone's level), or a [take] to listen to and save. [tooShort]: the
+ * last recording was too short and was thrown away.
+ */
+data class VoiceDraft(
+    val recording: Boolean = false,
+    val elapsedMs: Long = 0,
+    val level: Float = 0f,
+    val take: VoiceTake? = null,
+    val tooShort: Boolean = false,
+    /** The microphone did not open (in use by a call). */
+    val micBusy: Boolean = false,
+)
+
+/** The microphone and the way up for voice answers; null where the editor offers none. */
+class VoiceAnswers(val capture: VoiceCapture, val uploads: VoicePromptUploads)
 
 /** How a save went: the sheet closes on [Saved], says [Failed.text] and keeps what was written otherwise. */
 sealed interface SaveOutcome {
@@ -63,10 +96,17 @@ class EditProfileModel(
     private val api: ServerApi,
     private val ownPhotos: OwnPhotos,
     private val clock: Clock,
+    private val voice: VoiceAnswers? = null,
     private val config: () -> Config?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditProfileUi())
     val state: StateFlow<EditProfileUi> = _state.asStateFlow()
+
+    private val _draft = MutableStateFlow(VoiceDraft())
+
+    /** The voice answer being recorded or listened to before it is saved. */
+    val draft: StateFlow<VoiceDraft> = _draft.asStateFlow()
+    private var draftTicker: Job? = null
 
     val photos: PhotosController = ownPhotos.controller
     private var poll: Job? = null
@@ -88,22 +128,65 @@ class EditProfileModel(
                 .onSuccess { me -> me.profile?.let(::adopt) ?: _state.update { it.copy(loading = false, loadError = StepError.Failed) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) } }
         }
+        if (sensitiveFields().isNotEmpty()) readConsent()
     }
 
-    /** Reads the account again (a photo processed, a change on another phone). */
+    private fun readConsent() {
+        viewModelScope.launch {
+            runCatchingUnlessCancelled { api.consents() }.onSuccess { records -> _state.update { it.copy(sensitiveConsent = records.sensitiveInEffect()) } }
+        }
+    }
+
+    /** Reads the account again (a photo processed, a change on another phone), and the consent while it is unknown. */
     fun refresh() {
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.me() }.onSuccess { fetched ->
                 if (fetched.changed || _state.value.profile == null) fetched.value.profile?.let(::adopt)
             }
         }
+        if (_state.value.sensitiveConsent == null && sensitiveFields().isNotEmpty()) readConsent()
     }
 
-    /** The fields the editor offers: the catalogue's, as sign-up offers them (sensitive ones need a consent this screen does not ask for). */
-    fun fields(): List<FieldDef> = config()?.catalog?.fields.orEmpty().filter { it.offeredInOnboarding() }
+    /** The fields the editor offers in "About me": the catalogue's, as sign-up offers them, and a country. */
+    fun fields(): List<FieldDef> = config()?.catalog?.fields.orEmpty().filter { it.offeredInEditor() }
+
+    /** The special categories (religion, ...), in a group of their own: answered only with the sensitive-fields consent. */
+    fun sensitiveFields(): List<FieldDef> = config()?.catalog?.fields.orEmpty().filter { it.offeredAsSensitive() }
+
+    /** Either list's field [id], for its sheet. */
+    fun field(id: Int): FieldDef? = fields().firstOrNull { it.id == id } ?: sensitiveFields().firstOrNull { it.id == id }
+
+    /** `PUT /v1/me/consents/sensitive_fields`: the person allows sensitive answers. */
+    suspend fun allowSensitive(): SaveOutcome = consent(true)
+
+    /** Withdraws the consent: the server deletes the sensitive answers, and the profile is read again. */
+    suspend fun withdrawSensitive(): SaveOutcome = consent(false)
+
+    private suspend fun consent(accepted: Boolean): SaveOutcome {
+        if (_state.value.saving) return SaveOutcome.NotSent
+        _state.update { it.copy(saving = true) }
+        return try {
+            runCatchingUnlessCancelled { api.setConsent(ConsentKind.SensitiveFields, EXPLICIT_CONSENT_VERSION, accepted) }.fold(
+                onSuccess = { records ->
+                    _state.update { it.copy(sensitiveConsent = records.sensitiveInEffect()) }
+                    if (!accepted) runCatchingUnlessCancelled { api.me().value }.getOrNull()?.profile?.let(::adopt)
+                    SaveOutcome.Saved
+                },
+                onFailure = { e -> SaveOutcome.Failed(failureText(e)) },
+            )
+        } finally {
+            _state.update { it.copy(saving = false) }
+        }
+    }
 
     /** The questions answered in writing, in their order (the ones the editor lists). */
     fun prompts(): List<OwnPrompt> = answered().filter { !it.answer.isNullOrBlank() }
+
+    /** The questions answered with a recording, in their order. */
+    fun voicePrompts(): List<OwnPrompt> = answered().filter { it.answer.isNullOrBlank() }
+
+    /** Whether this phone can record a voice answer here. */
+    val recordsVoice: Boolean get() = voice != null
 
     /** Every answered question, written or spoken: what counts toward the limit and holds a position. */
     fun answered(): List<OwnPrompt> = _state.value.profile?.prompts.orEmpty()
@@ -127,6 +210,93 @@ class EditProfileModel(
         return save(ProfilePatch(prompts = listOf(PromptEdit(position, promptId, text))))
     }
 
+    /** Starts recording a voice answer (a take not saved is thrown away); false when the microphone did not open. */
+    fun startVoice(): Boolean {
+        val tools = voice ?: return false
+        if (tools.capture.recording || _state.value.saving) return false
+        dropTake()
+        val started = tools.capture.start(onMaxReached = { viewModelScope.launch { stopVoice() } })
+        if (!started) {
+            _draft.value = VoiceDraft(micBusy = true)
+            return false
+        }
+        _draft.value = VoiceDraft(recording = true)
+        draftTicker = viewModelScope.launch {
+            while (true) {
+                _draft.update { if (it.recording) it.copy(elapsedMs = tools.capture.elapsedMs(), level = tools.capture.level()) else it }
+                delay(RECORD_TICK_MS)
+            }
+        }
+        return true
+    }
+
+    /** Stops recording and keeps the take to listen to and save (one too short is thrown away and said). */
+    fun stopVoice() {
+        val tools = voice ?: return
+        if (!tools.capture.recording) return
+        stopTicker()
+        val take = tools.capture.stop()
+        _draft.value = if (take != null) VoiceDraft(take = take) else VoiceDraft(tooShort = true)
+    }
+
+    /** Throws away what is being recorded or was recorded (the sheet closed, or recording again). */
+    fun discardVoice() {
+        voice?.capture?.let { if (it.recording) it.cancel() }
+        stopTicker()
+        dropTake()
+        _draft.value = VoiceDraft()
+    }
+
+    /** The take on this phone, to listen to before saving. */
+    suspend fun takeFile(): java.io.File? {
+        val take = _draft.value.take ?: return null
+        return voice?.uploads?.preview(take)
+    }
+
+    /**
+     * Saves the take as the answer to [promptId]: uploaded, then set in
+     * place of [replacing] (the voice answer at that position), else at the
+     * first free position. It waits for a moderator before others hear it.
+     */
+    suspend fun saveVoicePrompt(promptId: Int, replacing: OwnPrompt? = null): SaveOutcome {
+        val tools = voice ?: return SaveOutcome.Failed(R.string.settings_save_failed)
+        val take = _draft.value.take ?: return SaveOutcome.NotSent
+        if (_state.value.saving) return SaveOutcome.NotSent
+        val taken = answered().mapNotNull { it.position }.toSet()
+        val position = replacing?.position ?: (0 until promptsMax()).firstOrNull { it !in taken } ?: return SaveOutcome.Failed(R.string.settings_save_failed)
+        _state.update { it.copy(saving = true) }
+        val uploaded = try {
+            runCatchingUnlessCancelled { tools.uploads.upload(take) }
+        } finally {
+            _state.update { it.copy(saving = false) }
+        }
+        val mediaId = uploaded.getOrElse { e -> return SaveOutcome.Failed(failureText(e)) }
+        val outcome = save(ProfilePatch(prompts = listOf(PromptEdit(position, promptId, null, PromptAudio(mediaId)))))
+        if (outcome == SaveOutcome.Saved && _draft.value.take == take) {
+            _draft.value = VoiceDraft()
+            runCatchingUnlessCancelled { tools.uploads.discard(take) }
+        }
+        return outcome
+    }
+
+    private fun dropTake() {
+        val take = _draft.value.take ?: return
+        val uploads = voice?.uploads ?: return
+        _draft.update { it.copy(take = null) }
+        viewModelScope.launch { runCatchingUnlessCancelled { uploads.discard(take) } }
+    }
+
+    private fun stopTicker() {
+        draftTicker?.cancel()
+        draftTicker = null
+    }
+
+    /** A recording still running stops with the editor; a take not saved is left to the outbox's sweep (an hour on). */
+    override fun onCleared() {
+        voice?.capture?.let { if (it.recording) it.cancel() }
+        super.onCleared()
+    }
+
     suspend fun removePrompt(prompt: OwnPrompt): SaveOutcome {
         val position = prompt.position ?: return SaveOutcome.Failed(R.string.settings_save_failed)
         return save(ProfilePatch(prompts = listOf(PromptEdit(position, prompt.promptId, null))))
@@ -139,15 +309,35 @@ class EditProfileModel(
      */
     suspend fun saveField(field: FieldDef, answer: FieldAnswer): SaveOutcome {
         val edit = field.editFor(answer) ?: return SaveOutcome.Saved
-        return save(ProfilePatch(fields = listOf(edit)))
+        val outcome = save(ProfilePatch(fields = listOf(edit)))
+        // Refused for want of the consent (withdrawn on another phone): it is read again, and the field asks for it.
+        if (field.sensitive && outcome is SaveOutcome.Failed) readConsent()
+        return outcome
     }
 
     suspend fun saveJob(text: String): SaveOutcome = save(ProfilePatch(jobTitle = text.trim()))
 
+    /** A name of one's own after the team replaced one ([OwnProfile.nameRejectReason]). */
+    suspend fun saveName(text: String): SaveOutcome = save(ProfilePatch(displayName = text.trim()), invalid = R.string.onboarding_name_invalid)
+
     suspend fun saveAbout(text: String): SaveOutcome = save(ProfilePatch(about = text.trim()))
 
-    /** One save at a time: a second one while the first is out is not sent (the sheet's button waits). */
-    private suspend fun save(patch: ProfilePatch): SaveOutcome {
+    /** Which links the panel has on (none from a server without them). */
+    fun links(): ProfileLinksConfig = config()?.profileLinks ?: ProfileLinksConfig()
+
+    /** The Instagram handle as typed (`@name` or an address too); blank removes it. */
+    suspend fun saveInstagram(text: String): SaveOutcome =
+        save(ProfilePatch(links = ProfileLinks.patch(instagram = text)), invalid = R.string.edit_link_instagram_invalid)
+
+    /** A Spotify link as pasted; blank removes it. */
+    suspend fun saveSpotify(text: String): SaveOutcome =
+        save(ProfilePatch(links = ProfileLinks.patch(spotify = text)), invalid = R.string.edit_link_spotify_invalid)
+
+    /**
+     * One save at a time: a second one while the first is out is not sent (the sheet's button waits).
+     * [invalid]: what a refused value (`field_invalid`) reads as, when the sheet has its own words for it.
+     */
+    private suspend fun save(patch: ProfilePatch, @StringRes invalid: Int? = null): SaveOutcome {
         if (_state.value.saving) return SaveOutcome.NotSent
         _state.update { it.copy(saving = true) }
         return try {
@@ -156,7 +346,7 @@ class EditProfileModel(
                     adopt(profile)
                     SaveOutcome.Saved
                 },
-                onFailure = { e -> SaveOutcome.Failed(failureText(e)) },
+                onFailure = { e -> SaveOutcome.Failed(failureText(e, invalid)) },
             )
         } finally {
             _state.update { it.copy(saving = false) }
@@ -193,14 +383,16 @@ class EditProfileModel(
     }
 
     @StringRes
-    private fun failureText(e: Throwable): Int = when {
+    private fun failureText(e: Throwable, @StringRes invalid: Int? = null): Int = when {
         e is ApiError.Network -> R.string.error_offline
         (e as? ApiError.Http)?.code == ProblemCodes.TEXT_REFUSED -> R.string.onboarding_error_text_refused
+        invalid != null && (e as? ApiError.Http)?.code == ProblemCodes.FIELD_INVALID -> invalid
         else -> R.string.settings_save_failed
     }
 
     companion object {
         const val PROMPT_MAX = 150
+        private const val RECORD_TICK_MS = 100L
         const val JOB_MAX = 80
         private const val DEFAULT_PROMPTS = 3
         private const val DEFAULT_ABOUT = 500
@@ -209,3 +401,11 @@ class EditProfileModel(
         private const val POLL_FOR_MS = 180_000L
     }
 }
+
+/** The catalogue fields the editor offers: sign-up's, and a country field (never asked at sign-up). */
+internal fun FieldDef.offeredInEditor(): Boolean = offeredInOnboarding() || (kind == "country" && !sensitive && label.isNotBlank())
+
+/** A special category the editor can take an answer to, once the person allows it. */
+internal fun FieldDef.offeredAsSensitive(): Boolean = sensitive && (kind in FIELD_KINDS || kind == "country") && label.isNotBlank()
+
+private fun List<ConsentRecord>.sensitiveInEffect(): Boolean = any { it.kind == ConsentKind.SensitiveFields && it.withdrawnAt == null }

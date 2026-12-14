@@ -1,0 +1,275 @@
+package app.core.feature.social
+
+import app.core.common.FakeClock
+import app.core.model.Id
+import app.core.model.MyPlans
+import app.core.model.NewPlanBody
+import app.core.model.PlanRequest
+import app.core.model.PlanRequestResult
+import app.core.model.PlanRequestStatus
+import app.core.model.PlanRequests
+import app.core.model.PlanStatus
+import app.core.model.Problem
+import app.core.model.ProblemCodes
+import app.core.model.PublicUid
+import app.core.model.SocialCard
+import app.core.model.SocialPlan
+import app.core.model.SocialPlansPage
+import app.core.model.SocialWaveChat
+import app.core.model.SocialWaveResult
+import app.core.net.ApiError
+import app.core.net.ServerApi
+import app.core.testing.unsupportedApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Social plans' screen model: a list the server is still preparing, posting
+ * (and what the app refuses before asking), asking to join and the refusals,
+ * withdrawing, and the host's answers (an accept opens the chat).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SocialPlansModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val clock = FakeClock()
+    private val now: Instant get() = clock.now()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun plan(id: Id, mine: Boolean = false, status: PlanStatus = PlanStatus.Open, going: Int = 0, capacity: Int = 3, myRequest: PlanRequestStatus? = null) =
+        SocialPlan(
+            id = id,
+            host = SocialCard(if (mine) "me" else "h$id", "Host"),
+            purpose = 1,
+            title = "Plan $id",
+            startsAt = now.plus(Duration.ofDays(1)),
+            capacity = capacity,
+            going = going,
+            status = status,
+            mine = mine,
+            myRequest = myRequest,
+            pending = if (mine) 1 else null,
+        )
+
+    private inner class Api : ServerApi by unsupportedApi() {
+        var buildingReads = 0
+        val listCalls = mutableListOf<Int?>()
+        val posted = mutableListOf<NewPlanBody>()
+        val asked = mutableListOf<Pair<Id, String?>>()
+        val withdrawn = mutableListOf<Id>()
+        val decided = mutableListOf<Triple<Id, PublicUid, Boolean>>()
+        val cancelled = mutableListOf<Id>()
+        var askAnswer: (Id) -> PlanRequestResult = { PlanRequestResult() }
+        var postAnswer: ((NewPlanBody) -> SocialPlan)? = null
+
+        override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage {
+            listCalls += purpose
+            if (buildingReads > 0) {
+                buildingReads--
+                return SocialPlansPage(building = true)
+            }
+            return SocialPlansPage(plans = listOf(plan("1"), plan("2", status = PlanStatus.Full, going = 3)))
+        }
+
+        override suspend fun myPlans(): MyPlans = MyPlans(hosting = listOf(plan("9", mine = true)))
+
+        override suspend fun createPlan(body: NewPlanBody): SocialPlan {
+            posted += body
+            return postAnswer?.invoke(body) ?: plan("10", mine = true)
+        }
+
+        override suspend fun cancelPlan(id: Id) {
+            cancelled += id
+        }
+
+        override suspend fun requestPlan(id: Id, message: String?): PlanRequestResult {
+            asked += id to message
+            return askAnswer(id)
+        }
+
+        override suspend fun withdrawPlanRequest(id: Id) {
+            withdrawn += id
+        }
+
+        override suspend fun planRequests(id: Id): PlanRequests = PlanRequests(
+            listOf(
+                PlanRequest(SocialCard("a", "A"), status = PlanRequestStatus.Accepted, createdAt = now.minusSeconds(600)),
+                PlanRequest(SocialCard("b", "B"), message = "Hi", status = PlanRequestStatus.Pending, createdAt = now.minusSeconds(60)),
+            ),
+        )
+
+        override suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult {
+            decided += Triple(id, user, accept)
+            return if (accept) SocialWaveResult(SocialWaveChat("c1")) else SocialWaveResult()
+        }
+    }
+
+    @Test
+    fun aListStillBeingPreparedIsAskedForAgain() = runTest(dispatcher) {
+        val api = Api().apply { buildingReads = 2 }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(4)
+        advanceUntilIdle()
+        assertEquals(listOf(4, 4, 4), api.listCalls)
+        assertEquals(LoadStatus.Ready, model.state.value.status)
+        assertEquals(listOf("1", "2"), model.state.value.plans.map { it.id })
+    }
+
+    @Test
+    fun postingSendsATrimmedBodyAndListsThePlanAsMine() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        val at = now.plus(Duration.ofHours(3))
+        var result: Boolean? = null
+        model.post(1, "  Hike\non Friday ", "  ", at, 99) { result = it }
+        advanceUntilIdle()
+        assertEquals(true, result)
+        val body = api.posted.single()
+        assertEquals("Hike on Friday", body.title)
+        assertNull(body.note)
+        assertEquals(10, body.capacity)
+        assertEquals(at, body.startsAt)
+        assertEquals(listOf("10"), model.state.value.mine?.hosting?.map { it.id })
+        assertEquals(SocialNotice.PlanPosted, model.state.value.notice)
+    }
+
+    @Test
+    fun aPlanTooSoonOrTooFarIsNotSent() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        assertFalse(model.startsInTime(now.plus(Duration.ofMinutes(20))))
+        assertTrue(model.startsInTime(now.plus(Duration.ofMinutes(30))))
+        assertFalse(model.startsInTime(now.plus(Duration.ofDays(15))))
+        var result: Boolean? = null
+        model.post(1, "Hike", "", now.plus(Duration.ofMinutes(10)), 3) { result = it }
+        advanceUntilIdle()
+        assertEquals(false, result)
+        assertTrue(api.posted.isEmpty())
+        assertEquals(SocialNotice.PlanTime, model.state.value.notice)
+    }
+
+    @Test
+    fun tooManyOpenPlansSaysSo() = runTest(dispatcher) {
+        val api = Api().apply { postAnswer = { throw ApiError.Http(429, Problem.of(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "social_plans")) } }
+        val model = SocialPlansModel(api, clock)
+        model.post(1, "Hike", "", now.plus(Duration.ofHours(2)), 3)
+        advanceUntilIdle()
+        assertEquals(SocialNotice.PlansUsedUp, model.state.value.notice)
+        assertFalse(model.state.value.posting)
+    }
+
+    @Test
+    fun askingMarksThePlanAndListsItAsJoined() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        model.loadMine()
+        advanceUntilIdle()
+        model.ask(model.state.value.plans.first(), "  see you there ")
+        advanceUntilIdle()
+        assertEquals(listOf("1" to "see you there"), api.asked)
+        assertEquals(PlanRequestStatus.Pending, model.state.value.plans.first().myRequest)
+        assertEquals(listOf("1"), model.state.value.mine?.joined?.map { it.id })
+        assertEquals(SocialNotice.PlanAsked, model.state.value.notice)
+
+        // Asked once: no second ask while it waits, and taking it back clears it.
+        model.ask(model.state.value.plans.first(), "")
+        advanceUntilIdle()
+        assertEquals(1, api.asked.size)
+        model.withdraw(model.state.value.plans.first())
+        advanceUntilIdle()
+        assertEquals(listOf("1"), api.withdrawn)
+        assertNull(model.state.value.plans.first().myRequest)
+        assertEquals(emptyList<String>(), model.state.value.mine?.joined?.map { it.id })
+    }
+
+    @Test
+    fun aFullOrGonePlanIsShownAsSuch() = runTest(dispatcher) {
+        val api = Api().apply {
+            askAnswer = { id ->
+                if (id == "1") throw ApiError.Http(409, Problem.of(409, ProblemCodes.PLAN_FULL)) else throw ApiError.Http(404, Problem.of(404, ProblemCodes.NOT_FOUND))
+            }
+        }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        advanceUntilIdle()
+        model.ask(model.state.value.plans.first(), "")
+        advanceUntilIdle()
+        assertEquals(PlanStatus.Full, model.state.value.plans.first().status)
+        assertEquals(SocialNotice.PlanFull, model.state.value.notice)
+        model.noticeShown()
+
+        model.ask(plan("3"), "")
+        advanceUntilIdle()
+        assertEquals(SocialNotice.PlanGone, model.state.value.notice)
+    }
+
+    @Test
+    fun acceptingCountsTheGuestInAndOpensTheChat() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        val chats = mutableListOf<Id>()
+        val collecting = launch { model.chats.collect { chats += it } }
+        model.loadMine()
+        advanceUntilIdle()
+        val mine = model.state.value.mine!!.hosting.single()
+        model.openRequests(mine)
+        advanceUntilIdle()
+        // Waiting asks first.
+        assertEquals(listOf("b", "a"), model.state.value.requests?.requests?.map { it.user.id })
+
+        model.decide(mine, "b", accept = true)
+        advanceUntilIdle()
+        assertEquals(listOf(Triple("9", "b", true)), api.decided)
+        assertEquals(listOf("c1"), chats)
+        val after = model.state.value.mine!!.hosting.single()
+        assertEquals(1, after.going)
+        assertEquals(0, after.pending)
+        assertEquals(PlanRequestStatus.Accepted, model.state.value.requests?.requests?.first { it.user.id == "b" }?.status)
+        collecting.cancel()
+    }
+
+    @Test
+    fun cancellingMarksThePlanAndClosesItsAsks() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        advanceUntilIdle()
+        val mine = model.state.value.mine!!.hosting.single()
+        model.openRequests(mine)
+        advanceUntilIdle()
+        model.cancel(mine)
+        advanceUntilIdle()
+        assertEquals(listOf("9"), api.cancelled)
+        assertEquals(PlanStatus.Cancelled, model.state.value.mine!!.hosting.single().status)
+        assertNull(model.state.value.requests)
+        assertEquals(SocialNotice.PlanCancelled, model.state.value.notice)
+    }
+
+    @Test
+    fun aBlockedHostsPlansLeaveTheList() = runTest(dispatcher) {
+        val model = SocialPlansModel(Api(), clock)
+        model.choosePurpose(null)
+        advanceUntilIdle()
+        model.removeHost("h1")
+        assertEquals(listOf("2"), model.state.value.plans.map { it.id })
+    }
+}

@@ -31,6 +31,15 @@ sealed interface ProfileSection {
         val voice: Boolean get() = prompt.answer.isNullOrBlank() && prompt.audioUrl != null
     }
 
+    /**
+     * A multiple-choice field (interests, sports, languages…) as chips under its
+     * label; the reader's own choices in the same field are marked shared where drawn.
+     */
+    data class Chips(val fieldId: Int, val label: String, val options: List<ChipOption>) : ProfileSection {
+        override val key: String get() = "chips:$fieldId"
+        override val contentType: String get() = "chips"
+    }
+
     /** The fact grid: the catalogue's public fields and what they look for. */
     data class Fields(val lines: List<FieldLine>, val intention: Intention?) : ProfileSection {
         override val key: String get() = "fields"
@@ -38,12 +47,16 @@ sealed interface ProfileSection {
     }
 }
 
+/** One chosen option of a [ProfileSection.Chips] field. */
+data class ChipOption(val id: Int, val label: String)
+
 /** A field as the page shows it: its label from the catalogue and the value in words. */
 data class FieldLine(val fieldId: Int, val label: String, val value: String)
 
 /**
  * The full profile after its first screen, as one continuous page: about,
- * the voice answers, the fact grid, then each text answer followed by one
+ * the voice answers, the fact grid, each multiple-choice field as chips (in
+ * the catalogue's order), then each text answer followed by one
  * more photo (photo 2 after the first answer, and so on), then whatever
  * photos are left. The first photo is the first screen's. A prompt with
  * neither a text nor a voice answer, and a field the catalogue no longer
@@ -57,10 +70,13 @@ fun profileSections(
     catalog: Catalog,
     number: (Int) -> String = Int::toString,
     separator: String = ", ",
+    country: (String) -> String = { it },
 ): List<ProfileSection> {
     val photos = card.photos
     val prompts = card.prompts.filter { !it.answer.isNullOrBlank() || it.audioUrl != null }
-    val fields = fieldLines(card, catalog, number, separator)
+    val chips = chipSections(card, catalog)
+    val chipFields = chips.mapTo(HashSet()) { it.fieldId }
+    val fields = fieldLines(card, catalog, number, separator, country).filter { it.fieldId !in chipFields }
     val questions = catalog.prompts.associate { it.id to it.text }
     val intention = card.intention?.takeIf { it != Intention.Unknown }
 
@@ -69,6 +85,7 @@ fun profileSections(
     val blocks = prompts.map { ProfileSection.PromptBlock(it, questions[it.promptId]) }
     out += blocks.filter { it.voice }
     if (fields.isNotEmpty() || intention != null) out += ProfileSection.Fields(fields, intention)
+    out += chips
     var photoIndex = 1
     for (block in blocks.filterNot { it.voice }) {
         out += block
@@ -82,27 +99,64 @@ fun profileSections(
     return out
 }
 
-/** The card's answered fields in the catalogue's order, as label and value; [number] writes numbers in the reader's digits. */
-fun fieldLines(card: ProfileCard, catalog: Catalog, number: (Int) -> String = Int::toString, separator: String = ", "): List<FieldLine> {
+/**
+ * The card's answered fields in the catalogue's order, as label and value; [number] writes numbers in the
+ * reader's digits, [country] names a country field's code in the reader's language.
+ */
+fun fieldLines(
+    card: ProfileCard,
+    catalog: Catalog,
+    number: (Int) -> String = Int::toString,
+    separator: String = ", ",
+    country: (String) -> String = { it },
+): List<FieldLine> {
     val defs = catalog.fields.associateBy { it.id }
     val order = catalog.fields.withIndex().associate { it.value.id to it.index }
     return card.fields
         .mapNotNull { value ->
             val def = defs[value.fieldId] ?: return@mapNotNull null
             if (def.isPrivate) return@mapNotNull null
-            val text = fieldValue(def, value.option, value.options, value.number, value.text, number, separator) ?: return@mapNotNull null
+            val text = fieldValue(def, value.option, value.options, value.number, value.text, number, separator, country) ?: return@mapNotNull null
             FieldLine(def.id, def.label, text)
         }
         .sortedBy { order[it.fieldId] ?: Int.MAX_VALUE }
 }
 
-private fun fieldValue(def: FieldDef, option: Int?, options: List<Int>?, number: Int?, text: String?, format: (Int) -> String, separator: String): String? {
+/** The card's answered public multiple-choice fields, in the catalogue's order, each with its chosen options in the field's order. */
+fun chipSections(card: ProfileCard, catalog: Catalog): List<ProfileSection.Chips> {
+    val values = card.fields.associateBy { it.fieldId }
+    return catalog.fields.mapNotNull { def ->
+        if (def.kind != "multi" || def.isPrivate) return@mapNotNull null
+        val chosen = values[def.id]?.options?.toSet()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val options = def.options.filter { it.id in chosen }.map { ChipOption(it.id, it.label) }
+        options.takeIf { it.isNotEmpty() }?.let { ProfileSection.Chips(def.id, def.label, it) }
+    }
+}
+
+/**
+ * The options [ownFields] (the reader's own answers) share with [section]: what
+ * both chose in the same field. Empty for the reader's own profile.
+ */
+fun sharedOptions(section: ProfileSection.Chips, ownFields: Map<Int, Set<Int>>): Set<Int> =
+    ownFields[section.fieldId]?.let { mine -> section.options.mapNotNullTo(HashSet()) { o -> o.id.takeIf { it in mine } } }.orEmpty()
+
+private fun fieldValue(
+    def: FieldDef,
+    option: Int?,
+    options: List<Int>?,
+    number: Int?,
+    text: String?,
+    format: (Int) -> String,
+    separator: String,
+    country: (String) -> String,
+): String? {
     fun label(id: Int) = def.options.firstOrNull { it.id == id }?.label
     return when (def.kind) {
         "single" -> option?.let(::label)
         "multi" -> options?.mapNotNull(::label)?.takeIf { it.isNotEmpty() }?.joinToString(separator)
         "number" -> number?.let { n -> if (def.unit.isNullOrBlank()) format(n) else "${format(n)} ${def.unit}" }
         "text" -> text?.trim()?.takeIf { it.isNotEmpty() }
+        "country" -> text?.trim()?.takeIf { it.isNotEmpty() }?.let(country)
         else -> option?.let(::label) ?: number?.let(format) ?: text?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

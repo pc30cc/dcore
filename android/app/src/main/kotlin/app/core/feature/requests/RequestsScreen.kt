@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ReportSheet
@@ -70,6 +71,8 @@ import app.core.ui.components.AppMenuItem
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.Avatar
 import app.core.ui.components.EmptyState
+import app.core.ui.components.Pill
+import app.core.ui.components.PillKind
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SecondaryButton
@@ -269,11 +272,29 @@ private fun RequestCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RequestsLayout.headGap)) {
             Avatar(RequestsLayout.avatar, photo = request.peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
             Column(Modifier.weight(1f)) {
+                val number = rememberNumbers()
+                val peer = request.peer
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RequestsLayout.nameGap)) {
-                    Text(request.peer.name, style = t.type.h3, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (request.peer.verified) VerifiedBadge(RequestsLayout.badge)
+                    Text(
+                        peer.age?.let { brandString(R.string.deck_name_age, isolate(peer.name), number(it)) } ?: peer.name,
+                        style = t.type.h3,
+                        color = t.colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (peer.verified) VerifiedBadge(RequestsLayout.badge)
+                    if (peer.superliked) Pill(brandString(R.string.likes_superlike), kind = PillKind.Tag)
                 }
-                Text(listTime(clock, request.at, today, now, hoursToday = true), style = t.type.bodySm, color = t.colors.text3, maxLines = 1)
+                // «۷ کیلومتر، ۲ ساعت پیش»: how far first, when it came after.
+                Text(
+                    listOfNotNull(distanceText(peer.distance, number), listTime(clock, request.at, today, now, hoursToday = true))
+                        .joinToString(brandString(R.string.profile_list_separator)),
+                    style = t.type.bodySm,
+                    color = t.colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (inbox) {
                 var menu by remember { mutableStateOf(false) }

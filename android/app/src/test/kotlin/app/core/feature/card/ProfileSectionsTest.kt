@@ -19,6 +19,7 @@ class ProfileSectionsTest {
             is ProfileSection.About -> "about"
             is ProfileSection.PromptBlock -> if (it.voice) "voice${it.prompt.promptId}" else "prompt${it.prompt.promptId}"
             is ProfileSection.Fields -> "fields"
+            is ProfileSection.Chips -> "chips${it.fieldId}"
         }
     }
 
@@ -123,5 +124,34 @@ class ProfileSectionsTest {
     fun keysAreUnique() {
         val keys = profileSections(ScreenTestData.negar, ScreenTestData.catalog).map { it.key }
         assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
+    fun aMultipleChoiceFieldIsChipsAfterTheFactsInTheFieldsOrder() {
+        val card = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = listOf(33, 31)))
+        val sections = profileSections(card, ScreenTestData.catalog)
+        assertEquals(listOf("about", "fields", "chips3", "prompt1", "photo2", "prompt2", "photo3", "photo4"), shape(sections))
+        val chips = sections.filterIsInstance<ProfileSection.Chips>().single()
+        assertEquals("Languages", chips.label)
+        assertEquals(listOf(ChipOption(31, "Persian"), ChipOption(33, "English")), chips.options)
+        // The fact grid no longer repeats it.
+        assertTrue(sections.filterIsInstance<ProfileSection.Fields>().single().lines.none { it.fieldId == 3 })
+        assertEquals("chips", chips.contentType)
+    }
+
+    @Test
+    fun whatBothChoseIsShared() {
+        val chips = ProfileSection.Chips(3, "Languages", listOf(ChipOption(31, "Persian"), ChipOption(33, "English")))
+        assertEquals(setOf(33), sharedOptions(chips, mapOf(3 to setOf(33, 35), 1 to setOf(31))))
+        assertEquals(emptySet<Int>(), sharedOptions(chips, mapOf(1 to setOf(31))))
+        assertEquals(emptySet<Int>(), sharedOptions(chips, emptyMap()))
+    }
+
+    @Test
+    fun anUnansweredOrUnknownChoiceMakesNoChips() {
+        val none = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = listOf(99)))
+        assertTrue(profileSections(none, ScreenTestData.catalog).none { it is ProfileSection.Chips })
+        val empty = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = emptyList()))
+        assertTrue(profileSections(empty, ScreenTestData.catalog).none { it is ProfileSection.Chips })
     }
 }

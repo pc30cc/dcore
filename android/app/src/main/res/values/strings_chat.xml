@@ -25,6 +25,8 @@
     <string name="chat_online">Online</string>
     <string name="chat_unread_count">%1$s unread</string>
     <string name="chat_muted">Muted</string>
+    <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
+    <string name="chat_your_turn">Your turn</string>
     <string name="chat_day_today">Today</string>
     <string name="chat_day_yesterday">Yesterday</string>
 
@@ -32,6 +34,9 @@
     <string name="chat_preview_you">You: %1$s</string>
     <string name="chat_preview_message">Message</string>
     <string name="chat_preview_like_note">Liked you: “%1$s”</string>
+    <string name="chat_preview_like_note_answer">Liked your answer: “%1$s”</string>
+    <string name="chat_preview_like_note_photo">Liked your photo: “%1$s”</string>
+    <string name="chat_preview_like_note_mine">You liked them: “%1$s”</string>
     <string name="chat_preview_liked">Liked you</string>
     <string name="chat_preview_photo">Photo</string>
     <string name="chat_preview_voice">Voice message</string>
@@ -59,15 +64,32 @@
     <string name="chat_older_failed">Earlier messages didn’t load</string>
     <string name="chat_jump_newest">Go to the newest message</string>
     <string name="chat_intro_request">Started with a message request</string>
+    <string name="chat_intro_social">Started with a wave in Social</string>
     <string name="chat_you">You</string>
     <string name="chat_unsent_mine">You unsent this message</string>
     <string name="chat_unsent_theirs">This message was unsent</string>
     <string name="chat_removed">This message was removed</string>
     <string name="chat_like_note_theirs">Liked your profile</string>
     <string name="chat_like_note_mine">You liked their profile</string>
+    <string name="chat_like_note_answer">Liked your answer</string>
+    <string name="chat_like_note_photo">Liked your photo</string>
     <string name="chat_photo">Photo</string>
-    <string name="chat_voice_unavailable">Voice messages don’t play in this version yet.</string>
+    <string name="chat_photo_send">Send a photo</string>
+    <string name="chat_photo_open">Open photo</string>
+    <string name="chat_photo_close">Close photo</string>
+    <string name="chat_photo_failed">This photo couldn’t be loaded. Tap to try again.</string>
+    <string name="chat_photo_unreadable">This photo couldn’t be opened. Try another one.</string>
     <string name="chat_voice_play">Play</string>
+    <string name="chat_voice_pause">Pause</string>
+    <string name="chat_voice_record">Record a voice message</string>
+    <string name="chat_voice_cancel">Delete recording</string>
+    <string name="chat_voice_send">Send voice message</string>
+    <string name="chat_voice_recording">Recording, %1$s</string>
+    <string name="chat_voice_recording_hint">Recording…</string>
+    <string name="chat_voice_failed">This voice message couldn’t be played. Try again.</string>
+    <string name="chat_voice_too_short">Too short to send. Tap the microphone and speak.</string>
+    <string name="chat_voice_mic_busy">The microphone is in use. Try again in a moment.</string>
+    <string name="chat_voice_mic_refused">To send voice messages, allow the microphone in your phone’s settings.</string>
     <string name="chat_unknown">This message can’t be shown in this version of the app.</string>
     <string name="chat_reactions">Reactions: %1$s</string>
     <string name="chat_status_sending">Sending</string>
@@ -80,6 +102,9 @@
     <string name="chat_not_sent">Not sent. Tap for options.</string>
     <string name="chat_not_sent_refused">Not sent: this message goes against the community guidelines.</string>
     <string name="chat_not_sent_expired">Not sent. Tap to try again.</string>
+    <string name="chat_not_sent_recording_lost">Not sent: the recording is no longer on this phone.</string>
+    <string name="chat_not_sent_photo_lost">Not sent: the photo is no longer on this phone.</string>
+    <string name="chat_not_sent_photo_unreadable">Not sent: this photo couldn’t be read. Try another one.</string>
     <string name="chat_message_actions">Message options</string>
     <string name="chat_list_separator">", "</string>
 
@@ -112,6 +137,13 @@
     <string name="chat_confirm_generic">This message may go against the community guidelines.</string>
     <string name="chat_confirm_send">Send anyway</string>
     <string name="chat_confirm_edit">Edit</string>
+    <string name="chat_caution_harsh">Did this bother you?</string>
+    <string name="chat_caution_money">Be careful: never send money or crypto to someone you haven\'t met.</string>
+    <string name="chat_caution_link">This message has a link. Only open links you trust.</string>
+    <string name="chat_caution_contact">Keep the chat here until you\'re sure: don\'t share your number or e-mail yet.</string>
+    <string name="chat_caution_report">Report</string>
+    <string name="chat_caution_fine">No, it\'s fine</string>
+    <string name="chat_caution_ok">Got it</string>
     <string name="report_title">Report %1$s</string>
     <string name="report_subtitle">Reports are private: nobody is told who sent one.</string>
     <string name="report_reason_fake">Fake profile</string>
@@ -181,4 +213,60 @@
         <item quantity="one">%1$s hour ago</item>
         <item quantity="other">%1$s hours ago</item>
     </plurals>
+    <string name="chat_gif">GIF</string>
+    <string name="chat_gif_open">Send a GIF</string>
+    <string name="chat_gif_search">Search GIFs</string>
+    <string name="chat_gif_empty">No GIFs for that</string>
+    <string name="chat_gif_failed">GIFs didn’t load</string>
+    <string name="chat_gif_unavailable">GIFs aren’t available right now</string>
+    <string name="chat_preview_gif">GIF</string>
+    <string name="chat_preview_view_once">View-once photo</string>
+    <string name="chat_view_once">View-once photo</string>
+    <string name="chat_view_once_tap">Tap to view</string>
+    <string name="chat_view_once_opened">Opened</string>
+    <string name="chat_view_once_expired">Expired</string>
+    <string name="chat_view_once_switch">View once</string>
+    <string name="chat_view_once_hint">They can open it once, for up to a minute, and can’t take a screenshot.</string>
+    <string name="chat_photo_preview_title">Send this photo?</string>
+    <string name="chat_photo_preview_send">Send</string>
+    <string name="chat_view_once_used">This photo was already opened.</string>
+    <string name="chat_view_once_gone">This photo is no longer available.</string>
+
+    <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
+    <string name="chat_date_safety">Date safety</string>
+    <string name="safety_title">Safety</string>
+    <string name="safety_emergency_intro">If you’re in danger, call now. Tapping a number opens your phone’s dialer.</string>
+    <string name="safety_emergency">Emergency numbers</string>
+    <string name="safety_kind_emergency">Emergency</string>
+    <string name="safety_kind_police">Police</string>
+    <string name="safety_kind_ambulance">Ambulance</string>
+    <string name="safety_kind_fire">Fire</string>
+    <string name="safety_kind_helpline">Helpline</string>
+    <string name="safety_checkins">Check-ins on this phone</string>
+    <string name="safety_checkin_with">Check-in: date with %1$s</string>
+    <string name="safety_checkin_at">%1$s at %2$s</string>
+    <string name="safety_checkin_cancel">Cancel</string>
+    <string name="safety_tips">Tips</string>
+    <string name="safety_tip_public">Meet somewhere public, and get there on your own.</string>
+    <string name="safety_tip_friend">Tell a friend where you’ll be and when.</string>
+    <string name="safety_tip_money">Never send money to someone you haven’t met.</string>
+    <string name="safety_tip_leave">If something feels wrong, leave. You don’t owe anyone an explanation.</string>
+    <string name="safety_plan_title">Date safety</string>
+    <string name="safety_plan_intro">Send a friend when and where you’re meeting %1$s. It goes through your own apps: %1$s isn’t told, and nothing is sent to us.</string>
+    <string name="safety_plan_day">Day</string>
+    <string name="safety_plan_time">Time</string>
+    <string name="safety_plan_place">Where</string>
+    <string name="safety_plan_place_hint">A café, a park, an address…</string>
+    <string name="safety_checkin_switch">Remind me to check in</string>
+    <string name="safety_checkin_hint">This phone asks if you’re OK. Nobody else is told.</string>
+    <string name="safety_checkin_notifications_off">Turn on notifications for the reminder to show.</string>
+    <string name="safety_checkin_hours">%1$s h after</string>
+    <string name="safety_plan_share">Share with a friend</string>
+    <string name="safety_share_text">I’m going on a date and wanted you to know.\nWho: %1$s\nWhen: %2$s, %3$s\nWhere: %4$s</string>
+    <string name="safety_share_checkin">I’ll check in by %1$s.</string>
+    <string name="safety_day_tomorrow">Tomorrow</string>
+    <string name="safety_checkin_title">How’s your date with %1$s?</string>
+    <string name="safety_checkin_body">If you need help, tap for the emergency numbers.</string>
+    <string name="safety_checkin_public">A check-in reminder</string>
+    <string name="safety_checkin_ok">I’m OK</string>
 </resources>

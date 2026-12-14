@@ -36,7 +36,27 @@ data class Config(
     val welcome: WelcomeConfig? = null,
     /** The visual templates the admin offers and the default one; absent from a server older than templates. */
     val ui: UiConfig? = null,
+    /**
+     * The panel's banners and dialogs for this store, in this language, newest
+     * start first; read leniently (one that does not read is left out).
+     */
+    @Serializable(with = AnnouncementListSerializer::class)
+    val announcements: List<Announcement> = emptyList(),
+    /** Invites (Profile → Invite friends); off when absent. */
+    val referral: ReferralConfig = ReferralConfig(),
+    val social: SocialConfig = SocialConfig(),
+    val gif: GifConfig = GifConfig(),
+    /** Emergency numbers for the safety page; the app's own list when absent. */
+    val safety: SafetyConfig? = null,
+    /** Which profile links the panel has on; both off when absent (a server without them). */
+    val profileLinks: ProfileLinksConfig = ProfileLinksConfig(),
 )
+
+@Serializable
+data class ProfileLinksConfig(val instagram: Boolean = false, val spotify: Boolean = false)
+
+@Serializable
+data class ReferralConfig(val enabled: Boolean = false)
 
 /**
  * `config.ui`: the template a person on `default` gets ([defaultTemplate])
@@ -209,6 +229,11 @@ data class Limits(
     val aboutMax: Int = 500,
     val messageMax: Int = 2000,
     val commentMax: Int = 300,
+    /**
+     * A pass within this many milliseconds of the card coming on top is sent
+     * as quick (Second Look keeps it); 0, and a server without it, sends none.
+     */
+    val quickPassMs: Int = 0,
 )
 
 /** Whether audio and video calls are switched on at all. */

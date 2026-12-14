@@ -20,6 +20,8 @@
     <string name="chat_online">Çevrimiçi</string>
     <string name="chat_unread_count">%1$s okunmamış</string>
     <string name="chat_muted">Sessiz</string>
+    <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
+    <string name="chat_your_turn">Sıra sende</string>
     <string name="chat_day_today">Bugün</string>
     <string name="chat_day_yesterday">Dün</string>
 
@@ -27,6 +29,9 @@
     <string name="chat_preview_you">Sen: %1$s</string>
     <string name="chat_preview_message">Mesaj</string>
     <string name="chat_preview_like_note">Seni beğendi: “%1$s”</string>
+    <string name="chat_preview_like_note_answer">Yanıtını beğendi: “%1$s”</string>
+    <string name="chat_preview_like_note_photo">Fotoğrafını beğendi: “%1$s”</string>
+    <string name="chat_preview_like_note_mine">Beğendin: “%1$s”</string>
     <string name="chat_preview_liked">Seni beğendi</string>
     <string name="chat_preview_photo">Fotoğraf</string>
     <string name="chat_preview_voice">Sesli mesaj</string>
@@ -54,15 +59,32 @@
     <string name="chat_older_failed">Önceki mesajlar yüklenemedi</string>
     <string name="chat_jump_newest">En yeni mesaja git</string>
     <string name="chat_intro_request">Bir mesaj isteğiyle başladı</string>
+    <string name="chat_intro_social">Arkadaşlık bölümünde el sallamayla başladı</string>
     <string name="chat_you">Sen</string>
     <string name="chat_unsent_mine">Bu mesajı geri aldın</string>
     <string name="chat_unsent_theirs">Bu mesaj geri alındı</string>
     <string name="chat_removed">Bu mesaj kaldırıldı</string>
     <string name="chat_like_note_theirs">Profilini beğendi</string>
     <string name="chat_like_note_mine">Profilini beğendin</string>
+    <string name="chat_like_note_answer">Yanıtını beğendi</string>
+    <string name="chat_like_note_photo">Fotoğrafını beğendi</string>
     <string name="chat_photo">Fotoğraf</string>
-    <string name="chat_voice_unavailable">Sesli mesajlar bu sürümde henüz oynatılamıyor.</string>
+    <string name="chat_photo_send">Fotoğraf gönder</string>
+    <string name="chat_photo_open">Fotoğrafı aç</string>
+    <string name="chat_photo_close">Fotoğrafı kapat</string>
+    <string name="chat_photo_failed">Bu fotoğraf yüklenemedi. Tekrar denemek için dokun.</string>
+    <string name="chat_photo_unreadable">Bu fotoğraf açılamadı. Başka bir tane dene.</string>
     <string name="chat_voice_play">Oynat</string>
+    <string name="chat_voice_pause">Duraklat</string>
+    <string name="chat_voice_record">Sesli mesaj kaydet</string>
+    <string name="chat_voice_cancel">Kaydı sil</string>
+    <string name="chat_voice_send">Sesli mesajı gönder</string>
+    <string name="chat_voice_recording">Kaydediliyor, %1$s</string>
+    <string name="chat_voice_recording_hint">Kaydediliyor…</string>
+    <string name="chat_voice_failed">Bu sesli mesaj oynatılamadı. Tekrar dene.</string>
+    <string name="chat_voice_too_short">Göndermek için çok kısa. Mikrofona dokun ve konuş.</string>
+    <string name="chat_voice_mic_busy">Mikrofon kullanımda. Biraz sonra tekrar dene.</string>
+    <string name="chat_voice_mic_refused">Sesli mesaj göndermek için telefonun ayarlarından mikrofona izin ver.</string>
     <string name="chat_unknown">Bu mesaj uygulamanın bu sürümünde gösterilemiyor.</string>
     <string name="chat_reactions">Tepkiler: %1$s</string>
     <string name="chat_status_sending">Gönderiliyor</string>
@@ -75,6 +97,9 @@
     <string name="chat_not_sent">Gönderilemedi. Seçenekler için dokun.</string>
     <string name="chat_not_sent_refused">Gönderilemedi: bu mesaj topluluk kurallarına aykırı.</string>
     <string name="chat_not_sent_expired">Gönderilemedi. Tekrar denemek için dokun.</string>
+    <string name="chat_not_sent_recording_lost">Gönderilemedi: kayıt artık bu telefonda değil.</string>
+    <string name="chat_not_sent_photo_lost">Gönderilemedi: fotoğraf artık bu telefonda değil.</string>
+    <string name="chat_not_sent_photo_unreadable">Gönderilemedi: bu fotoğraf okunamadı. Başka bir tane dene.</string>
     <string name="chat_message_actions">Mesaj seçenekleri</string>
     <string name="chat_list_separator">", "</string>
 
@@ -107,6 +132,13 @@
     <string name="chat_confirm_generic">Bu mesaj topluluk kurallarına aykırı olabilir.</string>
     <string name="chat_confirm_send">Yine de gönder</string>
     <string name="chat_confirm_edit">Düzenle</string>
+    <string name="chat_caution_harsh">Bu seni rahatsız etti mi?</string>
+    <string name="chat_caution_money">Dikkat: tanışmadığın birine asla para ya da kripto gönderme.</string>
+    <string name="chat_caution_link">Bu mesajda bir bağlantı var. Yalnızca güvendiğin bağlantıları aç.</string>
+    <string name="chat_caution_contact">Emin olana kadar sohbeti burada sürdür: numaranı ya da e-postanı henüz paylaşma.</string>
+    <string name="chat_caution_report">Bildir</string>
+    <string name="chat_caution_fine">Hayır, sorun yok</string>
+    <string name="chat_caution_ok">Anladım</string>
     <string name="report_title">%1$s kişisini bildir</string>
     <string name="report_subtitle">Bildirimler gizlidir; kimin bildirdiği kimseye söylenmez.</string>
     <string name="report_reason_fake">Sahte profil</string>
@@ -176,4 +208,60 @@
         <item quantity="one">%1$s saat önce</item>
         <item quantity="other">%1$s saat önce</item>
     </plurals>
+    <string name="chat_gif">GIF</string>
+    <string name="chat_gif_open">GIF gönder</string>
+    <string name="chat_gif_search">GIF ara</string>
+    <string name="chat_gif_empty">Bunun için GIF yok</string>
+    <string name="chat_gif_failed">GIF’ler yüklenemedi</string>
+    <string name="chat_gif_unavailable">GIF’ler şu anda kullanılamıyor</string>
+    <string name="chat_preview_gif">GIF</string>
+    <string name="chat_preview_view_once">Tek seferlik fotoğraf</string>
+    <string name="chat_view_once">Tek seferlik fotoğraf</string>
+    <string name="chat_view_once_tap">Görmek için dokun</string>
+    <string name="chat_view_once_opened">Açıldı</string>
+    <string name="chat_view_once_expired">Süresi doldu</string>
+    <string name="chat_view_once_switch">Tek seferlik</string>
+    <string name="chat_view_once_hint">Bir kez, en fazla bir dakika açabilir ve ekran görüntüsü alamaz.</string>
+    <string name="chat_photo_preview_title">Bu fotoğraf gönderilsin mi?</string>
+    <string name="chat_photo_preview_send">Gönder</string>
+    <string name="chat_view_once_used">Bu fotoğraf zaten açıldı.</string>
+    <string name="chat_view_once_gone">Bu fotoğraf artık kullanılamıyor.</string>
+
+    <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
+    <string name="chat_date_safety">Buluşma güvenliği</string>
+    <string name="safety_title">Güvenlik</string>
+    <string name="safety_emergency_intro">Tehlikedeysen hemen ara. Bir numaraya dokununca telefonunun arama ekranı açılır.</string>
+    <string name="safety_emergency">Acil durum numaraları</string>
+    <string name="safety_kind_emergency">Acil çağrı</string>
+    <string name="safety_kind_police">Polis</string>
+    <string name="safety_kind_ambulance">Ambulans</string>
+    <string name="safety_kind_fire">İtfaiye</string>
+    <string name="safety_kind_helpline">Yardım hattı</string>
+    <string name="safety_checkins">Bu telefondaki hatırlatmalar</string>
+    <string name="safety_checkin_with">Hatırlatma: %1$s ile buluşma</string>
+    <string name="safety_checkin_at">%1$s, saat %2$s</string>
+    <string name="safety_checkin_cancel">İptal</string>
+    <string name="safety_tips">İpuçları</string>
+    <string name="safety_tip_public">Halka açık bir yerde buluş ve oraya kendin git.</string>
+    <string name="safety_tip_friend">Bir arkadaşına nerede ve ne zaman olacağını söyle.</string>
+    <string name="safety_tip_money">Tanışmadığın birine asla para gönderme.</string>
+    <string name="safety_tip_leave">Bir şey yanlış geliyorsa ayrıl. Kimseye açıklama borçlu değilsin.</string>
+    <string name="safety_plan_title">Buluşma güvenliği</string>
+    <string name="safety_plan_intro">Bir arkadaşına %1$s ile ne zaman ve nerede buluşacağını gönder. Kendi uygulamaların üzerinden gider: %1$s bilgilendirilmez ve bize hiçbir şey gönderilmez.</string>
+    <string name="safety_plan_day">Gün</string>
+    <string name="safety_plan_time">Saat</string>
+    <string name="safety_plan_place">Nerede</string>
+    <string name="safety_plan_place_hint">Bir kafe, bir park, bir adres…</string>
+    <string name="safety_checkin_switch">Haber vermemi hatırlat</string>
+    <string name="safety_checkin_hint">Bu telefon iyi olup olmadığını sorar. Başka kimseye bildirilmez.</string>
+    <string name="safety_checkin_notifications_off">Hatırlatmanın görünmesi için bildirimleri aç.</string>
+    <string name="safety_checkin_hours">%1$s saat sonra</string>
+    <string name="safety_plan_share">Bir arkadaşla paylaş</string>
+    <string name="safety_share_text">Bir buluşmaya gidiyorum, bilmeni istedim.\nKiminle: %1$s\nNe zaman: %2$s, %3$s\nNerede: %4$s</string>
+    <string name="safety_share_checkin">Saat %1$s gibi haber vereceğim.</string>
+    <string name="safety_day_tomorrow">Yarın</string>
+    <string name="safety_checkin_title">%1$s ile buluşman nasıl gidiyor?</string>
+    <string name="safety_checkin_body">Yardıma ihtiyacın varsa acil durum numaraları için dokun.</string>
+    <string name="safety_checkin_public">Bir hatırlatma</string>
+    <string name="safety_checkin_ok">İyiyim</string>
 </resources>

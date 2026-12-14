@@ -161,6 +161,9 @@ class RealtimeClient(
     /** The channel subscribed through the connect reply: then the connect carries its recovery position too. */
     @Volatile private var serverSide = false
 
+    /** The shared channel of the current socket, which may carry `config` events only. */
+    @Volatile private var broadcast: String? = null
+
     /** The network came back: skip what is left of the current backoff. */
     fun nudge() {
         nudges.tryEmit(Unit)
@@ -347,6 +350,10 @@ class RealtimeClient(
                 positions[channel] = StreamPosition(result.offset, result.epoch)
             }
             val recovered = from != null && result.recovered
+            // The channel every phone shares: asked once, without a position, its answer not awaited; a refusal
+            // or no answer changes nothing on this socket.
+            broadcast = held.token.broadcast?.takeIf { it.isNotBlank() && it != channel }
+            broadcast?.let { socket.send(CentrifugoProtocol.subscribe(nextId(), it, null)) }
 
             connected()
             sink.onHealth(RealtimeHealth.CONNECTED)
@@ -477,6 +484,7 @@ class RealtimeClient(
 
         var refreshJob = startRefresh(refreshAt)
         var lastHeard = clock()
+        var sharedResubscribes = 0
         try {
             while (true) {
                 val quietFor = clock() - lastHeard
@@ -510,8 +518,15 @@ class RealtimeClient(
                                     }
                                 }
                                 is Inbound.Disconnect -> return@coroutineScope ended("server disconnect", frame.code)
-                                is Inbound.Unsubscribed -> if (frame.channel == channel) {
-                                    return@coroutineScope Outcome.Failed("unsubscribed ${frame.code}")
+                                is Inbound.Unsubscribed -> when {
+                                    frame.channel == channel -> return@coroutineScope Outcome.Failed("unsubscribed ${frame.code}")
+                                    // The shared channel again, when the server asks for it (2500-2999) and only a
+                                    // few times a socket; any other code leaves it off until the next socket.
+                                    frame.channel == broadcast && frame.code in RESUBSCRIBE_CODES && sharedResubscribes < SHARED_RESUBSCRIBES -> {
+                                        sharedResubscribes++
+                                        socket.send(CentrifugoProtocol.subscribe(nextId(), frame.channel, null))
+                                    }
+                                    else -> Unit
                                 }
                                 is Inbound.ServerSubscribed -> if (frame.channel == channel) {
                                     val result = frame.result
@@ -542,6 +557,7 @@ class RealtimeClient(
         if (track && publication.offset != null) positions.advance(channel, publication.offset)
         val data = publication.data ?: return
         val event = RealtimeEvents.decode(data) ?: return
+        if (channel == broadcast && event !is RealtimeEvent.ConfigChanged) return
         if (!seen.add(dedupeKey(event))) return
         sink.onEvent(event)
     }
@@ -558,6 +574,12 @@ class RealtimeClient(
 
         /** Informational only; the server does not check it. Neutral, never the brand. */
         const val CLIENT_NAME = "app-android"
+
+        /** Unsubscribe codes with which the server asks the client to subscribe again. */
+        val RESUBSCRIBE_CODES = 2500..2999
+
+        /** How many times one socket subscribes the shared channel again. */
+        const val SHARED_RESUBSCRIBES = 3
     }
 
     /** The socket's end, as distinct from a quiet socket. */

@@ -61,17 +61,23 @@ class SharedFixturesTest {
         "message-requests-page" to MessageRequestsPage.serializer(),
         "messages-page" to MessagesPage.serializer(),
         "sent-message" to SentMessageBody.serializer(),
+        "sent-view-once" to SentMessageBody.serializer(),
+        "chat-media-upload" to ChatMediaTicket.serializer(),
+        "chat-media-link" to ChatMediaLink.serializer(),
         "deck-page" to DeckPage.serializer(),
         "likes-page" to LikesPage.serializer(),
+        "quick-passes" to QuickPassesPage.serializer(),
         "swipes-result" to SwipesResult.serializer(),
         "deletion" to DeletionScheduled.serializer(),
         "deletion-preflight" to DeletionPreflight.serializer(),
         "google-nonce" to GoogleNonce.serializer(),
+        "sign-in-methods" to SignInMethods.serializer(),
         "location" to LocationResult.serializer(),
         "me" to Me.serializer(),
         "me-deleted" to Me.serializer(),
         "me-onboarding" to Me.serializer(),
         "moderation" to ModerationHistory.serializer(),
+        "my-reports" to MyReports.serializer(),
         "notifications" to NotificationPrefs.serializer(),
         "otp-start" to OtpChallenge.serializer(),
         "own-profile" to OwnProfile.serializer(),
@@ -79,12 +85,17 @@ class SharedFixturesTest {
         "photo-upload" to PhotoUploadTicket.serializer(),
         "preferences" to DiscoveryPreferences.serializer(),
         "profile-card" to ProfileCard.serializer(),
+        "profile-card-links" to ProfileCard.serializer(),
         "public-deletion-start" to PublicDeletionChallenge.serializer(),
         "realtime-token" to RealtimeToken.serializer(),
         "report" to ReportReceipt.serializer(),
         "restore-account" to RestoredAccount.serializer(),
         "settings" to Settings.serializer(),
         "token-pair" to TokenPair.serializer(),
+        "travel" to AccountLocation.serializer(),
+        "views-page" to ViewsPage.serializer(),
+        "explore-tabs" to ExploreTabs.serializer(),
+        "explore-page" to ExplorePage.serializer(),
         "export-started" to ExportStarted.serializer(),
         "export-status" to ExportStatus.serializer(),
         "store-products" to StoreProducts.serializer(),
@@ -93,6 +104,20 @@ class SharedFixturesTest {
         "restore-result" to RestoreResult.serializer(),
         "entitlements" to Entitlements.serializer(),
         "boost-started" to BoostStarted.serializer(),
+        "gifs-page" to GifPage.serializer(),
+        "help" to HelpDocument.serializer(),
+        "referral" to ReferralInfo.serializer(),
+        "social-profile" to SocialProfile.serializer(),
+        "social-map" to SocialMap.serializer(),
+        "social-people-page" to SocialPeoplePage.serializer(),
+        "social-waves-page" to SocialPeoplePage.serializer(),
+        "social-wave-result" to SocialWaveResult.serializer(),
+        "social-plans-page" to SocialPlansPage.serializer(),
+        "social-plans-mine" to MyPlans.serializer(),
+        "social-plan" to PlanAnswer.serializer(),
+        "social-plan-request-result" to PlanRequestResult.serializer(),
+        "social-plan-requests" to PlanRequests.serializer(),
+        "social-plan-decision" to SocialWaveResult.serializer(),
 
         // content
 
@@ -115,8 +140,24 @@ class SharedFixturesTest {
      * [everyRequestBodyIsEncodedAsTheServerReadsIt].
      */
     private val requestBodies: Map<String, KSerializer<*>> = mapOf(
+        // auth
+        "google-link" to GoogleLinkRequest.serializer(),
         // growth
         "campaign-opened" to CampaignOpenedBody.serializer(),
+        "announcement-event" to AnnouncementEventBody.serializer(),
+        "referral-claim" to ReferralClaimBody.serializer(),
+        "social-profile" to SocialProfileBody.serializer(),
+        "social-wave" to SocialWaveBody.serializer(),
+        "social-plan" to NewPlanBody.serializer(),
+        "social-plan-request" to PlanRequestBody.serializer(),
+        "social-plan-decision" to PlanDecisionBody.serializer(),
+
+        // chat
+        "chat-media-upload" to ChatMediaUploadRequest.serializer(),
+        "chat-media-upload-image" to ChatMediaUploadRequest.serializer(),
+        "send-voice" to SendMessageRequest.serializer(),
+        "send-image" to SendMessageRequest.serializer(),
+        "send-view-once" to SendMessageRequest.serializer(),
     )
 
     /** The model of every realtime event's payload (`d`). A fixture with no entry fails [everyRealtimePayloadDecodesWithoutFallingBack]. */
@@ -126,6 +167,7 @@ class SharedFixturesTest {
         RealtimeTypes.TYPING to TypingEvent.serializer(),
         RealtimeTypes.CONVERSATION to ConversationEvent.serializer(),
         RealtimeTypes.CONVERSATION_END to ConversationEndEvent.serializer(),
+        RealtimeTypes.MESSAGE_OPENED to MessageOpenedEvent.serializer(),
         RealtimeTypes.LIKE to LikeEvent.serializer(),
         RealtimeTypes.REQUEST to RequestEvent.serializer(),
         RealtimeTypes.CALL to Call.serializer(),
@@ -626,6 +668,34 @@ class SharedFixturesTest {
         assertEquals(Wire.json.parseToJsonElement(text("requests", "campaign-opened")), report)
     }
 
+    /**
+     * The reports this account filed: every state the server writes reads as
+     * a known one, an open report carries no decision time and a decided one
+     * does, and nobody is named. The decided report's push opens the list
+     * and keeps its outcome through a tap's extras.
+     */
+    @Test
+    fun theReportsAndTheirOutcomeAreReadAsTheServerWritesThem() {
+        val json = Wire.json.parseToJsonElement(text("v1", "my-reports")).jsonObject
+        val list = Wire.json.decodeFromString(MyReports.serializer(), json.toString())
+        assertEquals(setOf(ReportState.Open, ReportState.Actioned, ReportState.Reviewed), list.items.map { it.state }.toSet())
+        for (report in list.items) {
+            assertTrue(report.context != ReportContext.Unknown && report.reason != ReportReason.Unknown)
+            assertEquals(report.id, report.state == ReportState.Open, report.decidedAt == null)
+        }
+        assertEquals("newest first", list.items.sortedByDescending { it.filedAt }, list.items)
+        val keys = (json["items"] as kotlinx.serialization.json.JsonArray).flatMap { it.jsonObject.keys }.toSet()
+        assertEquals(setOf("id", "filedAt", "context", "reason", "state", "decidedAt"), keys)
+
+        val data = Wire.json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), text("push", "report_outcome"))
+        val push = PushData.parse(data) as PushData.ReportOutcome
+        assertEquals(data["reportId"], push.reportId)
+        assertEquals(data["outcome"], push.outcome.wire)
+        assertEquals(app.core.push.OpenTarget.MyReports, app.core.push.OpenTargets.of(push))
+        assertEquals(push, PushData.parse(app.core.push.OpenTargets.extras(push)))
+        assertEquals("report:${push.reportId}", app.core.push.NotificationTags.of(push))
+    }
+
     /** Flags the server may add later never fail the read of the account: a value that is not a boolean drops its key. */
     @Test
     fun flagsAreReadLeniently() {
@@ -637,5 +707,45 @@ class SharedFixturesTest {
         assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4","flags":[]}""").flags)
         assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4","flags":null}""").flags)
         assertEquals(emptyMap<String, Boolean>(), Wire.json.decodeFromString(Me.serializer(), """{"id":"bnegar2kq7xm4"}""").flags)
+    }
+
+    /**
+     * `caution` on a message, read field by field from the JSON (unknown keys
+     * are ignored, so a field the model lacked would pass unseen).
+     */
+    @Test
+    fun aMessagesCautionIsReadFromTheServersPage() {
+        val json = Wire.json.parseToJsonElement(text("v1", "messages-page")).jsonObject
+        val expected = (json["items"] as kotlinx.serialization.json.JsonArray).map { (it.jsonObject["caution"] as? JsonPrimitive)?.content }
+        assertTrue("the fixture carries a caution", expected.any { it != null })
+        val read = Wire.json.decodeFromString(MessagesPage.serializer(), json.toString()).items.map { it.caution?.wire }
+        assertEquals(expected, read)
+    }
+
+    /**
+     * Instagram and Spotify, read field by field from the JSON (the opened
+     * profile, the own profile and the configuration), and each kept value
+     * makes the address the app opens.
+     */
+    @Test
+    fun theLinksAndTheirSwitchesAreReadFromTheServersFixtures() {
+        fun links(o: JsonObject?) = o?.let { ProfileLinks((it["instagram"] as? JsonPrimitive)?.content, (it["spotify"] as? JsonPrimitive)?.content) }
+        val opened = Wire.json.parseToJsonElement(text("v1", "profile-card-links")).jsonObject
+        val card = Wire.json.decodeFromString(ProfileCard.serializer(), opened.toString())
+        assertEquals(links(opened["links"] as? JsonObject), card.links)
+        assertNotNull("the opened profile's Instagram is one the app opens", card.links?.instagramUrl)
+        assertNotNull("the opened profile's Spotify is one the app opens", card.links?.spotifyUrl)
+        val own = Wire.json.parseToJsonElement(text("v1", "own-profile")).jsonObject
+        val mine = Wire.json.decodeFromString(OwnProfile.serializer(), own.toString()).links
+        assertEquals(links(own["links"] as? JsonObject), mine)
+        assertFalse(mine?.isEmpty ?: true)
+        val config = Wire.json.parseToJsonElement(text("v1", "config")).jsonObject
+        val switches = config["profileLinks"] as JsonObject
+        assertEquals(
+            ProfileLinksConfig((switches["instagram"] as JsonPrimitive).content.toBoolean(), (switches["spotify"] as JsonPrimitive).content.toBoolean()),
+            Wire.json.decodeFromString(Config.serializer(), config.toString()).profileLinks,
+        )
+        // The deck's card carries none.
+        assertNull(Wire.json.decodeFromString(ProfileCard.serializer(), text("v1", "profile-card")).links)
     }
 }

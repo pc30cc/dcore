@@ -155,6 +155,7 @@ class OtpFlowTest {
         assertEquals(SendError.Banned, OtpFlow.sendError(http(403, ProblemCodes.PHONE_BANNED), t0))
         assertEquals(SendError.Banned, OtpFlow.sendError(http(403, ProblemCodes.DEVICE_BANNED), t0))
         assertEquals(SendError.SmsUnavailable, OtpFlow.sendError(http(503, ProblemCodes.SMS_UNAVAILABLE), t0))
+        assertEquals(SendError.WrongBuild, OtpFlow.sendError(http(403, ProblemCodes.STORE_NOT_SUPPORTED), t0))
         assertEquals(SendError.Offline, OtpFlow.sendError(ApiError.Network(IOException()), t0))
         assertEquals(SendError.RateLimited(t0 + 42_000), OtpFlow.sendError(http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 42), t0))
         assertEquals(SendError.RateLimited(null), OtpFlow.sendError(http(429, "something_new"), t0))
@@ -178,5 +179,25 @@ class OtpFlowTest {
         assertNull(back.challenge)
         assertEquals("", back.code)
         assertEquals("09121234567", PhoneNumbers.digits(back.phoneInput).let { if (it.startsWith("0")) it else "0$it" })
+    }
+
+    @Test
+    fun `a number another account holds uses the code up and keeps the cells closed`() {
+        val (verifying, effect) = OtpFlow.codeChanged(onCode(), "123456")
+        assertEquals(OtpEffect.Verify("ch1", "123456"), effect)
+        val taken = OtpFlow.verifyFailed(verifying, http(409, ProblemCodes.CONFLICT), t0 + 1_000, reason = CodeError.Taken)
+        assertEquals(CodeError.Taken, taken.codeError)
+        assertEquals("", taken.code)
+        assertFalse(taken.verifying)
+        // Typing again neither clears it nor verifies: another number is needed.
+        val (typed, again) = OtpFlow.codeChanged(taken, "654321")
+        assertEquals(CodeError.Taken, typed.codeError)
+        assertNull(again)
+        // Back to the number: the page is clean for another one.
+        val number = OtpFlow.changeNumber(typed)
+        assertNull(number.codeError)
+        assertNull(number.challenge)
+        // Without a reading of its own, a 409 stays the sign-in's (a failure that may be tried again).
+        assertEquals(CodeError.Failed, OtpFlow.verifyFailed(verifying, http(409, ProblemCodes.CONFLICT), t0 + 1_000).codeError)
     }
 }

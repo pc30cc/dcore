@@ -89,7 +89,7 @@ class AuthViewModel(
     private val googleBuild: Boolean,
     /** Keeps what the account was signed in with (the number, or the Google address) for Settings to show. */
     private val rememberSignIn: suspend (String?) -> Unit = {},
-) : ViewModel() {
+) : ViewModel(), OtpSteps {
 
     private val externalSignIn: ExternalSignIn get() = gate.externalSignIn
 
@@ -158,7 +158,7 @@ class AuthViewModel(
     }
 
     /** Back: code → number → welcome. False when there is nowhere further back in this flow. */
-    fun back(): Boolean {
+    override fun back(): Boolean {
         when (_state.value.stage) {
             AuthStage.Code -> {
                 updateOtp { OtpFlow.changeNumber(it) }
@@ -183,17 +183,17 @@ class AuthViewModel(
 
     // MARK: - Phone and code
 
-    fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
 
-    fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
+    override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 
-    fun sendCode(channel: OtpChannel? = null) {
+    override fun sendCode(channel: OtpChannel?) {
         val (next, effect) = OtpFlow.send(_state.value.otp.copy(nowMillis = clock.nowMillis()), channel)
         updateOtp { next }
         (effect as? OtpEffect.Send)?.let(::runSend)
     }
 
-    fun resend(channel: OtpChannel? = null) {
+    override fun resend(channel: OtpChannel?) {
         val (next, effect) = OtpFlow.resend(OtpFlow.tick(_state.value.otp, clock.nowMillis()), channel)
         updateOtp { next }
         (effect as? OtpEffect.Send)?.let(::runSend)
@@ -224,19 +224,18 @@ class AuthViewModel(
         }
     }
 
-    fun codeChanged(input: String) {
+    override fun codeChanged(input: String) {
         val (next, effect) = OtpFlow.codeChanged(OtpFlow.tick(_state.value.otp, clock.nowMillis()), input)
         updateOtp { next }
         (effect as? OtpEffect.Verify)?.let(::runVerify)
     }
 
-    /** A code read from the text message: filled in and verified like a typed one. */
-    fun codeReceived(code: String) {
+    override fun codeReceived(code: String) {
         if (_state.value.otp.verifying) return
         codeChanged(code)
     }
 
-    fun retryVerify() {
+    override fun retryVerify() {
         val (next, effect) = OtpFlow.retryVerify(OtpFlow.tick(_state.value.otp, clock.nowMillis()))
         updateOtp { next }
         (effect as? OtpEffect.Verify)?.let(::runVerify)

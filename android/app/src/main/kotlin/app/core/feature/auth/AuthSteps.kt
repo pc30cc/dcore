@@ -4,6 +4,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import app.core.ui.components.PhoneField
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
+import app.core.ui.components.TextActionKind
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Motion
 import kotlinx.coroutines.delay
@@ -61,19 +63,82 @@ import kotlinx.coroutines.delay
 // MARK: - Phone number
 
 /**
- * The number: the title, the field (country pill, the number left to right,
- * the clear button) and «کد رو بفرست». Where Google sign-in is offered (the
- * Play build) the button follows the field, then «یا» and «ادامه با گوگل»;
- * otherwise the button is docked above the keyboard, which comes up at once.
+ * What the number and code pages ask of their model: sign-in's
+ * ([AuthViewModel]) or a number change's (Settings).
  */
+interface OtpSteps {
+    fun phoneChanged(input: String)
+    fun countryChanged(country: DialCountry)
+    fun sendCode(channel: OtpChannel? = null)
+    fun resend(channel: OtpChannel? = null)
+    fun codeChanged(input: String)
+
+    /** A code read from the text message: filled in and verified like a typed one. */
+    fun codeReceived(code: String)
+    fun retryVerify()
+
+    /** Back one page; false when this was the first one. */
+    fun back(): Boolean
+}
+
+/** Sign-in's number page, with «یا» and «ادامه با گوگل» under it where Google sign-in is offered (the Play build). */
 @Composable
 internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage) {
+    val activity = LocalActivity.current
+    NumberPage(
+        otp = state.otp,
+        steps = model,
+        language = language,
+        title = brandString(R.string.auth_phone_title),
+        onBack = { model.back() },
+        alternative = if (!state.googleOffered) {
+            null
+        } else {
+            {
+                val t = AppTheme.template
+                OrLine()
+                SecondaryButton(
+                    text = brandString(R.string.auth_continue_google),
+                    onClick = { activity?.let(model::signInWithGoogle) },
+                    enabled = !state.googleBusy,
+                    icon = {
+                        if (state.googleBusy) {
+                            CircularProgressIndicator(Modifier.size(PhoneLayout.googleLogo), strokeWidth = PhoneLayout.spinnerStroke, color = t.colors.text)
+                        } else {
+                            Icon(painterResource(R.drawable.ic_sign_in_google), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(PhoneLayout.googleLogo))
+                        }
+                    },
+                )
+                state.googleError?.let {
+                    HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
+                }
+            }
+        },
+    )
+}
+
+/**
+ * The number: the title (and [lead] under it, when there is one), the field
+ * (country pill, the number left to right, the clear button) and «کد رو
+ * بفرست». Where there is another way in ([alternative]) the button follows
+ * the field, then that; otherwise the button is docked above the keyboard,
+ * which comes up at once.
+ */
+@Composable
+internal fun NumberPage(
+    otp: OtpState,
+    steps: OtpSteps,
+    language: AppLanguage,
+    title: String,
+    onBack: () -> Unit,
+    lead: String? = null,
+    hero: Boolean = true,
+    alternative: (@Composable ColumnScope.() -> Unit)? = null,
+) {
     val t = AppTheme.template
-    val otp = state.otp
     var picking by rememberSaveable { mutableStateOf(false) }
     val home = remember { otp.country }
     val haptics = LocalHapticFeedback.current
-    val activity = LocalActivity.current
     LaunchedEffect(otp.sendError) {
         if (otp.sendError != null) haptics.performHapticFeedback(HapticFeedbackType.Reject)
     }
@@ -87,11 +152,11 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
         invalidShown -> brandString(R.string.auth_error_phone_invalid)
         else -> null
     }
-    val google = state.googleOffered
-    // Without Google on the page the keyboard comes up with it, under the docked button.
+    val docked = alternative == null
+    // With the button docked the keyboard comes up with the page, under it.
     val numberFocus = remember { FocusRequester() }
-    LaunchedEffect(google) {
-        if (!google) {
+    LaunchedEffect(docked) {
+        if (docked) {
             delay(Motion.MEDIUM_MS.toLong())
             runCatching { numberFocus.requestFocus() }
         }
@@ -99,20 +164,25 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
     val send: @Composable () -> Unit = {
         PrimaryButton(
             text = wait ?: brandString(R.string.auth_send_code),
-            onClick = { model.sendCode() },
+            onClick = { steps.sendCode() },
             enabled = otp.canSend || otp.sending,
             loading = otp.sending,
         )
     }
     AuthPage(
-        title = brandString(R.string.auth_phone_title),
-        onBack = { model.back() },
-        actions = if (google) null else ({ send() }),
+        title = title,
+        onBack = onBack,
+        hero = hero,
+        actions = if (docked) ({ send() }) else null,
     ) {
+        if (lead != null) {
+            Gap(PhoneLayout.leadTop)
+            Text(lead, style = t.type.bodySm, color = t.colors.text2)
+        }
         Gap(PhoneLayout.fieldTop)
         PhoneField(
             value = otp.phoneInput,
-            onValueChange = model::phoneChanged,
+            onValueChange = steps::phoneChanged,
             dialCode = Digits.localize("+${otp.country.dialCode}", language),
             onCountryClick = { picking = true },
             contentDescription = brandString(R.string.auth_phone_label),
@@ -120,30 +190,15 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
             error = message,
             errorFrame = numberWrong,
             visualTransformation = PhoneVisualTransformation(otp.country, language),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { model.sendCode() }),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { steps.sendCode() }),
             fieldModifier = Modifier
                 .focusRequester(numberFocus)
                 .semantics { contentType = ContentType.PhoneNumberNational },
         )
-        if (google) {
+        if (alternative != null) {
             Gap(PhoneLayout.buttonTop)
             send()
-            OrLine()
-            SecondaryButton(
-                text = brandString(R.string.auth_continue_google),
-                onClick = { activity?.let(model::signInWithGoogle) },
-                enabled = !state.googleBusy,
-                icon = {
-                    if (state.googleBusy) {
-                        CircularProgressIndicator(Modifier.size(PhoneLayout.googleLogo), strokeWidth = PhoneLayout.spinnerStroke, color = t.colors.text)
-                    } else {
-                        Icon(painterResource(R.drawable.ic_sign_in_google), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(PhoneLayout.googleLogo))
-                    }
-                },
-            )
-            state.googleError?.let {
-                HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
-            }
+            alternative()
         }
     }
     if (picking) {
@@ -152,7 +207,7 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
             home = home,
             language = language,
             onPick = {
-                model.countryChanged(it)
+                steps.countryChanged(it)
                 picking = false
             },
             onDismiss = { picking = false },
@@ -186,6 +241,7 @@ internal fun CountryFlag(country: DialCountry) {
 }
 
 private object PhoneLayout {
+    val leadTop = 8.dp
     val fieldTop = 28.dp
     val buttonTop = 20.dp
     val orGap = 18.dp
@@ -206,10 +262,18 @@ private object PhoneLayout {
  * text was already sent again, or when texts cannot be delivered).
  */
 @Composable
-internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage) {
+internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage, onHelp: (() -> Unit)? = null) =
+    CodePage(state.otp, model, language, success = state.success, onHelp = onHelp)
+
+/**
+ * The code page of [CodeStep], for any [OtpSteps]; [success] turns the cells
+ * green with a tick. A number another account holds ([CodeError.Taken])
+ * closes the cells and offers another number.
+ */
+@Composable
+internal fun CodePage(otp: OtpState, steps: OtpSteps, language: AppLanguage, success: Boolean, hero: Boolean = true, onHelp: (() -> Unit)? = null) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
-    val otp = state.otp
     // Going back clears the challenge before this page has slid out: it keeps drawing the last one.
     val last = remember { arrayOfNulls<ActiveChallenge>(1) }
     val challenge = otp.challenge?.also { last[0] = it } ?: last[0] ?: return
@@ -217,44 +281,45 @@ internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLan
 
     // The text message, read without the SMS permission where the build can (Play's SMS Retriever).
     LaunchedEffect(challenge.id) {
-        graph.auth.smsCodes.codes(context.applicationContext, challenge.codeLength).collect { model.codeReceived(it) }
+        graph.auth.smsCodes.codes(context.applicationContext, challenge.codeLength).collect { steps.codeReceived(it) }
     }
     LaunchedEffect(otp.codeError) {
         if (otp.codeError != null && otp.codeError != CodeError.Offline) haptics.performHapticFeedback(HapticFeedbackType.Reject)
     }
-    LaunchedEffect(state.success) {
-        if (state.success) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    LaunchedEffect(success) {
+        if (success) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
     }
 
     val number = Digits.localize(PhoneNumbers.displayNational(challenge.e164), language)
     val codeError = otp.codeError ?: if (otp.expired) CodeError.Expired else null
-    AuthPage(title = brandString(R.string.auth_code_title), onBack = { model.back() }) {
+    val taken = otp.codeError == CodeError.Taken
+    AuthPage(title = brandString(R.string.auth_code_title), onBack = { steps.back() }, hero = hero) {
         Gap(CodeLayout.subTop)
         SentTo(
             text = brandString(
                 if (challenge.channel == OtpChannel.Call) R.string.auth_code_calling else R.string.auth_code_sent_to,
                 "\u2066$number\u2069",
             ),
-            onEdit = { model.back() },
+            onEdit = { steps.back() },
         )
         Gap(CodeLayout.cellsTop)
         OtpCodeField(
             code = otp.code,
             length = challenge.codeLength,
-            onCodeChange = model::codeChanged,
+            onCodeChange = steps::codeChanged,
             language = language,
             label = brandString(R.string.auth_code_label, challenge.codeLength),
-            enabled = !otp.verifying && !state.success && !otp.expired,
-            isError = otp.codeError is CodeError.Wrong || codeError == CodeError.Locked || codeError == CodeError.Expired,
+            enabled = !otp.verifying && !success && !otp.expired && !taken,
+            isError = otp.codeError is CodeError.Wrong || codeError == CodeError.Locked || codeError == CodeError.Expired || taken,
             errorKey = (otp.codeError as? CodeError.Wrong)?.let { otp.lastVerified to it } ?: otp.codeError,
             shown = if (otp.code.isEmpty() && otp.codeError is CodeError.Wrong) otp.lastVerified.orEmpty() else otp.code,
-            onDone = model::retryVerify,
+            onDone = steps::retryVerify,
         )
         val problem = codeError?.let { codeErrorText(it) } ?: otp.sendError?.let { sendErrorText(it) }
         // A text that cannot be delivered: the call is the way forward.
         val callInstead = challenge.channel != OtpChannel.Call && (otp.sendError == SendError.SmsUnavailable || (problem == null && challenge.resent))
         when {
-            otp.verifying || state.success -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
+            otp.verifying || success -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
                 val checking = brandString(R.string.ui_loading)
                 CircularProgressIndicator(
                     Modifier.size(CodeLayout.spinner).semantics {
@@ -268,18 +333,29 @@ internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLan
             problem != null -> {
                 CenteredLine(problem, Modifier.padding(top = CodeLayout.errorTop), error = true)
                 Gap(CodeLayout.actionTop)
-                if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
+                if (taken) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextAction(brandString(R.string.action_try_again), model::retryVerify)
+                        TextAction(brandString(R.string.phone_change_other), { steps.back() })
+                    }
+                } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        TextAction(brandString(R.string.action_try_again), steps::retryVerify)
                     }
                 } else {
-                    NextCode(otp, model, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
+                    NextCode(otp, steps, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
                 }
             }
             otp.resendInSeconds > 0 -> CenteredLine(resendIn(otp.resendInSeconds, language), Modifier.padding(top = CodeLayout.lineTop))
             else -> {
                 Gap(CodeLayout.lineTop - CodeLayout.buttonLift)
-                NextCode(otp, model, call = callInstead)
+                NextCode(otp, steps, call = callInstead)
+            }
+        }
+        // «مشکل در ورود؟»: the common questions (signing in among them), before the code has come.
+        if (onHelp != null && !success) {
+            Gap(CodeLayout.helpTop)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextAction(brandString(R.string.auth_trouble), onHelp, kind = TextActionKind.Neutral)
             }
         }
     }
@@ -310,7 +386,7 @@ private fun SentTo(text: String, onEdit: () -> Unit) {
 
 /** The one text button under the cells: a new code by text, or a call; the wait while it runs ([modifier] places that line). */
 @Composable
-private fun NextCode(otp: OtpState, model: AuthViewModel, call: Boolean, modifier: Modifier = Modifier) {
+private fun NextCode(otp: OtpState, steps: OtpSteps, call: Boolean, modifier: Modifier = Modifier) {
     val language = screenLanguage()
     if (otp.resendInSeconds > 0) {
         CenteredLine(resendIn(otp.resendInSeconds, language), modifier)
@@ -318,9 +394,9 @@ private fun NextCode(otp: OtpState, model: AuthViewModel, call: Boolean, modifie
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
         if (call) {
-            TextAction(brandString(R.string.auth_call_me), { model.resend(OtpChannel.Call) }, enabled = otp.canResend)
+            TextAction(brandString(R.string.auth_call_me), { steps.resend(OtpChannel.Call) }, enabled = otp.canResend)
         } else {
-            TextAction(brandString(R.string.auth_new_code), { model.resend(OtpChannel.Sms) }, enabled = otp.canResend)
+            TextAction(brandString(R.string.auth_new_code), { steps.resend(OtpChannel.Sms) }, enabled = otp.canResend)
         }
     }
 }
@@ -348,6 +424,7 @@ private object CodeLayout {
     val lineTop = 18.dp
     val errorTop = 16.dp
     val actionTop = 6.dp
+    val helpTop = 28.dp
     val editPad = 4.dp
     /** The space before «ویرایش», in the line's own text size, so it grows with large text. */
     const val EDIT_GAP_EM = 0.6f
@@ -386,6 +463,7 @@ internal fun sendErrorText(error: SendError): String = when (error) {
     SendError.SmsUnavailable -> brandString(R.string.auth_error_sms_unavailable)
     SendError.Offline -> brandString(R.string.error_offline)
     SendError.Maintenance -> brandString(R.string.maintenance_body)
+    SendError.WrongBuild -> brandString(R.string.auth_error_wrong_build)
     SendError.Failed -> brandString(R.string.error_generic)
 }
 
@@ -398,6 +476,7 @@ internal fun codeErrorText(error: CodeError): String = when (error) {
     CodeError.Expired -> brandString(R.string.auth_code_expired)
     CodeError.Locked -> brandString(R.string.auth_code_locked)
     CodeError.Banned -> brandString(R.string.auth_error_banned)
+    CodeError.Taken -> brandString(R.string.phone_change_taken)
     is CodeError.RateLimited -> brandString(R.string.auth_error_rate_limited)
     CodeError.Offline -> brandString(R.string.error_offline)
     CodeError.Failed -> brandString(R.string.error_generic)

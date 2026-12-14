@@ -14,6 +14,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.core.common.Diag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +55,7 @@ import kotlinx.coroutines.withContext
         ConversationEntity::class,
         MessageEntity::class,
         SyncStateEntity::class,
+        CautionHiddenEntity::class,
     ],
     version = CacheDatabase.VERSION,
     exportSchema = true,
@@ -63,6 +65,7 @@ abstract class CacheDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
     abstract fun messages(): MessageDao
     abstract fun syncState(): SyncStateDao
+    abstract fun cautionHidden(): CautionHiddenDao
 
     companion object {
         /**
@@ -71,14 +74,30 @@ abstract class CacheDatabase : RoomDatabase() {
          * is the rebuild. From 2 on, `messages` holds the outbox (rows the
          * server does not have yet): every later version owes it a real
          * migration in [MIGRATIONS].
+         *
+         * 3: `messages.caution` (the server's word of care on a received
+         * text) and `caution_hidden` (the ones put away): [MIGRATION_2_3].
          */
-        const val VERSION = 2
+        const val VERSION = 3
 
         /** A fixed neutral name: never derived from the brand. */
         const val NAME = "app-cache.db"
 
         /** Real migrations, oldest first. See the class note for when one is owed. */
-        val MIGRATIONS: Array<Migration> = emptyArray()
+        val MIGRATIONS: Array<Migration> by lazy { arrayOf(MIGRATION_2_3) }
+
+        /** Keeps the outbox: one column more, one table more. Its SQL is what `schemas/…/3.json` names. */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_2_3_SQL.forEach(db::execSQL)
+            }
+        }
+
+        internal val MIGRATION_2_3_SQL: List<String> = listOf(
+            "ALTER TABLE `messages` ADD COLUMN `caution` TEXT",
+            "CREATE TABLE IF NOT EXISTS `caution_hidden` (`account_id` TEXT NOT NULL, `server_id` INTEGER NOT NULL, " +
+                "`hidden_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`, `server_id`))",
+        )
 
         /** [name] null builds an in-memory database: tests, and the last resort. */
         fun build(

@@ -44,6 +44,7 @@ class RealtimeClientTest {
         var ttlMs = 3_600_000L
         var tokenError: Throwable? = null
         var wsUrl = "wss://rt.test/connection/websocket"
+        var broadcast: String? = null
         val positions = RealtimePositions()
         val clock: () -> Long = { test.testScheduler.currentTime }
 
@@ -60,7 +61,7 @@ class RealtimeClientTest {
             tokens = {
                 tokens++
                 tokenError?.let { throw it }
-                RealtimeToken(wsUrl, "t$tokens", Instant.ofEpochMilli(clock() + ttlMs), FakeCentrifugo.CHANNEL)
+                RealtimeToken(wsUrl, "t$tokens", Instant.ofEpochMilli(clock() + ttlMs), FakeCentrifugo.CHANNEL, broadcast)
             },
             transport = RealtimeTransport { url ->
                 openTimes += clock()
@@ -113,6 +114,68 @@ class RealtimeClientTest {
         h.server.publish(FakeCentrifugo.message(1001))
         runCurrent()
         assertEquals(listOf("1001"), h.messages())
+    }
+
+    @Test
+    fun theSharedChannelIsAskedOnceAndCarriesConfigOnly() = runTest {
+        val h = Harness(this).apply { broadcast = SHARED }
+        h.start()
+        val subscribes = h.server.commandsOf("subscribe").map { it.sub()["channel"]!!.jsonPrimitive.content }
+        assertEquals(listOf(FakeCentrifugo.CHANNEL, SHARED), subscribes)
+        assertNull("no position on the shared channel", h.server.commandsOf("subscribe").last().sub()["recover"])
+
+        h.server.publishShared(SHARED, CONFIG_43)
+        h.server.publishShared(SHARED, FakeCentrifugo.message(1002))
+        h.server.publish(FakeCentrifugo.message(1001))
+        runCurrent()
+        assertEquals(listOf(43L), h.events.filterIsInstance<RealtimeEvent.ConfigChanged>().map { it.config.v })
+        assertEquals("a message on the shared channel is dropped", listOf("1001"), h.messages())
+    }
+
+    @Test
+    fun aRefusedSharedChannelLeavesThePersonalOneAlone() = runTest {
+        val h = Harness(this).apply { broadcast = SHARED }
+        h.server.sharedError = ReplyError(103, "permission denied")
+        h.start()
+        h.server.publish(FakeCentrifugo.message(1001))
+        runCurrent()
+        assertEquals(RealtimeHealth.CONNECTED, h.health.last())
+        assertEquals(1, h.server.opens.size)
+        assertEquals(listOf("1001"), h.messages())
+    }
+
+    @Test
+    fun theSharedChannelIsAskedAgainWhenTheServerSaysSoAndOnlyAFewTimes() = runTest {
+        val h = Harness(this).apply { broadcast = SHARED }
+        h.start()
+        fun sharedSubscribes() = h.server.commandsOf("subscribe").count { it.sub()["channel"]!!.jsonPrimitive.content == SHARED }
+        // "Insufficient state": subscribe again.
+        h.server.unsubscribeShared(SHARED, 2500)
+        runCurrent()
+        assertEquals(2, sharedSubscribes())
+        h.server.publishShared(SHARED, CONFIG_43)
+        runCurrent()
+        assertEquals(1, h.events.count { it is RealtimeEvent.ConfigChanged })
+        // A code that does not ask for it leaves the channel off; the personal channel is untouched either way.
+        h.server.unsubscribeShared(SHARED, 2000)
+        runCurrent()
+        assertEquals(2, sharedSubscribes())
+        assertEquals(1, h.server.opens.size)
+        // At most three times a socket.
+        repeat(5) {
+            h.server.current!!.shared += SHARED
+            h.server.unsubscribeShared(SHARED, 2500)
+            runCurrent()
+        }
+        assertEquals(4, sharedSubscribes())
+        assertEquals(RealtimeHealth.CONNECTED, h.health.last())
+    }
+
+    @Test
+    fun withoutASharedChannelOnlyThePersonalOneIsAsked() = runTest {
+        val h = Harness(this)
+        h.start()
+        assertEquals(1, h.server.commandsOf("subscribe").size)
     }
 
     @Test
@@ -483,5 +546,10 @@ class RealtimeClientTest {
         assertEquals(times.size, h.connectTokens().toSet().size)
         assertTrue("still trying", h.job!!.isActive)
         assertEquals(RealtimeHealth.DEGRADED, h.health.last())
+    }
+
+    private companion object {
+        const val SHARED = "cfg:all"
+        const val CONFIG_43 = """{"t":"config","v":1,"id":"1287390234923417621","at":"2026-11-06T09:14:03.120Z","d":{"v":43}}"""
     }
 }

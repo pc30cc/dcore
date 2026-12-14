@@ -135,6 +135,9 @@ object ProblemCodes {
     const val TOKEN_EXPIRED = "token_expired"
     const val FORBIDDEN = "forbidden"
     const val NOT_FOUND = "not_found"
+
+    /** An invite code no account has. */
+    const val REFERRAL_CODE_UNKNOWN = "referral_code_unknown"
     const val METHOD_NOT_ALLOWED = "method_not_allowed"
 
     /**
@@ -148,10 +151,16 @@ object ProblemCodes {
     const val INTERNAL = "internal"
     const val SERVICE_UNAVAILABLE = "service_unavailable"
 
+    /** GIF search is off or its provider is not answering. */
+    const val GIF_UNAVAILABLE = "gif_unavailable"
+
     // 400
     const val PHONE_INVALID = "phone_invalid"
     const val OTP_INVALID = "otp_invalid"
     const val GOOGLE_TOKEN_INVALID = "google_token_invalid"
+
+    /** A map box in the wrong order, out of range or across the antimeridian. */
+    const val BBOX_INVALID = "bbox_invalid"
 
     // 401
     const val REFRESH_INVALID = "refresh_invalid"
@@ -179,6 +188,17 @@ object ProblemCodes {
     const val ALREADY_SET = "already_set"
     const val POSITION_TAKEN = "position_taken"
     const val ALREADY_REQUESTED = "already_requested"
+    const val PLAN_FULL = "plan_full"
+
+    /** This account's social mode is off. */
+    const val SOCIAL_OFF = "social_off"
+
+    /** Social mode is not offered (turned off for everyone). */
+    const val SOCIAL_DISABLED = "social_disabled"
+    const val ALREADY_WAVED = "already_waved"
+
+    /** This account was already counted as someone's invite. */
+    const val REFERRAL_CLAIMED = "referral_claimed"
     const val ALREADY_MATCHED = "already_matched"
     const val CONFIRM_REQUIRED = "confirm_required"
     // A busy callee is never revealed: the call rings and ends as missed, so there is no code for it.
@@ -195,10 +215,24 @@ object ProblemCodes {
     // 410
     const val OTP_EXPIRED = "otp_expired"
     const val CONVERSATION_ENDED = "conversation_ended"
+    const val VIEW_ONCE_OPENED = "view_once_opened"
+    const val VIEW_ONCE_EXPIRED = "view_once_expired"
+
+    /** An invite code can be entered only in the first days after sign-up. */
+    const val REFERRAL_TOO_LATE = "referral_too_late"
 
     // 422
     const val UNDER_AGE = "under_age"
     const val FIELD_INVALID = "field_invalid"
+
+    /** A GIF id the server never listed (or no longer knows). */
+    const val GIF_UNKNOWN = "gif_unknown"
+
+    /** A social line the text check refused. */
+    const val LINE_REJECTED = "line_rejected"
+
+    /** This account's own invite code. */
+    const val REFERRAL_SELF = "referral_self"
     const val TEXT_REFUSED = "text_refused"
     const val MESSAGE_REFUSED = "message_refused"
     const val PHOTO_LIMIT = "photo_limit"

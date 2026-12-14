@@ -1,0 +1,42 @@
+{
+  "tabs": [
+    {
+      "id": "top",
+      "kind": "top",
+      "label": "برترین‌ها"
+    },
+    {
+      "id": "online",
+      "kind": "online",
+      "label": "آنلاین حالا"
+    },
+    {
+      "id": "nearby",
+      "kind": "nearby",
+      "label": "نزدیک"
+    },
+    {
+      "id": "new",
+      "kind": "new",
+      "label": "تازه‌واردها"
+    },
+    {
+      "id": "visitors",
+      "kind": "visitors",
+      "label": "بازدیدکنندگان",
+      "locked": true,
+      "feature": "profile_views"
+    },
+    {
+      "id": "marriage",
+      "kind": "goal",
+      "label": "ازدواج"
+    },
+    {
+      "id": "weekly",
+      "kind": "collection",
+      "label": "اهل سفر",
+      "until": "2026-12-13T20:30:00.000Z"
+    }
+  ]
+}

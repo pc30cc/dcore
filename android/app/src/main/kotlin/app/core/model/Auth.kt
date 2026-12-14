@@ -39,6 +39,10 @@ data class DeviceInfo(
     val osVersion: String,
     val appVersion: String,
     val locale: String,
+    /** The package that installed the app, as Android names it; absent when it names none. */
+    val installer: String? = null,
+    /** The store listing's campaign tags, from Play's install referrer only. */
+    val campaign: InstallCampaign? = null,
 )
 
 @Serializable
@@ -58,6 +62,20 @@ data class GoogleNonce(
     val nonce: String,
     val ttlSeconds: Int = 300,
 )
+
+/** `GET /v1/me/sign-in`: the ways into this account (the number's last two digits only; never the e-mail). */
+@Serializable
+data class SignInMethods(
+    val phone: SignInPhone? = null,
+    val google: Boolean = false,
+)
+
+@Serializable
+data class SignInPhone(val last2: String)
+
+/** `POST /v1/me/google`: a Google account added as one more way in. */
+@Serializable
+data class GoogleLinkRequest(val idToken: String, val nonceId: String)
 
 @Serializable
 data class GoogleSignInRequest(

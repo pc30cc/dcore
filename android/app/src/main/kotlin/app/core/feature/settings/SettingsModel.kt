@@ -7,6 +7,7 @@ import app.core.R
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.auth.AuthGate
+import app.core.feature.paywall.PaywallEntry
 import app.core.model.Me
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
@@ -35,6 +36,8 @@ data class SettingsUi(
     val loaded: Boolean = false,
     /** What the account was signed in with on this phone (E.164 or an address), when it saw the sign-in. */
     val signedInAs: String? = null,
+    /** The account's number (E.164) as this phone last saw it, for «شماره‌ی موبایل». */
+    val phone: String? = null,
     /** An export being asked for or read. */
     val exporting: Boolean = false,
 )
@@ -46,8 +49,14 @@ sealed interface SettingsEvent {
     /** The data export is ready: open its link. */
     data class Open(val url: String) : SettingsEvent
 
-    /** A plan feature is needed for this switch: the plans. */
-    data object NeedsPlan : SettingsEvent
+    /** A plan feature is needed for this: the plans, opened for [entry]. */
+    data class NeedsPlan(val entry: PaywallEntry) : SettingsEvent
+
+    /** A new home or a trip was kept: back from the city list to «موقعیت». */
+    data object PlaceSaved : SettingsEvent
+
+    /** The phone could not tell where it is: the city list. */
+    data object PickCity : SettingsEvent
 }
 
 /**
@@ -58,7 +67,8 @@ sealed interface SettingsEvent {
  * /v1/me/export`, once a week) and signing out here or everywhere. A switch
  * moves at once and goes back if the server refuses it. The switches wait
  * for the account's own values ([SettingsUi.loaded]); a read that failed is
- * tried again when a sheet with switches opens ([ensureLoaded]).
+ * tried again when a sheet with switches opens ([ensureLoaded]). The
+ * place (home city and trips) is [place]'s.
  */
 class SettingsModel(
     private val api: ServerApi,
@@ -67,6 +77,11 @@ class SettingsModel(
     private val signedInAs: suspend () -> String? = { null },
     /** Where the Offers writes run: the app's holder, so they outlive this screen (a model of its own without one). */
     offers: OffersConsent? = null,
+    /** The home or a trip changed: the deck is for another place now. */
+    onPlaceChanged: () -> Unit = {},
+    /** Snooze went on or off: the deck is shown or paused now. */
+    private val onSnoozeChanged: () -> Unit = {},
+    private val phone: suspend () -> String? = { null },
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUi())
     val state: StateFlow<SettingsUi> = _state.asStateFlow()
@@ -75,17 +90,26 @@ class SettingsModel(
 
     private var reading: Job? = null
 
+    /** «موقعیت»: see [PlaceSettings]. Declared before `init`, which reads the account. */
+    val place = PlaceSettings(api, viewModelScope, emit = { _events.trySend(it) }, onChanged = onPlaceChanged)
+
     // The Offers switch: its writes, and the value the server last said (the account's read, or a consent
     // write's answer). Declared before `init`, which reads the account.
     private val offersConsent = offers ?: OffersConsent(api, viewModelScope)
     private var offersSaved = false
 
     init {
+        readIdentity()
+        load()
+    }
+
+    /** Back from the number change: what the account signs in with may have changed. */
+    fun readIdentity() {
         viewModelScope.launch {
             val identity = runCatchingUnlessCancelled { signedInAs() }.getOrNull()
-            _state.update { it.copy(signedInAs = identity) }
+            val number = runCatchingUnlessCancelled { phone() }.getOrNull()
+            _state.update { it.copy(signedInAs = identity, phone = number) }
         }
-        load()
     }
 
     fun load() {
@@ -93,6 +117,7 @@ class SettingsModel(
         reading = viewModelScope.launch {
             runCatchingUnlessCancelled { api.me().value }.onSuccess { me ->
                 me.notifications?.let { offersSaved = it.offers }
+                place.read(me.location)
                 _state.update {
                     it.copy(
                         me = me,
@@ -110,41 +135,39 @@ class SettingsModel(
         if (!_state.value.loaded) load()
     }
 
-    /** «مچ‌ها و لایک‌ها» (matches and likes) and «پیام‌ها و تماس‌ها» (messages and calls), each one switch. */
-    fun setNotifications(matches: Boolean? = null, messages: Boolean? = null) {
+    /**
+     * One notification switch (or several, as [patch] names them): shown at
+     * once, then as saved. Offers is not this write's (it keeps what its
+     * switch shows now); a failure puts back only what [patch] moved.
+     */
+    fun setNotifications(patch: NotificationPrefsPatch) {
         val before = _state.value.notifications ?: NotificationPrefs()
-        val patch = NotificationPrefsPatch(matches = matches, likes = matches, messages = messages, calls = messages)
-        _state.update {
-            it.copy(
-                notifications = before.copy(
-                    matches = matches ?: before.matches,
-                    likes = matches ?: before.likes,
-                    messages = messages ?: before.messages,
-                    calls = messages ?: before.calls,
-                ),
-            )
-        }
+        _state.update { it.copy(notifications = (it.notifications ?: before).moved(patch)) }
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.updateNotifications(patch) }
-                // Offers is not this write's: it keeps what the switch shows now (a consent write may have answered since).
                 .onSuccess { saved -> _state.update { it.copy(notifications = saved.copy(offers = it.notifications?.offers ?: saved.offers)) } }
                 .onFailure { e ->
-                    // Only the groups this write moved go back; the rest keep what they show now.
-                    _state.update {
-                        val now = it.notifications ?: before
-                        it.copy(
-                            notifications = now.copy(
-                                matches = if (matches != null) before.matches else now.matches,
-                                likes = if (matches != null) before.likes else now.likes,
-                                messages = if (messages != null) before.messages else now.messages,
-                                calls = if (messages != null) before.calls else now.calls,
-                            ),
-                        )
-                    }
+                    _state.update { it.copy(notifications = (it.notifications ?: before).movedBack(patch, before)) }
                     _events.send(SettingsEvent.Notice(failureText(e)))
                 }
         }
     }
+
+    private fun NotificationPrefs.moved(p: NotificationPrefsPatch) = copy(
+        messages = p.messages ?: messages,
+        matches = p.matches ?: matches,
+        likes = p.likes ?: likes,
+        calls = p.calls ?: calls,
+        previews = p.previews ?: previews,
+    )
+
+    private fun NotificationPrefs.movedBack(p: NotificationPrefsPatch, before: NotificationPrefs) = copy(
+        messages = if (p.messages != null) before.messages else messages,
+        matches = if (p.matches != null) before.matches else matches,
+        likes = if (p.likes != null) before.likes else likes,
+        calls = if (p.calls != null) before.calls else calls,
+        previews = if (p.previews != null) before.previews else previews,
+    )
 
     /**
      * «پیشنهادها»: the marketing consent (`PUT /v1/me/consents/marketing_push`,
@@ -183,16 +206,20 @@ class SettingsModel(
                     hideAge = patch.hideAge ?: before.hideAge,
                     hideDistance = patch.hideDistance ?: before.hideDistance,
                     showOnline = patch.showOnline ?: before.showOnline,
+                    snoozed = patch.snoozed ?: before.snoozed,
                 ),
             )
         }
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.updateSettings(patch) }
-                .onSuccess { saved -> _state.update { it.copy(settings = saved) } }
+                .onSuccess { saved ->
+                    _state.update { it.copy(settings = saved) }
+                    if (patch.snoozed != null) onSnoozeChanged()
+                }
                 .onFailure { e ->
                     _state.update { it.copy(settings = before) }
                     if ((e as? ApiError.Http)?.code == ProblemCodes.ENTITLEMENT_REQUIRED) {
-                        _events.send(SettingsEvent.NeedsPlan)
+                        _events.send(SettingsEvent.NeedsPlan(PaywallEntry.INCOGNITO))
                     } else {
                         _events.send(SettingsEvent.Notice(failureText(e)))
                     }

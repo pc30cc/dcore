@@ -43,4 +43,64 @@
     <string name="support_category_privacy">حریم خصوصی و اطلاعاتم</string>
     <string name="support_category_feedback">پیشنهاد و نظر</string>
     <string name="support_category_other">موضوعی دیگر</string>
+
+    <!-- The reports this account filed (Settings → Help): they name nobody. -->
+    <string name="my_reports_title">گزارش‌هایم</string>
+    <string name="my_reports_state_open">در حال بررسی</string>
+    <string name="my_reports_state_actioned">اقدام شد</string>
+    <string name="my_reports_state_reviewed">بررسی شد</string>
+    <string name="my_reports_context_profile">پروفایل</string>
+    <string name="my_reports_context_chat">گفتگو</string>
+    <string name="my_reports_context_photo">عکس</string>
+    <string name="my_reports_context_call">تماس</string>
+    <string name="my_reports_empty_title">هنوز کسی رو گزارش نکردی</string>
+    <string name="my_reports_empty_body">اگه کسی اذیتت کرد، از پروفایلش یا گفتگوتون گزارشش کن.</string>
+    <string name="my_reports_private">به کسی که گزارشش کردی هیچ‌وقت گفته نمی‌شه کی گزارشش داده.</string>
+    <string name="my_reports_reviewed_note">«بررسی شد» یعنی این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی بلاکش کنی.</string>
+
+    <!-- The people this account blocked (Settings → Privacy) -->
+    <string name="blocked_title">بلاک‌شده‌ها</string>
+    <string name="blocked_row_meta">بلاک شده %1$s</string>
+    <string name="blocked_unblock">آنبلاک</string>
+    <string name="blocked_confirm_title">%1$s رو آنبلاک کنی؟</string>
+    <string name="blocked_confirm_body">اگه مچ نشده بودید، ممکنه دوباره همدیگه رو ببینید. گفتگوی تموم‌شده برنمی‌گرده.</string>
+    <string name="blocked_empty_title">کسی رو بلاک نکردی</string>
+    <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی بلاکش کنی.</string>
+    <string name="blocked_note">وقتی کسی رو بلاک یا آنبلاک می‌کنی، بهش خبر داده نمی‌شه.</string>
+    <string name="blocked_unblock_failed">آنبلاک نشد. دوباره امتحان کن.</string>
+    <string name="standing_title">وضعیت حساب</string>
+    <string name="standing_good_title">حسابت مشکلی نداره</string>
+    <string name="standing_good_body">اگه تیم ما هشدار یا محدودیتی بده، با دلیلش اینجا نشون داده می‌شه.</string>
+    <string name="standing_warning">هشدار</string>
+    <string name="standing_suspension">تعلیق</string>
+    <string name="standing_ban">مسدودی</string>
+    <string name="standing_other">اقدام تیم ما</string>
+    <string name="standing_since">از %1$s</string>
+    <string name="standing_until">تا %1$s</string>
+    <string name="standing_ended">تموم شد %1$s</string>
+    <string name="standing_lifted">تیم ما برش داشت.</string>
+    <string name="standing_appeal">اعتراض</string>
+    <string name="standing_appeal_title">به این تصمیم اعتراض کن</string>
+    <string name="standing_appeal_open">اعتراضت فرستاده شد. جوابش همین‌جا میاد.</string>
+    <string name="standing_appeal_upheld">اعتراضت بررسی شد. تصمیم سر جاشه.</string>
+    <string name="standing_appeal_overturned">اعتراضت پذیرفته شد.</string>
+    <string name="standing_warning_notice">یه هشدار از طرف تیم ما</string>
+    <string name="standing_details">جزئیات</string>
+    <string name="help_title">سؤال‌های رایج</string>
+    <string name="help_search">جستجو در سؤال‌ها</string>
+    <string name="help_no_match">سؤالی با «%1$s» پیدا نشد.</string>
+    <string name="help_not_found">جوابت رو پیدا نکردی؟</string>
+    <string name="help_contact">با ما در تماس باش</string>
+    <string name="help_expanded">باز</string>
+    <string name="help_collapsed">بسته</string>
+    <string name="help_email_copied">برنامه‌ی ایمیلی روی این گوشی نیست. نشانی کپی شد: %1$s</string>
+    <string name="help_topic_account">حساب</string>
+    <string name="help_topic_profile">پروفایل</string>
+    <string name="help_topic_matching">آشنایی</string>
+    <string name="help_topic_chat_calls">گفتگو و تماس</string>
+    <string name="help_topic_safety">امنیت</string>
+    <string name="help_topic_subscriptions">اشتراک</string>
+    <string name="help_topic_privacy">حریم خصوصی</string>
+    <string name="help_topic_sign_in">ورود</string>
+    <string name="help_topic_other">سایر</string>
 </resources>

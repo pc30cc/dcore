@@ -19,6 +19,7 @@ import app.core.MainActivity
 import app.core.R
 import app.core.i18n.brandString
 import app.core.model.PushData
+import app.core.model.ReportState
 
 /**
  * The notification channels, one per kind of news so a person can silence
@@ -48,7 +49,10 @@ object PushChannels {
     const val ACCOUNT = "account"
     const val OFFERS = "offers"
 
-    val ALL = listOf(MESSAGES, MATCHES, LIKES, CALLS, CALLS_ONGOING, ACCOUNT, OFFERS)
+    /** A date's check-in (feature/safety), drawn by the app itself: high importance. */
+    const val SAFETY = "safety"
+
+    val ALL = listOf(MESSAGES, MATCHES, LIKES, CALLS, CALLS_ONGOING, ACCOUNT, OFFERS, SAFETY)
 
     /**
      * Creates the channels (Android 8+), or renames them into the app's
@@ -84,6 +88,7 @@ object PushChannels {
             },
             channel(ACCOUNT, R.string.push_channel_account, R.string.push_channel_account_about, NotificationManager.IMPORTANCE_DEFAULT),
             channel(OFFERS, R.string.push_channel_offers, R.string.push_channel_offers_about, NotificationManager.IMPORTANCE_LOW),
+            channel(SAFETY, R.string.push_channel_safety, R.string.push_channel_safety_about, NotificationManager.IMPORTANCE_HIGH),
         )
         runCatching { manager.createNotificationChannels(channels) }
     }
@@ -104,18 +109,23 @@ object NotificationTags {
     fun of(push: PushData): String? = when (push) {
         is PushData.NewMessage -> "c:${push.conversationId}"
         is PushData.NewMatch -> "m:${push.conversationId}"
+        is PushData.Nudge -> if (push.kind == PushData.Nudge.KIND_MATCH) "m:${push.conversationId}" else "c:${push.conversationId}"
         is PushData.NewLike -> "likes"
         is PushData.NewRequest -> "r:${push.requestId}"
         is PushData.CallMissed -> "call:${push.callId}"
         is PushData.AccountNotice -> "account"
         is PushData.SupportReply -> "support:${push.ticketId}"
         is PushData.Offer -> "offer:${push.campaignId}"
+        is PushData.Social -> push.planId?.let { "plan:$it" } ?: "social:waves"
+        PushData.ReferralReward -> "referral"
+        is PushData.ReportOutcome -> "report:${push.reportId}"
         else -> null
     }
 
     fun channel(push: PushData): String = when (push) {
         is PushData.NewMessage, is PushData.NewRequest, is PushData.CallMissed -> PushChannels.MESSAGES
-        is PushData.NewMatch -> PushChannels.MATCHES
+        is PushData.NewMatch, is PushData.Social -> PushChannels.MATCHES
+        is PushData.Nudge -> if (push.kind == PushData.Nudge.KIND_MATCH) PushChannels.MATCHES else PushChannels.MESSAGES
         is PushData.NewLike -> PushChannels.LIKES
         is PushData.Offer -> PushChannels.OFFERS
         else -> PushChannels.ACCOUNT
@@ -166,8 +176,9 @@ class Notifications(private val context: Context) : NotificationSink {
                 when (push) {
                     is PushData.NewMessage, is PushData.NewRequest -> NotificationCompat.CATEGORY_MESSAGE
                     is PushData.CallMissed -> NotificationCompat.CATEGORY_MISSED_CALL
+                    is PushData.Nudge -> NotificationCompat.CATEGORY_REMINDER
                     is PushData.Offer -> NotificationCompat.CATEGORY_PROMO
-                    is PushData.AccountNotice, is PushData.SupportReply -> NotificationCompat.CATEGORY_STATUS
+                    is PushData.AccountNotice, is PushData.SupportReply, is PushData.ReportOutcome -> NotificationCompat.CATEGORY_STATUS
                     else -> NotificationCompat.CATEGORY_SOCIAL
                 },
             )
@@ -178,11 +189,23 @@ class Notifications(private val context: Context) : NotificationSink {
         val (title, body) = when (push) {
             is PushData.NewMessage -> R.string.push_message_title to R.string.push_message_body
             is PushData.NewMatch -> R.string.push_match_title to R.string.push_match_body
+            is PushData.Nudge ->
+                if (push.kind == PushData.Nudge.KIND_MATCH) R.string.push_nudge_match_title to R.string.push_nudge_match_body
+                else R.string.push_nudge_turn_title to R.string.push_nudge_turn_body
             is PushData.NewLike -> R.string.push_like_title to R.string.push_like_body
             is PushData.NewRequest -> R.string.push_request_title to R.string.push_request_body
             is PushData.CallMissed -> R.string.push_call_missed_title to R.string.push_call_missed_body
             is PushData.SupportReply -> R.string.push_support_title to R.string.push_support_body
             is PushData.Offer -> R.string.push_offer_title to R.string.push_offer_body
+            PushData.ReferralReward -> R.string.push_referral_reward_title to R.string.push_referral_reward_body
+            is PushData.ReportOutcome -> R.string.push_report_title to
+                if (push.outcome == ReportState.Actioned) R.string.push_report_actioned_body else R.string.push_report_reviewed_body
+            is PushData.Social -> when (push.kind) {
+                "plan_request" -> R.string.push_social_plan_request_title to R.string.push_social_plan_request_body
+                "plan_accepted" -> R.string.push_social_plan_accepted_title to R.string.push_social_plan_accepted_body
+                "plan_cancelled" -> R.string.push_social_plan_cancelled_title to R.string.push_social_plan_cancelled_body
+                else -> R.string.push_social_wave_title to R.string.push_social_wave_body
+            }
             else -> R.string.push_account_title to R.string.push_account_body
         }
         return context.brandString(title) to context.brandString(body)

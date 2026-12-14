@@ -3,7 +3,9 @@ package app.core.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.model.Conversation
+import app.core.common.runCatchingUnlessCancelled
 import app.core.model.Id
+import app.core.model.OwnProfile
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.push.PushAvailability
@@ -38,6 +40,8 @@ data class ConversationsUiState(
     val connection: RealtimeHealth = RealtimeHealth.IDLE,
     /** No push on this phone (no Google Play services): news arrives only while the app is open. */
     val pushUnavailable: Boolean = false,
+    /** The account's own profile as stored on the phone: which of its items a like note points at. */
+    val own: OwnProfile? = null,
 ) {
     val empty: Boolean get() = newMatches.isEmpty() && conversations.isEmpty() && requests == 0
 }
@@ -50,7 +54,11 @@ data class ConversationsUiState(
 class ConversationsViewModel(
     private val sync: ChatSync,
     pushAvailability: Flow<PushAvailability>,
+    /** The account's own profile as stored on the phone (no request); null when none is. */
+    private val ownProfile: suspend () -> OwnProfile? = { null },
 ) : ViewModel() {
+
+    private val own = MutableStateFlow<OwnProfile?>(null)
 
     private val pushNoticeDismissed = MutableStateFlow(false)
     private val pulling = MutableStateFlow(false)
@@ -66,8 +74,8 @@ class ConversationsViewModel(
     }
 
     val state: StateFlow<ConversationsUiState> =
-        combine(sync.account, rows, sync.typing, sync.requests.inbox, combine(status, push) { s, p -> s to p }) { me, all, typing, inbox, statusAndPush ->
-            val (st, pushUnavailable) = statusAndPush
+        combine(sync.account, rows, sync.typing, sync.requests.inbox, combine(status, push, own) { s, p, o -> Triple(s, p, o) }) { me, all, typing, inbox, rest ->
+            val (st, pushUnavailable, ownProfile) = rest
             val (list, health, pull) = st
             ConversationsUiState(
                 me = me,
@@ -81,12 +89,14 @@ class ConversationsViewModel(
                 failed = list.failed,
                 connection = health,
                 pushUnavailable = pushUnavailable,
+                own = ownProfile,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), ConversationsUiState())
 
-    /** The screen is shown: the inbox of requests is read once per process. */
+    /** The screen is shown: the inbox of requests is read once per process, the stored own profile each time. */
     fun shown() {
         viewModelScope.launch { sync.requests.ensure(RequestBox.Inbox) }
+        viewModelScope.launch { runCatchingUnlessCancelled { ownProfile() }.getOrNull()?.let { own.value = it } }
     }
 
     fun refresh() {

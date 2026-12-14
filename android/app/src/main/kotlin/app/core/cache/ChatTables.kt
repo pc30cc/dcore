@@ -115,6 +115,8 @@ data class MessageEntity(
      * when its client id was minted, so no attempt with that id is older.
      */
     @ColumnInfo(name = "cached_at") val cachedAt: Long,
+    /** The server's word of care on a received text ([app.core.model.MessageCaution]'s wire value). */
+    val caution: String? = null,
 ) {
     companion object {
         /** Above any server id for a very long time, below `Long.MAX_VALUE` by more than a century of milliseconds. */
@@ -332,6 +334,43 @@ interface MessageDao {
     /** Rows another account left behind (a sign-out the process did not live to finish). */
     @Query("DELETE FROM messages WHERE account_id != :accountId")
     suspend fun clearExcept(accountId: String)
+}
+
+/**
+ * A word of care the person put away («نه، مشکلی نیست»): the message's
+ * server id, kept apart from the message row, which every sync rewrites.
+ * The newest [CautionHiddenDao.KEEP] per account are kept.
+ */
+@Entity(tableName = "caution_hidden", primaryKeys = ["account_id", "server_id"])
+data class CautionHiddenEntity(
+    @ColumnInfo(name = "account_id") val accountId: String,
+    @ColumnInfo(name = "server_id") val serverId: Long,
+    @ColumnInfo(name = "hidden_at") val hiddenAt: Long,
+)
+
+@Dao
+interface CautionHiddenDao {
+    @Query("SELECT server_id FROM caution_hidden WHERE account_id = :accountId")
+    fun observe(accountId: String): Flow<List<Long>>
+
+    @Upsert
+    suspend fun upsert(row: CautionHiddenEntity)
+
+    @Query(
+        "DELETE FROM caution_hidden WHERE account_id = :accountId AND server_id NOT IN " +
+            "(SELECT server_id FROM caution_hidden WHERE account_id = :accountId ORDER BY hidden_at DESC, server_id DESC LIMIT :keep)",
+    )
+    suspend fun trim(accountId: String, keep: Int = KEEP)
+
+    @Query("DELETE FROM caution_hidden")
+    suspend fun clearAll()
+
+    @Query("DELETE FROM caution_hidden WHERE account_id != :accountId")
+    suspend fun clearExcept(accountId: String)
+
+    companion object {
+        const val KEEP = 500
+    }
 }
 
 @Dao

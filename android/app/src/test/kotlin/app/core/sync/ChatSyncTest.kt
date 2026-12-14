@@ -1,5 +1,9 @@
 package app.core.sync
 
+import app.core.model.MessageKind
+import app.core.model.MessageOpenedEvent
+import app.core.model.MessageMedia
+import app.core.cache.ChatMapping
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.cache.CacheDatabaseHolder
@@ -109,6 +113,68 @@ class ChatSyncTest {
     }
 
     private fun message(id: Long, from: String = PEER) = RealtimeEvent.MessageArrived(id.toString(), null, api.message(c, id, from = from))
+
+    private fun viewOnce(id: Long, from: String = PEER) =
+        api.message(c, id, from = from, kind = MessageKind.Image).copy(body = null, media = MessageMedia(id = "${id}9", mime = "image/webp", viewOnce = true))
+
+    @Test
+    fun aViewOncePhotoOpensOnceThenReadsOpenedHereAndOnARepeat() = runTest(dispatcher) {
+        val h = harness()
+        api.conversation(c)
+        val photo = viewOnce(1_000)
+        api.threads.getOrPut(c) { mutableListOf() } += photo
+        api.conversation(c, last = photo)
+        h.sync.reconcile("test")
+        h.sync.openThread(c)
+        runCurrent()
+        assertFalse(h.rows().single().let { ChatMapping.media(it)!!.opened })
+
+        val mediaId = photo.media!!.id!!
+        val link = h.sync.openViewOnce(c, photo.id, mediaId)
+        assertTrue(link.getOrThrow().url.startsWith("https://"))
+        assertTrue("opened from now on", ChatMapping.media(h.rows().single())!!.opened)
+
+        // Opened before (another phone of the account, say): the server says so, nothing is shown.
+        val again = h.sync.openViewOnce(c, photo.id, mediaId)
+        assertEquals(ProblemCodes.VIEW_ONCE_OPENED, (again.exceptionOrNull() as ApiError.Http).code)
+        assertTrue(ChatMapping.media(h.rows().single())!!.opened)
+    }
+
+    @Test
+    fun aViewOncePhotoNobodyOpenedInTimeReadsExpired() = runTest(dispatcher) {
+        val h = harness()
+        api.conversation(c)
+        val photo = viewOnce(1_000)
+        api.threads.getOrPut(c) { mutableListOf() } += photo
+        api.conversation(c, last = photo)
+        val mediaId = photo.media!!.id!!
+        api.viewOnceExpired += mediaId
+        h.sync.reconcile("test")
+        h.sync.openThread(c)
+        runCurrent()
+
+        assertTrue(h.sync.openViewOnce(c, photo.id, mediaId).isFailure)
+        val media = ChatMapping.media(h.rows().single())!!
+        assertTrue(media.expired)
+        assertFalse(media.opened)
+    }
+
+    @Test
+    fun theRecipientsOpeningReachesTheSendersBubbleOverRealtime() = runTest(dispatcher) {
+        val h = harness()
+        api.conversation(c)
+        val mine = viewOnce(1_000, from = ME)
+        api.threads.getOrPut(c) { mutableListOf() } += mine
+        api.conversation(c, last = mine)
+        h.sync.reconcile("test")
+        h.sync.openThread(c)
+        runCurrent()
+
+        h.sync.onEvent(RealtimeEvent.MessageOpened("1001", null, MessageOpenedEvent(c, mine.id)))
+        runCurrent()
+        assertTrue(ChatMapping.media(h.rows().single())!!.opened)
+        assertTrue("the sender never opens it", api.log.none { it.startsWith("open:") })
+    }
 
     @Test
     fun aRecoveredReconnectCostsNothingAndAnUnrecoveredOneOneListRead() = runTest(dispatcher) {

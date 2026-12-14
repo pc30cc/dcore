@@ -181,5 +181,6 @@ data class RestoreResult(
 @Serializable
 data class BoostRequest(val kind: BoostKind)
 
+/** [kind]: what runs (a start while one runs answers that one); absent from an older server: a boost. */
 @Serializable
-data class BoostStarted(val endsAt: Instant)
+data class BoostStarted(val endsAt: Instant, val kind: BoostKind = BoostKind.Boost)

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.billing.Catalogue
 import app.core.billing.PackOption
 import app.core.billing.PurchaseFailure
 import app.core.billing.PurchaseStep
@@ -67,6 +68,21 @@ private const val PACKS_PER_ROW = 3
 private val SWITCHED = listOf(WalletItem.Superlike, WalletItem.Boost)
 
 /**
+ * The switch's items: super likes and boosts when both are on sale (both
+ * while the catalogue loads), and spotlights after them when this store sells
+ * them. Empty when there is nothing to switch between.
+ */
+internal fun switchedItems(item: WalletItem, catalogue: Catalogue?): List<WalletItem> {
+    val items = when {
+        catalogue == null -> SWITCHED
+        SWITCHED.all { catalogue.packsFor(it).isNotEmpty() } ->
+            if (catalogue.packsFor(WalletItem.Spotlight).isNotEmpty()) SWITCHED + WalletItem.Spotlight else SWITCHED
+        else -> emptyList()
+    }
+    return if (item in items) items else emptyList()
+}
+
+/**
  * The packs of one consumable (m15), in a bottom sheet over the screen that
  * ran out: «سوپرلایک / بوست» when both are on sale, the title with how many
  * the account holds beside it, the packs (the count and the store's price),
@@ -101,12 +117,12 @@ fun PacksContent(state: StoreUiState, actions: StoreActions, modifier: Modifier 
             return@Column
         }
         val catalogue = state.catalogue
-        val switchable = item in SWITCHED && (catalogue == null || SWITCHED.all { catalogue.packsFor(it).isNotEmpty() })
-        if (switchable) {
+        val switched = switchedItems(item, catalogue)
+        if (switched.isNotEmpty()) {
             SegmentedControl(
-                options = listOf(brandString(R.string.packs_tab_superlike), brandString(R.string.packs_tab_boost)),
-                selected = SWITCHED.indexOf(item),
-                onSelect = { actions.selectItem(SWITCHED[it]) },
+                options = switched.map { brandString(it.packsTab()) },
+                selected = switched.indexOf(item),
+                onSelect = { actions.selectItem(switched[it]) },
                 enabled = !state.busy,
             )
             Spacer(Modifier.height(PacksLayout.underTabs))

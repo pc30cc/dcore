@@ -125,5 +125,36 @@
       2,
       3
     ]
-  }
+  },
+  "announcements": [
+    {
+      "id": 7,
+      "kind": "dialog",
+      "title": "Voice prompts are here",
+      "body": "Answer a prompt with your voice and let people hear you before you match.\nFind them in your profile.",
+      "action": "Try it",
+      "link": {
+        "to": "profile_edit"
+      },
+      "startsAt": "2026-12-10T08:00:00.000Z",
+      "endsAt": "2026-12-24T08:00:00.000Z",
+      "dismissible": true,
+      "plans": "any",
+      "minVersion": 42
+    },
+    {
+      "id": 5,
+      "kind": "banner",
+      "title": "Plus is 30% off this week",
+      "body": "See who liked you and rewind your last pass.",
+      "link": {
+        "to": "plans",
+        "plan": "plus"
+      },
+      "startsAt": "2026-12-08T00:00:00.000Z",
+      "endsAt": "2026-12-15T00:00:00.000Z",
+      "dismissible": false,
+      "plans": "free"
+    }
+  ]
 }

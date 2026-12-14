@@ -60,6 +60,12 @@ class PushRouter(
     /** Set by the app: the support inbox's dot. */
     @Volatile var support: SupportPushHandler? = null
 
+    /** Set by the app: a like came, with the account's count when the push carried one (the Likes tab reloads). */
+    @Volatile var likes: ((total: Int?) -> Unit)? = null
+
+    /** Set by the app: a report this account filed was decided (the reports page reloads). */
+    @Volatile var reports: (() -> Unit)? = null
+
     /**
      * Handles one push. [title] and [body] are the server's notification
      * text (absent for data-only pushes). Returns what was done, for the log
@@ -94,6 +100,15 @@ class PushRouter(
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }
+            is PushData.Nudge -> {
+                // Already in that conversation: nothing to remind of.
+                if (chat.isViewing(push.conversationId)) {
+                    PushHandled.OnScreen
+                } else {
+                    notifications.show(push, title, body)
+                    PushHandled.Shown
+                }
+            }
             is PushData.NewRequest -> {
                 chat.requestArrived()
                 notifications.show(push, title, body)
@@ -112,7 +127,17 @@ class PushRouter(
                     PushHandled.Shown
                 }
             }
-            is PushData.NewLike, PushData.AccountNotice, is PushData.Offer -> {
+            is PushData.NewLike -> {
+                likes?.invoke(push.total.takeIf { it > 0 })
+                notifications.show(push, title, body)
+                PushHandled.Shown
+            }
+            is PushData.ReportOutcome -> {
+                reports?.invoke()
+                notifications.show(push, title, body)
+                PushHandled.Shown
+            }
+            PushData.AccountNotice, is PushData.Offer, is PushData.Social, PushData.ReferralReward -> {
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }

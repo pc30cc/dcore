@@ -59,8 +59,8 @@ class CallChatPartsTest {
     @Test
     fun bothAllowingCallsGivesVoiceAndVideo() {
         show { CallHeaderButtons(CallHeaderState("Negar", both = true, switches = on, active = true), onCall = { calls += it.wire }, onOpenSettings = { calls += "settings" }) }
-        compose.onNodeWithContentDescription("Voice call with ⁨Negar⁩").performClick()
-        compose.onNodeWithContentDescription("Video call with ⁨Negar⁩").performClick()
+        compose.onNodeWithContentDescription("Voice call with \u2068Negar\u2069").performClick()
+        compose.onNodeWithContentDescription("Video call with \u2068Negar\u2069").performClick()
         assertEquals(listOf("audio", "video"), calls)
     }
 
@@ -74,7 +74,7 @@ class CallChatPartsTest {
     @Test
     fun withoutBothConsentsTheHeaderOpensTheSettings() {
         show { CallHeaderButtons(CallHeaderState("Negar", both = false, switches = on, active = true), onCall = { calls += it.wire }, onOpenSettings = { calls += "settings" }) }
-        compose.onNodeWithContentDescription("Calls are off with ⁨Negar⁩. Tap to change.").performClick()
+        compose.onNodeWithContentDescription("Calls are off with \u2068Negar\u2069. Tap to change.").performClick()
         assertEquals(listOf("settings"), calls)
     }
 
@@ -92,7 +92,7 @@ class CallChatPartsTest {
     fun theSwitchSaysWhereItStandsForBoth() {
         show { CallSettingsContent(settings(allowMe = true, allowPeer = false), onToggle = { calls += "toggle:$it" }, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
         compose.onNodeWithTag(CallTags.CONSENT).assertIsOn()
-        compose.onNodeWithText("⁨Negar⁩ hasn't allowed calls yet.").assertIsDisplayed()
+        compose.onNodeWithText("\u2068Negar\u2069 hasn't allowed calls yet.").assertIsDisplayed()
         compose.onNodeWithTag(CallTags.CONSENT).performClick()
         assertEquals(listOf("toggle:false"), calls)
     }

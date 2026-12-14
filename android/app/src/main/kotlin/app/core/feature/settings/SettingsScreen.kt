@@ -1,5 +1,6 @@
 package app.core.feature.settings
 
+import app.core.feature.card.UnitChoice
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,6 +52,9 @@ import app.core.brand.AppBrand
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.auth.PhoneNumbers
+import app.core.feature.chat.rememberChatClock
+import app.core.feature.onboarding.CoarseLocation
+import app.core.feature.profile.planDateLine
 import app.core.feature.profile.planValue
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
@@ -58,8 +62,9 @@ import app.core.i18n.Digits
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
-import app.core.model.SettingsPatch
+import app.core.model.AccountLocation
 import app.core.model.UiConfig
+import app.core.store.ExternalSignIn
 import app.core.store.RatingOutcome
 import app.core.store.UpdateCheck
 import app.core.store.UpdateMode
@@ -73,31 +78,65 @@ import app.core.ui.components.SettingsRow
 import app.core.ui.components.TemplatePicker
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /** The sheet open over Settings, kept across a configuration change. */
-private enum class SettingsSheet { Language, Notifications, Privacy, Account, Help, Legal, Licences }
+private enum class SettingsSheet { Language, Location, Units, HomeCity, TravelCity, Notifications, Privacy, Account, Help, Legal, Licences }
 
 /**
  * Settings (m18), a screen of its own over the tabs: the template picker as
- * the first group (the stored choice is checked, never the template drawn),
- * then «زبان» (with the language), «اعلان‌ها», «حریم خصوصی و ایمنی»;
+ * the first group (the stored choice is checked, not the template drawn,
+ * unless its switch follows the phone's dark mode),
+ * then «زبان» (with the language), «موقعیت» (the city, or the trip's),
+ * «واحدها» (automatic, kilometres or miles), «اعلان‌ها», «حریم خصوصی و ایمنی»;
  * «حساب», «اشتراک» (with the plan); «کمک و پشتیبانی», «قوانین و حریم
  * خصوصی»; «خروج از حساب» and «حذف حساب» in `--error`; the version under
  * them. Rows are 52 dp, titles only, a chevron on the rows that open
  * something; each opens a sheet (or the plans, or [onDelete]).
  */
 @Composable
-fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Unit = {}) {
+fun SettingsRoute(
+    onBack: () -> Unit,
+    onDelete: () -> Unit,
+    onSupport: () -> Unit = {},
+    onSafety: () -> Unit = {},
+    onPhone: (() -> Unit)? = null,
+    onReports: (() -> Unit)? = null,
+    onBlocked: (() -> Unit)? = null,
+    onStanding: (() -> Unit)? = null,
+    onQuestions: (() -> Unit)? = null,
+) {
     val graph = LocalAppGraph.current
     val model: SettingsModel = viewModel(
-        factory = viewModelFactory { initializer { SettingsModel(graph.api, graph.auth, graph.clock, graph.preferences::signedInAs, graph.offersConsent) } },
+        factory = viewModelFactory {
+            initializer {
+                SettingsModel(
+                    graph.api,
+                    graph.auth,
+                    graph.clock,
+                    graph.preferences::signedInAs,
+                    graph.offersConsent,
+                    onPlaceChanged = { graph.deck.filtersChanged() },
+                    onSnoozeChanged = { graph.deck.filtersChanged() },
+                    phone = graph.preferences::phone,
+                )
+            }
+        },
     )
     val state by model.state.collectAsStateWithLifecycle()
+    // Each time the screen comes back (from the number change too).
+    LaunchedEffect(model) { model.readIdentity() }
+    val googleModel: GoogleLinkModel = viewModel { GoogleLinkModel(graph.api, if (AppBrand.supportsGoogleSignIn) graph.auth.externalSignIn else ExternalSignIn.None) }
+    val google by googleModel.state.collectAsStateWithLifecycle()
+    val googleText = google.message?.let { brandString(it.text) }
+    val place by model.place.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
     val templates by graph.templates.state.collectAsStateWithLifecycle()
+    val drawnTemplate by graph.templates.effective.collectAsStateWithLifecycle()
     val supportUnread by graph.support.unread.collectAsStateWithLifecycle()
+    val unitChoice by graph.unitChoice.collectAsStateWithLifecycle()
     LaunchedEffect(graph) { graph.entitlements.ensure() }
     val paywall = LocalPaywall.current
     val activity = LocalActivity.current
@@ -115,7 +154,12 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
             when (event) {
                 is SettingsEvent.Notice -> snackbar.showSnackbar(notices(event.text))
                 is SettingsEvent.Open -> runCatching { uri.openUri(event.url) }
-                SettingsEvent.NeedsPlan -> paywall.plans(PaywallEntry.INCOGNITO)
+                is SettingsEvent.NeedsPlan -> paywall.plans(event.entry)
+                SettingsEvent.PlaceSaved -> if (sheet == SettingsSheet.HomeCity || sheet == SettingsSheet.TravelCity) sheet = SettingsSheet.Location
+                SettingsEvent.PickCity -> {
+                    model.place.clearSearch()
+                    sheet = SettingsSheet.HomeCity
+                }
             }
         }
     }
@@ -136,6 +180,7 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
                 TemplatePicker(
                     choice = templates.choice,
                     offered = (templates.ui ?: UiConfig.Default).templates,
+                    drawn = drawnTemplate,
                     onChoose = graph.templates::setChoice,
                 )
                 SettingsGroup {
@@ -144,6 +189,23 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
                         value = brandString(AppLocales.current(context).nameRes()),
                         minHeight = SettingsLayout.row,
                         onClick = { sheet = SettingsSheet.Language },
+                    )
+                    SettingsRow(
+                        brandString(R.string.settings_location),
+                        value = placeValue(place.location),
+                        divider = true,
+                        minHeight = SettingsLayout.row,
+                        onClick = {
+                            model.ensureLoaded()
+                            sheet = SettingsSheet.Location
+                        },
+                    )
+                    SettingsRow(
+                        brandString(R.string.settings_units),
+                        value = brandString(unitsValue(unitChoice)),
+                        divider = true,
+                        minHeight = SettingsLayout.row,
+                        onClick = { sheet = SettingsSheet.Units },
                     )
                     SettingsRow(brandString(R.string.settings_notifications), divider = true, minHeight = SettingsLayout.row, onClick = {
                         model.ensureLoaded()
@@ -163,6 +225,7 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
                     )
                     SettingsRow(
                         brandString(R.string.me_plan),
+                        subtitle = planDateLine(entitlements),
                         value = planValue(entitlements, config?.planNames.orEmpty()),
                         divider = true,
                         minHeight = SettingsLayout.row,
@@ -203,10 +266,54 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
     // Notifications switched on while the phone does not allow them (Android 13+): ask it too.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val close = { sheet = null }
+    // The phone's position for «از جای من استفاده کن»: undispatched, so the row shows the wait on this very tap; leaving
+    // the screen ends the request.
+    val locate: () -> Unit = {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { model.place.locate { CoarseLocation.current(context.applicationContext) } }
+    }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) locate() else model.place.couldNotLocate()
+    }
+    val travelIncluded = entitlements?.features?.travelMode == true
+    val clock = rememberChatClock()
     when (sheet) {
+        SettingsSheet.Units -> UnitsSheet(unitChoice, onDismiss = close) { choice ->
+            sheet = null
+            graph.chooseUnits(choice)
+        }
         SettingsSheet.Language -> LanguageSheet(AppLocales.chosen(context), onDismiss = close) { choice ->
             sheet = null
             activity?.let { AppLocales.choose(it, choice) }
+        }
+        SettingsSheet.Location -> LocationSheet(
+            place,
+            until = { at -> clock.day(clock.date(at), clock.date(graph.clock.now())) },
+            onDismiss = close,
+            onUseLocation = {
+                if (CoarseLocation.permitted(context)) locate() else askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            },
+            onPickCity = {
+                model.place.clearSearch()
+                sheet = SettingsSheet.HomeCity
+            },
+            onTravel = {
+                if (travelIncluded) {
+                    model.place.clearSearch()
+                    sheet = SettingsSheet.TravelCity
+                } else {
+                    paywall.plans(PaywallEntry.TRAVEL)
+                }
+            },
+            onEndTravel = model.place::endTravel,
+        )
+        SettingsSheet.HomeCity, SettingsSheet.TravelCity -> {
+            val travel = sheet == SettingsSheet.TravelCity
+            PlaceCitySheet(
+                place,
+                travel = travel,
+                onDismiss = { sheet = SettingsSheet.Location },
+                onSearch = model.place::search,
+            ) { city, days -> if (travel) model.place.startTravel(city, days) else model.place.setHome(city) }
         }
         SettingsSheet.Notifications -> {
             val askIfBlocked = {
@@ -224,12 +331,29 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
                     if (on) askIfBlocked()
                     model.setOffers(on)
                 },
-            ) { matches, messages ->
-                if (matches == true || messages == true) askIfBlocked()
-                model.setNotifications(matches, messages)
+            ) { patch ->
+                if (listOf(patch.matches, patch.likes, patch.messages, patch.calls).any { it == true }) askIfBlocked()
+                model.setNotifications(patch)
             }
         }
-        SettingsSheet.Privacy -> PrivacySheet(state.settings, loaded = state.loaded, incognitoIncluded = entitlements?.features?.incognito == true, onDismiss = close) { patch ->
+        SettingsSheet.Privacy -> PrivacySheet(
+            state.settings,
+            loaded = state.loaded,
+            incognitoIncluded = entitlements?.features?.incognito == true,
+            onDismiss = close,
+            onBlocked = onBlocked?.let { open ->
+                {
+                    sheet = null
+                    open()
+                }
+            },
+            onStanding = onStanding?.let { open ->
+                {
+                    sheet = null
+                    open()
+                }
+            },
+        ) { patch ->
             if (patch.incognito == true && entitlements?.features?.incognito != true) {
                 paywall.plans(PaywallEntry.INCOGNITO)
             } else {
@@ -237,8 +361,25 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
             }
         }
         SettingsSheet.Account -> AccountSheet(
+            phone = state.phone,
+            google = google.methods?.google,
+            onGoogle = if (googleModel.offered) {
+                { activity?.let(googleModel::tapped) }
+            } else {
+                null
+            },
+            onPhone = onPhone?.let { open ->
+                {
+                    sheet = null
+                    open()
+                }
+            },
+            googleNote = googleText,
             exporting = state.exporting,
-            onDismiss = close,
+            onDismiss = {
+                googleModel.messageShown()
+                close()
+            },
             onExport = model::export,
             onSignOutEverywhere = {
                 sheet = null
@@ -251,6 +392,22 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
             onSupport = {
                 sheet = null
                 onSupport()
+            },
+            onSafety = {
+                sheet = null
+                onSafety()
+            },
+            onReports = onReports?.let { open ->
+                {
+                    sheet = null
+                    open()
+                }
+            },
+            onQuestions = onQuestions?.let { open ->
+                {
+                    sheet = null
+                    open()
+                }
             },
             onDismiss = close,
             onEmail = { email ->
@@ -300,6 +457,28 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
         null -> Unit
     }
 
+    LaunchedEffect(sheet) { if (sheet == SettingsSheet.Account) googleModel.read() }
+    // With the Account sheet open the note is drawn in the sheet (it covers
+    // the snackbar) and cleared when the sheet closes; otherwise it is
+    // cleared at once and shown from the screen's scope: clearing it ends
+    // this effect, which must not take the snackbar with it.
+    LaunchedEffect(googleText, sheet) {
+        if (googleText != null && sheet != SettingsSheet.Account) {
+            googleModel.messageShown()
+            scope.launch { snackbar.showSnackbar(googleText) }
+        }
+    }
+    if (google.confirmUnlink) {
+        AppDialog(
+            title = brandString(R.string.google_unlink_title),
+            body = brandString(R.string.google_unlink_body),
+            confirm = brandString(R.string.google_unlink_confirm),
+            onConfirm = googleModel::unlink,
+            dismiss = brandString(R.string.google_unlink_keep),
+            onDismiss = googleModel::cancelUnlink,
+        )
+    }
+
     confirmSignOut?.let { everywhere ->
         AppDialog(
             title = brandString(if (everywhere) R.string.settings_sign_out_all_title else R.string.dialog_sign_out_title),
@@ -315,6 +494,13 @@ fun SettingsRoute(onBack: () -> Unit, onDelete: () -> Unit, onSupport: () -> Uni
             destructive = false,
         )
     }
+}
+
+/** The «موقعیت» row's value: the trip's city while one runs, else the home city. */
+@Composable
+private fun placeValue(location: AccountLocation?): String? {
+    val travel = location?.travel
+    return if (travel != null) brandString(R.string.settings_location_travel_value, travel.city.name) else location?.city?.name
 }
 
 /** A string resource by id, in the screen's language, for notices raised outside composition. */
@@ -361,4 +547,5 @@ internal object SettingsLayout {
     val groupGap = 12.dp
     val row = 52.dp
     val versionTop = 2.dp
+    val noteBottom = 8.dp
 }

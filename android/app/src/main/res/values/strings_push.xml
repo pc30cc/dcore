@@ -36,4 +36,26 @@
     <string name="push_support_body">Tap to read the answer.</string>
     <string name="push_offer_title">An offer for you</string>
     <string name="push_offer_body">Tap to see it.</string>
+
+    <!-- The date check-in channel. -->
+    <string name="push_channel_safety">Date check-ins</string>
+    <string name="push_channel_safety_about">A reminder to check in during a date you planned.</string>
+    <string name="push_social_wave_title">Someone waved at you</string>
+    <string name="push_social_wave_body">Wave back to start chatting.</string>
+    <string name="push_social_plan_request_title">Someone wants to join your plan</string>
+    <string name="push_social_plan_request_body">See who asked and answer.</string>
+    <string name="push_social_plan_accepted_title">You’re in</string>
+    <string name="push_social_plan_accepted_body">The host said yes. Agree on the details in your chat.</string>
+    <string name="push_social_plan_cancelled_title">A plan was cancelled</string>
+    <string name="push_social_plan_cancelled_body">The host called off a plan you were going to.</string>
+    <string name="push_referral_reward_title">Your invite worked</string>
+    <string name="push_referral_reward_body">Someone joined with your invite. Your reward is in your wallet.</string>
+    <!-- A report this account filed was decided; it names nobody and never says which action. -->
+    <string name="push_report_title">Your report was reviewed</string>
+    <string name="push_report_actioned_body">Thanks for reporting. We looked into it and took action.</string>
+    <string name="push_report_reviewed_body">Thanks for reporting. We looked into it and didn’t find a breach of our rules this time. You can always block someone.</string>
+    <string name="push_nudge_turn_title">A conversation is waiting for you</string>
+    <string name="push_nudge_turn_body">It’s your turn to reply.</string>
+    <string name="push_nudge_match_title">Say hello</string>
+    <string name="push_nudge_match_body">Your new match is waiting for a first message.</string>
 </resources>

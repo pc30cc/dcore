@@ -4,6 +4,7 @@ import app.core.brand.AppBrand
 import app.core.model.AuthMethod
 import app.core.model.UiConfig
 import app.core.model.WelcomeConfig
+import app.core.model.ProfileLinksConfig
 import app.core.model.AuthOptions
 import app.core.model.BillingPeriod
 import app.core.model.CallSwitches
@@ -55,6 +56,9 @@ internal object SampleData {
 
     /** The phone number of the existing sample account; any other valid number makes a new one. */
     const val KNOWN_PHONE = "+989120000000"
+
+    /** Another account's number: a number change to it is refused (409 `conflict`). */
+    const val TAKEN_PHONE = "+989120000001"
 
     const val ME: String = "aaaaaaaaaaaaa"
 
@@ -403,8 +407,9 @@ internal object SampleData {
                     CatalogEntry("other", t("موضوعی دیگر", "Something else", "Başka bir konu")),
                 ),
             ),
-            limits = Limits(messageMax = 2000),
+            limits = Limits(messageMax = 2000, quickPassMs = 1500),
             calls = CallSwitches(audio = true, video = true),
+            profileLinks = ProfileLinksConfig(instagram = true, spotify = true),
             ui = UiConfig.Default,
             welcome = welcomeImages.takeIf { it.isNotEmpty() }?.let { WelcomeConfig(images = it) },
         )

@@ -4,8 +4,6 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,11 +31,10 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.brand.AppBrand
 import app.core.i18n.brandString
-import app.core.i18n.screenLanguage
-import app.core.model.City
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppSwitch
 import app.core.ui.components.AppTextField
+import app.core.ui.components.CityList
 import app.core.ui.components.HelperLine
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.SecondaryButton
@@ -109,7 +106,6 @@ fun LocationStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: S
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CitySheet(state: OnboardingUiState, model: OnboardingViewModel, unavailable: Boolean, onDismiss: () -> Unit) {
-    val t = AppTheme.template
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(
             title = brandString(R.string.onboarding_location_city_title),
@@ -127,42 +123,14 @@ private fun CitySheet(state: OnboardingUiState, model: OnboardingViewModel, unav
                 state.cityQuery.trim().length >= 2 && !state.citySearching && state.cityResults.isEmpty() ->
                     HelperLine(brandString(R.string.onboarding_location_no_city), Modifier.padding(top = CityLayout.lineTop))
             }
-            // The country only tells cities apart when the results span more than one.
-            val countries = state.cityResults.mapNotNull { it.country?.takeIf(String::isNotBlank) }.distinct().size > 1
-            Column(Modifier.padding(top = CityLayout.listTop)) {
-                state.cityResults.forEachIndexed { index, city ->
-                    CityRow(city, showCountry = countries, enabled = !state.busy, Modifier.topHairline(index > 0)) { model.cityPicked(city) }
-                }
-            }
+            CityList(state.cityResults, enabled = !state.busy, Modifier.padding(top = CityLayout.listTop), onPick = model::cityPicked)
         }
-    }
-}
-
-@Composable
-private fun CityRow(city: City, showCountry: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val t = AppTheme.template
-    Row(
-        modifier.fillMaxWidth().heightIn(min = CityLayout.row).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CityLayout.rowGap),
-    ) {
-        Text(city.name, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
-        if (showCountry) displayCountry(city.country)?.let { Text(it, style = t.type.bodySm, color = t.colors.text3, maxLines = 1) }
     }
 }
 
 private object CityLayout {
     val lineTop = 8.dp
     val listTop = 8.dp
-    val row = 52.dp
-    val rowGap = 12.dp
-}
-
-@Composable
-private fun displayCountry(iso: String?): String? {
-    if (iso.isNullOrBlank()) return null
-    val language = screenLanguage()
-    return java.util.Locale.Builder().setRegion(iso).build().getDisplayCountry(java.util.Locale.forLanguageTag(language.tag)).ifBlank { null }
 }
 
 // MARK: - Notifications

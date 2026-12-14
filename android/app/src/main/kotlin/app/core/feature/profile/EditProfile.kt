@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -41,6 +42,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.call.callDuration
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.onboarding.PhotoGridView
@@ -50,9 +52,13 @@ import app.core.feature.onboarding.stepErrorText
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
+import app.core.feature.card.spotifyKindText
 import app.core.model.Catalog
 import app.core.model.FieldDef
 import app.core.model.OwnProfile
+import app.core.model.ProfileLinks
+import app.core.model.ProfileLinksConfig
+import app.core.model.TextState
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
 import app.core.ui.components.HelperLine
@@ -61,6 +67,7 @@ import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.TextAction
+import app.core.ui.components.TextActionKind
 import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -77,9 +84,28 @@ internal sealed interface EditSheet : java.io.Serializable {
     /** A different question in place of the one at [position]. */
     data class Change(val position: Int) : EditSheet
 
+    /** Another question to answer in one's own voice: the catalogue's voice questions. */
+    data object PickVoice : EditSheet
+
+    /** Recording [promptId]'s answer, in place of the voice answer at [position] (null: a new one). */
+    data class Voice(val promptId: Int, val position: Int?) : EditSheet
+
     data class Field(val fieldId: Int) : EditSheet
 
+    /** The sensitive-fields consent, asked before [fieldId]'s first answer. */
+    data class SensitiveAsk(val fieldId: Int) : EditSheet
+
+    /** Withdrawing that consent, which deletes the sensitive answers. */
+    data object SensitiveWithdraw : EditSheet
+
+    /** A name of one's own, offered only after the team replaced one. */
+    data object Name : EditSheet
+
     data object Job : EditSheet
+
+    data object Instagram : EditSheet
+
+    data object Spotify : EditSheet
 
     data object About : EditSheet
 }
@@ -100,7 +126,9 @@ fun EditProfileRoute(onBack: () -> Unit) {
     val graph = LocalAppGraph.current
     val model: EditProfileModel = viewModel(
         factory = viewModelFactory {
-            initializer { EditProfileModel(graph.api, graph.ownPhotos, graph.clock) { graph.config.config.value } }
+            initializer {
+                EditProfileModel(graph.api, graph.ownPhotos, graph.clock, VoiceAnswers(graph.promptRecorder, graph.promptUploads)) { graph.config.config.value }
+            }
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
@@ -168,6 +196,20 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                     .verticalScroll(rememberScrollState())
                     .padding(start = Space.gutter, end = Space.gutter, top = EditLayout.top, bottom = EditLayout.fade + navigation),
             ) {
+                val renamed = profile.nameRejectReason?.takeIf { it.isNotBlank() }
+                if (renamed != null) {
+                    SectionLabel(brandString(R.string.edit_name), Modifier.padding(bottom = EditLayout.labelBottom))
+                    SettingsGroup(Modifier.padding(bottom = EditLayout.sectionTop)) {
+                        SettingsRow(
+                            profile.name,
+                            subtitle = brandString(R.string.edit_name_replaced, renamed),
+                            value = brandString(R.string.edit_name_choose),
+                            minHeight = EditLayout.row,
+                            ownWords = true,
+                            onClick = { onOpen(EditSheet.Name) },
+                        )
+                    }
+                }
                 val count = photos.uploaded.size
                 SectionLabel(
                     brandString(R.string.edit_photos),
@@ -196,6 +238,7 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                         SettingsRow(
                             prompt.answer.orEmpty(),
                             overline = question,
+                            below = declinedLine(prompt.status, prompt.rejectReason)?.let { line -> { DeclinedLine(line) } },
                             titleLines = 2,
                             divider = index > 0,
                             minHeight = EditLayout.row,
@@ -203,8 +246,29 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                             onClick = { onOpen(EditSheet.Answer(prompt.promptId, prompt.position)) },
                         )
                     }
+                    val spoken = model.voicePrompts()
+                    spoken.forEachIndexed { index, prompt ->
+                        val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
+                        val length = callDuration(((prompt.audioMs ?: 0) + 999L) / 1_000, language)
+                        val line = when (prompt.status) {
+                            TextState.Checking -> R.string.edit_voice_review
+                            TextState.Rejected -> R.string.edit_voice_rejected
+                            else -> R.string.edit_voice_answer
+                        }
+                        SettingsRow(
+                            brandString(line, length),
+                            overline = question,
+                            below = prompt.rejectReason?.takeIf { prompt.status == TextState.Rejected && it.isNotBlank() }?.let { line -> { DeclinedLine(line) } },
+                            divider = index > 0 || prompts.isNotEmpty(),
+                            minHeight = EditLayout.row,
+                            onClick = { onOpen(EditSheet.Voice(prompt.promptId, prompt.position)) },
+                        )
+                    }
+                    val shown = prompts.isNotEmpty() || spoken.isNotEmpty()
                     val left = catalog.prompts.any { c -> c.category != VOICE && model.answered().none { it.promptId == c.id } }
-                    if (answered < max && left) AddRow(brandString(R.string.onboarding_prompts_add), divider = prompts.isNotEmpty()) { onOpen(EditSheet.Pick) }
+                    if (answered < max && left) AddRow(brandString(R.string.onboarding_prompts_add), divider = shown) { onOpen(EditSheet.Pick) }
+                    val voiceLeft = model.recordsVoice && catalog.prompts.any { c -> c.category == VOICE && model.answered().none { it.promptId == c.id } }
+                    if (answered < max && voiceLeft) AddRow(brandString(R.string.edit_voice_add), divider = shown || (answered < max && left)) { onOpen(EditSheet.PickVoice) }
                 }
 
                 SectionLabel(brandString(R.string.edit_about), Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom))
@@ -250,6 +314,17 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                     }
                     rows.forEachIndexed { index, row -> row(index > 0) }
                 }
+                if (profile.textState == TextState.Rejected) {
+                    val reason = profile.textRejectReason?.takeIf { it.isNotBlank() }
+                    HelperLine(
+                        if (reason != null) brandString(R.string.edit_text_rejected, reason) else brandString(R.string.edit_text_rejected_plain),
+                        Modifier.padding(top = EditLayout.errorTop),
+                        error = true,
+                    )
+                }
+
+                SensitiveSection(model, profile, onOpen)
+                LinksSection(profile.links ?: ProfileLinks(), model.links(), onOpen)
             }
         }
         // The page fades out under the bottom edge (`--bg` from 70 %).
@@ -263,7 +338,100 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
     }
 }
 
+/**
+ * «اطلاعات حساس»: the catalogue's special categories (religion, ...), each
+ * answered only once the person allows it (the sensitive-fields consent,
+ * asked on the first tap); while it is in effect, «پس گرفتن اجازه» withdraws
+ * it, which deletes these answers.
+ */
+@Composable
+private fun SensitiveSection(model: EditProfileModel, profile: OwnProfile, onOpen: (EditSheet) -> Unit) {
+    val fields = model.sensitiveFields()
+    if (fields.isEmpty()) return
+    val state by model.state.collectAsStateWithLifecycle()
+    val allowed = state.sensitiveConsent == true
+    val language = screenLanguage()
+    val separator = brandString(R.string.profile_list_separator)
+    val notSet = brandString(R.string.onboarding_fields_not_set)
+    val values = profile.fields.associateBy { it.fieldId }
+    SectionLabel(brandString(R.string.edit_sensitive), Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom))
+    SettingsGroup {
+        fields.forEachIndexed { index, field ->
+            SettingsRow(
+                field.label,
+                value = fieldValueText(field, values[field.id], language, separator) ?: notSet,
+                divider = index > 0,
+                minHeight = EditLayout.row,
+                onClick = { onOpen(if (allowed) EditSheet.Field(field.id) else EditSheet.SensitiveAsk(field.id)) },
+            )
+        }
+    }
+    HelperLine(brandString(R.string.edit_sensitive_note), Modifier.padding(top = EditLayout.labelBottom))
+    if (allowed) {
+        TextAction(
+            brandString(R.string.edit_sensitive_withdraw),
+            { onOpen(EditSheet.SensitiveWithdraw) },
+            Modifier.padding(top = EditLayout.rowPad),
+            kind = TextActionKind.Destructive,
+        )
+    }
+}
+
+/**
+ * «لینک‌ها»: Instagram and Spotify, each while the panel has it on; only the
+ * people the account has a conversation with see them.
+ */
+@Composable
+private fun LinksSection(own: ProfileLinks, on: ProfileLinksConfig, onOpen: (EditSheet) -> Unit) {
+    if (!on.instagram && !on.spotify) return
+    val notSet = brandString(R.string.onboarding_fields_not_set)
+    SectionLabel(brandString(R.string.edit_links), Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom))
+    SettingsGroup {
+        if (on.instagram) {
+            SettingsRow(
+                brandString(R.string.edit_link_instagram),
+                value = own.instagram?.let { "@$it" } ?: notSet,
+                minHeight = EditLayout.row,
+                ownWords = own.instagram != null,
+                modifier = Modifier.testTag(EditTags.INSTAGRAM),
+                onClick = { onOpen(EditSheet.Instagram) },
+            )
+        }
+        if (on.spotify) {
+            SettingsRow(
+                brandString(R.string.edit_link_spotify),
+                value = own.spotifyKind?.let { brandString(spotifyKindText(it)) } ?: notSet,
+                divider = on.instagram,
+                minHeight = EditLayout.row,
+                modifier = Modifier.testTag(EditTags.SPOTIFY),
+                onClick = { onOpen(EditSheet.Spotify) },
+            )
+        }
+    }
+    HelperLine(brandString(R.string.edit_links_note), Modifier.padding(top = EditLayout.labelBottom))
+}
+
+internal object EditTags {
+    const val INSTAGRAM = "edit.link.instagram"
+    const val SPOTIFY = "edit.link.spotify"
+    const val LINK_FIELD = "edit.link.field"
+}
+
 /** «یه سؤال دیگه»: the add mark and the label in `--primary`. */
+/** Under a declined answer: why, or that it was not approved; nothing otherwise. */
+@Composable
+private fun declinedLine(status: TextState, reason: String?): String? = when {
+    status != TextState.Rejected -> null
+    !reason.isNullOrBlank() -> brandString(R.string.edit_not_approved, reason)
+    else -> brandString(R.string.edit_not_approved_plain)
+}
+
+@Composable
+private fun DeclinedLine(text: String) {
+    val t = AppTheme.template
+    Text(text, style = t.type.bodySm, color = t.colors.error)
+}
+
 @Composable
 private fun AddRow(label: String, divider: Boolean, onClick: () -> Unit) {
     val t = AppTheme.template

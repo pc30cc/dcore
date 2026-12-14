@@ -15,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** The presigned PUT: the signed headers, the exact bytes, and nothing of the API's session. */
+/** The presigned PUT and GET: the signed headers, the exact bytes, and nothing of the API's session. */
 class HttpBlobTransportTest {
 
     private val target = UploadTarget(
@@ -57,6 +57,39 @@ class HttpBlobTransportTest {
             fail("expected no answer")
         } catch (e: ApiError.Network) {
             // retried by PhotoUploader with the same ticket
+        }
+    }
+
+    @Test
+    fun getReadsTheBytesWithoutTheSessionAndRefusesWhatIsTooLong() = runTest {
+        val url = "https://storage.example.com/private/m/1287390234923400001/1287390234923417850?X-Amz-Signature=abc"
+        val recording = ByteArray(1_000) { it.toByte() }
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals(url, request.url.toString())
+            assertNull("no session on a storage download", request.headers[HttpHeaders.Authorization])
+            respond(recording, HttpStatusCode.OK)
+        }
+        assertArrayEquals(recording, HttpBlobTransport(engine).get(url, maxBytes = 1_000))
+        try {
+            HttpBlobTransport(engine).get(url, maxBytes = 999)
+            fail("expected a refusal: longer than asked")
+        } catch (e: ApiError.Http) {
+            assertEquals(413, e.status)
+        }
+        val gone = MockEngine { respond("<Error>NoSuchKey</Error>", HttpStatusCode.NotFound) }
+        try {
+            HttpBlobTransport(gone).get(url, maxBytes = 1_000)
+            fail("expected a refusal")
+        } catch (e: ApiError.Http) {
+            assertEquals(404, e.status)
+        }
+        val down = MockEngine { throw java.io.IOException("connection reset") }
+        try {
+            HttpBlobTransport(down).get(url, maxBytes = 1_000)
+            fail("expected no answer")
+        } catch (e: ApiError.Network) {
+            // the player says so; a tap tries again
         }
     }
 }

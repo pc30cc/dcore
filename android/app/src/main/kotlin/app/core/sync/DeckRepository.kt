@@ -267,10 +267,18 @@ class DeckRepository(
         else -> DeckStatus.Failed
     }
 
-    /** A pass on [card] (from the deck or the likes list): it leaves with the next batch. */
-    fun pass(card: ProfileCard) {
+    /** The people whose whole profile was opened: their next swipe says so (a profile view). */
+    private val openedIds = java.util.Collections.synchronizedSet(mutableSetOf<PublicUid>())
+
+    /** The whole profile of [card] was opened (the deck's details, a list's profile). */
+    fun opened(card: ProfileCard) {
+        openedIds += card.id
+    }
+
+    /** A pass on [card] (from the deck or the likes list): it leaves with the next batch; [quick]: soon after it came on top. */
+    fun pass(card: ProfileCard, quick: Boolean = false) {
         queue.remove(card.id)
-        outbox.pass(card.id)
+        outbox.pass(card.id, opened = openedIds.remove(card.id), quick = quick)
         lastPassed = card
         afterSwipe()
     }
@@ -284,7 +292,8 @@ class DeckRepository(
      */
     fun drop(card: ProfileCard, pass: Boolean = false) {
         queue.remove(card.id)
-        if (pass) outbox.pass(card.id, rewindable = false)
+        val opened = openedIds.remove(card.id)
+        if (pass) outbox.pass(card.id, rewindable = false, opened = opened)
         if (lastPassed?.id == card.id) lastPassed = null
         afterSwipe()
     }
@@ -304,7 +313,7 @@ class DeckRepository(
         val wasQueued = queue.remove(card.id) != null
         lastPassed = null
         afterSwipe()
-        val swipe = Swipe(card.id, action, item, comment?.trim()?.takeIf { it.isNotEmpty() })
+        val swipe = Swipe(card.id, action, item, comment?.trim()?.takeIf { it.isNotEmpty() }, opened = true.takeIf { openedIds.remove(card.id) })
         val outcome = try {
             val result = outbox.sendNow(swipe)
             val mine = result.results.firstOrNull { it.target == card.id }
