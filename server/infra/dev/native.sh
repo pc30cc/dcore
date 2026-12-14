@@ -209,10 +209,19 @@ provision_postgres() {
   psql_super postgres -c "ALTER ROLE postgres PASSWORD '$PG_SUPERUSER_PASSWORD'"
   psql_super postgres <<SQL
 DO \$\$
+DECLARE
+  r text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$APP_DB_USER') THEN
     CREATE ROLE "$APP_DB_USER" LOGIN CREATEDB PASSWORD '$APP_DB_PASSWORD';
   END IF;
+  -- The group roles the migrations grant to, made up front as deploy/postgres/roles.sh does,
+  -- so test files running in parallel never race to create them.
+  FOREACH r IN ARRAY ARRAY['app_rw', 'app_ro', 'app_maint'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+    END IF;
+  END LOOP;
 END
 \$\$;
 -- Behind PgBouncer in transaction mode a client cannot set these per session;
