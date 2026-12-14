@@ -80,5 +80,12 @@ jobs:
       - name: Build
         run: pnpm --filter @app/shared --filter @app/config --filter @app/db --filter @app/api --filter @app/worker build
 
+      # Every package's suites in parallel, but for the worker's timing files (SQL p95 budgets), which run alone
+      # next, so the runner's other suites do not compete with what they measure.
       - name: Test
         run: pnpm test
+        env:
+          TIMING_TESTS: apart
+
+      - name: Timing tests (alone)
+        run: pnpm --filter @app/worker exec vitest run test/deckRefill.test.ts
