@@ -70,8 +70,12 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   every Centrifugo connection of the person; a failure throws, so BullMQ
  *   retries it. No statement.
  *
- * Conversation media (`m/<matchId>/`) does not exist yet; its deletion
- * belongs with chat media.
+ * Conversation media (`m/<matchId>/`, the recordings and photos of image
+ * and voice messages): the purge queues one `chat/media-purge` per
+ * conversation it purged (`chatMedia.ts`); `unmatch-purge` deletes its
+ * conversation's files itself after the rows (`unmatch.ts`); and the
+ * partitions job deletes an expired month's files before it drops that
+ * month (`chatRetention.ts`).
  */
 
 const DAY_MS = 86_400_000;

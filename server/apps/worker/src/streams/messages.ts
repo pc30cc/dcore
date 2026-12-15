@@ -4,6 +4,7 @@ import { countEventsByDay, parseMessageEntry, StreamEntryError, utcDay, type Sto
 import type { JobContext } from '../queues/types.js';
 import type { BatchResult } from './batch.js';
 import type { StreamDelivery } from './consumer.js';
+import { withPartitionRepair } from './partitions.js';
 
 /**
  * The writer of `wb:msg` (batch mode): one statement per batch, the
@@ -13,8 +14,13 @@ import type { StreamDelivery } from './consumer.js';
  * Everything the people of the conversation needed was done when the
  * message was sent (published, counted, pushed); this only makes it
  * durable. A batch of new entries that inserted fewer rows than it carried
- * points at colliding ids and is logged as an error (a replay of claimed
- * or own pending entries inserts fewer by design).
+ * points at colliding ids and is logged as an error, and the rows it
+ * missed are counted in the stream's record (`shortfall`; a replay of
+ * claimed or own pending entries, or an entry retried on its own after its
+ * batch failed (`split`), inserts fewer by design). A row whose
+ * month has no partition yet has it made (a past month too, within the
+ * retention), and the batch is tried again (`./partitions.ts`); an entry
+ * retried alone after such a batch does not repair again.
  *
  * A malformed entry (only a bug can make one: the API validated every
  * field) is dead-lettered without its body; a database outage only pauses
@@ -50,9 +56,14 @@ export function messageBatchHandler(context: JobContext, stats?: MessageBatchSta
     if (messages.length === 0) return { poison };
     // The same message twice in one batch (a replay that met its original) is one row.
     const unique = [...new Map(messages.map((m) => [`${m.matchId}:${m.id}`, m])).values()];
-    const inserted = await insertMessages(services.pg, unique);
+    const inserted = await withPartitionRepair(context, () => insertMessages(services.pg, unique), {
+      times: () => unique.map((m) => idTime(m.id).getTime()),
+      repair: !entries.some((entry) => entry.waited),
+    });
     const fresh = entries.every((entry) => entry.source === 'new');
-    if (fresh && inserted < unique.length) {
+    // Only the batch's own first insert: a split re-run may find its row written by the batch's attempt.
+    const shortfall = fresh && !entries.some((entry) => entry.split) ? Math.max(0, unique.length - inserted) : 0;
+    if (shortfall > 0) {
       log.error({ inserted, expected: unique.length, batch: entries.length }, 'message batch inserted fewer rows than it carried: colliding ids?');
     }
     if (fresh) countMessages(context, unique);
@@ -62,7 +73,7 @@ export function messageBatchHandler(context: JobContext, stats?: MessageBatchSta
       stats.inserted += inserted;
       stats.statements = (stats.statements ?? 0) + 1;
     }
-    return { poison };
+    return { poison, shortfall };
   };
 }
 

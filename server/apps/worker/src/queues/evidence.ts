@@ -1,4 +1,13 @@
-import { chatEvidenceRecordings, configNumber, deleteDecidedRequests, expireMessageRequests, fileReport, isTransientDatabaseError, writeChatEvidence } from '@app/db';
+import {
+  chatEvidenceRecordings,
+  configNumber,
+  deleteDecidedRequests,
+  expireMessageRequests,
+  fileReport,
+  isTransientDatabaseError,
+  markReportEvidence,
+  writeChatEvidence,
+} from '@app/db';
 import { idTime, realtimeEnvelope, reportContext, reportCopiesChat, userChannel } from '@app/shared';
 import {
   ACCOUNT_QUEUE,
@@ -39,7 +48,12 @@ import type { JobContext } from './types.js';
  *   voice messages copied keep their recordings: each file is copied to
  *   the report (`e/<report>/<mediaId>`), so the report can be listened to
  *   whatever happens to the conversation; a recording already gone (taken
- *   back, purged) is not there to copy.
+ *   back, purged) is not there to copy. Only then is the filing's evidence
+ *   complete: the job marks its snapshot (`filesAtMs`) and sets the
+ *   report's `evidence_at` (unless another chat filing of the report is not
+ *   complete yet; its own job sets it), which the unmatch purge waits for.
+ *   A retry, or the daily sweep's run again, copies what is missing and
+ *   completes it.
  * - `report-file`: a report accepted while PostgreSQL could not take it,
  *   filed with its own id once it can (its block's Valkey side and events
  *   follow, as the API does them; then its evidence).
@@ -177,6 +191,8 @@ export async function reportEvidenceJob(job: Job, context: JobContext, now: () =
   let recordings: number;
   try {
     recordings = await copyEvidenceRecordings(context, data.reportId, data.filingId);
+    // The snapshot and its files are there: the evidence is complete.
+    await markReportEvidence(services.pg, data.reportId, data.filingId);
   } catch (error) {
     if (isTransientDatabaseError(error)) return later(job, context, OUTAGE_RECHECK_MS);
     throw error;

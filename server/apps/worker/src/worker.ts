@@ -26,9 +26,11 @@ export interface StreamConsumerDefinition
 }
 
 /** A write-behind stream consumer in batch mode (one statement per batch). */
-export interface BatchConsumerDefinition extends Omit<BatchConsumerOptions, 'redis' | 'consumer' | 'handler' | 'log' | 'probe'> {
+export interface BatchConsumerDefinition extends Omit<BatchConsumerOptions, 'redis' | 'consumer' | 'handler' | 'log' | 'probe' | 'outside'> {
   kind: 'batch';
   handler(entries: readonly StreamDelivery[], context: JobContext): Promise<BatchResult | void>;
+  /** The entries that can never be written among those a `waiting` failure keeps pending (the consumer's `outside`). */
+  outside?: ((entries: readonly StreamDelivery[], context: JobContext) => Promise<readonly string[]>) | undefined;
   /** Resolves once the database answers again, after a failure classified `unavailable`. */
   probe?: ((context: JobContext) => Promise<unknown>) | undefined;
 }
@@ -163,6 +165,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
           consumer: config.workerId,
           log,
           handler: (entries) => definition.handler(entries, { ...context, log }),
+          outside: definition.outside ? (entries) => definition.outside!(entries, { ...context, log }) : undefined,
           probe,
         }),
       );

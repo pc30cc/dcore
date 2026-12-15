@@ -13,6 +13,7 @@ import {
   type StreamDelivery,
   type StreamEntry,
 } from './consumer.js';
+import { consumerRecord } from './record.js';
 
 /**
  * The batch mode of the stream consumer, for the write-behind streams
@@ -37,6 +38,18 @@ import {
  *     (XAUTOCLAIM) after `claimIdleMs`, and goes to the dead-letter stream
  *     after `maxDeliveries` (0: never; past `alertDeliveries` it is logged
  *     as an error on every delivery instead).
+ *   A failure that waits on the database rather than on the entry
+ *   (`waiting`: a row whose partition is not made yet) is `failed` too,
+ *   but logged once per batch with the number of entries it keeps pending,
+ *   never once per entry; when the whole batch failed so, its entries are
+ *   retried one by one marked `waited`, and the handler does not repeat
+ *   its repair for each. Every entry retried on its own after its batch
+ *   failed is marked `split` (the batch may have written its row). An
+ *   entry such a failure keeps pending that was delivered `outsideAfter`
+ *   times (5) is shown to `outside`: the ones it names can never be written
+ *   (no partition will ever take their row) and go to the dead-letter
+ *   stream (reason `rejected`), with one error line per batch, so the
+ *   watermark moves on.
  *   The handler may also name entries it can never write (malformed): those
  *   go to the dead letters at once. Dead letters (`MAXLEN ~ 100000`) leave
  *   out the fields named in `redactFields` (free text).
@@ -48,6 +61,11 @@ import {
  *   It is `id_floor(t - marginMs)`, t the time of the oldest entry not yet
  *   written (pending, or delivered next), or Valkey's clock when there is
  *   none; the margin covers an id minted a moment before its XADD.
+ * - With `recordKey` it keeps the consumers' record (`ops:wb:<stream>`,
+ *   `./record.ts`): the last flush, the highest delivery count still
+ *   pending after each claim pass, and the rows a fresh batch's insert
+ *   missed (the handler's `shortfall`, never counted for a split re-run),
+ *   per day.
  *
  * The group is created reading from the start of the stream (`0`), so
  * entries appended before the group existed (after a Valkey loss, the API
@@ -57,6 +75,8 @@ import {
 export interface BatchResult {
   /** Entries that can never be written (malformed): dead-lettered now. */
   poison?: readonly string[] | undefined;
+  /** Rows a batch of new entries carried that its insert did not write (counted in the record per day). */
+  shortfall?: number | undefined;
 }
 
 export interface BatchConsumerOptions {
@@ -75,6 +95,17 @@ export interface BatchConsumerOptions {
   deadLetterStream?: string | undefined;
   /** What a handler failure means (default: every failure is `failed`). */
   classify?: ((error: unknown) => ErrorKind) | undefined;
+  /** A `failed` failure that waits on the database, not the entry (logged once per batch, with a count). */
+  waiting?: ((error: unknown) => boolean) | undefined;
+  /**
+   * Of the entries a `waiting` failure keeps pending that were delivered at
+   * least `outsideAfter` times, the ids that can never be written (the
+   * database will never have a place for their rows): dead-lettered. Unset:
+   * such entries stay pending.
+   */
+  outside?: ((entries: readonly StreamDelivery[]) => Promise<readonly string[]>) | undefined;
+  /** Deliveries before an entry kept pending by a `waiting` failure is shown to `outside` (default 5). */
+  outsideAfter?: number | undefined;
   /** Resolves once the database answers again (after an `unavailable` failure); unset: the backoff alone. */
   probe?: (() => Promise<unknown>) | undefined;
   /** An entry delivered more often than this is logged as an error on each delivery (default: maxDeliveries, or 10). */
@@ -84,6 +115,8 @@ export interface BatchConsumerOptions {
   /** The flush watermark key (`wb:<name>:wm`); unset: none is kept. */
   watermarkKey?: string | undefined;
   watermarkMarginMs?: number | undefined;
+  /** The consumers' record (`ops:wb:<stream>`); unset: none is kept. */
+  recordKey?: string | undefined;
   log?: ConsumerLog | undefined;
   onBatch?: ((info: BatchInfo) => void) | undefined;
 }
@@ -201,16 +234,21 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
     maxDeliveries = 10,
     deadLetterStream = `${stream}:dead`,
     classify = () => 'failed' as const,
+    waiting = () => false,
+    outside,
+    outsideAfter = 5,
     probe,
     alertDeliveries = maxDeliveries > 0 ? maxDeliveries : 10,
     redactFields = [],
     watermarkKey,
     watermarkMarginMs = 5_000,
+    recordKey,
     log = silent,
     onBatch,
   } = options;
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new RangeError('batchSize must be a positive integer');
   if (!Number.isInteger(lingerMs) || lingerMs < 0) throw new RangeError('lingerMs must be a non-negative integer');
+  const record = consumerRecord({ redis, key: recordKey, stream, group, log });
 
   let running = true;
   let claimCursor = '0-0';
@@ -286,8 +324,10 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
       }
     }
     let split = false;
+    let shortfall = 0;
     const settle = async (batch: readonly StreamDelivery[]): Promise<void> => {
       const result = (await handler(batch)) ?? {};
+      if (result.shortfall && result.shortfall > 0) shortfall += result.shortfall;
       const poison = new Set(result.poison ?? []);
       for (const entry of batch) {
         if (poison.has(entry.id)) {
@@ -297,6 +337,35 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
         }
         acked.push(entry.id);
       }
+    };
+    /** Entries left pending by a failure that waits (`waiting`), and the last such failure: one log line per batch. */
+    let waited = 0;
+    let waitedError: unknown = null;
+    const waitedEntries: StreamDelivery[] = [];
+    /** The waiting entries delivered `outsideAfter` times that `outside` names go to the dead letters: one log line per batch. */
+    const giveUpOutside = async (): Promise<void> => {
+      if (!outside || outsideAfter < 1) return;
+      const due = waitedEntries.filter((entry) => (counts.get(entry.id) ?? 1) >= outsideAfter);
+      if (due.length === 0) return;
+      let ids: ReadonlySet<string>;
+      try {
+        ids = new Set(await outside(due));
+      } catch (error) {
+        log.warn({ err: error, stream, group, size: due.length }, 'stream entries waiting for a partition not checked; left pending');
+        return;
+      }
+      const dead = due.filter((entry) => ids.has(entry.id));
+      for (const entry of dead) {
+        await deadLetter(entry, counts.get(entry.id) ?? 1, 'rejected');
+        acked.push(entry.id);
+        deadLettered += 1;
+      }
+      if (dead.length === 0) return;
+      waited -= dead.length;
+      log.error(
+        { stream, group, size: dead.length, deliveries: Math.max(...dead.map((entry) => counts.get(entry.id) ?? 1)) },
+        'stream entries whose rows no partition will ever take; moved to the dead-letter stream',
+      );
     };
     /** One entry on its own: rejected ones go to the dead letters, an outage stops the batch, the rest stay pending. */
     const settleOne = async (entry: StreamDelivery): Promise<void> => {
@@ -313,6 +382,12 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
           return;
         }
         // Left pending: claimed again after claimIdleMs.
+        if (waiting(rowError)) {
+          waited += 1;
+          waitedError = rowError;
+          waitedEntries.push(entry);
+          return;
+        }
         log.error({ err: rowError, stream, group, id: entry.id }, 'stream entry failed');
       }
     };
@@ -323,18 +398,28 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
         } catch (error) {
           // The database is unreachable: splitting would only fail every row; wait for it instead.
           if (classify(error) === 'unavailable') throw new UnavailableError(error);
+          const batchWaited = waiting(error);
           if (live.length > 1) {
-            log.error({ err: error, stream, group, size: live.length, source }, 'stream batch failed; retrying it entry by entry');
+            if (!batchWaited) log.error({ err: error, stream, group, size: live.length, source }, 'stream batch failed; retrying it entry by entry');
             split = true;
           }
-          for (const entry of live) await settleOne(entry);
+          try {
+            for (const entry of live) await settleOne(batchWaited ? { ...entry, split: true, waited: true } : { ...entry, split: true });
+            await giveUpOutside();
+          } finally {
+            if (waited > 0) {
+              log.error({ err: waitedError, stream, group, size: live.length, waiting: waited, source }, 'stream entries wait for the database (no partition for their rows); left pending');
+            }
+          }
         }
       }
     } finally {
       if (acked.length > 0) {
         await redis.xack(stream, group, ...acked);
         await afterAck();
+        if (acked.length > deadLettered) await record.flushed();
       }
+      if (shortfall > 0) await record.shortfall(shortfall);
       onBatch?.({ source, size: entries.length, acked: acked.length, deadLettered, split });
     }
   }
@@ -401,6 +486,7 @@ export function startBatchConsumer(options: BatchConsumerOptions): BatchConsumer
         if (Date.now() >= nextClaimAt) {
           await claimAbandoned();
           nextClaimAt = Date.now() + claimIntervalMs;
+          await record.deliveries();
         }
         await readNew();
         failures = 0;

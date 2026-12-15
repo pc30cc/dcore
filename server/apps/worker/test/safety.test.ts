@@ -10,6 +10,7 @@ import {
   fileAppeal,
   fileReport,
   instrumentPool,
+  markReportEvidence,
   ownModeration,
   restoreAccount,
   revokeModeration,
@@ -17,6 +18,7 @@ import {
   settleModeration,
   statementCounter,
   unblockUser,
+  writeChatEvidence,
   type Pool,
 } from '@app/db';
 import { userChannel } from '@app/shared';
@@ -244,6 +246,33 @@ describe.skipIf(!hasDatabase || !hasRedis)('safety writes (PostgreSQL as app_rw,
       );
       expect(rows[0]).toMatchObject({ reason: 2, match_id: conversation, evidence_at: null, items: 2, ids: ['1287390234923417600', '1287390234923417601'] });
       expect(await value<string>(`SELECT count(*)::text FROM reports WHERE target_id = $1`, [target])).toBe('1');
+    });
+
+    it('keeps a report’s copied chat when a further filing is merged into it (0073), and its evidence_at', async () => {
+      const reporter = await person();
+      const target = await person();
+      const conversation = await match(reporter, target);
+      const said = ids.nextId();
+      await db.admin.query(`INSERT INTO messages (match_id, id, sender_id, kind, flags, body) VALUES ($1, $2, $3, 1, 0, 'rude')`, [conversation, said, target]);
+      const first = ids.nextId();
+      await fileReport(pg, { reportId: first, reporterId: reporter, targetId: target, context: 2, reason: 2, conversationId: conversation, messageIds: [said] });
+      // The evidence job: the snapshot (evidence_at stays NULL until its files are copied too), then its last step.
+      expect(await writeChatEvidence(pg, { reportId: first, filingId: first, matchId: conversation, messageIds: [said], context: 50, pending: [] })).toBe(1);
+      expect(await value<boolean>(`SELECT evidence_at IS NULL FROM reports WHERE id = $1`, [first])).toBe(true);
+      expect(await markReportEvidence(pg, first, first)).toBe(true);
+      const copiedAt = await value<string>(`SELECT evidence_at::text FROM reports WHERE id = $1`, [first]);
+
+      const merged = await fileReport(pg, { reportId: ids.nextId(), reporterId: reporter, targetId: target, context: 1, reason: 1 });
+      expect(merged).toMatchObject({ outcome: 'filed', reportId: first, merged: true });
+      const { rows } = await db.admin.query<{ evidence: { v: number; items: unknown[]; chat?: { filingId: string; messages: { id: string; body: string }[]; filesAtMs?: number }[] }; evidence_at: string | null }>(
+        `SELECT evidence, evidence_at::text FROM reports WHERE id = $1`,
+        [first],
+      );
+      expect(rows[0]!.evidence.v).toBe(1);
+      expect(rows[0]!.evidence.items).toHaveLength(2);
+      expect(rows[0]!.evidence.chat).toHaveLength(1);
+      expect(rows[0]!.evidence.chat![0]).toMatchObject({ filingId: first, messages: [{ id: said, body: 'rude' }], filesAtMs: expect.any(Number) as number });
+      expect(rows[0]!.evidence_at).toBe(copiedAt);
     });
 
     it('refuses what is not the reported person’s: themselves, nobody, another conversation, another’s photo, another pair’s call', async () => {

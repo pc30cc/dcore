@@ -3,6 +3,7 @@ import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
 import { accountViewSchema } from './account.js';
+import { reportAwaitsEvidence } from './retention.js';
 import { moderationEffectSchema, revokeOutcomeSchema, type ModerationInput } from './safety.js';
 
 /**
@@ -361,7 +362,7 @@ export const adminReportRowSql = sql`jsonb_build_object(
   'reported', admin_user_ref(tu),
   'reporter', CASE WHEN ru.id IS NULL THEN NULL ELSE admin_user_ref(ru) END,
   'assignee', ${adminRefOf(sql`r.assigned_to`)},
-  'collecting', r.evidence_at IS NULL,
+  'collecting', ${reportAwaitsEvidence},
   'resolution', r.resolution,
   'resolvedAtMs', ${ms(sql`r.resolved_at`)},
   'filed', EXISTS (SELECT 1 FROM report_filings f WHERE f.report_id = r.id),

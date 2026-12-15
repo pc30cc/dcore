@@ -89,6 +89,7 @@ describe('the queues the worker runs', () => {
       'maint/partitions',
       'maint/quality',
       'maint/sessions-cleanup',
+      'maint/timer-sweep',
       'maint/travel-expire',
       'safety/evidence-sweep',
       'safety/moderation-sweep',

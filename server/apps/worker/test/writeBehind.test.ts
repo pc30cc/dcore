@@ -469,7 +469,15 @@ describe.skipIf(!hasDatabase || !hasRedis)('the write-behind pipeline of likes a
           const probe = probeOf ? () => probeOf(outContext) : undefined;
           if (definition.kind === 'batch') {
             consumers.push(
-              startBatchConsumer({ ...definition, ...timings, lingerMs: 0, redis: connection(), probe, handler: (entries) => definition.handler(entries, outContext) }),
+              startBatchConsumer({
+                ...definition,
+                ...timings,
+                lingerMs: 0,
+                redis: connection(),
+                probe,
+                handler: (entries) => definition.handler(entries, outContext),
+                outside: definition.outside ? (entries) => definition.outside!(entries, outContext) : undefined,
+              }),
             );
           } else {
             consumers.push(startStreamConsumer({ ...definition, ...timings, redis: connection(), probe, handler: (entry) => definition.handler(entry, outContext) }));

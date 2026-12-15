@@ -4,6 +4,7 @@ import {
   chatJobNames,
   chatKeys,
   chatMediaKey,
+  chatMediaKeys,
   holdDirectWrites,
   KIND,
   noteMessage,
@@ -40,7 +41,11 @@ import { viewOnceClearJob, viewOnceOpenedJob, viewOnceSweepJob, type ViewOnceCle
  * preview with it when it was the newest. While a legal hold names the
  * conversation or either person, the body stays in PostgreSQL (the preview
  * still goes: the other person never sees it again) and the job looks again
- * a day later, until the hold is released. A voice message's recording is
+ * a day later, until the hold is released. A message hidden by moderation
+ * (flag 2) keeps its body and its file for the moderators (the preview
+ * still goes), as the daily sweep leaves it; a file that stays (hidden or
+ * held) keeps its withdrawal mark without an expiry, so its link stays
+ * refused to both members. A voice message's recording is
  * deleted with its body (a retry deletes it again: it is named whether the
  * body was cleared now or before).
  *
@@ -222,10 +227,13 @@ export const UNSEND_HOLD_RECHECK_MS = 24 * 3_600_000;
 export async function unsendClearJob(job: Job, context: JobContext, now: () => number = Date.now): Promise<UnsendClearResult> {
   const { services, redis } = context;
   const data = unsendClearJobSchema.parse(job.data);
-  const { outcome, mediaId } = await clearUnsentBody(services.pg, data.matchId, data.targetId, data.senderId);
+  const { outcome, mediaId, keptMediaId } = await clearUnsentBody(services.pg, data.matchId, data.targetId, data.senderId);
   // The list's preview of that message goes with it (held or not: it was taken back).
   const last = chatKeys(services.keys).lastMessage(data.matchId);
   if ((await redis.hget(last, 'id')) === data.targetId) await redis.hset(last, 'p', '');
+  // A file that stays (hidden by moderation, or held) stays refused to both members: the send's withdrawal mark
+  // would lapse, so it is kept without an expiry.
+  if (keptMediaId !== null) await redis.set(chatMediaKeys(services.keys).withdrawn(keptMediaId), '1');
   if (outcome === 'held') {
     if (!context.token) throw new Error('a delayed retry needs the job token');
     await job.moveToDelayed(now() + UNSEND_HOLD_RECHECK_MS, context.token);

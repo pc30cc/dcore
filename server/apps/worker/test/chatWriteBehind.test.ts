@@ -10,6 +10,7 @@ import {
   VIS_LO,
   cacheChatState,
   chatKeys,
+  chatMediaKeys,
   createKeys,
   createPublicIds,
   largestIdAt,
@@ -338,6 +339,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('the chat write-behind (PostgreSQL, V
     expect(row.rows[0]).toEqual({ body: null, flags: 8 });
     expect(await redis.hget(c.lastMessage(conv.id), 'p')).toBe('');
     expect(await unsendClearJob(fakeJob('unsend-clear', { matchId: conv.id, targetId: target, senderId: conv.lo }), context)).toEqual({ outcome: 'nothing' });
+  });
+
+  it('keeps the body and the file of an unsent message hidden by moderation (flag 2), which no page shows', async () => {
+    const conv = await conversation();
+    const storage = new FakeObjectStorage();
+    const media: MediaStore = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
+    const withMedia = { ...context, services: { ...context.services, media } };
+    const [text, photo, photoMedia] = [ids.nextId(), ids.nextId(), ids.nextId()];
+    await db.admin.query(
+      `INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags, body) VALUES ($1, $2, $3, NULL, 1, 2, 'hidden words'), ($1, $4, $3, $5, 2, 2 | 1, NULL)`,
+      [conv.id, text, conv.lo, photo, photoMedia],
+    );
+    await storage.putObject('uploads', `m/${conv.id}/${photoMedia}`, new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg' });
+    // The send's withdrawal mark, which lapses.
+    const mark = chatMediaKeys(keys).withdrawn(photoMedia);
+    await redis.set(mark, '1', 'EX', 600);
+    for (const target of [text, photo]) {
+      expect(await unsendClearJob(fakeJob('unsend-clear', { matchId: conv.id, targetId: target, senderId: conv.lo }), withMedia)).toEqual({ outcome: 'nothing' });
+    }
+    // The file stays, so its link stays refused to both members for as long as it exists: the mark no longer lapses.
+    expect(await redis.get(mark)).toBe('1');
+    expect(await redis.ttl(mark)).toBe(-1);
+    const rows = (await db.admin.query(`SELECT id::text AS id, body, flags FROM messages WHERE match_id = $1 ORDER BY id`, [conv.id])).rows as { id: string; body: string | null; flags: number }[];
+    expect(rows).toEqual([
+      { id: text, body: 'hidden words', flags: 2 },
+      { id: photo, body: null, flags: 3 },
+    ]);
+    expect(storage.keys('uploads', `m/${conv.id}/`)).toEqual([`m/${conv.id}/${photoMedia}`]);
   });
 
   it('keeps an unsent body while a legal hold names the conversation or either person, and clears it once released', async () => {

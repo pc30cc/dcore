@@ -425,6 +425,43 @@ export function createKeys(prefix: string) {
      * days are deleted by the writer. Counts only.
      */
     opsIapAck: () => k('ops', 'iap', 'ack'),
+    /**
+     * A write-behind writer's partition repair after a row found no partition (`wb:pmaint:<parent>`, kv-core,
+     * `SET NX PX 60000`; value: the worker id): at most one repair a minute per parent (`partitions_maintain(parent)`,
+     * then `partition_ensure_for()` for the periods of the rows that found none).
+     */
+    writeBehindPartitionRepair: (parent: string) => k('wb', 'pmaint', parent),
+    /**
+     * Where the media sweep before a messages partition's drop stands (`ret:media`, kv-core hash, no TTL): field
+     * `<partition name>`, JSON `{ after, done, held, dropped? }` (the last message id walked, null before the first
+     * chunk; whether the walk reached the partition's end; the matches whose files a legal hold kept; `true` once the
+     * partition is dropped, while its held files are still to delete). A partition's field is deleted once the
+     * partition is dropped and its held files are gone. Ids only: never a key of a stored object.
+     */
+    retentionMedia: () => k('ret', 'media'),
+    /**
+     * The files a legal hold kept when the media sweep walked a messages partition (`ret:media:held:<partition>`,
+     * kv-core set, no TTL; member `<matchId>:<mediaId>`, ids only). Deleted through the store once the partition is
+     * dropped (a drop means no hold kept it then), then the set goes; a store failure keeps the set for the next run.
+     * A match whose hold is released before the drop has its files deleted then, and its members removed.
+     */
+    retentionMediaHeld: (partition: string) => k('ret', 'media', 'held', partition),
+    /** The SCAN MATCH pattern of every {@link retentionMediaHeld} set (`ret:media:held:*`); never a key itself. */
+    retentionMediaHeldPattern: () => `${k('ret', 'media', 'held')}:*`,
+    /**
+     * The deep pass of the daily unsend sweep (`ret:unsend:deep`, kv-core hash, no TTL): field `doneAt`, when the
+     * last pass back to the messages' retention completed (epoch ms; a pass starts when it is missing or older than
+     * 30 days), and `after`, the last unsend id a pass in progress read (it carries on from there the next run;
+     * deleted when the pass completes). Ids and times only.
+     */
+    retentionUnsendDeep: () => k('ret', 'unsend', 'deep'),
+    /**
+     * The conversations whose rows an unmatch purge deletes, kept until their files are gone (`ret:purge:media`,
+     * kv-core sorted set, no TTL; member: the match id, score: when it was added, epoch ms). Added before the purge,
+     * removed once `m/<matchId>/` is deleted; the daily timer sweep settles the members older than a day (deletes
+     * the files of a purged conversation no hold names, then removes the member).
+     */
+    retentionPurgeMedia: () => k('ret', 'purge', 'media'),
   };
 }
 

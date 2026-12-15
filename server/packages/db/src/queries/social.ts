@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { execute, many, maybeOne, sql } from '../query.js';
 import { defineQuery } from './define.js';
+import { conversationHeld, reportAwaitsEvidence } from './retention.js';
 
 /**
  * Likes, matches and conversations. The request paths touch PostgreSQL only
@@ -713,26 +714,36 @@ export const clearDeadPushToken = defineQuery(
 /**
  * The unmatch purge: a match's messages and calls (the match row stays: it
  * keeps the pair out of each other's deck), unless the conversation is
- * active again or a legal hold names it or one of its members. The deletes
- * are data-modifying CTEs, which run whether or not the result reads them.
+ * active again, a legal hold names it or one of its members (`held`,
+ * `conversationHeld`), or a report about it still waits for its chat
+ * evidence to be copied (`evidence`: `reportAwaitsEvidence`, an open report
+ * with a reporter whose `evidence_at` is NULL, the reports the evidence job
+ * and the daily sweep complete; reports_evidence_wait_idx). A closed report,
+ * or one without a reporter, never keeps it. A purge marks the match
+ * (`purged_at`), which takes it out of the daily sweep's index
+ * (matches_ended_idx). The deletes and the mark are data-modifying CTEs,
+ * which run whether or not the result reads them.
  */
+export type UnmatchPurgeOutcome = 'purged' | 'held' | 'evidence' | 'active' | 'missing';
+
 export const purgeUnmatched = defineQuery(
   { name: 'social.purgeUnmatched', statements: 1 },
-  async (db, matchId: string): Promise<'purged' | 'held' | 'active' | 'missing'> => {
+  async (db, matchId: string): Promise<UnmatchPurgeOutcome> => {
     const row = await maybeOne<{ outcome: string }>(
       db,
       sql`WITH m AS (SELECT x.id, x.user_lo, x.user_hi, x.state FROM matches x WHERE x.id = ${matchId}::bigint),
-               held AS (SELECT EXISTS (SELECT 1 FROM legal_holds h, m
-                                        WHERE h.released_at IS NULL
-                                          AND (h.match_id = m.id OR h.user_id = m.user_lo OR h.user_id = m.user_hi)) AS yes),
-               go AS (SELECT m.id FROM m, held WHERE m.state <> 1 AND NOT held.yes),
+               held AS (SELECT EXISTS (SELECT 1 FROM m WHERE ${conversationHeld(sql`m.id`, sql`m.user_lo`, sql`m.user_hi`)}) AS yes),
+               wait AS (SELECT EXISTS (SELECT 1 FROM reports r, m WHERE r.match_id = m.id AND ${reportAwaitsEvidence}) AS yes),
+               go AS (SELECT m.id FROM m, held, wait WHERE m.state <> 1 AND NOT held.yes AND NOT wait.yes),
                msgs AS (DELETE FROM messages WHERE match_id = (SELECT id FROM go) RETURNING 1),
-               gone AS (DELETE FROM calls WHERE match_id = (SELECT id FROM go) RETURNING 1)
+               gone AS (DELETE FROM calls WHERE match_id = (SELECT id FROM go) RETURNING 1),
+               mark AS (UPDATE matches SET purged_at = now() WHERE id = (SELECT id FROM go) RETURNING 1)
           SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM m) THEN 'missing'
                       WHEN (SELECT state FROM m) = 1 THEN 'active'
                       WHEN (SELECT yes FROM held) THEN 'held'
+                      WHEN (SELECT yes FROM wait) THEN 'evidence'
                       ELSE 'purged' END AS outcome`,
     );
-    return (row?.outcome ?? 'missing') as 'purged' | 'held' | 'active' | 'missing';
+    return (row?.outcome ?? 'missing') as UnmatchPurgeOutcome;
   },
 );

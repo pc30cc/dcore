@@ -24,6 +24,7 @@ export * from './moderation.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './requests.js';
+export * from './retention.js';
 export * from './safety.js';
 export * from './social.js';
 export * from './billing.js';

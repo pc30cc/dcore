@@ -6,6 +6,7 @@ import type { JobContext } from '../queues/types.js';
 import { queueJob } from '../social/jobs.js';
 import type { BatchResult } from './batch.js';
 import type { StreamDelivery } from './consumer.js';
+import { withPartitionRepair } from './partitions.js';
 
 /**
  * The writer of `wb:like` (batch mode): one statement per batch, the
@@ -16,7 +17,13 @@ import type { StreamDelivery } from './consumer.js';
  *
  * - a row-count check: a batch of new entries that inserted fewer rows than
  *   it carried (wallet-paid likes aside) points at colliding ids, and is
- *   logged as an error;
+ *   logged as an error and counted in the stream's record (`shortfall`);
+ *   never for an entry retried on its own after its batch failed (`split`:
+ *   the batch's insert may have written it before a later step threw); a
+ *   row whose week has no partition yet has it made (a past week too,
+ *   within the retention), and the batch is tried again
+ *   (`./partitions.ts`; an entry retried alone after such a batch does not
+ *   repair again);
  * - for the likes whose actor's buckets were incomplete when they were made
  *   (`x`: a bucket at its cap, or the buckets lost), one look-up of the
  *   mutual likes among them, now that the batch is durable: a like that was
@@ -64,24 +71,26 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
     const settings = await deckSettingsOf(services, context.redis, log).get();
     // The same like twice in one batch (a replay that met its original) is one row.
     const unique = [...new Map(likes.map(({ like }) => [like.id, like])).values()];
-    const written = await insertLikes(
-      services.pg,
-      unique.map((like) => ({
-        id: like.id,
-        targetId: like.targetId,
-        actorId: like.actorId,
-        kind: like.kind,
-        itemKind: like.itemKind,
-        itemRef: like.itemRef,
-        comment: like.comment,
-        prepaid: like.prepaid,
-      })),
-      settings.likesWindowDays,
-    );
+    const rows = unique.map((like) => ({
+      id: like.id,
+      targetId: like.targetId,
+      actorId: like.actorId,
+      kind: like.kind,
+      itemKind: like.itemKind,
+      itemRef: like.itemRef,
+      comment: like.comment,
+      prepaid: like.prepaid,
+    }));
+    const written = await withPartitionRepair(context, () => insertLikes(services.pg, rows, settings.likesWindowDays), {
+      times: () => unique.map((like) => idTime(like.id).getTime()),
+      repair: !entries.some((entry) => entry.waited),
+    });
     const inserted = written.filter((w) => w.inserted).length;
     const expected = unique.filter((like) => !like.prepaid).length;
-    const fresh = likes.every(({ entry }) => entry.source === 'new');
-    if (fresh && inserted < expected) {
+    // Only the batch's own first insert: a split re-run may find its row written by the batch's attempt.
+    const fresh = likes.every(({ entry }) => entry.source === 'new' && !entry.split);
+    const shortfall = fresh ? Math.max(0, expected - inserted) : 0;
+    if (shortfall > 0) {
       log.error({ inserted, expected, batch: likes.length }, 'like batch inserted fewer rows than it carried: colliding ids?');
     }
 
@@ -134,7 +143,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
       stats.matched += mutualPairs.size;
       stats.told = (stats.told ?? 0) + told;
     }
-    return { poison };
+    return { poison, shortfall };
   };
 }
 

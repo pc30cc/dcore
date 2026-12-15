@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Redis } from 'ioredis';
+import { consumerRecord } from './record.js';
 
 /**
  * A Redis Streams consumer-group reader with at-least-once delivery.
@@ -23,6 +24,9 @@ import type { Redis } from 'ioredis';
  * - On start it first re-reads its own pending entries (ID 0), which a
  *   previous run of the same consumer name left unacknowledged, and again
  *   after an outage.
+ * - With `recordKey` it keeps the consumers' record (`ops:wb:<stream>`,
+ *   `./record.ts`): the last time entries were handled and the highest
+ *   delivery count still pending after each claim pass.
  *
  * Handlers must be idempotent: a crash between the handler and the XACK
  * delivers the entry again.
@@ -40,6 +44,18 @@ export type EntrySource = 'pending' | 'new' | 'claimed';
 
 export interface StreamDelivery extends StreamEntry {
   source: EntrySource;
+  /**
+   * Retried on its own after its whole batch failed waiting (the batch
+   * consumer's `waiting`: a partition not made yet). The handler does not
+   * repeat what the batch's attempt did (the partition repair).
+   */
+  waited?: true | undefined;
+  /**
+   * Retried on its own after its batch failed (the batch consumer's split):
+   * the batch's attempt may have written its row before a later step threw,
+   * so the handler does not count a row the insert finds already there.
+   */
+  split?: true | undefined;
 }
 
 export interface ConsumerLog {
@@ -128,6 +144,8 @@ export interface StreamConsumerOptions {
   startId?: '$' | '0' | undefined;
   /** Handlers run at once within a batch; 1 keeps the stream's order. */
   concurrency?: number | undefined;
+  /** The consumers' record (`ops:wb:<stream>`); unset: none is kept. */
+  recordKey?: string | undefined;
   log?: ConsumerLog | undefined;
   /** Called after every batch, for metrics and tests. */
   onBatch?: ((info: { source: EntrySource; size: number; acked: number; deadLettered: number }) => void) | undefined;
@@ -205,12 +223,14 @@ export function startStreamConsumer(options: StreamConsumerOptions): StreamConsu
     redactFields = [],
     startId = '$',
     concurrency = 1,
+    recordKey,
     log = silent,
     onBatch,
   } = options;
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new RangeError('batchSize must be a positive integer');
   if (!Number.isInteger(blockMs) || blockMs < 1) throw new RangeError('blockMs must be a positive integer');
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be a positive integer');
+  const record = consumerRecord({ redis, key: recordKey, stream, group, log });
 
   let running = true;
   let claimCursor = '0-0';
@@ -292,6 +312,7 @@ export function startStreamConsumer(options: StreamConsumerOptions): StreamConsu
       }
     });
     if (acked.length > 0) await redis.xack(stream, group, ...acked);
+    if (acked.length > deadLettered) await record.flushed();
     onBatch?.({ source, size: entries.length, acked: acked.length, deadLettered });
     if (unavailable !== null) throw new UnavailableError(unavailable);
   }
@@ -367,6 +388,7 @@ export function startStreamConsumer(options: StreamConsumerOptions): StreamConsu
         if (Date.now() >= nextClaimAt) {
           await claimAbandoned();
           nextClaimAt = Date.now() + claimIntervalMs;
+          await record.deliveries();
         }
         await readNew();
         failures = 0;

@@ -75,3 +75,21 @@ export function isDataError(error: unknown): boolean {
   const code = error.code ?? '';
   return code.startsWith('22') || code.startsWith('23');
 }
+
+/**
+ * The registered partitioned table (`isRegisteredParent`: the registry
+ * `partitioned_tables`) that refused a row written through it because no
+ * partition takes the row, or null for any other error: 23514 raised by
+ * `ExecFindPartition` (`no partition of relation "<parent>" found for row`;
+ * by that message when the server does not name its routine), naming the
+ * table and no constraint. A CHECK constraint's 23514 always names its
+ * constraint, so it is never this. The row is not wrong: its partition is
+ * missing until maintenance makes it.
+ */
+export function missingPartitionOf(error: unknown, isRegisteredParent: (table: string) => boolean): string | null {
+  if (!hasSqlState(error, SqlState.checkViolation)) return null;
+  if (error.constraint || !error.table) return null;
+  const raisedThere = error.routine ? error.routine === 'ExecFindPartition' : error.message.startsWith('no partition of relation');
+  if (!raisedThere) return null;
+  return isRegisteredParent(error.table) ? error.table : null;
+}

@@ -703,7 +703,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       await stored(m.id, 2);
       const kept = await page(token, a, m.id);
       expect(kept.items.find((i) => i.id === target)).toMatchObject({ body: text, unsentAt: kept.items.find((i) => i.id === unsend)!.at, flags: [] });
-      expect(await clearUnsentBody(h.db.sql, m.id, target, a.id)).toEqual({ outcome: 'cleared', mediaId: null });
+      expect(await clearUnsentBody(h.db.sql, m.id, target, a.id)).toEqual({ outcome: 'cleared', mediaId: null, keptMediaId: null });
       const cleared = await page(token, a, m.id);
       expect(cleared.items.find((i) => i.id === target)).toMatchObject({ body: null, flags: ['body_removed'] });
       expect(cleared.items.find((i) => i.id === target)!.unsentAt).not.toBeNull();

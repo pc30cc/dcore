@@ -163,7 +163,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
     expect(await privilege('app_rw', 'legal_holds', 'DELETE')).toBe(false);
     const execute = (role: string, fn: string) =>
       scalar<boolean>(client, `SELECT has_function_privilege($1, $2, 'EXECUTE') AS v`, [role, fn]);
-    for (const fn of ['partitions_maintain(text)', 'partition_drop_expired(text)']) {
+    for (const fn of ['partitions_maintain(text)', 'partition_drop_expired(text)', 'partition_ensure_for(text, timestamp with time zone)']) {
       expect(await execute('app_rw', fn)).toBe(false);
       expect(await execute('app_maint', fn)).toBe(true);
     }
@@ -405,6 +405,114 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
     await client.query('UPDATE legal_holds SET released_at = now() WHERE id = $1', [hold]);
     expect(await sqlState(client.query('DELETE FROM matches WHERE id = $1', [match]))).toBeUndefined();
     expect(await scalar<string | null>(client, 'SELECT match_id::text AS v FROM legal_holds WHERE id = $1', [hold])).toBeNull();
+  });
+
+  it('makes a missing past partition once when two sessions ask for it at the same moment, and both succeed', async (ctx) => {
+    if (!ready) ctx.skip();
+    const first = new pg.Client({ connectionString: db.url });
+    const second = new pg.Client({ connectionString: db.url });
+    await first.connect();
+    await second.connect();
+    try {
+      const at = await scalar<string>(client, `SELECT (now() - interval '9 months')::text AS v`);
+      const name = await scalar<string>(client, `SELECT format('messages_p%s', to_char(date_trunc('month', $1::timestamptz AT TIME ZONE 'UTC'), 'YYYYMMDD')) AS v`, [at]);
+      await client.query(`DROP TABLE IF EXISTS part.${name}`);
+      const secondPid = await scalar<number>(second, 'SELECT pg_backend_pid() AS v');
+      // The first session makes it and holds its transaction open; the second waits on the parent's lock.
+      await first.query('BEGIN');
+      expect(await scalar<string>(first, `SELECT partition_create('messages', $1::timestamptz) AS v`, [at])).toBe(name);
+      await second.query(`SET lock_timeout = '10s'`);
+      const waiting = second
+        .query<{ v: string }>(`SELECT partition_create('messages', $1::timestamptz) AS v`, [at])
+        .then((r) => ({ name: r.rows[0]!.v, code: undefined as string | undefined }), (error: { code?: string }) => ({ name: undefined, code: error.code }));
+      let blocked = false;
+      for (let i = 0; i < 500 && !blocked; i += 1) {
+        blocked = (await scalar<string | null>(client, `SELECT wait_event_type AS v FROM pg_stat_activity WHERE pid = $1`, [secondPid])) === 'Lock';
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      await first.query('COMMIT');
+      expect(await waiting).toEqual({ name, code: undefined });
+      expect(await scalar<string>(client, `SELECT count(*)::text AS v FROM pg_inherits WHERE inhrelid = to_regclass(format('part.%I', $1::text))`, [name])).toBe('1');
+      // And through partition_ensure_for, the way the writers ask: there already.
+      expect((await second.query(`SELECT action, partition_name FROM partition_ensure_for('messages', $1::timestamptz)`, [at])).rows).toEqual([
+        { action: 'ensure', partition_name: name },
+      ]);
+    } finally {
+      await first.end();
+      await second.end();
+    }
+  });
+
+  it('says which times no partition will ever hold: past the retention, past the premade periods, or none', async (ctx) => {
+    if (!ready) ctx.skip();
+    const outside = (at: string | null, parent = 'messages') =>
+      scalar<boolean | null>(client, `SELECT partition_outside($1::text, ${at === null ? 'NULL' : `now() + interval '${at}'`}) AS v`, [parent]);
+    expect(await outside(null)).toBe(true);
+    expect(await outside('0 days')).toBe(false);
+    expect(await outside('-11 months')).toBe(false);
+    expect(await outside('-13 months')).toBe(true);
+    expect(await outside('3 months')).toBe(false);
+    expect(await outside('5 months')).toBe(true);
+    expect(await outside('0 days', 'not_registered')).toBeNull();
+    // partition_ensure_for answers by the same rule and makes nothing for such a time.
+    const before = await scalar<string>(client, `SELECT count(i.inhrelid)::text AS v FROM pg_inherits i WHERE i.inhparent = 'messages'::regclass`);
+    expect((await client.query(`SELECT action, partition_name FROM partition_ensure_for('messages', now() - interval '13 months')`)).rows).toEqual([
+      { action: 'outside', partition_name: 'messages' },
+    ]);
+    expect(await scalar<string>(client, `SELECT count(i.inhrelid)::text AS v FROM pg_inherits i WHERE i.inhparent = 'messages'::regclass`)).toBe(before);
+  });
+
+  it('keeps a report’s chat evidence to the filings its items still list, and the newest 20 that name none', async (ctx) => {
+    if (!ready) ctx.skip();
+    const item = (n: number) => ({ reportId: String(n), atMs: n, context: 2, reason: 2 });
+    const snapshot = (n: number | null) => (n === null ? { conversationId: '1', messages: [] } : { filingId: String(n), conversationId: '1', messages: [] });
+    const append = async (evidence: unknown, items: unknown[]) =>
+      scalar<{ items: { reportId: string }[]; chat?: { filingId?: string }[]; other?: number }>(client, `SELECT report_evidence_append($1::jsonb, $2::jsonb) AS v`, [
+        JSON.stringify(evidence),
+        JSON.stringify(items),
+      ]);
+    const twenty = Array.from({ length: 20 }, (_, i) => item(i + 1));
+    const unnamed = Array.from({ length: 22 }, () => snapshot(null));
+    // A merge pushes filing 1 out of the items: its chat goes with it; other parts stay.
+    const merged = await append({ v: 1, items: twenty, chat: [snapshot(1), snapshot(5), ...unnamed, snapshot(20)], other: 7 }, [item(21)]);
+    expect(merged.items.map((i) => i.reportId)).toEqual(Array.from({ length: 20 }, (_, i) => String(i + 2)));
+    expect(merged.chat!.filter((c) => c.filingId !== undefined).map((c) => c.filingId)).toEqual(['5', '20']);
+    expect(merged.chat!.filter((c) => c.filingId === undefined)).toHaveLength(20);
+    expect(merged.other).toBe(7);
+    // Evidence with no chat, or none at all, as before.
+    expect(await append({ v: 1, items: [] }, [item(1)])).toEqual({ v: 1, items: [item(1)] });
+    expect(await append([], [item(1)])).toEqual({ v: 1, items: [item(1)] });
+    // Evidence with no items to check against (report_file always writes them): the newest 20 named snapshots.
+    const itemless = await scalar<{ chat: { filingId: string }[] }>(client, `SELECT report_evidence_chat_kept($1::jsonb) AS v`, [
+      JSON.stringify({ chat: Array.from({ length: 25 }, (_, i) => snapshot(i + 1)) }),
+    ]);
+    expect(itemless.chat.map((c) => c.filingId)).toEqual(Array.from({ length: 20 }, (_, i) => String(i + 6)));
+
+    // report_chat_evidence keeps the same bound when it adds a filing's chat.
+    const a = await person(client, { gender: 1, interestedIn: 4 });
+    const b = await person(client, { gender: 2, interestedIn: 2 });
+    const match = await newId(client);
+    await client.query(`INSERT INTO matches (id, user_lo, user_hi, source) VALUES ($1, least($2::bigint, $3::bigint), greatest($2::bigint, $3::bigint), 1)`, [match, a, b]);
+    await client.query(`INSERT INTO messages (match_id, id, sender_id, kind, body) VALUES ($1, id_next(), $2, 1, 'before the report')`, [match, a]);
+    const report = await newId(client);
+    const filings = Array.from({ length: 21 }, (_, i) => String(BigInt(report) + BigInt(i + 1)));
+    const items = filings.slice(1).map((f) => ({ reportId: f, atMs: 1, context: 2, reason: 2 }));
+    // A chat written before the bound: the dropped filing's snapshot is still there.
+    const chat = filings.slice(0, 20).map((f) => ({ filingId: f, conversationId: match, messages: [] }));
+    await client.query(`INSERT INTO reports (id, target_id, reporter_id, match_id, context, reason, evidence) VALUES ($1, $2, $3, $4, 2, 2, $5::jsonb)`, [
+      report,
+      b,
+      a,
+      match,
+      JSON.stringify({ v: 1, items, chat }),
+    ]);
+    expect(await scalar<number>(client, `SELECT report_chat_evidence($1, $2, $3, '{}'::bigint[], 5, NULL) AS v`, [report, filings[20], match])).toBe(1);
+    const kept = await scalar<string[]>(client, `SELECT jsonb_agg(c ->> 'filingId') AS v FROM reports r, jsonb_array_elements(r.evidence -> 'chat') c WHERE r.id = $1`, [report]);
+    expect(kept).toEqual(filings.slice(1));
+    // Copied once: a second call adds nothing.
+    expect(await scalar<number>(client, `SELECT report_chat_evidence($1, $2, $3, '{}'::bigint[], 5, NULL) AS v`, [report, filings[20], match])).toBe(0);
+    expect(await scalar<string>(client, `SELECT jsonb_array_length(evidence -> 'chat')::text AS v FROM reports WHERE id = $1`, [report])).toBe('20');
   });
 
   it('keeps one subscription row per store', async (ctx) => {

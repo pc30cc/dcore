@@ -402,6 +402,31 @@ describe.skipIf(!hasInfrastructure)('chat (PostgreSQL, Valkey)', () => {
       await h.db.sql.query(`UPDATE plan_features SET value = 'false' FROM plans WHERE plans.id = plan_features.plan_id AND plans.key = 'free' AND feature = 'read_receipts'`);
       await setAppConfig(h, 'chat.max_body_chars', 2_000);
     });
+
+    it('never returns a body its sender took back to either member, whatever the message’s flags (hidden by moderation included)', async () => {
+      const { a, b, id } = await pair();
+      const unsent: string[] = [];
+      for (const sender of [a, b]) {
+        for (const flags of [0, 1, 2, 4, 1 | 2 | 4]) {
+          const target = h.app.ids.nextId();
+          await h.db.sql.query(`INSERT INTO messages (match_id, id, sender_id, kind, flags, body) VALUES ($1, $2, $3, 1, $4, $5)`, [id, target, sender.id, flags, `secret ${flags}`]);
+          await h.db.sql.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags) VALUES ($1, $2, $3, $4, 8, 0)`, [id, h.app.ids.nextId(), sender.id, target]);
+          unsent.push(target);
+        }
+      }
+      // Taken back by the other member: not the sender's unsend, the body stays.
+      const other = h.app.ids.nextId();
+      await h.db.sql.query(`INSERT INTO messages (match_id, id, sender_id, kind, flags, body) VALUES ($1, $2, $3, 1, 0, 'kept')`, [id, other, a.id]);
+      await h.db.sql.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags) VALUES ($1, $2, $3, $4, 8, 0)`, [id, h.app.ids.nextId(), b.id, other]);
+      for (const viewer of [a, b]) {
+        const read = await call(h, `/v1/conversations/${id}/messages?limit=50`, { token: viewer.token });
+        expect(read.statusCode, read.body).toBe(200);
+        expect(read.body).not.toContain('secret');
+        const items = messagesPageSchema.parse(read.json()).items;
+        expect(items.filter((m) => unsent.includes(m.id)).every((m) => m.body === undefined)).toBe(true);
+        expect(items.find((m) => m.id === other)?.body).toBe('kept');
+      }
+    });
   });
 
   describe('receipts and typing', () => {

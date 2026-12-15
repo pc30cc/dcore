@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { execute, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
+import { conversationHeld } from './retention.js';
 
 /**
  * Chat. Sending, receipts and typing cost no statement on the request path
@@ -498,40 +499,43 @@ export const setConversationFlags = defineQuery(
  * The body of a taken-back message, removed once the window in which a
  * report may still copy it is over (flag 8, body NULL); only the sender's
  * own message, only once. Never while a legal hold names the conversation
- * or either of its people (the conversation is kept as it is, as the purge
- * paths keep it): `held` then, and the caller tries again later. `cleared`
- * when it was cleared now, `nothing` when there was nothing to clear.
- * `mediaId` names the file of a voice or photo message of the sender's
- * (cleared now or before), which the caller deletes; null otherwise, and
- * while held.
+ * or either of its people (`conversationHeld`, as the purge paths keep it):
+ * `held` then, and the caller tries again later. A message hidden by
+ * moderation (flag 2) keeps its body and its file for the moderators:
+ * `nothing`, as the daily sweep leaves it. `cleared` when it was cleared
+ * now, `nothing` when there was nothing to clear. `mediaId` names the file
+ * of a voice or photo message of the sender's that is not hidden (cleared
+ * now or before), which the caller deletes; null otherwise, and while held.
+ * `keptMediaId` names that file when it stays (hidden, or held): the caller
+ * keeps it refused to both members for as long as it exists.
  */
 export interface UnsentClear {
   outcome: 'cleared' | 'held' | 'nothing';
   mediaId: string | null;
+  keptMediaId: string | null;
 }
 
 export const clearUnsentBody = defineQuery(
   { name: 'chat.clearUnsentBody', statements: 1 },
   async (db, matchId: string, messageId: string, senderId: string): Promise<UnsentClear> => {
-    const row = await one<{ outcome: string; media: string | null }>(
+    const row = await one<{ outcome: string; media: string | null; kept: string | null }>(
       db,
       sql`WITH m AS (SELECT x.id, x.user_lo, x.user_hi FROM matches x WHERE x.id = ${matchId}::bigint),
-               held AS (SELECT EXISTS (SELECT 1 FROM legal_holds h, m
-                                        WHERE h.released_at IS NULL
-                                          AND (h.match_id = m.id OR h.user_id = m.user_lo OR h.user_id = m.user_hi)) AS yes),
+               held AS (SELECT EXISTS (SELECT 1 FROM m WHERE ${conversationHeld(sql`m.id`, sql`m.user_lo`, sql`m.user_hi`)}) AS yes),
                up AS (UPDATE messages SET body = NULL, flags = flags | 8
                        WHERE match_id = ${matchId}::bigint AND id = ${messageId}::bigint AND sender_id = ${senderId}::bigint
                          -- Every kind with a body of its sender's (text, photo, voice, GIF, a like's note, a reaction), as the history hides them.
-                         AND kind IN (1, 2, 3, 4, 6, 7) AND (flags & 8) = 0 AND NOT (SELECT yes FROM held)
+                         AND kind IN (1, 2, 3, 4, 6, 7) AND (flags & 8) = 0 AND (flags & 2) = 0 AND NOT (SELECT yes FROM held)
                       RETURNING 1),
-               media AS (SELECT y.ref_id::text AS ref FROM messages y
+               media AS (SELECT y.ref_id::text AS ref, ((y.flags & 2) <> 0 OR (SELECT yes FROM held)) AS kept FROM messages y
                           WHERE y.match_id = ${matchId}::bigint AND y.id = ${messageId}::bigint AND y.sender_id = ${senderId}::bigint
-                            AND y.kind IN (2, 3) AND NOT (SELECT yes FROM held))
+                            AND y.kind IN (2, 3) AND y.ref_id IS NOT NULL)
           SELECT CASE WHEN (SELECT yes FROM held) THEN 'held' WHEN EXISTS (SELECT 1 FROM up) THEN 'cleared' ELSE 'nothing' END AS outcome,
-                 (SELECT ref FROM media) AS media`,
+                 (SELECT ref FROM media WHERE NOT kept) AS media,
+                 (SELECT ref FROM media WHERE kept) AS kept`,
     );
     const outcome = row.outcome === 'held' ? 'held' : row.outcome === 'cleared' ? 'cleared' : 'nothing';
-    return { outcome, mediaId: row.media ?? null };
+    return { outcome, mediaId: row.media ?? null, keptMediaId: row.kept ?? null };
   },
 );
 
