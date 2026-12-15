@@ -215,7 +215,10 @@ export const problemExtensions = {
   consent_required: z.strictObject({ kinds: z.array(z.enum(['terms', 'privacy', 'guidelines'])).min(1) }),
   entitlement_required: z.strictObject({ feature: z.string().min(1) }),
   calls_not_allowed: z.strictObject({ reason: z.enum(['consent', 'disabled', 'plan']) }),
+  /** `category`: `banned_term`, or the named pattern asked about: `money`, `links` or `contact`. */
   confirm_required: z.strictObject({ confirmToken: z.string().min(1), category: z.string().min(1) }),
+  /** `reason` `contact`: a profile text holds a link, a phone number or an e-mail address; absent for a banned term. */
+  text_refused: z.strictObject({ reason: z.enum(['contact']).optional() }),
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
   maintenance: z.strictObject({ message: z.string().optional() }),

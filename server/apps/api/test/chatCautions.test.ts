@@ -1,18 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { chatMediaTicketSchema, conversationsPageSchema, messagesPageSchema, sentMessageSchema, type Message } from '@app/shared';
+import { chatMediaTicketSchema, conversationsPageSchema, messagesPageSchema, sentMessageSchema, SPAM_DEFAULT, type Message } from '@app/shared';
 import { FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
 import { unsendClearJob } from '@app/worker';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, migratedDatabase, problemExt, row, seedUser, setAppConfig, startHarness, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, problemExt, row, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { eventsOf, fakeJob, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
  * A text message's `caution` end to end: the flags the send stores (a
  * banned term let through: 1 and 128; one confirmed after the question: 1
- * and 4; a risky pattern: 1), and the caution worked out from them in the
+ * and 4; a risky pattern: 1, also once confirmed after its own question),
+ * and the caution worked out from them in the
  * send's answer, both realtime copies, the history page and the list's
  * newest message. Hidden, taken-back and media messages carry none.
  */
@@ -44,6 +45,8 @@ describe.skipIf(!hasInfrastructure)('message cautions (PostgreSQL, Valkey)', () 
     // Severity 2 (let through) and 1 (asked once), for messages.
     await h.db.sql.query(`INSERT INTO banned_terms (match_kind, severity, scope, term) VALUES (2, 2, 8, 'harshword'), (2, 1, 8, 'doubtword')`);
     await setAppConfig(h, 'chat.max_body_chars', 2_000);
+    // The flags and cautions of messages sent as they are: the pattern question has its own suite.
+    await setAppConfig(h, 'spam', { ...SPAM_DEFAULT, confirmPatterns: false });
   }, 90_000);
 
   afterAll(async () => {
@@ -169,6 +172,60 @@ describe.skipIf(!hasInfrastructure)('message cautions (PostgreSQL, Valkey)', () 
       await durable(id, 1);
       expect(await storedFlags(id, message.id)).toBe(0);
       expect((await page(b, id)).find((m) => m.id === message.id)).not.toHaveProperty('caution');
+    });
+  });
+
+  describe('after the pattern question', () => {
+    it('stores a confirmed pattern risky, never warned, and serves its own caution everywhere', async () => {
+      await setAppConfig(h, 'spam', { ...SPAM_DEFAULT, confirmPatterns: true });
+      try {
+        const cases: [string, string, Message['caution']][] = [
+          ['send me usdt please', 'money', 'money'],
+          ['see example.com', 'links', 'link'],
+          ['call 0912 345 6789', 'contact', 'contact'],
+          ['x@gmail.com', 'contact', 'contact'],
+        ];
+        for (const [body, category, caution] of cases) {
+          // A new conversation each: every pattern asks there.
+          const { a, b, id } = await pair();
+          const clientId = randomUUID();
+          const ask = await send(a, id, { clientId, kind: 'text', body });
+          // The conversation's state is read before the question (its first send reads it), which adds nothing.
+          expect([ask.statusCode, statements(ask)], body).toEqual([409, 1]);
+          const ext = problemExt('confirm_required', ask.json());
+          expect(ext['category'], body).toBe(category);
+          const message = await sent(a, id, { clientId, kind: 'text', body, confirm: ext['confirmToken'] });
+          expect(message.caution, body).toBe(caution);
+          for (const copy of copies(message.id, a, b)) expect(copy.caution, body).toBe(caution);
+          expect((await newest(b, id))?.caution, body).toBe(caution);
+          await durable(id, 1);
+          expect(await storedFlags(id, message.id), body).toBe(1);
+          for (const user of [a, b]) expect((await page(user, id)).find((m) => m.id === message.id)?.caution, body).toBe(caution);
+        }
+      } finally {
+        await setAppConfig(h, 'spam', { ...SPAM_DEFAULT, confirmPatterns: false });
+      }
+    });
+
+    it('keeps 1 and 4, and harsh, for a severity-1 term confirmed in a text that also holds a pattern', async () => {
+      await setAppConfig(h, 'spam', { ...SPAM_DEFAULT, confirmPatterns: true });
+      try {
+        const { a, b, id } = await pair();
+        const clientId = randomUUID();
+        const ask = await send(a, id, { clientId, kind: 'text', body: 'a doubtword, send usdt' });
+        expect(ask.statusCode).toBe(409);
+        const ext = problemExt('confirm_required', ask.json());
+        expect(ext['category']).toBe('banned_term');
+        const message = await sent(a, id, { clientId, kind: 'text', body: 'a doubtword, send usdt', confirm: ext['confirmToken'] });
+        expect(message.caution).toBe('harsh');
+        for (const copy of copies(message.id, a, b)) expect(copy.caution).toBe('harsh');
+        expect((await newest(b, id))?.caution).toBe('harsh');
+        await durable(id, 1);
+        expect(await storedFlags(id, message.id)).toBe(1 | 4);
+        expect((await page(b, id)).find((m) => m.id === message.id)?.caution).toBe('harsh');
+      } finally {
+        await setAppConfig(h, 'spam', { ...SPAM_DEFAULT, confirmPatterns: false });
+      }
     });
   });
 

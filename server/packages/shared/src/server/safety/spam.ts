@@ -2,7 +2,7 @@ import type { Redis } from 'ioredis';
 import type { SpamDetector } from '../../api/adminUsers.js';
 import { idTime } from '../../ids.js';
 import type { StatsCounterName } from '../../stats.js';
-import { RISKY_PATTERNS } from '../chat/cautions.js';
+import { holdsContactDetails, type PatternText } from '../chat/cautions.js';
 import { decisionsCall, decisionsReplied, queueDecisions, type SwipeDecision } from '../deck/quality.js';
 import { utcDay, type KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
@@ -78,12 +78,14 @@ export function copiedSample(text: string): string {
 }
 
 /**
- * Whether a text counts for early links: it matches the `link` or the
- * `contact` risky pattern (an address, a domain, a phone number, an e-mail
- * address), whatever else it matches; money words alone never count.
+ * Whether a text counts for early links: it holds contact details
+ * (`holdsContactDetails`: an address, a domain, a handle, a phone number,
+ * an e-mail address, a card number, an IBAN or a crypto address), whatever
+ * else it holds; money words and requests alone never count. It takes the
+ * text, or the text the send prepared once (`preparePatternText`).
  */
-export function earlyLinkText(text: string): boolean {
-  return RISKY_PATTERNS.link.some((pattern) => pattern.test(text)) || RISKY_PATTERNS.contact.some((pattern) => pattern.test(text));
+export function earlyLinkText(text: string | PatternText): boolean {
+  return holdsContactDetails(text);
 }
 
 /** Whether a conversation is new for early links: its match (the id carries its time) younger than `hours`. */

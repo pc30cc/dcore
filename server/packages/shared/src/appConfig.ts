@@ -48,13 +48,14 @@ export const SPAM_BOUNDS = {
   sharedDeviceAccounts: { min: 2, max: 20 },
   sharedDeviceDays: { min: 1, max: 365 },
 } as const;
-/** `earlyLinks` and `sharedDevice` also apply to a stored value written without them. */
+/** `earlyLinks`, `sharedDevice` and `confirmPatterns` also apply to a stored value written without them. */
 export const SPAM_DEFAULT = {
   likeBurst: { minSwipes: 200, ratio: 0.95 },
   copied: { conversations: 8 },
   earlyLinks: { conversations: 4, hours: 48 },
   sharedDevice: { accounts: 3, days: 30 },
   autoShadowban: false,
+  confirmPatterns: true,
 } as const;
 
 /** SMS providers the API can route a number to. */
@@ -268,8 +269,11 @@ export const appConfigSchemas = {
    * message requests, within a day) and shared devices (`accounts` accounts
    * made in `days` days on one device key), each filing a report of its
    * own; `autoShadowban` also shadowbans a like burst until its report is
-   * decided. A value stored without `earlyLinks` or `sharedDevice` reads
-   * them as their defaults.
+   * decided. `confirmPatterns` asks "are you sure?" before a message of a
+   * named pattern is sent (money in any conversation, a link or a contact
+   * while it is early), once per pattern and conversation. A value stored
+   * without `earlyLinks`, `sharedDevice` or `confirmPatterns` reads them as
+   * their defaults.
    */
   spam: z.strictObject({
     likeBurst: z.strictObject({
@@ -292,6 +296,7 @@ export const appConfigSchemas = {
       })
       .default(() => ({ ...SPAM_DEFAULT.sharedDevice })),
     autoShadowban: z.boolean(),
+    confirmPatterns: z.boolean().default(SPAM_DEFAULT.confirmPatterns),
   }),
   'calls.enabled': z.strictObject({ audio: z.boolean(), video: z.boolean() }),
   'billing.cross_store_entitlements': z.boolean(),

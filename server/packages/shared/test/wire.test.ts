@@ -61,6 +61,13 @@ describe('problems with extension members', () => {
     expect(() => problemSchemaFor('otp_invalid').parse({ ...doc, extra: 1 })).toThrow();
   });
 
+  it('gives text_refused an optional reason, contact only', () => {
+    const named = problem('text_refused', { detail: 'x', extensions: { reason: 'contact' } });
+    expect(problemSchemaFor('text_refused').parse(named)).toMatchObject({ code: 'text_refused', status: 422, reason: 'contact' });
+    expect(problemSchemaFor('text_refused').parse(problem('text_refused'))).not.toHaveProperty('reason');
+    expect(() => problemSchemaFor('text_refused').parse({ ...named, reason: 'money' })).toThrow();
+  });
+
   it('never lets an extension replace a standard member', () => {
     expect(() => problem('maintenance', { extensions: { status: 200 } })).toThrow(TypeError);
   });

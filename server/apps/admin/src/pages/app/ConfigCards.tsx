@@ -1493,8 +1493,9 @@ const SPAM_NUMBER_FIELDS = ['minSwipes', 'ratioPercent', 'conversations', 'early
  * The automatic spam reports: when a run of likes, one message copied
  * into many conversations, links or contacts sent into many new
  * conversations, or several accounts made on one phone file a report, and
- * whether a like burst also shadowbans until a moderator decides. A stored
- * value without the newer thresholds shows their defaults.
+ * whether a like burst also shadowbans until a moderator decides; and
+ * whether a risky message asks its sender "are you sure?". A stored value
+ * without the newer members shows their defaults.
  */
 export function SpamCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
   const { t, locale } = useI18n();
@@ -1506,7 +1507,10 @@ export function SpamCard({ item, ...notice }: { item: AdminConfigItem } & CardNo
   const [problems, setProblems] = useState<Problems>({});
   const [fieldErrors, setFieldErrors] = useState<Problems>({});
   const writable = useWritable(item);
-  const dirty = form.autoShadowban !== initial.autoShadowban || SPAM_NUMBER_FIELDS.some((name) => asciiDigits(form[name].trim()) !== asciiDigits(initial[name]));
+  const dirty =
+    form.autoShadowban !== initial.autoShadowban ||
+    form.confirmPatterns !== initial.confirmPatterns ||
+    SPAM_NUMBER_FIELDS.some((name) => asciiDigits(form[name].trim()) !== asciiDigits(initial[name]));
   const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => spamBounds(path));
   const plain = (n: number) => formatPlain(n, locale);
   const range = ({ min, max }: { min: number; max: number }) => t('appConfig.range', { min: plain(min), max: plain(max) });
@@ -1623,6 +1627,13 @@ export function SpamCard({ item, ...notice }: { item: AdminConfigItem } & CardNo
       </fieldset>
       <SwitchRow id={`${id}-shadowban`} label={t('appConfig.spam.autoShadowban')} checked={form.autoShadowban} onChange={(autoShadowban) => edit({ ...form, autoShadowban })} />
       <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.spam.autoShadowbanHint')}</p>
+      <SwitchRow
+        id={`${id}-confirm-patterns`}
+        label={t('appConfig.spam.confirmPatterns')}
+        checked={form.confirmPatterns}
+        onChange={(confirmPatterns) => edit({ ...form, confirmPatterns })}
+      />
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.spam.confirmPatternsHint')}</p>
     </SettingsCard>
   );
 }

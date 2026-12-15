@@ -151,6 +151,8 @@ export const fa = {
   'appConfig.spam.sharedDaysHint': 'فقط حساب\u200cهایی که در این چند روز ساخته شده\u200cاند شمرده می\u200cشوند.',
   'appConfig.spam.autoShadowban': 'پنهان‌سازی بی‌صدا با لایک انبوه',
   'appConfig.spam.autoShadowbanHint': 'آن فرد تا وقتی ناظری گزارش را ببندد از دید دیگران پنهان می\u200cماند؛ بستن بدون پنهان\u200cسازی بی\u200cصدا آن را برمی\u200cدارد. بررسی\u200cهای دیگر هرگز پنهان نمی\u200cکنند.',
+  'appConfig.spam.confirmPatterns': 'پرسیدن پیش از پیام پرخطر',
+  'appConfig.spam.confirmPatternsHint': 'پیش از فرستادن پیامی با واژه\u200cهای پول یا رمزارز، شماره\u200cی کارت یا شبا، یا پیامی با لینک، شماره\u200cی تلفن یا ایمیل در گفتگوی تازه، از فرستنده خواسته می\u200cشود آن را ویرایش کند یا با این حال بفرستد. پس از «بازم بفرست»، همان نوع تا ۳۰ روز در آن گفتگو دوباره پرسیده نمی\u200cشود. واژه\u200cهای ممنوع به این بستگی ندارند.',
   'appConfig.profileLinks.title': 'لینک‌های پروفایل',
   'appConfig.profileLinks.instagram': 'Instagram',
   'appConfig.profileLinks.spotify': 'Spotify',

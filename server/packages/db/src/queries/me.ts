@@ -106,9 +106,22 @@ export interface ProfileWrite {
   fields?:
     | { remove: number[]; set: { fieldId: number; num: number | null; opt: number | null; opts: number[] | null; txt: string | null }[]; sensitiveConsent: number }
     | undefined;
-  /** A row holds an answer or a recording (`audio`: its media id, type code and length). */
+  /**
+   * A row holds an answer or a recording (`audio`: its media id, type code
+   * and length); `rejectReason` is kept with a rejected row that moves.
+   */
   prompts?:
-    | { remove: number[]; set: { position: number; promptId: number; answer: string | null; audio?: { id: string; mt: number; ms: number } | undefined; status: number }[] }
+    | {
+        remove: number[];
+        set: {
+          position: number;
+          promptId: number;
+          answer: string | null;
+          audio?: { id: string; mt: number; ms: number } | undefined;
+          status: number;
+          rejectReason?: number | undefined;
+        }[];
+      }
     | undefined;
 }
 
@@ -211,12 +224,13 @@ export const writeProfile = defineQuery({ name: 'me.writeProfile', statements: 1
 )`);
     if (rows.length > 0) {
       parts.push(sql`prompts_set AS (
-  INSERT INTO profile_prompts (user_id, position, prompt_id, status, answer, audio_id, audio_mt, audio_ms)
-  SELECT ${userId}::bigint, x.pos, x.pid, x.st, x.a, x.aid, x.amt, x.ams
+  INSERT INTO profile_prompts (user_id, position, prompt_id, status, answer, audio_id, audio_mt, audio_ms, reject_reason)
+  SELECT ${userId}::bigint, x.pos, x.pid, x.st, x.a, x.aid, x.amt, x.ams, x.rr
     FROM unnest(${rows.map((r) => r.position)}::smallint[], ${rows.map((r) => r.promptId)}::smallint[],
                 ${rows.map((r) => r.status)}::smallint[], ${rows.map((r) => r.answer)}::text[],
                 ${rows.map((r) => r.audio?.id ?? null)}::bigint[], ${rows.map((r) => r.audio?.mt ?? null)}::smallint[],
-                ${rows.map((r) => r.audio?.ms ?? null)}::integer[]) AS x(pos, pid, st, a, aid, amt, ams)
+                ${rows.map((r) => r.audio?.ms ?? null)}::integer[],
+                ${rows.map((r) => r.rejectReason ?? null)}::smallint[]) AS x(pos, pid, st, a, aid, amt, ams, rr)
    CROSS JOIN (SELECT coalesce(max(d.position), 0) AS after_delete FROM prompts_removed d) AS ordered
 )`);
     }

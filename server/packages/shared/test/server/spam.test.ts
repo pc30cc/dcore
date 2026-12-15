@@ -21,6 +21,7 @@ import {
   keepSentRequest,
   likeBurstCrossed,
   normaliseCopiedText,
+  preparePatternText,
   quietDetector,
   releaseDetectorFiring,
   spamHour,
@@ -53,14 +54,16 @@ describe('the spam setting', () => {
       earlyLinks: { conversations: 4, hours: 48 },
       sharedDevice: { accounts: 3, days: 30 },
       autoShadowban: false,
+      confirmPatterns: true,
     });
     expect(appConfigFallbacks.spam).toEqual(SPAM_DEFAULT);
   });
 
-  it('reads the early-links and shared-device thresholds as their defaults in a value stored without them', () => {
+  it('reads the early-links and shared-device thresholds and the confirm switch as their defaults in a value stored without them', () => {
     const stored = { likeBurst: { minSwipes: 300, ratio: 0.9 }, copied: { conversations: 12 }, autoShadowban: true };
     const parsed = parseAppConfigValue('spam', stored);
-    expect(parsed).toEqual({ ...stored, earlyLinks: { conversations: 4, hours: 48 }, sharedDevice: { accounts: 3, days: 30 } });
+    expect(parsed).toEqual({ ...stored, earlyLinks: { conversations: 4, hours: 48 }, sharedDevice: { accounts: 3, days: 30 }, confirmPatterns: true });
+    expect(parseAppConfigValue('spam', { ...stored, confirmPatterns: false }).confirmPatterns).toBe(false);
     // Each read its own copy.
     parsed.earlyLinks.conversations = 9;
     expect(parseAppConfigValue('spam', stored).earlyLinks.conversations).toBe(4);
@@ -74,6 +77,8 @@ describe('the spam setting', () => {
     expect(() => parseAppConfigValue('spam', value({ likeBurst: { minSwipes: 200.5, ratio: 0.95 } }))).toThrow();
     expect(() => parseAppConfigValue('spam', value({ copied: { conversations: 51 } }))).toThrow();
     expect(() => parseAppConfigValue('spam', value({ autoShadowban: 'yes' }))).toThrow();
+    expect(() => parseAppConfigValue('spam', value({ confirmPatterns: 'no' }))).toThrow();
+    expect(() => parseAppConfigValue('spam', value({ confirmPatterns: null }))).toThrow();
     expect(() => parseAppConfigValue('spam', value({ extra: 1 }))).toThrow();
     expect(() => parseAppConfigValue('spam', value({ earlyLinks: { conversations: 1, hours: 48 } }))).toThrow();
     expect(() => parseAppConfigValue('spam', value({ earlyLinks: { conversations: 21, hours: 48 } }))).toThrow();
@@ -108,6 +113,41 @@ describe('early links', () => {
     }
     for (const text of ['send me usdt to my wallet', 'my paypal is open', 'hello there, how are you?', 'see you at 7']) {
       expect(earlyLinkText(text), text).toBe(false);
+    }
+  });
+
+  it('counts a messenger link, phone numbers written loosely, payment details and a handle, and never a date, a word ending in .me or a request for money', () => {
+    for (const text of [
+      't.me/kim',
+      't[.]me/kim',
+      'wa.me/989123456789',
+      'see kimsplace.me',
+      '(0912) 345 6789',
+      '0912\u200c345\u200c6789',
+      '912 345 6789',
+      'card 6037 9975 9988 6745',
+      'IR12 0170 0000 0012 3456 7890 01',
+      'sheba: 120170000000123456789001',
+      'usdt to TJRabPrwbZy45sbavfcjinPJC18kjpRTv8',
+      'ig: john_k',
+      '@john_k',
+    ]) {
+      expect(earlyLinkText(text), text).toBe(true);
+      expect(earlyLinkText(preparePatternText(text)), text).toBe(true);
+    }
+    for (const text of [
+      'on 12.05.2024 10:30',
+      'nice to meet you.me too',
+      'salam.to chetori?',
+      'ASP.NET/C# developer',
+      'send me usdt, IBAN please',
+      'send me 50 dollars',
+      'پول قرض بده',
+      'do you have insta?',
+      '6037 9912 3456 7890',
+    ]) {
+      expect(earlyLinkText(text), text).toBe(false);
+      expect(earlyLinkText(preparePatternText(text)), text).toBe(false);
     }
   });
 

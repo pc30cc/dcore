@@ -151,6 +151,8 @@ export const tr = {
   'appConfig.spam.sharedDaysHint': 'Yalnızca bu kadar gün içinde açılan hesaplar sayılır.',
   'appConfig.spam.autoShadowban': 'Toplu beğenide gölge yasak',
   'appConfig.spam.autoShadowbanHint': 'Bir moderatör bildirimi kapatana kadar kişiyi diğerlerinden gizler; gölge yasak olmadan kapatmak onu kaldırır. Diğer denetimler asla gölge yasaklamaz.',
+  'appConfig.spam.confirmPatterns': 'Riskli mesajlardan önce sor',
+  'appConfig.spam.confirmPatternsHint': 'Para veya kripto sözcükleri, kart numarası ya da IBAN içeren ya da yeni bir sohbette bağlantı, telefon numarası veya e-posta adresi içeren bir mesaj gönderilmeden önce gönderenden mesajı düzenlemesi ya da yine de göndermesi istenir. "Yine de gönder" seçildikten sonra aynı tür o sohbette 30 gün boyunca yeniden sorulmaz. Yasaklı terimler bundan etkilenmez.',
   'appConfig.profileLinks.title': 'Profil bağlantıları',
   'appConfig.profileLinks.instagram': 'Instagram',
   'appConfig.profileLinks.spotify': 'Spotify',

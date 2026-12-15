@@ -149,6 +149,8 @@ export const en = {
   'appConfig.spam.sharedDaysHint': 'Only accounts made in this many days count.',
   'appConfig.spam.autoShadowban': 'Shadowban on a like burst',
   'appConfig.spam.autoShadowbanHint': 'Hides the person from others until a moderator closes the report; a close without a shadowban lifts it. The other checks never shadowban.',
+  'appConfig.spam.confirmPatterns': 'Ask before risky messages',
+  'appConfig.spam.confirmPatternsHint': 'Before a message with money or crypto words, a card number or an IBAN, or with a link, a phone number or an e-mail address in a new conversation, is sent, the sender is asked to edit it or send it anyway. After "Send anyway", the same kind is not asked again in that conversation for 30 days. Banned terms are not affected.',
   'appConfig.profileLinks.title': 'Profile links',
   'appConfig.profileLinks.instagram': 'Instagram',
   'appConfig.profileLinks.spotify': 'Spotify',

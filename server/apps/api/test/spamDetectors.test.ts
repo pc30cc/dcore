@@ -44,12 +44,14 @@ import { hasInfrastructure } from './support.js';
  * detector.
  */
 
+/** The pattern question is off: these sends are counted as they are (the question has its own suite). */
 const SPAM = {
   likeBurst: { minSwipes: 50, ratio: 0.95 },
   copied: { conversations: 3 },
   earlyLinks: { conversations: 4, hours: 48 },
   sharedDevice: { accounts: 3, days: 30 },
   autoShadowban: false,
+  confirmPatterns: false,
 };
 
 interface DetectorReport {

@@ -21,6 +21,11 @@ import type { KeyBuilder } from '../kv/keys.js';
  *   record, so a retry gets the same message or request (15 min).
  * - `push:m:<m>:<uid>`: one message push per conversation and recipient per
  *   10 minutes.
+ * - `cnf:<uid>:<clientId>` JSON {t, m, c}: the "are you sure?" question a
+ *   send was asked (its token, conversation and category), 10 minutes.
+ * - `cnfp:<uid>:<m>:<pattern>`: the sender confirmed a message of that named
+ *   pattern (`money`, `link`, `contact`) in the conversation and is not
+ *   asked about it there again, 30 days.
  * - `pres:<uid>` (kv-cache): online as Centrifugo's presence said, 30 s.
  * - `ls:<uid>` (kv-cache): last seen, unix seconds at minute precision, 7 days.
  */
@@ -37,6 +42,7 @@ export function chatKeys(keys: KeyBuilder) {
     sendOnce: (uid: string, clientId: string) => keys.raw('idem', 'msg', uid, clientId),
     requestOnce: (uid: string, clientId: string) => keys.raw('idem', 'req', uid, clientId),
     messagePush: (matchId: string, recipientId: string) => keys.raw('push', 'm', matchId, recipientId),
+    confirmedPattern: (uid: string, matchId: string, pattern: string) => keys.raw('cnfp', uid, matchId, pattern),
     receiptLimit: (uid: string, matchId: string, pointer: 'r' | 'd') => keys.raw('rl', 'rcpt', uid, matchId, pointer),
     presence: (uid: string) => keys.presence(uid),
     lastSeen: (uid: string) => keys.lastSeen(uid),
@@ -54,6 +60,8 @@ export const TYPING_INTERVAL_MS = 3_000;
 /** The outbox resends for 10 minutes; a retry within 15 gets the same message. */
 export const SEND_RECORD_TTL_SECONDS = 15 * 60;
 export const MESSAGE_PUSH_COLLAPSE_SECONDS = 600;
+/** A confirmed pattern is not asked about again in its conversation for this long. */
+export const CONFIRMED_PATTERN_TTL_SECONDS = 30 * 86_400;
 export const PRESENCE_TTL_SECONDS = 30;
 export const LAST_SEEN_TTL_SECONDS = 7 * 86_400;
 /** "Active recently": seen within this long (and not online now). */

@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, holdsContactDetails, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -122,6 +122,24 @@ function ifNoneMatch(request: FastifyRequest, etag: string): boolean {
 /** A 304, outside the route's typed response schemas. */
 export function notModified(reply: unknown): FastifyReply {
   return (reply as FastifyReply).code(304).send();
+}
+
+/**
+ * A display name, about, job title or prompt answer is refused, at its
+ * edit only, when it holds contact details (`holdsContactDetails`: a link,
+ * a contact, a card number or an IBAN; money words are let through).
+ */
+function refuseContact(text: string, detail: string): void {
+  if (holdsContactDetails(text)) throw new HttpProblem('text_refused', { detail, extensions: { reason: 'contact' } });
+}
+
+const CHECKING = textState.code('checking');
+const REJECTED = textState.code('rejected');
+
+/** The prompt that holds this answer, a rejected one first, then one waiting for a check. */
+function heldAnswer(prompts: AccountView['prompts'], answer: string): AccountView['prompts'][number] | undefined {
+  const holders = prompts.filter((p) => p.answer === answer);
+  return holders.find((p) => p.status === REJECTED) ?? holders.find((p) => p.status === CHECKING) ?? holders[0];
 }
 
 function fieldInvalid(detail: string, pointer: string, code = 'invalid'): HttpProblem {
@@ -343,12 +361,15 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       if (body.displayName !== undefined && terms.severity(body.displayName, 'name', ctx.locale) >= 2) {
         throw new HttpProblem('text_refused', { detail: 'This name cannot be used.' });
       }
+      if (body.displayName !== undefined && body.displayName !== current?.name) refuseContact(body.displayName, 'A name cannot hold a link or a contact.');
       const about = body.about === undefined ? noChange<string | null>() : { set: true as const, value: body.about?.trim() || null };
       const job = body.jobTitle === undefined ? noChange<string | null>() : { set: true as const, value: body.jobTitle?.trim() || null };
       if (about.set && about.value !== null && terms.severity(about.value, 'about', ctx.locale) >= 3) throw new HttpProblem('text_refused', { detail: 'This text cannot be used.' });
       if (job.set && job.value !== null && terms.severity(job.value, 'job', ctx.locale) >= 3) throw new HttpProblem('text_refused', { detail: 'This job title cannot be used.' });
       const aboutChanged = about.set && about.value !== (current?.about ?? null);
       const jobChanged = job.set && job.value !== (current?.job ?? null);
+      if (aboutChanged && about.value !== null) refuseContact(about.value, 'This text cannot hold a link or a contact.');
+      if (jobChanged && job.value !== null) refuseContact(job.value, 'A job title cannot hold a link or a contact.');
       let textStateCode: number | undefined;
       if (aboutChanged || jobChanged) {
         const finalAbout = about.set ? about.value : (current?.about ?? null);
@@ -428,7 +449,14 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
                 ? { id: holder.audioId, mt: holder.audioMt, ms: holder.audioMs }
                 : await recordings.claim(session.userId, mediaId, `/prompts/${index}/audio/mediaId`);
             if (!holder) claimed.push(mediaId);
-            set.push({ position: edit.position, promptId: edit.promptId, answer: null, audio, status: holder ? holder.status : textState.code('checking') });
+            set.push({
+              position: edit.position,
+              promptId: edit.promptId,
+              answer: null,
+              audio,
+              status: holder ? holder.status : textState.code('checking'),
+              rejectReason: holder?.rejectReason,
+            });
             continue;
           }
           if (edit.answer === undefined) throw fieldInvalid('This prompt is answered with text.', `/prompts/${index}/answer`);
@@ -437,7 +465,16 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
           const severity = terms.severity(answer, 'prompts', ctx.locale);
           if (severity >= 3) throw new HttpProblem('text_refused', { detail: 'This answer cannot be used.' });
           if (existing?.promptId === edit.promptId && existing.answer === answer) continue;
-          set.push({ position: edit.position, promptId: edit.promptId, answer, status: textState.code(severity >= 2 ? 'checking' : 'approved') });
+          // An answer the profile already holds keeps its state where it moves: a rejected one stays
+          // rejected (and is checked again), the others are not checked again and are never lowered.
+          const holder = heldAnswer(view.prompts, answer);
+          if (holder === undefined || holder.status === REJECTED) refuseContact(answer, 'An answer cannot hold a link or a contact.');
+          if (holder?.status === REJECTED) {
+            set.push({ position: edit.position, promptId: edit.promptId, answer, status: REJECTED, rejectReason: holder.rejectReason });
+            continue;
+          }
+          const status = severity >= 2 || holder?.status === CHECKING ? CHECKING : textState.code('approved');
+          set.push({ position: edit.position, promptId: edit.promptId, answer, status });
         }
         write.prompts = { remove, set };
         // The rows the write deletes: at the edited positions, and any holding a prompt that moves.

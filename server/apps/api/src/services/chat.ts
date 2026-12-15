@@ -21,6 +21,9 @@ import {
 import {
   audioContainerMatches,
   bumpVersion,
+  confirmablePatterns,
+  confirmCategoryOf,
+  CONFIRMED_PATTERN_TTL_SECONDS,
   copiedTextCounts,
   earlyConversation,
   earlyLinkText,
@@ -67,7 +70,8 @@ import {
   readOpenChatState,
   readViewOnceMarks,
   receiptAllowed,
-  riskyPattern,
+  preparePatternText,
+  riskyCategoriesOf,
   sendMessage,
   sidesVisible,
   typingAllowed,
@@ -85,6 +89,8 @@ import {
   type ImageSummary,
   type MediaIntent,
   type MessageRenderContext,
+  type PatternText,
+  type RiskyCategory,
   type VoiceIntent,
   type SendRecord,
   type StoredMessage,
@@ -137,6 +143,25 @@ const WATERMARK_MARGIN_MS = 5_000;
 const STREAM_SEARCH_MS = 10_000;
 const STREAM_SEARCH_COUNT = 5_000;
 const CONFIRM_TTL_SECONDS = 600;
+
+/** A question asked before a send (`cnf:`): its token, conversation and category. */
+interface Question {
+  t: string;
+  m: string;
+  c: string;
+}
+
+/** The stored question, or null when there is none or it cannot be read. */
+function questionOf(raw: string | null): Question | null {
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<Question> | null;
+    if (typeof value?.t === 'string' && typeof value.m === 'string' && typeof value.c === 'string') return { t: value.t, m: value.m, c: value.c };
+  } catch {
+    // Not a question written by this version: asked again.
+  }
+  return null;
+}
 
 function unavailable(cause: unknown): HttpProblem {
   return new HttpProblem('service_unavailable', { detail: 'Send the request again in a moment.', headers: { 'retry-after': '2' }, cause });
@@ -271,18 +296,27 @@ export class ChatService {
     const kind = messageKind.code(body.kind);
     let flags = 0;
     let text: string | null = body.body ?? null;
+    // The named pattern this send confirmed: once it is sent, its conversation does not ask about it again.
+    let confirmed: RiskyCategory | null = null;
     if (kind === KIND.text) {
       text = body.body ?? '';
       if (codePoints(text) > cfg.app['chat.max_body_chars'] || !isStorableText(text, cfg.app['chat.max_body_chars'])) {
         throw new HttpProblem('field_invalid', { detail: `At most ${cfg.app['chat.max_body_chars']} characters.` });
       }
-      flags |= await this.screen(userId, body.clientId, text, body.confirm, cfg);
     } else if (kind === KIND.reaction) {
       text = body.body ?? '';
     } else if (kind === KIND.unsend) {
       text = null;
     }
     const member = await this.member(userId, matchId);
+    // The text prepared once for the named patterns: the question, the flag and the early-links count read it.
+    const patterns = kind === KIND.text && text !== null ? preparePatternText(text) : null;
+    // After the membership check: an ended or foreign conversation answers 404, never a question.
+    if (kind === KIND.text && text !== null && patterns !== null) {
+      const screened = await this.screen(userId, matchId, body.clientId, text, patterns, body.confirm, cfg);
+      flags |= screened.flags;
+      confirmed = screened.confirmed;
+    }
     let refId = body.refId ?? null;
     let withdrawn: string | null = null;
     if (kind === KIND.unsend) {
@@ -314,8 +348,7 @@ export class ChatService {
     // A text joins its copied-messages count in the same script (keyed hash of the normalised text), and a text
     // flagged for a link or a contact in a new conversation (the match id carries its time) its early-links count.
     const copiedKey = kind === KIND.text && text !== null && copiedTextCounts(text) ? this.copiedKey(userId, text) : undefined;
-    const early =
-      kind === KIND.text && text !== null && (flags & FLAG.risky) !== 0 && earlyLinkText(text) && earlyConversation(matchId, cfg.app.spam.earlyLinks.hours);
+    const early = patterns !== null && (flags & FLAG.risky) !== 0 && earlyLinkText(patterns) && earlyConversation(matchId, cfg.app.spam.earlyLinks.hours);
     const outcome = await this.append(member.state, message, body.clientId, member.seenByPeer, nudgeDueAt(cfg.app['chat.nudge'], Date.now()), copiedKey, early);
     if (outcome.outcome === 'replay') {
       // The message kept is the earlier send's: the record names it again (or goes, when that one is no view-once photo).
@@ -327,6 +360,7 @@ export class ChatService {
     if (outcome.outcome !== 'sent') throw new HttpProblem('not_found');
 
     if (media) await this.markRecordingSent(media.mediaId, media.intent, message.id);
+    if (confirmed !== null) await this.noteConfirmedPattern(userId, matchId, confirmed);
     // A taken-back recording or photo is refused to its link at once (its file goes with the body, later).
     if (withdrawn) await this.withdrawRecording(withdrawn, cfg);
     if (withdrawn) await this.withdrawViewOnce(matchId, withdrawn, body.refId!);
@@ -390,29 +424,72 @@ export class ChatService {
 
   /**
    * Banned terms (in memory): severity 3 refuses, 2 lets it through
-   * flagged for review (risky and harsh), 1 asks "are you sure?" once (a
-   * token bound to this person and client id, kept 10 minutes; confirmed:
-   * warned and risky); a risky pattern (`riskyPattern`: money, a link, a
-   * phone number or an e-mail address) only flags it.
+   * flagged for review (risky and harsh), 1 asks "are you sure?" (category
+   * `banned_term`). Otherwise, with `spam.confirmPatterns` on, a named
+   * pattern that asks (`confirmablePatterns`: money in any conversation, a
+   * link or a contact while the conversation is early, by its id's time)
+   * and that the sender has not confirmed in this conversation yet (one
+   * read of their `cnfp:` keys, only then) asks with its category (`money`,
+   * `links`, `contact`). Asked, the send needs the token of the question
+   * (`cnf:<uid>:<clientId>`, 10 minutes): it answers only a question about
+   * this conversation and this category, and a resend asked the same gets
+   * the same token; a resend in another conversation, or whose text now
+   * asks another category, is asked again with a new token. A confirmed
+   * term makes the message warned and risky; a confirmed pattern leaves it
+   * risky (and harsh with a severity-2 term), so its caution stays the
+   * pattern's. Any risky pattern flags the message risky.
    */
-  private async screen(userId: string, clientId: string, text: string, confirm: string | undefined, cfg: ConfigSnapshot): Promise<number> {
+  private async screen(
+    userId: string,
+    matchId: string,
+    clientId: string,
+    text: string,
+    patterns: PatternText,
+    confirm: string | undefined,
+    cfg: ConfigSnapshot,
+  ): Promise<{ flags: number; confirmed: RiskyCategory | null }> {
     const severity = cfg.bannedTerms.severity(text, 'messages', this.request.locale);
     if (severity >= 3) throw new HttpProblem('message_refused');
-    let flags = riskyPattern(text) ? FLAG.risky : 0;
+    const categories = riskyCategoriesOf(patterns);
+    let flags = categories.length > 0 ? FLAG.risky : 0;
     if (severity === 2) flags |= FLAG.risky | FLAG.harsh;
-    if (severity === 1) {
-      const key = this.app.keys.raw('cnf', userId, clientId);
-      const issued = await this.app.redis.get(key).catch(() => null);
-      if (confirm === undefined || issued === null || confirm !== issued) {
-        const token = issued ?? randomToken(16);
-        await this.app.redis.set(key, token, 'EX', CONFIRM_TTL_SECONDS).catch((error: unknown) => {
-          throw unavailable(error);
-        });
-        throw new HttpProblem('confirm_required', { extensions: { confirmToken: token, category: 'banned_term' } });
-      }
-      flags |= FLAG.warned | FLAG.risky;
+    let pattern: RiskyCategory | null = null;
+    if (severity !== 1 && cfg.app.spam.confirmPatterns) {
+      const asking = confirmablePatterns(categories, earlyConversation(matchId, cfg.app.spam.earlyLinks.hours));
+      if (asking.length > 0) pattern = await this.firstUnconfirmed(userId, matchId, asking);
     }
-    return flags;
+    if (severity !== 1 && pattern === null) return { flags, confirmed: null };
+    const category = pattern === null ? 'banned_term' : confirmCategoryOf[pattern];
+    const key = this.app.keys.raw('cnf', userId, clientId);
+    const issued = questionOf(await this.app.redis.get(key).catch(() => null));
+    const same = issued !== null && issued.m === matchId && issued.c === category;
+    if (!same || confirm !== issued.t) {
+      const question: Question = same ? issued : { t: randomToken(16), m: matchId, c: category };
+      await this.app.redis.set(key, JSON.stringify(question), 'EX', CONFIRM_TTL_SECONDS).catch((error: unknown) => {
+        throw unavailable(error);
+      });
+      throw new HttpProblem('confirm_required', { extensions: { confirmToken: question.t, category } });
+    }
+    if (severity === 1) return { flags: flags | FLAG.warned | FLAG.risky, confirmed: null };
+    return { flags: flags | FLAG.risky, confirmed: pattern };
+  }
+
+  /**
+   * The first of the patterns the sender has not confirmed in the
+   * conversation (`cnfp:` keys: one GET, or one MGET for several); a read
+   * that fails asks.
+   */
+  private async firstUnconfirmed(userId: string, matchId: string, patterns: readonly RiskyCategory[]): Promise<RiskyCategory | null> {
+    const keys = patterns.map((pattern) => this.c.confirmedPattern(userId, matchId, pattern));
+    const marks = await (keys.length === 1 ? this.app.redis.get(keys[0]!).then((mark) => [mark]) : this.app.redis.mget(...keys)).catch(() => patterns.map(() => null));
+    return patterns.find((_, i) => marks[i] === null || marks[i] === undefined) ?? null;
+  }
+
+  /** A confirmed pattern's mark (30 days); one that cannot be written only means a later message asks again. */
+  private async noteConfirmedPattern(userId: string, matchId: string, pattern: RiskyCategory): Promise<void> {
+    await this.app.redis.set(this.c.confirmedPattern(userId, matchId, pattern), '1', 'EX', CONFIRMED_PATTERN_TTL_SECONDS).catch((error: unknown) => {
+      this.log.warn({ err: error }, 'chat: a confirmed pattern was not noted');
+    });
   }
 
   /**

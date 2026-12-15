@@ -4,18 +4,23 @@ import { messageFlags } from '../../src/codes.js';
 import { composeId } from '../../src/ids.js';
 import {
   cautionOf,
+  confirmablePatterns,
+  confirmCategoryOf,
   createPublicIds,
   encodeCallLineBody,
   encodeGifBody,
   encodeImageBody,
   encodeVoiceBody,
   FLAG,
+  holdsContactDetails,
   KIND,
   messageEntryFields,
   messageOf,
+  normalisePatternText,
   parseMessageEntry,
-  RISKY_PATTERNS,
+  preparePatternText,
   riskyCategories,
+  riskyCategoriesOf,
   riskyCategoryOf,
   riskyPattern,
   type StoredMessage,
@@ -25,16 +30,116 @@ const ids = createPublicIds(Buffer.alloc(32, 7).toString('base64url'), Buffer.al
 const at = Date.UTC(2026, 11, 12, 10, 0, 0, 0);
 const idAt = (ms: number, seq = 0) => composeId({ ms, generator: 3, sequence: seq }).toString();
 
-/** The send path's four patterns before they were named, as one flat list (the flag's reference). */
-const BEFORE = [
-  /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]{2,}\.(com|net|org|ir|me|io|app|link|ly|to|gg)\b/i,
-  /[^\s@]+@[^\s@]+\.[a-z]{2,}/i,
-  /(?:[+۰-۹0-9][\s.-]?){9,}/,
-  /\b(usdt|bitcoin|btc|crypto|wallet|iban|paypal|western union|gift ?card)\b/i,
+const MONEY = [
+  'send me usdt',
+  'BTC only',
+  'my Bitcoin',
+  'two bitcoins',
+  'crypto?',
+  'my cryptocurrency',
+  'send ethereum',
+  'usdt trc20',
+  'an ERC-20 address',
+  'on binance',
+  'tether only',
+  'wallet address',
+  'your IBAN',
+  'PayPal me',
+  'via western union',
+  'a gift card',
+  'a giftcard',
+  'a wire transfer',
+  'bank transfer please',
+  // Persian (with the Arabic yeh and kaf too), and Turkish.
+  'تتر داری؟',
+  'بیت\u200cکوین',
+  'بیت کوین',
+  'اتریوم',
+  'ارز دیجیتال',
+  'رمزارز',
+  'رمز ارز',
+  'کیف پولت',
+  '\u0643\u064a\u0641 پول',
+  'کارت به کارت کن',
+  'شماره کارتت رو بده',
+  'شماره حساب',
+  'شماره شبا',
+  'کد شبا',
+  'واریز کن',
+  'kripto var mı',
+  'KRİPTO',
+  'havaleyle gönder',
+  'EFT yap',
+  'cüzdan adresini ver',
+  'cuzdan adresi',
+  'para gönder',
+  'para gonderir misin',
+  'hediye kartı',
+  'IBAN numaran',
+  // Asking for money.
+  'پول قرض بده',
+  'قرض بده',
+  'پول بریز',
+  'پولو بفرست',
+  'send me 50 dollars',
+  'can you send me $100',
+  'lend me some money',
+  'borç ver',
+  'havale yap',
+  'para at',
+  'para atar mısın',
 ];
-
-const MONEY = ['send me usdt', 'BTC only', 'my Bitcoin', 'crypto?', 'wallet address', 'your IBAN', 'PayPal me', 'via western union', 'a gift card', 'a giftcard'];
-const LINK = ['https://example.org/a', 'http://x', 'see www.site', 'go to example.com', 'my-site.ir please', 'bit.ly/abc', 'site.app', 'join foo.gg', '@gmail.com'];
+/** Payment details: money for a caution and the question, contact details for a profile and early links. */
+const ACCOUNTS = [
+  // Card numbers that pass the Luhn check, with up to three separators of any kind between the groups.
+  '6037 9975 9988 6745',
+  '6037-9975-9988-6745',
+  '6037997599886745',
+  '6037 - 9975 - 9988 - 6745',
+  '6037  9975  9988  6745',
+  '6037\u20139975\u20139988\u20136745',
+  '۶۰۳۷ ۹۹۷۵ ۹۹۸۸ ۶۷۴۵',
+  'IR12 0170 0000 0012 3456 7890 01',
+  'IR120170000000123456789001',
+  'ir120170000000123456789001',
+  'TR33 0006 1005 1978 6457 8413 26',
+  'tr33 0006 1005 1978 6457 8413 26',
+  'DE89 3704 0044 0532 0130 00',
+  'GB29 NWBK 6016 1331 9268 19',
+  // 24 digits right after the word.
+  'شبا ۱۲۰۱۷۰۰۰۰۰۰۰۱۲۳۴۵۶۷۸۹۰۰۱',
+  'sheba: 120170000000123456789001',
+  'IBAN 120170000000123456789001',
+  // Wallet addresses.
+  '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
+  'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8',
+  'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+];
+const LINK = [
+  'https://example.org/a',
+  'http://x',
+  'see www.site',
+  '\uff57\uff57\uff57\uff0eexample',
+  'go to example.com',
+  'my-site.ir please',
+  'bit.ly/abc',
+  'site.app',
+  'join foo.gg',
+  '@gmail.com',
+  't.me/kim',
+  'wa.me/989123456789',
+  'telegram.me/kim',
+  'see kimsplace.me',
+  'kimsplace.me/about',
+  'go to site.to.',
+  // Messenger hosts written apart or with the dot in brackets.
+  't. me/john',
+  't[.]me/john',
+  't .me/john',
+  't.me /john',
+  't(.)me/kim',
+  'telegram[.]me/kim',
+];
 const CONTACT = [
   '0912 345 6789',
   '+98 912 345 6789',
@@ -46,9 +151,50 @@ const CONTACT = [
   '۰۹۱۲-۳۴۵-۶۷۸۹',
   '+۹۸ ۹۱۲ 345 6789',
   'شماره‌ام ۰۹۱۲۳۴۵۶۷۸۹',
+  // Up to three separators of any kind between the groups, zero-width marks, full-width digits.
+  '0912  345  6789',
+  '0912 - 345 - 6789',
+  '(0912) 345 6789',
+  '0912/345/6789',
+  '0912,345,6789',
+  '۰۹۱۲،۳۴۵،۶۷۸۹',
+  '0912\u200c345\u200c6789',
+  '۰۹۱۲\u200c۳۴۵\u200c۶۷۸۹',
+  '0912\u200e345\u200e6789',
+  '\uff10\uff19\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19',
+  // Without the trunk zero, after a country code with or without its plus, landlines.
+  '912 345 6789',
+  '+90 532 123 45 67',
+  '0098 912 345 6789',
+  '98 912 345 6789',
+  '021 8877 6655',
+  '0212 123 45 67',
   'x@gmail.com',
+  'x\uff20gmail.com',
   'write to me@mail.example.com',
   'name.surname@uni.ac',
+  // Dashes of every kind and the middle dot between the groups.
+  '0912\u2013345\u20136789',
+  '0912\u2014345\u20146789',
+  '0912\u2212345\u22126789',
+  '0912\u00b7345\u00b76789',
+  // Shaped like a date but not one.
+  '0912-34-56-789',
+  '0912.34.56.789',
+  // Single-digit groups, and a country code without its plus or any separator.
+  '0912 345 6 7 8 9',
+  '09 1 2 345 6789',
+  '0 9 1 2 3 4 5 6 7 8 9',
+  '989123456789',
+  // Handles, alone or after a messenger's name.
+  '@john_k',
+  'ig: john_k',
+  'insta - kim.k',
+  'telegram id john_k',
+  'discord=kim_k',
+  'آیدی تلگرامم john_k',
+  'اینستام: kim_k',
+  'واتس\u200cاپ: kim_k',
 ];
 /** Amounts written in thousands groups, in Latin, Persian and Arabic-Indic digits: never a phone number. */
 const AMOUNTS = [
@@ -63,8 +209,12 @@ const AMOUNTS = [
   '\u0662\u0660\u0660\u066c\u0660\u0660\u0660\u066c\u0660\u0660\u0660',
   '\u0661\u0660\u0660.\u0660\u0660\u0660.\u0660\u0660\u0660',
   'between 2.500.000 and 3.000.000.000',
+  '950,000,000.5',
+  '100 000 000 000 000',
+  '2 050 000 000 000 000',
+  '9500000000 تومان',
 ];
-/** Phone numbers beside them, written as people write them; a card number or an IBAN still reads as one. */
+/** Phone numbers beside them, written as people write them. */
 const PHONES = [
   '09121234567',
   '+98 912 123 4567',
@@ -76,8 +226,6 @@ const PHONES = [
   '\u06f0\u06f9\u06f1\u06f2\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7',
   '\u0660\u0669\u0661\u0662\u0661\u0662\u0663\u0664\u0665\u0666\u0667',
   '100.000.000 09121234567',
-  '6037 9912 3456 7890',
-  'IR12 0170 0000 0012 3456 7890 01',
 ];
 const NONE = [
   'hello',
@@ -92,20 +240,94 @@ const NONE = [
   'btcx',
   'giftcards',
   '1 2 3',
+  'left',
+  'پول',
+  'پول ندارم',
+  'شبا',
+  'شبانه',
+  'AB12 CDEF GHIJ KLMN',
+  // Dates, times, years, ages, sizes and an income are not phone numbers.
+  '12.05.2024 10:30',
+  '2024-05-12 10:30',
+  '۱۴۰۳.۰۵.۱۲ ۱۰:۳۰',
+  '05.06.2024 09:30',
+  '1403/05/12 09:30',
+  '2019 2020 2021',
+  'ages 25 26 27 28 29',
+  'درآمد ماهانه ۱۵۰۰۰۰۰۰۰ تومان',
+  'I am 1.80 and 75 kg',
+  '180 cm, born 1370',
+  '0 1 2 3 4 5 6 7 8 9',
+  '1.2.3.4.5.6.7.8.9',
+  '+ + + + + + + + +',
+  '1234 5678 9012 3456 7890',
+  // Year lists, score lists, opening hours and sixteen digits that fail the Luhn check.
+  '2019 2020 2021 2022',
+  '۱۳۹۹ ۱۴۰۰ ۱۴۰۱ ۱۴۰۲',
+  'open 0800 1200 1600 2000',
+  '6037 9912 3456 7890',
+  '90, 55, 70, 80, 65, 75',
+  '۹۸، ۹۹، ۱۴۰۰، ۱۴۰۱',
+  '98, 92, 87, 75, 66, 54',
+  '95 80 70 65 90',
+  // Amounts with a currency word and its endings, and round amounts after a plus.
+  'خونه ۹۵۰۰۰۰۰۰۰۰ تومنه',
+  'وام ۵۰۰۰۰۰۰۰۰۰ ریالی',
+  '9500000000 تومانی',
+  '9500000000 ریاله',
+  "5321234567 TL'ye",
+  "5321234567 TL'lik",
+  '5321234567 liralık',
+  '5321234567 لیره',
+  '+10000000 views',
+  '+100 200 300 400',
+  // A messenger's name without a handle, a money word alone, and an at sign before a number.
+  'تلگرام دارم',
+  'واتساپ بده',
+  'do you have insta?',
+  'بله: john_k',
+  'بده',
+  'send me a pic',
+  'see you @ 5',
+  'usually @home on sundays',
+  'busy @work till 6',
+  'Gym @night',
+  // Words that end in `.me` or `.to`, and technology names, are not links.
+  'salam.to chetori?',
+  'merci.to chi?',
+  'nice to meet you.me too',
+  'ASP.NET developer',
+  'vb.net and ado.net',
+  'socket.io fan',
+  'node.js',
+  'ASP.NET/C# developer',
+  'VB.NET/ASP.NET dev',
+  'Socket.IO/Node dev',
+  'socket.io/docs',
+  'merci.to?',
+  'khobam merci.to?',
+  'is it you.to?',
+  'it. me/you',
 ];
 
 describe('risky patterns', () => {
   it('are named money, link and contact, in that order', () => {
     expect(riskyCategories).toEqual(['money', 'link', 'contact']);
-    expect(Object.keys(RISKY_PATTERNS).sort()).toEqual(['contact', 'link', 'money']);
-    for (const patterns of Object.values(RISKY_PATTERNS)) for (const pattern of patterns) expect(pattern.global || pattern.sticky).toBe(false);
   });
 
   it('name the category of a text', () => {
-    for (const text of MONEY) expect(riskyCategoryOf(text), text).toBe('money');
+    for (const text of [...MONEY, ...ACCOUNTS]) expect(riskyCategoryOf(text), text).toBe('money');
     for (const text of LINK) expect(riskyCategoryOf(text), text).toBe('link');
     for (const text of CONTACT) expect(riskyCategoryOf(text), text).toBe('contact');
     for (const text of NONE) expect(riskyCategoryOf(text), text).toBeNull();
+  });
+
+  it('keep no state between calls', () => {
+    for (const text of [...MONEY, ...ACCOUNTS, ...LINK, ...CONTACT, ...PHONES, ...NONE]) {
+      const first = riskyCategoriesOf(text);
+      expect(riskyCategoriesOf(text), text).toEqual(first);
+      expect(riskyCategoriesOf(text), text).toEqual(first);
+    }
   });
 
   it('pick the first category in order: money, then link, then contact', () => {
@@ -114,6 +336,7 @@ describe('risky patterns', () => {
     expect(riskyCategoryOf('09123456789 or x@gmail.com')).toBe('contact');
     // An e-mail address is contact; a domain beside it is still a link.
     expect(riskyCategoryOf('x@gmail.com')).toBe('contact');
+    expect(riskyCategoryOf('x@kimsplace.me')).toBe('contact');
     expect(riskyCategoryOf('x@gmail.com or foo.com')).toBe('link');
     expect(riskyCategoryOf('https://user@host.example/x')).toBe('link');
   });
@@ -127,30 +350,69 @@ describe('risky patterns', () => {
     // Beside money words the text is money; beside a phone number, a contact.
     expect(riskyCategoryOf('1.000.000.000 TL to my wallet')).toBe('money');
     expect(riskyCategoryOf('100 000 000 toman, call 0912 123 4567')).toBe('contact');
+    expect(riskyCategoryOf('call 0912 345 6789 100 toman')).toBe('contact');
   });
 
-  it('flag exactly what the four unnamed patterns flagged, amounts in thousands groups aside', () => {
-    // The amounts are what changed: those of nine digits or more after a dot or a space were phone numbers before.
-    for (const text of [AMOUNTS[0]!, '1.000.000.000 TL', '100 000 000 toman', '12 500 000 000']) expect(BEFORE.some((pattern) => pattern.test(text)), text).toBe(true);
-    const corpus = [
-      ...MONEY,
-      ...LINK,
-      ...CONTACT,
-      ...NONE,
-      'x@www.1',
-      'a@b.co',
-      'mail a@bc.com',
-      'a @gmail.com',
-      '@@gmail.com',
-      'x@@gmail.com',
-      'x@y@gmail.com',
-      'ab@cd.ef.gg',
-      '۰۹۱۲۳۴۵۶',
-      '+ + + + + + + + +',
-      '1.2.3.4.5.6.7.8.9',
-      'Wallet: x@gmail.com',
-    ];
-    for (const text of corpus) expect(riskyPattern(text), text).toBe(BEFORE.some((pattern) => pattern.test(text)));
+  it('read a card number or an IBAN as money, never as a contact', () => {
+    for (const text of ACCOUNTS) expect(riskyCategoriesOf(text), text).toEqual(['money']);
+    expect(riskyCategoriesOf('card 6037 9975 9988 6745, call 0912 345 6789')).toEqual(['money', 'contact']);
+    expect(riskyCategoriesOf('sheba IR120170000000123456789001 or x@gmail.com')).toEqual(['money', 'contact']);
+    expect(riskyCategoriesOf('0x71C7656EC7ab88b098defB751B7401B5f6d8976F or @john_k')).toEqual(['money', 'contact']);
+  });
+
+  it('list every category a text matches, in order', () => {
+    expect(riskyCategoriesOf('usdt to foo.com or 09123456789')).toEqual(['money', 'link', 'contact']);
+    expect(riskyCategoriesOf('foo.com or x@gmail.com')).toEqual(['link', 'contact']);
+    expect(riskyCategoriesOf('my wallet')).toEqual(['money']);
+    expect(riskyCategoriesOf('کیف پولت رو بفرست به t.me/kim')).toEqual(['money', 'link']);
+    expect(riskyCategoriesOf('wa.me/989123456789')).toEqual(['link', 'contact']);
+    expect(riskyCategoriesOf('0912 345 6789')).toEqual(['contact']);
+    expect(riskyCategoriesOf('hello')).toEqual([]);
+    expect(riskyCategoriesOf('nice to meet you.me too')).toEqual([]);
+  });
+
+  it('tell contact details (a link, a contact, a card number or an IBAN) from money words alone', () => {
+    for (const text of [...LINK, ...CONTACT, ...PHONES, ...ACCOUNTS, 'usdt at foo.com', 'usdt to 6037 9975 9988 6745']) expect(holdsContactDetails(text), text).toBe(true);
+    for (const text of [...MONEY, ...AMOUNTS, ...NONE]) expect(holdsContactDetails(text), text).toBe(false);
+  });
+
+  it('read a normalised copy of the text', () => {
+    expect(normalisePatternText('\uff10\uff19\uff11\uff12')).toBe('0912');
+    expect(normalisePatternText('۰۹۱۲ ٣٤٥')).toBe('0912 345');
+    expect(normalisePatternText('0912\u200c345\u200e6789')).toBe('09123456789');
+    expect(normalisePatternText('a\u200cb 1\u200c x')).toBe('a\u200cb 1\u200c x');
+    expect(normalisePatternText('\u0643\u064a\u0641 \u0649')).toBe('\u06a9\u06cc\u0641 \u06cc');
+    expect(normalisePatternText('KR\u0130PTO kart\u0131')).toBe('KRiPTO karti');
+    expect(normalisePatternText('0912\u2013345\u20146789\u2212x\u00b7y')).toBe('0912-345-6789-x-y');
+  });
+
+  it('give the same answers for a text prepared once as for the string', () => {
+    for (const text of [...MONEY, ...ACCOUNTS, ...LINK, ...CONTACT, ...AMOUNTS, ...PHONES, ...NONE]) {
+      const prepared = preparePatternText(text);
+      expect(riskyCategoriesOf(prepared), text).toEqual(riskyCategoriesOf(text));
+      expect(riskyCategoryOf(prepared), text).toBe(riskyCategoryOf(text));
+      expect(riskyPattern(prepared), text).toBe(riskyPattern(text));
+      expect(holdsContactDetails(prepared), text).toBe(holdsContactDetails(text));
+      // Asking twice gives the same answer.
+      expect(riskyCategoriesOf(prepared), text).toEqual(riskyCategoriesOf(text));
+    }
+  });
+});
+
+describe('the patterns that ask before a send', () => {
+  it('ask money in any conversation, a link or a contact only while it is early, in order', () => {
+    expect(confirmablePatterns(['money', 'link', 'contact'], true)).toEqual(['money', 'link', 'contact']);
+    expect(confirmablePatterns(['money', 'link', 'contact'], false)).toEqual(['money']);
+    expect(confirmablePatterns(['link', 'contact'], false)).toEqual([]);
+    expect(confirmablePatterns(['contact'], true)).toEqual(['contact']);
+    expect(confirmablePatterns([], true)).toEqual([]);
+  });
+
+  it('name each with the app\'s word', () => {
+    expect(confirmCategoryOf.money).toBe('money');
+    expect(confirmCategoryOf.link).toBe('links');
+    expect(confirmCategoryOf.contact).toBe('contact');
+    expect(Object.keys(confirmCategoryOf).sort()).toEqual(['contact', 'link', 'money']);
   });
 });
 
@@ -192,6 +454,11 @@ describe('message cautions', () => {
     expect(render(text(FLAG.risky, 'send 1.000.000.000 TL to my wallet')).caution).toBe('money');
     for (const amount of AMOUNTS) expect(render(text(FLAG.risky, amount)), amount).not.toHaveProperty('caution');
     expect(render(text(FLAG.risky, '+90 532 123 45 67')).caution).toBe('contact');
+    // A stored message is read with the patterns of the day: a card number is money, a word ending in `.me` nothing.
+    expect(render(text(FLAG.risky, 'card 6037 9975 9988 6745')).caution).toBe('money');
+    expect(render(text(FLAG.risky, 'IR12 0170 0000 0012 3456 7890 01')).caution).toBe('money');
+    expect(render(text(FLAG.risky, 'nice to meet you.me too'))).not.toHaveProperty('caution');
+    expect(render(text(FLAG.risky, '1.2.3.4.5.6.7.8.9'))).not.toHaveProperty('caution');
     // Risky without a match in the body (a rule changed since), and a match without the flag: none.
     expect(render(text(FLAG.risky, 'hello'))).not.toHaveProperty('caution');
     expect(render(text(0, 'see example.com'))).not.toHaveProperty('caution');

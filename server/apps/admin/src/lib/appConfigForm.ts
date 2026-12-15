@@ -488,7 +488,8 @@ export function nudgeCheck(form: NudgeForm): { value: AppConfig['chat.nudge'] | 
 
 /**
  * `spam` as typed: the like burst's swipes and share (in percent), the copied-message conversations, the early
- * links' conversations and hours, the shared device's accounts and days, and the shadowban switch.
+ * links' conversations and hours, the shared device's accounts and days, the shadowban switch and the "are you
+ * sure?" switch of risky messages.
  */
 export interface SpamForm {
   minSwipes: string;
@@ -499,10 +500,15 @@ export interface SpamForm {
   sharedAccounts: string;
   sharedDays: string;
   autoShadowban: boolean;
+  confirmPatterns: boolean;
 }
 
-/** `spam` as stored: a value saved before the early-links and shared-device thresholds existed has neither (their defaults apply). */
-export type StoredSpam = Omit<AppConfig['spam'], 'earlyLinks' | 'sharedDevice'> & Partial<Pick<AppConfig['spam'], 'earlyLinks' | 'sharedDevice'>>;
+/**
+ * `spam` as stored: a value saved before the early-links and shared-device thresholds or the confirm switch existed
+ * has none of them (their defaults apply).
+ */
+export type StoredSpam = Omit<AppConfig['spam'], 'earlyLinks' | 'sharedDevice' | 'confirmPatterns'> &
+  Partial<Pick<AppConfig['spam'], 'earlyLinks' | 'sharedDevice' | 'confirmPatterns'>>;
 
 /** The fields' names in the card's problems (the API's pointers under `/value`). */
 export const SPAM_FIELDS = {
@@ -546,6 +552,7 @@ export function spamFormOf(value: StoredSpam, plain: (n: number) => string): Spa
     sharedAccounts: plain(sharedDevice.accounts),
     sharedDays: plain(sharedDevice.days),
     autoShadowban: value.autoShadowban,
+    confirmPatterns: value.confirmPatterns ?? SPAM_DEFAULT.confirmPatterns,
   };
 }
 
@@ -590,6 +597,7 @@ export function spamCheck(form: SpamForm, stored: StoredSpam): { value: AppConfi
       earlyLinks: { conversations: earlyConversations, hours: earlyHours },
       sharedDevice: { accounts: sharedAccounts, days: sharedDays },
       autoShadowban: form.autoShadowban,
+      confirmPatterns: form.confirmPatterns,
     },
     problems,
   };

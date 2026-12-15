@@ -491,9 +491,16 @@ describe('/app/config', () => {
     await user.click(spam.getByRole('switch', { name: 'Shadowban on a like burst' }));
     await user.click(spam.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    // A value stored before the early-links and shared-device thresholds is saved with their defaults.
+    // A value stored before the early-links and shared-device thresholds and the confirm switch is saved with their defaults.
     expect(puts[0]!.body).toEqual({
-      value: { likeBurst: { minSwipes: 300, ratio: 0.9 }, copied: { conversations: 12 }, earlyLinks: { conversations: 4, hours: 48 }, sharedDevice: { accounts: 3, days: 30 }, autoShadowban: true },
+      value: {
+        likeBurst: { minSwipes: 300, ratio: 0.9 },
+        copied: { conversations: 12 },
+        earlyLinks: { conversations: 4, hours: 48 },
+        sharedDevice: { accounts: 3, days: 30 },
+        autoShadowban: true,
+        confirmPatterns: true,
+      },
       baseVersion: v('spam'),
     });
   });
@@ -533,13 +540,27 @@ describe('/app/config', () => {
     await user.click(spam.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]!.body).toEqual({
-      value: { likeBurst: { minSwipes: 200, ratio: 0.95 }, copied: { conversations: 8 }, earlyLinks: { conversations: 5, hours: 24 }, sharedDevice: { accounts: 4, days: 60 }, autoShadowban: false },
+      value: {
+        likeBurst: { minSwipes: 200, ratio: 0.95 },
+        copied: { conversations: 8 },
+        earlyLinks: { conversations: 5, hours: 24 },
+        sharedDevice: { accounts: 4, days: 60 },
+        autoShadowban: false,
+        confirmPatterns: true,
+      },
       baseVersion: v('spam'),
     });
   });
 
   it('shows the stored early-links and shared-device thresholds, and the API\'s refusal of one at its field', async () => {
-    const stored = { likeBurst: { minSwipes: 200, ratio: 0.95 }, copied: { conversations: 8 }, earlyLinks: { conversations: 6, hours: 12 }, sharedDevice: { accounts: 5, days: 90 }, autoShadowban: false };
+    const stored = {
+      likeBurst: { minSwipes: 200, ratio: 0.95 },
+      copied: { conversations: 8 },
+      earlyLinks: { conversations: 6, hours: 12 },
+      sharedDevice: { accounts: 5, days: 90 },
+      autoShadowban: false,
+      confirmPatterns: false,
+    };
     const fake = api({
       'GET /v1/admin/config': configList({ spam: stored }),
       'PUT /v1/admin/config/spam': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/sharedDevice/days', code: 'out_of_range', message: 'x' }] }),
@@ -549,6 +570,7 @@ describe('/app/config', () => {
     const spam = await card('Automatic spam reports');
     const values = ['New conversations', 'New for (hours)', 'Accounts', 'Within (days)'].map((name) => spam.getByRole<HTMLInputElement>('textbox', { name }).value);
     expect(values).toEqual(['6', '12', '5', '90']);
+    expect(spam.getByRole('switch', { name: 'Ask before risky messages' }).getAttribute('aria-checked')).toBe('false');
     const days = spam.getByRole<HTMLInputElement>('textbox', { name: 'Within (days)' });
     await user.clear(days);
     await user.type(days, '91');
@@ -556,6 +578,33 @@ describe('/app/config', () => {
     expect(await spam.findByText('Use a number from 1 to 365.')).toBeTruthy();
     expect(days.getAttribute('aria-invalid')).toBe('true');
     expect(fake.of('PUT /v1/admin/config/spam')[0]!.body).toEqual({ value: { ...stored, sharedDevice: { accounts: 5, days: 91 } }, baseVersion: v('spam') });
+  });
+
+  it('turns the question before risky messages off and on, on by default for a value stored without it', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/spam': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const spam = await card('Automatic spam reports');
+    const ask = spam.getByRole('switch', { name: 'Ask before risky messages' });
+    expect(ask.getAttribute('aria-checked')).toBe('true');
+    expect(spam.getByText(/After "Send anyway", the same kind is not asked again in that conversation for 30 days/)).toBeTruthy();
+    expect(spam.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    await user.click(ask);
+    expect(ask.getAttribute('aria-checked')).toBe('false');
+    await user.click(spam.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({
+      value: {
+        likeBurst: { minSwipes: 200, ratio: 0.95 },
+        copied: { conversations: 8 },
+        earlyLinks: { conversations: 4, hours: 48 },
+        sharedDevice: { accounts: 3, days: 30 },
+        autoShadowban: false,
+        confirmPatterns: false,
+      },
+      baseVersion: v('spam'),
+    });
   });
 
   it('keeps a stored share that is not a whole percent when only the switch changes', async () => {
