@@ -836,8 +836,11 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       pttl: number;
     }
 
-    /** Process leases the harness renews on a timer, and the routes' own counters. */
-    const OWN = ['rl:', 'idgen:', 'lease:'];
+    /**
+     * Process leases the harness renews on a timer, the routes' own counters, and the API's response-time counters
+     * (per surface and minute, no person; flushed every 10 s, so a flush may land while the admins read).
+     */
+    const OWN = ['rl:', 'idgen:', 'lease:', 'apilat:'];
     const own = (key: string) => OWN.some((part) => key.startsWith(`${h.prefix}${part}`));
 
     async function keyStates(): Promise<Map<string, KeyState>> {
