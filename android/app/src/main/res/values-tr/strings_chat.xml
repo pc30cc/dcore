@@ -156,6 +156,7 @@
     <string name="report_with_message">Seçtiğin mesaj bildirimle birlikte gönderilir.</string>
     <string name="report_with_recent">Ekibin inceleyebilmesi için son mesajları bildirimle birlikte gönderilir.</string>
     <string name="report_profile_note">Ekip bildiriminle birlikte profilini inceler.</string>
+    <string name="report_photo_note">Ekip bildiriminle birlikte bu fotoğrafı inceler.</string>
     <string name="report_send">Bildirimi gönder</string>
     <string name="report_sent">Raporun alındı.</string>
     <string name="report_sent_blocked">Raporun alındı. Birbirinizi bir daha görmezsiniz.</string>

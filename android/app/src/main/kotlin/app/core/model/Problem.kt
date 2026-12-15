@@ -47,8 +47,15 @@ class Problem(
     val resetsAt: Instant? get() = time("resetsAt")
     val canBuy: Boolean? get() = bool("canBuy")
 
-    /** `calls_not_allowed`: `consent`, `disabled` or `plan`. */
+    /** `calls_not_allowed`: `consent`, `disabled` or `plan`; `text_refused`, `line_rejected`: `contact`. */
     val reason: String? get() = string("reason")
+
+    /** `text_refused` or `line_rejected` for contact details (a number, an e-mail, a link or a handle). */
+    val refusesContact: Boolean
+        get() = (code == ProblemCodes.TEXT_REFUSED || code == ProblemCodes.LINE_REJECTED) && reason == REASON_CONTACT
+
+    /** The refused field's JSON pointer: `pointer`, else the first of `errors[].pointer`. */
+    val refusedPointer: String? get() = string("pointer") ?: invalidPointers.firstOrNull()
 
     /** `confirm_required`: send again with this to go ahead. */
     val confirmToken: String? get() = string("confirmToken")
@@ -120,6 +127,9 @@ class Problem(
         }
     }
 }
+
+/** `text_refused` and `line_rejected`'s `reason` for contact details; a `reason`, not a code, so not in [ProblemCodes]. */
+private const val REASON_CONTACT = "contact"
 
 /**
  * The error codes the API sends (`code` of a problem), exactly the server's

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,13 +52,17 @@ import app.core.R
 import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
+import app.core.feature.chat.CautionCard
 import app.core.feature.chat.ReportSheet
+import app.core.feature.chat.cautionReason
+import app.core.feature.chat.shownCaution
 import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Catalog
 import app.core.model.Id
+import app.core.model.MessageCaution
 import app.core.model.MessageRequest
 import app.core.model.ReportReason
 import app.core.model.RequestBox
@@ -99,6 +104,9 @@ interface RequestsActions {
     fun withdraw(request: MessageRequest)
     fun report(request: MessageRequest, reason: ReportReason, details: String?, block: Boolean)
     fun noticeShown(id: Long)
+
+    /** «نه، مشکلی نیست» / «فهمیدم» on the caution under [request]'s text. */
+    fun hideCaution(request: MessageRequest) {}
 }
 
 /** Message requests: what others wrote before matching (and what this account sent). */
@@ -128,6 +136,7 @@ fun RequestsRoute(onBack: () -> Unit, onOpenChat: (Id) -> Unit) {
             override fun report(request: MessageRequest, reason: ReportReason, details: String?, block: Boolean) =
                 vm.report(request, reason, details, block)
             override fun noticeShown(id: Long) = vm.noticeShown(id)
+            override fun hideCaution(request: MessageRequest) = vm.hideCaution(request)
         }
     }
     RequestsScreen(state, actions, config?.catalog ?: Catalog())
@@ -151,7 +160,7 @@ fun RequestsScreen(
 ) {
     val t = AppTheme.template
     val snackbar = remember { SnackbarHostState() }
-    var reporting by remember { mutableStateOf<MessageRequest?>(null) }
+    var reporting by remember { mutableStateOf<RequestReport?>(null) }
     val noticeText = when (val n = state.notice) {
         null -> null
         is RequestsNotice.Declined -> brandString(R.string.requests_declined)
@@ -198,14 +207,16 @@ fun RequestsScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(box.items, key = { it.id }) { request ->
+                            val inbox = state.box == RequestBox.Inbox
                             RequestCard(
                                 request = request,
-                                inbox = state.box == RequestBox.Inbox,
+                                inbox = inbox,
                                 working = request.id in state.working,
                                 today = today,
                                 now = now,
                                 actions = actions,
-                                onReport = { reporting = request },
+                                caution = if (inbox) request.shownCaution(state.hiddenCautions) else null,
+                                onReport = { reason -> reporting = RequestReport(request, reason) },
                             )
                         }
                         if (box.nextCursor != null) {
@@ -222,12 +233,13 @@ fun RequestsScreen(
             AppSnackbar(data.visuals.message)
         }
     }
-    reporting?.let { request ->
+    reporting?.let { (request, reason) ->
         ReportSheet(
             name = isolate(request.peer.name),
             catalog = catalog,
             withMessage = true,
             evidenceNote = brandString(R.string.requests_report_note),
+            initialReason = reason,
             onDismiss = { reporting = null },
             onSend = { reason, details, block ->
                 actions.report(request, reason, details, block)
@@ -236,6 +248,9 @@ fun RequestsScreen(
         )
     }
 }
+
+/** The request a report sheet is open for, and the reason it opens with (a caution's report names one). */
+private data class RequestReport(val request: MessageRequest, val reason: ReportReason? = null)
 
 /** A title and, when there is one, the one thing that helps, centred. */
 @Composable
@@ -259,7 +274,8 @@ private fun RequestCard(
     today: LocalDate,
     now: Instant,
     actions: RequestsActions,
-    onReport: () -> Unit,
+    caution: MessageCaution?,
+    onReport: (ReportReason?) -> Unit,
 ) {
     val t = AppTheme.template
     val clock = rememberChatClock()
@@ -301,7 +317,7 @@ private fun RequestCard(
                 Box(Modifier.offset(x = RequestsLayout.moreOverhang)) {
                     AppIconButton(AppIcons.More, brandString(R.string.action_more), { menu = true }, tint = t.colors.text2)
                     AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        AppMenuItem(brandString(R.string.requests_report), danger = true) { menu = false; onReport() }
+                        AppMenuItem(brandString(R.string.requests_report), danger = true) { menu = false; onReport(null) }
                     }
                 }
             }
@@ -313,6 +329,15 @@ private fun RequestCard(
             color = t.colors.text,
             modifier = Modifier.fillMaxWidth().padding(top = RequestsLayout.messageTop),
         )
+        if (caution != null) {
+            CautionCard(
+                caution,
+                maxWidth = Dp.Unspecified,
+                onReport = { onReport(cautionReason(caution)) },
+                onHide = { actions.hideCaution(request) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Spacer(Modifier.height(RequestsLayout.buttonsTop))
         if (inbox) {
             Row(horizontalArrangement = Arrangement.spacedBy(RequestsLayout.buttonGap), verticalAlignment = Alignment.CenterVertically) {

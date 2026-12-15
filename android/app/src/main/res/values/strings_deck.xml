@@ -110,6 +110,7 @@
     <string name="profile_view_intention_friendship">Friendship</string>
     <string name="profile_view_intention_not_sure">Not sure yet</string>
     <string name="profile_report">Report %1$s</string>
+    <string name="profile_report_photo">Report this photo</string>
     <string name="profile_links">Links</string>
     <string name="profile_spotify_track">Song</string>
     <string name="profile_spotify_artist">Artist</string>

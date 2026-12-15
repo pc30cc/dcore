@@ -10,6 +10,7 @@ import app.core.model.CallToken
 import app.core.model.Id
 import app.core.model.IcePolicy
 import app.core.model.Problem
+import app.core.model.PublicUid
 import app.core.model.TurnServer
 import app.core.net.ApiError
 import kotlinx.coroutines.CompletableDeferred
@@ -34,9 +35,11 @@ fun testCall(
     rangAt: Instant? = null,
     conversationId: Id = "500",
     placedAt: Instant = at(0),
+    peerId: PublicUid? = null,
 ) = Call(
     id = id,
     conversationId = conversationId,
+    peerId = peerId,
     kind = kind,
     role = role,
     state = state,

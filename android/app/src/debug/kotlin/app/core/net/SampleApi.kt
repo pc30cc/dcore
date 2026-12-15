@@ -672,7 +672,7 @@ class SampleApi(
     suspend fun ringFrom(conversationId: Id, kind: CallKind = CallKind.Video): Call = route("sample.ring") {
         val thread = threads[conversationId] ?: fail(404, ProblemCodes.NOT_FOUND)
         val call = Call(
-            id = nextId(), conversationId = thread.conversation.id, kind = kind, role = CallRole.Callee,
+            id = nextId(), conversationId = thread.conversation.id, peerId = thread.conversation.peer.id, kind = kind, role = CallRole.Callee,
             state = CallState.Ringing, placedAt = now(), ringExpiresAt = now().plusSeconds(RING_SECONDS),
         )
         calls[call.id] = call
@@ -2354,8 +2354,8 @@ class SampleApi(
         calls.values.map(::advance)
         if (calls.values.any { it.state.isLive }) fail(409, ProblemCodes.CALLER_BUSY)
         val call = Call(
-            id = nextId(), conversationId = conversationId, kind = kind, role = CallRole.Caller, state = CallState.Ringing,
-            placedAt = now(), ringExpiresAt = now().plusSeconds(RING_SECONDS),
+            id = nextId(), conversationId = conversationId, peerId = thread.conversation.peer.id, kind = kind, role = CallRole.Caller,
+            state = CallState.Ringing, placedAt = now(), ringExpiresAt = now().plusSeconds(RING_SECONDS),
         )
         calls[call.id] = call
         publishCall(call)

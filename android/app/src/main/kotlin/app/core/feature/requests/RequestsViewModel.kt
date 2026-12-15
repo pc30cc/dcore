@@ -2,6 +2,7 @@ package app.core.feature.requests
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.feature.chat.CautionKeys
 import app.core.model.Id
 import app.core.model.MessageRequest
 import app.core.model.ReportReason
@@ -36,6 +37,8 @@ data class RequestsUiState(
     /** An accepted request's conversation, to open. */
     val opened: Id? = null,
     val notice: RequestsNotice? = null,
+    /** Keys of the cautions put away ([app.core.feature.chat.CautionKeys.request]). */
+    val hiddenCautions: Set<String> = emptySet(),
 ) {
     val current: RequestsBox get() = if (box == RequestBox.Inbox) inbox else sent
 }
@@ -46,8 +49,9 @@ class RequestsViewModel(private val sync: ChatSync) : ViewModel() {
     private var noticeIds = 0L
 
     val state: StateFlow<RequestsUiState> =
-        combine(ui, sync.requests.inbox, sync.requests.sent) { base, inbox, sent -> base.copy(inbox = inbox, sent = sent) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, RequestsUiState())
+        combine(ui, sync.requests.inbox, sync.requests.sent, sync.hiddenCautionKeys) { base, inbox, sent, hidden ->
+            base.copy(inbox = inbox, sent = sent, hiddenCautions = hidden)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, RequestsUiState())
 
     init {
         viewModelScope.launch { sync.requests.ensure(RequestBox.Inbox) }
@@ -88,6 +92,9 @@ class RequestsViewModel(private val sync: ChatSync) : ViewModel() {
 
     fun report(request: MessageRequest, reason: ReportReason, details: String?, block: Boolean) =
         work(request.id, done = { RequestsNotice.Reported(it) }) { sync.requests.report(request, reason, details, block) }
+
+    /** Puts the caution under [request]'s text away for good. */
+    fun hideCaution(request: MessageRequest) = sync.hideCaution(CautionKeys.request(request.id))
 
     fun openedShown() = ui.update { it.copy(opened = null) }
 

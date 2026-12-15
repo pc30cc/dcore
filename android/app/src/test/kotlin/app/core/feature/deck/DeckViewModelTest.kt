@@ -323,6 +323,23 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun aPhotoReportNamesThePhotoAndItsContext() = runTest(dispatcher) {
+        val services = Services(DiscoveryPreferences())
+        val vm = model(entitled = false, services = services)
+        settle()
+        val card = vm.state.value.deck.cards.first()
+        vm.openDetails(card)
+        vm.report(card, ReportReason.Inappropriate, null, block = false, photoId = "9002")
+        settle()
+        assertEquals(
+            ReportRequest(card.id, ReportContext.Photo, ReportReason.Inappropriate, photoId = "9002", block = false),
+            services.reports.single(),
+        )
+        assertNull(vm.state.value.details)
+        assertEquals(DeckNotice.Reported, vm.state.value.message?.notice)
+    }
+
+    @Test
     fun aReportWithABlockSendsNoPass() = runTest(dispatcher) {
         val services = Services(DiscoveryPreferences())
         val vm = model(entitled = false, services = services)

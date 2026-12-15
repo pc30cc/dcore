@@ -695,6 +695,21 @@ class MatchCallSessionTest {
     }
 
     @Test
+    fun theReadAfterARefusedAcceptLearnsWhoCalled() = runTest {
+        val r = Rig(this)
+        r.api.accept = { throw http(409, "not_ringing") }
+        r.api.get = { id -> testCall(id = id, role = CallRole.Callee, state = CallState.Cancelled, outcome = CallOutcome.Cancelled, peerId = "bnegar2kq7xm4") }
+        r.session.ring("9001", peer, CallKind.Audio, expiresAt = at(45_000))
+        runCurrent()
+        r.session.answer()
+        runCurrent()
+        assertEquals(CallEnd.CANCELLED, (r.phase as CallPhase.Ended).end)
+        assertEquals("the ended screen can still report the caller", "bnegar2kq7xm4", r.session.peer.value.peerId)
+        r.session.close()
+        runCurrent()
+    }
+
+    @Test
     fun declineIsSentForARingNeverAnsweredHere() = runTest {
         val r = Rig(this)
         r.session.ring("9001", peer, CallKind.Audio, expiresAt = at(45_000))

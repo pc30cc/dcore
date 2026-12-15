@@ -1,12 +1,16 @@
 package app.core.feature.call
 
 import app.core.common.Clock
+import app.core.model.Call
+import app.core.model.CallAcceptance
+import app.core.model.CallOutcome
 import app.core.model.ConversationPeer
 import app.core.model.CallKind
 import app.core.model.CallRole
 import app.core.model.CallState
 import app.core.model.Id
 import app.core.model.Photo
+import app.core.model.Wire
 import app.core.push.IncomingCallLink
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,7 +32,12 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallControllerTest {
 
-    private class App(scope: TestScope, cachedFace: suspend (Id) -> ConversationPeer? = { null }) {
+    private class App(
+        scope: TestScope,
+        cachedFace: suspend (Id) -> ConversationPeer? = { null },
+        touchExploration: () -> Boolean = { false },
+        locked: () -> Boolean = { false },
+    ) {
         val api = ScriptedCallApi()
         val signals = CallSignals().apply { setRealtimeConnected(true) }
         val ringsEnded = mutableListOf<Pair<Id, CallEnd>>()
@@ -52,6 +61,8 @@ class CallControllerTest {
             onRingEnded = { id, end -> ringsEnded += id to end },
             cachedFace = cachedFace,
             hasPermission = { it in granted },
+            touchExploration = touchExploration,
+            locked = locked,
         )
     }
 
@@ -135,8 +146,53 @@ class CallControllerTest {
         assertEquals("the blurhash, drawn while the photo loads", stored.blurhash, peer.blurhash)
         assertEquals("Negar", peer.name)
         assertTrue("the verified mark the chat stored", peer.verified)
+        assertEquals("the person, for a report from the call", "bnegar2kq7xm4", peer.peerId)
         app.controller.dismiss()
         runCurrent()
+    }
+
+    @Test
+    fun aReportBeingAskedHoldsTheEndedScreenUntilItIsDone() = runTest {
+        val app = App(this)
+        assertTrue(app.controller.openRing(link()))
+        runCurrent()
+        // The report sheet opens on the ring; the call ends under it.
+        app.controller.holdEnded()
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.END_LINGER_MS * 3)
+        runCurrent()
+        assertTrue("held while the report is asked", app.controller.session.value != null)
+        // Sent or dismissed: it closes by itself after the usual moment.
+        app.controller.releaseEnded()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull(app.controller.session.value)
+    }
+
+    @Test
+    fun aHoldOnAnEndedCallStopsItClosingAndOnlyThatCall() = runTest {
+        val app = App(this)
+        assertTrue(app.controller.openRing(link()))
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        // Report pressed on the ended screen, before it closed.
+        app.controller.holdEnded()
+        advanceTimeBy(CallController.END_LINGER_MS * 3)
+        runCurrent()
+        val held = app.controller.session.value
+        assertTrue(held != null)
+        // Closed by the person: the hold goes with the call, and the next call closes by itself again.
+        app.controller.dismiss()
+        runCurrent()
+        assertTrue(app.controller.openRing(link(callId = "9002")))
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(id = "9002", role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull(app.controller.session.value)
     }
 
     @Test
@@ -193,6 +249,153 @@ class CallControllerTest {
         app.controller.retry()
         assertNull(app.controller.session.value)
         assertEquals(CallRequest.Place(peer, CallKind.Audio), app.controller.pending.value)
+    }
+
+    // MARK: - Who the call is with, and how long its ended screen stays
+
+    private val stored: suspend (Id) -> ConversationPeer? = { id -> ConversationPeer("bcached0000001", "Negar", null).takeIf { id == "500" } }
+
+    @Test
+    fun theCallsOwnPeerIdComesBeforeTheCaches() = runTest {
+        val app = App(this, cachedFace = stored)
+        app.controller.openRing(link())
+        runCurrent()
+        val session = app.controller.session.value!!
+        assertEquals("the cache, while the call has not said", "bcached0000001", session.peer.value.peerId)
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Ringing, peerId = "bnegar2kq7xm4"))
+        runCurrent()
+        assertEquals("bnegar2kq7xm4", session.peer.value.peerId)
+        assertTrue(session.peer.value.reportable)
+        app.controller.dismiss()
+        runCurrent()
+    }
+
+    @Test
+    fun aCallFromSomeoneNotStoredLearnsWhoTheyAreFromTheAnswer() = runTest {
+        val app = App(this)
+        app.granted += CallPermissions.MICROPHONE
+        app.api.accept = { id -> CallAcceptance(testCall(id = id, role = CallRole.Callee, state = CallState.Connecting, peerId = "bnegar2kq7xm4"), testToken()) }
+        app.controller.openRing(link())
+        runCurrent()
+        val session = app.controller.session.value!!
+        assertNull(session.peer.value.peerId)
+        assertFalse("nobody to report yet: no report or block offered", session.peer.value.reportable)
+        app.controller.requestAnswer(withVideo = false)
+        runCurrent()
+        assertEquals("bnegar2kq7xm4", session.peer.value.peerId)
+        assertTrue(session.peer.value.reportable)
+        app.controller.dismiss()
+        runCurrent()
+    }
+
+    @Test
+    fun aPlacedCallLearnsWhoItIsWithFromItsCreate() = runTest {
+        val app = App(this)
+        app.api.place = { conversation, kind -> testCall(conversationId = conversation, kind = kind, peerId = "bnegar2kq7xm4") }
+        app.controller.place(peer, CallKind.Audio, microphone = true, camera = false)
+        runCurrent()
+        assertEquals("bnegar2kq7xm4", app.controller.session.value!!.peer.value.peerId)
+        app.controller.dismiss()
+        runCurrent()
+    }
+
+    @Test
+    fun theCallNamesItsPeerOnTheWireAndAnOlderServerDoesNot() {
+        val call = """{"id":"9001","conversationId":"500","kind":"audio","role":"callee","state":"ringing","placedAt":"2026-11-06T09:15:00.000Z"}"""
+        assertNull(Wire.json.decodeFromString(Call.serializer(), call).peerId)
+        val named = call.replace("\"conversationId\":\"500\",", "\"conversationId\":\"500\",\"peerId\":\"bnegar2kq7xm4\",")
+        assertEquals("bnegar2kq7xm4", Wire.json.decodeFromString(Call.serializer(), named).peerId)
+    }
+
+    @Test
+    fun anEndedScreenOfferingReportAndBlockStaysLonger() = runTest {
+        val app = App(this, cachedFace = stored)
+        app.controller.openRing(link())
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertTrue("time to reach report and block", app.controller.session.value != null)
+        advanceTimeBy(CallController.SAFETY_LINGER_MS)
+        runCurrent()
+        assertNull(app.controller.session.value)
+    }
+
+    @Test
+    fun underTalkBackAnEndedScreenOfferingReportAndBlockClosesOnlyWhenClosed() = runTest {
+        val app = App(this, cachedFace = stored, touchExploration = { true })
+        app.controller.openRing(link())
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.SAFETY_LINGER_MS * 4)
+        runCurrent()
+        assertTrue(app.controller.session.value != null)
+        app.controller.dismiss()
+        assertNull(app.controller.session.value)
+
+        // Nothing to report there: it closes by itself as before.
+        val other = App(this, touchExploration = { true })
+        other.controller.openRing(link())
+        runCurrent()
+        other.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull(other.controller.session.value)
+    }
+
+    @Test
+    fun aCallEndingOnALockedPhoneClosesAsBeforeWhateverItOffers() = runTest {
+        // A known person and TalkBack on, but the keyguard is up: report and block need an unlock first.
+        val app = App(this, cachedFace = stored, touchExploration = { true }, locked = { true })
+        app.controller.openRing(link())
+        runCurrent()
+        assertTrue(app.controller.session.value!!.peer.value.reportable)
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull(app.controller.session.value)
+    }
+
+    @Test
+    fun aBlockedPersonsEndedScreenOffersNothingAndClosesAsBefore() = runTest {
+        val app = App(this, cachedFace = stored, touchExploration = { true })
+        app.controller.openRing(link())
+        runCurrent()
+        val session = app.controller.session.value!!
+        // Blocked from the call's menu: the block ends the ring, the result is said, then the hold goes.
+        app.controller.holdEnded()
+        session.peerBlocked()
+        assertFalse(session.peer.value.reportable)
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        app.controller.releaseEnded()
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull("no new wait for a person already blocked", app.controller.session.value)
+    }
+
+    @Test
+    fun theBubbleDropsAHoldAndClosesAsBefore() = runTest {
+        val app = App(this, cachedFace = stored)
+        app.granted += CallPermissions.MICROPHONE
+        app.controller.openRing(link())
+        runCurrent()
+        app.controller.requestAnswer(withVideo = false)
+        runCurrent()
+        // A report was being asked when the call went to the bubble.
+        app.controller.holdEnded()
+        app.controller.minimise()
+        assertTrue(app.controller.minimised.value)
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Ended, outcome = CallOutcome.Completed))
+        runCurrent()
+        assertTrue(app.controller.session.value!!.phase.value.isOver)
+        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        runCurrent()
+        assertNull(app.controller.session.value)
     }
 
     // MARK: - Answering before the permissions

@@ -48,7 +48,8 @@ data class PeopleState(
 
 /** Something to say once (a snackbar line). */
 enum class SocialNotice {
-    LineRejected, Closed, Offline, WavesUsedUp, Failed, Waved,
+    /** [LineContact]: refused for contact details; [LineRejected]: refused by the text check. */
+    LineRejected, LineContact, Closed, Offline, WavesUsedUp, Failed, Waved,
     PlanPosted, PlanTime, PlansUsedUp, PlanCancelled, PlanAsked, PlanFull, PlanGone, PlanAsksUsedUp,
 }
 
@@ -116,6 +117,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
             }
             saved.onFailure { failure ->
                 val notice = when {
+                    failure.refusesContact() -> SocialNotice.LineContact
                     failure.problemCode() == LINE_REJECTED -> SocialNotice.LineRejected
                     failure.isClosed() -> SocialNotice.Closed
                     failure is ApiError.Network -> SocialNotice.Offline
@@ -295,6 +297,8 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
     private fun markOff() = _state.update { it.copy(profile = it.profile?.copy(on = false)) }
 
     private fun Throwable.problemCode(): String? = (this as? ApiError.Http)?.problem?.code
+
+    private fun Throwable.refusesContact(): Boolean = (this as? ApiError.Http)?.problem?.let { it.code == LINE_REJECTED && it.refusesContact } == true
 
     /** How a list that could not be read says so: offline when there was no connection, else failed. */
     private fun Throwable.failedStatus(): LoadStatus = if (this is ApiError.Network) LoadStatus.Offline else LoadStatus.Failed

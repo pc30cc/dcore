@@ -10,6 +10,7 @@ import app.core.model.CallRole
 import app.core.model.CallState
 import app.core.model.Id
 import app.core.model.ProblemCodes
+import app.core.model.PublicUid
 import app.core.net.ApiError
 import app.core.push.RingStopReason
 import java.time.Instant
@@ -234,7 +235,14 @@ data class CallPeer(
     val blurhash: String? = null,
     /** The match's verified mark, as the conversation carries it (a ring has none of its own). */
     val verified: Boolean = false,
+    /** The match's public id, a report's target: the call's own `peerId` first, else the conversation's. */
+    val peerId: PublicUid? = null,
+    /** Blocked from this call: nothing is left to report or block. */
+    val blocked: Boolean = false,
 ) {
+    /** Report and block can name this peer (the conversation and the public id are known) and it is not blocked yet. */
+    val reportable: Boolean get() = conversationId.isNotBlank() && !peerId.isNullOrBlank() && !blocked
+
     /**
      * This peer with the face the chat's cache knows for the conversation
      * ([photoUrl] and [blurhash] of the match's photo there), for a ring that

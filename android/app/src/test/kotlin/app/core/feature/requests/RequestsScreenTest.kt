@@ -1,16 +1,20 @@
 package app.core.feature.requests
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.ScreenTestData
 import app.core.feature.chat.ChatTestData
 import app.core.media.LocalRemoteImages
+import app.core.model.MessageCaution
 import app.core.model.MessageRequest
 import app.core.model.PeerSummary
 import app.core.model.ReportReason
@@ -46,19 +50,25 @@ class RequestsScreenTest {
             calls += "report:${request.id}:${reason.wire}:$block"
         }
         override fun noticeShown(id: Long) {}
+        override fun hideCaution(request: MessageRequest) { calls += "hideCaution:${request.id}" }
     }
 
     private val actions = Recorder()
 
     private fun show(state: RequestsUiState, dark: Boolean = false) {
+        val holder = mutableStateOf(state)
+        shown = holder
         compose.setContent {
             AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) {
                 CompositionLocalProvider(LocalRemoteImages provides false) {
-                    RequestsScreen(state, actions, ScreenTestData.catalog, today = LocalDate.now(ChatTestData.zone))
+                    RequestsScreen(holder.value, actions, ScreenTestData.catalog, today = LocalDate.now(ChatTestData.zone))
                 }
             }
         }
     }
+
+    /** What [show] drew, to change without setting the content again. */
+    private var shown: MutableState<RequestsUiState>? = null
 
     private val fromNegar = MessageRequest(
         id = "3001",
@@ -192,5 +202,65 @@ class RequestsScreenTest {
         compose.onNodeWithText("Negar").assertIsDisplayed()
         compose.onNodeWithText("Super like").assertDoesNotExist()
         compose.onNodeWithText(" km", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun everyWordOfCareShowsUnderAReceivedRequest() {
+        val texts = mapOf(
+            MessageCaution.Harsh to "Did this bother you?",
+            MessageCaution.Money to "Be careful: never send money or crypto to someone you haven't met.",
+            MessageCaution.Link to "This message has a link. Only open links you trust.",
+            MessageCaution.Contact to "Keep the chat here until you're sure: don't share your number or e-mail yet.",
+        )
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar), loaded = true)))
+        compose.onNodeWithTag("chat.caution.harsh").assertDoesNotExist()
+        for ((caution, text) in texts) {
+            shown!!.value = RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar.copy(caution = caution)), loaded = true))
+            compose.onNodeWithTag("chat.caution.${caution.wire}").assertIsDisplayed()
+            compose.onNodeWithText(text).assertIsDisplayed()
+            // Harsh words and money offer a report, as in the chat; links and contact details do not.
+            if (caution == MessageCaution.Harsh || caution == MessageCaution.Money) {
+                compose.onNodeWithText("Report").assertIsDisplayed()
+            } else {
+                compose.onNodeWithText("Report").assertDoesNotExist()
+            }
+        }
+        // A value this build cannot name draws nothing.
+        shown!!.value = RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar.copy(caution = MessageCaution.Unknown)), loaded = true))
+        compose.onNodeWithTag("chat.caution.unknown").assertDoesNotExist()
+    }
+
+    @Test
+    fun harshWordsOnARequestReportWithHarassmentChosen() {
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar.copy(caution = MessageCaution.Harsh)), loaded = true)))
+        compose.onNodeWithText("Report").performClick()
+        compose.onNodeWithText("Their message goes with the report, and the request is declined.").assertIsDisplayed()
+        compose.onNodeWithText("Send report").performClick()
+        assertEquals(listOf("report:3001:harassment:true"), actions.calls)
+    }
+
+    @Test
+    fun moneyTalkOnARequestReportsAsAScam() {
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar.copy(caution = MessageCaution.Money)), loaded = true)))
+        compose.onNodeWithText("Report").performClick()
+        compose.onNodeWithText("Send report").performClick()
+        assertEquals(listOf("report:3001:scam:true"), actions.calls)
+    }
+
+    @Test
+    fun aWordOfCareOnARequestIsPutAwayAndStaysAway() {
+        show(RequestsUiState(inbox = RequestsBox(items = listOf(fromNegar.copy(caution = MessageCaution.Link)), loaded = true)))
+        compose.onNodeWithText("Got it").performClick()
+        assertEquals(listOf("hideCaution:3001"), actions.calls)
+        shown!!.value = shown!!.value.copy(hiddenCautions = setOf("request:3001"))
+        compose.onNodeWithTag("chat.caution.link").assertDoesNotExist()
+        compose.onNodeWithText("Your photos from the north are great.").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSentRequestCarriesNoWordOfCare() {
+        show(RequestsUiState(box = RequestBox.Sent, sent = RequestsBox(items = listOf(toElif.copy(caution = MessageCaution.Money)), loaded = true)))
+        compose.onNodeWithText("Hello from Tabriz").assertIsDisplayed()
+        compose.onNodeWithTag("chat.caution.money").assertDoesNotExist()
     }
 }

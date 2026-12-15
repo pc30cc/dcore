@@ -5,6 +5,7 @@
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_locked">This can’t be changed later.</string>
     <string name="onboarding_error_text_refused">That isn’t allowed. Write something else.</string>
+    <string name="onboarding_error_text_contact">Contact details can’t go here: no numbers, e-mails, links or usernames.</string>
     <string name="onboarding_error_invalid">That wasn’t accepted. Check it and try again.</string>
     <string name="onboarding_error_incomplete">Something’s still missing.</string>
     <string name="onboarding_error_country">Sign-up isn’t available in your country right now.</string>

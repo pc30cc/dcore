@@ -11,6 +11,8 @@
     <string name="auth_google_unavailable">Google sign-in isn’t available right now.</string>
     <string name="auth_google_failed">Google sign-in didn’t work. Try again.</string>
     <string name="auth_error_banned">This number or phone can’t be used.</string>
+    <string name="auth_contact_support">Contact support</string>
+    <string name="auth_support_page_copied">No browser on this phone. The address is copied: %1$s</string>
     <string name="auth_phone_label">Phone number</string>
     <string name="auth_country_title">Country or region</string>
     <string name="auth_country_search">Search by name or code</string>

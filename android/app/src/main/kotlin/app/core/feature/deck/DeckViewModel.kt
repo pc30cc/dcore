@@ -20,12 +20,12 @@ import app.core.model.Me
 import app.core.model.PreferencesPatch
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
-import app.core.model.ReportContext
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
 import app.core.model.Settings
 import app.core.model.SettingsPatch
 import app.core.model.SwipeAction
+import app.core.model.profileReport
 import app.core.net.ApiError
 import app.core.sync.DeckQueue
 import app.core.sync.DeckRepository
@@ -383,14 +383,15 @@ class DeckViewModel(
     }
 
     /**
-     * Reports [card] from their profile (with [block], blocks them too): the
+     * Reports [card] from their profile, or one of their photos with [photoId]
+     * (with [block], blocks them too): the
      * profile closes and they leave the deck once the server has it. A report
      * alone hides nobody on the server, so it also passes them: the pass
      * keeps them out of later pages, and a rewind does not bring them back.
      */
-    fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) {
+    fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean, photoId: Id? = null) {
         safety(card, DeckNotice.Reported, pass = !block) {
-            services.report(ReportRequest(target = card.id, context = ReportContext.Profile, reason = reason, details = details, block = block))
+            services.report(profileReport(card.id, reason, details, block, photoId))
         }
     }
 

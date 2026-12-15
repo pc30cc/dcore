@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
         MessageEntity::class,
         SyncStateEntity::class,
         CautionHiddenEntity::class,
+        CautionHiddenKeyEntity::class,
     ],
     version = CacheDatabase.VERSION,
     exportSchema = true,
@@ -66,6 +67,7 @@ abstract class CacheDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun syncState(): SyncStateDao
     abstract fun cautionHidden(): CautionHiddenDao
+    abstract fun cautionHiddenKeys(): CautionHiddenKeyDao
 
     companion object {
         /**
@@ -77,14 +79,17 @@ abstract class CacheDatabase : RoomDatabase() {
          *
          * 3: `messages.caution` (the server's word of care on a received
          * text) and `caution_hidden` (the ones put away): [MIGRATION_2_3].
+         *
+         * 4: `caution_hidden_keys` (the ones put away outside a thread, by
+         * key): [MIGRATION_3_4].
          */
-        const val VERSION = 3
+        const val VERSION = 4
 
         /** A fixed neutral name: never derived from the brand. */
         const val NAME = "app-cache.db"
 
         /** Real migrations, oldest first. See the class note for when one is owed. */
-        val MIGRATIONS: Array<Migration> by lazy { arrayOf(MIGRATION_2_3) }
+        val MIGRATIONS: Array<Migration> by lazy { arrayOf(MIGRATION_2_3, MIGRATION_3_4) }
 
         /** Keeps the outbox: one column more, one table more. Its SQL is what `schemas/…/3.json` names. */
         val MIGRATION_2_3: Migration = object : Migration(2, 3) {
@@ -97,6 +102,18 @@ abstract class CacheDatabase : RoomDatabase() {
             "ALTER TABLE `messages` ADD COLUMN `caution` TEXT",
             "CREATE TABLE IF NOT EXISTS `caution_hidden` (`account_id` TEXT NOT NULL, `server_id` INTEGER NOT NULL, " +
                 "`hidden_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`, `server_id`))",
+        )
+
+        /** Keeps the outbox: one table more. Its SQL is what `schemas/…/4.json` names. */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_3_4_SQL.forEach(db::execSQL)
+            }
+        }
+
+        internal val MIGRATION_3_4_SQL: List<String> = listOf(
+            "CREATE TABLE IF NOT EXISTS `caution_hidden_keys` (`account_id` TEXT NOT NULL, `hidden_key` TEXT NOT NULL, " +
+                "`hidden_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`, `hidden_key`))",
         )
 
         /** [name] null builds an in-memory database: tests, and the last resort. */

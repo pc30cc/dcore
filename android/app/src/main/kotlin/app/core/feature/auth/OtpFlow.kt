@@ -94,6 +94,9 @@ data class OtpState(
 
     val onCodeStep: Boolean get() = challenge != null
 
+    /** The number or this phone is banned (`phone_banned`, `device_banned`): only the team can help. */
+    val banned: Boolean get() = codeError == CodeError.Banned || sendError == SendError.Banned
+
     val codeLength: Int get() = challenge?.codeLength ?: 0
 
     val expired: Boolean

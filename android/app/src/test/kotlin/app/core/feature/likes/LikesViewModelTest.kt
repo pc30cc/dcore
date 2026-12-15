@@ -418,6 +418,22 @@ class LikesViewModelTest {
     }
 
     @Test
+    fun aPhotoReportFromTheOpenProfileNamesThePhoto() = runTest(dispatcher) {
+        val vm = model()
+        settle()
+        vm.open(vm.state.value.items.single())
+        vm.report(pariya, app.core.model.ReportReason.Inappropriate, null, block = true, photoId = "8004")
+        settle()
+        val sent = reports.single()
+        assertEquals(pariya.id, sent.target)
+        assertEquals(app.core.model.ReportContext.Photo, sent.context)
+        assertEquals("8004", sent.photoId)
+        assertEquals(null, sent.callId)
+        assertEquals(true, sent.block)
+        assertTrue("the like leaves the list", vm.state.value.items.isEmpty())
+    }
+
+    @Test
     fun aBlockThatCannotReachTheServerLeavesTheProfileOpenAndSaysSo() = runTest(dispatcher) {
         val vm = model()
         settle()

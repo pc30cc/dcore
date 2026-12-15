@@ -43,8 +43,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -59,6 +63,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +77,7 @@ import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.brandString
 import app.core.model.CallKind
+import app.core.ui.components.AppIconButton
 import app.core.ui.components.CallButtonKind
 import app.core.ui.components.PhotoToast
 import app.core.ui.icons.AppIcons
@@ -98,9 +104,16 @@ data class CallScreenState(
     val degraded: CallDegradation? = null,
     val weakNetwork: Boolean = false,
     val onHold: Boolean = false,
+    /** Report and block are offered: the call has an id and a conversation. */
+    val safety: Boolean = false,
+    /** A short line over the buttons (a report sent, a block done or failed). */
+    val toast: String? = null,
 ) {
     val ringingHere: Boolean get() = incoming && phase == CallPhase.Ringing
     val video: Boolean get() = kind == CallKind.Video
+
+    /** The menu with report and block, at the top: while the call is not over. */
+    val showsMenu: Boolean get() = safety && !phase.isOver
 }
 
 /** What the call screen's buttons do. */
@@ -121,6 +134,12 @@ interface CallScreenActions {
 
     /** The chat with this person: the call goes on in its bubble (or, ringing, is declined first). */
     fun message()
+
+    /** Report the other person on this call. */
+    fun report() {}
+
+    /** Block the other person (asked first). */
+    fun block() {}
 }
 
 /**
@@ -139,6 +158,10 @@ interface CallScreenActions {
  * TalkBack): calling, ringing, connecting, the timer, reconnecting, the
  * other person's connection dropping, and how the call ended. Nothing on it
  * is see-through to what is behind the call.
+ *
+ * With [CallScreenState.safety], «بیشتر» at the top end opens report and
+ * block while the call is on, and the ended screen has both as links above
+ * its buttons.
  */
 @Composable
 fun CallScreen(
@@ -164,6 +187,10 @@ fun CallScreen(
 
     var routesOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = routesOpen) { routesOpen = false }
+    var menuOpen by remember { mutableStateOf(false) }
+    // The call ending (or report and block no longer offered) takes the menu away, and its Back with it.
+    LaunchedEffect(state.showsMenu) { if (!state.showsMenu) menuOpen = false }
+    BackHandler(enabled = menuOpen && state.showsMenu) { menuOpen = false }
 
     Box(modifier.fillMaxSize().background(CallPalette.stage).testTag(CallTags.SCREEN)) {
         var screenTop by remember { mutableFloatStateOf(0f) }
@@ -206,7 +233,7 @@ fun CallScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (big) {
-                            VideoHeader(state, now)
+                            VideoHeader(state, now, roomForMenu = state.showsMenu)
                         } else {
                             FaceHeader(state, now, showFace = roomy)
                         }
@@ -226,7 +253,20 @@ fun CallScreen(
                     if (state.ringingHere) {
                         ReplyAction(actions::message)
                     }
-                    if (big && state.muted && phase is CallPhase.Live) {
+                    if (phase.isOver && state.safety) {
+                        EndedSafety(state.peer.name, actions)
+                    }
+                    val toast = state.toast
+                    if (toast != null) {
+                        PhotoToast(
+                            toast,
+                            maxLines = CallLayout.toastLines,
+                            modifier = Modifier
+                                .padding(bottom = CallLayout.toastGap)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag(CallTags.TOAST),
+                        )
+                    } else if (big && state.muted && phase is CallPhase.Live) {
                         PhotoToast(brandString(R.string.call_mic_off), icon = AppIcons.MicOff, modifier = Modifier.padding(bottom = CallLayout.toastGap))
                     }
                     CallControls(state, actions, onOpenRoutes = { routesOpen = true })
@@ -243,11 +283,38 @@ fun CallScreen(
                     StageCardContent(stage.small, room) { size -> CallFace(state.peer.photoUrl, state.peer.blurhash, size) }
                 }
             }
+            if (state.showsMenu) {
+                AppIconButton(
+                    AppIcons.More,
+                    brandString(R.string.profile_view_more),
+                    { menuOpen = true },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets(top = CallLayout.statusBar)))
+                        .padding(end = CallLayout.menuEnd)
+                        .testTag(CallTags.MENU),
+                    tint = AppTheme.template.colors.onPhoto,
+                )
+            }
             if (routesOpen && !phase.isOver) {
                 AudioRouteSheet(state.routes, onSelect = { route ->
                     routesOpen = false
                     actions.selectRoute(route)
                 }, onDismiss = { routesOpen = false })
+            }
+            if (menuOpen && state.showsMenu) {
+                CallMenuSheet(
+                    name = state.peer.name,
+                    onReport = {
+                        menuOpen = false
+                        actions.report()
+                    },
+                    onBlock = {
+                        menuOpen = false
+                        actions.block()
+                    },
+                    onDismiss = { menuOpen = false },
+                )
             }
         }
     }
@@ -259,7 +326,7 @@ fun CallScreen(
  * `--photo-text-shadow`.
  */
 @Composable
-private fun VideoHeader(state: CallScreenState, now: () -> Instant) {
+private fun VideoHeader(state: CallScreenState, now: () -> Instant, roomForMenu: Boolean = false) {
     val t = AppTheme.template
     val shadow = t.shadows.photoTextShadow.firstOrNull()?.let {
         androidx.compose.ui.graphics.Shadow(it.color, androidx.compose.ui.geometry.Offset(0f, it.y.value * 2f), it.blur.value * 2f)
@@ -271,7 +338,10 @@ private fun VideoHeader(state: CallScreenState, now: () -> Instant) {
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = CallLayout.videoNameTop).semantics { heading() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = CallLayout.videoNameTop, start = if (roomForMenu) CallLayout.target else 0.dp, end = if (roomForMenu) CallLayout.target else 0.dp)
+            .semantics { heading() },
     )
     CallStatus(state, now, t.type.captionStrong.copy(shadow = shadow), t.colors.onPhoto)
 }
@@ -319,19 +389,38 @@ private fun FaceHeader(state: CallScreenState, now: () -> Instant, showFace: Boo
 /** «با یه پیام جواب بده»: the call is declined and the chat opens. */
 @Composable
 private fun ReplyAction(onReply: () -> Unit) {
+    CallLink(brandString(R.string.call_action_reply), CallTags.REPLY, onReply, Modifier.padding(bottom = CallLayout.replyGap))
+}
+
+/** A call that is over: report and block as links above its buttons. */
+@Composable
+private fun EndedSafety(name: String, actions: CallScreenActions) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = CallLayout.safetyGap),
+        horizontalArrangement = Arrangement.spacedBy(CallLayout.rowMinGap, Alignment.CenterHorizontally),
+    ) {
+        CallLink(brandString(R.string.profile_report, app.core.feature.card.isolate(peerName(name))), CallTags.REPORT, actions::report)
+        CallLink(brandString(R.string.profile_block), CallTags.BLOCK, actions::block)
+    }
+}
+
+@Composable
+private fun CallLink(text: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     Box(
-        Modifier
-            .padding(bottom = CallLayout.replyGap)
+        modifier
             .heightIn(min = CallLayout.target)
-            .clickable(role = Role.Button, onClick = onReply)
-            .testTag(CallTags.REPLY)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(tag)
             .padding(horizontal = CallLayout.replyPad),
         contentAlignment = Alignment.Center,
     ) {
-        Text(brandString(R.string.call_action_reply), style = t.type.link, color = t.colors.onPhoto)
+        Text(text, style = t.type.link, color = t.colors.onPhoto, textAlign = TextAlign.Center)
     }
 }
+
+@Composable
+private fun peerName(name: String): String = name.ifBlank { brandString(R.string.call_peer_fallback) }
 
 /** The line about the phase; a failure's short reason under it. Read out as it changes (not the timer). */
 @Composable
@@ -618,6 +707,69 @@ private fun routeIcon(route: AudioRoute?): ImageVector = when (route) {
     AudioRoute.Earpiece, null -> ImageVector.vectorResource(R.drawable.ic_call_handset)
 }
 
+/**
+ * «بیشتر» on a call: report and block, in the call's own colours. A pane of
+ * its own; focus moves to its first row as it opens, off the call's buttons
+ * beneath.
+ */
+@Composable
+private fun CallMenuSheet(name: String, onReport: () -> Unit, onBlock: () -> Unit, onDismiss: () -> Unit) {
+    val t = AppTheme.template
+    val first = remember { FocusRequester() }
+    // Once the sheet is laid out, so the accessibility service has seen the row it is told about.
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
+    CallSheet(CallTags.MENU_SHEET, brandString(R.string.profile_view_more), onDismiss) {
+        for ((index, row) in listOf(
+            Triple(brandString(R.string.profile_report, app.core.feature.card.isolate(peerName(name))), CallTags.MENU_REPORT, onReport),
+            Triple(brandString(R.string.profile_block), CallTags.MENU_BLOCK, onBlock),
+        ).withIndex()) {
+            val (text, tag, onClick) = row
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CallLayout.sheetRow)
+                    .then(if (index == 0) Modifier.focusRequester(first).focusProperties { canFocus = true } else Modifier)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .testTag(tag),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text, style = t.type.bodyStrong, color = t.colors.onPhoto, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** A sheet over the call, in its own colours, a pane named [paneTitle]: the scrim around it closes it ([onDismiss]). */
+@Composable
+private fun CallSheet(tag: String, paneTitle: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val t = AppTheme.template
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(t.colors.scrim)
+                .clickable(onClick = onDismiss, onClickLabel = brandString(R.string.action_close)),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = CallLayout.sheetMax)
+                .background(CallPalette.tile, RoundedCornerShape(topStart = t.radii.sheet, topEnd = t.radii.sheet))
+                .pointerInput(Unit) {}
+                .semantics { this.paneTitle = paneTitle }
+                .testTag(tag),
+        ) {
+            Column(Modifier.navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, top = CallLayout.sheetTop, bottom = CallLayout.sheetBottom)) {
+                content()
+            }
+        }
+    }
+}
+
 /** Where the sound goes, when a headset makes it more than speaker or not: a sheet in the call's own colours. */
 @Composable
 private fun AudioRouteSheet(routes: AudioRoutes, onSelect: (AudioRoute) -> Unit, onDismiss: () -> Unit) {
@@ -699,9 +851,16 @@ internal object CallLayout {
     val aboveNavigation = 16.dp
     val replyGap = 32.dp
     val replyPad = 12.dp
+
+    /** The ended screen's report and block links above its buttons; «بیشتر» from the end edge. */
+    val safetyGap = 16.dp
+    val menuEnd = 4.dp
     val target = 48.dp
     val rowMinGap = 4.dp
     val toastGap = 38.dp
+
+    /** A result said over the buttons wraps this far (a long name, a large font), then ends in an ellipsis. */
+    const val toastLines = 3
     val rowMax = 440.dp
     val end = 68.dp
     val sheetMax = 520.dp

@@ -55,6 +55,7 @@
     <string name="call_action_speaker">بلندگو</string>
     <string name="call_action_done">بستن</string>
     <string name="call_action_retry">تماس دوباره</string>
+    <string name="call_report_note">تیم با گزارشت این تماس رو بررسی می‌کنه.</string>
     <string name="call_action_reply">با یه پیام جواب بده</string>
     <string name="call_action_message">پیام</string>
     <string name="call_mic_off">میکروفونت خاموشه</string>

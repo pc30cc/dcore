@@ -391,6 +391,7 @@ class EditProfileModel(
         val forReason = refused?.problem?.reason?.let(reasons::get)
         return when {
             e is ApiError.Network -> R.string.error_offline
+            (e as? ApiError.Http)?.problem?.refusesContact == true -> R.string.onboarding_error_text_contact
             (e as? ApiError.Http)?.code == ProblemCodes.TEXT_REFUSED -> R.string.onboarding_error_text_refused
             forReason != null -> forReason
             invalid != null && refused != null -> invalid

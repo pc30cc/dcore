@@ -245,6 +245,8 @@ class SampleApiTest {
         val conversation = api.conversations().value.items.first { it.callsAllowed.both }
         val call = api.placeCall(conversation.id, CallKind.Video)
         assertEquals(CallState.Ringing, call.state)
+        assertEquals("the call names the other member, as the server does", conversation.peer.id, call.peerId)
+        assertEquals(conversation.peer.id, api.call(call.id).peerId)
         expectProblem(409, ProblemCodes.CALLER_BUSY) { api.placeCall(conversation.id, CallKind.Audio) }
 
         clock.advance(5_000)
@@ -278,9 +280,11 @@ class SampleApiTest {
         val api = SampleApi(clock = clock)
         val conversation = api.conversations().value.items.first()
         val ring = api.ringFrom(conversation.id)
+        assertEquals(conversation.peer.id, ring.peerId)
         api.callRang(ring.id)
         val accepted = api.acceptCall(ring.id)
         assertEquals(CallState.Connecting, accepted.call.state)
+        assertEquals(conversation.peer.id, accepted.call.peerId)
         expectProblem(409, ProblemCodes.ANSWERED_ELSEWHERE) { api.acceptCall(ring.id) }
     }
 

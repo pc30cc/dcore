@@ -152,6 +152,9 @@ interface DeckActions {
     /** A report on [card] from their profile; [block] blocks them too. */
     fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) {}
 
+    /** A report on one of [card]'s photos ([photoId]) from their profile; [block] blocks them too. */
+    fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) {}
+
     /** Blocks [card] from their profile. */
     fun block(card: ProfileCard) {}
 }
@@ -250,6 +253,8 @@ fun DeckRoute(
                 writingToId = card.id
             }
             override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
+            override fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) =
+                vm.report(card, reason, details, block, photoId = photoId)
             override fun block(card: ProfileCard) = vm.block(card)
         }
     }
@@ -452,6 +457,7 @@ fun DeckScreen(
 
     // Who is being reported or blocked survives the activity being made again; the card is looked up by id.
     var reportingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun known(id: String?): ProfileCard? = id?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: cards.firstOrNull { it.id == wanted } }
     val reporting = known(reportingId)
@@ -467,13 +473,21 @@ fun DeckScreen(
             onSuperlike = { actions.fromDetails(SwipeAction.Superlike) },
             onLikeItem = actions::openItemLike,
             onMessage = { actions.writeTo(card) },
-            onReport = { reportingId = card.id },
+            onReport = {
+                reportingId = card.id
+                reportingPhoto = null
+            },
+            onReportPhoto = { photo ->
+                reportingId = card.id
+                reportingPhoto = photo.id
+            },
             onBlock = { blockingId = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
         )
     }
     reporting?.let { card ->
+        val photoId = reportingPhoto
         ReportSheet(
             name = card.name,
             catalog = catalog,
@@ -481,10 +495,10 @@ fun DeckScreen(
             onDismiss = { reportingId = null },
             onSend = { reason, details, block ->
                 reportingId = null
-                actions.report(card, reason, details, block)
+                if (photoId != null) actions.reportPhoto(card, photoId, reason, details, block) else actions.report(card, reason, details, block)
             },
             // A profile report carries no messages (none were sent): the sheet says what the team looks at.
-            evidenceNote = brandString(R.string.report_profile_note),
+            evidenceNote = brandString(if (photoId != null) R.string.report_photo_note else R.string.report_profile_note),
         )
     }
     blocking?.let { card ->

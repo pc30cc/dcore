@@ -11,6 +11,8 @@
     <string name="auth_google_unavailable">Google ile giriş şu an kullanılamıyor.</string>
     <string name="auth_google_failed">Google ile giriş olmadı. Tekrar dene.</string>
     <string name="auth_error_banned">Bu numara ya da telefon kullanılamaz.</string>
+    <string name="auth_contact_support">Destekle iletişime geç</string>
+    <string name="auth_support_page_copied">Bu telefonda tarayıcı yok. Adres kopyalandı: %1$s</string>
     <string name="auth_phone_label">Telefon numarası</string>
     <string name="auth_country_title">Ülke veya bölge</string>
     <string name="auth_country_search">Ada veya koda göre ara</string>

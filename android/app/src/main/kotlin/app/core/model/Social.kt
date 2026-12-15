@@ -69,6 +69,8 @@ data class LikeItem(
     val kind: LikeKind = LikeKind.Unknown,
     val item: LikedItem? = null,
     val comment: String? = null,
+    /** The [comment]'s word of care for its reader, as on a message ([Message.caution]). */
+    val caution: MessageCaution? = null,
 )
 
 /** Someone passed quickly in the deck: the card with `second_look`, else a placeholder; [at] the pass. */
@@ -249,6 +251,8 @@ data class MessageRequest(
     val body: String,
     val status: RequestStatus = RequestStatus.Unknown,
     val at: Instant,
+    /** The [body]'s word of care for the recipient, as on a message ([Message.caution]). */
+    val caution: MessageCaution? = null,
 )
 
 @Serializable

@@ -214,7 +214,7 @@ class MessageRequestsRepository(
     fun onRealtime(request: IncomingRequest) {
         _inbox.update { box ->
             if (box.items.any { it.id == request.id }) box
-            else box.copy(items = listOf(MessageRequest(request.id, request.from, request.body, RequestStatus.Pending, request.at)) + box.items)
+            else box.copy(items = listOf(MessageRequest(request.id, request.from, request.body, RequestStatus.Pending, request.at, request.caution)) + box.items)
         }
     }
 

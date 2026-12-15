@@ -315,13 +315,31 @@ fun AppSnackbar(
 
 /** A short notice on a photo (44 dp, `--r-button`): `--photo-chip-fill`, a hairline, `--on-photo`; an [icon] only for a state («میکروفونت خاموشه»). */
 @Composable
-fun PhotoToast(text: String, modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+fun PhotoToast(
+    text: String,
+    modifier: Modifier = Modifier,
+    backdrop: GlassBackdrop? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    /** More than one: the toast grows from its one-line height to fit up to this many lines, then ends in an ellipsis. */
+    maxLines: Int = 1,
+) {
     val t = AppTheme.template
-    GlassBox(RoundedCornerShape(t.radii.button), GlassStyle.photoChip(), modifier.height(44.dp), backdrop) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val size = if (maxLines > 1) Modifier.heightIn(min = 44.dp) else Modifier.height(44.dp)
+    GlassBox(RoundedCornerShape(t.radii.button), GlassStyle.photoChip(), modifier.then(size), backdrop) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = if (maxLines > 1) 10.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             // A state's own icon only (the call's muted microphone), never decoration.
             if (icon != null) androidx.compose.material3.Icon(icon, contentDescription = null, tint = t.colors.onPhoto, modifier = Modifier.size(20.dp))
-            Text(text, style = t.type.labelSm, color = t.colors.onPhoto, maxLines = 1)
+            Text(
+                text,
+                style = t.type.labelSm,
+                color = t.colors.onPhoto,
+                maxLines = maxLines,
+                overflow = if (maxLines > 1) androidx.compose.ui.text.style.TextOverflow.Ellipsis else androidx.compose.ui.text.style.TextOverflow.Clip,
+            )
         }
     }
 }

@@ -11,6 +11,8 @@
     <string name="auth_google_unavailable">ورود با گوگل الان ممکن نیست.</string>
     <string name="auth_google_failed">ورود با گوگل نشد. دوباره امتحان کن.</string>
     <string name="auth_error_banned">با این شماره یا این گوشی نمی‌شه وارد شد.</string>
+    <string name="auth_contact_support">تماس با پشتیبانی</string>
+    <string name="auth_support_page_copied">مرورگری روی این گوشی نیست. نشانی کپی شد: %1$s</string>
     <string name="auth_phone_label">شماره موبایل</string>
     <string name="auth_country_title">کشور یا منطقه</string>
     <string name="auth_country_search">جستجو با نام یا کد</string>

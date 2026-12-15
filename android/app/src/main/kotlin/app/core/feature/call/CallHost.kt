@@ -9,29 +9,48 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.LocalAppGraph
+import app.core.R
+import app.core.feature.card.isolate
+import app.core.feature.chat.ReportSheet
+import app.core.i18n.brandString
 import app.core.model.CallKind
+import app.core.model.Catalog
+import app.core.model.Id
+import app.core.model.ReportReason
+import app.core.net.ApiError
+import app.core.ui.components.AppDialog
 import app.core.push.CallNotifications
 import app.core.push.OpenTarget
 import app.core.push.IncomingCallLink
 import app.core.realtime.RealtimeCoordinator
 import app.core.ui.theme.BarIcons
 import app.core.ui.theme.SystemBarsOverride
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * What the one activity does for calls, in four calls from its own
@@ -91,11 +110,11 @@ class CallActivityHooks(
     /**
      * Runs [then] with the phone unlocked: at once when it is not locked, else
      * once the person unlocks it (the system's bouncer, Android 8+). Cancelled
-     * or refused, nothing runs and the call screen stays. Android 7 has no
-     * such request: the screen leaves the lock screen first, so whatever
-     * [then] opens is behind the keyguard until the phone is unlocked.
+     * or refused, [onCancel] runs instead and the call screen stays. Android 7
+     * has no such request: the screen leaves the lock screen first, so
+     * whatever [then] opens is behind the keyguard until the phone is unlocked.
      */
-    fun unlockThen(then: () -> Unit) {
+    fun unlockThen(onCancel: () -> Unit = {}, then: () -> Unit) {
         val keyguard = activity.getSystemService(KeyguardManager::class.java)
         if (keyguard == null || !keyguard.isKeyguardLocked) {
             then()
@@ -110,6 +129,8 @@ class CallActivityHooks(
             activity,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() = activity.runOnUiThread(then)
+                override fun onDismissCancelled() = activity.runOnUiThread(onCancel)
+                override fun onDismissError() = activity.runOnUiThread(onCancel)
             },
         )
     }
@@ -148,14 +169,8 @@ fun CallHost(hooks: CallActivityHooks?) {
     CallPermissionFlow(calls, hooks)
 
     val current = session
-    LaunchedEffect(current == null) {
-        if (current == null) {
-            hooks?.showOverLockScreen(false)
-            hooks?.pictureInPicture?.update(null)
-        }
-    }
-    // The bubble is drawn over the app: never over the lock screen.
-    LaunchedEffect(minimised) { if (minimised) hooks?.showOverLockScreen(false) }
+    LockScreenRule(current, minimised) { on -> hooks?.showOverLockScreen(on) }
+    LaunchedEffect(current == null) { if (current == null) hooks?.pictureInPicture?.update(null) }
     if (current == null) return
 
     // Back from the phone's settings with the microphone allowed: it turns on in the call that was waiting for it.
@@ -165,12 +180,13 @@ fun CallHost(hooks: CallActivityHooks?) {
         onPauseOrDispose {}
     }
 
-    val state = rememberCallScreenState(current)
+    val safety = rememberCallSafety(current.callId)
+    val state = rememberCallScreenState(current, safety.done)
     val room = current.room as? LiveKitRoom
     val none = remember { MutableStateFlow<io.livekit.android.room.track.VideoTrack?>(null) }
     val remote by (room?.remoteVideo ?: none).collectAsStateWithLifecycle()
     val local by (room?.localVideo ?: none).collectAsStateWithLifecycle()
-    val actions = rememberCallActions(current, calls, hooks)
+    val actions = rememberCallActions(current, calls, hooks, safety)
 
     // The picture-in-picture window: a video call placed or answered and not over.
     val pip = hooks?.pictureInPicture
@@ -185,6 +201,9 @@ fun CallHost(hooks: CallActivityHooks?) {
         pip?.onRestored = controller::expand
         pip?.update(if (windowed) CallPictureInPicture.Spec(aspect ?: VOICE_PIP_ASPECT, state.muted, state.phase is CallPhase.Live) else null)
     }
+    // Neither the window nor the bubble asks a report or a block: a sheet left open there is closed.
+    val away = pip?.inWindow == true || minimised
+    LaunchedEffect(away) { if (away) safety.sheet = null }
     if (pip?.inWindow == true) {
         PipCallView(state, room, remote)
         LaunchedEffect(state.phase.isOver) { if (state.phase.isOver) pip.close() }
@@ -202,15 +221,222 @@ fun CallHost(hooks: CallActivityHooks?) {
             state.ringingHere -> actions.decline()
             state.phase.isOver -> controller.dismiss()
             // The bubble leaves the rest of the app on screen: unlocked first.
-            else -> actions.unlockThen(controller::minimise)
+            else -> actions.unlockThen(then = controller::minimise)
         }
     }
     CallScreen(state, actions, room = room, remoteVideo = remote, localVideo = local)
+    val graph = LocalAppGraph.current
+    val config by graph.config.config.collectAsStateWithLifecycle()
+    CallSafetySheets(
+        session = current,
+        safety = safety,
+        catalog = config?.catalog ?: Catalog(),
+        scope = graph.appScope,
+        hold = controller::holdEnded,
+        release = controller::releaseEnded,
+        report = { peer, callId, reason, details, block -> graph.chat.sync.reportCall(peer.conversationId, callId, peer.peerId, reason, details, block) },
+        block = { peer -> graph.chat.sync.blockFromCall(peer.conversationId, peer.peerId) },
+        silenceRing = calls::silenceRing,
+    )
+}
+
+/** Which of report and block is being asked over the call screen. */
+internal enum class CallSafetySheet { Report, Block }
+
+/** What came of a report or block from a call, said over its buttons for a moment. */
+internal enum class CallSafetyDone { Reported, ReportedBlocked, Blocked, Offline, Failed }
+
+internal const val SAFETY_TOAST_MS = 3_000L
+
+@Composable
+private fun callSafetyText(done: CallSafetyDone?, name: String): String? = when (done) {
+    null -> null
+    CallSafetyDone.Reported -> brandString(R.string.report_sent)
+    CallSafetyDone.ReportedBlocked -> brandString(R.string.report_sent_blocked)
+    CallSafetyDone.Blocked -> brandString(R.string.deck_blocked, isolate(name.ifBlank { brandString(R.string.call_peer_fallback) }))
+    CallSafetyDone.Offline -> brandString(R.string.error_offline)
+    CallSafetyDone.Failed -> brandString(R.string.error_generic)
+}
+
+/**
+ * Report and block over one call's screen: the unlock it waits for
+ * ([asking]), the sheet being asked ([sheet]), its request on its way
+ * ([sending]) and what came of it ([done], said for the toast's time).
+ * [busy] while any of them lasts.
+ */
+@Stable
+internal class CallSafety(sheet: MutableState<CallSafetySheet?>, done: MutableState<CallSafetyDone?>) {
+    var sheet by sheet
+    var done by done
+    var asking by mutableStateOf(false)
+    var sending by mutableStateOf(false)
+    val busy: Boolean get() = asking || sheet != null || sending || done != null
+
+    /**
+     * Asks [which] once the phone is unlocked ([unlock] runs its first
+     * argument then, its second when the unlock is cancelled). One at a time:
+     * nothing while another is being asked or sent.
+     */
+    fun ask(which: CallSafetySheet, unlock: (then: () -> Unit, onCancel: () -> Unit) -> Unit) {
+        if (asking || sheet != null || sending) return
+        asking = true
+        unlock(
+            {
+                sheet = which
+                asking = false
+            },
+            { asking = false },
+        )
+    }
+}
+
+/**
+ * The call's [CallSafety]: the sheet and the result outlive the activity
+ * being made again, an unlock or a request on its way does not. The result
+ * is said for [toastMs].
+ */
+@Composable
+internal fun rememberCallSafety(callId: Id?, toastMs: Long = recommendedToastMillis()): CallSafety {
+    val sheet = rememberSaveable(callId) { mutableStateOf<CallSafetySheet?>(null) }
+    val done = rememberSaveable(callId) { mutableStateOf<CallSafetyDone?>(null) }
+    val safety = remember(sheet, done) { CallSafety(sheet, done) }
+    LaunchedEffect(safety.done) {
+        if (safety.done != null) {
+            delay(toastMs)
+            safety.done = null
+        }
+    }
+    return safety
+}
+
+/** [SAFETY_TOAST_MS] as the accessibility settings would have a text stay (Android 10+). */
+@Composable
+internal fun recommendedToastMillis(): Long {
+    val context = LocalContext.current
+    return remember(context) {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            manager.getRecommendedTimeoutMillis(SAFETY_TOAST_MS.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
+        } else {
+            SAFETY_TOAST_MS
+        }
+    }
+}
+
+/**
+ * The call's window over the lock screen ([showOverLockScreen]): turned off
+ * once there is no call, the call is in the bubble or it is over, so neither
+ * the app nor an ended call ever sits over the keyguard. Only a ring turns it
+ * on ([CallActivityHooks]).
+ */
+@Composable
+internal fun LockScreenRule(session: MatchCallSession?, minimised: Boolean, showOverLockScreen: (Boolean) -> Unit) {
+    val ended = session != null && session.phase.collectAsStateWithLifecycle().value.isOver
+    val off = session == null || minimised || ended
+    val show by rememberUpdatedState(showOverLockScreen)
+    LaunchedEffect(off) { if (off) show(false) }
+}
+
+/**
+ * The report sheet ([ReportContext.Call][app.core.model.ReportContext.Call]
+ * with the call's id, through [report]) and the block question ([block]),
+ * over the call screen. While [CallSafety.busy] the ended screen is held
+ * ([hold], [CallController.holdEnded]); [release] comes once that is over or
+ * when this leaves the screen (the window, the bubble, the activity made
+ * again). A block, alone or with the report, ends a call still on. The
+ * requests run in [scope], which outlives the screen.
+ */
+@Composable
+internal fun CallSafetySheets(
+    session: MatchCallSession,
+    safety: CallSafety,
+    catalog: Catalog,
+    scope: CoroutineScope,
+    hold: () -> Unit,
+    release: () -> Unit,
+    report: suspend (peer: CallPeer, callId: Id, reason: ReportReason, details: String?, block: Boolean) -> Result<*>,
+    block: suspend (peer: CallPeer) -> Result<*>,
+    silenceRing: (Id) -> Unit,
+) {
+    val holdNow by rememberUpdatedState(hold)
+    val releaseNow by rememberUpdatedState(release)
+    val busy = safety.busy
+    DisposableEffect(session, busy) {
+        if (busy) holdNow()
+        onDispose { if (busy) releaseNow() }
+    }
+    val open = safety.sheet ?: return
+    val peer by session.peer.collectAsStateWithLifecycle()
+    val callId = session.callId ?: return
+    val name = peer.name.ifBlank { brandString(R.string.call_peer_fallback) }
+    val reportNow by rememberUpdatedState(report)
+    val blockNow by rememberUpdatedState(block)
+    fun close() {
+        safety.sheet = null
+    }
+    // One request at a time. The result is said before the request counts as done, so the screen is held from the
+    // press to the end of it.
+    fun send(request: suspend (CallPeer) -> CallSafetyDone) {
+        if (safety.sending) return
+        val who = peer
+        safety.sending = true
+        close()
+        scope.launch {
+            safety.done = request(who)
+            safety.sending = false
+        }
+    }
+    // A block asked during an incoming ring quiets it before anything is sent.
+    fun silenceIfRinging() {
+        if (session.direction == MatchCallSession.Direction.INCOMING && session.phase.value == CallPhase.Ringing) silenceRing(callId)
+    }
+    // Blocked: nothing left to report or block on this call, and a call still on ends.
+    fun blocked() {
+        session.peerBlocked()
+        if (!session.phase.value.isOver) session.hangUp()
+    }
+    fun failure(e: Throwable?): CallSafetyDone = if (e is ApiError.Network) CallSafetyDone.Offline else CallSafetyDone.Failed
+    when (open) {
+        CallSafetySheet.Report -> ReportSheet(
+            name = name,
+            catalog = catalog,
+            withMessage = false,
+            onDismiss = ::close,
+            onSend = { reason, details, alsoBlock ->
+                if (alsoBlock && !safety.sending) silenceIfRinging()
+                send { who ->
+                    val sent = reportNow(who, callId, reason, details, alsoBlock)
+                    if (sent.isSuccess && alsoBlock) blocked()
+                    when {
+                        sent.isFailure -> failure(sent.exceptionOrNull())
+                        alsoBlock -> CallSafetyDone.ReportedBlocked
+                        else -> CallSafetyDone.Reported
+                    }
+                }
+            },
+            evidenceNote = brandString(R.string.call_report_note),
+        )
+        CallSafetySheet.Block -> AppDialog(
+            title = brandString(R.string.chat_block_title, isolate(name)),
+            body = brandString(R.string.chat_block_body),
+            confirm = brandString(R.string.chat_block),
+            onConfirm = {
+                if (!safety.sending) silenceIfRinging()
+                send { who ->
+                    val done = blockNow(who)
+                    if (done.isSuccess) blocked()
+                    if (done.isSuccess) CallSafetyDone.Blocked else failure(done.exceptionOrNull())
+                }
+            },
+            dismiss = brandString(R.string.action_cancel),
+            onDismiss = ::close,
+        )
+    }
 }
 
 /** The session's flows as one state for the screen. */
 @Composable
-private fun rememberCallScreenState(session: MatchCallSession): CallScreenState {
+private fun rememberCallScreenState(session: MatchCallSession, done: CallSafetyDone? = null): CallScreenState {
     val phase by session.phase.collectAsStateWithLifecycle()
     val peer by session.peer.collectAsStateWithLifecycle()
     val muted by session.muted.collectAsStateWithLifecycle()
@@ -236,16 +462,24 @@ private fun rememberCallScreenState(session: MatchCallSession): CallScreenState 
         degraded = degraded,
         weakNetwork = weak,
         onHold = onHold,
+        safety = session.callId != null && peer.reportable,
+        toast = callSafetyText(done, peer.name),
     )
 }
 
 /** The screen's actions, plus the unlock that leaving the call screen for the app goes through. */
 private interface HostCallActions : CallScreenActions {
-    fun unlockThen(then: () -> Unit)
+    /** Runs [then] with the phone unlocked; [onCancel] when the unlock is cancelled. */
+    fun unlockThen(onCancel: () -> Unit = {}, then: () -> Unit)
 }
 
 @Composable
-private fun rememberCallActions(session: MatchCallSession, calls: CallGraph, hooks: CallActivityHooks?): HostCallActions {
+private fun rememberCallActions(
+    session: MatchCallSession,
+    calls: CallGraph,
+    hooks: CallActivityHooks?,
+    safety: CallSafety,
+): HostCallActions {
     val context = LocalContext.current
     val controller = calls.controller
     val links = LocalAppGraph.current.push.links
@@ -259,10 +493,10 @@ private fun rememberCallActions(session: MatchCallSession, calls: CallGraph, hoo
         onRefused = { session.microphonePermission(false) },
     )
     val toggleCamera = rememberPermissionToggle(CallPermissions.CAMERA, asksWhen = { !session.cameraOn.value }, beforeAsk = hold, toggle = session::toggleCamera)
-    return remember(session, toggleMic, toggleCamera, links, hooks) {
+    return remember(session, toggleMic, toggleCamera, links, hooks, safety) {
         object : HostCallActions {
-            override fun unlockThen(then: () -> Unit) {
-                if (hooks != null) hooks.unlockThen(then) else then()
+            override fun unlockThen(onCancel: () -> Unit, then: () -> Unit) {
+                if (hooks != null) hooks.unlockThen(onCancel, then) else then()
             }
 
             override fun answer() = answerWith(true)
@@ -311,6 +545,16 @@ private fun rememberCallActions(session: MatchCallSession, calls: CallGraph, hoo
                     }
                     if (conversationId.isNotBlank()) links.open(OpenTarget.Thread(conversationId))
                 }
+            }
+
+            override fun report() = askSafety(CallSafetySheet.Report)
+            override fun block() = askSafety(CallSafetySheet.Block)
+
+            // Report and block are asked of whoever holds the phone unlocked; the ended screen waits for them, the
+            // unlock included ([CallSafetySheets] holds it while the safety is busy).
+            private fun askSafety(sheet: CallSafetySheet) {
+                if (session.callId == null || !session.peer.value.reportable) return
+                safety.ask(sheet) { then, cancel -> unlockThen(cancel, then) }
             }
         }
     }

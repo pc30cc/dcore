@@ -240,6 +240,7 @@ fun stepErrorText(error: StepError?): String? = when (error) {
     null -> null
     StepError.Offline -> brandString(R.string.error_offline)
     StepError.TextRefused -> brandString(R.string.onboarding_error_text_refused)
+    StepError.ContactRefused -> brandString(R.string.onboarding_error_text_contact)
     StepError.Invalid -> brandString(R.string.onboarding_error_invalid)
     is StepError.RateLimited -> {
         val s = error.seconds

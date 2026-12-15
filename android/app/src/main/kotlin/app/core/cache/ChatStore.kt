@@ -74,6 +74,7 @@ class ChatStore(
             db.conversations().clearAll()
             db.syncState().clearAll()
             db.cautionHidden().clearAll()
+            db.cautionHiddenKeys().clearAll()
         }
     }
 
@@ -84,6 +85,7 @@ class ChatStore(
             db.conversations().clearExcept(account)
             db.syncState().clearExcept(account)
             db.cautionHidden().clearExcept(account)
+            db.cautionHiddenKeys().clearExcept(account)
         }
     }
 

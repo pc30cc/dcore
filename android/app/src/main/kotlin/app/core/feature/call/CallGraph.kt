@@ -1,7 +1,9 @@
 package app.core.feature.call
 
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.pm.PackageManager
+import android.view.accessibility.AccessibilityManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -144,6 +146,8 @@ class CallGraph(
         },
         cachedFace = cachedFace,
         hasPermission = { permission -> ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED },
+        touchExploration = { app.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true },
+        locked = { app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true },
     )
 
     /** The match's call switch. */

@@ -101,6 +101,7 @@ import app.core.model.Catalog
 import app.core.model.ItemKind
 import app.core.model.LikedItem
 import app.core.model.OwnProfile
+import app.core.model.Photo
 import app.core.model.ProfileCard
 import app.core.model.ProfilePrompt
 import app.core.ui.components.AppBottomSheet
@@ -170,6 +171,8 @@ fun ProfileDetailsDialog(
     /** Shown over the profile (its window covers the screen's own notices), then [onNoticeShown]. */
     notice: DetailsNotice? = null,
     onNoticeShown: (Long) -> Unit = {},
+    /** A report on the photo in view; see [ProfileDetails]. */
+    onReportPhoto: ((Photo) -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -179,6 +182,7 @@ fun ProfileDetailsDialog(
         ProfileDetails(
             card, catalog, source, onDismiss, onPass, onLike, onSuperlike, onLikeItem,
             onMessage = onMessage, onReport = onReport, onBlock = onBlock, notice = notice, onNoticeShown = onNoticeShown,
+            onReportPhoto = onReportPhoto,
         )
     }
 }
@@ -202,6 +206,9 @@ fun ProfileDetailsDialog(
  * Pass and like float at the bottom corners (not for a match: [source]
  * [DetailsSource.Match]); a super like goes from the like-a-photo sheet.
  * [onSuperlike] is no longer drawn here.
+ *
+ * [onReportPhoto] adds «گزارش این عکس» to «بیشتر» while it is opened over the
+ * photos (the first screen), for the photo shown when it was opened.
  */
 @Composable
 fun ProfileDetails(
@@ -220,6 +227,7 @@ fun ProfileDetails(
     onBlock: (() -> Unit)? = null,
     notice: DetailsNotice? = null,
     onNoticeShown: (Long) -> Unit = {},
+    onReportPhoto: ((Photo) -> Unit)? = null,
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -246,6 +254,8 @@ fun ProfileDetails(
     val list = rememberLazyListState()
     var photoIndex by rememberSaveable(card.id) { mutableIntStateOf(0) }
     var more by rememberSaveable(card.id) { mutableStateOf(false) }
+    // The photo in view when «بیشتر» was opened over the first screen; null from the app bar.
+    var morePhoto by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     if (notice != null) {
         LaunchedEffect(notice.id) {
@@ -268,8 +278,24 @@ fun ProfileDetails(
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barHeight = statusTop + DetailsLayout.appBar
     val density = LocalDensity.current
-    val hasMore = writeTo != null || onReport != null || onBlock != null
-    val onMoreClick: (() -> Unit)? = if (hasMore) { { more = true } } else null
+    val photoReport = onReportPhoto?.takeIf { card.photos.isNotEmpty() }
+    val hasMore = writeTo != null || onReport != null || onBlock != null || photoReport != null
+    val onMoreClick: (() -> Unit)? = if (hasMore) {
+        {
+            morePhoto = null
+            more = true
+        }
+    } else {
+        null
+    }
+    val onHeroMoreClick: (() -> Unit)? = if (hasMore) {
+        {
+            morePhoto = card.photos.getOrNull(photoIndex)?.id
+            more = true
+        }
+    } else {
+        null
+    }
     val bleed = t.switches.deck == DeckStyle.Bleed
     // Outside the lazy hero item: the item is disposed once it scrolls away, while the pinned glass may still draw.
     val backdrop = rememberGlassBackdrop()
@@ -435,7 +461,7 @@ fun ProfileDetails(
         }
         AnimatedVisibility(!heroGone, chromeOrder, enter = fadeIn(), exit = fadeOut()) {
             // Leaving, the glass draws its fallback: it never samples a first screen scrolled away or disposed.
-            HeroChrome(statusTop, bleed, backdrop.takeIf { !heroGone }, onDismiss, onMoreClick)
+            HeroChrome(statusTop, bleed, backdrop.takeIf { !heroGone }, onDismiss, onHeroMoreClick)
         }
         AnimatedVisibility(heroGone, chromeOrder, enter = fadeIn(), exit = fadeOut()) {
             DetailsBar(card, number, statusTop, onDismiss, onMoreClick)
@@ -454,6 +480,9 @@ fun ProfileDetails(
             onMessage = writeTo,
             onReport = onReport,
             onBlock = onBlock,
+            onReportPhoto = photoReport?.let { report ->
+                card.photos.firstOrNull { it.id == morePhoto }?.let { photo -> { report(photo) } }
+            },
         )
     }
 }
@@ -882,7 +911,7 @@ private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () ->
     }
 }
 
-/** «بیشتر»: write to them (before a match), report, block. */
+/** «بیشتر»: write to them (before a match), report, report the photo in view, block. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MoreSheet(
@@ -891,6 +920,7 @@ private fun MoreSheet(
     onMessage: (() -> Unit)?,
     onReport: (() -> Unit)?,
     onBlock: (() -> Unit)?,
+    onReportPhoto: (() -> Unit)? = null,
 ) {
     AppBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = DetailsLayout.sheetBottom)) {
@@ -901,6 +931,9 @@ private fun MoreSheet(
             }
             if (onReport != null) {
                 SettingsRow(brandString(R.string.profile_report, isolate(card.name)), end = RowEnd.None, divider = divider(), minHeight = DetailsLayout.sheetRow, onClick = { onDismiss(); onReport() })
+            }
+            if (onReportPhoto != null) {
+                SettingsRow(brandString(R.string.profile_report_photo), end = RowEnd.None, divider = divider(), minHeight = DetailsLayout.sheetRow, onClick = { onDismiss(); onReportPhoto() })
             }
             if (onBlock != null) {
                 SettingsRow(brandString(R.string.profile_block), end = RowEnd.None, danger = true, divider = divider(), minHeight = DetailsLayout.sheetRow, onClick = { onDismiss(); onBlock() })

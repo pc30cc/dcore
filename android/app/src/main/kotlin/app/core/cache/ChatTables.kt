@@ -115,7 +115,7 @@ data class MessageEntity(
      * when its client id was minted, so no attempt with that id is older.
      */
     @ColumnInfo(name = "cached_at") val cachedAt: Long,
-    /** The server's word of care on a received text ([app.core.model.MessageCaution]'s wire value). */
+    /** The server's word of care on a received text or like note ([app.core.model.MessageCaution]'s wire value). */
     val caution: String? = null,
 ) {
     companion object {
@@ -399,4 +399,41 @@ interface SyncStateDao {
     /** Rows another account left behind (a sign-out the process did not live to finish). */
     @Query("DELETE FROM sync_state WHERE account_id != :accountId")
     suspend fun clearExcept(accountId: String)
+}
+
+/**
+ * A word of care put away outside a thread (on a message request, under a
+ * like's comment), by a key of [app.core.feature.chat.CautionKeys]. The
+ * newest [CautionHiddenKeyDao.KEEP] per account are kept.
+ */
+@Entity(tableName = "caution_hidden_keys", primaryKeys = ["account_id", "hidden_key"])
+data class CautionHiddenKeyEntity(
+    @ColumnInfo(name = "account_id") val accountId: String,
+    @ColumnInfo(name = "hidden_key") val key: String,
+    @ColumnInfo(name = "hidden_at") val hiddenAt: Long,
+)
+
+@Dao
+interface CautionHiddenKeyDao {
+    @Query("SELECT hidden_key FROM caution_hidden_keys WHERE account_id = :accountId")
+    fun observe(accountId: String): Flow<List<String>>
+
+    @Upsert
+    suspend fun upsert(row: CautionHiddenKeyEntity)
+
+    @Query(
+        "DELETE FROM caution_hidden_keys WHERE account_id = :accountId AND hidden_key NOT IN " +
+            "(SELECT hidden_key FROM caution_hidden_keys WHERE account_id = :accountId ORDER BY hidden_at DESC, hidden_key DESC LIMIT :keep)",
+    )
+    suspend fun trim(accountId: String, keep: Int = KEEP)
+
+    @Query("DELETE FROM caution_hidden_keys")
+    suspend fun clearAll()
+
+    @Query("DELETE FROM caution_hidden_keys WHERE account_id != :accountId")
+    suspend fun clearExcept(accountId: String)
+
+    companion object {
+        const val KEEP = 500
+    }
 }

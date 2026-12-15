@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +79,11 @@ import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
 import app.core.feature.call.rememberLanguage
+import app.core.feature.chat.CautionCard
+import app.core.feature.chat.CautionKeys
 import app.core.feature.chat.ReportSheet
+import app.core.feature.chat.cautionReason
+import app.core.feature.chat.shownCaution
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.media.BlurHashImage
@@ -148,6 +153,12 @@ interface LikesActions {
 
     /** Blocks [card] from their profile. */
     fun block(card: ProfileCard) {}
+
+    /** A report on one of [card]'s photos ([photoId]) from their profile. */
+    fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) {}
+
+    /** «نه، مشکلی نیست» / «فهمیدم» on the caution under [item]'s comment. */
+    fun hideCaution(item: LikeItem) {}
 }
 
 class ServerLikesServices(private val api: ServerApi, private val photos: LocalPhotoCache? = null) : LikesServices {
@@ -221,18 +232,20 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     }
     val chat by rememberUpdatedState(onOpenChat)
     val browse by rememberUpdatedState(onBrowse)
+    val hidden by graph.chat.sync.hiddenCautionKeys.collectAsStateWithLifecycle(emptySet())
+    val hide: (LikeItem) -> Unit = remember(graph) { { item -> CautionKeys.like(item)?.let(graph.chat.sync::hideCaution) } }
     // A like passed in the list goes to Second Look.
-    val actions = remember(vm) { likesActions(vm, { chat(it) }, { browse() }, onPassed = second::passedElsewhere) }
+    val actions = remember(vm) { likesActions(vm, { chat(it) }, { browse() }, onPassed = second::passedElsewhere, hideCaution = hide) }
     val back = { section = LikesSource.Likes }
-    val secondActions = remember(second) { likesActions(second, { chat(it) }, back) }
-    val quickActions = remember(quick) { likesActions(quick, { chat(it) }, back) }
-    val viewsActions = remember(views) { likesActions(views, { chat(it) }, back) }
+    val secondActions = remember(second) { likesActions(second, { chat(it) }, back, hideCaution = hide) }
+    val quickActions = remember(quick) { likesActions(quick, { chat(it) }, back, hideCaution = hide) }
+    val viewsActions = remember(views) { likesActions(views, { chat(it) }, back, hideCaution = hide) }
     val catalog = config?.catalog ?: Catalog()
     val commentMax = config?.limits?.commentMax ?: 300
     when (section) {
-        LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back)
-        LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back)
-        LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back)
+        LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden)
+        LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden)
+        LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden)
         // The Likes tab never shows an Explore list (that is its own tab).
         LikesSource.Likes, LikesSource.Explore -> {
             // The other lists, while they hold someone.
@@ -248,6 +261,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
                 actions = actions,
                 modifier = modifier,
                 sections = sections,
+                hiddenCautions = hidden,
                 onSection = { to ->
                     when (to) {
                         LikesSource.Views -> views
@@ -265,8 +279,14 @@ private const val SECOND_LOOK_KEY = "likes.second-look"
 private const val QUICK_KEY = "likes.quick-passes"
 internal const val VIEWS_KEY = "likes.views"
 
-/** The screen's actions on [vm]; [onPassed] hears a pass from an open profile. */
-internal fun likesActions(vm: LikesViewModel, chat: (Id?) -> Unit, browse: () -> Unit, onPassed: () -> Unit = {}): LikesActions = object : LikesActions {
+/** The screen's actions on [vm]; [onPassed] hears a pass from an open profile, [hideCaution] a caution put away. */
+internal fun likesActions(
+    vm: LikesViewModel,
+    chat: (Id?) -> Unit,
+    browse: () -> Unit,
+    onPassed: () -> Unit = {},
+    hideCaution: (LikeItem) -> Unit = {},
+): LikesActions = object : LikesActions {
     override fun refresh() = vm.refresh()
     override fun loadMore() = vm.loadMore()
     override fun open(item: LikeItem) = vm.open(item)
@@ -287,6 +307,9 @@ internal fun likesActions(vm: LikesViewModel, chat: (Id?) -> Unit, browse: () ->
     override fun browse() = browse()
     override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
     override fun block(card: ProfileCard) = vm.block(card)
+    override fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) =
+        vm.report(card, reason, details, block, photoId = photoId)
+    override fun hideCaution(item: LikeItem) = hideCaution.invoke(item)
 }
 
 /** Which likes the grid shows: all, super likes, or those with a note. */
@@ -320,12 +343,20 @@ fun LikesScreen(
     onBack: (() -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
     @StringRes title: Int? = null,
+    /** Keys of the cautions put away ([app.core.feature.chat.CautionKeys.like]). */
+    hiddenCautions: Set<String> = emptySet(),
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
     val snackbar = remember { SnackbarHostState() }
     val paywall = LocalPaywall.current
     var filter by rememberSaveable { mutableStateOf(LikesFilter.All) }
+    // Who is being reported or blocked survives the activity being made again; the card is looked up by id.
+    // A report may open with a reason (a caution's) and be about one photo.
+    var reportingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportingReason by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // A notice while the profile is up is drawn over it (its window covers this screen's).
     val notice: DetailsNotice? = state.message?.let { message ->
@@ -419,7 +450,19 @@ fun LikesScreen(
                             Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse)
                         state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse)
                         else -> {
-                            LikesGrid(state, state.shown(filter), number, actions, filtered = filter != LikesFilter.All)
+                            LikesGrid(
+                                state,
+                                state.shown(filter),
+                                number,
+                                actions,
+                                filtered = filter != LikesFilter.All,
+                                hiddenCautions = hiddenCautions,
+                                onReportCaution = { card, reason ->
+                                    reportingId = card.id
+                                    reportingReason = reason.wire
+                                    reportingPhoto = null
+                                },
+                            )
                             ListFade(Modifier.align(Alignment.BottomCenter))
                         }
                     }
@@ -431,9 +474,6 @@ fun LikesScreen(
         }
     }
 
-    // Who is being reported or blocked survives the activity being made again; the card is looked up by id.
-    var reportingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun known(id: String?): ProfileCard? = id?.let { wanted ->
         state.details?.takeIf { it.id == wanted } ?: state.items.firstNotNullOfOrNull { item -> item.liker?.takeIf { it.id == wanted } }
     }
@@ -450,13 +490,23 @@ fun LikesScreen(
             onLike = actions::likeBack,
             onSuperlike = null,
             onLikeItem = actions::openItemLike,
-            onReport = { reportingId = card.id },
+            onReport = {
+                reportingId = card.id
+                reportingReason = null
+                reportingPhoto = null
+            },
+            onReportPhoto = { photo ->
+                reportingId = card.id
+                reportingReason = null
+                reportingPhoto = photo.id
+            },
             onBlock = { blockingId = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
         )
     }
     reporting?.let { card ->
+        val photoId = reportingPhoto
         ReportSheet(
             name = card.name,
             catalog = catalog,
@@ -464,9 +514,10 @@ fun LikesScreen(
             onDismiss = { reportingId = null },
             onSend = { reason, details, block ->
                 reportingId = null
-                actions.report(card, reason, details, block)
+                if (photoId != null) actions.reportPhoto(card, photoId, reason, details, block) else actions.report(card, reason, details, block)
             },
-            evidenceNote = brandString(R.string.report_profile_note),
+            evidenceNote = brandString(if (photoId != null) R.string.report_photo_note else R.string.report_profile_note),
+            initialReason = ReportReason.entries.firstOrNull { it.wire == reportingReason && it != ReportReason.Unknown },
         )
     }
     blocking?.let { card ->
@@ -556,7 +607,15 @@ internal fun lockedPreview(shown: List<LikeItem>): List<LikeItem> {
 internal const val LOCKED_PREVIEW = 4
 
 @Composable
-private fun LikesGrid(state: LikesUiState, shown: List<LikeItem>, number: (Int) -> String, actions: LikesActions, filtered: Boolean = false) {
+private fun LikesGrid(
+    state: LikesUiState,
+    shown: List<LikeItem>,
+    number: (Int) -> String,
+    actions: LikesActions,
+    filtered: Boolean = false,
+    hiddenCautions: Set<String> = emptySet(),
+    onReportCaution: (ProfileCard, ReportReason) -> Unit = { _, _ -> },
+) {
     // Without `see_likes` the grid is a preview over one button; more blurred pages would add nothing.
     val locked = state.anyHidden
     val tiles = if (locked) lockedPreview(shown) else shown
@@ -568,14 +627,28 @@ private fun LikesGrid(state: LikesUiState, shown: List<LikeItem>, number: (Int) 
         modifier = Modifier.fillMaxSize(),
     ) {
         itemsIndexed(tiles, key = { index, item -> item.liker?.id ?: "hidden:$index" }) { _, item ->
-            LikeTile(
-                item = item,
-                dailyReveal = state.isDailyReveal(item),
-                number = number,
-                onClick = { actions.open(item) },
-                onLike = { actions.likeBack(item) },
-                liking = item.liker?.id in state.liking,
-            )
+            // The comment's caution under its tile: the row is as tall as its tallest cell.
+            val caution = item.shownCaution(hiddenCautions)
+            val liker = item.liker
+            Column {
+                LikeTile(
+                    item = item,
+                    dailyReveal = state.isDailyReveal(item),
+                    number = number,
+                    onClick = { actions.open(item) },
+                    onLike = { actions.likeBack(item) },
+                    liking = item.liker?.id in state.liking,
+                )
+                if (caution != null && liker != null) {
+                    CautionCard(
+                        caution,
+                        maxWidth = Dp.Unspecified,
+                        onReport = { onReportCaution(liker, cautionReason(caution)) },
+                        onHide = { actions.hideCaution(item) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
         if (state.anyHidden) {
             item(key = "see-all", span = { GridItemSpan(maxLineSpan) }) {

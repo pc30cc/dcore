@@ -474,6 +474,16 @@ class ChatScreenTest {
     }
 
     @Test
+    fun aLikeNotesHarshWordsAreAskedAboutAndReportedWithTheNote() {
+        show(thread(listOf(row(9, mine = false, body = "Ugly photo", kind = MessageKind.LikeNote, refId = 7001, caution = MessageCaution.Harsh))))
+        compose.onNodeWithTag("chat.caution.harsh").assertIsDisplayed()
+        compose.onNodeWithText("Did this bother you?").assertIsDisplayed()
+        compose.onNodeWithText("Report").performClick()
+        compose.onNodeWithText("Send report").performClick()
+        assertEquals(listOf("report:harassment:true:9"), actions.calls)
+    }
+
+    @Test
     fun aWordOfCareIsPutAwayAndContactDetailsOfferNoReport() {
         show(thread(listOf(row(8, mine = false, body = "Hey", caution = MessageCaution.Contact))))
         compose.onNodeWithTag("chat.caution.contact").assertIsDisplayed()

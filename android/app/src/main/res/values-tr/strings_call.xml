@@ -55,6 +55,7 @@
     <string name="call_action_speaker">Hoparlör</string>
     <string name="call_action_done">Kapat</string>
     <string name="call_action_retry">Tekrar ara</string>
+    <string name="call_report_note">Ekip bildiriminle birlikte bu aramayı inceler.</string>
     <string name="call_action_reply">Mesajla yanıtla</string>
     <string name="call_action_message">Mesaj</string>
     <string name="call_mic_off">Mikrofonun kapalı</string>

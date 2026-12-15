@@ -105,6 +105,7 @@
     <string name="profile_view_intention_friendship">دوستی</string>
     <string name="profile_view_intention_not_sure">هنوز مطمئن نیستم</string>
     <string name="profile_report">گزارش %1$s</string>
+    <string name="profile_report_photo">گزارش این عکس</string>
     <string name="profile_links">لینک‌ها</string>
     <string name="profile_spotify_track">آهنگ</string>
     <string name="profile_spotify_artist">هنرمند</string>

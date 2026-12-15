@@ -207,6 +207,30 @@ class TranscriptRulesTest {
     }
 
     @Test
+    fun aLikeNoteCarriesItsWordOfCareAsATextDoes() {
+        for (caution in listOf(MessageCaution.Harsh, MessageCaution.Money, MessageCaution.Link, MessageCaution.Contact)) {
+            val rows = listOf(
+                row(61, mine = false, body = "Nice", kind = MessageKind.LikeNote, refId = 12, caution = caution),
+                row(60, mine = true, body = "Hi", kind = MessageKind.LikeNote, refId = 7001, caution = caution),
+            )
+            val shown = bubbles(buildTranscript(rows, emptyList(), conversation(), readReceipts = false, atTop = false, me = ME, zone = zone))
+                .associate { it.message.serverId to it.caution }
+            assertEquals(caution, shown[61L])
+            // Never under the account's own like note.
+            assertNull(shown[60L])
+        }
+        // The newest link, a like note's or a text's, says it once.
+        val mixed = listOf(
+            row(71, mine = false, body = "x.example", caution = MessageCaution.Link),
+            row(70, mine = false, body = "Nice", kind = MessageKind.LikeNote, refId = 12, caution = MessageCaution.Link),
+        )
+        val shown = bubbles(buildTranscript(mixed, emptyList(), conversation(), readReceipts = false, atTop = false, me = ME, zone = zone))
+            .associate { it.message.serverId to it.caution }
+        assertEquals(MessageCaution.Link, shown[71L])
+        assertNull(shown[70L])
+    }
+
+    @Test
     fun aCautionPutAwayOrUnderAMessageTakenBackIsNotShown() {
         val rows = listOf(
             row(52, mine = false, caution = MessageCaution.Money),

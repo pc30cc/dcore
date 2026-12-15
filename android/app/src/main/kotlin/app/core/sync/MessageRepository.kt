@@ -3,6 +3,8 @@ package app.core.sync
 import app.core.cache.CacheDatabase
 import app.core.cache.CautionHiddenDao
 import app.core.cache.CautionHiddenEntity
+import app.core.cache.CautionHiddenKeyDao
+import app.core.cache.CautionHiddenKeyEntity
 import app.core.cache.ChatMapping
 import app.core.cache.ChatStore
 import app.core.cache.MessageEntity
@@ -124,6 +126,18 @@ class MessageRepository(
         store.write("hide caution") { db ->
             db.cautionHidden().upsert(CautionHiddenEntity(account, serverId, clock.nowMillis()))
             db.cautionHidden().trim(account)
+        }
+    }
+
+    /** The keys of the words of care put away outside a thread (requests, likes' comments). */
+    fun observeHiddenCautionKeys(account: PublicUid): Flow<Set<String>> =
+        store.observe(emptyList()) { it.cautionHiddenKeys().observe(account) }.map { it.toSet() }
+
+    /** Puts a word of care outside a thread away for good; the newest [CautionHiddenKeyDao.KEEP] are kept. */
+    suspend fun hideCautionKey(account: PublicUid, key: String) {
+        store.write("hide caution key") { db ->
+            db.cautionHiddenKeys().upsert(CautionHiddenKeyEntity(account, key, clock.nowMillis()))
+            db.cautionHiddenKeys().trim(account)
         }
     }
 

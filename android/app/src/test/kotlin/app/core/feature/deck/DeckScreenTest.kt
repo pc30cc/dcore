@@ -122,6 +122,9 @@ class DeckScreenTest {
         override fun openProfile() { calls += "profile" }
         override fun openExplore() { calls += "explore" }
         override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) { calls += "report:${card.id}:$block" }
+        override fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) {
+            calls += "reportPhoto:${card.id}:$photoId:${reason.wire}:$block"
+        }
         override fun block(card: ProfileCard) { calls += "block:${card.id}" }
     }
 
@@ -671,6 +674,18 @@ class DeckScreenTest {
         compose.onNodeWithText("Fake profile").performScrollTo().performClick()
         compose.onNodeWithText("Send report").performScrollTo().performClick()
         assertEquals(listOf("report:bnegar2kq7xm4:true"), actions.calls)
+    }
+
+    @Test
+    fun thePhotoInViewIsReportedFromTheFirstScreensMore() {
+        show(ready(ScreenTestData.negar).copy(details = ScreenTestData.negar))
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Report this photo").performClick()
+        compose.onNodeWithText("The team checks this photo with your report.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("The team checks their profile with your report.").assertDoesNotExist()
+        compose.onNodeWithText("Fake profile").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("reportPhoto:bnegar2kq7xm4:9001:fake:true"), actions.calls)
     }
 
     @Test

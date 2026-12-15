@@ -19,12 +19,12 @@ import app.core.model.LikesPage
 import app.core.model.Me
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
-import app.core.model.ReportContext
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
 import app.core.model.SwipeAction
 import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
+import app.core.model.profileReport
 import app.core.net.ApiError
 import app.core.sync.DeckRepository
 import app.core.sync.EntitlementRepository
@@ -349,14 +349,15 @@ class LikesViewModel(
     }
 
     /**
-     * Reports [card] from their profile (with [block], blocks them too): the
+     * Reports [card] from their profile (with [block], blocks them too), or
+     * one of their photos with [photoId]: the
      * profile closes and their like leaves the list once the server has it.
      * A report alone hides nobody on the server, so it also passes them, as
      * from the deck. A failure leaves the profile open and says so over it.
      */
-    fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) {
+    fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean, photoId: Id? = null) {
         safety(card, LikesNotice.Reported, pass = !block) {
-            services.report(ReportRequest(target = card.id, context = ReportContext.Profile, reason = reason, details = details, block = block))
+            services.report(profileReport(card.id, reason, details, block, photoId))
         }
     }
 

@@ -10,6 +10,7 @@ import app.core.model.CallState
 import app.core.model.CallToken
 import app.core.model.Id
 import app.core.model.ProblemCodes
+import app.core.model.PublicUid
 import app.core.net.ApiError
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -183,6 +184,7 @@ class MatchCallSession(
                 // From here on ending the call tells the server itself; a call
                 // that ended before this line is withdrawn here.
                 callId = call.id
+                learnPeer(call)
                 if (_phase.value.isOver) runCatchingUnlessCancelled { api.end(call.id) }
             }
         }
@@ -228,11 +230,16 @@ class MatchCallSession(
     /**
      * The face the chat's cache knows for this call's conversation, for a
      * ring that brought only a photo URL ([CallPeer.withCachedFace]). Only
-     * for this call's own conversation.
+     * for this call's own conversation. [peerId] is taken only while the call
+     * itself has not named the other member ([learnPeer]).
      */
-    fun knowFace(conversationId: Id, photoUrl: String?, blurhash: String?, verified: Boolean = false) {
+    fun knowFace(conversationId: Id, photoUrl: String?, blurhash: String?, verified: Boolean = false, peerId: PublicUid? = null) {
         _peer.update { peer ->
-            if (peer.conversationId == conversationId) peer.withCachedFace(photoUrl, blurhash).let { it.copy(verified = it.verified || verified) } else peer
+            if (peer.conversationId == conversationId) {
+                peer.withCachedFace(photoUrl, blurhash).let { it.copy(verified = it.verified || verified, peerId = it.peerId ?: peerId) }
+            } else {
+                peer
+            }
         }
     }
 
@@ -286,6 +293,7 @@ class MatchCallSession(
                 return@launch
             }
             answered = true
+            learnPeer(acceptance.call)
             join(id, acceptance.token)
         }
     }
@@ -298,6 +306,7 @@ class MatchCallSession(
             // No longer ringing: answered on another phone, or over (the caller
             // gave up, the ring ran out). One read says which.
             http.status == 409 -> runCatchingUnlessCancelled { api.call(id) }.getOrNull()
+                ?.also(::learnPeer)
                 ?.let { CallEnd.resolve(it, answeredHere = false) }
                 ?: CallEnd.ANSWERED_ELSEWHERE
             // Gone for this account: the caller gave up and the call went with them.
@@ -397,6 +406,7 @@ class MatchCallSession(
 
     /** The call as the server now has it. Only ever forward. */
     private fun follow(call: Call) {
+        learnPeer(call)
         if (_phase.value.isOver) return
         call.ringExpiresAt?.let { expiresAt = it }
         CallEnd.resolve(call, answeredHere = answered || accepting != null)?.let { end ->
@@ -429,6 +439,17 @@ class MatchCallSession(
             }
             else -> Unit
         }
+    }
+
+    /** The person on this call was blocked from it: the call no longer offers report or block ([CallPeer.blocked]). */
+    fun peerBlocked() {
+        _peer.update { it.copy(blocked = true) }
+    }
+
+    /** The other member's public id as the call names it ([Call.peerId]): it wins over the chat's cache. */
+    private fun learnPeer(call: Call) {
+        val id = call.peerId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        _peer.update { peer -> if (peer.conversationId == call.conversationId && peer.peerId != id) peer.copy(peerId = id) else peer }
     }
 
     /**

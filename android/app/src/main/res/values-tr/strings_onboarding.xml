@@ -5,6 +5,7 @@
     <string name="onboarding_skip">Atla</string>
     <string name="onboarding_locked">Bu sonra değiştirilemez.</string>
     <string name="onboarding_error_text_refused">Buna izin verilmiyor. Başka bir şey yaz.</string>
+    <string name="onboarding_error_text_contact">Buraya iletişim bilgisi yazılamaz: numara, e-posta, bağlantı ya da kullanıcı adı olmaz.</string>
     <string name="onboarding_error_invalid">Kabul edilmedi. Kontrol edip tekrar dene.</string>
     <string name="onboarding_error_incomplete">Hâlâ eksik bir şey var.</string>
     <string name="onboarding_error_country">Ülkende şu an kayıt yapılamıyor.</string>

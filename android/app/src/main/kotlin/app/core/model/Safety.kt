@@ -23,6 +23,20 @@ data class ReportRequest(
     val block: Boolean = false,
 )
 
+/**
+ * A report filed from [target]'s profile: on the profile ([ReportContext.Profile]),
+ * or on one of its photos ([ReportContext.Photo]) when [photoId] is given.
+ */
+fun profileReport(target: PublicUid, reason: ReportReason, details: String?, block: Boolean, photoId: Id? = null): ReportRequest =
+    ReportRequest(
+        target = target,
+        context = if (photoId != null) ReportContext.Photo else ReportContext.Profile,
+        reason = reason,
+        details = details,
+        photoId = photoId,
+        block = block,
+    )
+
 @Serializable
 data class ReportReceipt(val reportId: Id)
 

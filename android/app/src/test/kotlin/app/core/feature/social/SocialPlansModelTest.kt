@@ -189,6 +189,77 @@ class SocialPlansModelTest {
         assertEquals(SocialNotice.PlanTime, model.state.value.notice)
     }
 
+    private fun contact(vararg members: Pair<String, Any?>) =
+        ApiError.Http(422, Problem.of(422, ProblemCodes.LINE_REJECTED, "reason" to "contact", *members))
+
+    @Test
+    fun aPlanWithContactDetailsSaysWhyUnderTheFieldThePointerNames() = runTest(dispatcher) {
+        val api = Api().apply { postAnswer = { throw contact("pointer" to "/note") } }
+        val model = SocialPlansModel(api, clock)
+        var result: Boolean? = null
+        model.post(1, "Hike", "my id is @someone", now.plus(Duration.ofHours(2)), 3) { result = it }
+        advanceUntilIdle()
+        assertEquals(false, result)
+        assertEquals(PlanRefusal(PlanField.Note), model.state.value.refused)
+        // Said in the sheet, not in a snackbar under it.
+        assertNull(model.state.value.notice)
+        assertFalse(model.state.value.posting)
+
+        // The pointer may come as the refused field of `errors`, and the title is the default.
+        val errors = kotlinx.serialization.json.buildJsonObject {
+            put("reason", kotlinx.serialization.json.JsonPrimitive("contact"))
+            put(
+                "errors",
+                kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject { put("pointer", kotlinx.serialization.json.JsonPrimitive("/title")) })
+                },
+            )
+        }
+        api.postAnswer = { throw ApiError.Http(422, Problem(422, ProblemCodes.LINE_REJECTED, members = errors)) }
+        model.post(1, "wa.me/98912", "", now.plus(Duration.ofHours(2)), 3)
+        advanceUntilIdle()
+        assertEquals(PlanRefusal(PlanField.Title), model.state.value.refused)
+        api.postAnswer = { throw contact() }
+        model.post(1, "wa.me/98912", "", now.plus(Duration.ofHours(2)), 3)
+        advanceUntilIdle()
+        assertEquals(PlanRefusal(PlanField.Title), model.state.value.refused)
+
+        // Edited: it goes.
+        model.clearRefusal()
+        assertNull(model.state.value.refused)
+    }
+
+    @Test
+    fun aPlanRefusedForOtherWordsKeepsItsNotice() = runTest(dispatcher) {
+        val api = Api().apply { postAnswer = { throw ApiError.Http(422, Problem.of(422, ProblemCodes.LINE_REJECTED)) } }
+        val model = SocialPlansModel(api, clock)
+        model.post(1, "Hike", "", now.plus(Duration.ofHours(2)), 3)
+        advanceUntilIdle()
+        assertEquals(SocialNotice.LineRejected, model.state.value.notice)
+        assertNull(model.state.value.refused)
+    }
+
+    @Test
+    fun aJoinMessageWithContactDetailsSaysWhyUnderIt() = runTest(dispatcher) {
+        val api = Api().apply { askAnswer = { throw contact("pointer" to "/message") } }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        advanceUntilIdle()
+        val plan = model.state.value.plans.first()
+        model.ask(plan, "text me on 0912 123 4567")
+        advanceUntilIdle()
+        assertEquals(PlanRefusal(PlanField.Message, plan.id), model.state.value.refused)
+        assertNull(model.state.value.notice)
+        assertNull(model.state.value.plans.first().myRequest)
+        assertFalse(plan.id in model.state.value.busy)
+        // Asking again starts clean.
+        api.askAnswer = { PlanRequestResult() }
+        model.ask(model.state.value.plans.first(), "see you")
+        advanceUntilIdle()
+        assertNull(model.state.value.refused)
+        assertEquals(SocialNotice.PlanAsked, model.state.value.notice)
+    }
+
     @Test
     fun tooManyOpenPlansSaysSo() = runTest(dispatcher) {
         val api = Api().apply { postAnswer = { throw ApiError.Http(429, Problem.of(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "social_plans")) } }

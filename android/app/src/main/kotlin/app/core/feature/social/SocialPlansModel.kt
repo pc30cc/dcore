@@ -37,6 +37,11 @@ data class PlanRequestsState(
     val status: LoadStatus = LoadStatus.Loading,
 )
 
+/** A plan text the server refused for contact details: shown under its field until it is edited. */
+enum class PlanField { Title, Note, Message }
+
+data class PlanRefusal(val field: PlanField, val planId: Id? = null)
+
 data class PlansUiState(
     val purpose: Int? = null,
     val plans: List<SocialPlan> = emptyList(),
@@ -52,6 +57,8 @@ data class PlansUiState(
     val deciding: Set<String> = emptySet(),
     val posting: Boolean = false,
     val notice: SocialNotice? = null,
+    /** Shown in the sheet (a snackbar would sit under it); see [PlanRefusal]. */
+    val refused: PlanRefusal? = null,
 )
 
 /**
@@ -140,7 +147,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
             done(false)
             return
         }
-        _state.update { it.copy(posting = true) }
+        _state.update { it.copy(posting = true, refused = null) }
         viewModelScope.launch {
             val posted = runCatchingUnlessCancelled { api.createPlan(body) }
             posted.onSuccess { plan ->
@@ -154,6 +161,12 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
                 }
             }
             posted.onFailure { failure ->
+                if (failure.refusesContact()) {
+                    val field = if (failure.pointerName() == "note") PlanField.Note else PlanField.Title
+                    _state.update { it.copy(posting = false, refused = PlanRefusal(field)) }
+                    done(false)
+                    return@launch
+                }
                 val notice = when {
                     failure.code() == SocialModel.LINE_REJECTED -> SocialNotice.LineRejected
                     failure.isTooMany() -> SocialNotice.PlansUsedUp
@@ -184,7 +197,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
     /** Asks to join [plan], with an optional [message] for its host. */
     fun ask(plan: SocialPlan, message: String) {
         if (plan.id in _state.value.busy || !plan.canAsk) return
-        _state.update { it.copy(busy = it.busy + plan.id) }
+        _state.update { it.copy(busy = it.busy + plan.id, refused = null) }
         val text = message.trim().take(PlanLimits.MESSAGE_MAX).takeIf { it.isNotEmpty() }
         viewModelScope.launch {
             val asked = runCatchingUnlessCancelled { api.requestPlan(plan.id, text) }
@@ -203,6 +216,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
                 _state.update { state ->
                     val next = state.copy(busy = state.busy - plan.id)
                     when {
+                        failure.refusesContact() -> next.copy(refused = PlanRefusal(PlanField.Message, plan.id))
                         failure.code() == ProblemCodes.PLAN_FULL ->
                             next.replace(plan.copy(status = PlanStatus.Full, going = plan.capacity)).copy(notice = SocialNotice.PlanFull)
                         failure.code() == ProblemCodes.ALREADY_REQUESTED -> next.replace(plan.copy(myRequest = PlanRequestStatus.Pending))
@@ -321,7 +335,19 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         },
     )
 
+    /** The text in [PlansUiState.refused] was edited, or its sheet closed. */
+    fun clearRefusal() {
+        if (_state.value.refused != null) _state.update { it.copy(refused = null) }
+    }
+
     private fun Throwable.code(): String? = (this as? ApiError.Http)?.problem?.code
+
+    private fun Throwable.refusesContact(): Boolean =
+        (this as? ApiError.Http)?.problem?.let { it.code == SocialModel.LINE_REJECTED && it.refusesContact } == true
+
+    /** The refused field's name: `/note` gives `note`. */
+    private fun Throwable.pointerName(): String? =
+        (this as? ApiError.Http)?.problem?.refusedPointer?.trim('/')?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
 
     private fun Throwable.isTooMany(): Boolean = this is ApiError.Http && status == 429
 

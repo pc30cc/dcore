@@ -40,6 +40,16 @@ class CallController(
     /** An incoming call ended on this phone: its ring comes down, as a missed call when it was one. */
     private val onRingEnded: (callId: Id, end: CallEnd) -> Unit = { _, _ -> },
     private val lingerMs: Long = END_LINGER_MS,
+    /** How long an ended screen offering report and block stays before it closes by itself. */
+    private val safetyLingerMs: Long = SAFETY_LINGER_MS,
+    /** Whether touch exploration (TalkBack) is on: an ended screen offering report and block then never closes by itself. */
+    private val touchExploration: () -> Boolean = { false },
+    /**
+     * Whether the phone is locked (the keyguard is up). An ended call is no
+     * longer over the lock screen and report and block need an unlock first,
+     * so a call ending on a locked phone closes after [lingerMs] whatever else.
+     */
+    private val locked: () -> Boolean = { false },
     /** The match's photo as the chat's cache has it for a conversation, or null (signed out, not stored). */
     private val cachedFace: suspend (conversationId: Id) -> ConversationPeer? = { null },
     /** Whether this phone already holds a runtime permission. */
@@ -57,6 +67,9 @@ class CallController(
     val pending: StateFlow<CallRequest?> = _pending.asStateFlow()
 
     private var lingering: Job? = null
+
+    /** The session whose ended screen stays up while a report or block is asked ([holdEnded]). */
+    private var held: MatchCallSession? = null
 
     /** The session while its call is still on. */
     val liveSession: MatchCallSession? get() = _session.value?.takeIf { !it.phase.value.isOver }
@@ -150,7 +163,7 @@ class CallController(
         // the ring had none) come from the conversation the phone has stored.
         scope.launch {
             val face = runCatchingUnlessCancelled { cachedFace(link.conversationId) }.getOrNull() ?: return@launch
-            session.knowFace(link.conversationId, face.photo?.url, face.photo?.blurhash, face.verified)
+            session.knowFace(link.conversationId, face.photo?.url, face.photo?.blurhash, face.verified, face.id)
         }
         return true
     }
@@ -158,6 +171,7 @@ class CallController(
     private fun start(kind: CallKind): MatchCallSession {
         lingering?.cancel()
         _session.value?.close()
+        held = null
         val session = newSession(kind)
         _session.value = session
         _minimised.value = false
@@ -165,20 +179,53 @@ class CallController(
             val ended = session.phase.first { it.isOver } as CallPhase.Ended
             val callId = session.callId
             if (session.direction == MatchCallSession.Direction.INCOMING && callId != null) onRingEnded(callId, ended.end)
-            if (ended.end in CLOSES_BY_ITSELF || _minimised.value) {
-                lingering = scope.launch {
-                    delay(lingerMs)
-                    if (_session.value === session) dismiss()
-                }
-            }
+            if ((ended.end in CLOSES_BY_ITSELF || _minimised.value) && held !== session) linger(session)
         }
         return session
     }
 
-    /** Back on a call placed or answered: it goes on in a bubble over the rest of the app. */
+    private fun linger(session: MatchCallSession) {
+        lingering?.cancel()
+        lingering = null
+        val wait = when {
+            _minimised.value || locked() || !offersSafety(session) -> lingerMs
+            touchExploration() -> return
+            else -> safetyLingerMs
+        }
+        lingering = scope.launch {
+            delay(wait)
+            if (_session.value === session) dismiss()
+        }
+    }
+
+    /** The ended screen offers report and block: the call has its id and the other member is known. */
+    private fun offersSafety(session: MatchCallSession): Boolean = session.callId != null && session.peer.value.reportable
+
+    /**
+     * Keeps the call screen up once the call is over, while a report or a
+     * block is being asked from it: an end that closes by itself waits for
+     * [releaseEnded] (or [dismiss]).
+     */
+    fun holdEnded() {
+        val session = _session.value ?: return
+        held = session
+        lingering?.cancel()
+    }
+
+    /** The report or block is done: an ended call that closes by itself does so after the usual moment. */
+    fun releaseEnded() {
+        val session = held ?: return
+        held = null
+        if (_session.value !== session) return
+        val ended = session.phase.value as? CallPhase.Ended ?: return
+        if (ended.end in CLOSES_BY_ITSELF || _minimised.value) linger(session)
+    }
+
+    /** Back on a call placed or answered: it goes on in a bubble over the rest of the app; no report or block is asked there. */
     fun minimise() {
         val live = liveSession ?: return
         if (live.direction == MatchCallSession.Direction.INCOMING && live.phase.value == CallPhase.Ringing) return
+        held = null
         _minimised.value = true
     }
 
@@ -190,6 +237,7 @@ class CallController(
     fun dismiss() {
         val session = _session.value ?: return
         lingering?.cancel()
+        held = null
         _session.value = null
         _minimised.value = false
         _pending.value = null
@@ -216,6 +264,9 @@ class CallController(
     internal companion object {
         /** How long "Call ended" stays before the screen closes by itself. */
         const val END_LINGER_MS = 2_200L
+
+        /** The same, while the ended screen offers report and block: time to reach them. */
+        const val SAFETY_LINGER_MS = 15_000L
 
         /** Ends with nothing to do about them: the screen says so briefly and closes. */
         val CLOSES_BY_ITSELF = setOf(

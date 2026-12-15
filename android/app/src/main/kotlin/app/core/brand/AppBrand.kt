@@ -40,5 +40,8 @@ object AppBrand {
         const val guidelinesUrl: String = BuildConfig.GUIDELINES_URL
         const val deleteAccountUrl: String = BuildConfig.DELETE_ACCOUNT_URL
         const val supportEmail: String = BuildConfig.SUPPORT_EMAIL
+
+        /** The website's support page. */
+        const val supportUrl: String = BuildConfig.SUPPORT_URL
     }
 }

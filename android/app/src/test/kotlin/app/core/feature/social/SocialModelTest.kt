@@ -135,6 +135,21 @@ class SocialModelTest {
     }
 
     @Test
+    fun aLineWithContactDetailsSaysWhyAndNothingChanges() = runTest(dispatcher) {
+        val api = Api()
+        api.saveAnswer = { throw ApiError.Http(422, Problem.of(422, SocialModel.LINE_REJECTED, "reason" to "contact", "pointer" to "/line")) }
+        val model = SocialModel(api)
+        model.load()
+        advanceUntilIdle()
+        var done: Boolean? = null
+        model.save(true, listOf(1), "call 0912 123 4567", onMap = true) { done = it }
+        advanceUntilIdle()
+        assertEquals(false, done)
+        assertEquals(SocialNotice.LineContact, model.state.value.notice)
+        assertEquals(false, model.state.value.profile?.on)
+    }
+
+    @Test
     fun aListBeingPreparedIsAskedForAgainUntilItIsReady() = runTest(dispatcher) {
         val api = Api()
         api.buildingReads = 2

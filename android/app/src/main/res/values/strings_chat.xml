@@ -161,6 +161,7 @@
     <string name="report_with_message">The message you picked goes with the report.</string>
     <string name="report_with_recent">Their recent messages go with the report, so the team can check.</string>
     <string name="report_profile_note">The team checks their profile with your report.</string>
+    <string name="report_photo_note">The team checks this photo with your report.</string>
     <string name="report_send">Send report</string>
     <string name="report_sent">Report sent.</string>
     <string name="report_sent_blocked">Report sent. You won’t see each other again.</string>

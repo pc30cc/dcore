@@ -105,6 +105,7 @@
     <string name="profile_view_intention_friendship">Arkadaşlık</string>
     <string name="profile_view_intention_not_sure">Henüz emin değilim</string>
     <string name="profile_report">%1$s adlı kişiyi bildir</string>
+    <string name="profile_report_photo">Bu fotoğrafı bildir</string>
     <string name="profile_links">Bağlantılar</string>
     <string name="profile_spotify_track">Şarkı</string>
     <string name="profile_spotify_artist">Sanatçı</string>

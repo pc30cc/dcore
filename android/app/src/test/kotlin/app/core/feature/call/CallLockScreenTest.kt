@@ -66,14 +66,16 @@ class CallLockScreenTest {
     }
 
     @Test
-    fun aCancelledUnlockRunsNothing() {
+    fun aCancelledUnlockRunsNothingButItsCancel() {
         hooks.showOverLockScreen(true)
         keyguard.setKeyguardLocked(true)
         var ran = 0
-        hooks.unlockThen { ran++ }
+        var cancelled = 0
+        hooks.unlockThen(onCancel = { cancelled++ }) { ran++ }
         // The bouncer dismissed without unlocking: the shadow reports a cancel.
         keyguard.setKeyguardLocked(true)
         assertEquals(0, ran)
+        assertEquals("what waited on the unlock lets go (the ended screen's hold)", 1, cancelled)
         assertTrue(shadowOf(activity).showWhenLocked)
     }
 

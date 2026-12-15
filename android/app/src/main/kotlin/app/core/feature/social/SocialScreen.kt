@@ -671,6 +671,7 @@ private fun SocialNotices(notice: SocialNotice?, onShown: () -> Unit, modifier: 
     val host = remember { SnackbarHostState() }
     val text = when (notice) {
         SocialNotice.LineRejected -> brandString(R.string.social_line_rejected)
+        SocialNotice.LineContact -> brandString(R.string.onboarding_error_text_contact)
         SocialNotice.Closed -> brandString(R.string.social_closed)
         SocialNotice.Offline -> brandString(R.string.error_offline)
         SocialNotice.WavesUsedUp -> brandString(R.string.social_waves_used_up)

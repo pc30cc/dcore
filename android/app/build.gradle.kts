@@ -283,6 +283,7 @@ android {
         buildConfigField("String", "GUIDELINES_URL", literal(brandString("legal.guidelinesUrl") ?: ""))
         buildConfigField("String", "DELETE_ACCOUNT_URL", literal(brandString("legal.deleteAccountUrl") ?: ""))
         buildConfigField("String", "SUPPORT_EMAIL", literal(brandString("legal.supportEmail") ?: ""))
+        buildConfigField("String", "SUPPORT_URL", literal(brandString("legal.supportUrl") ?: ""))
     }
 
     /**

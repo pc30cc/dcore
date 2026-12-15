@@ -28,6 +28,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -130,6 +133,11 @@ class ChatSync(
     /** Conversations whose peer is typing, and until when (epoch ms). */
     private val _typing = MutableStateFlow<Map<Id, Long>>(emptyMap())
     val typing: StateFlow<Map<Id, Long>> = _typing.asStateFlow()
+
+    /** The keys of the words of care the signed-in account put away outside a thread. */
+    val hiddenCautionKeys: Flow<Set<String>> = account.flatMapLatest { who ->
+        if (who == null) flowOf(emptySet()) else messages.observeHiddenCautionKeys(who)
+    }
 
     private val foreground = MutableStateFlow(false)
     private val active = MutableStateFlow(false)
@@ -638,6 +646,56 @@ class ChatSync(
         )
         if (block) removePeer(peer)
         id
+    }
+
+    /**
+     * Reports the other person on a call ([ReportContext.Call] with [callId]),
+     * and blocks them when [block]. [peer] null is looked up from
+     * [conversationId] in the cache; a failure when neither names anyone.
+     */
+    suspend fun reportCall(
+        conversationId: Id,
+        callId: Id,
+        peer: PublicUid?,
+        reason: ReportReason,
+        details: String?,
+        block: Boolean,
+    ): Result<Id> {
+        val target = peer ?: peerOf(conversationId) ?: return Result.failure(IllegalStateException("call peer unknown"))
+        return conversationCall {
+            val id = api.report(
+                ReportRequest(
+                    target = target,
+                    context = ReportContext.Call,
+                    reason = reason,
+                    details = details?.trim()?.takeIf { it.isNotEmpty() },
+                    conversationId = conversationId.takeIf { it.isNotBlank() },
+                    callId = callId,
+                    block = block,
+                ),
+            )
+            if (block) removePeer(target)
+            id
+        }
+    }
+
+    /** Blocks the other person on a call: [peer], else the one [conversationId] names in the cache. */
+    suspend fun blockFromCall(conversationId: Id, peer: PublicUid?): Result<Unit> {
+        val target = peer ?: peerOf(conversationId) ?: return Result.failure(IllegalStateException("call peer unknown"))
+        return block(target)
+    }
+
+    /** The other person in [conversationId] as the cache holds it; null when it holds no such conversation. */
+    suspend fun peerOf(conversationId: Id): PublicUid? {
+        val who = _account.value ?: return null
+        if (conversationId.isBlank()) return null
+        return runCatchingUnlessCancelled { conversations.get(who, conversationId) }.getOrNull()?.peerId
+    }
+
+    /** Puts away the word of care under [key] for the signed-in account, in the app's scope. */
+    fun hideCaution(key: String) {
+        val who = _account.value ?: return
+        scope.launch { messages.hideCautionKey(who, key) }
     }
 
     private suspend fun removePeer(peer: PublicUid) {

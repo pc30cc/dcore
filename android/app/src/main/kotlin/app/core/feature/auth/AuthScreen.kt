@@ -125,6 +125,7 @@ fun AuthRoute() {
     val state by model.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     LaunchedEffect(config) { model.refreshOptions() }
+    val support = rememberSupportLink(config)
 
     val activity = LocalActivity.current
     LaunchedEffect(state.launchGoogle) {
@@ -176,8 +177,8 @@ fun AuthRoute() {
                     LegalLine()
                 }
                 AuthStage.Privacy -> PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy)
-                AuthStage.Phone -> PhoneStep(state, model, language)
-                AuthStage.Code -> CodeStep(state, model, language, onHelp = { help = true })
+                AuthStage.Phone -> PhoneStep(state, model, language, support)
+                AuthStage.Code -> CodeStep(state, model, language, onHelp = { help = true }, support = support)
             }
         }
         Notices()

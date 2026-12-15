@@ -91,6 +91,7 @@ data class IncomingRequest(
     val from: PeerSummary,
     val body: String,
     val at: Instant,
+    val caution: MessageCaution? = null,
 )
 
 @Serializable

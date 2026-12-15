@@ -83,7 +83,7 @@ interface OtpSteps {
 
 /** Sign-in's number page, with «یا» and «ادامه با گوگل» under it where Google sign-in is offered (the Play build). */
 @Composable
-internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage) {
+internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage, support: SupportLink? = null) {
     val activity = LocalActivity.current
     NumberPage(
         otp = state.otp,
@@ -91,6 +91,7 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
         language = language,
         title = brandString(R.string.auth_phone_title),
         onBack = { model.back() },
+        support = support,
         alternative = if (!state.googleOffered) {
             null
         } else {
@@ -111,6 +112,7 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
                 )
                 state.googleError?.let {
                     HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
+                    if (it == GoogleError.Banned) ContactSupport(support)
                 }
             }
         },
@@ -134,6 +136,8 @@ internal fun NumberPage(
     lead: String? = null,
     hero: Boolean = true,
     alternative: (@Composable ColumnScope.() -> Unit)? = null,
+    /** «تماس با پشتیبانی» under a banned number's refusal ([SendError.Banned]); none when null. */
+    support: SupportLink? = null,
 ) {
     val t = AppTheme.template
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -195,6 +199,7 @@ internal fun NumberPage(
                 .focusRequester(numberFocus)
                 .semantics { contentType = ContentType.PhoneNumberNational },
         )
+        if (otp.sendError == SendError.Banned) ContactSupport(support)
         if (alternative != null) {
             Gap(PhoneLayout.buttonTop)
             send()
@@ -262,8 +267,8 @@ private object PhoneLayout {
  * text was already sent again, or when texts cannot be delivered).
  */
 @Composable
-internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage, onHelp: (() -> Unit)? = null) =
-    CodePage(state.otp, model, language, success = state.success, onHelp = onHelp)
+internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage, onHelp: (() -> Unit)? = null, support: SupportLink? = null) =
+    CodePage(state.otp, model, language, success = state.success, onHelp = onHelp, support = support)
 
 /**
  * The code page of [CodeStep], for any [OtpSteps]; [success] turns the cells
@@ -271,7 +276,16 @@ internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLan
  * closes the cells and offers another number.
  */
 @Composable
-internal fun CodePage(otp: OtpState, steps: OtpSteps, language: AppLanguage, success: Boolean, hero: Boolean = true, onHelp: (() -> Unit)? = null) {
+internal fun CodePage(
+    otp: OtpState,
+    steps: OtpSteps,
+    language: AppLanguage,
+    success: Boolean,
+    hero: Boolean = true,
+    onHelp: (() -> Unit)? = null,
+    /** «تماس با پشتیبانی» in place of a new code when the number or phone is banned ([OtpState.banned]). */
+    support: SupportLink? = null,
+) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     // Going back clears the challenge before this page has slid out: it keeps drawing the last one.
@@ -337,6 +351,8 @@ internal fun CodePage(otp: OtpState, steps: OtpSteps, language: AppLanguage, suc
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         TextAction(brandString(R.string.phone_change_other), { steps.back() })
                     }
+                } else if (otp.banned && support != null) {
+                    ContactSupport(support)
                 } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         TextAction(brandString(R.string.action_try_again), steps::retryVerify)

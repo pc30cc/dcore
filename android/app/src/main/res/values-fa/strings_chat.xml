@@ -156,6 +156,7 @@
     <string name="report_with_message">پیامی که انتخاب کردی همراه گزارش می‌ره.</string>
     <string name="report_with_recent">پیام‌های اخیرش همراه گزارش می‌ره تا تیم بتونه بررسی کنه.</string>
     <string name="report_profile_note">تیم با گزارشت پروفایلش رو بررسی می‌کنه.</string>
+    <string name="report_photo_note">تیم با گزارشت این عکس رو بررسی می‌کنه.</string>
     <string name="report_send">گزارش رو بفرست</string>
     <string name="report_sent">گزارشت رسید.</string>
     <string name="report_sent_blocked">گزارشت رسید. دیگه همدیگه رو نمی‌بینین.</string>

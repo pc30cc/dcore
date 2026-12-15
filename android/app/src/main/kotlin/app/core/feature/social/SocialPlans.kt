@@ -199,12 +199,16 @@ internal fun PlanSheet(
     onReport: () -> Unit,
     onBlock: () -> Unit,
     onDismiss: () -> Unit,
+    /** The message was refused for contact details: said under it until it is edited ([onEdit]). */
+    refused: Boolean = false,
+    onEdit: () -> Unit = {},
 ) {
     val t = AppTheme.template
     val clock = rememberChatClock()
     val today = remember { LocalDate.now() }
     val language = screenLanguage()
     var message by rememberSaveable(plan.id) { mutableStateOf("") }
+    val contact = brandString(R.string.onboarding_error_text_contact)
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag(PLAN_SHEET_TAG)) {
         Column(
             Modifier
@@ -233,8 +237,12 @@ internal fun PlanSheet(
                 plan.canAsk -> {
                     AppTextField(
                         value = message,
-                        onValueChange = { message = it.take(PlanLimits.MESSAGE_MAX) },
+                        onValueChange = {
+                            message = it.take(PlanLimits.MESSAGE_MAX)
+                            onEdit()
+                        },
                         label = brandString(R.string.social_plan_message_label, isolate(plan.host.name)),
+                        error = contact.takeIf { refused },
                         maxLength = PlanLimits.MESSAGE_MAX,
                         singleLine = false,
                         modifier = Modifier.testTag(PLAN_MESSAGE_TAG),
@@ -265,6 +273,9 @@ internal fun NewPlanSheet(
     inTime: (Instant) -> Boolean,
     onPost: (purpose: Int, title: String, note: String, startsAt: Instant, capacity: Int) -> Unit,
     onDismiss: () -> Unit,
+    /** The field refused for contact details: said under it until a text is edited ([onEdit]). */
+    refused: PlanField? = null,
+    onEdit: () -> Unit = {},
 ) {
     val t = AppTheme.template
     val clock = rememberChatClock()
@@ -280,6 +291,7 @@ internal fun NewPlanSheet(
     var capacity by rememberSaveable { mutableIntStateOf(DEFAULT_CAPACITY) }
     val startsAt = today.plusDays(day.toLong()).atTime(DatePlan.TIMES[timeIndex]).atZone(zone).toInstant()
     val timeOk = inTime(startsAt)
+    val contact = brandString(R.string.onboarding_error_text_contact)
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag(PLAN_NEW_SHEET_TAG)) {
         Column(
             Modifier
@@ -297,19 +309,28 @@ internal fun NewPlanSheet(
             }
             AppTextField(
                 value = title,
-                onValueChange = { title = it.replace('\n', ' ').take(PlanLimits.TITLE_MAX) },
+                onValueChange = {
+                    title = it.replace('\n', ' ').take(PlanLimits.TITLE_MAX)
+                    onEdit()
+                },
                 label = brandString(R.string.social_plan_title_label),
                 placeholder = brandString(R.string.social_plan_title_hint),
+                error = contact.takeIf { refused == PlanField.Title },
                 maxLength = PlanLimits.TITLE_MAX,
                 modifier = Modifier.testTag(PLAN_TITLE_TAG),
             )
             AppTextField(
                 value = note,
-                onValueChange = { note = it.take(PlanLimits.NOTE_MAX) },
+                onValueChange = {
+                    note = it.take(PlanLimits.NOTE_MAX)
+                    onEdit()
+                },
                 label = brandString(R.string.social_plan_note_label),
                 placeholder = brandString(R.string.social_plan_note_hint),
+                error = contact.takeIf { refused == PlanField.Note },
                 maxLength = PlanLimits.NOTE_MAX,
                 singleLine = false,
+                modifier = Modifier.testTag(PLAN_NOTE_TAG),
             )
             SectionLabel(brandString(R.string.safety_plan_day))
             ScrollingChips {
@@ -553,6 +574,7 @@ const val PLAN_WITHDRAW_TAG = "social.plan.withdraw"
 const val PLAN_NEW_SHEET_TAG = "social.plan.new.sheet"
 const val PLAN_TITLE_TAG = "social.plan.new.title"
 const val PLAN_POST_TAG = "social.plan.new.post"
+const val PLAN_NOTE_TAG = "social.plan.new.note"
 const val PLANS_MINE_SHEET_TAG = "social.plans.mine.sheet"
 const val PLAN_MINE_ROW_TAG = "social.plans.mine."
 const val PLAN_HOST_SHEET_TAG = "social.plan.host"
@@ -588,7 +610,12 @@ internal fun PlanSheets(
             onWithdraw = { model.withdraw(plan) },
             onReport = { onOpenPlan(null); onReport(plan.host) },
             onBlock = { onOpenPlan(null); onBlock(plan.host) },
-            onDismiss = { onOpenPlan(null) },
+            onDismiss = {
+                model.clearRefusal()
+                onOpenPlan(null)
+            },
+            refused = plans.refused?.let { it.field == PlanField.Message && it.planId == plan.id } == true,
+            onEdit = model::clearRefusal,
         )
     }
     if (newPlan) {
@@ -599,7 +626,12 @@ internal fun PlanSheets(
             onPost = { purpose, title, note, startsAt, capacity ->
                 model.post(purpose, title, note, startsAt, capacity) { posted -> if (posted) onNewPlan(false) }
             },
-            onDismiss = { onNewPlan(false) },
+            onDismiss = {
+                model.clearRefusal()
+                onNewPlan(false)
+            },
+            refused = plans.refused?.field?.takeIf { it != PlanField.Message },
+            onEdit = model::clearRefusal,
         )
     }
     if (myPlans) {

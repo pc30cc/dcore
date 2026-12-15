@@ -145,7 +145,7 @@ fun MatchCallActions(conversation: Conversation, settingsOpen: MutableState<Bool
         switches = switches,
         active = conversation.state == ConversationState.Active,
     )
-    val peer = CallPeer(conversation.id, conversation.peer.name, conversation.peer.photo?.url, conversation.peer.photo?.blurhash, conversation.peer.verified)
+    val peer = CallPeer(conversation.id, conversation.peer.name, conversation.peer.photo?.url, conversation.peer.photo?.blurhash, conversation.peer.verified, conversation.peer.id)
     CallHeaderButtons(header, onCall = { kind -> calls.controller.requestCall(peer, kind) }, onOpenSettings = { settingsOpen.value = true })
     if (settingsOpen.value) {
         val context = LocalContext.current
@@ -355,7 +355,7 @@ fun ProvideCallsToChat(content: @Composable () -> Unit) {
         { conversation: Conversation, kind: CallKind ->
             calls.remember(conversation)
             calls.controller.requestCall(
-                CallPeer(conversation.id, conversation.peer.name, conversation.peer.photo?.url, conversation.peer.photo?.blurhash, conversation.peer.verified),
+                CallPeer(conversation.id, conversation.peer.name, conversation.peer.photo?.url, conversation.peer.photo?.blurhash, conversation.peer.verified, conversation.peer.id),
                 kind,
             )
             Unit

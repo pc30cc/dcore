@@ -61,6 +61,7 @@
     <string name="call_action_speaker">Speaker</string>
     <string name="call_action_done">Close</string>
     <string name="call_action_retry">Call again</string>
+    <string name="call_report_note">The team checks this call with your report.</string>
     <string name="call_action_reply">Reply with a message</string>
     <string name="call_action_message">Message</string>
     <string name="call_mic_off">Your mic is off</string>

@@ -260,7 +260,7 @@ data class Message(
     val media: MessageMedia? = null,
     val call: CallLine? = null,
     val at: Instant,
-    /** A text message's word of care for its reader (`harsh`, `money`, `link`, `contact`). */
+    /** A text message's or a like note's word of care for its reader (`harsh`, `money`, `link`, `contact`). */
     val caution: MessageCaution? = null,
 )
 
@@ -306,6 +306,8 @@ data class Conversation(
 data class Call(
     val id: Id,
     val conversationId: Id,
+    /** The other member's public id, from the viewer's side; absent from an older server. */
+    val peerId: PublicUid? = null,
     val kind: CallKind = CallKind.Unknown,
     val role: CallRole = CallRole.Unknown,
     val state: CallState = CallState.Unknown,

@@ -616,6 +616,7 @@ internal fun buildTranscript(
     hiddenCautions: Set<Long> = emptySet(),
 ): List<ChatItem> {
     // Harsh words are asked about under each such message; money, a link or contact details only under the newest of each.
+    // A like note carries its caution as a text does.
     val cautioned = HashSet<MessageCaution>()
     val reactions = HashMap<Long, LinkedHashMap<String, String>>()
     val unsent = HashMap<Long, Unsent>()
@@ -660,7 +661,7 @@ internal fun buildTranscript(
             val people = id?.let { reactions[it] }.orEmpty()
             val gone = id?.let { unsent[it] }
             val caution = m.caution?.takeIf { c ->
-                !m.mine && m.kind == MessageKind.Text && id != null && gone == null && id !in hiddenCautions &&
+                !m.mine && (m.kind == MessageKind.Text || m.kind == MessageKind.LikeNote) && id != null && gone == null && id !in hiddenCautions &&
                     c != MessageCaution.Unknown && (c == MessageCaution.Harsh || cautioned.add(c))
             }
             out += ChatItem.Bubble(

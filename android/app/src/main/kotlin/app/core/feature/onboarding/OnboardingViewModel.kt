@@ -53,6 +53,9 @@ import java.time.ZoneId
 sealed interface StepError {
     data object Offline : StepError
     data object TextRefused : StepError
+
+    /** Refused for contact details (a number, an e-mail, a link or a handle). */
+    data object ContactRefused : StepError
     data object Invalid : StepError
     data class RateLimited(val seconds: Long?) : StepError
 
@@ -333,6 +336,7 @@ class OnboardingViewModel(
                 gate.ended(GateNotice.AccountClosed)
                 return
             }
+            e is ApiError.Http && e.problem.refusesContact -> StepError.ContactRefused
             e is ApiError.Http && e.code == ProblemCodes.TEXT_REFUSED -> StepError.TextRefused
             e is ApiError.Http && e.code == ProblemCodes.COUNTRY_NOT_SUPPORTED -> StepError.CountryClosed
             e is ApiError.Http && e.code == ProblemCodes.RATE_LIMITED -> StepError.RateLimited(e.problem.retryAfterSeconds)
