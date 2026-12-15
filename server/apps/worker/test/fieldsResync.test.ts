@@ -165,7 +165,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     await sql(`UPDATE profile_field_defs SET is_public = false, is_filterable = false, is_premium_filter = false WHERE id = $1`, [heightField]);
     expect((await sql<{ filter_slot: number }>(`SELECT filter_slot FROM profile_field_defs WHERE id = $1`, [choiceField]))[0]!.filter_slot).toBe(CHOICE_SLOT);
     await markFieldsDirty(redis, keys);
-    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 5_000 });
+    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 2_500 });
     expect(await slotRows()).toBe(0);
     expect(await heightRows()).toBe(0);
     // A filter again (the height field cannot be public again; its column is taken back by making it a filter in place).
@@ -174,7 +174,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     await sql(`UPDATE profile_field_defs SET is_public = true, is_filterable = true WHERE id = $1`, [heightField]);
     await sql(`ALTER TABLE profile_field_defs ENABLE TRIGGER profile_field_defs_rules`);
     await markFieldsDirty(redis, keys);
-    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 5_000 });
+    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 2_500 });
     expect(await slotRows()).toBe(filled);
     expect(await heightRows()).toBe(tall);
   }, 300_000);
@@ -185,12 +185,12 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     expect(tall).toBeGreaterThan(0);
     await sql(`UPDATE profile_field_defs SET is_active = false WHERE id = ANY($1::smallint[])`, [[choiceField, heightField]]);
     await markFieldsDirty(redis, keys);
-    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 5_000 });
+    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 2_500 });
     expect(await slotRows()).toBe(0);
     expect(await heightRows()).toBe(0);
     await sql(`UPDATE profile_field_defs SET is_active = true WHERE id = ANY($1::smallint[])`, [[choiceField, heightField]]);
     await markFieldsDirty(redis, keys);
-    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 5_000 });
+    await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 2_500 });
     expect(await slotRows()).toBe(filled);
     expect(await heightRows()).toBe(tall);
   }, 300_000);
@@ -213,7 +213,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     });
     const queue = new Queue('maint', { connection: redis, prefix: base.config.queuePrefix });
     try {
-      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 10_000 });
+      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 2_000 });
       expect(result.again).toBe(FIELDS_RESYNC_DELAY_MS);
       const armed = await queue.getJob(FIELDS_RESYNC_JOB_ID);
       expect(armed?.name).toBe('fields-resync');
@@ -229,7 +229,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
 
   it('survives a run killed mid-walk: the marker stays, the lease runs out, and the next run walks on from where it stopped', async () => {
     await markFieldsDirty(redis, keys, 5_678);
-    const chunk = 5_000;
+    const chunk = 2_500;
     let calls = 0;
     let hang: ((error: Error) => void) | null = null;
     // The third chunk never answers: the process "dies" there (nothing renews its lease or deletes the marker).
@@ -321,7 +321,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
     const meBefore = await redis.get(keys.meVersion(plain));
     await redis.del(keys.profilesChanged());
 
-    const result = await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 10_000 });
+    const result = await fieldsResyncJob(fresh(), undefined, { pauseMs: 0, chunk: 2_000 });
     expect(result).toMatchObject({ purgedFields: 1, purgedUsers: 2, chunks: 0 });
     const left = await sql<{ user_id: string }>(`SELECT user_id::text FROM profile_field_values WHERE field_id = $1`, [faith]);
     expect(left.map((r) => r.user_id)).toEqual([consenting]);
@@ -358,7 +358,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
           await markFieldsDirty(redis, keys, 2);
         }
       });
-      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 10_000 });
+      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 2_000 });
       expect(result.again).toBe(FIELDS_RESYNC_DELAY_MS);
       const armed = await queue.getJob(FIELDS_RESYNC_JOB_ID);
       expect(await armed?.getState()).toBe('delayed');
@@ -399,7 +399,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('maint/fields-resync (PostgreSQL, Val
         }
       });
       const started = Date.now();
-      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 10_000 });
+      const result = await fieldsResyncJob(fresh({ pg: saving }), undefined, { pauseMs: 0, chunk: 2_000 });
       expect(result.again).toBe(FIELDS_RESYNC_DELAY_MS);
       const due = (await dueAt(queue))!;
       expect(due).toBeGreaterThanOrEqual(started + FIELDS_RESYNC_DELAY_MS);
