@@ -29,6 +29,7 @@ import {
   muteAlert,
   partitionsVerdict,
   readAlertStatus,
+  reportsOverdueVerdict,
   sendAlert,
   sendAlertTest,
   streamLagVerdict,
@@ -90,6 +91,7 @@ const FIGURES: AlertFigure[] = [
   { kind: 'stream_lag', streams: [{ name: 'like', waiting: 12_345 }] },
   { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] },
   { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
+  { kind: 'reports_overdue', count: 3 },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
   { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
   { kind: 'kv_down', role: 'api', reason: 'refusing', usedRatio: null },
@@ -140,6 +142,11 @@ describe('the alert conditions, at and under their lines', () => {
   it('jobs_failed: more than 20 failed jobs of one name in 10 minutes', () => {
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE }]).firing).toBe(false);
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE + 1 }]).firing).toBe(true);
+  });
+
+  it('reports_overdue: any open report past its answer time', () => {
+    expect(reportsOverdueVerdict(0)).toEqual({ firing: false });
+    expect(reportsOverdueVerdict(1)).toEqual({ firing: true, figure: { kind: 'reports_overdue', count: 1 } });
   });
 });
 
@@ -221,6 +228,7 @@ describe('the alert texts', () => {
     }
     expect(alertText('en', alertMessage('en', { kind: 'kv_memory', ratio: 0.83 }, 'firing', T0))).toBe('Alert: kv-core memory is filling up\n83% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
     expect(alertText('en', alertMessage('en', { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] }, 'firing', T0))).toContain('photo/process: 25 in 10 min');
+    expect(alertText('en', alertMessage('en', { kind: 'reports_overdue', count: 3 }, 'firing', T0))).toBe('Alert: Reports are past their answer time\nOpen reports older than 24 h: 3\nTime: 14/12/2026, 10:00 UTC');
   });
 
   it('tell kv-core refusing writes (with its used share when known) from kv-core not answering', () => {
@@ -544,6 +552,35 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(bodies.find((text) => text.includes('Write-behind entries failed'))).toContain('msg: 2 failed entries');
     expect(bodies.find((text) => text.includes('background worker'))).toContain('Last beat 3 min ago');
     expect(bodies.find((text) => text.includes('backups'))).toContain('Last good backup 26 h ago');
+  });
+
+  /** The worker's live snapshot with `reportsOverdue` (undefined: one written before the figure). */
+  async function snapshot(reportsOverdue: number | undefined): Promise<void> {
+    const db = { signups: 0, matches: 0, calls: 0, callsAnswered: 0, reports: 0, photos: 0, texts: 0, reportsOpen: 4, reportsUrgent: 0, appeals: 0, tickets: 0, revenue: [], ...(reportsOverdue === undefined ? {} : { reportsOverdue }) };
+    const value = { at: new Date(clock).toISOString(), day: '2026-12-14', online: null, testActive: 0, db, streams: [], jobs: [] };
+    await redis.set(keys.statsLive(), JSON.stringify(value), 'EX', 600);
+  }
+
+  it('reads reports_overdue from the live snapshot: none, or one without the figure, leaves it as it was', async () => {
+    const readDb = vi.fn(() => Promise.resolve(db));
+    const { checker: a, calls } = checker({ readDb });
+    expect((await a.tick()).sent).toEqual([]);
+    await snapshot(0);
+    expect((await a.tick()).sent).toEqual([]);
+    await snapshot(1);
+    expect((await a.tick()).sent).toEqual([{ kind: 'reports_overdue', state: 'firing', delivered: true }]);
+    expect(String(calls[0]!.body['text'])).toBe('Alert: Reports are past their answer time\nOpen reports older than 24 h: 1\nTime: 14/12/2026, 10:00 UTC');
+    // A snapshot written before the figure, then none at all: the kind holds, nothing is sent.
+    await snapshot(undefined);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], []]);
+    await redis.del(keys.statsLive());
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], []]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'reports_overdue')!.state).toBe('firing');
+    // Back to 0: it clears after 5 fine checks, as every kind.
+    await snapshot(0);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'reports_overdue', state: 'cleared', delivered: true }]]);
+    // The figure comes from Valkey: the one statement a check is all the database is asked.
+    expect(readDb).toHaveBeenCalledTimes(3 + 3 * ALERT_CLEAR_AFTER_CHECKS);
   });
 
   it('remembers the last beat after the beat key is gone', async () => {

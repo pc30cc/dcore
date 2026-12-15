@@ -406,10 +406,10 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       await setAppConfig(h, 'deck.pass_return_days', 31);
       const user = await seed({ name: 'Ida', interestedIn: 2 });
       await h.redis.rpush(`${h.prefix}deck:${user.id}`, '1', '2');
-      const plain = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { ageMin: 25, ageMax: 40, intents: ['serious'], verifiedOnly: true } });
+      const plain = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { ageMin: 25, ageMax: 40, intents: ['serious'], wholeCountry: true } });
       expect(plain.statusCode).toBe(200);
       expect(statements(plain)).toBeLessThanOrEqual(2);
-      expect(strict(preferencesSchema, plain.json())).toMatchObject({ interestedIn: ['woman'], ageMin: 25, ageMax: 40, intents: ['serious'], verifiedOnly: true, wholeCountry: false });
+      expect(strict(preferencesSchema, plain.json())).toMatchObject({ interestedIn: ['woman'], ageMin: 25, ageMax: 40, intents: ['serious'], verifiedOnly: false, wholeCountry: true });
       // The prepared deck no longer matches the preferences.
       expect(await h.redis.exists(`${h.prefix}deck:${user.id}`)).toBe(0);
 
@@ -430,6 +430,21 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       for (let km = 11; km <= 21; km += 1) statuses.push((await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { maxDistanceKm: km } })).statusCode);
       expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
       expect(statuses[10]).toBe(429);
+    });
+
+    it('stores verified-only off whatever is sent while face verification is off, and says so', async () => {
+      const user = await seed({ name: 'Vera', interestedIn: 2 });
+      const flags = async () => (await row<{ f: number }>(db, 'SELECT flags AS f FROM preferences WHERE user_id = $1', [user.id])).f;
+      const sent = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { verifiedOnly: true, wholeCountry: true } });
+      expect(sent.statusCode).toBe(200);
+      expect(strict(preferencesSchema, sent.json())).toMatchObject({ verifiedOnly: false, wholeCountry: true });
+      expect(await flags()).toBe(1);
+      // A row that still has the bit (written before): any change clears it.
+      await db.sql.query('UPDATE preferences SET flags = 3 WHERE user_id = $1', [user.id]);
+      await h.app.account.changed(user.id);
+      const other = await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { ageMin: 30 } });
+      expect(strict(preferencesSchema, other.json())).toMatchObject({ verifiedOnly: false, wholeCountry: true, ageMin: 30 });
+      expect(await flags()).toBe(1);
     });
 
     it('keeps the activity cut: 0 (none, stored as NULL, the default), 1, 3 or 7 days, and nothing else', async () => {

@@ -3,6 +3,7 @@ import { adminBrandRoutes } from '../adminBrand.js';
 import { adminConfigRoutes } from '../adminConfig.js';
 import { adminProfileReviewRoutes } from '../adminProfileReviews.js';
 import { adminProviderRoutes } from '../adminProviders.js';
+import { adminReviewAccountRoutes } from '../adminReviewAccounts.js';
 import { adminStorageRoutes } from '../adminStorage.js';
 
 /**
@@ -17,4 +18,5 @@ export const appAreaRoutes: FastifyPluginAsync = async (app) => {
   await app.register(adminProviderRoutes);
   await app.register(adminProfileReviewRoutes);
   await app.register(adminStorageRoutes);
+  await app.register(adminReviewAccountRoutes);
 };

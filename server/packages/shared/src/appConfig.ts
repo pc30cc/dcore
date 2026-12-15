@@ -161,8 +161,23 @@ export const appConfigSchemas = {
   }),
   'auth.access_token_ttl_seconds': z.number().int().min(60).max(3_600),
   'auth.session_idle_days': z.number().int().min(1).max(365),
-  /** Test accounts (store review, QA) that sign in with a fixed code: keyed hashes only, never a number or a code. */
-  'auth.review_accounts': z.array(z.strictObject({ phone_hash: hex32, otp_hash: hex32 })).max(50),
+  /**
+   * Test accounts (store review, QA) that sign in with a fixed code: keyed
+   * hashes only, never a number or a code. `label` names it in the panel,
+   * `tail` is the number's last two digits, `added_at` when the panel added
+   * it (epoch ms); rows written before them have none.
+   */
+  'auth.review_accounts': z
+    .array(
+      z.strictObject({
+        phone_hash: hex32,
+        otp_hash: hex32,
+        label: z.string().max(40).optional(),
+        tail: z.string().regex(/^[0-9]{2}$/).optional(),
+        added_at: nonNegativeInt.optional(),
+      }),
+    )
+    .max(50),
   /**
    * Which SMS providers serve a number, by its longest matching prefix, in
    * order of preference (the next one is tried when one is down). A number

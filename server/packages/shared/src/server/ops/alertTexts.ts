@@ -1,3 +1,4 @@
+import { REPORT_ANSWER_HOURS } from '../../api/adminModeration.js';
 import type { AlertKind } from '../../api/adminSystem.js';
 
 /**
@@ -5,7 +6,7 @@ import type { AlertKind } from '../../api/adminSystem.js';
  * message carries the kind's title, its figure and the time (UTC), nothing
  * else: no person, no public id, no host, URL or token. Figures name only
  * the system's own parts (a stream, a queue and job name, a partitioned
- * table) and counts.
+ * table) and counts (reports past their answer time: the count only).
  */
 
 export const alertLocales = ['fa', 'en', 'tr'] as const;
@@ -23,7 +24,8 @@ export type AlertFigure =
   | { kind: 'stream_lag'; streams: readonly { name: string; waiting: number }[] }
   | { kind: 'partitions'; parents: readonly { parent: string; ahead: number }[] }
   | { kind: 'jobs_failed'; jobs: readonly { queue: string; name: string; count: number }[] }
-  | { kind: 'kv_down'; role: 'api' | 'worker'; reason: KvDownReason; usedRatio: number | null };
+  | { kind: 'kv_down'; role: 'api' | 'worker'; reason: KvDownReason; usedRatio: number | null }
+  | { kind: 'reports_overdue'; count: number };
 
 export type AlertState = 'firing' | 'cleared' | 'test';
 
@@ -59,6 +61,7 @@ interface Words {
   partitions: (parent: string, n: string) => string;
   jobsFailed: (job: string, n: string) => string;
   kvDown: Record<'api' | 'worker', string>;
+  reportsOverdue: (n: string, hours: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -75,6 +78,7 @@ const WORDS: Record<AlertLocale, Words> = {
       partitions: 'پارتیشن\u200cهای آینده کم است',
       jobs_failed: 'کارهای ناموفق زیاد شده است',
       kv_down: 'kv-core در دسترس نیست',
+      reports_overdue: 'گزارش\u200cها بیش از موعد بی\u200cپاسخ مانده\u200cاند',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'kv-core نوشتن را رد می\u200cکند',
@@ -93,6 +97,7 @@ const WORDS: Record<AlertLocale, Words> = {
     partitions: (parent, n) => `${parent}: ${n} دوره جلوتر`,
     jobsFailed: (job, n) => `${job}: ${n} بار در ۱۰ دقیقه`,
     kvDown: { api: 'از دید یک فرآیند API', worker: 'از دید پردازشگر پس\u200cزمینه' },
+    reportsOverdue: (n, hours) => `گزارش\u200cهای باز بیش از ${hours} ساعت: ${n}`,
   },
   en: {
     tag: 'en-GB',
@@ -107,6 +112,7 @@ const WORDS: Record<AlertLocale, Words> = {
       partitions: 'Too few partitions made ahead',
       jobs_failed: 'Many jobs are failing',
       kv_down: 'kv-core is unreachable',
+      reports_overdue: 'Reports are past their answer time',
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -125,6 +131,7 @@ const WORDS: Record<AlertLocale, Words> = {
     partitions: (parent, n) => `${parent}: ${n} ahead`,
     jobsFailed: (job, n) => `${job}: ${n} in 10 min`,
     kvDown: { api: 'Seen from an API process', worker: 'Seen from the worker' },
+    reportsOverdue: (n, hours) => `Open reports older than ${hours} h: ${n}`,
   },
   tr: {
     tag: 'tr-TR',
@@ -139,6 +146,7 @@ const WORDS: Record<AlertLocale, Words> = {
       partitions: 'İleriye yeterli bölüm yok',
       jobs_failed: 'Çok sayıda iş başarısız',
       kv_down: 'kv-core erişilemiyor',
+      reports_overdue: 'Şikâyetler yanıt süresini aştı',
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -157,6 +165,7 @@ const WORDS: Record<AlertLocale, Words> = {
     partitions: (parent, n) => `${parent}: ${n} dönem ileride`,
     jobsFailed: (job, n) => `${job}: 10 dk içinde ${n}`,
     kvDown: { api: 'Bir API sürecinden görüldü', worker: 'Arka plan işleyicisinden görüldü' },
+    reportsOverdue: (n, hours) => `${hours} saatten eski açık şikâyetler: ${n}`,
   },
 };
 
@@ -188,6 +197,8 @@ function detailOf(words: Words, figure: AlertFigure): string {
       return join(figure.jobs.map((j) => words.jobsFailed(`${j.queue}/${j.name}`, n(j.count))));
     case 'kv_down':
       return figure.usedRatio === null ? words.kvDown[figure.role] : `${words.kvDown[figure.role]}${words.sep}${words.kvMemory(percent(figure.usedRatio))}`;
+    case 'reports_overdue':
+      return words.reportsOverdue(n(figure.count), n(REPORT_ANSWER_HOURS));
   }
 }
 

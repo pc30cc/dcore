@@ -689,7 +689,7 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
       { name: 'webhook', setUp: true, lastSentAt: null, lastFailure: null },
     ]);
-    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down']);
+    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue']);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
   });
 

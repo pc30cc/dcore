@@ -31,6 +31,7 @@ export const fa = {
   'dashboard.review.title': 'در انتظار بررسی',
   'dashboard.review.reports': 'گزارش‌های باز',
   'dashboard.review.urgent': '{count} فوری',
+  'dashboard.review.overdue': '{count} بیش از {hours} ساعت',
   'dashboard.review.tickets': 'درخواست‌های پشتیبانی',
   'dashboard.health.title': 'سلامت سیستم',
   'dashboard.health.worker': 'سرویس پس‌زمینه',

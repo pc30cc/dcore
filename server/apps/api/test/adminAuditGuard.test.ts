@@ -76,6 +76,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let alertEditor: AdminSession;
   // The storage backups switch's own owner, for the same reason.
   let backupsEditor: AdminSession;
+  // The review numbers' own owner, for the same reason.
+  let reviewEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -99,6 +101,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     bulkEditor = await adminAs(h, 'admin');
     alertEditor = await adminAs(h, 'superadmin');
     backupsEditor = await adminAs(h, 'superadmin');
+    reviewEditor = await adminAs(h, 'superadmin');
     await installTableDigest(db);
   }, 120_000);
 
@@ -112,6 +115,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   }
   const send = (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(superadmin, method, url, body);
   const unique = (word: string) => `${word}${(counter += 1)}`;
+  /** A number no one signs in with yet (a review number's). */
+  const reviewNumber = () => `+1415${String(5_000_000 + (counter += 1))}`;
   const sendHelp = (method: 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(helpEditor, method, url, body);
 
   /** A bulk action on two people; the same request id twice (the refused call wrote nobody, so it is given back). */
@@ -922,6 +927,17 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
           deleteAccountUrl: null,
           welcomeImages: [],
         });
+      },
+    },
+    'POST /v1/admin/review-accounts': {
+      actions: ['auth.review_account_add'],
+      prepare: async () => as(reviewEditor, 'POST', '/v1/admin/review-accounts', { phone: reviewNumber(), code: '135790', label: 'Guard' }),
+    },
+    'DELETE /v1/admin/review-accounts/{id}': {
+      actions: ['auth.review_account_remove'],
+      prepare: async () => {
+        const added = await as(reviewEditor, 'POST', '/v1/admin/review-accounts', { phone: reviewNumber(), code: '135790', label: 'Guard' })();
+        return as(reviewEditor, 'DELETE', `/v1/admin/review-accounts/${added.json<{ items: { id: string }[] }>().items.at(-1)!.id}`);
       },
     },
     'PUT /v1/admin/providers/{kind}': {

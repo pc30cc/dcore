@@ -153,6 +153,10 @@ export const adminConflictReasons = [
   'role_changed',
   /** No alert channel is set up in the environment (nothing to mute or test). */
   'alerts_not_set_up',
+
+  // sign-in
+  /** The number signs in to an account that is not a test account: it does not become a review number. */
+  'phone_in_use',
 ] as const;
 export type AdminConflictReason = (typeof adminConflictReasons)[number];
 
@@ -464,6 +468,10 @@ export const adminFieldCodes = [
   'not_runnable',
   /** No such queue (or job name) in this build. */
   'unknown_job',
+
+  // sign-in
+  /** The number is a review number already (remove it first to change its code or label). */
+  'already_listed',
 ] as const;
 export type AdminFieldCode = (typeof adminFieldCodes)[number];
 

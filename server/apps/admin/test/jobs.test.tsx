@@ -944,7 +944,7 @@ describe('the alerts card', () => {
     expect(webhook).toContain(`Last failure ${unbreakable(formatDateTime('2026-11-28T08:00:00.000Z', 'en'))}: no answer in time`);
     const lines: Record<string, string> = {};
     for (const row of a.getByRole('table').querySelectorAll('tbody tr')) lines[row.getAttribute('data-kind') ?? ''] = row.querySelector('td')!.textContent;
-    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down']);
+    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue']);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
     expect(lines['backup']).toContain('The last run failed, or none succeeded in 26 hours');
@@ -953,6 +953,7 @@ describe('the alerts card', () => {
     expect(lines['partitions']).toContain('Fewer than 2 periods made ahead');
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
+    expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');

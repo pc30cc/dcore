@@ -220,6 +220,11 @@ export async function signIn(
   const restricted = found.identity !== null && scopeOf(found.identity.state.status) === 'restricted';
   const ban = restricted ? undefined : found.bans[0];
   if (ban !== undefined) throw new HttpProblem(BAN_CODES[ban] ?? 'device_banned');
+  // A review number's fixed code opens only a test account: an account of anyone else that holds the number (added
+  // to it after the number was listed) answers as a wrong code would, and is never signed in to.
+  if (subject.testAccount && found.identity !== null && (found.identity.state.flags & 1) === 0) {
+    throw new HttpProblem('otp_invalid', { extensions: { attemptsLeft: 0 } });
+  }
 
   const sessionId = nextId(app);
   const refresh = newRefreshToken(sessionId);

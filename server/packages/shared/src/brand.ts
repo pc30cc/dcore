@@ -100,6 +100,14 @@ export const welcomeTextLimits = { eyebrow: 60, headline: 160, subtitle: 400 } a
 const welcomeTexts = (max: number) => z.partialRecord(localeSchema, z.string().min(1).max(max));
 const welcomeHeadline = welcomeTexts(welcomeTextLimits.headline).refine(pairedAsterisks, 'every headline needs its "*" in pairs');
 export const welcomeGradientSchema = z.object({ top: hexColor, middle: hexColor, bottom: hexColor });
+/** Each welcome text's languages, with its bounds (the panel's write and the stored override share them). */
+export const welcomeTextSchemas = {
+  eyebrow: welcomeTexts(welcomeTextLimits.eyebrow),
+  headline: welcomeHeadline,
+  subtitle: welcomeTexts(welcomeTextLimits.subtitle),
+} as const;
+export const welcomeTextKeys = ['eyebrow', 'headline', 'subtitle'] as const;
+export type WelcomeTextKey = (typeof welcomeTextKeys)[number];
 
 /**
  * The signed-out welcome (`brand.json` `welcome`): the app ships these and
@@ -126,9 +134,9 @@ export type BrandWelcome = z.infer<typeof brandWelcomeSchema>;
  * from brand.json.
  */
 export const welcomeOverrideSchema = z.strictObject({
-  eyebrow: welcomeTexts(welcomeTextLimits.eyebrow).optional(),
-  headline: welcomeHeadline.optional(),
-  subtitle: welcomeTexts(welcomeTextLimits.subtitle).optional(),
+  eyebrow: welcomeTextSchemas.eyebrow.optional(),
+  headline: welcomeTextSchemas.headline.optional(),
+  subtitle: welcomeTextSchemas.subtitle.optional(),
   gradient: welcomeGradientSchema.optional(),
   images: z.array(httpsUrl.max(500)).max(16).optional(),
 });

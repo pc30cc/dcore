@@ -116,6 +116,8 @@ export const adminStatsLiveSchema = z.object({
       texts: statsCappedSchema,
       reports: statsCappedSchema,
       urgentReports: statsCappedSchema,
+      /** Open reports past their answer time (REPORT_ANSWER_HOURS after filing); null in a snapshot an older service wrote. */
+      overdueReports: statsCappedSchema.nullable(),
       appeals: statsCappedSchema,
       /** Support requests waiting for an answer (status open). */
       tickets: statsCappedSchema,

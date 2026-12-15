@@ -1,4 +1,4 @@
-import type { AdminStatsLive, Permission } from '@app/shared';
+import { REPORT_ANSWER_HOURS, type AdminStatsLive, type Permission } from '@app/shared';
 import {
   Activity,
   ArrowLeft,
@@ -39,7 +39,7 @@ import { HeroTile, SplitBar } from '@/components/ui/tile';
 import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
-import { formatNumber, formatTime } from '@/lib/format';
+import { formatNumber, formatTime, joinFacts } from '@/lib/format';
 import { can } from '@/lib/session';
 import { formatMoney, formatPercent, formatSpan, ratio, useStatsLive } from '@/lib/stats';
 import { useSession } from '@/lib/useSession';
@@ -302,6 +302,17 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
   const q = data.queues;
   const capped = (c: { count: number; more: boolean }) => (c.more ? t('dashboard.countMore', { count: formatNumber(c.count, locale) }) : formatNumber(c.count, locale));
   const link = (path: string, permission: Permission) => (can(me, permission) ? `/${path}` : null);
+  // Beside open reports: the urgent ones and those past their answer time (unknown in a snapshot an older worker wrote).
+  const overdue = (q?.overdueReports?.count ?? 0) > 0;
+  const reportsSub = q
+    ? joinFacts(
+        [
+          q.urgentReports.count > 0 ? t('dashboard.review.urgent', { count: capped(q.urgentReports) }) : null,
+          overdue && q.overdueReports ? t('dashboard.review.overdue', { count: capped(q.overdueReports), hours: formatNumber(REPORT_ANSWER_HOURS, locale) }) : null,
+        ].filter((part): part is string => part !== null),
+        locale,
+      ) || undefined
+    : undefined;
   return (
     <Card className="gap-0 py-0">
       <CardHead icon={Inbox} title={t('dashboard.review.title')} />
@@ -316,8 +327,8 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
             label={t('dashboard.review.reports')}
             value={capped(q.reports)}
             zero={q.reports.count === 0}
-            sub={q.urgentReports.count > 0 ? t('dashboard.review.urgent', { count: capped(q.urgentReports) }) : undefined}
-            alert={q.urgentReports.count > 0}
+            sub={reportsSub}
+            alert={q.urgentReports.count > 0 || overdue}
             to={link('moderation/reports', 'reports.read')}
           />
           <Row icon={Scale} label={t('nav.appeals')} value={capped(q.appeals)} zero={q.appeals.count === 0} to={link('moderation/appeals', 'appeals.read')} />

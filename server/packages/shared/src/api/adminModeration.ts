@@ -95,6 +95,15 @@ export const adminTextQueueSchema = pageSchema(adminTextItemSchema);
 
 // ─── Reports ──────────────────────────────────────────────────────────────
 
+/**
+ * An open report is answered within this many hours of its filing (the
+ * report's id time): the reports list shows the time left or over, the
+ * live snapshot counts the open ones past it (`reportsOverdue`), and the
+ * alert `reports_overdue` fires while any is.
+ */
+export const REPORT_ANSWER_HOURS = 24;
+export const REPORT_ANSWER_MS = REPORT_ANSWER_HOURS * 3_600_000;
+
 export const adminReportViews = ['queue', 'mine', 'unassigned', 'resolved'] as const;
 export const adminReportViewSchema = z.enum(adminReportViews);
 export type AdminReportView = z.infer<typeof adminReportViewSchema>;

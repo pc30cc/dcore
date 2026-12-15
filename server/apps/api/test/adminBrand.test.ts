@@ -169,4 +169,73 @@ describe.skipIf(!hasInfrastructure)('admin: the run-time brand', () => {
     expect((await put({ ...empty, baseVersion: before.version })).json()).toMatchObject({ reason: 'settings_changed' });
     await db.sql.query(`UPDATE brands SET is_active = true WHERE key = $1`, [h.app.brand.id]);
   });
+
+  it('writes the welcome texts per language and its colours beside the pictures in one version; empty and null go back to brand.json', async () => {
+    const built = h.app.brand.welcome!;
+    const configIn = async (locale: 'en' | 'fa') => (await call(h, `/v1/config?store=bazaar&locale=${locale}`)).json<{ welcome?: { eyebrow?: string; headline?: string; gradient?: Record<string, string>; images: string[] } }>().welcome;
+    const stored = async () => (await row<{ value: Record<string, unknown> | null }>(db, `SELECT (SELECT value FROM app_config WHERE key = 'brand.welcome') AS value`)).value;
+    const start = await get();
+    expect(start.buildWelcome).toEqual({ eyebrow: built.eyebrow, headline: built.headline, subtitle: built.subtitle, gradient: built.gradient });
+    expect(start.welcome).toEqual({ eyebrow: {}, headline: {}, subtitle: {} });
+    expect(start.gradient).toBeNull();
+
+    const colours = { top: '#112233', middle: '#445566', bottom: '#778899' };
+    // What earlier cases saved stays as it is.
+    const res = await put({
+      ...empty,
+      ...start.saved,
+      baseVersion: start.version,
+      welcomeImages: [`${media}/w2.jpg`],
+      welcome: { eyebrow: { fa: 'سلام به' }, headline: { en: 'Meet *new* people' }, subtitle: {} },
+      gradient: colours,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBeLessThanOrEqual(3);
+    const saved = adminBrandSchema.parse(res.json());
+    expect(saved.welcome).toEqual({ eyebrow: { fa: 'سلام به' }, headline: { en: 'Meet *new* people' }, subtitle: {} });
+    expect(saved.gradient).toEqual(colours);
+    expect(saved.version).not.toBe(start.version);
+    // One value: the pictures, the texts and the colours together.
+    expect(await stored()).toEqual({ images: [`${media}/w2.jpg`], eyebrow: { fa: 'سلام به' }, headline: { en: 'Meet *new* people' }, gradient: colours });
+    // A language the panel left out is brand.json's.
+    await waitFor(async () => (await configIn('en'))?.headline === 'Meet *new* people');
+    expect(await configIn('en')).toMatchObject({ eyebrow: built.eyebrow!.en, headline: 'Meet *new* people', subtitle: built.subtitle!.en, gradient: colours });
+    expect(await configIn('fa')).toMatchObject({ eyebrow: 'سلام به', headline: built.headline!.fa });
+    // The audit row names the changed fields, never their words.
+    const audit = await lastAudit(db, { action: 'config.update', targetType: 6 });
+    expect(audit?.detail?.['changed']).toEqual(['welcomeImages', 'welcome.eyebrow.fa', 'welcome.headline.en', 'gradient']);
+    expect(JSON.stringify(audit?.detail)).not.toMatch(/Meet|سلام|#112233/);
+
+    // The form built before it is stale.
+    expect((await put({ ...empty, baseVersion: start.version, welcome: { eyebrow: {}, headline: {}, subtitle: {} } })).json()).toMatchObject({ reason: 'settings_changed' });
+    // A write without the welcome fields keeps them.
+    const named = await put({ ...empty, baseVersion: saved.version, appName: 'Welcome Kept', welcomeImages: [`${media}/w2.jpg`] });
+    expect(named.statusCode, named.body).toBe(200);
+    const kept = adminBrandSchema.parse(named.json());
+    expect(kept.welcome.headline).toEqual({ en: 'Meet *new* people' });
+    expect(kept.gradient).toEqual(colours);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail?.['changed']).toEqual(['appName']);
+
+    // Out of bounds: an odd asterisk, a long eyebrow, a colour that is not #rrggbb, an unknown language.
+    for (const bad of [
+      { welcome: { eyebrow: {}, headline: { en: 'Meet *people' }, subtitle: {} } },
+      { welcome: { eyebrow: { en: 'x'.repeat(61) }, headline: {}, subtitle: {} } },
+      { welcome: { eyebrow: {}, headline: {}, subtitle: { de: 'Hallo' } } },
+      { gradient: { top: 'red', middle: '#445566', bottom: '#778899' } },
+    ]) {
+      expect((await put({ ...empty, baseVersion: kept.version, ...bad })).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await get()).version).toBe(kept.version);
+
+    // Empty texts and null colours: brand.json's again.
+    const back = await put({ ...empty, baseVersion: kept.version, appName: 'Welcome Kept', welcome: { eyebrow: {}, headline: {}, subtitle: {} }, gradient: null });
+    expect(back.statusCode, back.body).toBe(200);
+    const reset = adminBrandSchema.parse(back.json());
+    expect(reset.welcome).toEqual({ eyebrow: {}, headline: {}, subtitle: {} });
+    expect(reset.gradient).toBeNull();
+    expect(await stored()).toEqual({});
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail?.['changed']).toEqual(['welcomeImages', 'welcome.eyebrow.fa', 'welcome.headline.en', 'gradient']);
+    await waitFor(async () => (await configIn('en'))?.headline === built.headline!.en);
+    expect((await configIn('en'))?.gradient).toEqual(built.gradient);
+  });
 });

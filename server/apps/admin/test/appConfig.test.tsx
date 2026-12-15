@@ -25,9 +25,19 @@ beforeEach(() => {
   signInAs(OWNER);
 });
 
+const REVIEW_LIST = {
+  items: [
+    { id: 'a1b2c3d4e5f6', label: 'Play review', tail: '23', addedAt: '2026-12-01T10:00:00.000Z' },
+    { id: '0123456789ab', label: null, tail: null, addedAt: null },
+  ],
+  max: 50,
+  codeLength: 6,
+};
+
 function api(handlers: Record<string, (call: Call) => unknown> = {}) {
   return fakeApi({
     'GET /v1/admin/config': configList(),
+    'GET /v1/admin/review-accounts': () => ({ items: [], max: 50, codeLength: 6 }),
     'GET /v1/admin/moderation/profiles': () => ({
       items: [],
       nextCursor: null,
@@ -983,5 +993,100 @@ describe('/app/config', () => {
     await user.type(swipes, '۹۰۰');
     await user.click(limits.getByRole('button', { name: 'ذخیره' }));
     await waitFor(() => expect((puts[0]?.body as { value: { swipes_per_hour: number } } | undefined)?.value.swipes_per_hour).toBe(900));
+  });
+});
+
+describe('the review accounts card', () => {
+  it('is drawn for a role granted auth.review_accounts only (config.* does not cover it)', async () => {
+    signInAs(ADMIN);
+    const fake = api();
+    renderPanel('/app/config', fake);
+    await card('Maintenance');
+    expect(screen.queryByText('Review accounts', { selector: '[data-slot="card-title"]' })).toBeNull();
+    expect(fake.of('GET /v1/admin/review-accounts')).toHaveLength(0);
+  });
+
+  it('lists a label, the last two digits and when each was added', async () => {
+    renderPanel('/app/config', api({ 'GET /v1/admin/review-accounts': () => REVIEW_LIST }));
+    const review = await card('Review accounts');
+    expect(await review.findByText('Play review')).toBeTruthy();
+    expect(review.getByText(/^Ends in 23 · Added Dec 1, 2026/)).toBeTruthy();
+    expect(review.getByText('No label')).toBeTruthy();
+  });
+
+  it('adds with a code of the sign-in code\'s length shown in the form only, then starts again with a new one', async () => {
+    const posts: Call[] = [];
+    const fake = api({
+      'POST /v1/admin/review-accounts': (call) => {
+        posts.push(call);
+        return { ...REVIEW_LIST, items: [{ id: 'ffeeddccbbaa', label: 'Play review', tail: '00', addedAt: '2026-12-15T09:00:00.000Z' }] };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const review = await card('Review accounts');
+    expect(await review.findByText('No review accounts.')).toBeTruthy();
+    const code = review.getByRole<HTMLInputElement>('textbox', { name: 'Code' });
+    expect(code.value).toMatch(/^[0-9]{6}$/);
+    const shown = code.value;
+    // Checked before sending: the number's form, the code's length, a label.
+    await user.click(review.getByRole('button', { name: 'Add' }));
+    expect(review.getByText('Enter the number in international form, with + and the country code.')).toBeTruthy();
+    expect(review.getByText('Enter a label of up to 40 characters.')).toBeTruthy();
+    await user.clear(code);
+    await user.type(code, '12345');
+    await user.type(review.getByRole('textbox', { name: 'Phone number' }), '+1 415 555 0100');
+    await user.type(review.getByRole('textbox', { name: 'Label' }), 'Play review');
+    await user.click(review.getByRole('button', { name: 'Add' }));
+    expect(review.getByText('The code is 6 digits.')).toBeTruthy();
+    expect(posts).toHaveLength(0);
+    await user.clear(code);
+    await user.type(code, shown);
+    await user.click(review.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.body).toEqual({ phone: '+1 415 555 0100', code: shown, label: 'Play review' });
+    expect(await screen.findByText('Review account added. Its code is not shown again.')).toBeTruthy();
+    expect(await review.findByText(/^Ends in 00/)).toBeTruthy();
+    // The form starts again: no number, no label, and a code the reviewer was not given.
+    expect(review.getByRole<HTMLInputElement>('textbox', { name: 'Phone number' }).value).toBe('');
+    expect(review.getByRole<HTMLInputElement>('textbox', { name: 'Label' }).value).toBe('');
+    expect(review.getByRole<HTMLInputElement>('textbox', { name: 'Code' }).value).toMatch(/^[0-9]{6}$/);
+  });
+
+  it('shows a number someone signs in with, and one listed already, at the number', async () => {
+    let answer: [number, unknown] = problem(409, 'conflict', { reason: 'phone_in_use' });
+    const fake = api({ 'POST /v1/admin/review-accounts': () => answer });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const review = await card('Review accounts');
+    await user.type(await review.findByRole('textbox', { name: 'Phone number' }), '+14155550100');
+    await user.type(review.getByRole('textbox', { name: 'Label' }), 'QA');
+    await user.click(review.getByRole('button', { name: 'Add' }));
+    expect(await review.findByText('Someone signs in with this number. Use a number of its own.')).toBeTruthy();
+    answer = problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/phone', code: 'already_listed', message: 'x' }] });
+    await user.click(review.getByRole('button', { name: 'Add' }));
+    expect(await review.findByText('This number is a review account already.')).toBeTruthy();
+  });
+
+  it('removes one after its confirmation', async () => {
+    const deletes: Call[] = [];
+    const fake = api({
+      'GET /v1/admin/review-accounts': () => REVIEW_LIST,
+      'DELETE /v1/admin/review-accounts/a1b2c3d4e5f6': (call) => {
+        deletes.push(call);
+        return { ...REVIEW_LIST, items: REVIEW_LIST.items.slice(1) };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const review = await card('Review accounts');
+    const row = (await review.findByText('Play review')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Remove' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Remove Play review?')).toBeTruthy();
+    expect(deletes).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(deletes).toHaveLength(1));
+    await waitFor(() => expect(review.queryByText('Play review')).toBeNull());
   });
 });

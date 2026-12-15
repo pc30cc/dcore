@@ -32,6 +32,8 @@ const liveSchema = z.object({
   texts: z.number().int(),
   reportsOpen: z.number().int(),
   reportsUrgent: z.number().int(),
+  /** Open reports filed more than 24 h ago (0069); null from a function before it. */
+  reportsOverdue: z.number().int().nullable().default(null),
   appeals: z.number().int(),
   tickets: z.number().int(),
   revenue: z.array(z.object({ currency: z.string(), micros: z.string(), estimated: z.boolean() })),

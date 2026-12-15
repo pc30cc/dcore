@@ -1,11 +1,11 @@
-import type { AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, RtcSettingsView } from '@app/shared';
+import type { AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, RtcSettingsView } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
 import { queryClient } from './queries';
 
 /**
  * The app area's reads: the app settings (`/v1/admin/config`), the brand,
- * the providers and the calls network. Each read carries a version; a save
+ * the providers, the calls network and the review numbers. Each read carries a version; a save
  * names the version its form was built from, and its answer replaces what
  * the page holds (the card or dialog then starts again from it).
  */
@@ -45,6 +45,7 @@ export const appKeys = {
   brand: ['app', 'brand'] as const,
   providers: ['app', 'providers'] as const,
   rtc: ['app', 'rtc'] as const,
+  reviewAccounts: ['app', 'reviewAccounts'] as const,
   explore: ['content', 'explore'] as const,
   collections: ['content', 'collections'] as const,
 };
@@ -86,6 +87,15 @@ export function useSmsRouting(enabled = true) {
     queryKey: appKeys.routing,
     enabled,
     queryFn: ({ signal }) => readConfig([ROUTING_KEY], signal),
+  });
+}
+
+/** The review numbers (`auth.review_accounts`, restricted): label, last two digits and when each was added. */
+export function useReviewAccounts(enabled = true) {
+  return useQuery({
+    queryKey: appKeys.reviewAccounts,
+    enabled,
+    queryFn: ({ signal }) => apiRequest<AdminReviewAccountList>('/v1/admin/review-accounts', { signal }),
   });
 }
 

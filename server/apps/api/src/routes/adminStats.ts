@@ -201,6 +201,8 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
           texts: cap(snapshot.db.texts, 10_000),
           reports: cap(snapshot.db.reportsOpen, 10_000),
           urgentReports: cap(snapshot.db.reportsUrgent, 10_000),
+          // Null in a snapshot an older worker wrote.
+          overdueReports: snapshot.db.reportsOverdue === null ? null : cap(snapshot.db.reportsOverdue, 10_000),
           appeals: cap(snapshot.db.appeals, 10_000),
           tickets: cap(snapshot.db.tickets, 10_000),
         }

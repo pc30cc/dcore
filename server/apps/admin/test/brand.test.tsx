@@ -2,7 +2,7 @@ import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { brandBody, brandFormOf, brandProblems, changedBrandFields, previewable } from '../src/lib/brandForm';
+import { brandBody, brandFormOf, brandProblems, brandServerProblems, changedBrandFields, lowContrastStops, previewable } from '../src/lib/brandForm';
 import { setRuntimeConfigForTests } from '../src/lib/runtimeConfig';
 import { brandView, v } from './appFixtures';
 import { adminWith, API, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
@@ -59,6 +59,7 @@ describe('the brand form', () => {
     const form = brandFormOf(view);
     const problems = brandProblems(
       {
+        ...form,
         values: {
           ...form.values,
           appName: 'Spark {x}',
@@ -101,6 +102,47 @@ describe('the brand form', () => {
     expect(previewable('https://cdn.test/w/1.jpg', 'https://cdn.test')).toBe(true);
     expect(previewable('https://other.test/w/2.jpg', 'https://cdn.test')).toBe(false);
     expect(previewable('https://cdn.test/w/1.jpg', null)).toBe(false);
+  });
+});
+
+describe('the welcome in the brand form', () => {
+  it('sends each text’s written languages trimmed (an empty one is brand.json’s), and the colours, or null for brand.json’s', () => {
+    const form = brandFormOf(brandView());
+    expect(form.welcome.headline).toEqual({ en: 'Find *your* people', fa: '', tr: '' });
+    expect(form.gradient).toEqual({ top: '', middle: '', bottom: '' });
+    expect(brandBody(form, v('brand'))).toMatchObject({ welcome: { eyebrow: {}, headline: { en: 'Find *your* people' }, subtitle: {} }, gradient: null });
+    const written = {
+      ...form,
+      welcome: { ...form.welcome, eyebrow: { en: ' Hello ', fa: 'سلام', tr: '  ' }, headline: { en: '', fa: '', tr: '' } },
+      gradient: { top: '#112233', middle: '#445566', bottom: '#778899' },
+    };
+    expect(brandBody(written, v('brand'))).toMatchObject({
+      welcome: { eyebrow: { en: 'Hello', fa: 'سلام' }, headline: {}, subtitle: {} },
+      gradient: { top: '#112233', middle: '#445566', bottom: '#778899' },
+    });
+    expect(changedBrandFields(written, form)).toEqual(['brand.greeting.texts', 'brand.greeting.colors']);
+  });
+
+  it('refuses a headline with a lone star and colours set in part or not as #rrggbb, as the API does', () => {
+    const view = brandView();
+    const form = brandFormOf(view);
+    const problems = brandProblems({ ...form, welcome: { ...form.welcome, headline: { en: 'One *star', fa: 'دو *ستاره*', tr: '' } }, gradient: { top: '#112233', middle: 'red', bottom: '' } }, view);
+    expect(problems).toMatchObject({ 'welcome/headline/en': 'brand.error.asterisks', 'gradient/middle': 'brand.error.color', 'gradient/bottom': 'brand.error.gradient' });
+    expect(problems['welcome/headline/fa']).toBeUndefined();
+    expect(problems['gradient/top']).toBeUndefined();
+    expect(
+      brandServerProblems([
+        { in: 'body', pointer: '/welcome/headline', code: 'custom', message: 'x' },
+        { in: 'body', pointer: '/welcome/subtitle/tr', code: 'too_big', message: 'x' },
+        { in: 'body', pointer: '/gradient/top', code: 'invalid_format', message: 'x' },
+      ]),
+    ).toEqual({ 'welcome/headline': 'brand.error.asterisks', 'welcome/subtitle/tr': 'brand.error.text', 'gradient/top': 'brand.error.color' });
+  });
+
+  it('names the stops where white text reads under 4.5:1', () => {
+    expect(lowContrastStops({ top: '#3B2A8C', middle: '#7A1F4D', bottom: '#2B0A0E' })).toEqual([]);
+    expect(lowContrastStops({ top: '#A9C2EE', middle: '#F06A3C', bottom: '#2B0A0E' })).toEqual(['top', 'middle']);
+    expect(lowContrastStops(null)).toEqual([]);
   });
 });
 
@@ -277,5 +319,91 @@ describe('/app/brand', () => {
     renderPanel('/app/brand', api(), { locale: 'fa' });
     expect(await screen.findByRole('heading', { level: 1, name: 'برند' })).toBeTruthy();
     expect(await screen.findByText('ساخته‌شده در اپ')).toBeTruthy();
+  });
+
+  it('edits the welcome’s texts per language and its colours with a preview, warns on low contrast and still saves', async () => {
+    signInAs(adminWith([...expandGrants(['config.*']), 'config.legal'], ['superadmin']));
+    const puts: Call[] = [];
+    const user = userEvent.setup();
+    renderPanel(
+      '/app/brand',
+      api({
+        'GET /v1/admin/brand': () => brandView({ welcomeImages: ['https://cdn.test/w/1.jpg'] }),
+        'PUT /v1/admin/brand': (call) => {
+          puts.push(call);
+          return brandView({ version: v('brand-2'), welcomeImages: ['https://cdn.test/w/1.jpg'] });
+        },
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeTruthy();
+    const preview = screen.getByTestId('welcome-preview');
+    // The saved English headline, brand.json's eyebrow and subtitle (the app's name in place of {appName}).
+    expect(preview.textContent).toBe('Welcome toFind your peopleA line under the headline.');
+    expect(preview.querySelector('em')?.textContent).toBe('your');
+    // brand.json's colours, top to bottom (the browser writes them as rgb()).
+    expect(preview.getAttribute('style')).toContain('linear-gradient(rgb(59, 42, 140), rgb(122, 31, 77), rgb(43, 10, 14))');
+    const headline = screen.getByRole<HTMLInputElement>('textbox', { name: /^Headline \(English\)/ });
+    expect(headline.value).toBe('Find *your* people');
+    expect(headline.placeholder).toBe('{appName}, a *good* start');
+
+    // Persian: brand.json's headline as the placeholder; the preview reads right to left.
+    await user.click(screen.getByRole('radio', { name: 'Persian' }));
+    const persian = screen.getByRole<HTMLInputElement>('textbox', { name: /^Headline \(Persian\)/ });
+    expect(persian.value).toBe('');
+    expect(persian.placeholder).toBe('تیتر *برند*');
+    expect(persian.getAttribute('dir')).toBe('rtl');
+    expect(screen.getByTestId('welcome-preview').getAttribute('dir')).toBe('rtl');
+    await user.type(screen.getByRole('textbox', { name: /^Line above the headline \(Persian\)/ }), 'سلام');
+
+    // Light colours: a warning that names the stops, never a refusal.
+    expect(screen.queryByText(/reads under 4.5:1/)).toBeNull();
+    for (const [stop, value] of [['Top', '#A9C2EE'], ['Middle', '#F06A3C'], ['Bottom', '#2B0A0E']] as const) {
+      await user.type(screen.getByRole('textbox', { name: stop }), value);
+    }
+    const warning = screen.getByText(/White headline text reads under 4.5:1/);
+    expect(warning.textContent).toBe('White headline text reads under 4.5:1 on the Top and Middle colour. It can be saved, but it may be hard to read.');
+    expect(warning.closest('[role="status"]')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Welcome texts', 'Background colours']);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toMatchObject({
+      welcome: { eyebrow: { fa: 'سلام' }, headline: { en: 'Find *your* people' }, subtitle: {} },
+      gradient: { top: '#A9C2EE', middle: '#F06A3C', bottom: '#2B0A0E' },
+    });
+  });
+
+  it('asks for all three colours, and pairs of stars, before asking to save', async () => {
+    const user = userEvent.setup();
+    renderPanel('/app/brand', api({ 'GET /v1/admin/brand': () => brandView({ welcomeImages: ['https://cdn.test/w/1.jpg'] }) }));
+    await user.type(await screen.findByRole('textbox', { name: 'Top' }), '#112233');
+    const headline = screen.getByRole('textbox', { name: /^Headline \(English\)/ });
+    await user.type(headline, ' *more');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getAllByText('Set all three colours, or leave all three empty.')).toHaveLength(2);
+    expect(screen.getByText('Put the stars in pairs, *like this*.')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('shows the language of a refused welcome text when another one is on screen', async () => {
+    const user = userEvent.setup();
+    renderPanel('/app/brand', api({ 'GET /v1/admin/brand': () => brandView({ welcomeImages: ['https://cdn.test/w/1.jpg'] }) }));
+    // An odd star in the English headline, typed while English is shown; then Persian is chosen.
+    await user.type(await screen.findByRole('textbox', { name: /^Headline \(English\)/ }), ' *more');
+    await user.click(screen.getByRole('radio', { name: 'Persian' }));
+    expect(screen.queryByRole('textbox', { name: /^Headline \(English\)/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    // English comes back on screen with its mark.
+    expect(await screen.findByRole('textbox', { name: /^Headline \(English\)/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'English' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Put the stars in pairs, *like this*.')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('names the welcome in Persian', async () => {
+    renderPanel('/app/brand', api(), { locale: 'fa' });
+    expect(await screen.findByRole('heading', { name: 'خوشامد' })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'زبان متن\u200cها' })).toBeTruthy();
   });
 });

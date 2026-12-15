@@ -31,6 +31,8 @@ export const statsLiveSnapshotSchema = z.object({
     texts: int,
     reportsOpen: int,
     reportsUrgent: int,
+    /** Open reports filed more than REPORT_ANSWER_HOURS ago (capped like reportsOpen); null in a snapshot written before it was recorded. */
+    reportsOverdue: int.nullable().default(null),
     appeals: int,
     tickets: int,
     revenue: z.array(z.object({ currency: z.string().regex(/^[A-Z]{3}$/), micros: z.string().regex(/^-?[0-9]{1,19}$/), estimated: z.boolean() })),

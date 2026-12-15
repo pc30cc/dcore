@@ -5,32 +5,71 @@ import {
   brandUrlFromOrigin,
   brandUrlOnHosts,
   brandValueKeys,
+  locales,
+  welcomeTextKeys,
   type AdminBrand,
   type AdminBrandUpdate,
+  type AdminWelcomeGradient,
+  type AdminWelcomeTexts,
   type BrandValueKey,
   type FieldIssue,
+  type Locale,
+  type WelcomeTextKey,
 } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
+import { whiteContrast } from '@/lib/brandStyle';
 
 /**
  * The brand form: the run-time values the app and the API read (an empty
- * field is brand.json's), and the welcome pictures in their order. The
- * checks are the API's (it checks them again).
+ * field is brand.json's), the welcome pictures in their order, and the
+ * welcome's texts per language (an empty one is brand.json's) and colours
+ * (all three empty: brand.json's). The checks are the API's (it checks
+ * them again).
  */
+
+export const gradientStops = ['top', 'middle', 'bottom'] as const;
+export type GradientStop = (typeof gradientStops)[number];
 
 export interface BrandForm {
   values: Record<BrandValueKey, string>;
   images: { rowId: number; url: string }[];
+  welcome: Record<WelcomeTextKey, Record<Locale, string>>;
+  gradient: Record<GradientStop, string>;
 }
 
 let nextRow = 1;
 export const newImageRow = (url = '') => ({ rowId: nextRow++, url });
 
+const textsOf = (texts: AdminWelcomeTexts[WelcomeTextKey]) => Object.fromEntries(locales.map((locale) => [locale, texts[locale] ?? ''])) as Record<Locale, string>;
+
 export function brandFormOf(view: AdminBrand): BrandForm {
   return {
     values: Object.fromEntries(brandValueKeys.map((key) => [key, view.saved[key] ?? ''])) as Record<BrandValueKey, string>,
     images: view.welcomeImages.map((url) => newImageRow(url)),
+    welcome: { eyebrow: textsOf(view.welcome.eyebrow), headline: textsOf(view.welcome.headline), subtitle: textsOf(view.welcome.subtitle) },
+    gradient: { top: view.gradient?.top ?? '', middle: view.gradient?.middle ?? '', bottom: view.gradient?.bottom ?? '' },
   };
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** The colours a save sends: null (brand.json's) when all three are empty; undefined when they cannot be sent as they are. */
+export function formGradient(form: BrandForm): AdminWelcomeGradient | null | undefined {
+  const stops = gradientStops.map((stop) => form.gradient[stop].trim());
+  if (stops.every((value) => value === '')) return null;
+  if (!stops.every((value) => HEX.test(value))) return undefined;
+  return { top: stops[0]!, middle: stops[1]!, bottom: stops[2]! };
+}
+
+/** The colours the app shows: the form's when all three are set, else brand.json's (null: none). */
+export function effectiveGradient(form: BrandForm, view: Pick<AdminBrand, 'buildWelcome'>): AdminWelcomeGradient | null {
+  return formGradient(form) ?? view.buildWelcome.gradient;
+}
+
+/** The stops on which white text reads under 4.5:1 (a warning only: the save is not refused). */
+export function lowContrastStops(gradient: AdminWelcomeGradient | null): GradientStop[] {
+  if (!gradient) return [];
+  return gradientStops.filter((stop) => whiteContrast(gradient[stop]) < 4.5);
 }
 
 export const brandLabel: Readonly<Record<BrandValueKey, MessageKey>> = {
@@ -72,6 +111,19 @@ export function brandProblems(form: BrandForm, rules: BrandRules): Record<string
     if (text && !httpsUrl(text)) problems[key] = 'brand.error.url';
     else if (text && !brandUrlOnHosts(text, rules.linkHosts)) problems[key] = 'brand.error.host';
   }
+  for (const key of welcomeTextKeys) {
+    for (const locale of locales) {
+      const text = form.welcome[key][locale].trim();
+      if (key === 'headline' && ((text.match(/\*/g)?.length ?? 0) % 2 !== 0)) problems[`welcome/${key}/${locale}`] = 'brand.error.asterisks';
+    }
+  }
+  const stops = gradientStops.map((stop) => form.gradient[stop].trim());
+  if (stops.some((value) => value !== '')) {
+    gradientStops.forEach((stop, i) => {
+      if (stops[i] === '') problems[`gradient/${stop}`] = 'brand.error.gradient';
+      else if (!HEX.test(stops[i]!)) problems[`gradient/${stop}`] = 'brand.error.color';
+    });
+  }
   const seen = new Set<string>();
   form.images.forEach((row, i) => {
     const url = row.url.trim();
@@ -103,7 +155,22 @@ export function brandBody(form: BrandForm, baseVersion: string): AdminBrandUpdat
     childSafetyUrl: text('childSafetyUrl'),
     deleteAccountUrl: text('deleteAccountUrl'),
     welcomeImages: form.images.map((row) => row.url.trim()),
+    welcome: welcomeBody(form),
+    gradient: formGradient(form) ?? null,
   };
+}
+
+/** The welcome's texts as a save sends them: each language trimmed, an empty one left out (brand.json's). */
+function welcomeBody(form: BrandForm): AdminWelcomeTexts {
+  const texts = (key: WelcomeTextKey) => {
+    const out: Partial<Record<Locale, string>> = {};
+    for (const locale of locales) {
+      const text = form.welcome[key][locale].trim();
+      if (text !== '') out[locale] = text;
+    }
+    return out;
+  };
+  return { eyebrow: texts('eyebrow'), headline: texts('headline'), subtitle: texts('subtitle') };
 }
 
 /** The fields a save changes, by label, in the form's order (the confirm lists them). */
@@ -111,6 +178,8 @@ export function changedBrandFields(form: BrandForm, initial: BrandForm): Message
   const changed: MessageKey[] = brandValueKeys.filter((key) => form.values[key].trim() !== initial.values[key].trim()).map((key) => brandLabel[key]);
   const urls = (f: BrandForm) => f.images.map((row) => row.url.trim()).join('\n');
   if (urls(form) !== urls(initial)) changed.push('brand.welcome.title');
+  if (welcomeTextKeys.some((key) => locales.some((locale) => form.welcome[key][locale].trim() !== initial.welcome[key][locale].trim()))) changed.push('brand.greeting.texts');
+  if (gradientStops.some((stop) => form.gradient[stop].trim().toLowerCase() !== initial.gradient[stop].trim().toLowerCase())) changed.push('brand.greeting.colors');
   return changed;
 }
 
@@ -119,6 +188,15 @@ export function brandServerProblems(issues: readonly FieldIssue[]): Record<strin
   const out: Record<string, MessageKey> = {};
   for (const issue of issues) {
     const path = issue.pointer.replace(/^\//, '');
+    if (/^welcome\/(eyebrow|headline|subtitle)(\/|$)/.test(path)) {
+      // The headline's pairs are checked across its languages (`/welcome/headline`, code `custom`).
+      out[path] = issue.code === 'custom' ? 'brand.error.asterisks' : 'brand.error.text';
+      continue;
+    }
+    if (path.startsWith('gradient')) {
+      out[path === 'gradient' ? 'gradient/top' : path] = 'brand.error.color';
+      continue;
+    }
     const image = /^welcomeImages\/(\d+)$/.exec(path);
     const field = image ? `images/${image[1]}` : path;
     out[field] =

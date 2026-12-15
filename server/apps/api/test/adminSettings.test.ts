@@ -479,6 +479,9 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'POST /v1/admin/users/bulk/ban',
         'POST /v1/admin/users/bulk/shadowban',
         'POST /v1/admin/users/bulk/revoke-sessions',
+        // app: the review numbers
+        'POST /v1/admin/review-accounts',
+        'DELETE /v1/admin/review-accounts/:id',
       ].sort(),
     );
   });

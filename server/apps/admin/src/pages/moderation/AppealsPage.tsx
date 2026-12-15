@@ -1,7 +1,7 @@
 import type { AdminAppeal, AdminAppealDecision } from '@app/shared';
 import { ChevronDown, EyeOff, Gavel, Lock, Scale, ShieldAlert, ShieldOff, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
@@ -18,12 +18,15 @@ import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { factSeparator, formatDate, formatDateTime, languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { useListKeys } from '@/lib/listKeys';
 import { conflictText, problemText } from '@/lib/problemText';
 import { dropFromPages, queryClient, queryKeys, useAppeals } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { actionTone, personLocale, reasonLabel, reasonlessKinds, savedToast } from '@/lib/users';
+import { cn } from '@/lib/utils';
+import { ListKeysHint } from '../users/parts';
 import { ActionRow } from '../users/tabs/ModerationTab';
 import { EmptyQueue, RefreshButton } from './QueueParts';
 
@@ -44,10 +47,16 @@ const ACTION_LOOK: Readonly<Partial<Record<AdminAppeal['action']['kind'], readon
   shadowban: [EyeOff, 'neutral'],
 };
 
-/** `/moderation/appeals`: open appeals oldest first and decided ones (`?status=`), each with the action, the person's words and their record. */
+/**
+ * `/moderation/appeals`: open appeals oldest first and decided ones
+ * (`?status=`), each with the action, the person's words and their record.
+ * J and K move through the appeals (focus on the person's link), Enter
+ * opens the person; no key decides an appeal (`useListKeys`).
+ */
 export function AppealsPage() {
   const { t, dir } = useI18n();
   const { me } = useSession();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const status: AppealStatusView = params.get('status') === 'decided' ? 'decided' : 'open';
   const appeals = useAppeals(status);
@@ -57,6 +66,7 @@ export function AppealsPage() {
     decision: Decision;
   } | null>(null);
   const canDecide = can(me, 'appeals.decide');
+  const { rowProps } = useListKeys({ items, open: (appeal) => void navigate(`/users/${appeal.user.id}`) });
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
@@ -75,7 +85,7 @@ export function AppealsPage() {
           <TabsTrigger value="open">{t('appeals.open')}</TabsTrigger>
           <TabsTrigger value="decided">{t('appeals.decided')}</TabsTrigger>
         </TabsList>
-        <TabsContent value={status} className="grid gap-4">
+        <TabsContent value={status} data-list-scope="" className="grid gap-4">
           {appeals.isPending ? (
             <Card className="py-0">
               <TableSkeleton rows={3} />
@@ -86,19 +96,23 @@ export function AppealsPage() {
             <EmptyQueue icon={Scale} text={status === 'open' ? t('queue.empty') : t('appeals.emptyDecided')} />
           ) : (
             <ul className="grid gap-4">
-              {items.map((appeal) => (
-                <li key={appeal.id}>
+              {items.map((appeal, index) => (
+                // The keys' position rings the appeal (a list of cards has no row to tint).
+                <li key={appeal.id} {...rowProps(index)} className="rounded-xl outline-none data-[active=true]:ring-2 data-[active=true]:ring-primary/40">
                   <AppealCard appeal={appeal} canDecide={canDecide && appeal.status === 'open'} onDecide={(decision) => setDeciding({ appeal, decision })} />
                 </li>
               ))}
             </ul>
           )}
-          {appeals.hasNextPage && (
-            <div className="text-center">
-              <Button variant="outline" size="sm" onClick={() => void appeals.fetchNextPage()} disabled={appeals.isFetchingNextPage}>
-                <ChevronDown aria-hidden="true" />
-                {t('common.loadMore')}
-              </Button>
+          {items.length > 0 && (
+            <div className={cn('items-center justify-between gap-3', appeals.hasNextPage ? 'flex' : 'hidden md:flex')}>
+              <ListKeysHint className="hidden md:flex" />
+              {appeals.hasNextPage && (
+                <Button variant="outline" size="sm" className="mx-auto md:me-0" onClick={() => void appeals.fetchNextPage()} disabled={appeals.isFetchingNextPage}>
+                  <ChevronDown aria-hidden="true" />
+                  {t('common.loadMore')}
+                </Button>
+              )}
             </div>
           )}
         </TabsContent>

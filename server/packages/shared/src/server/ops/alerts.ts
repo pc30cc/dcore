@@ -7,6 +7,7 @@ import {
   ALERT_JOBS_FAILED_WINDOW_MS,
   ALERT_KV_MEMORY_LINE,
   ALERT_PARTITIONS_AHEAD_MIN,
+  ALERT_REPORTS_OVERDUE_LINE,
   ALERT_STREAM_LAG_CHECKS,
   ALERT_STREAM_WAITING_LINE,
   ALERT_WORKER_BEAT_MS,
@@ -21,6 +22,10 @@ import { wireTime } from '../../api/common.js';
 import { backupOutcome } from '../../codes.js';
 import { defaultFetch, discardBody, fetchWithTimeout, networkErrorCode, type Fetch } from '../clients/http.js';
 import type { KeyBuilder } from '../kv/keys.js';
+import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
+
+/** The live snapshot's open reports past their answer time, read on their own. */
+const OVERDUE_FIGURE = z.object({ db: z.object({ reportsOverdue: statsLiveSnapshotSchema.shape.db.shape.reportsOverdue }) });
 import { alertMessage, alertTestMessage, alertText, type AlertFigure, type AlertLocale, type AlertMessage, type AlertState, type KvDownReason } from './alertTexts.js';
 import { activeQueueNames, jobNameOfId } from './policy.js';
 import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
@@ -35,9 +40,11 @@ import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
  * `SET NX EX 70`, renewed by its holder on each run), so whichever process
  * is alive runs them. The checks read what the system page reads: the
  * worker's beat, `INFO memory`, the write-behind streams and their dead
- * letters, the queues' failed sets (Valkey), and one statement a minute for
- * the newest backup run and the partitions made ahead (`readDb`). A read
- * that fails leaves its kinds as they were.
+ * letters, the queues' failed sets, the worker's live stats snapshot
+ * (`stats:live`: the open reports past their answer time) (Valkey), and one
+ * statement a minute for the newest backup run and the partitions made
+ * ahead (`readDb`). A read that fails, and a snapshot that is missing or
+ * lacks the figure, leave their kinds as they were.
  *
  * A kind is sent when it starts, again when its `alert:sent:<kind>` (6 h)
  * is gone while it holds, and once when it clears (after 5 fine checks in a
@@ -308,6 +315,11 @@ export function partitionsVerdict(parents: readonly { parent: string; ahead: num
 export function jobsFailedVerdict(groups: readonly { queue: string; name: string; count: number }[]): AlertVerdict {
   const many = groups.filter((g) => g.count > ALERT_JOBS_FAILED_LINE).sort((a, b) => b.count - a.count);
   return many.length > 0 ? { firing: true, figure: { kind: 'jobs_failed', jobs: many } } : fine;
+}
+
+/** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
+export function reportsOverdueVerdict(count: number): AlertVerdict {
+  return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
 }
 
 /** The stored half of a kind's transition: what to send now, given its verdict. */
@@ -684,12 +696,13 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, db] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
       settle(this.kv(this.deadNewest())),
       settle(this.kv(this.failedGroups(now))),
+      settle(this.kv(redis.get(keys.statsLive()))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
     ]);
 
@@ -728,6 +741,12 @@ export class AlertChecker {
       }
     }
     if (failed.ok) verdicts.set('jobs_failed', jobsFailedVerdict(failed.value));
+    if (snapshot.ok) {
+      // Only the one figure is read, so a change elsewhere in the snapshot never silences it; no snapshot, or one
+      // written before the figure: no verdict.
+      const overdue = parsed(OVERDUE_FIGURE, snapshot.value)?.db.reportsOverdue ?? null;
+      if (overdue !== null) verdicts.set('reports_overdue', reportsOverdueVerdict(overdue));
+    }
     if (db.ok) {
       // With no run at all, the 26 h count from when this table was first seen empty.
       const { newest, lastDoneMs } = db.value.backup;

@@ -48,8 +48,9 @@ describe.skipIf(!hasInfrastructure)('admin: the new-profile review', () => {
   const events = (user: SeededUser, type: string) => realtime.published.filter((p) => p.envelope.t === type && p.channels.some((c) => c.endsWith(user.publicUid)));
 
   /** A sign-up taken to its end through the app's routes. */
-  async function signUp(name: string): Promise<SeededUser> {
+  async function signUp(name: string, options: { testAccount?: boolean } = {}): Promise<SeededUser> {
     const user = await seedUser(h, { status: 1, country: null });
+    if (options.testAccount) await db.sql.query('UPDATE users SET flags = flags | 1 WHERE id = $1', [user.id]);
     expect((await call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { displayName: name, onboardingStep: 2 } })).statusCode).toBe(200);
     expect((await call(h, '/v1/me/basics', { method: 'PUT', token: user.token, body: { birthDate: '1995-03-02', gender: 'woman', consents: { terms: 1, privacy: 1, guidelines: 1 } } })).statusCode).toBe(200);
     expect((await call(h, '/v1/me/preferences', { method: 'PATCH', token: user.token, body: { interestedIn: ['man'] } })).statusCode).toBe(200);
@@ -108,6 +109,20 @@ describe.skipIf(!hasInfrastructure)('admin: the new-profile review', () => {
     expect((await decide(first, 'approve', { from: 'waiting' })).json()).toMatchObject({ code: 'conflict', reason: 'already_decided' });
     expect((await queue()).page!.items.map((i) => i.user.id)).not.toContain(first.publicUid);
     await setAppConfig(h, 'onboarding.waitlist', { enabled: false });
+  });
+
+  it('lets a test account finish sign-up as active while the waitlist is on; everyone else still waits', async () => {
+    await setAppConfig(h, 'onboarding.waitlist', { enabled: true });
+    try {
+      const reviewer = await signUp('Reviewer', { testAccount: true });
+      expect((await me(reviewer)).status).toBe('active');
+      expect((await me(reviewer)).review).toBeUndefined();
+      const person = await signUp('Person');
+      expect((await me(person)).status).toBe('pending_review');
+      expect((await queue()).page!.items.map((i) => i.user.id)).not.toContain(reviewer.publicUid);
+    } finally {
+      await setAppConfig(h, 'onboarding.waitlist', { enabled: false });
+    }
   });
 
   it('sends a profile back with the message the person reads; after changes it waits again; a rejection says why', async () => {

@@ -3,8 +3,9 @@ import { singleKeysOn } from '@/lib/singleKeys';
 
 /**
  * J and K move through the rows of a list (the users list, the support
- * inbox), Enter opens the row: the keys of mail readers, for an admin who
- * works down a queue. Read by `event.code`, the key's place on the
+ * inbox, the reports and appeals lists), Enter opens the row: the keys of
+ * mail readers, for an admin who works down a queue. A report's page and an
+ * appeal take no decision key. Read by `event.code`, the key's place on the
  * keyboard, as the review queues' keys are, so a Persian or Turkish layout
  * works the same. Focus moves with the keys, to the row's link (or its
  * first control, or the row itself), so a screen reader follows and Enter

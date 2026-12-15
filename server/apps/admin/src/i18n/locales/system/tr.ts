@@ -54,6 +54,7 @@ export const tr = {
   'permissionArea.admins': 'Yöneticiler',
   'permissionArea.audit': 'Denetim kaydı',
   'permissionArea.system': 'İşler ve sistem durumu',
+  'permissionArea.auth': 'Giriş',
 
   // `/system/roles`
   'roles.holders': 'Yönetici: {count}',
@@ -386,6 +387,7 @@ export const tr = {
   'jobs.alerts.kind.partitions': 'İleriki bölümler',
   'jobs.alerts.kind.jobs_failed': 'Başarısız işler',
   'jobs.alerts.kind.kv_down': 'Valkey (çekirdek) erişilemiyor ya da yazmayı reddediyor',
+  'jobs.alerts.kind.reports_overdue': 'Yanıt süresini aşan şikâyetler',
   'jobs.alerts.line.worker_down': '{minutes} dakikadan uzun süredir sinyal yok',
   'jobs.alerts.line.kv_memory': 'Bellek sınırının {percent} kadarı ya da fazlası',
   'jobs.alerts.line.backup': 'Son çalışma başarısız ya da {hours} saattir başarılı yedek yok',
@@ -394,6 +396,7 @@ export const tr = {
   'jobs.alerts.line.partitions': 'İleriye {count} dönemden az bölüm hazır',
   'jobs.alerts.line.jobs_failed': '{minutes} dakikada aynı adla {count} işten fazla başarısız',
   'jobs.alerts.line.kv_down': 'Ona ulaşamayan ya da yazması reddedilen her sunucu veya arka plan hizmeti bunu kendisi bildirir',
+  'jobs.alerts.line.reports_overdue': '{hours} saatten uzun süre önce gönderilmiş açık bir şikâyet',
   'jobs.alerts.mute': 'Sessize al',
   'jobs.alerts.muteOf': '{kind} sessize al',
   'jobs.alerts.mute.title': '“{kind}” sessize alınsın mı?',

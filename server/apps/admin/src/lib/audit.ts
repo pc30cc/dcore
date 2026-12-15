@@ -103,6 +103,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     // app
     profile: 'audit.area.profile',
     storage: 'audit.area.storage',
+    auth: 'audit.area.auth',
 
     // support
     ticket: 'audit.area.ticket',

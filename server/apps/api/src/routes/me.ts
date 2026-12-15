@@ -45,6 +45,7 @@ import {
   settingsSchema,
   textState,
   uiTemplateChoice,
+  userFlags,
   wireTime,
   type FieldIssue,
   type LegalConsentKind,
@@ -76,6 +77,7 @@ import {
   type MeContext,
 } from '../services/me.js';
 import { requireScope, sessionOf, unauthorized, type AppSession } from '../services/session.js';
+import { FACE_VERIFICATION_ENABLED } from '../services/verification.js';
 import { VoicePromptRecordings } from '../services/voicePrompts.js';
 
 /**
@@ -466,7 +468,9 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
             if (missing.length > 0) {
               throw new HttpProblem('field_invalid', { detail: `Sign-up is not complete: ${missing.map((m) => m.code).join(', ')}.`, errors: missing });
             }
-            finish = { status: accountStatus.code(cfg.app['onboarding.waitlist'].enabled ? 'pending_review' : 'active'), step: body.onboardingStep ?? ONBOARDING_DONE };
+            // A test account (a review number's) never waits: the waitlist is for people.
+            const waits = cfg.app['onboarding.waitlist'].enabled && (after.flags & userFlags.code('test_account')) === 0;
+            finish = { status: accountStatus.code(waits ? 'pending_review' : 'active'), step: body.onboardingStep ?? ONBOARDING_DONE };
           }
           const done = await afterProfileWrite(tx, session.userId, storeCompleteness, finish);
           // What the last statement changed, applied to the view it could not see.
@@ -565,8 +569,10 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
-      const clear = preferenceFlags.code('whole_country') * (body.wholeCountry === undefined ? 0 : 1) + preferenceFlags.code('verified_only') * (body.verifiedOnly === undefined ? 0 : 1);
-      const set = (body.wholeCountry ? preferenceFlags.code('whole_country') : 0) + (body.verifiedOnly ? preferenceFlags.code('verified_only') : 0);
+      // While face verification is off, verified-only is stored cleared whatever is sent (the answer says false).
+      const verifiedOnly = FACE_VERIFICATION_ENABLED ? body.verifiedOnly : false;
+      const clear = preferenceFlags.code('whole_country') * (body.wholeCountry === undefined ? 0 : 1) + preferenceFlags.code('verified_only') * (verifiedOnly === undefined ? 0 : 1);
+      const set = (body.wholeCountry ? preferenceFlags.code('whole_country') : 0) + (verifiedOnly ? preferenceFlags.code('verified_only') : 0);
       const row = await writing(() =>
         writePreferences(app.pg, session.userId, {
           interestedIn: body.interestedIn === undefined ? undefined : codesToMask(body.interestedIn.map((g) => gender.code(g))),

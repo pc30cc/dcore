@@ -288,6 +288,9 @@
     "enabled": true,
     "attribution": "Powered by KLIPY"
   },
+  "verification": {
+    "enabled": false
+  },
   "safety": {
     "numbers": {
       "IR": [

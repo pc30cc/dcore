@@ -297,10 +297,11 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
 // ─── Alerts ─────────────────────────────────────────────────────────────────
 
 /**
- * The conditions the alert checker watches, in the card's order. `kv_down`
- * is sent by a process that cannot reach kv-core (no lease, no state).
+ * The conditions the alert checker watches, in the card's order (new kinds
+ * are appended). `kv_down` is sent by a process that cannot reach kv-core
+ * (no lease, no state).
  */
-export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down'] as const;
+export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue'] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
 
@@ -330,6 +331,8 @@ export const ALERT_PARTITIONS_AHEAD_MIN = 2;
 export const ALERT_JOBS_FAILED_LINE = 20;
 /** … in this window. */
 export const ALERT_JOBS_FAILED_WINDOW_MS = 600_000;
+/** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above this. */
+export const ALERT_REPORTS_OVERDUE_LINE = 0;
 
 /** Why a send failed: `timeout`, `dns`, `refused`, `reset`, `tls`, `connection`, `redirect`, `http_<status>`; never a host, URL or token. */
 export const alertFailureCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);

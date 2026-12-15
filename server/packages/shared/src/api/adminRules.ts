@@ -284,6 +284,9 @@ export const auditActions = [
   'system.alert_test',
   /** A storage pool member's database backup copies turned on or off (`{ on }`). */
   'storage.member_backups',
+  /** A review number added or removed (`{ label, tail }`: never the number or the code). */
+  'auth.review_account_add',
+  'auth.review_account_remove',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

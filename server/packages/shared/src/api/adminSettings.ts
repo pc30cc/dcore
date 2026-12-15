@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
+import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
@@ -213,6 +214,18 @@ export const adminBrandValuesSchema = z.object({
 });
 export type AdminBrandValues = z.infer<typeof adminBrandValuesSchema>;
 
+/**
+ * The welcome's texts the panel sets (app_config `brand.welcome`), each per
+ * language: a language absent is brand.json's. Bounds as the stored override.
+ */
+export const adminWelcomeTextsSchema = z.strictObject({
+  eyebrow: welcomeTextSchemas.eyebrow,
+  headline: welcomeTextSchemas.headline,
+  subtitle: welcomeTextSchemas.subtitle,
+});
+export type AdminWelcomeTexts = z.infer<typeof adminWelcomeTextsSchema>;
+export type AdminWelcomeGradient = z.infer<typeof welcomeGradientSchema>;
+
 export const adminBrandSchema = z.object({
   version: settingsVersionSchema,
   /** brand.json's id (BRAND). */
@@ -223,6 +236,12 @@ export const adminBrandSchema = z.object({
   saved: adminBrandValuesSchema.partial(),
   /** The welcome pictures (empty: the app's own). */
   welcomeImages: z.array(z.string()),
+  /** The welcome's texts the panel saved, per language (a language absent is brand.json's). */
+  welcome: adminWelcomeTextsSchema,
+  /** The welcome's colours the panel saved; null: brand.json's. */
+  gradient: welcomeGradientSchema.nullable(),
+  /** brand.json's welcome texts and colours (null: none), what a language or the colours fall back to. */
+  buildWelcome: adminWelcomeTextsSchema.extend({ gradient: welcomeGradientSchema.nullable() }),
   /** The hosts a legal link may be on: brand.json's domains and the hosts of its own links. */
   linkHosts: z.array(z.string()),
   /** The only origin a welcome picture may come from (the deployment's media CDN). */
@@ -246,8 +265,51 @@ export const adminBrandUpdateSchema = z.strictObject({
   childSafetyUrl: httpsUrl.nullable(),
   deleteAccountUrl: httpsUrl.nullable(),
   welcomeImages: z.array(httpsUrl).max(BRAND_WELCOME_IMAGES_MAX),
+  /** The welcome's texts (stored beside the pictures, in the same write); absent: as stored. */
+  welcome: adminWelcomeTextsSchema.optional(),
+  /** The welcome's colours (`#rrggbb`); null: brand.json's; absent: as stored. */
+  gradient: welcomeGradientSchema.nullable().optional(),
 });
 export type AdminBrandUpdate = z.infer<typeof adminBrandUpdateSchema>;
+
+// ─── Review accounts ──────────────────────────────────────────────────────
+
+/** The most review numbers (app_config `auth.review_accounts`). */
+export const REVIEW_ACCOUNTS_MAX = 50;
+export const REVIEW_ACCOUNT_LABEL_MAX = 40;
+/** Control and format characters a label never takes (ZWNJ and ZWJ aside). */
+export const REVIEW_ACCOUNT_LABEL_REFUSED = /\p{Cc}|(?![\u200c\u200d])\p{Cf}/u;
+
+/** A review number's opaque id: the first 12 hex digits of its phone hash. */
+export const reviewAccountIdSchema = z.string().regex(/^[0-9a-f]{12}$/);
+
+/** A review number as the panel sees it: never the number or the code. */
+export const adminReviewAccountSchema = z.object({
+  id: reviewAccountIdSchema,
+  label: z.string().nullable(),
+  /** The number's last two digits. */
+  tail: z.string().nullable(),
+  addedAt: timeSchema.nullable(),
+});
+export type AdminReviewAccount = z.infer<typeof adminReviewAccountSchema>;
+
+export const adminReviewAccountListSchema = z.object({
+  items: z.array(adminReviewAccountSchema),
+  max: z.number().int(),
+  /** The sign-in code's length (app_config `auth.otp.length`): a review code has as many digits. */
+  codeLength: z.number().int(),
+});
+export type AdminReviewAccountList = z.infer<typeof adminReviewAccountListSchema>;
+
+/** A review number to add: the number (E.164; spaces and Persian digits are read), its fixed code, a label. */
+export const adminReviewAccountCreateSchema = z.strictObject({
+  phone: z.string().trim().min(1).max(40),
+  code: z.string().regex(/^[0-9]{4,8}$/),
+  label: z.string().trim().min(1).max(REVIEW_ACCOUNT_LABEL_MAX).refine((label) => !REVIEW_ACCOUNT_LABEL_REFUSED.test(label), 'no control characters'),
+});
+export type AdminReviewAccountCreate = z.infer<typeof adminReviewAccountCreateSchema>;
+
+export const adminReviewAccountParamsSchema = z.object({ id: reviewAccountIdSchema });
 
 // ─── Providers ────────────────────────────────────────────────────────────
 

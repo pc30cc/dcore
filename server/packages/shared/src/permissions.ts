@@ -105,6 +105,13 @@ export const permissionCatalog = {
   'system.read': {},
   /** Acting on the jobs and health page: failed jobs retried or removed, failed stream entries deleted, maintenance started. */
   'system.write': {},
+
+  /**
+   * The numbers that sign in with a fixed code (app_config
+   * `auth.review_accounts`). Restricted, and seeded to no role: the owner
+   * role holds it through `*`.
+   */
+  'auth.review_accounts': { restricted: true },
 } as const satisfies Record<string, PermissionInfo>;
 
 export type Permission = keyof typeof permissionCatalog;

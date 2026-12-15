@@ -286,6 +286,25 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     expect(await h.app.redis.get(h.app.keys.statsTestVersion())).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('never opens the account of a person who holds a listed number with the fixed code', async () => {
+    const number = phone('us');
+    h = await authApp(db);
+    // The person signs up with the number first (a real code), then the number is listed for reviewers.
+    const person = await signInWithPhone(h, number);
+    expect(person.statusCode).toBe(200);
+    const personId = h.app.publicIds.user.decodeId(person.json<{ user: { id: string } }>().user.id);
+    const sessionsBefore = (await rows(db, 'SELECT 1 FROM sessions WHERE user_id = $1', [personId])).length;
+    await redis.del(h.app.keys.otpResendWait(h.app.otp.phoneKeyHash(number)));
+    h.settings.set(settingsWith({ reviewAccounts: [{ phone_hash: h.app.otp.phoneKeyHash(number), otp_hash: reviewCodeHash(h.app.secrets.hasher, '135792') }] }));
+    const start = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'en' });
+    expect(start.statusCode).toBe(200);
+    const verify = await post(h, '/v1/auth/otp/verify', { challengeId: start.json<{ challengeId: string }>().challengeId, code: '135792', ...device('en') });
+    expect(verify.statusCode, verify.body).toBe(400);
+    expect(verify.json()).toMatchObject({ code: 'otp_invalid', attemptsLeft: 0 });
+    expect((await rows(db, 'SELECT 1 FROM sessions WHERE user_id = $1', [personId])).length).toBe(sessionsBefore);
+    expect((await row<{ flags: number }>(db, 'SELECT flags FROM users WHERE id = $1', [personId])).flags & 1).toBe(0);
+  });
+
   it('locks a review number for the day after its daily wrong codes, however many challenges were started', async () => {
     const number = phone('us');
     h = await authApp(db);

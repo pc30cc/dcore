@@ -1,5 +1,23 @@
-import { BRAND_APP_NAME_MAX, type AdminBrand, type BrandValueKey } from '@app/shared';
-import { ArrowDown, ArrowUp, AtSign, Clock, ExternalLink, Image as ImageIcon, Info, Link2, Lock, Package, Palette, Plus, Save, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { BRAND_APP_NAME_MAX, locales, welcomeTextKeys, welcomeTextLimits, type AdminBrand, type BrandValueKey, type Locale, type WelcomeTextKey } from '@app/shared';
+import {
+  ArrowDown,
+  ArrowUp,
+  AtSign,
+  Clock,
+  ExternalLink,
+  Image as ImageIcon,
+  Info,
+  Link2,
+  Lock,
+  Package,
+  Palette,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -9,6 +27,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Segmented } from '@/components/ui/segmented';
+import { Textarea } from '@/components/ui/textarea';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -24,12 +44,16 @@ import {
   brandUrlKeys,
   changedBrandFields,
   changesLegal,
+  effectiveGradient,
+  gradientStops,
+  lowContrastStops,
   newImageRow,
   previewable,
   WELCOME_IMAGES_MAX,
   type BrandForm,
+  type GradientStop,
 } from '@/lib/brandForm';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, languageName, listOf } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
@@ -40,7 +64,7 @@ import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { PendingPage } from './PendingPage';
 
-/** `/app/brand`: the app's name, support e-mail, legal links and welcome pictures as the app reads them at run time. */
+/** `/app/brand`: the app's name, support e-mail, legal links, welcome pictures and the welcome's texts and colours as the app reads them at run time. */
 export function BrandPage() {
   const { t } = useI18n();
   const brand = useBrandSettings();
@@ -74,6 +98,8 @@ function BrandEditor({ view }: { view: AdminBrand }) {
   }
   const setValue = (key: BrandValueKey, value: string) => update({ ...form, values: { ...form.values, [key]: value } });
   const setImages = (images: BrandForm['images']) => update({ ...form, images });
+  const setText = (key: WelcomeTextKey, language: Locale, value: string) => update({ ...form, welcome: { ...form.welcome, [key]: { ...form.welcome[key], [language]: value } } });
+  const setStop = (stop: GradientStop, value: string) => update({ ...form, gradient: { ...form.gradient, [stop]: value } });
 
   function submit() {
     if (!canWrite || !dirty || saving) return;
@@ -124,6 +150,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
   }
 
   const effective = (key: BrandValueKey) => form.values[key].trim() || view.build[key];
+  const appName = effective('appName');
 
   return (
     <form
@@ -328,6 +355,7 @@ function BrandEditor({ view }: { view: AdminBrand }) {
             </Button>
           )}
         </Section>
+        <GreetingSection form={form} view={view} problems={problems} appName={appName} onText={setText} onStop={setStop} />
       </fieldset>
 
       <Section icon={Package} title={t('brand.build.title')} badge={<Badge variant="muted">{t('brand.build.badge')}</Badge>}>
@@ -417,6 +445,160 @@ function BrandEditor({ view }: { view: AdminBrand }) {
         onConfirm={() => void save()}
       />
     </form>
+  );
+}
+
+const STOP_LABEL: Readonly<Record<GradientStop, MessageKey>> = { top: 'brand.greeting.top', middle: 'brand.greeting.middle', bottom: 'brand.greeting.bottom' };
+const TEXT_LABEL: Readonly<Record<WelcomeTextKey, MessageKey>> = { eyebrow: 'brand.greeting.eyebrow', headline: 'brand.greeting.headline', subtitle: 'brand.greeting.subtitle' };
+
+/** A headline's `*emphasis*` as the app draws it (each pair of stars around emphasised words). */
+function Emphasised({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('*').map((part, i) => (i % 2 === 1 ? <em key={i} className="font-extrabold not-italic underline decoration-white/60 underline-offset-4">{part}</em> : <span key={i}>{part}</span>))}
+    </>
+  );
+}
+
+/**
+ * The welcome's words (three texts per language; an empty one is
+ * brand.json's, shown as its placeholder) and its three background colours
+ * (all empty: brand.json's), with a preview of the welcome's top in the
+ * chosen language. White text under 4.5:1 on a colour is a warning, never a
+ * refusal.
+ */
+function GreetingSection({
+  form,
+  view,
+  problems,
+  appName,
+  onText,
+  onStop,
+}: {
+  form: BrandForm;
+  view: AdminBrand;
+  problems: Record<string, MessageKey>;
+  appName: string;
+  onText: (key: WelcomeTextKey, language: Locale, value: string) => void;
+  onStop: (stop: GradientStop, value: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const [language, setLanguage] = useState<Locale>(locale);
+  // A refused text in a language not on screen: on new problems, that language is shown, so its mark is seen.
+  const refusedIn = (l: Locale) => welcomeTextKeys.some((key) => problems[`welcome/${key}/${l}`] !== undefined);
+  const [seenProblems, setSeenProblems] = useState(problems);
+  if (seenProblems !== problems) {
+    setSeenProblems(problems);
+    const refused = locales.find(refusedIn);
+    if (refused !== undefined && !refusedIn(language)) setLanguage(refused);
+  }
+  const gradient = effectiveGradient(form, view);
+  const low = lowContrastStops(gradient);
+  const shown = (key: WelcomeTextKey) => (form.welcome[key][language].trim() || view.buildWelcome[key][language] || '').replaceAll('{appName}', appName);
+  const eyebrow = shown('eyebrow');
+  const headline = shown('headline');
+  const subtitle = shown('subtitle');
+  const textDir = language === 'fa' ? 'rtl' : 'ltr';
+  return (
+    <Section icon={Sparkles} title={t('brand.greeting.title')} className="lg:col-span-2">
+      <p className="text-sm text-muted-foreground">{t('brand.greeting.intro')}</p>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid min-w-0 gap-5">
+          <Segmented label={t('brand.greeting.language')} value={language} options={locales} text={(option) => languageName(option, locale)} onChange={setLanguage} className="w-full sm:w-fit" />
+          {welcomeTextKeys.map((key) => {
+            const fieldId = `${id}-${key}-${language}`;
+            const value = form.welcome[key][language];
+            const error = problems[`welcome/${key}/${language}`] ?? problems[`welcome/${key}`];
+            const control = {
+              lang: language,
+              dir: textDir,
+              autoComplete: 'off',
+              maxLength: welcomeTextLimits[key],
+              placeholder: view.buildWelcome[key][language] ?? '',
+              value,
+            } as const;
+            return (
+              <Field
+                key={fieldId}
+                id={fieldId}
+                label={
+                  <span className="flex w-full items-center gap-2">
+                    <span className="flex-1">{t(TEXT_LABEL[key], { language: languageName(language, locale) })}</span>
+                    <span className="text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: [...value].length, max: welcomeTextLimits[key] })}</span>
+                  </span>
+                }
+                hint={key === 'headline' ? t('brand.greeting.headline.hint') : undefined}
+                error={error && t(error)}
+              >
+                {(props) =>
+                  key === 'subtitle' ? (
+                    <Textarea {...props} {...control} rows={3} onChange={(event) => onText(key, language, event.target.value)} />
+                  ) : (
+                    <Input {...props} {...control} onChange={(event) => onText(key, language, event.target.value)} />
+                  )
+                }
+              </Field>
+            );
+          })}
+          <fieldset className="grid gap-3">
+            <legend className="mb-1 text-sm font-medium">{t('brand.greeting.colors')}</legend>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t('brand.greeting.colors.hint')}</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {gradientStops.map((stop) => {
+                const fieldId = `${id}-${stop}`;
+                const error = problems[`gradient/${stop}`];
+                const swatch = gradient?.[stop];
+                return (
+                  <Field key={stop} id={fieldId} label={t(STOP_LABEL[stop])} error={error && t(error)}>
+                    {(props) => (
+                      <div className="flex items-center gap-2">
+                        <span aria-hidden="true" className="size-9 shrink-0 rounded-md bg-muted ring-1 ring-black/10 ring-inset dark:ring-white/15" style={swatch ? { background: swatch } : undefined} />
+                        <Input
+                          {...props}
+                          dir="ltr"
+                          autoComplete="off"
+                          spellCheck={false}
+                          maxLength={7}
+                          className="font-mono"
+                          placeholder={view.buildWelcome.gradient?.[stop] ?? '#000000'}
+                          value={form.gradient[stop]}
+                          onChange={(event) => onStop(stop, event.target.value)}
+                        />
+                      </div>
+                    )}
+                  </Field>
+                );
+              })}
+            </div>
+            {low.length > 0 && (
+              <Alert role="status">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription>{t('brand.greeting.contrast', { stops: listOf(low.map((stop) => t(STOP_LABEL[stop])), locale) })}</AlertDescription>
+              </Alert>
+            )}
+          </fieldset>
+        </div>
+        <figure className="grid content-start gap-2">
+          <figcaption className="text-sm font-medium">{t('brand.greeting.preview')}</figcaption>
+          <div
+            data-testid="welcome-preview"
+            lang={language}
+            dir={textDir}
+            className="grid min-h-64 content-end gap-2 overflow-hidden rounded-2xl bg-neutral-800 p-5 text-white ring-1 ring-black/10 ring-inset"
+            style={gradient ? { background: `linear-gradient(to bottom, ${gradient.top}, ${gradient.middle}, ${gradient.bottom})` } : undefined}
+          >
+            {eyebrow && <p className="text-sm font-medium opacity-90">{eyebrow}</p>}
+            {headline && (
+              <p className="text-2xl leading-tight font-bold">
+                <Emphasised text={headline} />
+              </p>
+            )}
+            {subtitle && <p className="text-sm leading-relaxed opacity-90">{subtitle}</p>}
+          </div>
+        </figure>
+      </div>
+    </Section>
   );
 }
 

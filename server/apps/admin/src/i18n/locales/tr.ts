@@ -837,6 +837,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'reports.col.context': 'Nerede',
   'reports.col.status': 'Durum',
   'reports.col.filed': 'Tarih',
+  'reports.col.answerBy': 'Yanıt süresi',
   'reports.col.reporter': 'Şikâyet eden',
   'reports.col.reported': 'Şikâyet edilen',
   'reports.col.priority': 'Öncelik',

@@ -146,13 +146,34 @@ describe('the dashboard', () => {
     // No reports.read, no appeals.read: plain rows.
     expect(within(card).queryByRole('link', { name: /Open reports/ })).toBeNull();
     expect(within(card).queryByRole('link', { name: /Appeals/ })).toBeNull();
-    expect(within(card).getByText('2 urgent')).toBeTruthy();
+    // Beside open reports: the urgent ones and those past their answer time.
+    expect(within(card).getByText('2 urgent · 3 over 24 h')).toBeTruthy();
     // Support requests open the inbox (support.read); a capped count reads "10,000+".
     expect(within(card).getByRole('link', { name: /Support requests/ }).getAttribute('href')).toBe('/support');
     expect(within(card).getByText('10,000+')).toBeTruthy();
     // A row without a link keeps the chevron's place, so its count lines up with the linked rows'.
     const rows = within(card).getAllByRole('listitem');
     for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
+  });
+
+  /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */
+  const reportQueues = (urgent: number, overdue: number | null) => {
+    const base = live();
+    return live({ queues: { ...base.queues!, urgentReports: { count: urgent, more: false }, overdueReports: overdue === null ? null : { count: overdue, more: false } } });
+  };
+
+  it('shows the open reports past their answer time beside the open reports, in red', async () => {
+    renderPanel('/', liveApi(() => reportQueues(0, 3)));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByText('3 over 24 h').className).toContain('text-destructive');
+    expect(within(card).queryByText(/urgent/)).toBeNull();
+  });
+
+  it('says nothing of reports past their answer time when there are none, or the snapshot does not know', async () => {
+    renderPanel('/', liveApi(() => reportQueues(0, null)));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByText('23')).toBeTruthy();
+    expect(within(card).queryByText(/over 24 h|urgent/)).toBeNull();
   });
 
   it('shows the background service, the saving queues and the busy job queues, failures in red', async () => {

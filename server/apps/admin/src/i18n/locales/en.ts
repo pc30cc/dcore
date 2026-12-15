@@ -840,6 +840,7 @@ export const en = {
   'reports.col.context': 'Where',
   'reports.col.status': 'Status',
   'reports.col.filed': 'Filed',
+  'reports.col.answerBy': 'Answer by',
   'reports.col.reporter': 'Reporter',
   'reports.col.reported': 'Reported',
   'reports.col.priority': 'Priority',

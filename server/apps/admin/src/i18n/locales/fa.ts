@@ -836,6 +836,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'reports.col.context': 'بخش',
   'reports.col.status': 'وضعیت',
   'reports.col.filed': 'تاریخ',
+  'reports.col.answerBy': 'مهلت پاسخ',
   'reports.col.reporter': 'گزارش‌دهنده',
   'reports.col.reported': 'گزارش‌شده',
   'reports.col.priority': 'اولویت',

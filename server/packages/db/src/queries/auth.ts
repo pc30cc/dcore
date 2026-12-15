@@ -137,6 +137,23 @@ export const signInLookup = defineQuery({ name: 'auth.signInLookup', statements:
   return { identity, tombstoneIdentityId: row.tombstone, bans: row.bans ?? [] };
 });
 
+/**
+ * Whether a phone (its hashes under every pepper) signs in to an account
+ * that is not a test account (users.flags bit 1). A purged account (status
+ * 8) is left out: its number makes a new account.
+ */
+export const phoneHeldByPerson = defineQuery({ name: 'auth.phoneHeldByPerson', statements: 1 }, async (db, subjectHashes: Buffer[]): Promise<boolean> => {
+  const row = await one<{ held: boolean }>(
+    db,
+    sql`SELECT EXISTS (
+          SELECT 1
+            FROM auth_identities ai JOIN users u ON u.id = ai.user_id
+           WHERE ai.provider = 1 AND ai.subject_hash = ANY(${subjectHashes}::bytea[]) AND u.status <> 8 AND (u.flags & 1) = 0
+        ) AS held`,
+  );
+  return row.held;
+});
+
 export interface DeviceInput {
   /** A fresh id, used when the device row is new. */
   newId: string;

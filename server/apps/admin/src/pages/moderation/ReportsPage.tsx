@@ -1,4 +1,4 @@
-import type { AdminReportSummary, AdminReportView, SpamDetector } from '@app/shared';
+import { REPORT_ANSWER_MS, type AdminReportSummary, type AdminReportView, type SpamDetector } from '@app/shared';
 import { Bot, CheckCheck, ChevronDown, Flag } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listState } from '@/lib/listState';
@@ -14,11 +14,22 @@ import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatNumber } from '@/lib/format';
+import { useListKeys } from '@/lib/listKeys';
 import { detectorWord, isReportView, priorityTone, reportViews } from '@/lib/moderation';
 import { useReports } from '@/lib/queries';
+import { useNow } from '@/lib/support';
+import { cn } from '@/lib/utils';
+import { DueChip } from '../support/parts';
+import { ListKeysHint } from '../users/parts';
 import { RefreshButton } from './QueueParts';
 
-/** `/moderation/reports`: the queue (most urgent first), the admin's own, the unassigned ones and the closed ones (`?view=`). */
+/**
+ * `/moderation/reports`: the queue (most urgent first), the admin's own, the
+ * unassigned ones and the closed ones (`?view=`). An open report shows the
+ * time left to answer it (REPORT_ANSWER_HOURS after its filing) or how far
+ * past it is; the order stays the server's. J and K move through the rows,
+ * Enter opens one (`useListKeys`).
+ */
 export function ReportsPage() {
   const { t, dir } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -31,7 +42,7 @@ export function ReportsPage() {
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader icon={Flag} title={t('reports.title')} actions={<RefreshButton onClick={() => void reports.refetch()} busy={reports.isFetching} />} />
       <Tabs value={view} onValueChange={(value) => setParams(value === 'queue' ? {} : { view: value }, { replace: true })} dir={dir} className="min-w-0 gap-0">
-        <Card className="gap-0 overflow-hidden py-0">
+        <Card data-list-scope="" className="gap-0 overflow-hidden py-0">
           <div className="flex items-center gap-3 border-b px-4 py-3">
             <TabsScroller value={view} className="min-w-0 flex-1 sm:-mx-1 sm:px-1">
               <TabsList aria-label={t('reports.title')}>
@@ -55,12 +66,15 @@ export function ReportsPage() {
             ) : (
               <ReportTable rows={items} closed={view === 'resolved'} />
             )}
-            {reports.hasNextPage && (
-              <div className="flex justify-center border-t px-4 py-3">
-                <Button variant="outline" size="sm" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
-                  <ChevronDown aria-hidden="true" />
-                  {t('common.loadMore')}
-                </Button>
+            {items.length > 0 && (
+              <div className={cn('items-center justify-between gap-3 border-t px-4 py-3', reports.hasNextPage ? 'flex' : 'hidden md:flex')}>
+                <ListKeysHint className="hidden md:flex" />
+                {reports.hasNextPage && (
+                  <Button variant="outline" size="sm" className="ms-auto" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
+                    <ChevronDown aria-hidden="true" />
+                    {t('common.loadMore')}
+                  </Button>
+                )}
               </div>
             )}
           </TabsContent>
@@ -101,11 +115,19 @@ function Automatic({ detector }: { detector: SpamDetector | undefined }) {
   );
 }
 
+/** When an open report should be answered by: its filing plus REPORT_ANSWER_HOURS; null for a closed one. */
+function reportAnswerBy(report: Pick<AdminReportSummary, 'status' | 'filedAt'>): string | null {
+  if (report.status !== 'open' && report.status !== 'in_review') return null;
+  return new Date(Date.parse(report.filedAt) + REPORT_ANSWER_MS).toISOString();
+}
+
 function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; closed: boolean }) {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
+  const now = useNow();
   // The report page's back link and its close return to this view.
   const state = listState(useLocation().search);
+  const { rowProps } = useListKeys({ items: rows, open: (report) => void navigate(`/moderation/reports/${report.id}`, { state }) });
   return (
     <Table>
       <TableHeader>
@@ -116,6 +138,7 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
           <TableHead className="hidden md:table-cell">{t('reports.col.reporter')}</TableHead>
           <TableHead className="hidden lg:table-cell">{t('reports.col.context')}</TableHead>
           <TableHead className="hidden sm:table-cell">{t('reports.col.filed')}</TableHead>
+          {!closed && <TableHead className="hidden sm:table-cell">{t('reports.col.answerBy')}</TableHead>}
           {closed ? (
             <>
               <TableHead className="hidden md:table-cell">{t('reports.col.resolution')}</TableHead>
@@ -130,50 +153,61 @@ function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; cl
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((report) => (
-          // The reason is the row's link (keyboard, screen reader, a new tab); a click elsewhere on the row opens it too.
-          <TableRow key={report.id} className="cursor-pointer" onClick={(event) => !(event.target as HTMLElement).closest('a') && void navigate(`/moderation/reports/${report.id}`, { state })}>
-            <TableCell className="hidden sm:table-cell">
-              <PriorityCell priority={report.priority} />
-            </TableCell>
-            <TableCell>
-              {/* On a phone the priority sits with the reason (its column is the first to go). */}
-              <span className="mb-1 block sm:hidden">
+        {rows.map((report, index) => {
+          const answerBy = closed ? null : reportAnswerBy(report);
+          return (
+            // The reason is the row's link (keyboard, screen reader, a new tab); a click elsewhere on the row opens it too.
+            <TableRow
+              key={report.id}
+              {...rowProps(index)}
+              className="cursor-pointer"
+              onClick={(event) => !(event.target as HTMLElement).closest('a') && void navigate(`/moderation/reports/${report.id}`, { state })}
+            >
+              <TableCell className="hidden sm:table-cell">
                 <PriorityCell priority={report.priority} />
-              </span>
-              <Link
-                to={`/moderation/reports/${report.id}`}
-                state={state}
-                aria-label={t('reports.openReport', {
-                  reason: t(`reportReason.${report.reason}` as MessageKey),
-                  name: report.reported.name ?? report.reported.id,
-                })}
-                className="inline-flex rounded-full"
-              >
-                <ReasonBadge reason={report.reason} className="whitespace-normal sm:whitespace-nowrap" />
-              </Link>
-            </TableCell>
-            <TableCell className="max-w-56">
-              <UserRef user={report.reported} />
-            </TableCell>
-            <TableCell className="hidden max-w-56 md:table-cell">
-              {report.reporter ? <UserRef user={report.reporter} /> : <Automatic detector={report.detector} />}
-            </TableCell>
-            <TableCell className="hidden text-sm lg:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
-            <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>
-            {closed ? (
-              <>
-                <TableCell className="hidden text-sm md:table-cell">{report.resolution ? t(`resolution.${report.resolution}` as MessageKey) : t('common.none')}</TableCell>
-                <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{report.resolvedAt ? formatDate(report.resolvedAt, locale) : t('common.none')}</TableCell>
-              </>
-            ) : (
-              <>
-                <TableCell className="hidden text-sm md:table-cell">{report.assignee?.displayName ?? t('common.none')}</TableCell>
-                <TableCell className="hidden text-sm lg:table-cell">{report.evidence === 'collecting' && <StatusDot tone="amber">{t('report.collecting')}</StatusDot>}</TableCell>
-              </>
-            )}
-          </TableRow>
-        ))}
+              </TableCell>
+              <TableCell>
+                {/* On a phone the priority and the time to answer sit with the reason (their columns are the first to go). */}
+                <span className="mb-1 flex flex-wrap items-center gap-1.5 sm:hidden">
+                  <PriorityCell priority={report.priority} />
+                  {answerBy && <DueChip dueAt={answerBy} now={now} />}
+                </span>
+                <Link
+                  to={`/moderation/reports/${report.id}`}
+                  state={state}
+                  data-list-primary=""
+                  aria-label={t('reports.openReport', {
+                    reason: t(`reportReason.${report.reason}` as MessageKey),
+                    name: report.reported.name ?? report.reported.id,
+                  })}
+                  className="inline-flex rounded-full"
+                >
+                  <ReasonBadge reason={report.reason} className="whitespace-normal sm:whitespace-nowrap" />
+                </Link>
+              </TableCell>
+              <TableCell className="max-w-56">
+                <UserRef user={report.reported} />
+              </TableCell>
+              <TableCell className="hidden max-w-56 md:table-cell">
+                {report.reporter ? <UserRef user={report.reporter} /> : <Automatic detector={report.detector} />}
+              </TableCell>
+              <TableCell className="hidden text-sm lg:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
+              <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>
+              {!closed && <TableCell className="hidden sm:table-cell">{answerBy && <DueChip dueAt={answerBy} now={now} />}</TableCell>}
+              {closed ? (
+                <>
+                  <TableCell className="hidden text-sm md:table-cell">{report.resolution ? t(`resolution.${report.resolution}` as MessageKey) : t('common.none')}</TableCell>
+                  <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{report.resolvedAt ? formatDate(report.resolvedAt, locale) : t('common.none')}</TableCell>
+                </>
+              ) : (
+                <>
+                  <TableCell className="hidden text-sm md:table-cell">{report.assignee?.displayName ?? t('common.none')}</TableCell>
+                  <TableCell className="hidden text-sm lg:table-cell">{report.evidence === 'collecting' && <StatusDot tone="amber">{t('report.collecting')}</StatusDot>}</TableCell>
+                </>
+              )}
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );

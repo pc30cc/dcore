@@ -9,6 +9,7 @@ import {
   ALERT_TESTS_PER_HOUR,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
+  REPORT_ANSWER_HOURS,
   alertMuteHours,
   type AdminSystemAlerts,
   type AlertChannelName,
@@ -56,6 +57,7 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   partitions: 'jobs.alerts.kind.partitions',
   jobs_failed: 'jobs.alerts.kind.jobs_failed',
   kv_down: 'jobs.alerts.kind.kv_down',
+  reports_overdue: 'jobs.alerts.kind.reports_overdue',
 };
 
 const MINUTE_MS = 60_000;
@@ -81,6 +83,8 @@ function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.jobs_failed', { count: ALERT_JOBS_FAILED_LINE, minutes: minutes(ALERT_JOBS_FAILED_WINDOW_MS) });
     case 'kv_down':
       return t('jobs.alerts.line.kv_down');
+    case 'reports_overdue':
+      return t('jobs.alerts.line.reports_overdue', { hours: REPORT_ANSWER_HOURS });
   }
 }
 

@@ -96,6 +96,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   own_role: 'roles.error.own',
   role_changed: 'roles.error.changed',
   alerts_not_set_up: 'jobs.alerts.notSetUp.error',
+  phone_in_use: 'reviewAccounts.error.phoneInUse',
 };
 
 /** Every reason a 403 of the admin API names (`beyond_grants` lists the permissions too). */
@@ -308,6 +309,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   not_retryable: 'jobs.failed.notRetryable',
   not_runnable: 'jobs.task.notRunnable',
   unknown_job: 'jobs.error.unknownJob',
+  already_listed: 'reviewAccounts.error.listed',
 };
 
 /** The problem codes worded here (the shared ones, and those only the admin API sends); any other the panel treats by its HTTP status. */

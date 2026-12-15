@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { readPreference, writePreference } from '@/lib/storage';
 
 /**
- * The single-key shortcuts (J and K in the lists, A, R, J and K in the
- * review queues) can be turned off in the account menu, for an admin who
+ * The single-key shortcuts (J and K in the lists: users, support, reports
+ * and appeals; A, R, J and K in the review queues) can be turned off in the account menu, for an admin who
  * types by voice or presses keys by accident (WCAG 2.1.4). On by default,
  * kept per browser. Keys with Ctrl or ⌘ (the palette) are not single keys
  * and stay on.

@@ -250,7 +250,7 @@ export function AppShell() {
                       <ShieldCheck aria-hidden="true" />
                       {t('account.security')}
                     </DropdownMenuItem>
-                    {/* J/K in the lists, A/R/J/K in the queues; off for voice typing (stays open to show the change). */}
+                    {/* J/K in the lists (users, support, reports, appeals), A/R/J/K in the queues; off for voice typing (stays open to show the change). */}
                     <DropdownMenuCheckboxItem checked={singleKeys} onCheckedChange={(on) => setSingleKeys(on === true)} onSelect={(event) => event.preventDefault()}>
                       <Keyboard aria-hidden="true" />
                       {t('account.singleKeys')}

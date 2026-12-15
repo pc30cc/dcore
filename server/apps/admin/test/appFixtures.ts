@@ -129,6 +129,14 @@ export function brandView(overrides: Partial<AdminBrand> = {}): AdminBrand {
     },
     saved: { appName: 'Spark Prime' },
     welcomeImages: ['https://cdn.test/w/1.jpg', 'https://other.test/w/2.jpg'],
+    welcome: { eyebrow: {}, headline: { en: 'Find *your* people' }, subtitle: {} },
+    gradient: null,
+    buildWelcome: {
+      eyebrow: { en: 'Welcome to', tr: 'Hoş geldiniz' },
+      headline: { en: '{appName}, a *good* start', fa: 'تیتر *برند*' },
+      subtitle: { en: 'A line under the headline.' },
+      gradient: { top: '#3B2A8C', middle: '#7A1F4D', bottom: '#2B0A0E' },
+    },
     linkHosts: ['api.example.com', 'cdn.test', 'example.com', 'link.example.com'],
     mediaOrigin: 'https://cdn.test',
     colors: {

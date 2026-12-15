@@ -216,6 +216,12 @@ export const configSchema = z.object({
   social: socialConfigSchema.default({ enabled: false, purposes: [], map: null }),
   /** GIF search (`GET /v1/gifs`, `kind: "gif"` messages); off when the document predates it. */
   gif: gifConfigSchema.default({ enabled: false }),
+  /**
+   * Face verification. While it is off, the verified-profiles-only filter is
+   * not offered: `PATCH /v1/me/preferences` stores `verifiedOnly` false
+   * whatever it is sent. Off when the document predates it.
+   */
+  verification: z.object({ enabled: z.boolean() }).default({ enabled: false }),
   /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */
   safety: safetyConfigSchema,
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */

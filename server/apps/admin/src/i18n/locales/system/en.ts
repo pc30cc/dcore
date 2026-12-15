@@ -52,6 +52,7 @@ export const en = {
   'permissionArea.admins': 'Admins',
   'permissionArea.audit': 'Audit log',
   'permissionArea.system': 'Jobs and health',
+  'permissionArea.auth': 'Sign-in',
 
   // `/system/roles`
   'roles.holders': 'Admins: {count}',
@@ -384,6 +385,7 @@ export const en = {
   'jobs.alerts.kind.partitions': 'Partitions ahead',
   'jobs.alerts.kind.jobs_failed': 'Failed jobs',
   'jobs.alerts.kind.kv_down': 'Valkey (core) unreachable or refusing writes',
+  'jobs.alerts.kind.reports_overdue': 'Reports past their answer time',
   'jobs.alerts.line.worker_down': 'No beat for over {minutes, plural, one {# minute} other {# minutes}}',
   'jobs.alerts.line.kv_memory': '{percent} of its memory limit or more',
   'jobs.alerts.line.backup': 'The last run failed, or none succeeded in {hours} hours',
@@ -392,6 +394,7 @@ export const en = {
   'jobs.alerts.line.partitions': 'Fewer than {count, plural, one {# period} other {# periods}} made ahead',
   'jobs.alerts.line.jobs_failed': 'Over {count, plural, one {# failed job} other {# failed jobs}} of one name in {minutes, plural, one {# minute} other {# minutes}}',
   'jobs.alerts.line.kv_down': 'Each server or worker that cannot reach it, or whose writes it refuses, says so itself',
+  'jobs.alerts.line.reports_overdue': 'An open report filed over {hours, plural, one {# hour} other {# hours}} ago',
   'jobs.alerts.mute': 'Mute',
   'jobs.alerts.muteOf': 'Mute {kind}',
   'jobs.alerts.mute.title': 'Mute “{kind}”?',

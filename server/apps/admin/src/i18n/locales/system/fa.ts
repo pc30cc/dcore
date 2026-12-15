@@ -54,6 +54,7 @@ export const fa = {
   'permissionArea.admins': 'مدیران',
   'permissionArea.audit': 'لاگ ممیزی',
   'permissionArea.system': 'کارها و سلامت سیستم',
+  'permissionArea.auth': 'ورود',
 
   // `/system/roles`
   'roles.holders': 'مدیران: {count}',
@@ -386,6 +387,7 @@ export const fa = {
   'jobs.alerts.kind.partitions': 'پارتیشن\u200cهای آینده',
   'jobs.alerts.kind.jobs_failed': 'کارهای ناموفق',
   'jobs.alerts.kind.kv_down': 'در دسترس نبودن Valkey (اصلی) یا رد نوشتن',
+  'jobs.alerts.kind.reports_overdue': 'گزارش\u200cهای بیش از موعد',
   'jobs.alerts.line.worker_down': 'بیش از {minutes} دقیقه بدون ضربان',
   'jobs.alerts.line.kv_memory': '{percent} سقف حافظه یا بیشتر',
   'jobs.alerts.line.backup': 'آخرین اجرا ناموفق بود، یا {hours} ساعت پشتیبان موفقی نبود',
@@ -394,6 +396,7 @@ export const fa = {
   'jobs.alerts.line.partitions': 'کمتر از {count} دوره\u200cی آینده ساخته شده',
   'jobs.alerts.line.jobs_failed': 'بیش از {count} کار ناموفق با یک نام در {minutes} دقیقه',
   'jobs.alerts.line.kv_down': 'هر سرور یا سرویس پس\u200cزمینه\u200cای که به آن نرسد یا نوشتنش رد شود، خودش خبر می\u200cدهد',
+  'jobs.alerts.line.reports_overdue': 'گزارش بازی که بیش از {hours} ساعت پیش ثبت شده',
   'jobs.alerts.mute': 'بی\u200cصدا کردن',
   'jobs.alerts.muteOf': 'بی\u200cصدا کردن {kind}',
   'jobs.alerts.mute.title': '«{kind}» بی\u200cصدا شود؟',

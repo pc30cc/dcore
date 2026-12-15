@@ -36,6 +36,8 @@ describe.skipIf(!hasInfrastructure)('configuration', () => {
     expect(doc.catalog.intentions[1]?.label).toBe('ازدواج');
     expect(doc.catalog.reportReasons.map((r) => r.key)).toContain('child_safety');
     expect(doc.planNames).toEqual({ plus: 'پلاس', premium: 'پریمیوم' });
+    // Face verification is off (a server constant): the app hides the verified-only filter.
+    expect(first.json()).toMatchObject({ verification: { enabled: false } });
 
     const again = await call(h, '/v1/config?store=bazaar&locale=fa', { headers: { 'if-none-match': etag } });
     expect(again.statusCode).toBe(304);

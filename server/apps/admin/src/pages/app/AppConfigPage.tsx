@@ -9,6 +9,7 @@ import { useAppConfig } from '@/lib/appSettings';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { PendingPage } from './PendingPage';
+import { ReviewAccountsCard } from './ReviewAccountsCard';
 import {
   CallsCard,
   CountriesCard,
@@ -47,7 +48,7 @@ type CardId =
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
- * sign-up, calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
+ * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
  * reports, retention). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
@@ -83,6 +84,7 @@ export function AppConfigPage() {
         {items['app.min_version'] && <VersionsCard key={versionOf('app.min_version')} item={items['app.min_version']} {...notice('versions')} />}
         {items['app.maintenance'] && <MaintenanceCard key={versionOf('app.maintenance')} item={items['app.maintenance']} {...notice('maintenance')} />}
         {items['onboarding.waitlist'] && <SignupCard key={versionOf('onboarding.waitlist')} item={items['onboarding.waitlist']} {...notice('signup')} />}
+        {can(me, 'auth.review_accounts') && <ReviewAccountsCard />}
         {items['calls.enabled'] && <CallsCard key={versionOf('calls.enabled')} item={items['calls.enabled']} {...notice('calls')} />}
         {items['chat.gif'] && <GifCard key={versionOf('chat.gif')} item={items['chat.gif']} {...notice('gif')} />}
         {items['chat.view_once_days'] && <ViewOnceCard key={versionOf('chat.view_once_days')} item={items['chat.view_once_days']} {...notice('viewOnce')} />}

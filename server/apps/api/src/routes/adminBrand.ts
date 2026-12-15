@@ -7,9 +7,15 @@ import {
   brandUrlFromOrigin,
   brandUrlOnHosts,
   brandValueKeys,
+  locales,
+  welcomeGradientSchema,
+  welcomeTextKeys,
+  welcomeTextSchemas,
   wireTime,
   type AdminBrand,
   type AdminBrandValues,
+  type AdminWelcomeGradient,
+  type AdminWelcomeTexts,
 } from '@app/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -22,22 +28,27 @@ import { adminRefOf } from '../admin/refs.js';
  * The run-time brand (what the app and the API read from the active `brands`
  * row and app_config `brand.welcome`):
  *
- *   GET /v1/admin/brand   config.read: brand.json's values, the panel's, the welcome pictures, and the
- *                         colours and fonts built into the app (read-only)
- *   PUT /v1/admin/brand   config.write: the app name and the pictures; a change of the support e-mail or of a
- *                         legal link (the values the privacy policy and the stores name) also needs
- *                         config.legal and the second factor
+ *   GET /v1/admin/brand   config.read: brand.json's values, the panel's, the welcome (pictures, texts per
+ *                         language, colours; brand.json's beside them), and the colours and fonts built
+ *                         into the app (read-only)
+ *   PUT /v1/admin/brand   config.write: the app name, the welcome's pictures, texts and colours; a change of
+ *                         the support e-mail or of a legal link (the values the privacy policy and the
+ *                         stores name) also needs config.legal and the second factor
  *
  * Legal links must be on brand.json's own domains (or the hosts of its own
  * links), and welcome pictures on the deployment's media origin: the app
  * opens the links and loads the pictures before sign-in. The save writes
  * the active row (made when there is none: the row with brand.json's id,
  * which keeps its other keys, or a new one), keeps every other key of its
- * `config` (colours, plan names) and of the welcome (texts, gradient), and
- * refuses (409 `brand_mismatch`) when the active row is another brand's or
- * brand.json's id cannot name a row. One transaction with its audit row
- * (`config.update`, key `brand`), then `cfg:changed`: `/v1/config` serves
- * the new name, links and pictures, and the TOTP issuer follows the name.
+ * `config` (colours, plan names), and refuses (409 `brand_mismatch`) when
+ * the active row is another brand's or brand.json's id cannot name a row.
+ * The welcome's texts (a language left out is brand.json's) and colours
+ * (null: brand.json's) go into app_config `brand.welcome` beside the
+ * pictures; a write without them keeps them as stored. One transaction with
+ * its audit row (`config.update`, key `brand`; the welcome's texts and
+ * colours by name only, as `welcome.<text>.<language>` and `gradient`), then
+ * `cfg:changed`: `/v1/config` serves the new name, links, pictures and
+ * welcome, and the TOTP issuer follows the name.
  */
 
 const LEGAL_KEYS = brandLegalKeys;
@@ -109,6 +120,36 @@ function savedValues(config: Record<string, unknown> | undefined): Partial<Admin
   return out;
 }
 
+/** The panel's welcome texts in the stored override (a text or language it does not hold is left out). */
+function welcomeTextsOf(welcome: unknown): AdminWelcomeTexts {
+  const stored = record(welcome);
+  const out: AdminWelcomeTexts = { eyebrow: {}, headline: {}, subtitle: {} };
+  for (const key of welcomeTextKeys) {
+    const texts = welcomeTextSchemas[key].safeParse(stored[key]);
+    if (texts.success) out[key] = texts.data;
+  }
+  return out;
+}
+
+function gradientOf(welcome: unknown): AdminWelcomeGradient | null {
+  const gradient = welcomeGradientSchema.safeParse(record(welcome)['gradient']);
+  return gradient.success ? { top: gradient.data.top, middle: gradient.data.middle, bottom: gradient.data.bottom } : null;
+}
+
+/** The welcome fields a write changed, by name only: `welcome.<text>.<language>`, `gradient`. */
+function welcomeChanges(before: unknown, after: unknown): string[] {
+  const textsBefore = welcomeTextsOf(before);
+  const textsAfter = welcomeTextsOf(after);
+  const changed: string[] = [];
+  for (const key of welcomeTextKeys) {
+    for (const locale of locales) {
+      if ((textsBefore[key][locale] ?? null) !== (textsAfter[key][locale] ?? null)) changed.push(`welcome.${key}.${locale}`);
+    }
+  }
+  if (stableJson(gradientOf(before)) !== stableJson(gradientOf(after))) changed.push('gradient');
+  return changed;
+}
+
 function imagesOf(welcome: unknown): string[] {
   const images = record(welcome)['images'];
   return Array.isArray(images) ? images.filter((url): url is string => typeof url === 'string') : [];
@@ -129,6 +170,14 @@ function viewOf(app: FastifyInstance, row: BrandSettingsRow): AdminBrand {
     build: buildValues(app),
     saved: savedValues(own?.config ?? row.active?.config),
     welcomeImages: imagesOf(row.welcome),
+    welcome: welcomeTextsOf(row.welcome),
+    gradient: gradientOf(row.welcome),
+    buildWelcome: {
+      eyebrow: { ...app.brand.welcome?.eyebrow },
+      headline: { ...app.brand.welcome?.headline },
+      subtitle: { ...app.brand.welcome?.subtitle },
+      gradient: app.brand.welcome?.gradient ? { ...app.brand.welcome.gradient } : null,
+    },
     linkHosts: linkHostsOf(app),
     mediaOrigin: mediaOriginOf(app),
     colors: { brand: app.brand.colors.brand, onBrand: app.brand.colors.onBrand },
@@ -199,6 +248,15 @@ export const adminBrandRoutes: FastifyPluginAsyncZod = async (app) => {
         const welcome: Record<string, unknown> = { ...record(row.welcome) };
         if (body.welcomeImages.length > 0) welcome['images'] = [...body.welcomeImages];
         else delete welcome['images'];
+        if (body.welcome) {
+          for (const key of welcomeTextKeys) {
+            const texts = body.welcome[key];
+            if (Object.keys(texts).length > 0) welcome[key] = { ...texts };
+            else delete welcome[key];
+          }
+        }
+        if (body.gradient === null) delete welcome['gradient'];
+        else if (body.gradient !== undefined) welcome['gradient'] = { top: body.gradient.top, middle: body.gradient.middle, bottom: body.gradient.bottom };
         const after: BrandSettingsRow = {
           ...row,
           welcome,
@@ -222,9 +280,12 @@ export const adminBrandRoutes: FastifyPluginAsyncZod = async (app) => {
           target: 'config',
           detail: {
             key: 'brand',
-            changed: [...brandValueKeys, 'welcomeImages'].filter(
-              (k) => stableJson((beforeValues as Record<string, unknown>)[k] ?? null) !== stableJson((afterValues as Record<string, unknown>)[k] ?? null),
-            ),
+            changed: [
+              ...[...brandValueKeys, 'welcomeImages'].filter(
+                (k) => stableJson((beforeValues as Record<string, unknown>)[k] ?? null) !== stableJson((afterValues as Record<string, unknown>)[k] ?? null),
+              ),
+              ...welcomeChanges(row.welcome, welcome),
+            ],
             before: beforeValues,
             after: afterValues,
           },

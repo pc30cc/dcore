@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
-import { appeal, moderator, page, reader } from './moderationFixtures';
+import { appeal, moderator, page, person, reader } from './moderationFixtures';
 
 beforeEach(() => {
   resetPanel();
@@ -120,5 +120,55 @@ describe('the appeals page', () => {
     expect(await screen.findByRole('button', { name: 'İtirazı reddet' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'İtirazı kabul et' })).toBeTruthy();
     expect(screen.getByText('Önceki kayıtlar (1)')).toBeTruthy();
+  });
+});
+
+describe('the appeals list: keys', () => {
+  const three = () =>
+    page([
+      appeal('41', { user: { ...person(5, 'First Person'), status: 'banned' } }),
+      appeal('42', { user: { ...person(6, 'Second Person'), status: 'banned' } }),
+      appeal('43', { user: { ...person(7, 'Third Person'), status: 'banned' } }),
+    ]);
+  const personLink = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
+  const itemOf = (name: string) => personLink(name).closest('li')!;
+
+  it('moves through the appeals with J and K, marks the one reached and opens the person with Enter; no key decides', async () => {
+    const api = appealsApi({ 'GET /v1/admin/appeals': three });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/moderation/appeals', api);
+    await screen.findByText('Third Person');
+    expect(screen.getByText('J and K move through the list, Enter opens')).toBeTruthy();
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(personLink('First Person'));
+    expect(itemOf('First Person').getAttribute('data-active')).toBe('true');
+    await user.keyboard('jj');
+    expect(document.activeElement).toBe(personLink('Third Person'));
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(personLink('Second Person'));
+    expect(itemOf('Second Person').getAttribute('data-active')).toBe('true');
+    expect(itemOf('Third Person').hasAttribute('data-active')).toBe(false);
+    // The review queues' decision keys do nothing here.
+    await user.keyboard('aruo');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.of('POST /v1/admin/appeals/41/uphold')).toHaveLength(0);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${person(6).id}`));
+  });
+
+  it('leaves the keys to the decision dialog’s field', async () => {
+    const user = userEvent.setup();
+    renderPanel('/moderation/appeals', appealsApi({ 'GET /v1/admin/appeals': three }));
+    await screen.findByText('Third Person');
+    const second = itemOf('Second Person');
+    await user.click(within(second).getByRole('button', { name: 'Uphold' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText(/Message to Second Person/);
+    await user.click(field);
+    await user.keyboard('jk');
+    expect((field as HTMLTextAreaElement).value).toBe('jk');
+    // The click on Uphold put the position on that appeal; the keys typed in the dialog moved nothing.
+    expect(document.activeElement).toBe(field);
+    expect([...document.querySelectorAll('[data-list-row][data-active]')]).toEqual([second]);
   });
 });
