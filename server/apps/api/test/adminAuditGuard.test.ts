@@ -638,6 +638,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       },
     },
     'POST /v1/admin/fields/resync': { actions: ['field.resync'], prepare: async () => send('POST', '/v1/admin/fields/resync'), unchanged: catalogueMarks },
+    'POST /v1/admin/fields/starter': {
+      actions: ['content.starter_load'],
+      prepare: async () => {
+        // One starter field missing at least, so the press writes.
+        await db.sql.query(`DELETE FROM profile_field_defs WHERE key = 'birth_month'`);
+        return send('POST', '/v1/admin/fields/starter');
+      },
+      unchanged: catalogueMarks,
+    },
     'POST /v1/admin/prompts': { actions: ['prompt.create'], prepare: async () => send('POST', '/v1/admin/prompts', { texts: { en: unique('Guard prompt ') } }) },
     'PATCH /v1/admin/prompts/{id}': {
       actions: ['prompt.update'],

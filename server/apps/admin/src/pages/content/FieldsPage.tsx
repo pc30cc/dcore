@@ -1,12 +1,13 @@
-import type { AdminField, FieldType } from '@app/shared';
-import { ArrowUpDown, CircleDot, Crown, EyeOff, Globe, Hash, ListChecks, MoreHorizontal, Plus, RefreshCw, SlidersHorizontal, Type, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import type { AdminField, AdminStarterResult, FieldType } from '@app/shared';
+import { ArrowUpDown, CircleDot, Crown, EyeOff, Globe, Hash, ListChecks, MoreHorizontal, PackagePlus, Plus, RefreshCw, SlidersHorizontal, Type, type LucideIcon } from 'lucide-react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { IconChip } from '@/components/ui/icon-chip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -18,6 +19,7 @@ import {
   countText,
   fieldReachesDecks,
   isChoice,
+  loadStarter,
   rangeText,
   rebuildFilters,
   reloadCatalogue,
@@ -50,6 +52,25 @@ export function FieldsPage() {
   const [ordering, setOrdering] = useState(false);
   const [turningOff, setTurningOff] = useState<AdminField | null>(null);
   const [switching, setSwitching] = useState<number | null>(null);
+  const [starter, setStarter] = useState<'confirm' | AdminStarterResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  // The menu does not take focus back when its item opened the confirmation.
+  const starterFromMenu = useRef(false);
+  // Where focus returns when the starter dialogs close: what opened them, else (the empty list's button is gone
+  // once the list fills) the head's menu button.
+  const starterOpener = useRef<HTMLElement | null>(null);
+  const moreButton = useRef<HTMLButtonElement | null>(null);
+  const openStarter = (fromMenu: boolean) => {
+    const active = document.activeElement;
+    starterOpener.current = fromMenu ? moreButton.current : active instanceof HTMLElement ? active : null;
+    setStarter('confirm');
+  };
+  const returnFocus = useCallback((event: Event) => {
+    const element = starterOpener.current?.isConnected ? starterOpener.current : moreButton.current?.isConnected ? moreButton.current : null;
+    if (element === null) return;
+    event.preventDefault();
+    element.focus();
+  }, []);
   const nameOf = (field: AdminField) => contentName(field.labels, locale, field.key);
 
   async function setActive(field: AdminField, active: boolean) {
@@ -81,6 +102,20 @@ export function FieldsPage() {
     }
   }
 
+  async function addStarter() {
+    setLoading(true);
+    try {
+      const result = await loadStarter();
+      if (result.sideEffects === 'failed') showToast((t) => t('common.sideEffectsLate'), 'info', 6_000);
+      setStarter(result);
+    } catch (failure) {
+      showToast((t, lang) => problemText(asApiError(failure), t, lang), 'error', 6_000);
+      setStarter(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   // The page's one main action: the brand's gradient in the head; in the empty list it is a plain button.
   const newButton = (gradient: boolean) => (
     <Button gradient={gradient} onClick={() => setEditing('new')}>
@@ -108,14 +143,30 @@ export function FieldsPage() {
               )}
               <DropdownMenu dir={dir}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label={t('content.fields.more')}>
+                  <Button ref={moreButton} variant="outline" size="icon" aria-label={t('content.fields.more')}>
                     <MoreHorizontal aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    if (!starterFromMenu.current) return;
+                    starterFromMenu.current = false;
+                    event.preventDefault();
+                  }}
+                >
                   <DropdownMenuItem onSelect={() => void rebuild()}>
                     <RefreshCw aria-hidden="true" />
                     {t('content.fields.resync')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      starterFromMenu.current = true;
+                      openStarter(true);
+                    }}
+                  >
+                    <PackagePlus aria-hidden="true" />
+                    {t('content.starter.add')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -131,7 +182,21 @@ export function FieldsPage() {
             <LoadError error={fields.error} onRetry={() => void fields.refetch()} />
           </div>
         ) : items.length === 0 ? (
-          <EmptyCatalogue icon={ListChecks} text={t('content.fields.empty')} action={writer ? newButton(false) : undefined} />
+          <EmptyCatalogue
+            icon={ListChecks}
+            text={t('content.fields.empty')}
+            action={
+              writer ? (
+                <>
+                  {newButton(false)}
+                  <Button variant="outline" onClick={() => openStarter(false)}>
+                    <PackagePlus aria-hidden="true" />
+                    {t('content.starter.add')}
+                  </Button>
+                </>
+              ) : undefined
+            }
+          />
         ) : (
           <Table>
             <TableHeader>
@@ -224,7 +289,83 @@ export function FieldsPage() {
           onConfirm={() => void setActive(turningOff, false)}
         />
       )}
+      {starter === 'confirm' && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && !loading && setStarter(null)}
+          title={t('content.starter.confirm.title')}
+          description={t('content.starter.confirm.body')}
+          confirmLabel={t('content.starter.confirm.action')}
+          busy={loading}
+          onConfirm={() => void addStarter()}
+          onCloseAutoFocus={returnFocus}
+        />
+      )}
+      {starter !== null && starter !== 'confirm' && <StarterResultDialog result={starter} onClose={() => setStarter(null)} onCloseAutoFocus={returnFocus} />}
     </div>
+  );
+}
+
+/** What the starter list added, by name (fields, then prompts), and the starter fields left out, by key; or that nothing was missing. */
+function StarterResultDialog({ result, onClose, onCloseAutoFocus }: { result: AdminStarterResult; onClose: () => void; onCloseAutoFocus: (event: Event) => void }) {
+  const { t, locale } = useI18n();
+  const added = result.fields.length > 0 || result.prompts.length > 0;
+  const count = (n: number) => formatNumber(n, locale);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>{t(added ? 'content.starter.done.title' : 'content.starter.none.title')}</DialogTitle>
+          <DialogDescription>{t(added ? 'content.starter.done.body' : 'content.starter.none.body')}</DialogDescription>
+        </DialogHeader>
+        {result.fields.length > 0 && (
+          <StarterSection title={t('content.starter.fields', { count: count(result.fields.length) })}>
+            {result.fields.map((field) => (
+              <li key={field.id} className="flex min-w-0 items-baseline justify-between gap-3">
+                <bdi className="min-w-0 break-words">{contentName(field.labels, locale, field.key)}</bdi>
+                <code dir="ltr" className="shrink-0 font-mono text-xs text-muted-foreground">
+                  {field.key}
+                </code>
+              </li>
+            ))}
+          </StarterSection>
+        )}
+        {result.prompts.length > 0 && (
+          <StarterSection title={t('content.starter.prompts', { count: count(result.prompts.length) })}>
+            {result.prompts.map((prompt) => (
+              <li key={prompt.id} className="flex min-w-0 items-baseline justify-between gap-3">
+                <bdi className="min-w-0 break-words">{contentName(prompt.texts, locale, String(prompt.id))}</bdi>
+                {prompt.kind === 'voice' && <Badge variant="secondary">{t('promptKind.voice')}</Badge>}
+              </li>
+            ))}
+          </StarterSection>
+        )}
+        {added && result.skipped.fields.length > 0 && (
+          <StarterSection title={t('content.starter.skipped', { count: count(result.skipped.fields.length) })} note={t('content.starter.skipped.why')}>
+            {result.skipped.fields.map((key) => (
+              <li key={key}>
+                <code dir="ltr" className="font-mono text-xs text-muted-foreground">
+                  {key}
+                </code>
+              </li>
+            ))}
+          </StarterSection>
+        )}
+        <DialogFooter>
+          <Button onClick={onClose}>{t('common.close')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function StarterSection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="grid gap-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      <ul className="grid max-h-56 gap-1.5 overflow-y-auto rounded-lg border p-3 text-sm">{children}</ul>
+    </section>
   );
 }
 

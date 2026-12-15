@@ -287,6 +287,8 @@ export const auditActions = [
   /** A review number added or removed (`{ label, tail }`: never the number or the code). */
   'auth.review_account_add',
   'auth.review_account_remove',
+  /** The starter fields and prompts added (`{ fields, prompts, skipped: { fields, prompts } }`: counts only). */
+  'content.starter_load',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

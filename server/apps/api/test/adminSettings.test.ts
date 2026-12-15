@@ -482,6 +482,8 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         // app: the review numbers
         'POST /v1/admin/review-accounts',
         'DELETE /v1/admin/review-accounts/:id',
+        // content: the starter fields and prompts
+        'POST /v1/admin/fields/starter',
       ].sort(),
     );
   });

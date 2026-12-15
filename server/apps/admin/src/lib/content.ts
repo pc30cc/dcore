@@ -16,6 +16,7 @@ import {
   type AdminFieldImpact,
   type AdminPrompt,
   type AdminPromptImpact,
+  type AdminStarterResult,
   type AppStore,
   type AppTextGroup,
   type AuditEntry,
@@ -237,6 +238,13 @@ export const createField = (body: Record<string, unknown>) => apiRequest<FieldRe
 export const updateField = (id: number, body: Record<string, unknown>) => apiRequest<FieldResult>(`/v1/admin/fields/${id}`, { method: 'PATCH', body });
 export const saveFieldOrder = (ids: readonly number[]) => apiRequest<FieldList & { sideEffects: SideEffects }>('/v1/admin/fields/order', { method: 'PUT', body: { ids } });
 export const rebuildFilters = () => apiRequest<{ sideEffects: SideEffects }>('/v1/admin/fields/resync', { method: 'POST' });
+/** Adds the starter fields and prompts that are missing; what was added goes into the loaded lists. */
+export async function loadStarter(): Promise<AdminStarterResult> {
+  const result = await apiRequest<AdminStarterResult>('/v1/admin/fields/starter', { method: 'POST' });
+  for (const field of result.fields) storeField(field);
+  for (const prompt of result.prompts) storePrompt(prompt);
+  return result;
+}
 
 export const createPrompt = (body: Record<string, unknown>) => apiRequest<PromptResult>('/v1/admin/prompts', { method: 'POST', body });
 export const updatePrompt = (id: number, body: Record<string, unknown>) => apiRequest<PromptResult>(`/v1/admin/prompts/${id}`, { method: 'PATCH', body });

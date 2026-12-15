@@ -6,6 +6,7 @@ import {
   contentFieldLockAll,
   contentFieldOrder,
   contentFieldUpdate,
+  contentStarterLoad,
   hasSqlState,
   SqlState,
   type ContentFieldRow,
@@ -20,9 +21,13 @@ import {
   adminFieldResultSchema,
   adminFieldUpdateSchema,
   adminResyncResultSchema,
+  adminStarterResultSchema,
   consentKind,
   FIELDS_MAX,
   fieldType,
+  promptKind,
+  STARTER_FIELDS,
+  STARTER_PROMPTS,
 } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { adminWrite } from '../admin/audit.js';
@@ -44,6 +49,7 @@ import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { adminRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 import { adminIdOf } from './adminAuth.js';
+import { promptOf } from './adminPrompts.js';
 
 /**
  * The profile field catalogue in the admin panel:
@@ -53,6 +59,7 @@ import { adminIdOf } from './adminAuth.js';
  *   PATCH /v1/admin/fields/{id}          an edit, on the revision it was made on (`baseRev`)
  *   PUT   /v1/admin/fields/order         every id, in the new order
  *   POST  /v1/admin/fields/resync        "Rebuild filters": the debounced walk, armed now → 202
+ *   POST  /v1/admin/fields/starter       the starter fields and prompts that are missing (second factor)
  *   GET   /v1/admin/fields/{id}/impact   what turning it off, making it private or sensitive costs
  *
  * Every write has its audit row in its transaction; once committed the
@@ -80,6 +87,21 @@ async function keyed<T>(fn: () => Promise<T>): Promise<T> {
     }
     throw error;
   }
+}
+
+/**
+ * The starter list as the create path writes it: each field's state from its
+ * create body, checked by the same rules, and its row. A rule the list broke
+ * is a 422 here, before anything is written.
+ */
+function starterRows() {
+  const fields = STARTER_FIELDS.map((body) => {
+    const state = createdFieldState(body);
+    checkFieldRules(state);
+    return { key: body.key, type: fieldType.code(body.kind), write: fieldWriteOf(state, false), assignSlot: needsSlot(state) };
+  });
+  const prompts = STARTER_PROMPTS.map((prompt) => ({ kind: promptKind.code(prompt.kind), i18n: { ...prompt.texts } }));
+  return { fields, prompts };
 }
 
 /**
@@ -227,6 +249,47 @@ export const adminFieldRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       const sideEffects = await catalogueEffects(app, request, { announce: false, now: true });
       return reply.code(202).send({ sideEffects });
+    },
+  );
+
+  app.post(
+    '/v1/admin/fields/starter',
+    {
+      preHandler: [write, app.requireMfa],
+      config: { pgBudget: 4 },
+      schema: { tags, summary: 'Add the starter fields and prompts that are missing', response: { 200: adminStarterResultSchema } },
+    },
+    async (request) => {
+      const rows = starterRows();
+      const adminId = adminIdOf(request);
+      const added = await adminWrite(app, request, async (tx, trail) => {
+        const loaded = await keyed(() => contentStarterLoad(tx, { ...rows, adminId, maxFields: FIELDS_MAX }));
+        if (loaded.fields.length === 0 && loaded.prompts.length === 0) {
+          trail.unchanged();
+          return loaded;
+        }
+        const keys = new Set(loaded.fields.map((field) => field.key));
+        trail.record({
+          action: 'content.starter_load',
+          target: 'none',
+          detail: {
+            fields: loaded.fields.length,
+            prompts: loaded.prompts.length,
+            skipped: { fields: rows.fields.filter((field) => !keys.has(field.key)).length, prompts: rows.prompts.length - loaded.prompts.length },
+          },
+        });
+        return loaded;
+      });
+      const keys = new Set(added.fields.map((field) => field.key));
+      const changed = added.fields.length > 0 || added.prompts.length > 0;
+      // New fields and prompts change no card and no discovery row (nobody answered them yet): the configuration is announced, as a panel save is.
+      const sideEffects = changed ? await catalogueEffects(app, request, { announce: true }) : 'done';
+      return {
+        fields: added.fields.map(wire),
+        prompts: added.prompts.map(promptOf),
+        skipped: { fields: rows.fields.filter((field) => !keys.has(field.key)).map((field) => field.key), prompts: rows.prompts.length - added.prompts.length },
+        sideEffects,
+      };
     },
   );
 

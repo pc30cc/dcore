@@ -86,6 +86,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     prompt: 'audit.area.prompt',
     app_text: 'audit.area.app_text',
     help: 'audit.area.help',
+    content: 'audit.area.content',
 
     // revenue
     purchase: 'audit.area.purchase',

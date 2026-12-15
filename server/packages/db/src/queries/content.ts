@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
+import { execute, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { adminEpochMs, adminRefRow, adminRefSql, msOf } from './adminShared.js';
 import { defineQuery } from './define.js';
 
@@ -75,8 +75,11 @@ export interface ContentFieldWrite {
   active: boolean;
 }
 
-/** The lowest filter place no field holds (NULL when all 127 are taken). */
-const freeSlotSql = sql`(SELECT min(s)::smallint FROM generate_series(1, 127) s
+/** The filter places (profile_field_defs.filter_slot 1..127). */
+const FILTER_SLOT_COUNT = 127;
+
+/** The lowest filter place no field holds (NULL when all of them are taken). */
+const freeSlotSql = sql`(SELECT min(s)::smallint FROM generate_series(1, ${FILTER_SLOT_COUNT}::integer) s
                           WHERE NOT EXISTS (SELECT 1 FROM profile_field_defs o WHERE o.filter_slot = s))`;
 
 /**
@@ -308,6 +311,115 @@ export const contentPromptOrder = defineQuery({ name: 'content.promptOrder', sta
   );
   return rows.length;
 });
+
+// ─── The starter list ─────────────────────────────────────────────────────
+
+/** A starter field as the panel's create path left it (the rules are checked before and by the table). */
+export interface ContentStarterField {
+  key: string;
+  type: number;
+  write: ContentFieldWrite;
+  /** A choice filter: it takes the next free filter place, or is left out when none is free. */
+  assignSlot: boolean;
+}
+
+/**
+ * Adds the starter fields and prompts that are missing (three statements):
+ * both catalogues are locked against other writes for the rest of the
+ * transaction (reads go on), then the fields whose key no field has and
+ * whose discovery column no field holds are added after the existing ones,
+ * in the given order, while the catalogue holds fewer than `maxFields`,
+ * each choice filter taking the lowest filter place no field holds (in the
+ * given order; one left without a place is not added); then the prompts,
+ * in the given order, only when the prompt catalogue holds none. Returns
+ * what was added, fields and prompts each in their order.
+ */
+export const contentStarterLoad = defineQuery(
+  { name: 'content.starterLoad', statements: 3 },
+  async (
+    tx,
+    input: {
+      fields: readonly ContentStarterField[];
+      prompts: readonly { kind: number; i18n: Record<string, unknown> }[];
+      adminId: number | null;
+      maxFields: number;
+    },
+  ): Promise<{ fields: ContentFieldRow[]; prompts: ContentPromptRow[] }> => {
+    await execute(tx, sql`LOCK TABLE profile_field_defs, prompt_defs IN SHARE ROW EXCLUSIVE MODE`);
+    const given = input.fields.map((f, index) => ({
+      n: index + 1,
+      key: f.key,
+      type: f.type,
+      slot: f.assignSlot,
+      max_choices: f.write.maxChoices,
+      is_active: f.write.active,
+      is_required: f.write.required,
+      is_public: f.write.public,
+      is_filterable: f.write.filterable,
+      is_premium_filter: f.write.premiumFilter,
+      is_sensitive: f.write.sensitive,
+      purge_unconsented: f.write.purge,
+      discovery_column: f.write.discoveryColumn,
+      i18n: f.write.i18n,
+      options: f.write.options,
+      num_min: f.write.numMin,
+      num_max: f.write.numMax,
+      unit: f.write.unit,
+    }));
+    const fieldRows = await many<{ item: unknown }>(
+      tx,
+      sql`WITH given AS (
+            SELECT g.*
+              FROM jsonb_to_recordset(${JSON.stringify(given)}::jsonb) AS g(
+                     n integer, key text, type smallint, slot boolean, max_choices smallint, is_active boolean, is_required boolean,
+                     is_public boolean, is_filterable boolean, is_premium_filter boolean, is_sensitive boolean, purge_unconsented boolean,
+                     discovery_column text, i18n jsonb, options jsonb, num_min integer, num_max integer, unit text)),
+          fresh AS (
+            SELECT g.*, row_number() OVER (PARTITION BY g.slot ORDER BY g.n) AS slot_place
+              FROM given g
+             WHERE NOT EXISTS (SELECT 1 FROM profile_field_defs o WHERE o.key = g.key)
+               AND (g.discovery_column IS NULL OR NOT EXISTS (SELECT 1 FROM profile_field_defs o WHERE o.discovery_column = g.discovery_column))),
+          free AS (
+            SELECT s::smallint AS filter_slot, row_number() OVER (ORDER BY s) AS slot_place
+              FROM generate_series(1, ${FILTER_SLOT_COUNT}::integer) s
+             WHERE NOT EXISTS (SELECT 1 FROM profile_field_defs o WHERE o.filter_slot = s)),
+          -- Filters take the free places first (in list order); one left without a place is dropped before the
+          -- room is counted, so it never uses up a place in the catalogue.
+          slotted AS (
+            SELECT x.*, fr.filter_slot, row_number() OVER (ORDER BY x.n) AS sort_place
+              FROM fresh x LEFT JOIN free fr ON x.slot AND fr.slot_place = x.slot_place
+             WHERE NOT x.slot OR fr.filter_slot IS NOT NULL),
+          placed AS (
+            SELECT p.*
+              FROM slotted p
+             WHERE p.sort_place <= ${input.maxFields}::integer - (SELECT count(o.id) FROM profile_field_defs o)),
+          f AS (
+            INSERT INTO profile_field_defs (updated_by, type, sort, filter_slot, max_choices, is_active, is_required, is_public,
+                                            is_filterable, is_premium_filter, is_sensitive, purge_unconsented, key, discovery_column,
+                                            i18n, options, num_min, num_max, unit)
+            SELECT ${input.adminId}::integer, p.type, ((SELECT coalesce(max(o.sort), -1) FROM profile_field_defs o) + p.sort_place)::smallint,
+                   p.filter_slot, p.max_choices, p.is_active, p.is_required, p.is_public, p.is_filterable, p.is_premium_filter,
+                   p.is_sensitive, p.purge_unconsented, p.key, p.discovery_column, p.i18n, p.options, p.num_min, p.num_max, p.unit
+              FROM placed p
+             ORDER BY p.n
+            RETURNING *)
+          SELECT ${fieldRowSql} AS item FROM f ORDER BY f.sort, f.id`,
+    );
+    const prompts = input.prompts.map((p, index) => ({ n: index + 1, kind: p.kind, i18n: p.i18n }));
+    const promptRows = await many<{ item: unknown }>(
+      tx,
+      sql`WITH p AS (
+            INSERT INTO prompt_defs (updated_by, kind, sort, is_active, i18n)
+            SELECT ${input.adminId}::integer, g.kind, (g.n - 1)::smallint, true, g.i18n
+              FROM jsonb_to_recordset(${JSON.stringify(prompts)}::jsonb) AS g(n integer, kind smallint, i18n jsonb)
+             WHERE NOT EXISTS (SELECT 1 FROM prompt_defs o)
+             ORDER BY g.n
+            RETURNING *)
+          SELECT ${promptRowSql} AS item FROM p ORDER BY p.sort, p.id`,
+    );
+    return { fields: fieldRows.map((r) => fieldRow.parse(r.item)), prompts: promptRows.map((r) => promptRow.parse(r.item)) };
+  },
+);
 
 // ─── Text overrides (brand 0) ─────────────────────────────────────────────
 

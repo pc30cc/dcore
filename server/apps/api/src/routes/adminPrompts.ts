@@ -56,7 +56,8 @@ function textsOf(i18n: Record<string, unknown>): LocalizedTexts {
   return out;
 }
 
-function promptOf(row: ContentPromptRow): AdminPrompt {
+/** A prompt as the panel reads it. */
+export function promptOf(row: ContentPromptRow): AdminPrompt {
   return {
     id: row.id,
     kind: promptKind.name(row.kind),

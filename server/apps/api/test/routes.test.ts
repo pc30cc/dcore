@@ -271,6 +271,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PATCH', '/v1/admin/fields/{id}', '200', true],
   ['PUT', '/v1/admin/fields/order', '200', true],
   ['POST', '/v1/admin/fields/resync', '202', true],
+  ['POST', '/v1/admin/fields/starter', '200', true],
   ['GET', '/v1/admin/fields/{id}/impact', '200', true],
   ['GET', '/v1/admin/prompts', '200', true],
   ['POST', '/v1/admin/prompts', '201', true],

@@ -209,6 +209,23 @@ export const adminPromptImpactSchema = z.object({ listed: adminCountSchema });
 export type AdminPromptImpact = z.infer<typeof adminPromptImpactSchema>;
 export const adminPromptOrderResultSchema = adminPromptListSchema.extend({ sideEffects: sideEffectsSchema });
 
+// ─── The starter list ────────────────────────────────────────────────────
+
+/**
+ * `POST /v1/admin/fields/starter`: the starter fields and prompts added (the
+ * fields in the catalogue's order), and what was left out: the keys of the
+ * starter fields not added (a field with the key or the height column
+ * exists, no filter place is free, or the catalogue is full) and the number
+ * of starter prompts not added (the prompt catalogue holds prompts).
+ */
+export const adminStarterResultSchema = z.object({
+  fields: z.array(adminFieldSchema),
+  prompts: z.array(adminPromptSchema),
+  skipped: z.object({ fields: z.array(z.string()), prompts: z.number().int().min(0) }),
+  sideEffects: sideEffectsSchema,
+});
+export type AdminStarterResult = z.infer<typeof adminStarterResultSchema>;
+
 // ─── App texts ───────────────────────────────────────────────────────────
 
 export const appTextGroupSchema = z.enum(appTextGroups);
