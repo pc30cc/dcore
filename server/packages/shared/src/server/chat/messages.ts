@@ -123,6 +123,12 @@ export interface MessageRenderContext {
   gifOrigin?: string | null | undefined;
   /** How view-once photos read; absent: the row's own marks, `VIEW_ONCE_DAYS` and the clock. */
   viewOnce?: ViewOnceRead | undefined;
+  /**
+   * Whether a text holds a banned term of the messages scope, for a like
+   * note's caution worked out on read ({@link cautionOf}); absent: only its
+   * risky patterns count.
+   */
+  harsh?: ((text: string) => boolean) | undefined;
 }
 
 // ─── View-once photos ─────────────────────────────────────────────────────
@@ -172,8 +178,9 @@ export function viewOnceStateOf(m: Pick<StoredMessage, 'id' | 'flags' | 'refId'>
 /**
  * A stored message as either member reads it. A message hidden by
  * moderation, or whose body was removed after an unsend, keeps no text; a
- * call line becomes its `call` part; a text message may carry a `caution`
- * ({@link cautionOf}, from its flags and the body given here).
+ * call line becomes its `call` part; a text message or a like note may
+ * carry a `caution` ({@link cautionOf}, from its flags and the body given
+ * here).
  */
 export function messageOf(ctx: MessageRenderContext, m: StoredMessage, extra: { clientId?: string | undefined } = {}): Message {
   const kind = messageKind.name(m.kind);
@@ -227,7 +234,7 @@ export function messageOf(ctx: MessageRenderContext, m: StoredMessage, extra: { 
   } else if (!hidden && m.body !== null) {
     message.body = m.body;
   }
-  const caution = cautionOf(m);
+  const caution = cautionOf(m, ctx.harsh);
   if (caution) message.caution = caution;
   return messageSchema.parse(message);
 }

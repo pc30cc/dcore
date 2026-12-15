@@ -64,7 +64,7 @@ async function publish(ctx: CallEffectsContext, call: LiveCall, move: CallMove, 
   const eventId = ctx.nextId();
   for (const side of callAudience(call, move)) {
     const userId = side === 'caller' ? call.callerId : call.calleeId;
-    const envelope = realtimeEnvelope('call', eventId, now, callView(call, userId));
+    const envelope = realtimeEnvelope('call', eventId, now, callView(call, userId, ctx.publicIds));
     await ctx.realtime
       .publish(userChannel(ctx.publicIds.user.encode(userId)), envelope)
       .catch((error: unknown) => ctx.log.warn({ err: error, callId: call.id, side }, 'call: event not published'));

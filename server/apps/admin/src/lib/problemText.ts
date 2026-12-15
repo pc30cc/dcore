@@ -109,6 +109,7 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   shadow_hidden: 'users.error.shadowHidden',
   chats_restricted: 'user.export.error.messages',
   support_restricted: 'user.export.error.support',
+  reports_restricted: 'user.export.error.reports',
 
   // dashboard
 

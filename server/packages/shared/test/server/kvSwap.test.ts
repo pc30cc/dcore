@@ -29,6 +29,8 @@ describe('an admin’s export in Valkey (the records)', () => {
     expect(parseAdminExportRequest(adminExportRequestValue(request))).toEqual(request);
     const earlier = { id: '9100', by: { id: 7 }, m: false, s: true, p: ['9000', '8900'] };
     expect(parseAdminExportRequest(adminExportRequestValue(earlier))).toEqual(earlier);
+    const withReports = { id: '9100', by: { id: 7 }, m: true, s: true, r: false };
+    expect(parseAdminExportRequest(adminExportRequestValue(withReports))).toEqual(withReports);
     for (const bad of [
       null,
       '',
@@ -38,6 +40,7 @@ describe('an admin’s export in Valkey (the records)', () => {
       '{"id":"9100","by":{"id":7},"m":true}',
       '{"id":"9100","by":{"id":7},"m":true,"s":true,"url":"https://x"}',
       '{"id":"9100","by":{"id":7},"m":true,"s":true,"p":["x"]}',
+      '{"id":"9100","by":{"id":7},"m":true,"s":true,"r":"no"}',
     ]) {
       expect(parseAdminExportRequest(bad), String(bad)).toBeNull();
     }
@@ -55,13 +58,17 @@ describe('an admin’s export in Valkey (the records)', () => {
     expect(exportDataSchema.parse(data)).toEqual(data);
     expect(() => exportDataSchema.parse({ ...data, stored: { ...data.stored, key: 'elsewhere/9100.zip' } })).toThrow();
     expect(() => exportDataSchema.parse({ ...data, admin: { adminId: 0, messages: true, support: true } })).toThrow();
-    // What goes in is always said, both ways.
+    // What goes in is always said, both ways; the reports too, but in a job queued before they were asked about.
     expect(() => exportDataSchema.parse({ ...data, admin: { adminId: 7, messages: true } })).toThrow();
+    const reports = { ...data, admin: { ...data.admin, reports: false } };
+    expect(exportDataSchema.parse(reports)).toEqual(reports);
+    expect(() => exportDataSchema.parse({ ...data, admin: { ...data.admin, reports: 'no' } })).toThrow();
   });
 
   it('keeps each set of contents apart, and the daily count where the API counts it', () => {
     const keys = createKeys('app:');
-    expect(ADMIN_EXPORT_CONTENTS.map(adminExportContentsKey)).toEqual(['m1s1', 'm1s0', 'm0s1', 'm0s0']);
+    // The contents with the reports keep the names they had before the reports were asked about.
+    expect(ADMIN_EXPORT_CONTENTS.map(adminExportContentsKey)).toEqual(['m1s1', 'm1s0', 'm0s1', 'm0s0', 'm1s1r0', 'm1s0r0', 'm0s1r0', 'm0s0r0']);
     expect(keys.adminExportRequest('42', 'm1s0')).toBe('app:exp:a:42:m1s0');
     expect(keys.adminExportRecord('42', 'm1s0')).toBe('app:exp:a:r:42:m1s0');
     expect(adminExportKeysOf(keys, '42')).toEqual([
@@ -73,6 +80,14 @@ describe('an admin’s export in Valkey (the records)', () => {
       'app:exp:a:r:42:m0s1',
       'app:exp:a:42:m0s0',
       'app:exp:a:r:42:m0s0',
+      'app:exp:a:42:m1s1r0',
+      'app:exp:a:r:42:m1s1r0',
+      'app:exp:a:42:m1s0r0',
+      'app:exp:a:r:42:m1s0r0',
+      'app:exp:a:42:m0s1r0',
+      'app:exp:a:r:42:m0s1r0',
+      'app:exp:a:42:m0s0r0',
+      'app:exp:a:r:42:m0s0r0',
     ]);
     expect(adminExportLimitKey(keys, 7)).toBe(keys.signInIpLimit('admin_user_export', '7'));
   });
@@ -128,7 +143,7 @@ describe.skipIf(!hasRedis)('compare-and-swap of a key (Lua)', () => {
   });
 
   it('writes an admin export’s record only while its request names it, in one step', async () => {
-    const contents = { messages: false, support: true };
+    const contents = { messages: false, support: true, reports: true };
     const request = keys.adminExportRequest('4343', 'm0s1');
     const record = keys.adminExportRecord('4343', 'm0s1');
     const write = (exportId: string) => recordAdminExport(redis, keys, '4343', contents, exportId, adminExportStoredValue(exportId, 1_700_000_000_000));
@@ -143,7 +158,8 @@ describe.skipIf(!hasRedis)('compare-and-swap of a key (Lua)', () => {
     expect(parseAdminExportRecord(await redis.get(record))).toEqual({ id: '9200', exp: 1_700_000_000_000 });
     expect(await redis.ttl(record)).toBeGreaterThan(ADMIN_EXPORT_RECORD_SECONDS - 60);
     // Another set of contents is another key.
-    expect(await recordAdminExport(redis, keys, '4343', { messages: true, support: true }, '9200', adminExportFailedValue('9200'))).toBe('gone');
+    expect(await recordAdminExport(redis, keys, '4343', { messages: true, support: true, reports: true }, '9200', adminExportFailedValue('9200'))).toBe('gone');
+    expect(await recordAdminExport(redis, keys, '4343', { messages: false, support: true, reports: false }, '9200', adminExportFailedValue('9200'))).toBe('gone');
     // Unreadable: left alone.
     await redis.set(request, 'not json', 'EX', 60);
     expect(await write('9200')).toBe('later');

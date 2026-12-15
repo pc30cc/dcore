@@ -392,19 +392,49 @@ export function confirmablePatterns(categories: readonly RiskyCategory[], early:
 }
 
 const TEXT = messageKind.code('text');
+const LIKE_NOTE = messageKind.code('like_note');
 const RISKY = messageFlags.code('risky');
 const HARSH = messageFlags.code('warned') | messageFlags.code('harsh');
 const NO_BODY = messageFlags.code('hidden') | messageFlags.code('body_removed');
 
 /**
- * The caution of a stored message as the wire carries it: only for a text
- * message that is not hidden, whose body was not removed and is not empty.
- * `harsh` for flag 4 or 128; else, with flag 1, the first category its body
- * matches; else none.
+ * The flags of a text screened without a question (a message request's
+ * body, a like's comment): `severity` is the banned-terms matcher's for the
+ * messages scope (1 or 2: risky and harsh, 128; 3 is refused before this),
+ * and any risky pattern sets risky. Never warned: nobody was asked.
  */
-export function cautionOf(m: { kind: number; flags: number; body: string | null }): MessageCaution | undefined {
-  if (m.kind !== TEXT || (m.flags & NO_BODY) !== 0 || m.body === null || m.body === '') return undefined;
+export function unaskedFlagsOf(severity: number, input: string | PatternText): number {
+  let flags = riskyPattern(input) ? RISKY : 0;
+  if (severity === 1 || severity === 2) flags |= RISKY | messageFlags.code('harsh');
+  return flags;
+}
+
+/**
+ * The caution of a text that has no stored flags (a like's comment): harsh
+ * when `harsh` says the text holds a banned term of the messages scope, else
+ * the first risky category it matches, else none.
+ */
+export function textCautionOf(text: string, harsh?: (text: string) => boolean): MessageCaution | undefined {
+  if (text === '') return undefined;
+  if (harsh?.(text) === true) return 'harsh';
+  return riskyCategoryOf(text) ?? undefined;
+}
+
+/**
+ * The caution of a stored message as the wire carries it: only for a text
+ * message or a like note that is not hidden, whose body was not removed and
+ * is not empty. `harsh` for flag 4 or 128; else, with flag 1, the first
+ * category its body matches; else none. A like note written without either
+ * bit (its writer has no banned terms) is worked out from its body
+ * ({@link textCautionOf}, with `harsh` when given).
+ */
+export function cautionOf(
+  m: { kind: number; flags: number; body: string | null },
+  harsh?: (text: string) => boolean,
+): MessageCaution | undefined {
+  if ((m.kind !== TEXT && m.kind !== LIKE_NOTE) || (m.flags & NO_BODY) !== 0 || m.body === null || m.body === '') return undefined;
   if ((m.flags & HARSH) !== 0) return 'harsh';
+  if (m.kind === LIKE_NOTE && (m.flags & RISKY) === 0) return textCautionOf(m.body, harsh);
   if ((m.flags & RISKY) === 0) return undefined;
   return riskyCategoryOf(m.body) ?? undefined;
 }

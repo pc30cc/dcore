@@ -488,6 +488,65 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
     });
   });
 
+  describe('comment cautions', () => {
+    it('gives each comment its caution on read, on the likes page and in Second Look, banned terms included', async () => {
+      await db.sql.query(`INSERT INTO banned_terms (term, match_kind, severity, scope) VALUES ('harshcomment', 2, 2, 8), ('doubtcomment', 2, 1, 8)`);
+      const version = await h.redis.incr(`${h.prefix}cfg:v`);
+      await h.redis.publish(`${h.prefix}cfg:changed`, String(version));
+      await until(() => h.app.cfg.peek()?.version === version, 5_000);
+      const me = await person('Yara');
+      const cases: [comment: string, caution: string | null][] = [
+        ['Double your money with my USDT plan', 'money'],
+        ['More photos at yarafan.example.com', 'link'],
+        ['Text me on +90 532 123 45 67', 'contact'],
+        ['you harshcomment', 'harsh'],
+        ['a doubtcomment here', 'harsh'],
+        ['Lovely smile', null],
+      ];
+      const likers: SeededUser[] = [];
+      for (const [i, [comment]] of cases.entries()) {
+        const liker = await person(`Liker${i}`);
+        likers.push(liker);
+        expect(resultOf(await likeOf(liker, me, { comment })).result, comment).toBe('liked');
+      }
+      await db.sql.query(`INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status) VALUES ($1, now(), now() + interval '30 days', 2, 0, 4)`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      await until(async () => Number((await row<{ n: string }>(db, `SELECT count(*)::text AS n FROM likes WHERE target_id = $1`, [me.id])).n) === cases.length);
+      await warm(me);
+      await call(h, '/v1/likes', { token: me.token });
+      const page = await call(h, '/v1/likes', { token: me.token });
+      expect(page.statusCode, page.body).toBe(200);
+      // No statement more than the comments' own read.
+      expect(statements(page)).toBe(2);
+      const items = likesPageSchema.parse(page.json()).items;
+      for (const [i, [comment, caution]] of cases.entries()) {
+        const item = items.find((it) => it.liker?.id === likers[i]!.publicUid);
+        expect(item, comment).toMatchObject({ comment });
+        if (caution === null) expect(item, comment).not.toHaveProperty('caution');
+        else expect(item?.caution, comment).toBe(caution);
+      }
+      // Passed, the likers move to Second Look with the same cautions.
+      const passes = await swipe(me, likers.map((l) => ({ target: l.publicUid, action: 'pass' })));
+      expect(passes.statusCode, passes.body).toBe(200);
+      const second = likesPageSchema.parse((await call(h, '/v1/likes/second-look', { token: me.token })).json()).items;
+      for (const [i, [comment, caution]] of cases.entries()) {
+        const item = second.find((it) => it.liker?.id === likers[i]!.publicUid);
+        expect(item, comment).toMatchObject({ comment });
+        if (caution === null) expect(item, comment).not.toHaveProperty('caution');
+        else expect(item?.caution, comment).toBe(caution);
+      }
+      // A placeholder carries neither the comment nor its caution.
+      await db.sql.query(`DELETE FROM subscriptions WHERE user_id = $1`, [me.id]);
+      await h.app.cache.del(h.app.keys.entitlements(me.id, 2));
+      const blurred = likesPageSchema.parse((await call(h, '/v1/likes/second-look', { token: me.token })).json()).items;
+      expect(blurred.length).toBe(cases.length);
+      for (const item of blurred) {
+        expect(item).not.toHaveProperty('comment');
+        expect(item).not.toHaveProperty('caution');
+      }
+    });
+  });
+
   describe('quick passes', () => {
     it('keeps a quick pass of someone who had not liked the passer, lists it per plan in one statement, and forgets it on a like or a block', async () => {
       const me = await person('Quinn');

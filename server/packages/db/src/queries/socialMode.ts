@@ -69,6 +69,13 @@ export interface SocialProfileWrite {
   onMap: boolean;
   /** Null clears it. */
   line: string | null;
+  /**
+   * The line holds contact details: the save is refused (nothing written)
+   * when it leaves social mode on and the line differs from the stored one,
+   * or the save turns social mode on. A line kept as stored while social mode
+   * stays on, and any save that turns it off, are not refused.
+   */
+  lineContact?: boolean;
 }
 
 /**
@@ -76,21 +83,27 @@ export interface SocialProfileWrite {
  * (a new line forgets the last clearing's reason) and profiles.mode_social
  * set; the triggers bring social_discovery along at its end. Null when the
  * person has no profile row. Without purposes, given or stored, no row is
- * written (the switch alone).
+ * written (the switch alone). `contact` when the line is refused for its
+ * contact details ({@link SocialProfileWrite.lineContact}): nothing written.
  */
 export const saveSocialProfile = defineQuery(
   { name: 'socialMode.save', statements: 1 },
-  async (db, w: SocialProfileWrite): Promise<SocialProfileState | null> => {
-    const row = await one<{ found: boolean; saved: unknown }>(
+  async (db, w: SocialProfileWrite): Promise<SocialProfileState | 'contact' | null> => {
+    const row = await one<{ found: boolean; refused: boolean; saved: unknown }>(
       db,
       sql`WITH prev AS (
-            SELECT s.purposes, s.line_reject_reason FROM social_profiles s WHERE s.user_id = ${w.userId}::bigint
+            SELECT s.purposes, s.line_reject_reason, s.line FROM social_profiles s WHERE s.user_id = ${w.userId}::bigint
+          ), refused AS (
+            SELECT ${w.lineContact ?? false}::boolean AND ${w.on}::boolean
+                   AND (${w.line}::text IS DISTINCT FROM (SELECT prev.line FROM prev)
+                        OR NOT coalesce((SELECT p.mode_social FROM profiles p WHERE p.user_id = ${w.userId}::bigint), false)) AS refused
           ), up AS (
             INSERT INTO social_profiles AS s (user_id, purposes, on_map, line, line_reject_reason, updated_at)
             SELECT ${w.userId}::bigint, v.purposes, ${w.onMap}::boolean, ${w.line}::text,
                    CASE WHEN ${w.line}::text IS NULL THEN (SELECT prev.line_reject_reason FROM prev) END, now()
               FROM (SELECT coalesce(${w.purposes}::smallint, (SELECT prev.purposes FROM prev)) AS purposes) v
              WHERE v.purposes IS NOT NULL
+               AND NOT (SELECT refused.refused FROM refused)
                AND EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = ${w.userId}::bigint)
             ON CONFLICT (user_id) DO UPDATE
                SET purposes = EXCLUDED.purposes, on_map = EXCLUDED.on_map, line = EXCLUDED.line,
@@ -99,13 +112,16 @@ export const saveSocialProfile = defineQuery(
           ), mode AS (
             UPDATE profiles p SET mode_social = ${w.on}::boolean
              WHERE p.user_id = ${w.userId}::bigint AND p.mode_social IS DISTINCT FROM ${w.on}::boolean
+               AND NOT (SELECT refused.refused FROM refused)
             RETURNING p.user_id
           )
           SELECT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = ${w.userId}::bigint) AS found,
+                 (SELECT refused.refused FROM refused) AS refused,
                  (SELECT ${profileJson('up')} FROM up) AS saved
             FROM (SELECT count(mode.user_id) AS n FROM mode) touched`,
     );
     if (!row.found) return null;
+    if (row.refused) return 'contact';
     return { on: w.on, profile: row.saved === null ? null : profileRow.parse(row.saved) };
   },
 );

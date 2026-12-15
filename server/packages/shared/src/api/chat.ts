@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requestStatus } from '../codes.js';
 import { cursorSchema } from '../pagination.js';
-import { conversationSchema, idSchema, messageSchema, peerSummarySchema, publicUidSchema, requestPeerSchema, timeSchema } from './common.js';
+import { conversationSchema, idSchema, messageCautionSchema, messageSchema, peerSummarySchema, publicUidSchema, requestPeerSchema, timeSchema } from './common.js';
 import { uploadTargetSchema } from './photos.js';
 import { CONTROL_CHARACTERS, conversationParamsSchema } from './social.js';
 
@@ -231,13 +231,17 @@ export const sentRequestBodySchema = z.object({ request: sentRequestSchema });
  * recipient in sent). Only the inbox's sender carries the
  * {@link requestPeerSchema} keys; the sent box's recipient is a plain
  * summary. A decline is never shown to the sender: it reads as pending, and
- * as expired once a pending request would have expired.
+ * as expired once a pending request would have expired. `caution` (inbox
+ * only) is the body's for its recipient, as a message's: `harsh` for a
+ * banned term let through, else the first of money, link, contact the body
+ * matches.
  */
 export const messageRequestItemSchema = z.object({
   id: idSchema,
   peer: requestPeerSchema,
   body: z.string(),
   status: requestStatusSchema,
+  caution: messageCautionSchema.optional(),
   at: timeSchema,
 });
 export type MessageRequestItem = z.infer<typeof messageRequestItemSchema>;

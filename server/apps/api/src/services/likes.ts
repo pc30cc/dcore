@@ -23,6 +23,7 @@ import {
   readViewers,
   recordViews,
   SECOND_LOOK_TTL_SECONDS,
+  textCautionOf,
   utcDay,
   type PassedLiker,
   type PendingLikes,
@@ -31,6 +32,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
+import { harshTextOf } from './bannedTerms.js';
 import { renderCard } from './cards.js';
 import type { ConfigSnapshot } from './cfg.js';
 import { planFeature, sessionPlan } from './plans.js';
@@ -133,6 +135,13 @@ export class LikesService {
     private readonly cfg: ConfigSnapshot,
   ) {}
 
+  /** A like's comment, with its caution for the person liked (worked out on read: a like stores no flags). */
+  private comment(item: LikeItem, comment: string): void {
+    item.comment = comment;
+    const caution = textCautionOf(comment, harshTextOf(this.cfg.bannedTerms, this.request.locale));
+    if (caution) item.caution = caution;
+  }
+
   private cardDeps() {
     return { publicIds: this.app.publicIds, media: this.app.media, cities: this.app.cities, catalogue: this.cfg };
   }
@@ -187,7 +196,7 @@ export class LikesService {
       const liker = renderCard(this.cardDeps(), entry.id, card, { likesYou: true, superliked }, this.request.locale);
       const item: LikeItem = { liker, kind: superliked ? 'superlike' : 'like' };
       if (detail && detail.itemKind !== 0 && detail.itemRef) item.item = { kind: likeItemKind.name(detail.itemKind) === 'photo' ? 'photo' : 'prompt', ref: detail.itemRef };
-      if (detail?.comment) item.comment = detail.comment;
+      if (detail?.comment) this.comment(item, detail.comment);
       items.push(item);
     }
     const last = candidates.at(-1);
@@ -290,7 +299,7 @@ export class LikesService {
       const detail = details.get(entry.id);
       if (detail && seeLikes) {
         if (detail.itemKind !== 0 && detail.itemRef) item.item = { kind: likeItemKind.name(detail.itemKind) === 'photo' ? 'photo' : 'prompt', ref: detail.itemRef };
-        if (detail.comment) item.comment = detail.comment;
+        if (detail.comment) this.comment(item, detail.comment);
       }
       items.push(item);
     }

@@ -520,6 +520,41 @@ describe.skipIf(!hasInfrastructure)('automatic spam detectors (PostgreSQL, Valke
       expect(report?.evidence).toEqual({ detector: 'early_links', window: '24h', counts: { conversations: 4 }, sample: 'Or call +90 532 765 43 21' });
     });
 
+    it('counts a like whose comment holds a link or a contact as a new conversation, once it takes effect', async () => {
+      const { user, ids } = await sender('Ivy', 2);
+      const key = h.app.keys.spamEarlyLinks(user.id);
+      const targets: SeededUser[] = [];
+      for (let i = 0; i < 4; i += 1) targets.push(await seedUser(h, { name: `IvyTarget${i}` }));
+      const like = async (to: SeededUser, comment?: string) => {
+        const res = await call(h, '/v1/swipes', { method: 'POST', token: user.token, body: { swipes: [{ target: to.publicUid, action: 'like', ...(comment === undefined ? {} : { comment }) }] } });
+        expect(res.statusCode, res.body).toBe(200);
+        return res;
+      };
+      // The plan cached, as after any earlier swipe.
+      const pass = await call(h, '/v1/swipes', { method: 'POST', token: user.token, body: { swipes: [{ target: h.app.publicIds.user.encode(h.app.ids.nextId()), action: 'pass' }] } });
+      expect(pass.statusCode, pass.body).toBe(200);
+      // A plain comment and money words alone count nothing, at no statement.
+      expect(statements(await like(targets[0]!, 'Lovely smile'))).toBe(0);
+      expect(statements(await like(targets[1]!, 'usdt to my wallet'))).toBe(0);
+      expect(await h.redis.exists(key)).toBe(0);
+
+      expect(statements(await like(targets[2]!, 'More of me at ivysplace.me'))).toBe(0);
+      expect(await h.redis.pfcount(key)).toBe(1);
+      // A second like on the same person is not a new one.
+      expect(statements(await like(targets[2]!, 'Or at ivyshop.com'))).toBe(0);
+      expect(statements(await send(user, ids[0]!, 'at ivysplace.me'))).toBe(0);
+      expect(await h.redis.pfcount(key)).toBe(2);
+      expect(await reportsOf(user, 'early_links')).toEqual([]);
+
+      expect(statements(await send(user, ids[1]!, 'ivy@example.org'))).toBe(0);
+      const fourth = await like(targets[3]!, 'Call me on +90 532 765 43 21');
+      expect(statements(fourth)).toBe(1);
+      const [report, ...more] = await reportsOf(user, 'early_links');
+      expect(more).toEqual([]);
+      expect(report).toMatchObject({ reason: 4, context: 2, priority: 40, details: 'early_links: links or contacts in 4 new conversations in 24 hours' });
+      expect(report?.evidence).toEqual({ detector: 'early_links', window: '24h', counts: { conversations: 4 }, sample: 'Call me on +90 532 765 43 21' });
+    });
+
     it('counts a person once: a request with a link, then a link in the conversation it became', async () => {
       const user = await seedUser(h, { name: 'Pia' });
       const target = await seedUser(h, { name: 'PiaTarget' });

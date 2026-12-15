@@ -67,6 +67,12 @@ describe.skipIf(!hasDatabase)('social mode SQL', () => {
 
   const scalar = async <T>(text: string, params: unknown[] = []): Promise<T> => (await client.query<{ v: T }>(text, params)).rows[0]!.v;
   const listed = async (id: string) => (await scalar<number>('SELECT count(user_id)::int AS v FROM social_discovery WHERE user_id = $1', [id])) === 1;
+  /** A save that is not refused for its line's contact details. */
+  async function saveSocial(w: Parameters<typeof saveSocialProfile>[1]) {
+    const saved = await saveSocialProfile(pool, w);
+    if (saved === 'contact') throw new Error('the line was refused');
+    return saved;
+  }
 
   interface PersonOptions {
     at?: typeof HOME;
@@ -189,15 +195,30 @@ describe.skipIf(!hasDatabase)('social mode SQL', () => {
     expect(await saveSocialProfile(pool, { userId: id, on: false, purposes: null, onMap: true, line: null })).toEqual({ on: false, profile: null });
     expect(await scalar<boolean>('SELECT mode_social AS v FROM profiles WHERE user_id = $1', [id])).toBe(false);
 
-    const saved = await saveSocialProfile(pool, { userId: id, on: true, purposes: 5, onMap: false, line: 'Morning runs' });
+    const saved = await saveSocial({ userId: id, on: true, purposes: 5, onMap: false, line: 'Morning runs' });
     expect(saved?.on).toBe(true);
     expect(saved?.profile).toMatchObject({ purposes: 5, onMap: false, line: 'Morning runs', lineRejectReason: null });
     expect(await listed(id)).toBe(true);
 
-    const off = await saveSocialProfile(pool, { userId: id, on: false, purposes: null, onMap: false, line: 'Morning runs' });
+    const off = await saveSocial({ userId: id, on: false, purposes: null, onMap: false, line: 'Morning runs' });
     expect(off?.profile?.purposes).toBe(5);
     expect(await listed(id)).toBe(false);
     expect(await socialProfileOf(pool, id)).toMatchObject({ on: false, profile: { purposes: 5, line: 'Morning runs' } });
+
+    // A line with contact details: never refused while turning off or staying off; refused, nothing written, when
+    // the save turns social mode on, or changes the line while it stays on; a line kept as stored while on goes.
+    const contact = 'Call 0912 345 6789';
+    expect(await saveSocial({ userId: id, on: false, purposes: null, onMap: false, line: contact })).toMatchObject({ on: false, profile: { line: contact } });
+    expect(await saveSocialProfile(pool, { userId: id, on: true, purposes: null, onMap: false, line: contact, lineContact: true })).toBe('contact');
+    expect(await socialProfileOf(pool, id)).toMatchObject({ on: false, profile: { line: contact } });
+    expect(await listed(id)).toBe(false);
+    await saveSocial({ userId: id, on: true, purposes: null, onMap: false, line: 'Morning runs' });
+    expect(await saveSocialProfile(pool, { userId: id, on: true, purposes: 3, onMap: true, line: contact, lineContact: true })).toBe('contact');
+    expect(await socialProfileOf(pool, id)).toMatchObject({ on: true, profile: { purposes: 5, onMap: false, line: 'Morning runs' } });
+    await pool.query('UPDATE social_profiles SET line = $2 WHERE user_id = $1', [id, contact]);
+    expect(await saveSocial({ userId: id, on: true, purposes: 3, onMap: true, line: contact, lineContact: true })).toMatchObject({ on: true, profile: { purposes: 3, line: contact } });
+    expect(await saveSocial({ userId: id, on: false, purposes: null, onMap: true, line: contact, lineContact: true })).toMatchObject({ on: false });
+    expect(await listed(id)).toBe(false);
 
     expect(await saveSocialProfile(pool, { userId: '999999999', on: true, purposes: 1, onMap: true, line: null })).toBeNull();
   });
@@ -360,7 +381,7 @@ describe.skipIf(!hasDatabase)('social mode SQL', () => {
     expect(await adminClearSocialLine(pool, { userId: '999999999', reasonCode: 1, reasonText: 'x', actionId: '1', adminId: null })).toEqual({ outcome: 'missing' });
 
     // A new line forgets the reason.
-    const saved = await saveSocialProfile(pool, { userId: id, on: true, purposes: null, onMap: true, line: 'Coffee lover' });
+    const saved = await saveSocial({ userId: id, on: true, purposes: null, onMap: true, line: 'Coffee lover' });
     expect(saved?.profile).toMatchObject({ line: 'Coffee lover', lineRejectReason: null });
     expect(await adminUserSocial(pool, '999999999')).toBeNull();
   });

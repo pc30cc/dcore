@@ -1,0 +1,134 @@
+name: dependencies
+
+# Report only: nothing here fails a build. Android's resolved Gradle
+# dependencies go to the dependency graph (Dependabot alerts read it); the
+# base images the Dockerfiles name and the built API image are scanned with
+# Trivy, the results uploaded to code scanning.
+#
+# Actions are pinned by commit; the comment names the release tag.
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  schedule:
+    # Weekly, for advisories published after the last push.
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    # A pull request's graph is the dependency review's (security.yml); submissions are for branches.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: write
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      # The job's token is the submission's own input; the checkout keeps none.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+
+      - uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          build-root-directory: android
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+
+  # Every `ARG <NAME>_IMAGE=<ref>` default of deploy/docker/*.Dockerfile, so a bump there is scanned without editing this file.
+  base-images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: list
+        run: |
+          images=$(sed -nE 's/^ARG [A-Z0-9_]+_IMAGE=([^[:space:]]+)[[:space:]]*$/\1/p' deploy/docker/*.Dockerfile | sort -u | jq -Rnc '[inputs | select(length > 0)]')
+          echo "images=${images}" >> "$GITHUB_OUTPUT"
+
+  scan-base:
+    needs: base-images
+    if: needs.base-images.outputs.images != '[]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.base-images.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "category=base-image/$(printf '%s' "$IMAGE" | tr -c 'A-Za-z0-9._-' '_')" >> "$GITHUB_OUTPUT"
+
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image }}
+          scanners: vuln
+          format: sarif
+          output: trivy.sarif
+          exit-code: '0'
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: hashFiles('trivy.sarif') != ''
+        with:
+          sarif_file: trivy.sarif
+          category: ${{ steps.name.outputs.category }}
+
+  scan-api:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the API image
+        run: docker build --file deploy/docker/node.Dockerfile --target api --tag "api-scan:${GITHUB_SHA}" .
+
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: api-scan:${{ github.sha }}
+          scanners: vuln
+          format: sarif
+          output: trivy.sarif
+          exit-code: '0'
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: hashFiles('trivy.sarif') != ''
+        with:
+          sarif_file: trivy.sarif
+          category: api-image

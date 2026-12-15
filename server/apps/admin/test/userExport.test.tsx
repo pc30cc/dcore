@@ -12,13 +12,16 @@ vi.mock('../src/lib/download', async (original) => ({ ...(await original<object>
  * A person's data export on their page: the header menu's "Export data"
  * behind a confirm that names what goes in (and that the messages are left
  * out without the chat permission, the support requests without the support
- * permission), then the state on the Profile tab: preparing, ready with
+ * permission, the reports filed without the reports permission), then the
+ * state on the Profile tab: preparing, ready with
  * "Download" (a fresh link asked for each time), or failed with "Try again".
  */
 
 const exporter = adminWith([...ADMIN, 'users.export'], ['admin']);
 const chatsExporter = adminWith([...CHATS_ADMIN, 'support.read', 'users.export'], ['admin']);
 const chatsOnlyExporter = adminWith([...CHATS_ADMIN, 'users.export'], ['admin']);
+/** users.export without reports.read (nor chats or support requests). */
+const bareExporter = adminWith(['users.read', 'users.export'], ['admin']);
 const EXPORT = `/v1/admin/users/${SARA}/export`;
 const ASKED_AT = '2026-12-12T09:30:00.000Z';
 
@@ -200,6 +203,23 @@ describe('the export on the Profile tab', () => {
     const shown = await card();
     expect(within(shown).getByText('Left out')).toBeTruthy();
     expect(within(shown).getByRole('button', { name: 'Download' })).toBeTruthy();
+  });
+
+  it('says the reports filed are left out for a role that does not read reports', async () => {
+    signInAs(bareExporter);
+    renderPanel(`/users/${SARA}`, api(() => state('none')));
+    const { dialog } = await openExport();
+    expect(within(dialog).getByText('The reports the person filed are left out: your role does not read reports.')).toBeTruthy();
+  });
+
+  it('ready with the reports filed, for a role that does not read reports: no Download, and why', async () => {
+    signInAs(bareExporter);
+    renderPanel(`/users/${SARA}`, api(() => state('ready', { support: false, reports: true })));
+    const shown = await card();
+    expect(within(shown).getByText('Reports filed')).toBeTruthy();
+    expect(within(shown).getByText('Included')).toBeTruthy();
+    expect(within(shown).getByText('It holds the reports the person filed: only a role that reads reports can download it.')).toBeTruthy();
+    expect(within(shown).queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
   it('failed: Try again asks for a new one', async () => {

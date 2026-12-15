@@ -307,3 +307,15 @@ export class BannedTerms {
     return { ...base, regex: false, test: (folded) => folded.includes(term) };
   }
 }
+
+/**
+ * Whether a text read without stored flags (a like's comment, a like note)
+ * holds a term of the messages scope, of any severity: what makes its
+ * caution `harsh`. The writer's language is not known on read, so a term of
+ * Latin letters bound to a language applies in the reader's (`locale`).
+ * Undefined when there is no term to look for.
+ */
+export function harshTextOf(terms: BannedTerms | null | undefined, locale: string | null): ((text: string) => boolean) | undefined {
+  if (!terms || terms.size === 0) return undefined;
+  return (text) => terms.severity(text, 'messages', locale) >= 1;
+}

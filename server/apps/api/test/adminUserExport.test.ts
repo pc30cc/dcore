@@ -25,30 +25,32 @@ import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_EXPORT_EVERY_MS, adminExportRepeatOf, adminExportShownOf, adminExportStateOf } from '../src/routes/adminUserExport.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, seedAdmin, signIn, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 import { grantPastRules } from './systemSupport.js';
 
 /**
  * A person's data exported by an admin: `POST /v1/admin/users/{id}/export`
- * (one statement, the audit row; the same request with the same contents
+ * (one statement, the audit row, and one more for the person's account
+ * view when it is not cached; the same request with the same contents
  * within two minutes gets the same export, other contents get one of their
  * own; one a person an hour for each contents, 20 a day per admin, the count
  * given back whenever the export is not queued or the worker gives it up; a
  * deleted account refused) and `GET` (no statement for the state; a download
  * link signed for a minute on asking, one audit row each). The messages go
  * in only for an admin holding `users.chats`, the support requests only for
- * one holding `support.read`, and a link to an archive is signed only for a
- * reader who holds what it needs. The worker's job runs in this process on
+ * one holding `support.read`, the reports filed only for one holding
+ * `reports.read`, and a link to an archive is signed only for a reader who
+ * holds what it needs. The worker's job runs in this process on
  * the same database, Valkey and object store.
  */
 
 const ADMIN_IP = '93.184.216.34';
 const USER_TARGET = 1;
-/** The contents of an export the admin role asks for (users.chats and support.read), and of one a bare exporter asks for. */
+/** The contents of an export the admin role asks for (users.chats, support.read and reports.read), and of one a bare exporter asks for. */
 const FULL = 'm1s1';
-const BARE = 'm0s0';
+const BARE = 'm0s0r0';
 
 /** The names in an archive and its JSON entries, read back through its central directory. */
 function zipEntries(archive: Uint8Array): Map<string, Buffer> {
@@ -149,6 +151,8 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
   let exporter: AdminSession;
   /** A role granted users.read, users.export and support.read. */
   let supportExporter: AdminSession;
+  /** A role granted users.read, users.export and reports.read. */
+  let reportsExporter: AdminSession;
   let moderator: AdminSession;
   let exporterRole = 0;
 
@@ -164,9 +168,12 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     await grantPastRules(db, exporterRole, ['users.read', 'users.export']);
     await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (62, 'support_exporter', '{"en": "Support exporter"}') ON CONFLICT (key) DO NOTHING`);
     await grantPastRules(db, 62, ['users.read', 'users.export', 'support.read']);
+    await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (63, 'reports_exporter', '{"en": "Reports exporter"}') ON CONFLICT (key) DO NOTHING`);
+    await grantPastRules(db, 63, ['users.read', 'users.export', 'reports.read']);
     await h.app.adminAuth.roles.reload();
     exporter = await exporterSession();
     supportExporter = await adminAs(h, 'support_exporter');
+    reportsExporter = await adminAs(h, 'reports_exporter');
     const config = loadWorkerConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
@@ -293,17 +300,19 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
 
   it('asks in one statement, audited and queued for the worker’s admin mode; the same request within two minutes gets it back', async () => {
     const user = await person('Export Subject');
+    // The person's account view cached (read for the names of their cities), as once they used the app.
+    expect((await call(h, '/v1/me', { token: user.token })).statusCode).toBe(200);
     const first = await ask(user);
     const exportId = started(first);
     expect(statements(first)).toBe(1);
     const rows = await auditRows(db, { action: 'user.export', targetType: USER_TARGET, targetId: user.id });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ admin_id: chats.account.id, session_id: chats.sessionId, ip: ADMIN_IP, detail: { exportId, messages: true, support: true } });
-    expect(await exportJobs()).toEqual([{ id: `export.${exportId}`, data: { userId: user.id, exportId, admin: { adminId: chats.account.id, messages: true, support: true } } }]);
+    expect(rows[0]).toMatchObject({ admin_id: chats.account.id, session_id: chats.sessionId, ip: ADMIN_IP, detail: { exportId, messages: true, support: true, reports: true } });
+    expect(await exportJobs()).toEqual([{ id: `export.${exportId}`, data: { userId: user.id, exportId, admin: { adminId: chats.account.id, messages: true, support: true, reports: true } } }]);
     expect(jobs.jobs.at(-1)!.options).toEqual({ attempts: 8, backoffMs: 30_000 });
     // The request, with the admin's name from the audit row's statement; the person's own export untouched.
     const requested = parseAdminExportRequest(await h.redis.get(requestKey(user)));
-    expect(requested).toEqual({ id: exportId, by: { id: chats.account.id, name: await displayName(chats) }, m: true, s: true });
+    expect(requested).toEqual({ id: exportId, by: { id: chats.account.id, name: await displayName(chats) }, m: true, s: true, r: true });
     expect(await h.redis.ttl(requestKey(user))).toBeGreaterThan(ADMIN_EXPORT_RECORD_SECONDS - 60);
     expect(await h.redis.exists(h.app.keys.exportRequest(user.id), h.app.keys.exportReady(user.id))).toBe(0);
     // Again, by anyone allowed whose permissions put in the same contents: the same export, at no statement, nothing more written or queued.
@@ -316,6 +325,13 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect(await exportJobs()).toHaveLength(1);
     // The answers name the export only, never the person's internal id.
     expect(first.body).not.toContain(user.id);
+
+    // A view not cached: read once more.
+    const cold = await person('Export Subject Cold');
+    await h.app.account.changed(cold.id);
+    const read = await ask(cold);
+    started(read);
+    expect(statements(read)).toBe(2);
   });
 
   it('starts one export when two admins ask at once for the same contents, and gives the loser’s count back', async () => {
@@ -342,10 +358,10 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     const fullSecond = started(await ask(two, chats));
     expect(fullSecond).not.toBe(bareFirst);
     expect(await exportJobs()).toEqual([
-      { id: `export.${full}`, data: { userId: one.id, exportId: full, admin: { adminId: chats.account.id, messages: true, support: true } } },
-      { id: `export.${bare}`, data: { userId: one.id, exportId: bare, admin: { adminId: bareExporter.account.id, messages: false, support: false } } },
-      { id: `export.${bareFirst}`, data: { userId: two.id, exportId: bareFirst, admin: { adminId: bareExporter.account.id, messages: false, support: false } } },
-      { id: `export.${fullSecond}`, data: { userId: two.id, exportId: fullSecond, admin: { adminId: chats.account.id, messages: true, support: true } } },
+      { id: `export.${full}`, data: { userId: one.id, exportId: full, admin: { adminId: chats.account.id, messages: true, support: true, reports: true } } },
+      { id: `export.${bare}`, data: { userId: one.id, exportId: bare, admin: { adminId: bareExporter.account.id, messages: false, support: false, reports: false } } },
+      { id: `export.${bareFirst}`, data: { userId: two.id, exportId: bareFirst, admin: { adminId: bareExporter.account.id, messages: false, support: false, reports: false } } },
+      { id: `export.${fullSecond}`, data: { userId: two.id, exportId: fullSecond, admin: { adminId: chats.account.id, messages: true, support: true, reports: true } } },
     ]);
     for (const user of [one, two]) {
       expect(parseAdminExportRequest(await h.redis.get(requestKey(user, FULL)))).toMatchObject({ m: true, s: true });
@@ -402,17 +418,26 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
   it('puts the messages and support requests in only for an admin holding users.chats and support.read, and signs a link to them only for such a reader', async () => {
     const user = await person('Export Without Chats');
     const exportId = started(await ask(user, exporter));
-    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId, messages: false, support: false });
-    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId, admin: { adminId: exporter.account.id, messages: false, support: false } });
+    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId, messages: false, support: false, reports: false });
+    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId, admin: { adminId: exporter.account.id, messages: false, support: false, reports: false } });
     expect(stateOf(await look(user, exporter))).toMatchObject({ status: 'pending', exportId, messages: false, support: false });
     await runQueued(exportId);
     const own = stateOf(await look(user, exporter, '?link=true'), 1);
     expect(own).toMatchObject({ status: 'ready', messages: false, support: false });
     expect(own.url).toContain(`admin-exports/${exportId}.zip`);
-    // A role with users.read and users.export only: neither messages.json nor support.json, and about.json says so.
+    // A role with users.read and users.export only: no messages.json, support.json or reports.json, and about.json says so.
     const entries = await archiveOf(exportId);
-    expect([...entries.keys()].filter((name) => name.endsWith('.json')).sort()).toEqual(['about.json', 'account.json', 'conversations.json', 'purchases.json']);
-    expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: false, support: false });
+    expect([...entries.keys()].filter((name) => name.endsWith('.json')).sort()).toEqual([
+      'about.json',
+      'account.json',
+      'blocks.json',
+      'conversations.json',
+      'moderation.json',
+      'profile.json',
+      'purchases.json',
+      'social.json',
+    ]);
+    expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: false, support: false, reports: false });
 
     // One with the messages, asked by the admin role: no link for the exporter.
     const other = await person('Export With Chats');
@@ -432,8 +457,8 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
   it('puts the support requests in for a role holding support.read, and signs a link to them only for such a reader', async () => {
     const user = await person('Export With Support');
     const exportId = started(await ask(user, supportExporter));
-    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId, admin: { adminId: supportExporter.account.id, messages: false, support: true } });
-    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId, messages: false, support: true });
+    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId, admin: { adminId: supportExporter.account.id, messages: false, support: true, reports: false } });
+    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId, messages: false, support: true, reports: false });
     await runQueued(exportId);
     const entries = await archiveOf(exportId);
     expect([...entries.keys()]).toContain('support.json');
@@ -452,6 +477,34 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect(stateOf(await look(user, chats, '?link=true'), 1).url).toContain(`admin-exports/${exportId}.zip`);
   });
 
+  it('puts the reports filed in for a role holding reports.read, and signs a link to them only for such a reader', async () => {
+    const user = await person('Export With Reports');
+    const named = await person('Export Reported');
+    await db.sql.query(`INSERT INTO reports (id, target_id, reporter_id, context, reason, status, details) VALUES (id_next(), $1, $2, 1, 2, 1, 'words of the filer')`, [named.id, user.id]);
+    const exportId = started(await ask(user, reportsExporter));
+    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId, admin: { adminId: reportsExporter.account.id, messages: false, support: false, reports: true } });
+    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId, messages: false, support: false, reports: true });
+    expect(parseAdminExportRequest(await h.redis.get(requestKey(user, 'm0s0')))).toMatchObject({ id: exportId, m: false, s: false, r: true });
+    await runQueued(exportId);
+    const entries = await archiveOf(exportId);
+    expect([...entries.keys()]).toContain('reports.json');
+    expect(entries.get('reports.json')!.toString('utf8')).toContain('words of the filer');
+    expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: false, support: false, reports: true });
+    // The bare exporter (users.export without reports.read) reads this one, and gets no link to it.
+    expect(stateOf(await look(user, exporter))).toMatchObject({ status: 'ready', exportId, messages: false, support: false, reports: true });
+    const refused = await look(user, exporter, '?link=true');
+    expect(refused.statusCode).toBe(403);
+    expect(statements(refused)).toBe(0);
+    expect(problem(refused)).toEqual({ code: 'forbidden', reason: 'reports_restricted' });
+    expect(refused.body).not.toContain('admin-exports');
+    expect(await auditRows(db, { action: 'user.export_link', targetId: user.id })).toEqual([]);
+    expect(stateOf(await look(user, reportsExporter, '?link=true'), 1).url).toContain(`admin-exports/${exportId}.zip`);
+    // Its own export holds none.
+    const bareExport = started(await ask(user, exporter));
+    await runQueued(bareExport);
+    expect([...(await archiveOf(bareExport)).keys()]).not.toContain('reports.json');
+  });
+
   it('reads where it is at no statement, and signs a one-minute link on asking, one audit row each', async () => {
     const user = await person('Export Reader');
     expect(stateOf(await look(user))).toEqual({ status: 'none' });
@@ -464,6 +517,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
       requestedBy: { id: String(chats.account.id), displayName: await displayName(chats) },
       messages: true,
       support: true,
+      reports: true,
     });
     // A link is not handed out before the archive is stored.
     expect(stateOf(await look(user, chats, '?link=true')).url).toBeUndefined();

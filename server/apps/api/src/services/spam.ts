@@ -103,10 +103,10 @@ export class SpamDetectors {
   }
 
   /**
-   * After a text with a link or a contact went into a new conversation, or
-   * as a message request: early links when it took the person's count of
-   * such people (the other person of the conversation, the request's
-   * target) to the threshold, or past it.
+   * After a text with a link or a contact went into a new conversation, as
+   * a message request or as a like's comment: early links when it took the
+   * person's count of such people (the other person of the conversation, the
+   * request's or the like's target) to the threshold, or past it.
    */
   async earlyLinks(userId: string, conversations: number, text: string): Promise<void> {
     const threshold = this.app.cfg.get().app.spam.earlyLinks.conversations;

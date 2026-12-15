@@ -243,6 +243,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/banned-terms', '201', true],
   ['PATCH', '/v1/admin/banned-terms/{id}', '200', true],
   ['DELETE', '/v1/admin/banned-terms/{id}', '204', false],
+  ['POST', '/v1/admin/terms/starter', '200', true],
   ['GET', '/v1/admin/device-bans', '200', true],
   ['POST', '/v1/admin/device-bans/search', '200', true],
   ['POST', '/v1/admin/device-bans', '201', true],

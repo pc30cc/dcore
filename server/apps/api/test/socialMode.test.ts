@@ -12,7 +12,7 @@ import {
   socialWavesPageSchema,
   userChannel,
 } from '@app/shared';
-import { FakeRealtimePublisher, cellCentre, cellDisk, cellIdToHex, homeCell, parentCell, utcDay } from '@app/shared/server';
+import { FakeRealtimePublisher, cellCentre, cellDisk, cellIdToHex, holdsContactDetails, homeCell, parentCell, utcDay } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -176,6 +176,16 @@ describe.skipIf(!hasInfrastructure)('social mode', () => {
     await setAppConfig(h, 'social.settings', SETTINGS);
     await refused({ on: true, purposes: [1], line: 'visit scamlink now', onMap: true }, 422, 'line_rejected');
     expect((await call(h, '/v1/me/social', { token: me.token })).json()).toMatchObject({ line: 'Coffee after work?' });
+    // A link or a contact: refused with the reason and the field named; money words alone are let through.
+    for (const line of ['See ava.example.com', 'Call 0912 345 6789', 'ava@example.org', 'https://example.org/ava']) {
+      const res = await put({ on: true, purposes: [1, 2], line, onMap: false });
+      expect(res.statusCode, line).toBe(422);
+      expect(problemExt('line_rejected', res.json()), line).toMatchObject({ reason: 'contact', errors: [{ pointer: '/line', code: 'contact' }] });
+    }
+    expect((await call(h, '/v1/me/social', { token: me.token })).json()).toMatchObject({ line: 'Coffee after work?' });
+    const money = await put({ on: true, purposes: [1, 2], line: 'Coffee is on me, cash or usdt', onMap: false });
+    expect(money.statusCode, money.body).toBe(200);
+    expect(money.json()).toMatchObject({ line: 'Coffee is on me, cash or usdt' });
 
     // Off: out of the lists at once, the purposes kept for next time (none given keeps them), the line cleared.
     const off = await put({ on: false, purposes: [], onMap: true });
@@ -190,6 +200,41 @@ describe.skipIf(!hasInfrastructure)('social mode', () => {
 
   // ─── The map ───
 
+
+  it('refuses a link or a contact in a line changed, or in a save that turns social mode on: a stored one is saved again unchanged, and social mode turns off', async () => {
+    // Stored before contact details were refused (written here by hand).
+    const stored = 'Telegram: @hal_runs';
+    expect(holdsContactDetails(stored)).toBe(true);
+    const me = await person({ name: 'Hal', purposes: 3, line: stored });
+    const put = (body: Record<string, unknown>) => call(h, '/v1/me/social', { method: 'PUT', token: me.token, body });
+    const lineNow = async () => (await row<{ line: string | null }>(db, `SELECT line FROM social_profiles WHERE user_id = $1`, [me.id])).line;
+    const contact = (res: Awaited<ReturnType<typeof put>>) => {
+      expect(res.statusCode, res.body).toBe(422);
+      expect(problemExt('line_rejected', res.json())).toMatchObject({ reason: 'contact', errors: [{ pointer: '/line', code: 'contact' }] });
+    };
+    await warm(me);
+
+    // Saved again as it is (another switch changed), in the one statement.
+    const again = await put({ on: true, purposes: [1, 2], line: stored, onMap: false });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(statements(again)).toBe(1);
+    expect(again.json()).toEqual({ on: true, purposes: [1, 2], line: stored, onMap: false });
+    // Changed to another line with a contact: refused, nothing written.
+    contact(await put({ on: true, purposes: [1, 2], line: 'Call 0912 345 6789', onMap: false }));
+    expect(await lineNow()).toBe(stored);
+    // Turned off with it: never refused.
+    const off = await put({ on: false, purposes: [1, 2], line: stored, onMap: false });
+    expect(off.statusCode, off.body).toBe(200);
+    expect(off.json()).toMatchObject({ on: false, line: stored });
+    // Turned on again with it: refused (the line is shown again), still off; with another line it goes.
+    contact(await put({ on: true, purposes: [1, 2], line: stored, onMap: false }));
+    expect((await call(h, '/v1/me/social', { token: me.token })).json()).toMatchObject({ on: false, line: stored });
+    const on = await put({ on: true, purposes: [1, 2], line: 'Runs by the river', onMap: false });
+    expect(on.statusCode, on.body).toBe(200);
+    expect(on.json()).toMatchObject({ on: true, line: 'Runs by the river' });
+    contact(await put({ on: true, purposes: [1, 2], line: 'Runs, call 0912 345 6789', onMap: false }));
+    expect(await lineNow()).toBe('Runs by the river');
+  });
   it('answers the map from the snapshot at the box resolution, with the viewer’s own r5 centre, without a statement once cached', async () => {
     const viewer = await person({ name: 'Map' });
     const off = await person({ name: 'Off', social: false });

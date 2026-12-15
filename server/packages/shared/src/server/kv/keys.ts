@@ -104,7 +104,7 @@ export function createKeys(prefix: string) {
     /** The export once its archive is stored (kv-core, set by the worker: its id and when its link runs out). */
     exportReady: (uid: string | bigint) => k('exp', 'r', uid),
     /**
-     * An admin's export of the person, one per set of contents (`contents`: `m<0|1>s<0|1>`, see
+     * An admin's export of the person, one per set of contents (`contents`: `m<0|1>s<0|1>[r0]`, see
      * `adminExportContentsKey`; kv-core, set by the API: the request, who asked, what goes in, earlier ones still kept).
      */
     adminExportRequest: (uid: string | bigint, contents: string) => k('exp', 'a', uid, contents),

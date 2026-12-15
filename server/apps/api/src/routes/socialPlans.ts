@@ -55,7 +55,7 @@ import { HttpProblem } from '../lib/problem.js';
 import { activeAccount, type ActiveAccount } from '../services/active.js';
 import { requireScope } from '../services/session.js';
 import { announceSocialMatch } from '../services/socialMatch.js';
-import { enabledPurposeIds, renderSocialCard, renderSocialPlan, socialPlansOpen, type SocialPlanView, type SocialSettings } from '../services/socialMode.js';
+import { enabledPurposeIds, refuseSocialContact, renderSocialCard, renderSocialPlan, socialPlansOpen, type SocialPlanView, type SocialSettings } from '../services/socialMode.js';
 
 /**
  * Social plans, for an active account in social mode (409 `social_off`
@@ -68,10 +68,13 @@ import { enabledPurposeIds, renderSocialCard, renderSocialPlan, socialPlansOpen,
  *                                                one statement
  *   GET    /v1/social/plans/mine                 hosted and asked-to-join plans not ended (1 statement, and the
  *                                                missing cards)
- *   POST   /v1/social/plans                      a plan (1 statement); 422 field_invalid, 422 line_rejected, 429
- *                                                quota_exceeded (`social_plans`), 403 location_required
+ *   POST   /v1/social/plans                      a plan (1 statement); 422 field_invalid, 422 line_rejected (a banned
+ *                                                term; `reason` `contact` with a pointer at /title or /note for a
+ *                                                link or a contact), 429 quota_exceeded (`social_plans`), 403
+ *                                                location_required
  *   DELETE /v1/social/plans/{id}                 the host cancels (1 statement); the guests going are pushed
- *   POST   /v1/social/plans/{id}/requests        ask to join (1 statement); 404, 409 plan_full, 409
+ *   POST   /v1/social/plans/{id}/requests        ask to join (1 statement); 422 line_rejected (as a plan's texts, at
+ *                                                /message), 404, 409 plan_full, 409
  *                                                already_requested, 429 quota_exceeded (`social_plan_requests`);
  *                                                the host pushed at most once an hour per plan
  *   DELETE /v1/social/plans/{id}/requests        withdraw a pending request (1 statement); 409 conflict once answered
@@ -386,6 +389,8 @@ export const socialPlansRoutes: FastifyPluginAsyncZod = async (app) => {
       if (terms.severity(body.title, 'about', locales) >= 2 || (body.note !== undefined && terms.severity(body.note, 'about', locales) >= 2)) {
         throw new HttpProblem('line_rejected', { detail: 'This text cannot be used.' });
       }
+      refuseSocialContact(body.title, '/title', 'A title cannot hold a link or a contact.');
+      refuseSocialContact(body.note, '/note', 'A note cannot hold a link or a contact.');
 
       const planId = nextId(app);
       const posted = await scrubbed(() =>
@@ -492,6 +497,7 @@ export const socialPlansRoutes: FastifyPluginAsyncZod = async (app) => {
         if (app.cfg.get().bannedTerms.severity(message, 'about', [request.locale, account.view.locale]) >= 2) {
           throw new HttpProblem('line_rejected', { detail: 'This text cannot be used.' });
         }
+        refuseSocialContact(message, '/message', 'A message cannot hold a link or a contact.');
       }
       const now = Date.now();
       const quotaKey = app.keys.quota('plan_requests', userId, utcDay(now));

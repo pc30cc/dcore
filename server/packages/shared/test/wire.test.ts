@@ -28,6 +28,9 @@ import {
   problemSchemaFor,
   pushDataSchema,
   pushPayload,
+  likeItemSchema,
+  messageRequestItemSchema,
+  realtimePayloads,
   realtimeEnvelope,
   realtimeTokenSchema,
   smsProvidersFor,
@@ -68,6 +71,14 @@ describe('problems with extension members', () => {
     expect(() => problemSchemaFor('text_refused').parse({ ...named, reason: 'money' })).toThrow();
   });
 
+  it('gives line_rejected an optional reason, contact only, with the field it names', () => {
+    const errors = [{ in: 'body' as const, pointer: '/note', code: 'contact', message: 'x' }];
+    const named = problem('line_rejected', { detail: 'x', errors, extensions: { reason: 'contact' } });
+    expect(problemSchemaFor('line_rejected').parse(named)).toMatchObject({ code: 'line_rejected', status: 422, reason: 'contact', errors });
+    expect(problemSchemaFor('line_rejected').parse(problem('line_rejected', { detail: 'x' }))).not.toHaveProperty('reason');
+    expect(() => problemSchemaFor('line_rejected').parse({ ...named, reason: 'banned_term' })).toThrow();
+  });
+
   it('gives field_invalid an optional reason, job_incomplete only', () => {
     const errors = [{ in: 'body' as const, pointer: '/jobTitle', code: 'job_incomplete', message: 'x' }];
     const named = problem('field_invalid', { detail: 'x', errors, extensions: { reason: 'job_incomplete' } });
@@ -78,6 +89,27 @@ describe('problems with extension members', () => {
 
   it('never lets an extension replace a standard member', () => {
     expect(() => problem('maintenance', { extensions: { status: 200 } })).toThrow(TypeError);
+  });
+});
+
+describe('cautions outside a conversation', () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const peer = { id: 'ek7mb2qz5rwyd', name: 'Sahar', photo: null, verified: false };
+  const request = { id: '1287390234923435001', peer, body: 'Text me on Telegram', status: 'pending', at };
+
+  it('lets a request item, the request event and a like item carry one of the four cautions, or none', () => {
+    for (const caution of ['harsh', 'money', 'link', 'contact'] as const) {
+      expect(messageRequestItemSchema.parse({ ...request, caution }).caution).toBe(caution);
+      expect(realtimePayloads.request.parse({ request: { id: request.id, from: peer, body: request.body, caution, at } }).request.caution).toBe(caution);
+      expect(likeItemSchema.parse({ kind: 'like', comment: 'Hi', caution }).caution).toBe(caution);
+    }
+    expect(messageRequestItemSchema.parse(request)).not.toHaveProperty('caution');
+    expect(likeItemSchema.parse({ kind: 'like', comment: 'Hi' })).not.toHaveProperty('caution');
+  });
+
+  it('refuses a caution it does not know', () => {
+    expect(() => messageRequestItemSchema.parse({ ...request, caution: 'spam' })).toThrow();
+    expect(() => likeItemSchema.parse({ kind: 'like', comment: 'Hi', caution: 'rude' })).toThrow();
   });
 });
 

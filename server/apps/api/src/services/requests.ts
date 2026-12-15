@@ -8,6 +8,7 @@ import {
   realtimeEnvelope,
   wireTime,
   type Conversation,
+  type MessageCaution,
   type MessageRequestCreate,
   type MessageRequestsPage,
   type RequestPeer,
@@ -15,6 +16,7 @@ import {
 } from '@app/shared';
 import {
   announceMatch,
+  cautionOf,
   chatKeys,
   earlyLinkText,
   holdDirectWrites,
@@ -28,8 +30,11 @@ import {
   noteMessage,
   parseCardSource,
   peerSummaryOf,
+  preparePatternText,
   releaseDirectWrites,
   SEND_RECORD_TTL_SECONDS,
+  textCautionOf,
+  unaskedFlagsOf,
   useCounter,
   utcDay,
   type CardSource,
@@ -65,6 +70,12 @@ import { SpamDetectors } from './spam.js';
  * link or a contact adds its target to the sender's early-links count in the
  * step that keeps the retry record (no statement).
  *
+ * The body is screened as a message is, without a question: a banned term
+ * of the messages scope of severity 3 refuses it, 1 or 2 stores it risky and
+ * harsh, a risky pattern risky ({@link unaskedFlagsOf}); the flags are
+ * stored with the request and give its `caution` to the recipient (the inbox,
+ * the `request` event) and to the first message of an accept.
+ *
  * The inbox shows each sender with what their card would show the
  * recipient: the age and the rounded distance by the card's own rules
  * ({@link cardAge}, {@link cardDistance}), and `superliked` for a pending
@@ -90,6 +101,16 @@ function nextUtcMidnight(now: number): number {
 
 function budget(request: FastifyRequest, statements: number): void {
   if (request.pgTally?.budget !== undefined) request.pgTally.budget += statements;
+}
+
+/**
+ * A request body's caution for its recipient, from the flags it was screened with (as a text message's). A
+ * request stored before its flags were kept (flags 0) is worked out from its body's patterns (no banned term:
+ * that would need the matcher's terms at the send).
+ */
+function requestCautionOf(flags: number, body: string): MessageCaution | undefined {
+  if (flags === 0) return textCautionOf(body);
+  return cautionOf({ kind: KIND.text, flags, body });
 }
 
 /** A request's sender as the recipient sees them: the summary, the card's age and distance, and a pending super like. */
@@ -140,7 +161,10 @@ export class RequestService {
     if (body.body.length > cfg.app['chat.max_body_chars'] && [...body.body].length > cfg.app['chat.max_body_chars']) {
       throw new HttpProblem('field_invalid', { detail: `At most ${cfg.app['chat.max_body_chars']} characters.` });
     }
-    if (cfg.bannedTerms.severity(body.body, 'messages', this.request.locale) >= 3) throw new HttpProblem('message_refused');
+    const severity = cfg.bannedTerms.severity(body.body, 'messages', this.request.locale);
+    if (severity >= 3) throw new HttpProblem('message_refused');
+    const patterns = preparePatternText(body.body);
+    const flags = unaskedFlagsOf(severity, patterns);
 
     const now = Date.now();
     const day = utcDay(now);
@@ -187,6 +211,7 @@ export class RequestService {
         ledgerId,
         store: account.session.storeCode ?? 0,
         crossStore: cfg.app['billing.cross_store_entitlements'],
+        flags,
       });
     } catch (error) {
       await giveBack();
@@ -213,14 +238,14 @@ export class RequestService {
     };
     // The record and, for a text with a link or a contact (never a test account's), the target joining the
     // sender's early-links count: one step. A failure is logged; the request is sent.
-    const early = !account.test && earlyLinkText(body.body);
+    const early = !account.test && earlyLinkText(patterns);
     const earlyCount = await keepSentRequest(app.redis, app.keys, { key: onceKey, value: JSON.stringify(sent), ttlSeconds: SEND_RECORD_TTL_SECONDS }, early ? { userId, targetId } : undefined).catch(
       (error: unknown) => {
         this.log.warn({ err: error }, 'request: record or early-links count not kept');
         return 0;
       },
     );
-    if (outcome.told) await this.tell(userId, targetId, sent, cfg.app['likes.window_days']);
+    if (outcome.told) await this.tell(userId, targetId, sent, flags, cfg.app['likes.window_days']);
     // Early links are looked at only when this request took the count to a new target at or past the threshold.
     if (earlyCount > 0) await new SpamDetectors(app, this.request).earlyLinks(userId, earlyCount, body.body);
     return { request: sent, replayed: false };
@@ -233,7 +258,7 @@ export class RequestService {
    * recipient may no longer see sends no event at all, as their inbox no
    * longer lists the request.
    */
-  private async tell(userId: string, targetId: string, sent: SentRequest, likesWindowDays: number): Promise<void> {
+  private async tell(userId: string, targetId: string, sent: SentRequest, flags: number, likesWindowDays: number): Promise<void> {
     const { app } = this;
     if (app.realtime) {
       try {
@@ -241,10 +266,11 @@ export class RequestService {
         const sender = await requestSender(app.pg, userId, targetId, likesWindowDays);
         const card = sender.visible ? parseCardSource(sender.card) : null;
         if (card) {
+          const caution = requestCautionOf(flags, sent.body);
           await app.realtime.publish(
             userChannel(app.publicIds.user.encode(targetId)),
             realtimeEnvelope('request', sent.id, Date.now(), {
-              request: { id: sent.id, from: requestPeerOf(this.render(), userId, card, sender), body: sent.body, at: sent.at },
+              request: { id: sent.id, from: requestPeerOf(this.render(), userId, card, sender), body: sent.body, ...(caution ? { caution } : {}), at: sent.at },
             }),
           );
         }
@@ -272,11 +298,13 @@ export class RequestService {
     for (const row of page) {
       const card = row.visible ? parseCardSource(row.peerCard) : null;
       if (!card) continue;
+      const caution = box === 'inbox' ? requestCautionOf(row.flags, row.body) : undefined;
       items.push({
         id: row.id,
         peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row) : peerSummaryOf(this.render(), row.peerId, card),
         body: row.body,
         status: requestStatus.name(row.status),
+        ...(caution ? { caution } : {}),
         at: wireTime(idTime(row.id)),
       });
     }
@@ -302,7 +330,7 @@ export class RequestService {
     const state = { id: m.id, lo: m.lo, hi: m.hi, state: m.state, flags: m.flags, source: m.source, createdMs: idTime(m.id).getTime() };
     const fromId = outcome.fromId;
     // No first message to show: an accept repeated after it worked, whose message is not stored.
-    const first = outcome.messageId ? { id: outcome.messageId, matchId: m.id, senderId: fromId, refId: null, kind: KIND.text, flags: 0, body: outcome.body } : null;
+    const first = outcome.messageId ? { id: outcome.messageId, matchId: m.id, senderId: fromId, refId: null, kind: KIND.text, flags: outcome.flags, body: outcome.body } : null;
     let announced = true;
     try {
       announced = await announceMatch(app.redis, app.keys, state);

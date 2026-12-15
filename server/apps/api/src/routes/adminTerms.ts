@@ -1,15 +1,27 @@
-import { adminBannedTermList, adminCreateBannedTerm, adminDeleteBannedTerm, adminUpdateBannedTerm, hasSqlState, SqlState, type AdminBannedTermRow, type BannedTermInput } from '@app/db';
+import {
+  adminBannedTermList,
+  adminBannedTermStarterLoad,
+  adminCreateBannedTerm,
+  adminDeleteBannedTerm,
+  adminUpdateBannedTerm,
+  hasSqlState,
+  SqlState,
+  type AdminBannedTermRow,
+  type BannedTermInput,
+} from '@app/db';
 import {
   adminBannedTermCreateSchema,
   adminBannedTermListQuerySchema,
   adminBannedTermPageSchema,
   adminBannedTermResultSchema,
   adminBannedTermUpdateSchema,
+  adminTermStarterResultSchema,
   bannedTermMatch,
   bannedTermScope,
   bannedTermSeverity,
   idSchema,
   isLocale,
+  STARTER_TERMS,
   toBitmask,
   wireTime,
   type AdminBannedTerm,
@@ -34,6 +46,7 @@ import { adminIdOf } from './adminAuth.js';
  *   POST   /v1/admin/banned-terms            { term, match, severity, scope, locale?, active? } → 201
  *   PATCH  /v1/admin/banned-terms/{id}       any of those
  *   DELETE /v1/admin/banned-terms/{id}       → 204
+ *   POST   /v1/admin/terms/starter           the starter terms that are missing (second factor)
  *
  * A pattern is RE2 syntax, run by a linear-time engine; it is checked
  * before it is stored ({@link checkTerm}: the supported subset, its size,
@@ -77,6 +90,25 @@ function checked(term: string, matchKind: number, pointer = '/term'): void {
 }
 
 const exists = () => adminConflict('term_exists', 'This term exists.');
+
+/**
+ * The starter list as the create path writes it, each term checked by the
+ * same rule ({@link checkTerm}); a term the list broke is a 422 here, before
+ * anything is written.
+ */
+function starterTermRows(): Omit<BannedTermInput, 'active'>[] {
+  return STARTER_TERMS.map((entry, i) => {
+    const matchKind = bannedTermMatch.code(entry.match);
+    checked(entry.term, matchKind, `/${i}/term`);
+    return {
+      term: entry.term,
+      matchKind,
+      severity: bannedTermSeverity.code(entry.severity),
+      scope: toBitmask(entry.scope.map((name) => bannedTermScope.code(name))),
+      locale: entry.locale,
+    };
+  });
+}
 
 /** After the commit: every process loads the terms again (this one too, by the same message). */
 async function announce(app: FastifyInstance, request: FastifyRequest): Promise<SideEffects> {
@@ -141,6 +173,31 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       const sideEffects = await announce(app, request);
       return reply.code(201).send({ term: termOf(row), sideEffects });
+    },
+  );
+
+  app.post(
+    '/v1/admin/terms/starter',
+    {
+      preHandler: [write, app.requireMfa],
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Add the starter terms that are missing', response: { 200: adminTermStarterResultSchema } },
+    },
+    async (request) => {
+      const rows = starterTermRows();
+      const adminId = adminIdOf(request);
+      const added = await adminWrite(app, request, async (tx, trail) => {
+        const loaded = await adminBannedTermStarterLoad(tx, { terms: rows, adminId });
+        if (loaded.length === 0) {
+          trail.unchanged();
+          return loaded;
+        }
+        trail.record({ action: 'safety.terms_starter_load', target: 'none', detail: { added: loaded.length, skipped: rows.length - loaded.length } });
+        return loaded;
+      });
+      // Announced as a panel save of terms is: every process loads them again.
+      const sideEffects: SideEffects = added.length > 0 ? await announce(app, request) : 'done';
+      return { terms: added.map(termOf), skipped: rows.length - added.length, sideEffects };
     },
   );
 

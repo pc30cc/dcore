@@ -702,8 +702,9 @@ export const adminUserExportQuerySchema = z.object({ link: z.enum(['true', 'fals
  * `none`: none, or its archive is gone; `pending`: being built; `ready`:
  * stored until `expiresAt`, with `url` (valid until `urlExpiresAt`) only when
  * a link was asked for and the reader may open what is in it; `failed`: given
- * up. `requestedBy`: the admin who asked; `messages` and `support`: whether
- * the archive holds the person's messages and their support requests.
+ * up. `requestedBy`: the admin who asked; `messages`, `support` and
+ * `reports`: whether the archive holds the person's messages, their support
+ * requests and the reports they filed.
  */
 export const adminUserExportStatusSchema = z
   .object({
@@ -713,6 +714,7 @@ export const adminUserExportStatusSchema = z
     requestedBy: adminRefSchema.optional(),
     messages: z.boolean().optional(),
     support: z.boolean().optional(),
+    reports: z.boolean().optional(),
     url: httpUrl.optional(),
     urlExpiresAt: timeSchema.optional(),
     expiresAt: timeSchema.optional(),

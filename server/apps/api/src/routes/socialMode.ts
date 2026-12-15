@@ -21,7 +21,7 @@ import {
   type SocialCard,
   type SocialProfile,
 } from '@app/shared';
-import { cellCentre, cellResolution, hexToCellId, jobId, loadCards, useCounter, utcDay, type CardSource } from '@app/shared/server';
+import { cellCentre, cellResolution, hexToCellId, holdsContactDetails, jobId, loadCards, useCounter, utcDay, type CardSource } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -32,7 +32,7 @@ import { activeAccount, type ActiveAccount } from '../services/active.js';
 import { textRejectText } from '../services/me.js';
 import { requireScope } from '../services/session.js';
 import { announceSocialMatch } from '../services/socialMatch.js';
-import { enabledPurposeIds, mapResolution, parseBbox, r5Hex, readSocialMap, renderSocialCard, type SocialSettings } from '../services/socialMode.js';
+import { enabledPurposeIds, mapResolution, parseBbox, r5Hex, readSocialMap, renderSocialCard, socialContactProblem, type SocialSettings } from '../services/socialMode.js';
 
 /**
  * Social mode, for an active account (`auth active`) while the panel's
@@ -41,7 +41,9 @@ import { enabledPurposeIds, mapResolution, parseBbox, r5Hex, readSocialMap, rend
  *   GET    /v1/me/social             the switch and the social profile (1 statement)
  *   PUT    /v1/me/social             both written (1 statement: the profile row and profiles.mode_social); 422
  *                                    field_invalid (no purpose while on, an unknown or turned-off one, one twice),
- *                                    422 line_rejected (a banned term)
+ *                                    422 line_rejected (a banned term; with `reason` `contact` and a pointer
+ *                                    at /line, a link or a contact in a line changed, or in the line of a save
+ *                                    that turns social mode on; never when it turns it off)
  *   GET    /v1/social/map?bbox=      counts per cell from the worker's snapshot (no statement; the viewer's own
  *                                    r5 cell is cached 10 minutes, one statement to read it again); 400 bbox_invalid
  *   GET    /v1/social/people         a page of the list the worker builds (`soc:<uid>:<key>`, job `social`);
@@ -208,7 +210,11 @@ export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
       if (line !== null && app.cfg.get().bannedTerms.severity(line, 'about', [request.locale, view.locale]) >= 2) {
         throw new HttpProblem('line_rejected', { detail: 'This line cannot be used.' });
       }
-      const saved = await scrubbed(() => saveSocialProfile(app.pg, { userId: session.userId, on: body.on, purposes, onMap: body.onMap, line }));
+      // Contact details are refused at an edit of the line, or when the save turns social mode on: a line kept as
+      // stored while social mode stays on, and a save that turns it off, go through (the statement compares).
+      const lineContact = line !== null && holdsContactDetails(line);
+      const saved = await scrubbed(() => saveSocialProfile(app.pg, { userId: session.userId, on: body.on, purposes, onMap: body.onMap, line, lineContact }));
+      if (saved === 'contact') throw socialContactProblem('/line', 'This line cannot hold a link or a contact.');
       if (!saved) throw new HttpProblem('onboarding_incomplete');
       // The own view carries the switch; the deck card does not change.
       await app.account.changed(session.userId, undefined, { card: false });

@@ -8,7 +8,7 @@ import { dateSchema, idSchema, publicUidSchema, timeSchema } from './common.js';
 
 /**
  * The admin panel's rules and records: banned terms
- * (`/v1/admin/banned-terms*`), device, phone and Google-account bans
+ * (`/v1/admin/banned-terms*`, the starter list `/v1/admin/terms/starter`), device, phone and Google-account bans
  * (`/v1/admin/device-bans*`) and the audit log (`/v1/admin/audit*`).
  *
  * A ban never carries its hash; a phone number only travels in a request
@@ -69,6 +69,18 @@ export const adminBannedTermUpdateSchema = z
 export type AdminBannedTermUpdate = z.infer<typeof adminBannedTermUpdateSchema>;
 
 export const adminBannedTermResultSchema = z.object({ term: adminBannedTermSchema, sideEffects: sideEffectsSchema });
+
+/**
+ * `POST /v1/admin/terms/starter`: the starter terms added (in the list's
+ * order), and how many of the list were left out because the table holds a
+ * term with the same text, match and language.
+ */
+export const adminTermStarterResultSchema = z.object({
+  terms: z.array(adminBannedTermSchema),
+  skipped: z.number().int().min(0),
+  sideEffects: sideEffectsSchema,
+});
+export type AdminTermStarterResult = z.infer<typeof adminTermStarterResultSchema>;
 
 // ─── Device bans ──────────────────────────────────────────────────────────
 
@@ -169,7 +181,7 @@ export const auditActions = [
   /** A birth date or gender corrected (detail: the values before and after, the reason and the support request). */
   'user.basics',
   'user.social_line_clear',
-  /** A copy of a person's data asked for (detail: the export id and whether messages go in). */
+  /** A copy of a person's data asked for (detail: the export id and whether messages, support requests and reports go in). */
   'user.export',
   /** A download link of that copy handed out (detail: the export id, never the link). */
   'user.export_link',
@@ -289,6 +301,8 @@ export const auditActions = [
   'auth.review_account_remove',
   /** The starter fields and prompts added (`{ fields, prompts, skipped: { fields, prompts } }`: counts only). */
   'content.starter_load',
+  /** The starter banned terms added (`{ added, skipped }`: counts only). */
+  'safety.terms_starter_load',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

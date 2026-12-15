@@ -97,7 +97,7 @@ const catalogue = {
   not_appealable: [422, 'Not appealable'],
   /** The account's own invite code. */
   referral_self: [422, 'Own invite code'],
-  /** A social line holding a banned term. */
+  /** A social text (the line, a plan's title or note, a join message) holding a banned term or contact details. */
   line_rejected: [422, 'Line refused'],
   /** A GIF id the server has not listed (or no longer remembers). */
   gif_unknown: [422, 'Unknown GIF'],
@@ -219,6 +219,12 @@ export const problemExtensions = {
   confirm_required: z.strictObject({ confirmToken: z.string().min(1), category: z.string().min(1) }),
   /** `reason` `contact`: a profile text holds a link, a phone number or an e-mail address; absent for a banned term. */
   text_refused: z.strictObject({ reason: z.enum(['contact']).optional() }),
+  /**
+   * `reason` `contact`: a social text (the social line, a plan's title or
+   * note, a plan's join message) holds a link, a phone number or an e-mail
+   * address, and `errors` points at the field; absent for a banned term.
+   */
+  line_rejected: z.strictObject({ reason: z.enum(['contact']).optional() }),
   /** `reason` `job_incomplete`: a job title with fewer than 2 letters, only a form of address, or ending with a word that waits for another. */
   field_invalid: z.strictObject({ reason: z.enum(['job_incomplete']).optional() }),
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),

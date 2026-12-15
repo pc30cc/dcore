@@ -3,6 +3,7 @@ import {
   decodeCursor,
   encodeCursor,
   idTime,
+  myReportState,
   realtimeEnvelope,
   reportContext,
   reportCopiesChat,
@@ -11,7 +12,6 @@ import {
   wireTime,
   type BlockList,
   type MyReports,
-  type MyReportState,
   type PeerSummary,
   type ReportRequest,
 } from '@app/shared';
@@ -52,11 +52,6 @@ import { endCallsOf } from './calls.js';
 
 const ENDED_BY_BLOCK = 3;
 const DAY_MS = 86_400_000;
-
-/** A report's status (reports.status) as its reporter reads it: open and in review are `open`, a duplicate close `reviewed`. */
-export function myReportState(status: number): MyReportState {
-  return status === 3 ? 'actioned' : status === 4 || status === 5 ? 'reviewed' : 'open';
-}
 
 /** `t` the block's time (µs), `i` the person's public id: raw ids never leave the server, a cursor included. */
 const cursorSchema = z.object({ t: z.string().regex(/^-?[0-9]{1,20}$/), i: z.string().min(1).max(64) });

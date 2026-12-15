@@ -1,5 +1,6 @@
 import { callSchema, wireTime, type Call } from '../../api/common.js';
 import { callEndReason, callKind, callOutcome, type CallKind, type CallOutcome } from '../../codes.js';
+import type { PublicIds } from '../ids/publicId.js';
 
 /**
  * A call between the two people of an active conversation, while it lives:
@@ -225,16 +226,18 @@ export function publicEndReason(reason: CallEndReason | undefined): string | und
 }
 
 /**
- * The call as one of its two people sees it. Every call rings for
- * {@link CALL_RING_MS} as far as anyone is told; `rangAt` reaches the
- * caller only when the callee shows when they are online.
+ * The call as one of its two people sees it, the other one named by their
+ * public id (`peerId`). Every call rings for {@link CALL_RING_MS} as far as
+ * anyone is told; `rangAt` reaches the caller only when the callee shows
+ * when they are online.
  */
-export function callView(call: LiveCall, viewerId: string): Call {
+export function callView(call: LiveCall, viewerId: string, publicIds: PublicIds): Call {
   const role = sideOf(call, viewerId);
   if (role === null) throw new RangeError('the viewer is not in this call');
   const view: Call = {
     id: call.id,
     conversationId: call.matchId,
+    peerId: publicIds.user.encode(role === 'caller' ? call.calleeId : call.callerId),
     kind: call.kind,
     role,
     state: call.state,

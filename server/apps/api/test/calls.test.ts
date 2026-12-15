@@ -162,9 +162,22 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
     const placed = count('place', await place(a, matchId, 'video'));
     expect(placed.statusCode).toBe(201);
     const ringing = callOf(placed);
-    expect(ringing).toMatchObject({ conversationId: matchId, kind: 'video', role: 'caller', state: 'ringing' });
+    // Each side names the other by public id (as the conversation's peer), from the call's row: no statement.
+    expect(ringing).toMatchObject({ conversationId: matchId, peerId: b.publicUid, kind: 'video', role: 'caller', state: 'ringing' });
     expect(Date.parse(ringing.ringExpiresAt) - Date.parse(ringing.placedAt)).toBe(CALL_RING_MS);
-    expect(lastCallEvent(realtime, b.publicUid, ringing.id)).toMatchObject({ role: 'callee', state: 'ringing' });
+    expect(lastCallEvent(realtime, b.publicUid, ringing.id)).toMatchObject({ peerId: a.publicUid, role: 'callee', state: 'ringing' });
+    expect(lastCallEvent(realtime, a.publicUid, ringing.id)).toMatchObject({ peerId: b.publicUid, role: 'caller' });
+    for (const [user, peer] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const got = await call(h, `/v1/calls/${ringing.id}`, { token: user.token });
+      expect(got.statusCode).toBe(200);
+      expect(statements(got)).toBe(0);
+      expect(callOf(got).peerId).toBe(peer.publicUid);
+      expect(got.body).not.toContain(a.id);
+      expect(got.body).not.toContain(b.id);
+    }
 
     // The ring to the callee's phone (the push's own read of its devices, counted apart).
     const [ring] = await worker.runAll('ring-push', ringing.id);
@@ -178,7 +191,7 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
     const accepted = count('accept', await post(`/v1/calls/${ringing.id}/accept`, b.token));
     expect(accepted.statusCode).toBe(200);
     const acceptance = callAcceptanceSchema.parse(accepted.json());
-    expect(acceptance.call).toMatchObject({ state: 'connecting', role: 'callee' });
+    expect(acceptance.call).toMatchObject({ state: 'connecting', role: 'callee', peerId: a.publicUid });
     expect(livekit.rooms.get(`c_${ringing.id}`)?.metadata).toBe(JSON.stringify({ call_id: ringing.id }));
     const callerToken = count('token', await post(`/v1/calls/${ringing.id}/token`, a.token));
     expect(callerToken.statusCode).toBe(200);
@@ -197,7 +210,11 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
       expect(claims['video']).toEqual({ room: `c_${ringing.id}`, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true });
       expect(JSON.stringify(claims)).not.toContain(a.id);
       expect(JSON.stringify(claims)).not.toContain(b.id);
+      // Nor the public ids the call's answers carry.
+      expect(JSON.stringify(claims)).not.toContain(a.publicUid);
+      expect(JSON.stringify(claims)).not.toContain(b.publicUid);
     }
+    expect(livekit.rooms.get(`c_${ringing.id}`)?.metadata).not.toContain(a.publicUid);
 
     livekit.join(`c_${ringing.id}`, ids.callee);
     expect((await webhook(joined(ringing.id, ids.callee))).statusCode).toBe(200);
@@ -212,7 +229,8 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
     expect(check?.delayed).toBe(true);
     clock.advance(35_000);
     const ended = count('end', await post(`/v1/calls/${ringing.id}/end`, a.token));
-    expect(callOf(ended)).toMatchObject({ state: 'ended', outcome: 'completed', durationSeconds: 125, endReason: 'hangup' });
+    expect(callOf(ended)).toMatchObject({ peerId: b.publicUid, state: 'ended', outcome: 'completed', durationSeconds: 125, endReason: 'hangup' });
+    expect(lastCallEvent(realtime, b.publicUid, ringing.id)).toMatchObject({ peerId: a.publicUid, state: 'ended' });
     expect(counted.filter(([, n]) => n !== 0)).toEqual([]);
 
     // The jobs that follow: nothing until the finalize, and then exactly the two INSERTs in one transaction.
@@ -303,8 +321,10 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
     const fake = await place(caller, toBusy);
     const real = await place(someone, toSilent);
     expect([fake.statusCode, real.statusCode]).toEqual([201, 201]);
-    const strip = (c: Call) => ({ ...c, id: 'id', conversationId: 'm', placedAt: 't', ringExpiresAt: 't' });
+    const strip = (c: Call) => ({ ...c, id: 'id', conversationId: 'm', peerId: 'p', placedAt: 't', ringExpiresAt: 't' });
     expect(strip(callOf(fake))).toEqual(strip(callOf(real)));
+    // The caller is told whom they called, as for any call.
+    expect([callOf(fake).peerId, callOf(real).peerId]).toEqual([busy.publicUid, silent.publicUid]);
     expect(Date.parse(callOf(fake).ringExpiresAt) - Date.parse(callOf(fake).placedAt)).toBe(CALL_RING_MS);
     const fakeId = callOf(fake).id;
     // The busy callee is not rung, and hears nothing while it "rings".
@@ -564,10 +584,13 @@ describe.skipIf(!hasInfrastructure)('calls (PostgreSQL, Valkey)', () => {
       expect(state).toMatchObject({ state: 'ended', outcome: 'declined' });
       expect(code(answer)).toBe('not_ringing');
     }
-    await post(`/v1/calls/${callId}/end`, a.token);
+    expect(callOf(decline).peerId).toBe(a.publicUid);
+    expect(callOf(await post(`/v1/calls/${callId}/end`, a.token)).peerId).toBe(b.publicUid);
     expect(code(await post(`/v1/calls/${callId}/token`, a.token))).toBe('call_not_live');
     // Declining an ended call answers with the call as it is.
-    expect((await post(`/v1/calls/${callId}/decline`, b.token)).statusCode).toBe(200);
+    const again = await post(`/v1/calls/${callId}/decline`, b.token);
+    expect(again.statusCode).toBe(200);
+    expect(callOf(again).peerId).toBe(a.publicUid);
   });
 
   it('answers 404 to outsiders, for a blocked pair and for an ended conversation; refuses calls the pair does not allow', async () => {

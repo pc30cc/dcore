@@ -484,6 +484,8 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'DELETE /v1/admin/review-accounts/:id',
         // content: the starter fields and prompts
         'POST /v1/admin/fields/starter',
+        // moderation: the starter terms
+        'POST /v1/admin/terms/starter',
       ].sort(),
     );
   });

@@ -62,6 +62,8 @@ import { dropPrefix, hasRedis, testPrefix, testRedis } from './support.js';
 const T0 = Date.UTC(2026, 10, 8, 12, 0, 0);
 let seq = 1287390234923430000n;
 const nextId = () => String((seq += 1n));
+/** The public ids a call's `peerId` is written with. */
+const viewIds = createPublicIds(Buffer.alloc(32, 3).toString('base64url'), Buffer.alloc(32, 5).toString('base64url'));
 
 describe('TURN credentials', () => {
   it('match a known vector: <expiry>:r<16 hex> and base64(HMAC-SHA1(secret, username))', () => {
@@ -373,9 +375,13 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     const stamped = await read(input.id);
     expect(stamped.rangMs).toBe(T0 + 500);
     expect(stamped.rangShown).toBe(false);
+    // Each side names the other by public id.
+    expect(callView(stamped, a, viewIds)).toMatchObject({ role: 'caller', peerId: viewIds.user.encode(b) });
+    expect(callView(stamped, b, viewIds)).toMatchObject({ role: 'callee', peerId: viewIds.user.encode(a) });
+    expect(JSON.stringify(callView(stamped, a, viewIds))).not.toContain(`"${b}"`);
     // Hidden from the caller (the callee does not show online), kept for the callee.
-    expect(callView(stamped, a).rangAt).toBeUndefined();
-    expect(callView(stamped, b).rangAt).toBe(new Date(T0 + 500).toISOString());
+    expect(callView(stamped, a, viewIds).rangAt).toBeUndefined();
+    expect(callView(stamped, b, viewIds).rangAt).toBe(new Date(T0 + 500).toISOString());
     expect(callAudience(stamped, 'rang')).toEqual(['callee']);
     expect((await stampRang(redis, keys, input.id, T0 + CALL_RING_MS, true)).verdict).toBe('over');
     const busy = placeInput(c, b);
@@ -393,8 +399,8 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     const fake = await read(toBusy.id);
     const real = await read(unanswered.id);
     const shape = (call: LiveCall, viewer: string) => {
-      const view = callView(call, viewer);
-      return { ...view, id: 'x', conversationId: 'x' };
+      const view = callView(call, viewer, viewIds);
+      return { ...view, id: 'x', conversationId: 'x', peerId: 'x' };
     };
     expect(shape(fake, c)).toEqual(shape(real, real.callerId));
     expect(callAudience(fake, 'placed')).toEqual(['caller']);
@@ -405,11 +411,11 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     const realEnd = await missCall(ctx(), real, T0 + CALL_RING_MS + 1);
     expect(fakeEnd?.endReason).toBe('callee_busy');
     const ended = (call: LiveCall | null, viewer: string) => {
-      const view = callView(call!, viewer);
-      return { ...view, id: 'x', conversationId: 'x' };
+      const view = callView(call!, viewer, viewIds);
+      return { ...view, id: 'x', conversationId: 'x', peerId: 'x' };
     };
     expect(ended(fakeEnd, c)).toEqual(ended(realEnd, real.callerId));
-    expect(callView(fakeEnd!, c).endReason).toBe('ring_timeout');
+    expect(callView(fakeEnd!, c, viewIds).endReason).toBe('ring_timeout');
     // The busy callee hears of it only at the end: a missed call.
     expect(callAudience(fakeEnd!, 'ended')).toEqual(['caller', 'callee']);
   });
@@ -428,7 +434,7 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     expect(both.call?.activeMs).toBe(T0 + 4_000);
     const done = await completeCall(ctx(), both.call!, 'callee', 'hangup', T0 + 64_000);
     expect(done).toMatchObject({ state: 'ended', outcome: 'completed', endedBy: 'callee', endReason: 'hangup' });
-    expect(callView(done!, a).durationSeconds).toBe(62);
+    expect(callView(done!, a, viewIds).durationSeconds).toBe(62);
 
     // Answered, but the two were never in the room together: failed, no talk time.
     const [c, d] = [person(), person()];
@@ -437,7 +443,7 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     const connecting = await acceptCall(ctx(), await read(other.id), '8', T0 + 1_000);
     const hung = await hangUpCall(ctx(), connecting!, 'caller', T0 + 20_000);
     expect(hung).toMatchObject({ outcome: 'failed', endReason: 'hangup', endedBy: 'caller' });
-    expect(callView(hung!, c).durationSeconds).toBe(0);
+    expect(callView(hung!, c, viewIds).durationSeconds).toBe(0);
   });
 
   it('cancels before the answer, and a terminal move frees only the busy keys that still name the call', async () => {

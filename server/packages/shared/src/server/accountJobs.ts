@@ -124,6 +124,9 @@ export const EXPORT_LINK_MIN_SECONDS = 60;
  */
 export const EXPORT_PENDING_MAX_SECONDS = 6 * 3_600;
 
+/** The longest city name an export's job carries. */
+export const EXPORT_CITY_NAME_MAX = 200;
+
 export const exportDataSchema = z.object({
   userId: id,
   exportId: id,
@@ -133,12 +136,25 @@ export const exportDataSchema = z.object({
   /**
    * An export an admin asked for (`POST /v1/admin/users/{id}/export`): its own
    * keys and object prefix, nothing announced to the person, `messages.json`
-   * only when `messages`, `support.json` only when `support`, and
-   * `about.json` saying which.
+   * only when `messages`, `support.json` only when `support`, `reports.json`
+   * only when `reports` (absent in a job queued before it was asked about:
+   * none), and `about.json` saying which.
    */
-  admin: z.object({ adminId: z.number().int().positive(), messages: z.boolean(), support: z.boolean() }).optional(),
+  admin: z.object({ adminId: z.number().int().positive(), messages: z.boolean(), support: z.boolean(), reports: z.boolean().optional() }).optional(),
+  /**
+   * The names of the person's home city and of a stay not ended yet, as the
+   * API names them when the export is asked for (the worker has no city
+   * table). Names only: never a city id, a cell or coordinates.
+   */
+  cities: z
+    .object({
+      home: z.string().min(1).max(EXPORT_CITY_NAME_MAX).optional(),
+      travel: z.object({ name: z.string().min(1).max(EXPORT_CITY_NAME_MAX), untilMs: epochMs }).optional(),
+    })
+    .optional(),
 });
 export type ExportData = z.infer<typeof exportDataSchema>;
+export type ExportCities = NonNullable<ExportData['cities']>;
 
 export const exportJobId = (exportId: string): string => jobId(EXPORT_JOB, exportId);
 
@@ -208,24 +224,29 @@ export function adminExportLimitKey(keys: KeyBuilder, adminId: number): string {
 
 /**
  * What an admin's export holds beyond the account itself, as the asking
- * admin's permissions decide it: the person's messages (`users.chats`) and
- * their support requests with the team's answers (`support.read`).
+ * admin's permissions decide it: the person's messages (`users.chats`),
+ * their support requests with the team's answers (`support.read`) and the
+ * reports they filed (`reports.read`).
  */
 export interface AdminExportContents {
   messages: boolean;
   support: boolean;
+  reports: boolean;
 }
 
 /** Every set of contents an admin's export can have. */
-export const ADMIN_EXPORT_CONTENTS: readonly AdminExportContents[] = [
-  { messages: true, support: true },
-  { messages: true, support: false },
-  { messages: false, support: true },
-  { messages: false, support: false },
-];
+export const ADMIN_EXPORT_CONTENTS: readonly AdminExportContents[] = [true, false].flatMap((reports) =>
+  [true, false].flatMap((messages) => [true, false].map((support) => ({ messages, support, reports }))),
+);
 
-/** The key part naming a set of contents: `m1s0` holds the messages and not the support requests. */
-export const adminExportContentsKey = (contents: AdminExportContents): string => `m${contents.messages ? 1 : 0}s${contents.support ? 1 : 0}`;
+/**
+ * The key part naming a set of contents: `m1s0` holds the messages, not the
+ * support requests, and the reports; `m1s0r0` the same without the reports
+ * (the names of the contents without the reports kept as they were before
+ * the reports were asked about).
+ */
+export const adminExportContentsKey = (contents: AdminExportContents): string =>
+  `m${contents.messages ? 1 : 0}s${contents.support ? 1 : 0}${contents.reports ? '' : 'r0'}`;
 
 /** Every admin export key of a person: the request and the record of each set of contents. */
 export function adminExportKeysOf(keys: KeyBuilder, userId: string): string[] {
@@ -247,7 +268,8 @@ export const ADMIN_EXPORT_EARLIER_MAX = 48;
  * `exp:a:<uid>:<contents>`, written by the API ({@link ADMIN_EXPORT_RECORD_SECONDS}):
  * the export asked for (its id gives the time), the admin who asked (`by`,
  * their id, and their display name then once the audit row gave it), whether
- * the person's messages (`m`) and support requests (`s`) go in, and the
+ * the person's messages (`m`), support requests (`s`) and reports (`r`;
+ * absent in a request made before it was asked about: none) go in, and the
  * earlier exports of the same contents whose archives may still be kept
  * (`p`, newest first), so removing a person's exports finds every archive.
  */
@@ -256,6 +278,7 @@ export const adminExportRequestSchema = z.strictObject({
   by: z.strictObject({ id: z.number().int().positive(), name: z.string().min(1).max(160).optional() }),
   m: z.boolean(),
   s: z.boolean(),
+  r: z.boolean().optional(),
   p: z.array(id).max(ADMIN_EXPORT_EARLIER_MAX).optional(),
 });
 export type AdminExportRequest = z.infer<typeof adminExportRequestSchema>;

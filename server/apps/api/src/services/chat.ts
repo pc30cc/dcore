@@ -102,6 +102,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { AccountView } from './account.js';
+import { harshTextOf } from './bannedTerms.js';
 import type { ConfigSnapshot } from './cfg.js';
 import { ChatImageError, ChatImagePreparer, type PreparedChatImage } from './chatImages.js';
 import { ConversationService, laterId } from './conversations.js';
@@ -225,9 +226,19 @@ export class ChatService {
     return this.app.publicIds.user.encode(userId);
   }
 
-  /** What a message is drawn with: public ids, the media host of GIF files and how view-once photos read (`vo:` marks). */
+  /**
+   * What a message is drawn with: public ids, the media host of GIF files,
+   * how view-once photos read (`vo:` marks) and the banned terms a like
+   * note's caution is read with ({@link harshTextOf}).
+   */
   private renderCtx(marks?: ReadonlyMap<string, string>): MessageRenderContext {
-    return { publicIds: this.app.publicIds, gifOrigin: gifOriginOf(this.app), viewOnce: { marks, days: this.app.cfg.peek()?.app['chat.view_once_days'] } };
+    const cfg = this.app.cfg.peek();
+    return {
+      publicIds: this.app.publicIds,
+      gifOrigin: gifOriginOf(this.app),
+      viewOnce: { marks, days: cfg?.app['chat.view_once_days'] },
+      harsh: harshTextOf(cfg?.bannedTerms, this.request.locale),
+    };
   }
 
   // ─── Eligibility ────────────────────────────────────────────────────────

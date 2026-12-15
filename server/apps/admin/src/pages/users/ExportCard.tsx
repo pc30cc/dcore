@@ -28,7 +28,8 @@ const STATE: Record<Exclude<AdminUserExportState, 'none'>, { word: MessageKey; t
  * "Download" (a fresh link each time, which the API audits), or failed with
  * "Try again". An archive that holds the person's messages downloads only
  * for a role that reads chats, one that holds their support requests only
- * for a role that reads support requests.
+ * for a role that reads support requests, one that holds the reports they
+ * filed only for a role that reads reports.
  */
 export function ExportCard({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
@@ -60,7 +61,8 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
   const { word, tone } = STATE[e.status];
   const chatsOnly = e.messages === true && !can(me, 'users.chats');
   const supportOnly = e.support === true && !can(me, 'support.read');
-  const download = e.status === 'ready' && !chatsOnly && !supportOnly;
+  const reportsOnly = e.reports === true && !can(me, 'reports.read');
+  const download = e.status === 'ready' && !chatsOnly && !supportOnly && !reportsOnly;
 
   let action: ReactNode = null;
   if (download) {
@@ -113,6 +115,7 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
         )}
         {e.messages !== undefined && <Row label={t('user.export.messages')}>{t(e.messages ? 'user.export.messages.in' : 'user.export.messages.out')}</Row>}
         {e.support !== undefined && <Row label={t('user.export.support')}>{t(e.support ? 'user.export.support.in' : 'user.export.support.out')}</Row>}
+        {e.reports !== undefined && <Row label={t('user.export.reports')}>{t(e.reports ? 'user.export.reports.in' : 'user.export.reports.out')}</Row>}
         {e.expiresAt && <Row label={t('user.export.until')}>{formatDateTime(e.expiresAt, locale)}</Row>}
       </dl>
       <div className="grid gap-3 border-t px-5 py-4 text-sm">
@@ -120,6 +123,7 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
         {e.status === 'failed' && <p className="text-muted-foreground">{t('user.export.failed')}</p>}
         {e.status === 'ready' && chatsOnly && <p className="text-muted-foreground">{t('user.export.chatsOnly')}</p>}
         {e.status === 'ready' && supportOnly && <p className="text-muted-foreground">{t('user.export.supportOnly')}</p>}
+        {e.status === 'ready' && reportsOnly && <p className="text-muted-foreground">{t('user.export.reportsOnly')}</p>}
         {action && <div className="flex justify-end">{action}</div>}
       </div>
     </SectionCard>

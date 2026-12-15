@@ -33,6 +33,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
+import { harshTextOf } from './bannedTerms.js';
 import { endCallsOf } from './calls.js';
 import type { ConfigSnapshot } from './cfg.js';
 import { gifOriginOf } from './gif/index.js';
@@ -112,12 +113,22 @@ export function laterId(a: string | null | undefined, b: string | null | undefin
 
 const BODY_KINDS = new Set([1, 4, 5, 6, 7]);
 
-/** `lm:<m>` as the wire's `lastMessage` (null: no message yet); a view-once photo reads its `vo:` mark from `viewOnce`. */
-export function lastMessageOf(app: FastifyInstance, matchId: string, last: LastMessageState | null, viewOnce?: ViewOnceRead): Message | null {
+/**
+ * `lm:<m>` as the wire's `lastMessage` (null: no message yet); a view-once
+ * photo reads its `vo:` mark from `viewOnce`, a like note its caution with
+ * `harsh` ({@link harshTextOf}).
+ */
+export function lastMessageOf(
+  app: FastifyInstance,
+  matchId: string,
+  last: LastMessageState | null,
+  viewOnce?: ViewOnceRead,
+  harsh?: (text: string) => boolean,
+): Message | null {
   if (!last || last.id === '0' || !last.senderId) return null;
   try {
     return messageOf(
-      { publicIds: app.publicIds, gifOrigin: gifOriginOf(app), viewOnce },
+      { publicIds: app.publicIds, gifOrigin: gifOriginOf(app), viewOnce, harsh },
       { id: last.id, matchId, senderId: last.senderId, refId: last.refId, kind: last.kind, flags: last.flags, body: BODY_KINDS.has(last.kind) ? last.preview : null },
     );
   } catch {
@@ -361,11 +372,14 @@ export class ConversationService {
       myReadId: tail?.read[side] ?? undefined,
       unread: tail?.unread ?? 0,
     });
-    conversation.lastMessage = lastMessageOf(this.app, m.id, tail?.last ?? null, {
-      marks: this.viewOnceMarks,
-      days: this.app.cfg.peek()?.app['chat.view_once_days'],
-      listCopy: true,
-    });
+    const cfg = this.app.cfg.peek();
+    conversation.lastMessage = lastMessageOf(
+      this.app,
+      m.id,
+      tail?.last ?? null,
+      { marks: this.viewOnceMarks, days: cfg?.app['chat.view_once_days'], listCopy: true },
+      harshTextOf(cfg?.bannedTerms, this.request.locale),
+    );
     const peerRead = tail?.read[peerSide] ?? null;
     if (extras.readReceipts && peerRead) conversation.peerReadId = peerRead;
     const peerDelivered = laterId(tail?.delivered[peerSide], null);

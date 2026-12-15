@@ -7,7 +7,9 @@ import {
   appendMatch,
   clearPairLikes,
   conversationOf,
+  countEarlyLinks,
   dropFromDeck,
+  earlyLinkText,
   isLikeAnswered,
   markPriorityLike,
   matchSourceOf,
@@ -53,7 +55,10 @@ import { SpamDetectors } from './spam.js';
  *   in the pass script; any other pass removes the person from them.
  * - A like: the daily quota (Valkey), then the like script (mutual-like
  *   detection, the append to `wb:like`, the target's bucket). No statement;
- *   the worker inserts likes in batches.
+ *   the worker inserts likes in batches. Its comment is screened as a
+ *   message: a banned term of severity 3 refuses the whole request; no flag
+ *   is stored (the caution is worked out on read); a comment with a link or
+ *   a contact adds its target to the early-links count.
  * - With `priority_likes`, a like that waits for an answer also enters
  *   `lkp:<target>`, which puts it first (after super likes) in the target's
  *   likes and deck.
@@ -209,6 +214,7 @@ export class SwipeService {
     const [counted, used] = await Promise.all([this.count(targets, results, fromDeck), readQuotas(app.redis, app.keys, me, this.now)]);
     // A like burst is looked at only when this batch took the hour over the line.
     if (counted) await new SpamDetectors(app, this.request).swiped(me, counted.hour, counted.batch);
+    await this.earlyLinks(targets, results);
     return {
       results,
       quotas: {
@@ -216,6 +222,29 @@ export class SwipeService {
         superlikes: { limit: superLimit, used: used.superlikes, resetsAt: wireTime(quotaPeriod('superlikes', this.now).resetsAtMs) },
       },
     };
+  }
+
+  /**
+   * The people sent a like whose comment holds a link or a contact join the
+   * person's early-links count (one MULTI, never for a test account); early
+   * links are looked at only when one of them took the count to a new
+   * target at or past the threshold. A failure is logged.
+   */
+  private async earlyLinks(targets: readonly Target[], results: readonly SwipeResult[]): Promise<void> {
+    if (this.account.test) return;
+    let sample: string | undefined;
+    const linked = targets.flatMap(({ swipe, userId }, i) => {
+      const result = results[i]?.result;
+      if (userId === null || (result !== 'liked' && result !== 'matched') || !swipe.comment || !earlyLinkText(swipe.comment)) return [];
+      sample ??= swipe.comment;
+      return [userId];
+    });
+    if (linked.length === 0 || sample === undefined) return;
+    const count = await countEarlyLinks(this.app.redis, this.app.keys, this.me, linked).catch((error: unknown) => {
+      this.log.warn({ err: error }, 'swipes: early-links count not kept');
+      return 0;
+    });
+    if (count > 0) await new SpamDetectors(this.app, this.request).earlyLinks(this.me, count, sample);
   }
 
   /**

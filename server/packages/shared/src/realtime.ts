@@ -5,6 +5,7 @@ import {
   entitlementsSchema,
   idSchema,
   likeKindSchema,
+  messageCautionSchema,
   messageSchema,
   moderationActionSchema,
   peerSummarySchema,
@@ -54,9 +55,9 @@ export const realtimePayloads = {
   message_opened: z.object({ conversationId: idSchema, messageId: idSchema }),
   /** `from` only with see_likes, or for a super like. */
   like: z.object({ total: z.number().int().nonnegative(), kind: likeKindSchema, from: peerSummarySchema.optional() }),
-  /** `from` as the inbox shows the sender. */
+  /** `from` and `caution` as the inbox shows them. */
   request: z.object({
-    request: z.object({ id: idSchema, from: requestPeerSchema, body: z.string(), at: timeSchema }),
+    request: z.object({ id: idSchema, from: requestPeerSchema, body: z.string(), caution: messageCautionSchema.optional(), at: timeSchema }),
   }),
   /** Every state move of a call, to both. */
   call: callSchema,

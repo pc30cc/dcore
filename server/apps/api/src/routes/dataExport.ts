@@ -1,6 +1,7 @@
 import { exportStartedSchema, exportStatusSchema, idTime, wireTime, type ExportStatus } from '@app/shared';
 import {
   ACCOUNT_QUEUE,
+  EXPORT_CITY_NAME_MAX,
   EXPORT_EVERY_SECONDS,
   EXPORT_JOB,
   EXPORT_LINK_MIN_SECONDS,
@@ -9,10 +10,14 @@ import {
   exportJobId,
   exportObjectKey,
   parseExportReady,
+  type ExportCities,
 } from '@app/shared/server';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { personLocale } from '../admin/refs.js';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
+import { accountLocationOf } from '../services/me.js';
 import { requireScope, sessionOf } from '../services/session.js';
 
 /**
@@ -21,7 +26,10 @@ import { requireScope, sessionOf } from '../services/session.js';
  * One a week per person (`exp:<uid>`, holding the export's id); the same
  * request again within {@link REPEAT_WINDOW_MS} (a retry whose answer was
  * lost, a second tap) gets the same export back. Suspended and banned
- * accounts may ask too: it is their data. No statement.
+ * accounts may ask too: it is their data. The job carries the names of the
+ * person's home city and of a stay not ended yet (the worker has no city
+ * table), from the cached own-account view: no statement while it is warm,
+ * one on a miss.
  *
  * `GET /v1/me/export`: where that export is, from the same key and the
  * job's record of the stored archive (`exp:r:<uid>`), so a link announced
@@ -53,6 +61,30 @@ export function exportStateOf(
   return nowMs - idTime(requested).getTime() < EXPORT_PENDING_MAX_SECONDS * 1_000 ? { status: 'pending' } : { status: 'none' };
 }
 
+/**
+ * The names of an account's home city and of a stay not ended yet, in the
+ * account's own language (the archive's), for an export's job: names only,
+ * never a city id or a cell. From the cached own-account view; its
+ * statement on a miss is given to the request's budget only then. None for
+ * an account without a location, or one that is gone.
+ */
+export async function exportCitiesOf(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<ExportCities | undefined> {
+  const tally = request.pgTally;
+  if (tally?.budget !== undefined) tally.budget += 1;
+  const loaded = await app.account.load(userId);
+  if (loaded.cached && tally?.budget !== undefined) tally.budget -= 1;
+  if (loaded.result.kind !== 'account') return undefined;
+  const { view } = loaded.result;
+  if (!view.location) return undefined;
+  const where = accountLocationOf(view.location, app.cities, personLocale(view.locale), Date.now());
+  const name = (text: string) => text.slice(0, EXPORT_CITY_NAME_MAX);
+  const cities: ExportCities = {
+    ...(where.city ? { home: name(where.city.name) } : {}),
+    ...(where.travel && view.location.travel ? { travel: { name: name(where.travel.city.name), untilMs: view.location.travel.untilMs } } : {}),
+  };
+  return cities.home !== undefined || cities.travel !== undefined ? cities : undefined;
+}
+
 export const dataExportRoutes: FastifyPluginAsyncZod = async (app) => {
   const signedIn = requireScope(app, app.account, ['full', 'restricted']);
 
@@ -78,7 +110,8 @@ export const dataExportRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new HttpProblem('rate_limited', { detail: 'One export a week.', retryAfterSeconds: retry, headers: { 'retry-after': String(retry) } });
       }
       try {
-        await app.jobs.add(ACCOUNT_QUEUE, EXPORT_JOB, exportJobId(exportId), { userId: session.userId, exportId }, accountJobAttempts.export);
+        const cities = await exportCitiesOf(app, request, session.userId);
+        await app.jobs.add(ACCOUNT_QUEUE, EXPORT_JOB, exportJobId(exportId), { userId: session.userId, exportId, ...(cities ? { cities } : {}) }, accountJobAttempts.export);
       } catch (error) {
         // Not queued: the week's export is not used up.
         await app.redis.del(key).catch(() => undefined);

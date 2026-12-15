@@ -24,6 +24,7 @@ export * from './stats.js';
 // content
 export * from './help.js';
 export * from './starterCatalogue.js';
+export * from './starterTerms.js';
 export * from './texts.js';
 
 // revenue

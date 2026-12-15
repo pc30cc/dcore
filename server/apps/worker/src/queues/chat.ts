@@ -1,6 +1,7 @@
 import { clearUnsentBody, flushReadPointers, isTransientDatabaseError, withTransaction, writeLikeNotes } from '@app/db';
 import { idTime, realtimeEnvelope, userChannel, wireTime } from '@app/shared';
 import {
+  cautionOf,
   chatJobNames,
   chatKeys,
   chatMediaKey,
@@ -159,6 +160,8 @@ export async function likeNotesJob(job: Job, context: JobContext, now: () => num
   if (ordered.length > 0 && services.realtime) {
     const channels = [data.lo, data.hi].map((id) => userChannel(services.publicIds.user.encode(id)));
     for (const note of ordered) {
+      // The note's caution from its body's patterns (no banned terms here; a read adds them).
+      const caution = cautionOf({ kind: KIND.likeNote, flags: 0, body: note.body });
       const envelope = realtimeEnvelope('message', note.id, idTime(note.id), {
         id: note.id,
         conversationId: data.matchId,
@@ -166,6 +169,7 @@ export async function likeNotesJob(job: Job, context: JobContext, now: () => num
         kind: 'like_note',
         body: note.body,
         ...(note.refId ? { refId: note.refId } : {}),
+        ...(caution ? { caution } : {}),
         at: wireTime(idTime(note.id)),
       });
       // A replay writes nothing, so it would publish nothing either: a failed publish is left to the history read.

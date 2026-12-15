@@ -15,7 +15,9 @@ import { hasInfrastructure } from './support.js';
  * and 4; a risky pattern: 1, also once confirmed after its own question),
  * and the caution worked out from them in the
  * send's answer, both realtime copies, the history page and the list's
- * newest message. Hidden, taken-back and media messages carry none.
+ * newest message. A like note's caution comes from its flags, else from its
+ * body on read (banned terms included). Hidden, taken-back and media
+ * messages carry none.
  */
 
 /** An MPEG-4 file's first box, `ftyp`, then audio-looking bytes. */
@@ -280,7 +282,8 @@ describe.skipIf(!hasInfrastructure)('message cautions (PostgreSQL, Valkey)', () 
         [2, all, h.app.ids.nextId(), '{"v":1,"mt":"image/webp","w":800,"h":600,"bh":"LEHV6nWB2yk8pyo0adR*.7kCMdnj"}'],
         [3, all, h.app.ids.nextId(), '{"v":1,"mt":"audio/mp4","ms":2000}'],
         [4, all, null, 'kl:usdtwallet 10x10'],
-        [6, all, h.app.ids.nextId(), 'usdt at example.com'],
+        [6, all | 2, h.app.ids.nextId(), 'usdt at example.com'],
+        [6, 8, h.app.ids.nextId(), 'see example.com'],
       ];
       const seededIds: string[] = [];
       for (const [kind, flags, ref, body] of rows) {
@@ -296,6 +299,40 @@ describe.skipIf(!hasInfrastructure)('message cautions (PostgreSQL, Valkey)', () 
       }
       // The hidden texts keep no body either.
       for (const messageId of seededIds.slice(0, 2)) expect(items.find((m) => m.id === messageId)).not.toHaveProperty('body');
+    });
+  });
+
+  describe('like notes', () => {
+    it('says harsh for a stored harsh bit, else works the caution out from the body on read, banned terms included', async () => {
+      const { a, b, id } = await pair();
+      const cases: [flags: number, body: string, caution: Message['caution'] | null][] = [
+        [128, 'Love your smile', 'harsh'],
+        [1 | 4, 'Love your smile', 'harsh'],
+        [1, 'send me usdt please', 'money'],
+        [1, 'Love your smile', null],
+        [0, 'you harshword', 'harsh'],
+        [0, 'a doubtword here', 'harsh'],
+        [0, 'send me usdt please', 'money'],
+        [0, 'see example.com', 'link'],
+        [0, 'call 0912 345 6789', 'contact'],
+        [0, 'x@gmail.com', 'contact'],
+        [0, 'Love your smile', null],
+      ];
+      const noteIds: string[] = [];
+      for (const [flags, body] of cases) {
+        const noteId = h.app.ids.nextId();
+        noteIds.push(noteId);
+        await db.sql.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags, body) VALUES ($1, $2, $3, NULL, 6, $4, $5)`, [id, noteId, a.id, flags, body]);
+      }
+      for (const user of [a, b]) {
+        const items = await page(user, id);
+        for (const [i, [flags, body, caution]] of cases.entries()) {
+          const item = items.find((m) => m.id === noteIds[i]);
+          expect(item, `${flags} ${body}`).toMatchObject({ kind: 'like_note', body });
+          if (caution === null) expect(item, `${flags} ${body}`).not.toHaveProperty('caution');
+          else expect(item?.caution, `${flags} ${body}`).toBe(caution);
+        }
+      }
     });
   });
 

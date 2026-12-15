@@ -136,9 +136,11 @@ function UserView({ user }: { user: AdminUserDetail }) {
   };
   const penalties = live && (allow.warn || allow.suspend || allow.ban || allow.shadowban || allow.lift);
   const anyAction = penalties || allow.signOut || allow.rename || allow.export || allow.delete;
-  // Without the chat permission the person's messages, and without support.read their support requests, are left out of an export.
+  // Without the chat permission the person's messages, without support.read their support requests, and without
+  // reports.read the reports they filed, are left out of an export.
   const exportsMessages = can(me, 'users.chats');
   const exportsSupport = can(me, 'support.read');
+  const exportsReports = can(me, 'reports.read');
   const exportBody: MessageKey = exportsMessages
     ? exportsSupport
       ? 'action.export.body'
@@ -346,6 +348,7 @@ function UserView({ user }: { user: AdminUserDetail }) {
             <p>{t(exportBody)}</p>
             {!exportsMessages && <p>{t('action.export.noMessages')}</p>}
             {!exportsSupport && <p>{t('action.export.noSupport')}</p>}
+            {!exportsReports && <p>{t('action.export.noReports')}</p>}
           </>
         }
         confirmLabel={t('action.export.confirm')}

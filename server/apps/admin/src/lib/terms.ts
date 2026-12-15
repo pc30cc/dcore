@@ -1,5 +1,17 @@
-import { bannedTermMatch, bannedTermScope, bannedTermSeverity, type AdminBannedTerm, type BannedTermProblem, type BannedTermMatch, type BannedTermScope, type BannedTermSeverity, type Locale } from '@app/shared';
+import {
+  bannedTermMatch,
+  bannedTermScope,
+  bannedTermSeverity,
+  type AdminBannedTerm,
+  type AdminTermStarterResult,
+  type BannedTermProblem,
+  type BannedTermMatch,
+  type BannedTermScope,
+  type BannedTermSeverity,
+  type Locale,
+} from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
+import { apiRequest } from '@/lib/api';
 
 /** Banned terms in the panel: the choices of the form and the words the API's refusals map to. */
 
@@ -54,3 +66,6 @@ export const termProblems: Readonly<Record<BannedTermProblem, MessageKey>> = {
 export function termProblemOf(code: string): MessageKey | null {
   return Object.hasOwn(termProblems, code) ? termProblems[code as BannedTermProblem] : null;
 }
+
+/** Adds the starter terms that are missing (`POST /v1/admin/terms/starter`): those added, and how many were here already. */
+export const loadStarterTerms = () => apiRequest<AdminTermStarterResult>('/v1/admin/terms/starter', { method: 'POST' });

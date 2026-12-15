@@ -1,6 +1,6 @@
-import type { AdminBannedTerm, BannedTermMatch, BannedTermScope, BannedTermSeverity, Locale, SideEffects } from '@app/shared';
-import { Ban, ChevronDown, MoreHorizontal, Pencil, Plus, Search, SearchX, Trash2, X } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import type { AdminBannedTerm, AdminTermStarterResult, BannedTermMatch, BannedTermScope, BannedTermSeverity, Locale, SideEffects } from '@app/shared';
+import { Ban, ChevronDown, MoreHorizontal, PackagePlus, Pencil, Plus, Search, SearchX, Trash2, X } from 'lucide-react';
+import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -9,7 +9,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -20,13 +20,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
-import { languageName } from '@/lib/format';
+import { formatNumber, languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient, useTerms } from '@/lib/queries';
 import { useSearchHint } from '@/lib/searchHints';
 import { can } from '@/lib/session';
-import { severityTone, termBody, termFormOf, termLocales, termMatches, termProblemOf, termScopes, termSeverities, type TermForm } from '@/lib/terms';
+import { loadStarterTerms, severityTone, termBody, termFormOf, termLocales, termMatches, termProblemOf, termScopes, termSeverities, type TermForm } from '@/lib/terms';
 import { showToast } from '@/lib/toast';
 import { savedToast } from '@/lib/users';
 import { useSession } from '@/lib/useSession';
@@ -53,6 +53,31 @@ export function TermsPage() {
   const [editing, setEditing] = useState<AdminBannedTerm | 'new' | null>(null);
   const [removing, setRemoving] = useState<AdminBannedTerm | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starter, setStarter] = useState<'confirm' | AdminTermStarterResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  // Focus goes back to the head's button when the starter dialogs close.
+  const starterButton = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useCallback((event: Event) => {
+    const element = starterButton.current;
+    if (!element?.isConnected) return;
+    event.preventDefault();
+    element.focus();
+  }, []);
+
+  async function addStarter() {
+    setLoading(true);
+    try {
+      const result = await loadStarterTerms();
+      if (result.terms.length > 0) changed();
+      if (result.sideEffects === 'failed') showToast((t) => t('common.sideEffectsLate'), 'info', 6_000);
+      setStarter(result);
+    } catch (failure) {
+      showToast((t, lang) => problemText(asApiError(failure), t, lang), 'error', 6_000);
+      setStarter(null);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   function search(event: FormEvent) {
     event.preventDefault();
@@ -84,10 +109,16 @@ export function TermsPage() {
         title={t('terms.title')}
         actions={
           writer && (
-            <Button gradient onClick={() => setEditing('new')}>
-              <Plus aria-hidden="true" />
-              {t('terms.new')}
-            </Button>
+            <>
+              <Button ref={starterButton} variant="outline" onClick={() => setStarter('confirm')}>
+                <PackagePlus aria-hidden="true" />
+                {t('terms.starter.add')}
+              </Button>
+              <Button gradient onClick={() => setEditing('new')}>
+                <Plus aria-hidden="true" />
+                {t('terms.new')}
+              </Button>
+            </>
           )
         }
       />
@@ -178,7 +209,45 @@ export function TermsPage() {
         busy={busy}
         onConfirm={() => removing && void remove(removing)}
       />
+      {starter === 'confirm' && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && !loading && setStarter(null)}
+          title={t('terms.starter.confirm.title')}
+          description={t('terms.starter.confirm.body')}
+          confirmLabel={t('terms.starter.confirm.action')}
+          busy={loading}
+          onConfirm={() => void addStarter()}
+          onCloseAutoFocus={returnFocus}
+        />
+      )}
+      {starter !== null && starter !== 'confirm' && <StarterResultDialog result={starter} onClose={() => setStarter(null)} onCloseAutoFocus={returnFocus} />}
     </div>
+  );
+}
+
+/** What the starter list added (how many, and how many were here already), or that nothing was missing. */
+function StarterResultDialog({ result, onClose, onCloseAutoFocus }: { result: AdminTermStarterResult; onClose: () => void; onCloseAutoFocus: (event: Event) => void }) {
+  const { t, locale } = useI18n();
+  const added = result.terms.length > 0;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>{t(added ? 'terms.starter.done.title' : 'terms.starter.none.title')}</DialogTitle>
+          <DialogDescription>{t(added ? 'terms.starter.done.body' : 'terms.starter.none.body')}</DialogDescription>
+        </DialogHeader>
+        {added && (
+          <ul className="grid gap-1.5 text-sm">
+            <li>{t('terms.starter.added', { count: formatNumber(result.terms.length, locale) })}</li>
+            {result.skipped > 0 && <li className="text-muted-foreground">{t('terms.starter.skipped', { count: formatNumber(result.skipped, locale) })}</li>}
+          </ul>
+        )}
+        <DialogFooter>
+          <Button onClick={onClose}>{t('common.close')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

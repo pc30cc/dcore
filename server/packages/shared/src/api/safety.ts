@@ -87,6 +87,11 @@ export const myReportsQuerySchema = z.object({
 export const myReportStateSchema = z.enum(['open', 'actioned', 'reviewed']);
 export type MyReportState = z.infer<typeof myReportStateSchema>;
 
+/** A report's status (reports.status) as its reporter reads it: open and in review are `open`, a duplicate close `reviewed`. */
+export function myReportState(status: number): MyReportState {
+  return status === 3 ? 'actioned' : status === 4 || status === 5 ? 'reviewed' : 'open';
+}
+
 /** One of the account's own reports: what it was about and where it stands, never whom it named. */
 export const myReportSchema = z.object({
   /** The id `POST /v1/reports` answered. */

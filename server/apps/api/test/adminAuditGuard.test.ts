@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, type AuditAction } from '@app/shared';
+import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, STARTER_TERMS, type AuditAction } from '@app/shared';
 import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type Fetch, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -78,6 +78,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let backupsEditor: AdminSession;
   // The review numbers' own owner, for the same reason.
   let reviewEditor: AdminSession;
+  // The starter terms' own moderator, for the same reason.
+  let termsEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -102,6 +104,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     alertEditor = await adminAs(h, 'superadmin');
     backupsEditor = await adminAs(h, 'superadmin');
     reviewEditor = await adminAs(h, 'superadmin');
+    termsEditor = await adminAs(h, 'moderator');
     await installTableDigest(db);
   }, 120_000);
 
@@ -592,6 +595,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     },
     'PATCH /v1/admin/banned-terms/{id}': { actions: ['banned_term.update'], prepare: async () => send('PATCH', `/v1/admin/banned-terms/${await bannedTerm()}`, { severity: 'refuse' }) },
     'DELETE /v1/admin/banned-terms/{id}': { actions: ['banned_term.delete'], prepare: async () => send('DELETE', `/v1/admin/banned-terms/${await bannedTerm()}`) },
+    'POST /v1/admin/terms/starter': {
+      actions: ['safety.terms_starter_load'],
+      prepare: async () => {
+        // One starter term missing at least, so the press writes.
+        await db.sql.query(`DELETE FROM banned_terms WHERE term = $1`, [STARTER_TERMS[0]!.term]);
+        return as(termsEditor, 'POST', '/v1/admin/terms/starter');
+      },
+      unchanged: () => h.redis.get(`${h.prefix}cfg:v`),
+    },
     'POST /v1/admin/device-bans': {
       actions: ['device_ban.create'],
       prepare: async () => send('POST', '/v1/admin/device-bans', { from: 'user', user: (await person()).publicUid, kinds: ['device'], reason: 'Guard' }),

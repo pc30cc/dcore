@@ -5,8 +5,8 @@ import { defineQuery } from './define.js';
 
 /**
  * Message requests: a first message to someone not matched yet. One
- * statement per action (the functions of migration 0018 for the send and
- * the accept); the boxes read the requests and the other side's visibility
+ * statement per action (the functions of migrations 0018 and 0074 for the
+ * send and the accept); the boxes read the requests and the other side's visibility
  * in one statement; a daily sweep expires pending requests after 14 days
  * and deletes decided ones once their retention is over.
  */
@@ -25,6 +25,8 @@ export interface RequestSend {
   /** The session's store (wallet balances are kept per store). */
   store: number;
   crossStore: boolean;
+  /** messages.flags bits the body was screened with (0074); the first message of an accept gets them. */
+  flags: number;
 }
 
 export type RequestSendOutcome =
@@ -43,7 +45,7 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
       db,
       sql`SELECT message_request_send(${r.requestId}::bigint, ${r.fromId}::bigint, ${r.toId}::bigint, ${r.body}::text,
                                       ${r.resendAfterDays}::integer, ${r.pay}::boolean, ${r.ledgerId}::bigint,
-                                      ${r.store}::smallint, ${r.crossStore}::boolean) AS out`,
+                                      ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint) AS out`,
     );
     const parsed = sendSchema.parse(row.out);
     return parsed.outcome === 'sent'
@@ -66,6 +68,8 @@ export interface RequestAccepted {
   body: string;
   /** The first message (null: an accept repeated after it worked, whose message is not stored). */
   messageId: string | null;
+  /** The first message's flags: the request's, or the stored message's on a repeated accept. */
+  flags: number;
   loCard: unknown;
   hiCard: unknown;
 }
@@ -79,6 +83,7 @@ const acceptSchema = z.union([
     toId: id,
     body: z.string(),
     messageId: id.nullable(),
+    flags: z.number().int().min(0).max(255).default(0),
     loCard: z.unknown().optional(),
     hiCard: z.unknown().optional(),
   }),
@@ -125,6 +130,8 @@ export interface RequestBoxRow {
   id: string;
   peerId: string;
   body: string;
+  /** message_requests.flags: the bits the body was screened with. */
+  flags: number;
   /** message_requests.status as it may be shown to this side. */
   status: number;
   /** The other side may be listed (context 1); a hidden row is scanned, never shown. */
@@ -144,6 +151,7 @@ interface BoxRow {
   id: string;
   peer: string;
   body: string;
+  flags: number;
   status: number;
   visible: boolean;
   card: unknown;
@@ -193,7 +201,7 @@ export const requestBox = defineQuery(
         ? await many<BoxRow>(
             db,
             sql`WITH page AS (
-                  SELECT r.id, r.from_id AS peer, r.body, r.status
+                  SELECT r.id, r.from_id AS peer, r.body, r.flags, r.status
                     FROM message_requests r
                    WHERE r.to_id = ${userId}::bigint AND r.status = 1 AND (${before}::bigint IS NULL OR r.id < ${before}::bigint)
                    ORDER BY r.id DESC
@@ -203,7 +211,7 @@ export const requestBox = defineQuery(
                 ), here AS (
                   SELECT ${effectiveGeo('ml')} AS geo FROM user_locations ml WHERE ml.user_id = ${userId}::bigint
                 )
-                SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.status, (s.id IS NOT NULL) AS visible,
+                SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.flags, p.status, (s.id IS NOT NULL) AS visible,
                        CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card,
                        CASE WHEN s.id IS NOT NULL THEN ST_Distance(here.geo, ${effectiveGeo('ol')}, false)::integer END AS distance_m,
                        CASE WHEN s.id IS NOT NULL THEN ${pendingSuperLike(sql`${userId}::bigint`, sql`p.peer`, likesWindowDays)} ELSE false END AS superliked
@@ -216,7 +224,7 @@ export const requestBox = defineQuery(
         : await many<BoxRow>(
             db,
             sql`WITH page AS (
-                  SELECT r.id, r.to_id AS peer, r.body,
+                  SELECT r.id, r.to_id AS peer, r.body, r.flags,
                          CASE WHEN r.status = 3 OR (r.status = 1 AND id_time(r.id) < now() - make_interval(days => ${REQUEST_EXPIRY_DAYS}::integer))
                               THEN CASE WHEN id_time(r.id) < now() - make_interval(days => ${REQUEST_EXPIRY_DAYS}::integer) THEN 4 ELSE 1 END
                               ELSE r.status END AS status
@@ -227,7 +235,7 @@ export const requestBox = defineQuery(
                 ), seen AS (
                   SELECT v.id FROM visible_subset(${userId}::bigint, ARRAY(SELECT peer FROM page), 1) AS v(id)
                 )
-                SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.status, (s.id IS NOT NULL) AS visible,
+                SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.flags, p.status, (s.id IS NOT NULL) AS visible,
                        CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card
                   FROM page p LEFT JOIN seen s ON s.id = p.peer
                  ORDER BY p.id DESC`,
@@ -236,6 +244,7 @@ export const requestBox = defineQuery(
       id: r.id,
       peerId: r.peer,
       body: r.body,
+      flags: Number(r.flags ?? 0),
       status: Number(r.status),
       visible: r.visible === true,
       peerCard: r.card ?? null,

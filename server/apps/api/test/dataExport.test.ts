@@ -23,9 +23,11 @@ import { call, json, migratedDatabase, seedUser, startHarness, statements, type 
 import { hasInfrastructure } from './support.js';
 
 /**
- * The data export: `POST /v1/me/export` (no statement, one export a week,
- * the same answer to the same request sent again, nothing used up when the
- * job cannot be queued, no export without object storage) and
+ * The data export: `POST /v1/me/export` (no statement while the account's
+ * view is cached, one export a week, the same answer to the same request
+ * sent again, nothing used up when the job cannot be queued, no export
+ * without object storage, the names of the person's cities in the job and
+ * never an id or a cell) and
  * `GET /v1/me/export` (no statement: where the week's export is, from the
  * request key and the record the worker's job writes once the archive is
  * stored, with the link only while it is valid).
@@ -156,6 +158,8 @@ describe.skipIf(!hasInfrastructure)('the data export request (PostgreSQL, Valkey
 
   it('queues one export a week, at no statement, and answers a repeat with the same export', async () => {
     const user = await seedUser(h, { name: 'Ava' });
+    // The account's view cached, as after any earlier request (a cold one is read once, for the city names).
+    expect((await call(h, '/v1/me', { token: user.token })).statusCode).toBe(200);
     const first = await ask(h, user.token);
     expect(first.statusCode, first.body).toBe(202);
     expect(statements(first)).toBe(0);
@@ -177,6 +181,49 @@ describe.skipIf(!hasInfrastructure)('the data export request (PostgreSQL, Valkey
     expect(Number(later.headers['retry-after'])).toBeGreaterThan(6 * 86_400);
     // The answer names the export only, never the person.
     for (const body of [first.body, again.body, later.body]) expect(body).not.toContain(user.id);
+
+    const cold = await seedUser(h, { name: 'Avi' });
+    await h.app.account.changed(cold.id);
+    const read = await ask(h, cold.token);
+    expect(read.statusCode, read.body).toBe(202);
+    expect(statements(read)).toBe(1);
+  });
+
+  it('names the home city and a stay not ended in the job, in the account’s language, never an id or a cell', async () => {
+    const CELL = '608692970769612799';
+    const POINT = 'ST_SetSRID(ST_MakePoint(51.39, 35.69), 4326)::geography';
+    const located = async (name: string, locale: string, travelUntil: string) => {
+      const user = await seedUser(h, { name });
+      await db.sql.query(
+        `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo, travel_until, travel_h3, travel_city_id, travel_country, travel_geo)
+         VALUES ($1, $2, 112931, 2, 'IR', ${POINT}, now() + $3::interval, $2, 745044, 'TR', ${POINT})`,
+        [user.id, CELL, travelUntil],
+      );
+      await db.sql.query(`UPDATE users SET locale = $2 WHERE id = $1`, [user.id, locale]);
+      await h.app.account.changed(user.id);
+      // The view cached, as after any earlier request.
+      expect((await call(h, '/v1/me', { token: user.token })).statusCode).toBe(200);
+      return user;
+    };
+    const jobData = async (token: string) => {
+      const asked = await ask(h, token);
+      expect(asked.statusCode, asked.body).toBe(202);
+      expect(statements(asked)).toBe(0);
+      const { exportId } = exportStartedSchema.parse(asked.json());
+      return jobs.jobs.find((j) => j.id === `export.${exportId}`)!.data as ExportData;
+    };
+
+    const away = await located('Farah', 'fa', '3 days');
+    const data = await jobData(away.token);
+    expect(data.cities).toEqual({ home: 'تهران', travel: { name: expect.any(String) as string, untilMs: expect.any(Number) as number } });
+    expect(data.cities!.travel!.name).not.toBe('Istanbul');
+    expect(data.cities!.travel!.untilMs).toBeGreaterThan(Date.now() + 2 * 86_400_000);
+    const text = JSON.stringify(data);
+    for (const value of ['112931', '745044', CELL, '51.39', '35.69']) expect(text, value).not.toContain(value);
+
+    // A stay that ended: the home city only, in English for an English account.
+    const home = await located('Goli', 'en', '-1 hour');
+    expect((await jobData(home.token)).cities).toEqual({ home: 'Tehran' });
   });
 
   it('keeps the week’s export when the job could not be queued, and refuses without object storage', async () => {

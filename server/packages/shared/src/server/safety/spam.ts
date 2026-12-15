@@ -131,6 +131,28 @@ export async function keepSentRequest(
   return Number(replies[1]?.[1]) === 1 ? Number(replies[3]?.[1]) : 0;
 }
 
+/**
+ * Targets of texts with a link or a contact sent outside a conversation (a
+ * like's comment) joining the sender's early-links count (`sp:el:<uid>`, the
+ * window set by its first member): one MULTI. Returns the count after the
+ * last target that was new to it, else 0.
+ */
+export async function countEarlyLinks(redis: Redis, keys: KeyBuilder, userId: string, targetIds: readonly string[]): Promise<number> {
+  if (targetIds.length === 0) return 0;
+  const key = keys.spamEarlyLinks(userId);
+  const multi = redis.multi();
+  for (const targetId of targetIds) multi.pfadd(key, targetId).expire(key, EARLY_LINKS_WINDOW_SECONDS, 'NX').pfcount(key);
+  const replies = await multi.exec();
+  if (!replies) throw new Error('early links: the transaction was discarded');
+  const failed = replies.find(([error]) => error !== null)?.[0];
+  if (failed) throw failed;
+  let count = 0;
+  for (let i = 0; i < targetIds.length; i += 1) {
+    if (Number(replies[i * 3]?.[1]) === 1) count = Number(replies[i * 3 + 2]?.[1]);
+  }
+  return count;
+}
+
 export interface SwipeCounts {
   like: number;
   superlike: number;

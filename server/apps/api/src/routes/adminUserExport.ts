@@ -40,6 +40,7 @@ import { callerMay, noSuchUser, readUserParam } from '../admin/refs.js';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import { adminIdOf } from './adminAuth.js';
+import { exportCitiesOf } from './dataExport.js';
 
 /**
  * A copy of a person's data for the team, built by the worker's
@@ -53,14 +54,17 @@ import { adminIdOf } from './adminAuth.js';
  *
  * What goes in beyond the account follows the asking admin's permissions:
  * the person's messages with `users.chats`, their support requests with
- * `support.read` ({@link AdminExportContents}). Each set of contents has its
+ * `support.read`, the reports they filed with `reports.read`
+ * ({@link AdminExportContents}). Each set of contents has its
  * own request, `exp:a:<uid>:<contents>` (set here, compare-and-swap, so two
  * admins asking at once for the same contents start one export), and record,
  * `exp:a:r:<uid>:<contents>`; an admin whose permissions put in other
  * contents starts an export of their own. A link to an archive is signed only
  * for a reader whose permissions cover what it holds. One statement, the
  * audit row (which also refuses a deleted account and reads the admin's
- * display name), and none for a read without a link.
+ * display name), and the person's cached account view (for the names of
+ * their cities, in their own language) with its statement on a miss; none
+ * for a read without a link.
  */
 
 const userParams = z.object({ id: publicUidSchema });
@@ -124,7 +128,7 @@ export function adminExportShownOf(own: AdminExportState, others: readonly Admin
 
 /** What this caller's export holds: their own permissions decide it. */
 function contentsOf(app: FastifyInstance, request: FastifyRequest): AdminExportContents {
-  return { messages: callerMay(app, request, 'users.chats'), support: callerMay(app, request, 'support.read') };
+  return { messages: callerMay(app, request, 'users.chats'), support: callerMay(app, request, 'support.read'), reports: callerMay(app, request, 'reports.read') };
 }
 
 interface StoredExport {
@@ -202,13 +206,13 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const exportId = nextId(app);
       const adminId = adminIdOf(request);
-      const { messages, support } = contents;
+      const { messages, support, reports } = contents;
       const ticket = await takeAdminLimit(app, request, ADMIN_EXPORT_LIMIT.name, ADMIN_EXPORT_LIMIT.perDay, ADMIN_EXPORT_LIMIT.windowMs);
       const kept = ADMIN_EXPORT_RECORD_SECONDS * 1_000;
       // The export replaced (and those it named) stay named while their archives may be kept: a deletion removes them all.
       const earlier = adminExportEarlier(parseAdminExportRequest(before.request?.value), Date.now());
       const requestValue = (name?: string) =>
-        adminExportRequestValue({ id: exportId, by: name ? { id: adminId, name } : { id: adminId }, m: messages, s: support, ...(earlier.length > 0 ? { p: earlier } : {}) });
+        adminExportRequestValue({ id: exportId, by: name ? { id: adminId, name } : { id: adminId }, m: messages, s: support, r: reports, ...(earlier.length > 0 ? { p: earlier } : {}) });
       const reserved = requestValue();
 
       // Reserved before the audit row, so two admins asking at once write one row and start one export.
@@ -237,7 +241,7 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
 
       let audit: { written: boolean; adminName: string | null };
       try {
-        audit = await auditPersonRow(app, request, userId, { action: 'user.export', target: 'user', targetId: userId, detail: { exportId, messages, support } });
+        audit = await auditPersonRow(app, request, userId, { action: 'user.export', target: 'user', targetId: userId, detail: { exportId, messages, support, reports } });
       } catch (error) {
         await giveBack(reserved);
         throw error;
@@ -254,7 +258,8 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       try {
-        await app.jobs.add(ACCOUNT_QUEUE, EXPORT_JOB, exportJobId(exportId), { userId, exportId, admin: { adminId, messages, support } }, accountJobAttempts.export);
+        const cities = await exportCitiesOf(app, request, userId);
+        await app.jobs.add(ACCOUNT_QUEUE, EXPORT_JOB, exportJobId(exportId), { userId, exportId, admin: { adminId, messages, support, reports }, ...(cities ? { cities } : {}) }, accountJobAttempts.export);
       } catch (error) {
         // Not queued: the person's hour and the admin's count are not used up (the audit row stays: it was asked).
         await giveBack(held);
@@ -298,6 +303,7 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
         requestedBy: { id: String(asked.by.id), displayName: asked.by.name ?? '' },
         messages: asked.m,
         support: asked.s,
+        reports: asked.r === true,
       };
       if (state.status !== 'ready') return status;
       status.expiresAt = wireTime(state.expiresAtMs);
@@ -305,6 +311,7 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
       // An archive with the person's messages, or their support requests, opens only for a reader who may read them.
       if (asked.m && !may.messages) throw adminForbidden('chats_restricted', 'This export holds the person’s messages.');
       if (asked.s && !may.support) throw adminForbidden('support_restricted', 'This export holds the person’s support requests.');
+      if (asked.r === true && !may.reports) throw adminForbidden('reports_restricted', 'This export holds the reports the person filed.');
       // A presigned link is a bearer URL: whoever holds it reads the archive until it ends, as if they held the
       // file itself. So it is short-lived (the panel opens it at once) and signed per request, each with its audit row.
       const seconds = Math.min(ADMIN_EXPORT_LINK_SECONDS, Math.floor((state.expiresAtMs - now) / 1_000));

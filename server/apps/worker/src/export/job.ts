@@ -1,28 +1,57 @@
-import { exportAccount, exportOwnMessages, exportSupport, type ExportMessageRow } from '@app/db';
-import { accountStatus, idTime, messageKind, realtimeEnvelope, supportCategory, supportTicketStatus, userChannel, wireTime } from '@app/shared';
+import { exportAccount, exportOwnMessages, exportSupport, type ExportAccountRow, type ExportMessageRow } from '@app/db';
+import {
+  accountStatus,
+  appealStatus,
+  idTime,
+  messageKind,
+  moderationKind,
+  myReportState,
+  realtimeEnvelope,
+  reportContext,
+  reportReason,
+  socialPurposeIds,
+  supportCategory,
+  supportTicketStatus,
+  userChannel,
+  VIEW_ONCE_DAYS,
+  wireTime,
+} from '@app/shared';
 import {
   ADMIN_EXPORT_KEEP_SECONDS,
   ADMIN_EXPORT_LIMIT,
   EXPORT_EVERY_SECONDS,
   EXPORT_LINK_MIN_SECONDS,
   EXPORT_LINK_TTL_SECONDS,
+  FLAG,
   FailClosedLimits,
+  KIND,
+  ProviderError,
   adminExportFailedValue,
   adminExportIdsIn,
   adminExportKeysOf,
   adminExportLimitKey,
   adminExportObjectKey,
   adminExportStoredValue,
+  chatMediaKey,
+  decodeImageBody,
+  decodeVoiceBody,
   exportDataSchema,
   exportObjectKey,
   exportReadyValue,
+  isViewOnce,
   photoVariantKey,
+  readViewOnceMarks,
   recordAdminExport,
+  viewOnceStateOf,
+  voicePromptKey,
+  type ExportCities,
   type ExportData,
   type MediaStore,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
+import { z } from 'zod';
 import type { JobContext } from '../queues/types.js';
+import { exportTexts, readmeText, type LeftOutFile } from './readme.js';
 import { buildZip, type ZipEntry } from './zip.js';
 
 /**
@@ -30,17 +59,34 @@ import { buildZip, type ZipEntry } from './zip.js';
  * bucket, then `account` with a presigned link to it, then (the same job,
  * delayed) the archive removed once the link ran out.
  *
- * The archive: `account.json` (account, profile, fields, prompts,
- * preferences, consents), `conversations.json` (when each began and whether
- * it is still on; never who the other person is), `messages.json` (the
- * person's own messages, by conversation), `purchases.json` (store
- * purchases, subscriptions, the wallet's movements), `support.json` (the
- * person's support requests and the messages they and the team wrote: the
- * team as `team`, never which admin, and never an internal note) and
- * `photos/<n>.webp`
- * (the largest stripped variant of each photo the person still has). One
+ * The archive: `account.json` (account, preferences, consents),
+ * `profile.json` (profile, fields, prompts, and the names of the home city
+ * and of a stay not ended yet, as the API named them when the export was
+ * asked for; never a cell or coordinates), `social.json` (purposes, line,
+ * map switch; never a location), `moderation.json` (warnings, suspensions
+ * and bans with the reason shown and their times, and each appeal with its
+ * text and outcome; never a shadowban), `blocks.json` (whom the person
+ * blocked, by their display name now or as a deleted account, and when),
+ * `reports.json` (the reports the person filed as their own list reads them,
+ * with their own note; never whom they named, never the evidence),
+ * `conversations.json` (when each began and whether it is still on; never
+ * who the other person is), `messages.json` (the person's own messages, by
+ * conversation), `purchases.json` (store purchases, subscriptions, the
+ * wallet's movements), `support.json` (the person's support requests and the
+ * messages they and the team wrote: the team as `team`, never which admin,
+ * and never an internal note), `photos/<n>.webp` (the largest stripped
+ * variant of each photo the person still has), `voice/<n>.m4a|ogg` (each
+ * voice prompt's recording), `chat-media/<message id>.webp|m4a|ogg` (the
+ * files of the person's own photo and voice messages still kept, newest
+ * first: never one unsent, even before its body is cleared, nor a view-once
+ * photo once opened or expired) and `README.txt` (every file, and each one
+ * left out: larger than {@link EXPORT_FILE_MAX_BYTES}, or past the archive's
+ * budget, {@link EXPORT_ARCHIVE_BUDGET_BYTES}, as it is built in memory). A
+ * message the person unsent is listed in `messages.json` as unsent, without
+ * its body or file. One
  * statement reads the account, then a keyset read per {@link MESSAGES_PAGE}
- * messages, then one read of the support requests.
+ * messages, then one read of the support requests; the view-once marks of
+ * the photos that need them are one MGET.
  *
  * Steps are kept in the job: a retry after the upload publishes the same
  * archive under the same event id, and a published one only waits for its
@@ -50,17 +96,39 @@ import { buildZip, type ZipEntry } from './zip.js';
  *
  * An admin's export (`data.admin`, see {@link adminExport}) builds the same
  * archive under its own prefix, with `about.json`, without `messages.json`
- * unless the admin may read chats and without `support.json` unless they may
- * read support requests; it is recorded in its own key, announced to nobody,
+ * unless the admin may read chats, without `support.json` unless they may
+ * read support requests and without `reports.json` unless they may read
+ * reports; it is recorded in its own key, announced to nobody,
  * and removed a day after it was stored, or with the account's data
  * ({@link removeAdminExports}).
  */
 
 export const MESSAGES_PAGE = 5_000;
 const PHOTO_SIZE = 1080 as const;
+/** The largest file the archive takes; a larger one is named in `README.txt` instead. */
+export const EXPORT_FILE_MAX_BYTES = 4 * 1024 * 1024;
+/** Below this much budget left, a file is listed as not fitting without being fetched. */
+const ARCHIVE_FETCH_MIN_BYTES = 64 * 1024;
+/** What a ZIP without ZIP64 holds ({@link buildZip} refuses more), less room for the headers' own bytes and `README.txt`. */
+const ARCHIVE_MAX_BYTES = 0xffff_ffff - 64 * 1024 * 1024;
+/**
+ * The files' bytes the archive takes (it is built in memory): files are added
+ * profile photos and voice prompts first, then chat media newest first, and
+ * one past this is named in `README.txt` instead. Never above
+ * {@link ARCHIVE_MAX_BYTES}.
+ */
+export const EXPORT_ARCHIVE_BUDGET_BYTES = 512 * 1024 * 1024;
+const ARCHIVE_MAX_ENTRIES = 0xffff - 1;
+const VOICE_EXT: Record<number, string> = { 1: 'm4a', 2: 'ogg' };
+const VOICE_MIME_EXT: Record<string, string> = { 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' };
 
 /** What a run ends with; a run that announced the archive ends delayed until its link runs out. */
 export type ExportResult = { outcome: 'missing' | 'removed' };
+
+export interface ExportOptions {
+  /** The archive's budget ({@link EXPORT_ARCHIVE_BUDGET_BYTES} unless set). */
+  archiveBudgetBytes?: number;
+}
 
 interface Built {
   bytes: Buffer;
@@ -73,12 +141,59 @@ async function later(job: Job, context: JobContext, atMs: number): Promise<never
   throw new DelayedError();
 }
 
+/** Orders ids (decimal, without leading zeros) newest first. */
+function newerFirst(a: string, b: string): number {
+  if (a.length !== b.length) return b.length - a.length;
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
 function json(value: unknown): Uint8Array {
   return Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
-async function ownMessages(context: JobContext, userId: string, conversationIds: readonly string[]): Promise<{ conversationId: string; messages: Record<string, unknown>[] }[]> {
+/** A file of one of the person's own photo or voice messages, as the archive names it. */
+interface ChatMediaFile {
+  name: string;
+  conversationId: string;
+  messageId: string;
+  mediaId: string;
+  flags: number;
+  viewOnce: boolean;
+}
+
+/**
+ * The file of a photo or voice message the person sent, unless it is gone
+ * with the body (unsent and cleared; one unsent but not cleared yet is left
+ * out by {@link ownMessages}); whether a view-once photo is still kept is
+ * {@link keptMedia}'s.
+ */
+function chatMediaFileOf(m: ExportMessageRow): ChatMediaFile | null {
+  if (!m.refId || (m.flags & FLAG.bodyRemoved) !== 0) return null;
+  const base = { conversationId: m.conversationId, messageId: m.id, mediaId: m.refId, flags: m.flags };
+  if (m.kind === KIND.voice) {
+    const voice = decodeVoiceBody(m.body);
+    const ext = voice ? VOICE_MIME_EXT[voice.mime] : undefined;
+    return ext ? { ...base, name: `chat-media/${m.id}.${ext}`, viewOnce: false } : null;
+  }
+  if (m.kind !== KIND.image || !decodeImageBody(m.body)) return null;
+  return { ...base, name: `chat-media/${m.id}.webp`, viewOnce: isViewOnce(m) };
+}
+
+/**
+ * The person's own messages by conversation, and the files of their photo
+ * and voice messages. A message the person unsent (their own unsend names it)
+ * is listed as unsent, without its body, its file's id or its file, also while
+ * its body is still stored (before its clear runs, or while a hold keeps it).
+ */
+async function ownMessages(
+  context: JobContext,
+  userId: string,
+  conversationIds: readonly string[],
+): Promise<{ conversations: { conversationId: string; messages: Record<string, unknown>[] }[]; media: ChatMediaFile[] }> {
   const byConversation = new Map<string, Record<string, unknown>[]>();
+  const media: ChatMediaFile[] = [];
+  // `<conversation>:<message id>` of each message an unsend of the person names (it comes after the message).
+  const unsent = new Set<string>();
   let after: Pick<ExportMessageRow, 'conversationId' | 'id'> | null = null;
   for (;;) {
     const page: ExportMessageRow[] = await exportOwnMessages(context.services.pg, userId, conversationIds, after, MESSAGES_PAGE);
@@ -92,12 +207,47 @@ async function ownMessages(context: JobContext, userId: string, conversationIds:
         flags: m.flags,
       });
       byConversation.set(m.conversationId, list);
+      if (m.kind === KIND.unsend && m.refId) unsent.add(`${m.conversationId}:${m.refId}`);
+      const file = chatMediaFileOf(m);
+      if (file) media.push(file);
     }
     if (page.length < MESSAGES_PAGE) break;
     const last: ExportMessageRow = page.at(-1)!;
     after = { conversationId: last.conversationId, id: last.id };
   }
-  return [...byConversation].map(([conversationId, messages]) => ({ conversationId, messages }));
+  const conversations = [...byConversation].map(([conversationId, messages]) => ({
+    conversationId,
+    messages:
+      unsent.size === 0
+        ? messages
+        : messages.map((entry) => (unsent.has(`${conversationId}:${String(entry['id'])}`) ? { id: entry['id'], kind: entry['kind'], unsent: true, flags: entry['flags'] } : entry)),
+  }));
+  return { conversations, media: media.filter((f) => !unsent.has(`${f.conversationId}:${f.messageId}`)) };
+}
+
+/**
+ * The files still kept: every one but a view-once photo that is no longer
+ * new (opened, or expired: the row's flags, its `vo:` mark, one MGET for
+ * those whose row is not settled, and `days`). An unreadable read leaves the
+ * unsettled view-once photos out: what may have been opened is not exported.
+ */
+async function keptMedia(context: JobContext, files: readonly ChatMediaFile[], days: number): Promise<ChatMediaFile[]> {
+  const settled = FLAG.viewOnceOpened | FLAG.viewOnceCleared;
+  const pending = files.filter((f) => f.viewOnce && (f.flags & settled) === 0).map((f) => f.mediaId);
+  let marks: Map<string, string> | null = new Map();
+  if (pending.length > 0) {
+    try {
+      marks = await readViewOnceMarks(context.redis, context.services.keys, pending);
+    } catch (error) {
+      context.log.warn({ err: error }, 'export: view-once marks not read; those photos are left out');
+      marks = null;
+    }
+  }
+  return files.filter((f) => {
+    if (!f.viewOnce) return true;
+    if (marks === null && (f.flags & settled) === 0) return false;
+    return viewOnceStateOf({ id: f.messageId, flags: f.flags, refId: f.mediaId }, { marks: marks ?? undefined, days }) === 'new';
+  });
 }
 
 /** The person's support requests as the export shows them (codes as words, the team never by name). */
@@ -114,51 +264,203 @@ async function supportRequests(context: JobContext, userId: string): Promise<Rec
   }));
 }
 
-async function photos(media: MediaStore, rows: readonly { id: string; position: number; status: number; blobVer: number }[]): Promise<ZipEntry[]> {
-  const entries: ZipEntry[] = [];
-  // Processing photos have no variants yet; rejected ones are not the profile's.
-  for (const photo of rows.filter((p) => p.status === 2 || p.status === 3)) {
-    // A variant is far below 4 MB; a larger object is not ours to hand out.
-    const bytes = await media.storage.getObject(media.mediaBucket, photoVariantKey(photo.id, photo.blobVer, PHOTO_SIZE), { maxBytes: 4 * 1024 * 1024 });
-    if (bytes) entries.push({ name: `photos/${photo.position + 1}.webp`, data: bytes, compress: false });
+/**
+ * The archive's entries as they are added: each stored file read with the
+ * per-file limit (a larger one is named in `README.txt` instead, as is one
+ * past the archive's budget); a file no longer stored is skipped.
+ */
+/** The files of one archive within its byte budget; what does not fit is named for README.txt. Exported for tests. */
+export class ArchiveEntries {
+  readonly entries: ZipEntry[] = [];
+  readonly leftOut: LeftOutFile[] = [];
+  private bytes = 0;
+  private readonly maxBytes: number;
+  private readonly fetchMinBytes: number;
+
+  constructor(
+    private readonly media: MediaStore,
+    budgetBytes: number,
+  ) {
+    this.maxBytes = Math.min(budgetBytes, ARCHIVE_MAX_BYTES);
+    // 64 KiB for the real budgets; a tiny test budget gets a tiny floor.
+    this.fetchMinBytes = Math.min(ARCHIVE_FETCH_MIN_BYTES, Math.floor(this.maxBytes / 1024));
   }
-  return entries;
+
+  add(entry: ZipEntry): void {
+    this.entries.push(entry);
+    this.bytes += ArchiveEntries.size(entry.name, entry.data.byteLength);
+  }
+
+  async file(name: string, bucket: string, key: string): Promise<boolean> {
+    if (this.entries.length >= ARCHIVE_MAX_ENTRIES) {
+      this.leftOut.push({ name, why: 'archive_full' });
+      return false;
+    }
+    // Once the budget is (all but) spent, the rest is listed without being fetched.
+    if (this.maxBytes - this.bytes < ArchiveEntries.size(name, this.fetchMinBytes)) {
+      this.leftOut.push({ name, why: 'archive_full' });
+      return false;
+    }
+    let data: Uint8Array | null;
+    try {
+      data = await this.media.storage.getObject(bucket, key, { maxBytes: EXPORT_FILE_MAX_BYTES });
+    } catch (error) {
+      if (error instanceof ProviderError && error.code === 'too_large') {
+        this.leftOut.push({ name, why: 'too_large' });
+        return false;
+      }
+      throw error;
+    }
+    if (!data) return false;
+    if (this.bytes + ArchiveEntries.size(name, data.byteLength) > this.maxBytes) {
+      this.leftOut.push({ name, why: 'archive_full' });
+      return false;
+    }
+    this.add({ name, data, compress: false });
+    return true;
+  }
+
+  /** An entry's bytes in the archive at most: its data (stored, or deflated text no larger), its local and central headers and its name twice. */
+  private static size(name: string, dataBytes: number): number {
+    return dataBytes + 76 + 2 * Buffer.byteLength(name, 'utf8');
+  }
 }
 
-async function build(context: JobContext, media: MediaStore, userId: string, admin?: { messages: boolean; support: boolean }): Promise<Built | null> {
-  const account = await exportAccount(context.services.pg, userId);
+const purposeCatalogueSchema = z.array(z.object({ id: z.number().int(), label: z.record(z.string(), z.string()) }));
+
+/** `social.json`: the purposes (with their labels in the account's language, else English), the line and the map switch. */
+function socialOf(data: Record<string, unknown>, locale: string): Record<string, unknown> | null {
+  const social = data['social'] as { purposes?: number; line?: string; onMap?: boolean; updatedAt?: string } | null | undefined;
+  if (!social) return null;
+  const catalogue = purposeCatalogueSchema.safeParse(data['socialPurposes']);
+  const labels = new Map((catalogue.success ? catalogue.data : []).map((p) => [p.id, p.label]));
+  const short = locale.slice(0, 2);
+  return {
+    purposes: socialPurposeIds(social.purposes ?? 0).map((id) => {
+      const label = labels.get(id);
+      const text = label ? (label[short] ?? label['en'] ?? Object.values(label)[0]) : undefined;
+      return { id, ...(text ? { label: text } : {}) };
+    }),
+    ...(social.line !== undefined ? { line: social.line } : {}),
+    onMap: social.onMap ?? true,
+    ...(social.updatedAt !== undefined ? { updatedAt: social.updatedAt } : {}),
+  };
+}
+
+type Coded = Record<string, unknown> & { kind?: number; status?: number; context?: number; reason?: number };
+
+/** `moderation.json`: kinds and appeal outcomes as words (the statement reads warnings, suspensions and bans only). */
+function moderationOf(data: Record<string, unknown>): Record<string, unknown>[] {
+  return ((data['moderation'] as (Coded & { appeals?: Coded[] })[] | undefined) ?? []).map(({ kind, appeals, ...rest }) => ({
+    kind: kind === undefined ? undefined : (moderationKind.nameOrUndefined(kind) ?? kind),
+    ...rest,
+    appeals: (appeals ?? []).map(({ status, ...appeal }) => ({ ...appeal, status: status === undefined ? undefined : (appealStatus.nameOrUndefined(status) ?? status) })),
+  }));
+}
+
+/** `reports.json`: as the person's own list reads them (context, reason, where it stands), with their own note. */
+function reportsOf(data: Record<string, unknown>): Record<string, unknown>[] {
+  return ((data['reports'] as (Coded & { filedAt?: string; note?: string; decidedAt?: string })[] | undefined) ?? []).map((r) => {
+    const state = myReportState(r.status ?? 1);
+    return {
+      filedAt: r.filedAt,
+      context: reportContext.nameOrUndefined(r.context ?? 0) ?? r.context,
+      reason: reportReason.nameOrUndefined(r.reason ?? 0) ?? r.reason,
+      ...(r.note !== undefined ? { note: r.note } : {}),
+      state,
+      ...(state !== 'open' && r.decidedAt !== undefined ? { decidedAt: r.decidedAt } : {}),
+    };
+  });
+}
+
+/** `blocks.json`: each person blocked, by their display name now, or as a deleted account. */
+function blocksOf(data: Record<string, unknown>, locale: string): { name: string; at: string }[] {
+  const deleted = exportTexts(locale).deletedAccount;
+  return ((data['blocks'] as { name: string | null; at: string }[] | undefined) ?? []).map((b) => ({ name: b.name ?? deleted, at: b.at }));
+}
+
+/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), and the city names. */
+function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined): Record<string, unknown> {
+  const prompts = ((data['prompts'] as (Record<string, unknown> & { position?: number })[] | undefined) ?? []).map((p) => {
+    const recording = p.position === undefined ? undefined : recordings.get(p.position);
+    return recording ? { ...p, recording } : p;
+  });
+  return {
+    profile: data['profile'] ?? null,
+    fields: data['fields'],
+    prompts,
+    ...(cities?.home ? { homeCity: cities.home } : {}),
+    ...(cities?.travel ? { travelCity: { name: cities.travel.name, until: wireTime(cities.travel.untilMs) } } : {}),
+  };
+}
+
+async function build(
+  context: JobContext,
+  media: MediaStore,
+  userId: string,
+  options: { admin?: AdminExport | undefined; cities?: ExportCities | undefined; archiveBudgetBytes?: number | undefined } = {},
+): Promise<Built | null> {
+  const { admin, cities } = options;
+  const account: ExportAccountRow | null = await exportAccount(context.services.pg, userId);
   if (!account) return null;
   const { data } = account;
+  const madeAt = new Date();
   const status = accountStatus.nameOrUndefined(account.status) ?? account.status;
-  // An admin's copy says what it holds; what the admin may not read (chats, support requests) is not read at all.
+  const accountData = data['account'] as Record<string, unknown>;
+  const locale = typeof accountData['locale'] === 'string' ? accountData['locale'] : 'en';
+  // An admin's copy says what it holds; what the admin may not read (chats, support requests, reports) is not read at all.
   const withMessages = admin?.messages ?? true;
   const withSupport = admin?.support ?? true;
-  const entries: ZipEntry[] = [
-    ...(admin ? [{ name: 'about.json', data: json({ messages: admin.messages, support: admin.support, createdAt: wireTime(Date.now()) }) }] : []),
-    {
-      name: 'account.json',
-      data: json({
-        account: { ...(data['account'] as Record<string, unknown>), status },
-        profile: data['profile'] ?? null,
-        fields: data['fields'],
-        prompts: data['prompts'],
-        preferences: data['preferences'] ?? null,
-        consents: data['consents'],
-      }),
-    },
-    { name: 'conversations.json', data: json(data['conversations']) },
-    ...(withMessages ? [{ name: 'messages.json', data: json(await ownMessages(context, userId, account.conversationIds)) }] : []),
-    { name: 'purchases.json', data: json({ purchases: data['purchases'], subscriptions: data['subscriptions'], wallet: data['wallet'] }) },
-    ...(withSupport ? [{ name: 'support.json', data: json({ requests: await supportRequests(context, userId) }) }] : []),
-    ...(await photos(media, account.photos)),
-  ];
-  return { bytes: buildZip(entries), status: account.status };
+  // A request made before reports were asked about holds none.
+  const withReports = admin ? admin.reports === true : true;
+  const messages = withMessages ? await ownMessages(context, userId, account.conversationIds) : null;
+  const recordings = new Map<number, string>();
+  for (const v of account.voicePrompts) {
+    const ext = VOICE_EXT[v.audioMt];
+    if (ext) recordings.set(v.position, `voice/${v.position + 1}.${ext}`);
+  }
+
+  const archive = new ArchiveEntries(media, options.archiveBudgetBytes ?? EXPORT_ARCHIVE_BUDGET_BYTES);
+  if (admin) archive.add({ name: 'about.json', data: json({ messages: admin.messages, support: admin.support, reports: withReports, createdAt: wireTime(madeAt.getTime()) }) });
+  archive.add({
+    name: 'account.json',
+    data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'] }),
+  });
+  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities)) });
+  archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });
+  archive.add({ name: 'moderation.json', data: json(moderationOf(data)) });
+  archive.add({ name: 'blocks.json', data: json(blocksOf(data, locale)) });
+  if (withReports) archive.add({ name: 'reports.json', data: json(reportsOf(data)) });
+  archive.add({ name: 'conversations.json', data: json(data['conversations']) });
+  if (messages) archive.add({ name: 'messages.json', data: json(messages.conversations) });
+  archive.add({ name: 'purchases.json', data: json({ purchases: data['purchases'], subscriptions: data['subscriptions'], wallet: data['wallet'] }) });
+  if (withSupport) archive.add({ name: 'support.json', data: json({ requests: await supportRequests(context, userId) }) });
+
+  // Processing photos have no variants yet; rejected ones are not the profile's.
+  for (const photo of account.photos.filter((p) => p.status === 2 || p.status === 3)) {
+    await archive.file(`photos/${photo.position + 1}.webp`, media.mediaBucket, photoVariantKey(photo.id, photo.blobVer, PHOTO_SIZE));
+  }
+  const owner = context.services.publicIds.user.encode(userId);
+  for (const v of account.voicePrompts) {
+    const name = recordings.get(v.position);
+    if (name) await archive.file(name, media.mediaBucket, voicePromptKey(owner, v.audioId));
+  }
+  if (messages) {
+    const days = typeof data['viewOnceDays'] === 'number' ? data['viewOnceDays'] : VIEW_ONCE_DAYS;
+    // Newest first: past the budget, the older files are the ones named in README.txt.
+    const kept = (await keptMedia(context, messages.media, days)).sort((a, b) => newerFirst(a.messageId, b.messageId));
+    for (const f of kept) await archive.file(f.name, media.privateBucket, chatMediaKey(f.conversationId, f.mediaId));
+  }
+
+  const files = archive.entries.map((e) => e.name);
+  const entries = [...archive.entries, { name: 'README.txt', data: Buffer.from(readmeText(locale, { files, leftOut: archive.leftOut, madeAt, fileMaxBytes: EXPORT_FILE_MAX_BYTES }), 'utf8') }];
+  return { bytes: buildZip(entries, madeAt), status: account.status };
 }
 
-export async function exportJob(job: Job, context: JobContext): Promise<ExportResult> {
+export async function exportJob(job: Job, context: JobContext, options: ExportOptions = {}): Promise<ExportResult> {
   const { services, log } = context;
   const data: ExportData = exportDataSchema.parse(job.data);
-  if (data.admin) return adminExport(job, context, data, data.admin);
+  if (data.admin) return adminExport(job, context, data, data.admin, options);
   const media = services.media;
   // Failed (and retried) rather than dropped: the person asked for it.
   if (!media) throw new Error('export: no object storage is configured');
@@ -173,7 +475,7 @@ export async function exportJob(job: Job, context: JobContext): Promise<ExportRe
   let status: number | null = null;
   let bytes = 0;
   if (!data.stored) {
-    const built = await build(context, media, data.userId);
+    const built = await build(context, media, data.userId, { cities: data.cities, archiveBudgetBytes: options.archiveBudgetBytes });
     if (!built) {
       log.info({ exportId: data.exportId }, 'export: the account is gone; nothing to export');
       return { outcome: 'missing' };
@@ -223,9 +525,14 @@ function lastAttempt(job: Job): boolean {
 
 type AdminExport = NonNullable<ExportData['admin']>;
 
-/** Writes this export's record while its request names it (see {@link recordAdminExport}). */
+/**
+ * Writes this export's record while its request names it (see {@link recordAdminExport}). A job queued
+ * before reports were asked about (no `reports`) is recorded beside its request, under the contents' name
+ * without `r0`, and holds no reports.
+ */
 function recordOf(context: JobContext, data: ExportData, admin: AdminExport, value: string): Promise<'recorded' | 'later' | 'gone'> {
-  return recordAdminExport(context.redis, context.services.keys, data.userId, admin, data.exportId, value);
+  const contents = { messages: admin.messages, support: admin.support, reports: admin.reports ?? true };
+  return recordAdminExport(context.redis, context.services.keys, data.userId, contents, data.exportId, value);
 }
 
 /**
@@ -259,7 +566,7 @@ async function refundAdminExport(context: JobContext, data: ExportData, admin: A
  * is given back. An archive stored after the person's exports were removed
  * (the account deleted while it was built) is removed at once.
  */
-async function adminExport(job: Job, context: JobContext, data: ExportData, admin: AdminExport): Promise<ExportResult> {
+async function adminExport(job: Job, context: JobContext, data: ExportData, admin: AdminExport, options: ExportOptions): Promise<ExportResult> {
   const { services, log } = context;
   try {
     const media = services.media;
@@ -272,7 +579,7 @@ async function adminExport(job: Job, context: JobContext, data: ExportData, admi
     }
     let bytes = 0;
     if (!data.stored) {
-      const built = await build(context, media, data.userId, admin);
+      const built = await build(context, media, data.userId, { admin, cities: data.cities, archiveBudgetBytes: options.archiveBudgetBytes });
       if (!built) {
         await recordOf(context, data, admin, adminExportFailedValue(data.exportId));
         await refundAdminExport(context, data, admin);
@@ -296,7 +603,7 @@ async function adminExport(job: Job, context: JobContext, data: ExportData, admi
     }
     data.published = true;
     await job.updateData(data);
-    log.info({ exportId: data.exportId, bytes, messages: admin.messages, support: admin.support }, 'export: an admin’s archive stored');
+    log.info({ exportId: data.exportId, bytes, messages: admin.messages, support: admin.support, reports: admin.reports === true }, 'export: an admin’s archive stored');
     return await later(job, context, stored.expiresAtMs);
   } catch (error) {
     // Given up for good before it was recorded as stored: the panel shows it failed, and the count is given back.

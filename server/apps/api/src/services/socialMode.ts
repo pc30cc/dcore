@@ -8,8 +8,9 @@ import {
   type SocialConfig,
   type SocialPlan,
 } from '@app/shared';
-import { cellCentre, cellIdToHex, haversineKm, hexToCellId, parentCell, shownDistance, type CardSource, type LatLng } from '@app/shared/server';
+import { cellCentre, cellIdToHex, haversineKm, hexToCellId, holdsContactDetails, parentCell, shownDistance, type CardSource, type LatLng } from '@app/shared/server';
 import type { Redis } from 'ioredis';
+import { HttpProblem } from '../lib/problem.js';
 import { renderCard, type CardRenderer } from './cards.js';
 
 /**
@@ -21,6 +22,23 @@ import { renderCard, type CardRenderer } from './cards.js';
 
 export type SocialSettings = AppConfig['social.settings'];
 type Purpose = SocialSettings['purposes'][number];
+
+/**
+ * A new social text (a plan's title or note, a plan's join message; the
+ * social line when it changes, see `PUT /v1/me/social`) that holds contact
+ * details ({@link holdsContactDetails}: a link, a contact, a card number or
+ * an IBAN; money words are let through) is refused: 422 `line_rejected` with
+ * `reason` `contact`, its field named by `pointer` in the body.
+ */
+export function refuseSocialContact(text: string | null | undefined, pointer: string, message: string): void {
+  if (!text || !holdsContactDetails(text)) return;
+  throw socialContactProblem(pointer, message);
+}
+
+/** The refusal of {@link refuseSocialContact}. */
+export function socialContactProblem(pointer: string, message: string): HttpProblem {
+  return new HttpProblem('line_rejected', { detail: message, errors: [{ in: 'body', pointer, code: 'contact', message }], extensions: { reason: 'contact' } });
+}
 
 /** A purpose's label in `locale`, else English, else the first one given. */
 export function purposeLabel(purpose: Purpose, locale: Locale): string {

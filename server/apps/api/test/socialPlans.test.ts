@@ -207,6 +207,18 @@ describe.skipIf(!hasInfrastructure)('social plans', () => {
     await setAppConfig(h, 'social.settings', SETTINGS);
     await refused({ note: 'visit scamlink now' }, 422, 'line_rejected');
     await refused({ title: 'scamlink hike' }, 422, 'line_rejected');
+    // A link or a contact in the title or the note: refused with the reason and the field named.
+    const contacts: [field: 'title' | 'note', text: string][] = [
+      ['title', 'Hike, see hike.example.com'],
+      ['title', 'Call 0912 345 6789'],
+      ['note', 'Write to hana@example.org first.'],
+      ['note', 'Details at https://example.org/hike'],
+    ];
+    for (const [field, text] of contacts) {
+      const res = await post(hana, { [field]: text });
+      expect(res.statusCode, text).toBe(422);
+      expect(problemExt('line_rejected', res.json()), text).toMatchObject({ reason: 'contact', errors: [{ pointer: `/${field}`, code: 'contact' }] });
+    }
     expect(await rows(db, `SELECT 1 FROM social_plans WHERE host_id = $1`, [hana.id])).toHaveLength(1);
 
     const off = await person({ name: 'Omid', social: false });
@@ -375,6 +387,11 @@ describe.skipIf(!hasInfrastructure)('social plans', () => {
     const twice = await ask(g1, plan.id);
     expect(twice.statusCode).toBe(409);
     expect(twice.json()).toMatchObject({ code: 'already_requested' });
+    // A join message with a contact: refused before anything is kept.
+    const contact = await ask(g2, plan.id, 'Text me first: 0912 345 6789');
+    expect(contact.statusCode).toBe(422);
+    expect(problemExt('line_rejected', contact.json())).toMatchObject({ reason: 'contact', errors: [{ pointer: '/message', code: 'contact' }] });
+    expect(await live(plan.id)).not.toHaveProperty(`r:${g2.id}`);
     expect((await ask(g2, plan.id)).statusCode).toBe(200);
     // Still one push within the hour.
     expect(pushesTo(host.id)).toHaveLength(1);

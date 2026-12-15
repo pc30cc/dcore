@@ -230,7 +230,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       expect(await scalar<boolean>(client, `SELECT has_table_privilege('app_ro', $1, 'SELECT') AS v`, [table])).toBe(false);
     }
     const allowed: [string, string][] = [
-      ['messages', 'kind'], ['users', 'status'], ['user_locations', 'country'], ['discovery', 'gender'],
+      ['messages', 'kind'], ['message_requests', 'flags'], ['users', 'status'], ['user_locations', 'country'], ['discovery', 'gender'],
       ['field_values_ro', 'opt'], ['user_consents', 'kind'],
       ['profiles', 'text_reject_reason'], ['profile_prompts', 'reject_reason'], ['sessions', 'integrity'],
 

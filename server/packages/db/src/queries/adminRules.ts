@@ -89,6 +89,36 @@ export const adminCreateBannedTerm = defineQuery(
   },
 );
 
+/**
+ * The starter terms the table does not hold yet (by `banned_terms_key`: the
+ * same text, match and language), added active in one statement; the rows
+ * added, in the order given. Running it again adds nothing.
+ */
+export const adminBannedTermStarterLoad = defineQuery(
+  { name: 'adminRules.termStarterLoad', statements: 1 },
+  async (tx, input: { terms: readonly Omit<BannedTermInput, 'active'>[]; adminId: number | null }): Promise<AdminBannedTermRow[]> => {
+    if (input.terms.length === 0) return [];
+    const rows = await many<{ item: unknown; n: number }>(
+      tx,
+      sql`WITH given AS (
+            SELECT x.term, x.match_kind, x.severity, x.scope, x.locale, x.n
+              FROM unnest(${input.terms.map((t) => t.term)}::text[], ${input.terms.map((t) => t.matchKind)}::smallint[],
+                          ${input.terms.map((t) => t.severity)}::smallint[], ${input.terms.map((t) => t.scope)}::smallint[],
+                          ${input.terms.map((t) => t.locale)}::text[]) WITH ORDINALITY AS x(term, match_kind, severity, scope, locale, n)
+          ), added AS (
+            INSERT INTO banned_terms AS t (created_by, match_kind, severity, scope, is_active, locale, term)
+            SELECT ${input.adminId}::integer, g.match_kind, g.severity, g.scope, true, g.locale, g.term FROM given g ORDER BY g.n
+            ON CONFLICT ON CONSTRAINT banned_terms_key DO NOTHING
+            RETURNING ${termRowSql} AS item, t.term, t.match_kind, t.locale
+          )
+          SELECT a.item, g.n::integer AS n
+            FROM added a JOIN given g ON g.term = a.term AND g.match_kind = a.match_kind AND g.locale IS NOT DISTINCT FROM a.locale
+           ORDER BY g.n`,
+    );
+    return rows.map((r) => termRow.parse(r.item));
+  },
+);
+
 export type BannedTermUpdate =
   | { outcome: 'missing' }
   | { outcome: 'conflict' }

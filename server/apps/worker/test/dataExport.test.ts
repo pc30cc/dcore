@@ -18,7 +18,9 @@ import {
   exportObjectKey,
   parseAdminExportRecord,
   parseExportReady,
+  chatMediaKey,
   photoVariantKey,
+  voicePromptKey,
   type ExportData,
   type MediaStore,
 } from '@app/shared/server';
@@ -27,7 +29,7 @@ import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type JobContext } from '../src/index.js';
-import { exportJob, removeAdminExports } from '../src/export/job.js';
+import { EXPORT_FILE_MAX_BYTES, exportJob, removeAdminExports, type ExportOptions } from '../src/export/job.js';
 import { buildZip } from '../src/export/zip.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import type { WorkerServices } from '../src/services.js';
@@ -37,12 +39,18 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
 /**
  * The data export: the ZIP writer on its own, then the `account/export` job
  * against PostgreSQL and Valkey with an in-memory object store: what goes in
- * the archive (the person's own data only), the link announced over
- * realtime, a retry after the upload, the removal once the link ran out;
- * then the same job in its admin mode (own prefix and keys, `about.json`,
- * the messages only with the chat permission, the support requests only with
- * the support permission, nothing announced, the admin's count given back
- * once when it is given up), and the removal of every admin export of a
+ * the archive (the person's own data only: voice prompts, the files of their
+ * own photo and voice messages still kept, the social profile, the city
+ * names the API gave, warnings, suspensions and bans without a shadowban,
+ * blocks, their own reports without the evidence; never a location; a file
+ * over the per-file limit, or past the archive's budget, named in
+ * README.txt; a message unsent before its clear without its body or file),
+ * the link announced over realtime, a retry after the upload, the removal
+ * once the link ran out; then the same job in its admin mode (own prefix and
+ * keys, `about.json`, the messages only with the chat permission, the
+ * support requests only with the support permission, the reports filed only
+ * with the reports permission, nothing announced, the admin's count given
+ * back once when it is given up), and the removal of every admin export of a
  * person.
  */
 
@@ -226,17 +234,38 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     const stored = await storage.getObject('uploads', `exports/${exportId}.zip`);
     expect(stored).not.toBeNull();
     const entries = readZip(Buffer.from(stored!));
-    expect([...entries.keys()].sort()).toEqual(['account.json', 'conversations.json', 'messages.json', 'photos/1.webp', 'purchases.json', 'support.json']);
+    expect([...entries.keys()].sort()).toEqual([
+      'README.txt',
+      'account.json',
+      'blocks.json',
+      'conversations.json',
+      'messages.json',
+      'moderation.json',
+      'photos/1.webp',
+      'profile.json',
+      'purchases.json',
+      'reports.json',
+      'social.json',
+      'support.json',
+    ]);
+    // README.txt names every other file, and leaves nothing out here.
+    const readme = entries.get('README.txt')!.toString('utf8');
+    for (const name of entries.keys()) if (name !== 'README.txt') expect(readme, name).toContain(`- ${name}\n`);
+    expect(readme).not.toContain('Not included');
     const support = JSON.parse(entries.get('support.json')!.toString('utf8')) as { requests: { id: string; category: string; subject: string; status: string; messages: { from: string; body: string }[] }[] };
     expect(support.requests).toEqual([
       expect.objectContaining({ id: ticket, category: 'billing', subject: 'Plan', status: 'answered', messages: [expect.objectContaining({ from: 'you', body: 'my plan is gone' }), expect.objectContaining({ from: 'team', body: 'it is back now' })] }),
     ]);
     expect(entries.get('photos/1.webp')!.equals(picture)).toBe(true);
-    const account = JSON.parse(entries.get('account.json')!.toString('utf8')) as unknown;
-    expect(account).toMatchObject({
-      account: { status: 'active', country: 'IR', birthDate: '1994-05-17' },
+    const account = JSON.parse(entries.get('account.json')!.toString('utf8')) as Record<string, unknown>;
+    expect(account).toMatchObject({ account: { status: 'active', country: 'IR', birthDate: '1994-05-17' } });
+    expect(account).not.toHaveProperty('profile');
+    expect(JSON.parse(entries.get('profile.json')!.toString('utf8'))).toMatchObject({
       profile: { displayName: 'Mina', about: 'Tea and mountains.', instagram: 'mina.tea', spotify: 'playlist:37i9dQZF1DXcBWIGoYBM5M' },
     });
+    // Nothing of the rest yet: an empty social profile, record, block list and report list.
+    expect(JSON.parse(entries.get('social.json')!.toString('utf8'))).toBeNull();
+    for (const name of ['moderation.json', 'blocks.json', 'reports.json']) expect(JSON.parse(entries.get(name)!.toString('utf8')), name).toEqual([]);
     // A block reads as an ended conversation, like any other end.
     const conversations = JSON.parse(entries.get('conversations.json')!.toString('utf8')) as { conversationId: string; state: string }[];
     expect(conversations.map((c) => [c.conversationId, c.state])).toEqual([
@@ -309,20 +338,296 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(await redis.exists(keys.exportReady(gone))).toBe(0);
   });
 
-  describe('for an admin', () => {
-    const part = (messages: boolean, support: boolean) => `m${messages ? 1 : 0}s${support ? 1 : 0}`;
+  /** Runs a person's export to its upload and reads the archive back. */
+  async function archiveOf(data: ExportData, options?: ExportOptions): Promise<Map<string, Buffer>> {
+    const job = fakeJob(data);
+    expect(await exportJob(job, context, options).catch((error: unknown) => error)).toBeInstanceOf(DelayedError);
+    return readZip(Buffer.from((await storage.getObject('uploads', `exports/${data.exportId}.zip`))!));
+  }
 
-    /** The API's request record, as `POST /v1/admin/users/{id}/export` writes it. */
-    async function requested(userId: string, exportId: string, messages: boolean, support = true, earlier?: string[]): Promise<void> {
+  const parsed = (entries: Map<string, Buffer>, name: string): unknown => JSON.parse(entries.get(name)!.toString('utf8'));
+
+  it('puts in the voice prompts and the files of the person’s own photo and voice messages still kept, naming each one too large in README.txt', async () => {
+    const me = await person('Lale');
+    const peer = await person('Navid');
+    const conversation = await match(me, peer);
+    const owner = publicIds.user.encode(me);
+    // Three voice prompts: an m4a, an ogg, and one over the per-file limit.
+    const recordings: Buffer[] = [];
+    for (const [position, mt, size] of [
+      [0, 1, 600],
+      [1, 2, 700],
+      [2, 1, EXPORT_FILE_MAX_BYTES + 1],
+    ] as const) {
+      const prompt = (await db.admin.query<{ id: number }>(`INSERT INTO prompt_defs (kind, i18n) VALUES (2, '{"en": "Say hi"}') RETURNING id`)).rows[0]!.id;
+      const audioId = ids.nextId();
+      await db.admin.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, audio_ms, audio_id, audio_mt) VALUES ($1, $2, $3, 3000, $4, $5)`, [me, position, prompt, audioId, mt]);
+      const recording = randomBytes(size);
+      recordings.push(recording);
+      await storage.putObject('media', voicePromptKey(owner, audioId), recording, { contentType: mt === 1 ? 'audio/mp4' : 'audio/ogg' });
+    }
+
+    const image = '{"v":1,"mt":"image/webp","w":800,"h":600,"bh":"LEHV6nWB2yk8pyo0adR*.7kCMdnj"}';
+    const voice = '{"v":1,"mt":"audio/mp4","ms":2000}';
+    /** A photo or voice message of `sender`, its file stored under the conversation (absent: no file). */
+    const sent = async (sender: string, kind: 2 | 3, flags: number, body: string, size: number | null = 300) => {
+      const id = ids.nextId();
+      const mediaId = ids.nextId();
+      await db.admin.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, flags, body) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [conversation, id, sender, mediaId, kind, flags, body]);
+      const file = size === null ? null : randomBytes(size);
+      if (file) await storage.putObject('uploads', chatMediaKey(conversation, mediaId), file, { contentType: kind === 2 ? 'image/webp' : 'audio/mp4' });
+      return { id, mediaId, file };
+    };
+    const photo = await sent(me, 2, 0, image);
+    const recording = await sent(me, 3, 0, voice);
+    const unsent = await sent(me, 2, 8, image);
+    const openedByFlag = await sent(me, 2, 16 | 32, image);
+    const openedByMark = await sent(me, 2, 16, image);
+    await redis.set(keys.raw('vo', openedByMark.mediaId), String(Date.now()));
+    const swept = await sent(me, 2, 16, image);
+    await redis.set(keys.raw('vo', swept.mediaId), 'x');
+    const unopened = await sent(me, 2, 16, image);
+    const big = await sent(me, 2, 0, image, EXPORT_FILE_MAX_BYTES + 1);
+    const theirs = await sent(peer, 2, 0, image);
+    const missing = await sent(me, 3, 0, voice, null);
+
+    const exportId = ids.nextId();
+    const { result: entries, tally } = await statementCounter.measure(() => archiveOf({ userId: me, exportId }));
+    expect(tally.statements).toBe(3);
+    const names = [...entries.keys()];
+    expect(names.filter((n) => n.startsWith('voice/')).sort()).toEqual(['voice/1.m4a', 'voice/2.ogg']);
+    expect(entries.get('voice/1.m4a')!.equals(recordings[0]!)).toBe(true);
+    expect(entries.get('voice/2.ogg')!.equals(recordings[1]!)).toBe(true);
+    expect(names.filter((n) => n.startsWith('chat-media/')).sort()).toEqual([`chat-media/${photo.id}.webp`, `chat-media/${recording.id}.m4a`, `chat-media/${unopened.id}.webp`].sort());
+    expect(entries.get(`chat-media/${photo.id}.webp`)!.equals(photo.file!)).toBe(true);
+    expect(entries.get(`chat-media/${recording.id}.m4a`)!.equals(recording.file!)).toBe(true);
+    for (const gone of [unsent, openedByFlag, openedByMark, swept, theirs, missing]) expect(names.some((n) => n.includes(gone.id))).toBe(false);
+
+    // The prompts name their recording's file; the one too large is named in README.txt instead.
+    const profile = parsed(entries, 'profile.json') as { prompts: { position: number; recording?: string }[] };
+    expect(profile.prompts.map((p) => [p.position, p.recording])).toEqual([
+      [0, 'voice/1.m4a'],
+      [1, 'voice/2.ogg'],
+      [2, 'voice/3.m4a'],
+    ]);
+    const readme = entries.get('README.txt')!.toString('utf8');
+    const [listed, left] = readme.split('Not included, each larger than 4 MB:');
+    expect(left).toBeDefined();
+    expect(left!.trim().split('\n').sort()).toEqual(['- voice/3.m4a', `- chat-media/${big.id}.webp`].sort());
+    for (const name of names.filter((n) => n !== 'README.txt')) expect(listed, name).toContain(`- ${name}\n`);
+    expect(listed).not.toContain('voice/3.m4a');
+  });
+
+  it('lists a photo, a voice message and a text unsent before their clear as unsent, without their bodies or files', async () => {
+    const me = await person('Sara');
+    const peer = await person('Kian');
+    const conversation = await match(me, peer);
+    const image = '{"v":1,"mt":"image/webp","w":800,"h":600,"bh":"LEHV6nWB2yk8pyo0adR*.7kCMdnj"}';
+    const voice = '{"v":1,"mt":"audio/mp4","ms":2000}';
+    const sent = async (kind: 2 | 3, body: string) => {
+      const id = ids.nextId();
+      const mediaId = ids.nextId();
+      await db.admin.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, body) VALUES ($1, $2, $3, $4, $5, $6)`, [conversation, id, me, mediaId, kind, body]);
+      await storage.putObject('uploads', chatMediaKey(conversation, mediaId), randomBytes(300), { contentType: kind === 2 ? 'image/webp' : 'audio/mp4' });
+      return { id, mediaId };
+    };
+    const kept = await sent(2, image);
+    const photo = await sent(2, image);
+    const recording = await sent(3, voice);
+    const text = await message(conversation, me, 'words taken back');
+    // The unsends; the bodies are still stored (the clear runs hours later, or a hold keeps them).
+    const unsends: string[] = [];
+    for (const target of [photo.id, recording.id, text]) {
+      const id = ids.nextId();
+      unsends.push(id);
+      await db.admin.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind) VALUES ($1, $2, $3, $4, 8)`, [conversation, id, me, target]);
+    }
+
+    const entries = await archiveOf({ userId: me, exportId: ids.nextId() });
+    expect([...entries.keys()].filter((n) => n.startsWith('chat-media/'))).toEqual([`chat-media/${kept.id}.webp`]);
+    const [listed] = parsed(entries, 'messages.json') as { conversationId: string; messages: Record<string, unknown>[] }[];
+    expect(listed!.messages).toEqual([
+      { id: kept.id, kind: 'image', refId: kept.mediaId, body: image, flags: 0 },
+      { id: photo.id, kind: 'image', unsent: true, flags: 0 },
+      { id: recording.id, kind: 'voice', unsent: true, flags: 0 },
+      { id: text, kind: 'text', unsent: true, flags: 0 },
+      ...[photo.id, recording.id, text].map((target, i) => ({ id: unsends[i], kind: 'unsend', refId: target, flags: 0 })),
+    ]);
+    const all = [...entries.values()].map((data) => data.toString('utf8')).join('\n');
+    for (const gone of [photo.mediaId, recording.mediaId, 'words taken back', '"ms":2000']) expect(all).not.toContain(gone);
+  });
+
+  it('keeps the archive within its budget: profile photos and voice prompts first, then chat media newest first, the rest named in README.txt', async () => {
+    const me = await person('Darya');
+    const peer = await person('Omid');
+    const conversation = await match(me, peer);
+    const size = 20_000;
+    const photo = ids.nextId();
+    await db.admin.query(`INSERT INTO photos (id, user_id, position, status, width, height, blob_ver) VALUES ($1, $2, 0, 3, 10, 10, 1)`, [photo, me]);
+    await storage.putObject('media', photoVariantKey(photo, 1, 1080), randomBytes(size), { contentType: 'image/webp' });
+    const prompt = (await db.admin.query<{ id: number }>(`INSERT INTO prompt_defs (kind, i18n) VALUES (2, '{"en": "Say hi"}') RETURNING id`)).rows[0]!.id;
+    const audioId = ids.nextId();
+    await db.admin.query(`INSERT INTO profile_prompts (user_id, position, prompt_id, audio_ms, audio_id, audio_mt) VALUES ($1, 0, $2, 3000, $3, 1)`, [me, prompt, audioId]);
+    await storage.putObject('media', voicePromptKey(publicIds.user.encode(me), audioId), randomBytes(size), { contentType: 'audio/mp4' });
+    const image = '{"v":1,"mt":"image/webp","w":800,"h":600,"bh":"LEHV6nWB2yk8pyo0adR*.7kCMdnj"}';
+    const chat: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const id = ids.nextId();
+      const mediaId = ids.nextId();
+      await db.admin.query(`INSERT INTO messages (match_id, id, sender_id, ref_id, kind, body) VALUES ($1, $2, $3, $4, 2, $5)`, [conversation, id, me, mediaId, image]);
+      await storage.putObject('uploads', chatMediaKey(conversation, mediaId), randomBytes(size), { contentType: 'image/webp' });
+      chat.push(id);
+    }
+    const [oldest, middle, newest] = chat as [string, string, string];
+
+    // Room for the text files and three of the five files (each entry's headers aside).
+    const entries = await archiveOf({ userId: me, exportId: ids.nextId() }, { archiveBudgetBytes: 3 * size + 12_000 });
+    const files = [...entries.keys()].filter((n) => /^(?:photos|voice|chat-media)\//.test(n));
+    expect(files).toEqual(['photos/1.webp', 'voice/1.m4a', `chat-media/${newest}.webp`]);
+    const readme = entries.get('README.txt')!.toString('utf8');
+    const [, left] = readme.split('Not included, the archive reached its size limit:');
+    expect(left!.trim().split('\n')).toEqual([`- chat-media/${middle}.webp`, `- chat-media/${oldest}.webp`]);
+
+    // The default budget takes them all.
+    const whole = await archiveOf({ userId: me, exportId: ids.nextId() });
+    expect([...whole.keys()].filter((n) => n.startsWith('chat-media/'))).toEqual([newest, middle, oldest].map((id) => `chat-media/${id}.webp`));
+    expect(whole.get('README.txt')!.toString('utf8')).not.toContain('size limit');
+  });
+
+  it('puts in the social profile, the city names, the record shown, the blocks and the person’s own reports: never a location, a shadowban or another person’s words', async () => {
+    const me = await person('Roya');
+    const CELL = '608692970769612799';
+    const POINT = 'ST_SetSRID(ST_MakePoint(51.391234, 35.694321), 4326)::geography';
+    await db.admin.query(
+      `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo, travel_until, travel_h3, travel_city_id, travel_country, travel_geo)
+       VALUES ($1, $2, 112931, 2, 'IR', ${POINT}, now() + interval '3 days', $2, 745044, 'TR', ${POINT})`,
+      [me, CELL],
+    );
+    await db.admin.query(`INSERT INTO social_profiles (user_id, purposes, on_map, line) VALUES ($1, 3, false, 'Coffee after work?')`, [me]);
+
+    // A warning, a suspension, a ban lifted on appeal, and a shadowban (never shown).
+    const action = async (kind: number, reason: string, extra = '') => {
+      const id = ids.nextId();
+      await db.admin.query(
+        `INSERT INTO moderation_actions (id, user_id, kind, reason_code, reason_text, note, ends_at, revoked_at)
+         VALUES ($1, $2, $3, 1, $4, 'internal: keep an eye', ${kind === 2 ? "now() + interval '1 day'" : 'NULL'}, ${extra || 'NULL'})`,
+        [id, me, kind, reason],
+      );
+      return id;
+    };
+    await action(1, 'Be kind in chat');
+    await action(2, 'Spam in requests');
+    const ban = await action(3, 'Photos of someone else', 'now()');
+    await action(4, 'quiet shadow reason');
+    await db.admin.query(`INSERT INTO appeals (id, user_id, action_id, status, body, decision_text, decided_at) VALUES ($1, $2, $3, 3, 'They are my photos', 'We lifted it.', now())`, [
+      ids.nextId(),
+      me,
+      ban,
+    ]);
+
+    // Blocks: one the person made of someone still here, one of an account since deleted, and one made of the person.
+    const kian = await person('Kian Blocked');
+    const gone = await person('Gone Person');
+    const blocker = await person('Blocker Secret');
+    await db.admin.query(`UPDATE users SET status = 7, deleted_at = now(), deleted_via = 1 WHERE id = $1`, [gone]);
+    const block = async (by: string, of: string) => {
+      const [lo, hi] = BigInt(by) < BigInt(of) ? [by, of] : [of, by];
+      await db.admin.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, $3)`, [lo, hi, by === lo ? 1 : 2]);
+    };
+    await block(me, kian);
+    await block(me, gone);
+    await block(blocker, me);
+
+    // Reports: two the person filed (one with evidence), one filed about the person.
+    const named = await person('Named Target');
+    const filer = await person('Filer Other');
+    await db.admin.query(
+      `INSERT INTO reports (id, target_id, reporter_id, context, reason, status, details, evidence) VALUES ($1, $2, $3, 2, 2, 1, 'He kept insulting me', '{"chat": [{"messages": [{"body": "evidence words"}]}]}')`,
+      [ids.nextId(), named, me],
+    );
+    await db.admin.query(`INSERT INTO reports (id, target_id, reporter_id, context, reason, status, resolved_at) VALUES ($1, $2, $3, 1, 1, 3, now())`, [ids.nextId(), named, me]);
+    await db.admin.query(`INSERT INTO reports (id, target_id, reporter_id, context, reason, details) VALUES ($1, $2, $3, 1, 2, 'about Roya, filed by another')`, [ids.nextId(), me, filer]);
+
+    const untilMs = Date.now() + 3 * 86_400_000;
+    const entries = await archiveOf({ userId: me, exportId: ids.nextId(), cities: { home: 'Tehran', travel: { name: 'Istanbul', untilMs } } });
+
+    const social = parsed(entries, 'social.json') as { purposes: { id: number; label?: string }[]; line: string; onMap: boolean };
+    expect(social).toMatchObject({ line: 'Coffee after work?', onMap: false });
+    expect(social.purposes.map((p) => p.id)).toEqual([1, 2]);
+    for (const purpose of social.purposes) expect(typeof purpose.label, String(purpose.id)).toBe('string');
+    expect(Object.keys(social).sort()).toEqual(['line', 'onMap', 'purposes', 'updatedAt']);
+
+    expect(parsed(entries, 'profile.json')).toMatchObject({ homeCity: 'Tehran', travelCity: { name: 'Istanbul', until: new Date(untilMs).toISOString() } });
+
+    const moderation = parsed(entries, 'moderation.json') as { kind: string; reason: string; startsAt: string; endsAt?: string; liftedAt?: string; appeals: unknown[] }[];
+    expect(moderation.map((m) => [m.kind, m.reason])).toEqual([
+      ['warning', 'Be kind in chat'],
+      ['suspension', 'Spam in requests'],
+      ['ban', 'Photos of someone else'],
+    ]);
+    expect(moderation[1]!.endsAt).toEqual(expect.any(String));
+    expect(moderation[2]!.liftedAt).toEqual(expect.any(String));
+    expect(moderation[2]!.appeals).toEqual([expect.objectContaining({ text: 'They are my photos', status: 'overturned', decision: 'We lifted it.', decidedAt: expect.any(String) as string })]);
+    expect(moderation[0]!.appeals).toEqual([]);
+
+    const blocks = parsed(entries, 'blocks.json') as { name: string; at: string }[];
+    expect(blocks.map((b) => b.name).sort()).toEqual(['Deleted account', 'Kian Blocked']);
+    for (const b of blocks) expect(b.at).toEqual(expect.any(String));
+
+    const reports = parsed(entries, 'reports.json') as Record<string, unknown>[];
+    expect(reports).toEqual([
+      { filedAt: expect.any(String) as string, context: 'chat', reason: 'harassment', note: 'He kept insulting me', state: 'open' },
+      { filedAt: expect.any(String) as string, context: 'profile', reason: 'fake', state: 'actioned', decidedAt: expect.any(String) as string },
+    ]);
+
+    // Never a location, a shadowban, a team note, the evidence, another person's id or words, or who blocked the person.
+    const text = [...entries].filter(([name]) => name.endsWith('.json')).map(([, data]) => data.toString('utf8')).join('\n');
+    for (const leaked of [
+      CELL,
+      '112931',
+      '745044',
+      '51.39',
+      '35.69',
+      'quiet shadow reason',
+      'shadowban',
+      'internal: keep an eye',
+      'evidence words',
+      'about Roya',
+      'Blocker Secret',
+      'Gone Person',
+      named,
+      kian,
+      filer,
+      publicIds.user.encode(named),
+      publicIds.user.encode(kian),
+    ]) {
+      expect(text, leaked).not.toContain(leaked);
+    }
+    expect(text).not.toMatch(/"(lat|lng|h3|cell|geo|cityId|homeH3|travelH3|target|evidence)"/i);
+  });
+
+  describe('for an admin', () => {
+    const part = (messages: boolean, support: boolean, reports = true) => `m${messages ? 1 : 0}s${support ? 1 : 0}${reports ? '' : 'r0'}`;
+
+    /** The API's request record, as `POST /v1/admin/users/{id}/export` writes it (`reports` undefined: as written before reports were asked about). */
+    async function requested(userId: string, exportId: string, messages: boolean, support = true, earlier?: string[], reports: boolean | undefined = true): Promise<void> {
       await redis.set(
-        keys.adminExportRequest(userId, part(messages, support)),
-        adminExportRequestValue({ id: exportId, by: { id: 1, name: 'Admin One' }, m: messages, s: support, ...(earlier ? { p: earlier } : {}) }),
+        keys.adminExportRequest(userId, part(messages, support, reports ?? true)),
+        adminExportRequestValue({
+          id: exportId,
+          by: { id: 1, name: 'Admin One' },
+          m: messages,
+          s: support,
+          ...(reports === undefined ? {} : { r: reports }),
+          ...(earlier ? { p: earlier } : {}),
+        }),
         'EX',
         ADMIN_EXPORT_RECORD_SECONDS,
       );
     }
 
-    const recordOf = async (userId: string, messages: boolean, support = true) => parseAdminExportRecord(await redis.get(keys.adminExportRecord(userId, part(messages, support))));
+    const recordOf = async (userId: string, messages: boolean, support = true, reports = true) =>
+      parseAdminExportRecord(await redis.get(keys.adminExportRecord(userId, part(messages, support, reports))));
 
     async function seeded(name: string): Promise<{ me: string; mine: string[] }> {
       const me = await person(name);
@@ -337,7 +642,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       const { me, mine } = await seeded('Leila');
       const exportId = ids.nextId();
       await requested(me, exportId, true);
-      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: true, support: true } });
+      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: true, support: true, reports: true } });
       const startedAt = Date.now();
       const { result, tally } = await statementCounter.measure(() => exportJob(job, context).catch((error: unknown) => error));
       expect(result).toBeInstanceOf(DelayedError);
@@ -359,11 +664,25 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       expect(realtime.on(userChannel(publicIds.user.encode(me)))).toHaveLength(0);
 
       const entries = readZip(Buffer.from((await storage.getObject('uploads', `admin-exports/${exportId}.zip`))!));
-      expect([...entries.keys()].sort()).toEqual(['about.json', 'account.json', 'conversations.json', 'messages.json', 'purchases.json', 'support.json']);
+      expect([...entries.keys()].sort()).toEqual([
+        'README.txt',
+        'about.json',
+        'account.json',
+        'blocks.json',
+        'conversations.json',
+        'messages.json',
+        'moderation.json',
+        'profile.json',
+        'purchases.json',
+        'reports.json',
+        'social.json',
+        'support.json',
+      ]);
       expect([...entries.keys()][0]).toBe('about.json');
-      const about = JSON.parse(entries.get('about.json')!.toString('utf8')) as { messages: boolean; support: boolean; createdAt: string };
+      const about = JSON.parse(entries.get('about.json')!.toString('utf8')) as { messages: boolean; support: boolean; reports: boolean; createdAt: string };
       expect(about.messages).toBe(true);
       expect(about.support).toBe(true);
+      expect(about.reports).toBe(true);
       expect(Date.parse(about.createdAt)).toBeGreaterThanOrEqual(startedAt - 1_000);
       const messages = JSON.parse(entries.get('messages.json')!.toString('utf8')) as { messages: { id: string }[] }[];
       expect(messages.flatMap((c) => c.messages.map((m) => m.id))).toEqual(mine);
@@ -382,14 +701,26 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       const { me } = await seeded('Navid');
       const exportId = ids.nextId();
       await requested(me, exportId, false);
-      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: false, support: true } });
+      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: false, support: true, reports: true } });
       const { result, tally } = await statementCounter.measure(() => exportJob(job, context).catch((error: unknown) => error));
       expect(result).toBeInstanceOf(DelayedError);
       // No message page is read.
       expect(tally.statements).toBe(2);
       const entries = readZip(Buffer.from((await storage.getObject('uploads', `admin-exports/${exportId}.zip`))!));
-      expect([...entries.keys()].sort()).toEqual(['about.json', 'account.json', 'conversations.json', 'purchases.json', 'support.json']);
-      expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: false, support: true });
+      expect([...entries.keys()].sort()).toEqual([
+        'README.txt',
+        'about.json',
+        'account.json',
+        'blocks.json',
+        'conversations.json',
+        'moderation.json',
+        'profile.json',
+        'purchases.json',
+        'reports.json',
+        'social.json',
+        'support.json',
+      ]);
+      expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: false, support: true, reports: true });
       expect([...entries.values()].map((data) => data.toString('utf8')).join('\n')).not.toContain('hello');
       expect(await recordOf(me, false)).toMatchObject({ id: exportId });
     });
@@ -400,7 +731,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       for (const messages of [true, false]) {
         const exportId = ids.nextId();
         await requested(me, exportId, messages, false);
-        const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages, support: false } });
+        const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages, support: false, reports: true } });
         const { result, tally } = await statementCounter.measure(() => exportJob(job, context).catch((error: unknown) => error));
         expect(result).toBeInstanceOf(DelayedError);
         // The account, and a page of messages only with the chat permission: never the support requests.
@@ -414,12 +745,42 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       }
     });
 
+    it('without the reports permission: no reports.json, and about.json says so; a job queued before reports were asked about holds none', async () => {
+      const { me } = await seeded('Pari');
+      const target = await person('Pari Named');
+      await db.admin.query(
+        `INSERT INTO reports (id, target_id, reporter_id, context, reason, status, details) VALUES ($1, $2, $3, 1, 2, 1, 'my own words about it')`,
+        [ids.nextId(), target, me],
+      );
+      const exportId = ids.nextId();
+      await requested(me, exportId, true, true, undefined, false);
+      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: true, support: true, reports: false } });
+      expect(await exportJob(job, context).catch((error: unknown) => error)).toBeInstanceOf(DelayedError);
+      const entries = readZip(Buffer.from((await storage.getObject('uploads', `admin-exports/${exportId}.zip`))!));
+      expect([...entries.keys()]).not.toContain('reports.json');
+      expect([...entries.keys()]).toContain('messages.json');
+      expect(JSON.parse(entries.get('about.json')!.toString('utf8'))).toMatchObject({ messages: true, support: true, reports: false });
+      expect([...entries.values()].map((data) => data.toString('utf8')).join('\n')).not.toContain('my own words');
+      expect(await recordOf(me, true, true, false)).toMatchObject({ id: exportId });
+      expect(await redis.exists(keys.adminExportRecord(me, 'm1s1'))).toBe(0);
+
+      // Queued without `reports` (its request in the key without `r0`): recorded there, without reports.json.
+      const legacy = ids.nextId();
+      await requested(me, legacy, true, true, undefined, undefined);
+      const old = fakeJob({ userId: me, exportId: legacy, admin: { adminId: 1, messages: true, support: true } });
+      expect(await exportJob(old, context).catch((error: unknown) => error)).toBeInstanceOf(DelayedError);
+      const held = readZip(Buffer.from((await storage.getObject('uploads', `admin-exports/${legacy}.zip`))!));
+      expect([...held.keys()]).not.toContain('reports.json');
+      expect(JSON.parse(held.get('about.json')!.toString('utf8'))).toMatchObject({ reports: false });
+      expect(await recordOf(me, true, true)).toMatchObject({ id: legacy });
+    });
+
     it('leaves the record of a later request alone', async () => {
       const { me } = await seeded('Ramin');
       const older = ids.nextId();
       const newer = ids.nextId();
       await requested(me, newer, false, true, [older]);
-      const job = fakeJob({ userId: me, exportId: older, admin: { adminId: 1, messages: false, support: true } });
+      const job = fakeJob({ userId: me, exportId: older, admin: { adminId: 1, messages: false, support: true, reports: true } });
       expect(await exportJob(job, context).catch((error: unknown) => error)).toBeInstanceOf(DelayedError);
       expect(await redis.exists(keys.adminExportRecord(me, 'm0s1'))).toBe(0);
       // Its archive is still removed on time by its own job.
@@ -435,7 +796,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       const limit = adminExportLimitKey(keys, 41);
       await redis.set(limit, '2', 'PX', 86_400_000);
       for (let run = 0; run < 2; run += 1) {
-        expect(await exportJob(fakeJob({ userId: gone, exportId, admin: { adminId: 41, messages: true, support: true } }), context)).toEqual({ outcome: 'missing' });
+        expect(await exportJob(fakeJob({ userId: gone, exportId, admin: { adminId: 41, messages: true, support: true, reports: true } }), context)).toEqual({ outcome: 'missing' });
         expect(await recordOf(gone, true)).toEqual({ id: exportId, failed: true });
         expect(await redis.get(limit)).toBe('1');
       }
@@ -448,7 +809,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       const { me } = await seeded('Darius');
       const exportId = ids.nextId();
       // No request: the deletion removed the person's exports while this one was built.
-      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: true, support: true } });
+      const job = fakeJob({ userId: me, exportId, admin: { adminId: 1, messages: true, support: true, reports: true } });
       expect(await exportJob(job, context)).toEqual({ outcome: 'missing' });
       expect(await storage.getObject('uploads', `admin-exports/${exportId}.zip`)).toBeNull();
       expect(await redis.exists(...adminExportKeysOf(keys, me))).toBe(0);
@@ -507,7 +868,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
         },
       }) as FakeObjectStorage;
       const failing: JobContext = { ...context, services: { ...context.services, media: { ...context.services.media!, storage: broken } } };
-      const attempt = (made: number) => Object.assign(fakeJob({ userId: me, exportId, admin: { adminId: 42, messages: true, support: true } }), { attemptsMade: made, opts: { attempts: 3 } });
+      const attempt = (made: number) => Object.assign(fakeJob({ userId: me, exportId, admin: { adminId: 42, messages: true, support: true, reports: true } }), { attemptsMade: made, opts: { attempts: 3 } });
       await expect(exportJob(attempt(0), failing)).rejects.toThrow('storage down');
       expect(await redis.exists(keys.adminExportRecord(me, 'm1s1'))).toBe(0);
       expect(await redis.get(limit)).toBe('3');

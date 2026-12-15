@@ -333,7 +333,11 @@ export const messageMediaSchema = z.object({
   expired: onlyTrue,
 });
 
-/** A text message's caution, worked out on read (`messageOf`); clients ignore a value they do not know. */
+/**
+ * A text's caution for its recipient, worked out on read (a message's
+ * `messageOf`, a request's stored flags, a like's comment); clients ignore a
+ * value they do not know.
+ */
 export const messageCautionSchema = z.enum(['harsh', 'money', 'link', 'contact']);
 export type MessageCaution = z.infer<typeof messageCautionSchema>;
 
@@ -349,9 +353,11 @@ export const messageSchema = z.object({
   media: messageMediaSchema.optional(),
   call: callLineSchema.optional(),
   /**
-   * Only on a text message whose body is served: `harsh` for a term let
-   * through or sent after a warning (flags 128 or 4); else, for a risky one
-   * (flag 1), the first of money, link, contact its body matches.
+   * Only on a text message or a like note whose body is served: `harsh` for
+   * a term let through or sent after a warning (flags 128 or 4); else, for a
+   * risky one (flag 1), the first of money, link, contact its body matches.
+   * A like note stored without those flags is read from its body: harsh for
+   * a banned term of the messages scope, else its first risky category.
    */
   caution: messageCautionSchema.optional(),
   at: timeSchema,
@@ -380,6 +386,11 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export const callSchema = z.object({
   id: idSchema,
   conversationId: idSchema,
+  /**
+   * The other person of the call, from the viewer's side (the callee for the caller, the caller for the
+   * callee), as the conversation's peer is named. Always sent by this server; optional for one before it.
+   */
+  peerId: publicUidSchema.optional(),
   kind: callKindSchema,
   role: z.enum(['caller', 'callee']),
   state: z.enum(['ringing', 'connecting', 'active', 'ended', 'missed', 'cancelled']),

@@ -2,6 +2,7 @@
   "call": {
     "id": "1287390234923430001",
     "conversationId": "1287390234923400001",
+    "peerId": "cn5wy6l3naf5b",
     "kind": "video",
     "role": "caller",
     "state": "ended",

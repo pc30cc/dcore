@@ -19,6 +19,8 @@ import {
   normalisePatternText,
   parseMessageEntry,
   preparePatternText,
+  textCautionOf,
+  unaskedFlagsOf,
   riskyCategories,
   riskyCategoriesOf,
   riskyCategoryOf,
@@ -503,7 +505,6 @@ describe('message cautions', () => {
       text(all, encodeImageBody({ mime: 'image/webp', width: 800, height: 600, blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj' }), { kind: KIND.image, refId: '555' }),
       text(all, encodeVoiceBody({ mime: 'audio/mp4', durationMs: 2_000 }), { kind: KIND.voice, refId: '556' }),
       text(all, encodeGifBody('gp:abc', 200, 100), { kind: KIND.gif }),
-      text(all, 'usdt', { kind: KIND.likeNote, refId: '557' }),
       text(all, '❤️', { kind: KIND.reaction, refId: '558' }),
       text(all, null, { kind: KIND.unsend, refId: '558' }),
       text(all, encodeCallLineBody({ kind: 'audio', outcome: 'completed', durationSeconds: 5, placedMs: at - 10_000 }), { kind: KIND.call, refId: '559' }),
@@ -514,11 +515,72 @@ describe('message cautions', () => {
     }
   });
 
+  it('give a like note the caution of its body, worked out on read when no bit is stored', () => {
+    const note = (flags: number, body: string | null) => text(flags, body, { kind: KIND.likeNote, refId: '557' });
+    const harsh = (body: string) => body.includes('idiot');
+    // Written without a flag (the writer has no banned terms): its patterns, and a banned term when the reader's check is given.
+    expect(render(note(0, 'send usdt please')).caution).toBe('money');
+    expect(render(note(0, 'see example.com')).caution).toBe('link');
+    expect(render(note(0, 'call 0912 345 6789')).caution).toBe('contact');
+    expect(render(note(0, 'you idiot'))).not.toHaveProperty('caution');
+    expect(messageOf({ publicIds: ids, harsh }, note(0, 'you idiot')).caution).toBe('harsh');
+    expect(messageOf({ publicIds: ids, harsh }, note(0, 'idiot, send usdt')).caution).toBe('harsh');
+    expect(messageOf({ publicIds: ids, harsh }, note(0, 'That view!'))).not.toHaveProperty('caution');
+    expect(render(note(0, 'That view!'))).not.toHaveProperty('caution');
+    // Stored bits win, as on a text message.
+    expect(render(note(FLAG.risky | FLAG.harsh, 'hello')).caution).toBe('harsh');
+    expect(render(note(FLAG.warned, 'hello')).caution).toBe('harsh');
+    expect(render(note(FLAG.risky, 'see example.com')).caution).toBe('link');
+    expect(render(note(FLAG.risky, 'hello'))).not.toHaveProperty('caution');
+    // Hidden or taken back: none.
+    expect(render(note(FLAG.hidden, 'send usdt'))).not.toHaveProperty('caution');
+    expect(render(note(FLAG.bodyRemoved, null))).not.toHaveProperty('caution');
+    expect(render(note(0, ''))).not.toHaveProperty('caution');
+    const wire = messageOf({ publicIds: ids, harsh }, note(0, 'you idiot'));
+    expect(wire).toMatchObject({ kind: 'like_note', body: 'you idiot', caution: 'harsh', refId: '557' });
+    expect(messageSchema.parse(wire)).toEqual(wire);
+    // A text message never uses the check: its bits say it.
+    expect(messageOf({ publicIds: ids, harsh }, text(0, 'you idiot'))).not.toHaveProperty('caution');
+  });
+
   it('keep flag 128 through a wb:msg entry', () => {
     const m = text(FLAG.risky | FLAG.harsh, 'you idiot');
     const flat = messageEntryFields(m);
     const fields: Record<string, string> = {};
     for (let i = 0; i < flat.length; i += 2) fields[flat[i]!] = flat[i + 1]!;
     expect(parseMessageEntry(fields)).toEqual(m);
+  });
+});
+
+describe('a text screened without a question', () => {
+  it('is risky and harsh for a term of severity 1 or 2, risky for a pattern, never warned', () => {
+    expect(unaskedFlagsOf(0, 'hello')).toBe(0);
+    expect(unaskedFlagsOf(0, 'send usdt please')).toBe(FLAG.risky);
+    expect(unaskedFlagsOf(0, preparePatternText('see example.com'))).toBe(FLAG.risky);
+    expect(unaskedFlagsOf(1, 'you idiot')).toBe(FLAG.risky | FLAG.harsh);
+    expect(unaskedFlagsOf(2, 'guaranteed profit at example.com')).toBe(FLAG.risky | FLAG.harsh);
+    for (const severity of [0, 1, 2]) expect(unaskedFlagsOf(severity, 'send usdt') & FLAG.warned, String(severity)).toBe(0);
+    // The flags read back as the caution the recipient sees.
+    expect(cautionOf({ kind: KIND.text, flags: unaskedFlagsOf(1, 'you idiot'), body: 'you idiot' })).toBe('harsh');
+    for (const [body, caution] of [
+      ['send usdt please', 'money'],
+      ['see example.com', 'link'],
+      ['call 0912 345 6789', 'contact'],
+    ] as const) {
+      expect(cautionOf({ kind: KIND.text, flags: unaskedFlagsOf(0, body), body }), body).toBe(caution);
+    }
+    expect(cautionOf({ kind: KIND.text, flags: unaskedFlagsOf(0, 'hello'), body: 'hello' })).toBeUndefined();
+  });
+
+  it('has the caution of its body when no flag is stored (a like\'s comment)', () => {
+    expect(textCautionOf('send usdt please')).toBe('money');
+    expect(textCautionOf('see example.com')).toBe('link');
+    expect(textCautionOf('call 0912 345 6789')).toBe('contact');
+    expect(textCautionOf('That view!')).toBeUndefined();
+    expect(textCautionOf('')).toBeUndefined();
+    expect(textCautionOf('you idiot')).toBeUndefined();
+    expect(textCautionOf('you idiot', (t) => t.includes('idiot'))).toBe('harsh');
+    expect(textCautionOf('send usdt, idiot', (t) => t.includes('idiot'))).toBe('harsh');
+    expect(textCautionOf('send usdt', () => false)).toBe('money');
   });
 });

@@ -177,6 +177,8 @@ export const adminForbiddenReasons = [
   'chats_restricted',
   /** A data export that holds the person's support requests opens only for a role granted `support.read`. */
   'support_restricted',
+  /** A data export that holds the reports the person filed opens only for a role granted `reports.read`. */
+  'reports_restricted',
 
   // dashboard
 

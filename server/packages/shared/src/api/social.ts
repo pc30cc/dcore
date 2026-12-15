@@ -5,6 +5,7 @@ import {
   entitlementsSchema,
   idSchema,
   likeKindSchema,
+  messageCautionSchema,
   profileCardSchema,
   publicUidSchema,
   timeSchema,
@@ -101,7 +102,9 @@ export const likesQuerySchema = z.object({
 /**
  * Someone who liked the account. On the free plan only `blurhash` is set,
  * except for super likes and the day's one open like; with see-likes, the
- * card, the liked item and the comment.
+ * card, the liked item and the comment. `caution` goes with the comment
+ * only, worked out on read as a message's: `harsh` for a banned term of the
+ * messages scope, else the first of money, link, contact it matches.
  */
 export const likeItemSchema = z.object({
   liker: profileCardSchema.optional(),
@@ -109,6 +112,7 @@ export const likeItemSchema = z.object({
   kind: likeKindSchema,
   item: likedItemSchema.optional(),
   comment: z.string().optional(),
+  caution: messageCautionSchema.optional(),
 });
 export type LikeItem = z.infer<typeof likeItemSchema>;
 

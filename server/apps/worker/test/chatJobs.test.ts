@@ -97,16 +97,16 @@ describe.skipIf(!hasDatabase || !hasRedis)('chat jobs and their failures (Postgr
   }
 
   /** A match of two people whose first like carried a comment, with the note job's data (the stream durable past it). */
-  async function matched(): Promise<{ a: string; b: string; matchId: string; data: Record<string, unknown> }> {
+  async function matched(first = 'Nice smile', second = 'Thank you!'): Promise<{ a: string; b: string; matchId: string; data: Record<string, unknown> }> {
     const a = await person();
     const b = await person();
     const [lo, hi] = BigInt(a) < BigInt(b) ? [a, b] : [b, a];
     const matchId = ids.nextId();
     await db.admin.query(`INSERT INTO matches (id, user_lo, user_hi, source) VALUES ($1, $2, $3, 1)`, [matchId, lo, hi]);
-    await db.admin.query(`INSERT INTO likes (target_id, actor_id, id, kind, comment) VALUES ($1, $2, $3, 1, 'Nice smile')`, [b, a, ids.nextId()]);
-    const second = ids.nextId();
-    await redis.set(keys.streamWatermark('like'), String(BigInt(second) + 1n));
-    return { a, b, matchId, data: { matchId, lo, hi, actorId: b, targetId: a, likeId: second, itemRef: null, comment: 'Thank you!', queuedAtMs: Date.now() } };
+    await db.admin.query(`INSERT INTO likes (target_id, actor_id, id, kind, comment) VALUES ($1, $2, $3, 1, $4)`, [b, a, ids.nextId(), first]);
+    const secondId = ids.nextId();
+    await redis.set(keys.streamWatermark('like'), String(BigInt(secondId) + 1n));
+    return { a, b, matchId, data: { matchId, lo, hi, actorId: b, targetId: a, likeId: secondId, itemRef: null, comment: second, queuedAtMs: Date.now() } };
   }
 
   const published = (user: string) => realtime.on(userChannel(publicIds.user.encode(user))).filter((e) => e.t === 'message');
@@ -164,6 +164,19 @@ describe.skipIf(!hasDatabase || !hasRedis)('chat jobs and their failures (Postgr
     expect(await likeNotesJob(fakeJob('like-notes', data), context)).toMatchObject({ notes: 0 });
     expect(published(a)).toHaveLength(2);
     expect(await count(matchId)).toBe(2);
+  });
+
+  it('publishes each note with the caution of its body’s patterns, and none for a plain one', async () => {
+    const { a, b, data } = await matched('More of me at example.com', 'Thank you!');
+    expect(await likeNotesJob(fakeJob('like-notes', data), context)).toMatchObject({ notes: 2 });
+    for (const user of [a, b]) {
+      const notes = published(user).map((e) => e.d as { kind: string; body: string; caution?: string });
+      expect(notes.map((n) => [n.kind, n.body, n.caution])).toEqual([
+        ['like_note', 'More of me at example.com', 'link'],
+        ['like_note', 'Thank you!', undefined],
+      ]);
+      expect(notes[1]).not.toHaveProperty('caution');
+    }
   });
 
   it('clears the body of a like note its sender took back, as it does a text', async () => {

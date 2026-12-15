@@ -215,7 +215,7 @@ export class CallService {
     const call = await readCall(app.redis, app.keys, id);
     if (!call) throw new Error('the placed call is not readable');
     await this.announce(call, 'placed', { ring: face });
-    return callView(call, callerId);
+    return callView(call, callerId, this.app.publicIds);
   }
 
   /**
@@ -339,7 +339,7 @@ export class CallService {
 
   async get(callId: string): Promise<Call> {
     const { call, session } = await this.member(callId);
-    return callView(await this.current(call), session.userId);
+    return callView(await this.current(call), session.userId, this.app.publicIds);
   }
 
   /** The callee's phone showed the ring; the caller is told only when the callee shows online. */
@@ -390,7 +390,7 @@ export class CallService {
     }
     const token = await this.issueToken(answered, session.userId);
     await this.announce(answered, 'accepted');
-    return { call: callView(answered, session.userId), token };
+    return { call: callView(answered, session.userId, this.app.publicIds), token };
   }
 
   /**
@@ -401,7 +401,7 @@ export class CallService {
   private async lateAnswer(call: LiveCall, session: AppSession): Promise<{ call: Call; token: CallTokenAnswer }> {
     if (call.state === 'connecting' || call.state === 'active') {
       if (call.answeredDevice && call.answeredDevice === session.deviceId) {
-        return { call: callView(call, session.userId), token: await this.issueToken(call, session.userId) };
+        return { call: callView(call, session.userId, this.app.publicIds), token: await this.issueToken(call, session.userId) };
       }
       throw new HttpProblem('answered_elsewhere');
     }
@@ -414,9 +414,9 @@ export class CallService {
     const moved = call.state === 'ringing' ? await declineCall(this.lifecycle(), call, this.now) : null;
     if (moved) {
       await this.announce(moved, 'ended', { leftRinging: true });
-      return callView(moved, session.userId);
+      return callView(moved, session.userId, this.app.publicIds);
     }
-    return callView(await this.current((await readCall(this.app.redis, this.app.keys, callId)) ?? call), session.userId);
+    return callView(await this.current((await readCall(this.app.redis, this.app.keys, callId)) ?? call), session.userId, this.app.publicIds);
   }
 
   async cancel(callId: string): Promise<Call> {
@@ -425,9 +425,9 @@ export class CallService {
     const moved = call.state === 'ringing' ? await cancelCall(this.lifecycle(), call, this.now) : null;
     if (moved) {
       await this.announce(moved, 'ended', { leftRinging: true });
-      return callView(moved, session.userId);
+      return callView(moved, session.userId, this.app.publicIds);
     }
-    return callView((await readCall(this.app.redis, this.app.keys, callId)) ?? call, session.userId);
+    return callView((await readCall(this.app.redis, this.app.keys, callId)) ?? call, session.userId, this.app.publicIds);
   }
 
   /** Either person hangs up: before the answer the caller's cancel or the callee's decline; after it, the end. */
@@ -439,11 +439,11 @@ export class CallService {
       const moved = await hangUpCall(this.lifecycle(), current, side, this.now);
       if (moved) {
         await this.announce(moved, 'ended', { leftRinging: wasRinging });
-        return callView(moved, session.userId);
+        return callView(moved, session.userId, this.app.publicIds);
       }
       current = await readCall(this.app.redis, this.app.keys, callId);
     }
-    return callView(current ?? call, session.userId);
+    return callView(current ?? call, session.userId, this.app.publicIds);
   }
 
   /** A join token while the call is answered (asked again on every rejoin). */

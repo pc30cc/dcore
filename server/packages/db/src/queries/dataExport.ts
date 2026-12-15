@@ -4,10 +4,15 @@ import { defineQuery } from './define.js';
 /**
  * What an account's data export reads (the worker's `account/export` job): a
  * few keyset reads, never on a request path. Only the person's own data:
- * their account, profile, photos (the rows; the pictures come from the
- * media bucket), their conversations without the other person, their own
- * messages and their purchases. No other person's id or name, and an ended
- * conversation reads "ended" whatever ended it (a block is never revealed).
+ * their account, profile, photos and voice prompts (the rows; the files come
+ * from the media bucket), their social profile, the warnings, suspensions
+ * and bans they were shown (never a shadowban) with their appeals, whom they
+ * blocked, the reports they filed (never whom they named, never the
+ * evidence), their conversations without the other person, their own
+ * messages and their purchases. No other person's id, and no other person's
+ * name but the display name of someone they blocked; an ended conversation
+ * reads "ended" whatever ended it (a block is never revealed there). Never a
+ * location: no cell, no coordinates.
  */
 
 export interface ExportPhotoRow {
@@ -17,18 +22,34 @@ export interface ExportPhotoRow {
   blobVer: number;
 }
 
+/** A voice prompt's recording: `vp/<owner>/<audioId>` in the media bucket; `audioMt` 1 audio/mp4, 2 audio/ogg. */
+export interface ExportVoicePromptRow {
+  position: number;
+  audioId: string;
+  audioMt: number;
+}
+
 export interface ExportAccountRow {
   status: number;
-  /** The document of the person's own data (account, profile, fields, prompts, preferences, consents, conversations, purchases). */
+  /**
+   * The document of the person's own data: account, profile, fields, prompts,
+   * preferences, consents, conversations, purchases, `social` (purposes as
+   * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
+   * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
+   * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
+   * appeal), `blocks` (`name` null for an account deleted or purged) and
+   * `reports` (codes, the person's own note, times).
+   */
   data: Record<string, unknown>;
   photos: ExportPhotoRow[];
+  voicePrompts: ExportVoicePromptRow[];
   /** The ids of every conversation the person had (for their messages). */
   conversationIds: string[];
 }
 
 /** The account's own data in one statement; null for an account that is gone (deleted or purged). */
 export const exportAccount = defineQuery({ name: 'dataExport.account', statements: 1 }, async (db, userId: string): Promise<ExportAccountRow | null> => {
-  const row = await maybeOne<{ status: number; data: Record<string, unknown>; photos: ExportPhotoRow[]; conversation_ids: string[] }>(
+  const row = await maybeOne<{ status: number; data: Record<string, unknown>; photos: ExportPhotoRow[]; voice_prompts: ExportVoicePromptRow[]; conversation_ids: string[] }>(
     db,
     sql`SELECT u.status,
                jsonb_build_object(
@@ -74,16 +95,44 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                'at', id_time(w.id), 'item', w.item, 'store', w.store, 'delta', w.delta, 'balanceAfter', w.balance_after, 'reason', w.reason)
                                ORDER BY w.id), '[]'::jsonb)
                               FROM wallet_ledger w WHERE w.user_id = u.id)
+               ) || jsonb_build_object(
+                 'social', (SELECT jsonb_strip_nulls(jsonb_build_object(
+                               'purposes', sp.purposes, 'line', sp.line, 'onMap', sp.on_map, 'updatedAt', sp.updated_at))
+                              FROM social_profiles sp WHERE sp.user_id = u.id),
+                 'socialPurposes', (SELECT c.value -> 'purposes' FROM app_config c WHERE c.key = 'social.settings'),
+                 'viewOnceDays', (SELECT c.value FROM app_config c WHERE c.key = 'chat.view_once_days'),
+                 'moderation', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                                   'kind', ma.kind, 'reason', ma.reason_text, 'startsAt', ma.starts_at, 'endsAt', ma.ends_at, 'liftedAt', ma.revoked_at,
+                                   'appeals', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                                                  'filedAt', id_time(ap.id), 'text', ap.body, 'status', ap.status, 'decision', ap.decision_text,
+                                                  'decidedAt', ap.decided_at)) ORDER BY ap.id), '[]'::jsonb)
+                                                 FROM appeals ap WHERE ap.action_id = ma.id AND ap.user_id = u.id)))
+                                   ORDER BY ma.id), '[]'::jsonb)
+                                  FROM moderation_actions ma WHERE ma.user_id = u.id AND ma.kind IN (1, 2, 3)),
+                 'blocks', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                               'name', CASE WHEN o.status IN (7, 8) THEN NULL ELSE op.display_name END, 'at', x.at) ORDER BY x.at, x.other), '[]'::jsonb)
+                              FROM (SELECT b.user_hi AS other, b.lo_at AS at FROM blocks b WHERE b.user_lo = u.id AND (b.blocked_by & 1) <> 0
+                                    UNION ALL
+                                    SELECT b.user_lo, b.hi_at FROM blocks b WHERE b.user_hi = u.id AND (b.blocked_by & 2) <> 0) x
+                              JOIN users o ON o.id = x.other
+                              LEFT JOIN profiles op ON op.user_id = x.other),
+                 'reports', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                                'filedAt', id_time(r.id), 'context', r.context, 'reason', r.reason, 'note', r.details, 'status', r.status,
+                                'decidedAt', r.resolved_at)) ORDER BY r.id), '[]'::jsonb)
+                               FROM reports r WHERE r.reporter_id = u.id)
                ) AS data,
                (SELECT coalesce(jsonb_agg(jsonb_build_object('id', ph.id::text, 'position', ph.position, 'status', ph.status, 'blobVer', ph.blob_ver)
                                  ORDER BY ph.position), '[]'::jsonb)
                   FROM photos ph WHERE ph.user_id = u.id) AS photos,
+               (SELECT coalesce(jsonb_agg(jsonb_build_object('position', x.position, 'audioId', x.audio_id::text, 'audioMt', x.audio_mt)
+                                 ORDER BY x.position), '[]'::jsonb)
+                  FROM profile_prompts x WHERE x.user_id = u.id AND x.audio_id IS NOT NULL) AS voice_prompts,
                ARRAY(SELECT m.id::text FROM matches m WHERE m.user_lo = u.id OR m.user_hi = u.id ORDER BY m.id) AS conversation_ids
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status NOT IN (7, 8)`,
   );
   if (!row) return null;
-  return { status: row.status, data: row.data, photos: row.photos, conversationIds: row.conversation_ids };
+  return { status: row.status, data: row.data, photos: row.photos, voicePrompts: row.voice_prompts, conversationIds: row.conversation_ids };
 });
 
 export interface ExportMessageRow {
