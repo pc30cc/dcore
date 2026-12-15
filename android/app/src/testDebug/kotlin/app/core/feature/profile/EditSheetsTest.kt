@@ -39,6 +39,8 @@ import app.core.common.Diag
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.model.OwnProfile
+import app.core.model.Problem
+import app.core.model.ProblemCodes
 import app.core.model.ProfilePatch
 import app.core.net.ApiError
 import app.core.net.SampleApi
@@ -301,6 +303,57 @@ class EditSheetsTest {
         compose.onNodeWithText("Choose a name").assertDoesNotExist()
         // A changed text goes back to review without the old reason.
         compose.onNodeWithText("Your bio or job wasn’t approved", substring = true).assertDoesNotExist()
+    }
+
+    /** The sample backend, refusing every job title as the server refuses an incomplete one. */
+    private fun editorRefusingJobs(): EditProfileModel {
+        val sample = SampleApi(clock = Clock.System)
+        val api = object : ServerApi by sample {
+            override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
+                if (patch.jobTitle == null) return sample.updateProfile(patch)
+                throw ApiError.Http(422, Problem.of(422, ProblemCodes.FIELD_INVALID, "reason" to EditProfileModel.JOB_INCOMPLETE))
+            }
+        }
+        val photos = OwnPhotos(api, PhotoUploader(api, sample, Clock.System, Diag.Silent), LocalPhotoCache(folder.newFolder()), scope, Diag.Silent)
+        val config = SampleData.config("bazaar", "en", 1)
+        return EditProfileModel(api, photos, Clock.System) { config }.also { made = it }
+    }
+
+    private fun refusedJob(typed: String, save: String) {
+        val model = editorRefusingJobs()
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Job)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile ->
+                    EditSheets(sheet, model, profile, SampleData.config("bazaar", "en", 1).catalog, state.saving) { sheet = it }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput(typed)
+        compose.onNode(hasClickAction() and hasText(save)).performClick()
+        compose.waitUntil(5_000) { !model.state.value.saving }
+        compose.waitForIdle()
+        // The sheet stays, with what was written in it.
+        assertEquals(EditSheet.Job, sheet)
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText(typed)).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun anIncompleteJobTitleIsSaidUnderTheField() {
+        refusedJob("Mr", save = "Save")
+        compose.onNodeWithText("Write your whole job title").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t save", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "+fa")
+    fun inPersianTheRefusalIsTheAppsOwnLine() {
+        refusedJob("آقای", save = "ذخیره")
+        compose.onNodeWithText("عنوان شغلت رو کامل بنویس").assertIsDisplayed()
     }
 
     @Test

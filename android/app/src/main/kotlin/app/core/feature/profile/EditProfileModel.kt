@@ -315,7 +315,9 @@ class EditProfileModel(
         return outcome
     }
 
-    suspend fun saveJob(text: String): SaveOutcome = save(ProfilePatch(jobTitle = text.trim()))
+    /** The job title; one the server finds incomplete (`field_invalid`, reason [JOB_INCOMPLETE]) says so. */
+    suspend fun saveJob(text: String): SaveOutcome =
+        save(ProfilePatch(jobTitle = text.trim()), reasons = mapOf(JOB_INCOMPLETE to R.string.edit_job_incomplete))
 
     /** A name of one's own after the team replaced one ([OwnProfile.nameRejectReason]). */
     suspend fun saveName(text: String): SaveOutcome = save(ProfilePatch(displayName = text.trim()), invalid = R.string.onboarding_name_invalid)
@@ -335,9 +337,10 @@ class EditProfileModel(
 
     /**
      * One save at a time: a second one while the first is out is not sent (the sheet's button waits).
-     * [invalid]: what a refused value (`field_invalid`) reads as, when the sheet has its own words for it.
+     * [invalid]: what a refused value (`field_invalid`) reads as, when the sheet has its own words for it;
+     * [reasons]: what a `field_invalid` with one of these `reason`s reads as, before [invalid].
      */
-    private suspend fun save(patch: ProfilePatch, @StringRes invalid: Int? = null): SaveOutcome {
+    private suspend fun save(patch: ProfilePatch, @StringRes invalid: Int? = null, reasons: Map<String, Int> = emptyMap()): SaveOutcome {
         if (_state.value.saving) return SaveOutcome.NotSent
         _state.update { it.copy(saving = true) }
         return try {
@@ -346,7 +349,7 @@ class EditProfileModel(
                     adopt(profile)
                     SaveOutcome.Saved
                 },
-                onFailure = { e -> SaveOutcome.Failed(failureText(e, invalid)) },
+                onFailure = { e -> SaveOutcome.Failed(failureText(e, invalid, reasons)) },
             )
         } finally {
             _state.update { it.copy(saving = false) }
@@ -383,17 +386,24 @@ class EditProfileModel(
     }
 
     @StringRes
-    private fun failureText(e: Throwable, @StringRes invalid: Int? = null): Int = when {
-        e is ApiError.Network -> R.string.error_offline
-        (e as? ApiError.Http)?.code == ProblemCodes.TEXT_REFUSED -> R.string.onboarding_error_text_refused
-        invalid != null && (e as? ApiError.Http)?.code == ProblemCodes.FIELD_INVALID -> invalid
-        else -> R.string.settings_save_failed
+    private fun failureText(e: Throwable, @StringRes invalid: Int? = null, reasons: Map<String, Int> = emptyMap()): Int {
+        val refused = (e as? ApiError.Http)?.takeIf { it.code == ProblemCodes.FIELD_INVALID }
+        val forReason = refused?.problem?.reason?.let(reasons::get)
+        return when {
+            e is ApiError.Network -> R.string.error_offline
+            (e as? ApiError.Http)?.code == ProblemCodes.TEXT_REFUSED -> R.string.onboarding_error_text_refused
+            forReason != null -> forReason
+            invalid != null && refused != null -> invalid
+            else -> R.string.settings_save_failed
+        }
     }
 
     companion object {
         const val PROMPT_MAX = 150
         private const val RECORD_TICK_MS = 100L
         const val JOB_MAX = 80
+        /** `field_invalid`'s `reason` for a job title that is only a form of address, too short or unfinished. */
+        const val JOB_INCOMPLETE = "job_incomplete"
         private const val DEFAULT_PROMPTS = 3
         private const val DEFAULT_ABOUT = 500
         private const val POLL_FIRST_MS = 2_000L

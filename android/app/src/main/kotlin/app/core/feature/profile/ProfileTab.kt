@@ -332,10 +332,12 @@ private fun TwoButtons(first: @Composable () -> Unit, second: @Composable () -> 
  * Completion (with the one step that adds the most, «یه قدم تا …», until
  * 100), the plan, the super likes. The plan and the super likes say
  * nothing until the entitlements are read (a paying account never sees
- * «رایگان» on the way).
+ * «رایگان» on the way). Under the completion bar, until 100, one line on
+ * why completion matters.
  */
 @Composable
 private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions) {
+    val t = AppTheme.template
     val language = screenLanguage()
     val superlikes = entitlements?.wallet?.superlike ?: 0
     SettingsGroup(Modifier.padding(horizontal = Space.gutter)) {
@@ -348,6 +350,14 @@ private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, 
             below = {
                 Spacer(Modifier.height(MeLayout.barTop))
                 ProgressBar(percent / 100f)
+                if (percent < 100) {
+                    Text(
+                        brandString(R.string.me_complete_why),
+                        style = t.type.bodySm,
+                        color = t.colors.text3,
+                        modifier = Modifier.padding(top = MeLayout.whyTop),
+                    )
+                }
             },
             onClick = actions.onEdit,
         )
@@ -463,6 +473,8 @@ private object MeLayout {
     val rowsGapFramed: Dp = 22.dp
     val row: Dp = 58.dp
     val barTop: Dp = 8.dp
+    /** Between the completion bar and the line under it. */
+    val whyTop: Dp = 6.dp
     val skeletonNameWidth: Dp = 140.dp
     val skeletonNameHeight: Dp = 22.dp
     /** The name line, the meta line and the buttons a skeleton stands in for. */

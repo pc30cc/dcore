@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.card.jobLine
 import app.core.feature.card.locationLine
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
@@ -58,14 +59,16 @@ import kotlinx.coroutines.launch
  * The face of a card, by the template's deck switch:
  * - bleed (neon): the photo edge to edge under the status bar, the top
  *   scrim (190 dp) and the bottom one (56 %), the story bars [storyTop]
- *   from the top, and the name, age, badge, online dot and «{city}، {n}
- *   کیلومتر» on the photo, [infoBottom] above the window's bottom;
+ *   from the top, and the name, age, badge, online dot, the job and
+ *   «{city}، {n} کیلومتر» on the photo, [infoBottom] above the window's bottom;
  * - card (white): the photo inset with `--r-photo` corners, the story bars
- *   12 dp inside it over an 84 dp scrim at 70 %; the name and the line are
- *   drawn under the photo by the screen ([CardInfo]), not on it.
+ *   12 dp inside it over an 84 dp scrim at 70 %; the name, the job and the
+ *   line are drawn under the photo by the screen ([CardInfo]), not on it.
  * Tapping the start or end side of the photo pages through the photos (the
  * end side of the reading direction is "next"), with a small bump at either
- * end. Nothing else is on the card: no bio, chips, job or icons.
+ * end. The job is one line between the name and the city, ellipsised, only
+ * when the card holds one. Nothing else is on the card: no bio, chips or
+ * icons.
  */
 @Composable
 fun DeckCardFace(
@@ -154,6 +157,7 @@ fun DeckCardFace(
                 card,
                 number,
                 onPhoto = true,
+                job = true,
                 onOpen = onOpenInfo,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -167,7 +171,9 @@ fun DeckCardFace(
  * The name line and «{city}، {n} کیلومتر»: on the photo in `--on-photo`
  * (`--type-name-photo`, the meta in `--type-body-strong` `--on-photo-2`), or
  * under a card photo in ink (`--type-h1`, the meta in `--type-body`
- * `--text-2`). The online dot is plain green; never the word.
+ * `--text-2`). The online dot is plain green; never the word. With [job]
+ * (the deck's card), the card's job between them, one line in the meta's
+ * style, ellipsised; nothing when the card holds none.
  *
  * On the deck the card's own description speaks for it, so this says only
  * what a tap does: [onOpen] (a tap on the name block, no icon) opens the
@@ -183,9 +189,13 @@ fun CardInfo(
     onPhoto: Boolean,
     modifier: Modifier = Modifier,
     description: String? = null,
+    job: Boolean = false,
     onOpen: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
+    val metaStyle = if (onPhoto) t.type.bodyStrong else t.type.body
+    val metaColor = if (onPhoto) t.colors.onPhoto2 else t.colors.text2
+    val metaGap = if (onPhoto) DeckLayout.metaGapOnPhoto else 0.dp
     val openLabel = brandString(R.string.deck_action_details)
     val open by rememberUpdatedState(onOpen)
     val semantics = when {
@@ -218,15 +228,13 @@ fun CardInfo(
             online = card.activeRecently,
             onPhoto = onPhoto,
         )
+        if (job) {
+            jobLine(card)?.let { line ->
+                Text(line, style = metaStyle, color = metaColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = metaGap))
+            }
+        }
         locationLine(card, number)?.let { meta ->
-            Text(
-                meta,
-                style = if (onPhoto) t.type.bodyStrong else t.type.body,
-                color = if (onPhoto) t.colors.onPhoto2 else t.colors.text2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = if (onPhoto) DeckLayout.metaGapOnPhoto else 0.dp),
-            )
+            Text(meta, style = metaStyle, color = metaColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = metaGap))
         }
     }
 }

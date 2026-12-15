@@ -46,6 +46,7 @@ import app.core.feature.call.callDuration
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.onboarding.PhotoGridView
+import app.core.feature.onboarding.PhotoGuide
 import app.core.feature.onboarding.PhotoPicking
 import app.core.feature.onboarding.photosErrorText
 import app.core.feature.onboarding.stepErrorText
@@ -119,7 +120,8 @@ internal sealed interface EditSheet : java.io.Serializable {
  * (the catalogue's fields and the job, each with its value, then the about
  * text itself, under the section's own label). Every row opens a sheet that
  * saves it on its own; the bottom of the page fades out under the edge. The
- * grid shows every slot the account may fill, as its count says.
+ * grid shows every slot the account may fill, as its count says, with its
+ * error and then the photo guide ([PhotoGuide]) under it.
  */
 @Composable
 fun EditProfileRoute(onBack: () -> Unit) {
@@ -225,6 +227,7 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                 )
                 val photoError = if (failedToOpen) brandString(R.string.onboarding_photos_open_failed) else photosErrorText(photos)
                 if (photoError != null) HelperLine(photoError, Modifier.padding(top = EditLayout.errorTop), error = true)
+                PhotoGuide(Modifier.padding(top = EditLayout.guideTop))
 
                 SectionLabel(
                     brandString(R.string.edit_prompts),
@@ -478,6 +481,8 @@ internal object EditLayout {
     val rowGap: Dp = 12.dp
     val addIcon: Dp = 20.dp
     val errorTop: Dp = 10.dp
+    /** Between the photo grid (or its error) and the photo guide under it. */
+    val guideTop: Dp = 6.dp
     val fade: Dp = 110.dp
     val tileGap: Dp = 10.dp
     /** A section label's line: what a skeleton leaves for it. */

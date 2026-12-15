@@ -18,6 +18,8 @@ import app.core.media.VoicePromptUploads
 import app.core.media.VoiceTake
 import app.core.model.Id
 import app.core.model.OwnProfile
+import app.core.model.Problem
+import app.core.model.ProblemCodes
 import app.core.model.ProfilePatch
 import app.core.model.TextState
 import app.core.net.ApiError
@@ -178,6 +180,44 @@ class EditProfileModelTest {
         assertEquals(SaveOutcome.Saved, first.await())
         assertEquals("Architect", model.state.value.profile?.job)
         assertFalse(model.state.value.saving)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun anIncompleteJobTitleSaysSoAndOtherRefusalsKeepTheirWords() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        var refusal: ApiError? = null
+        val api = object : ServerApi by sample {
+            override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
+                refusal?.let { throw it }
+                return sample.updateProfile(patch)
+            }
+        }
+        val model = EditProfileModel(api, ownPhotos(sample), clock) { config }
+        runCurrent()
+        val held = model.state.value.profile?.job
+        // The server's answer, as it sends it.
+        val incomplete = ApiError.Http(
+            422,
+            Problem.parse(
+                422,
+                """{"type":"about:blank","title":"Unprocessable","status":422,"code":"field_invalid","detail":"Write the whole job title.",""" +
+                    """"reason":"job_incomplete","errors":[{"in":"body","pointer":"/jobTitle","code":"job_incomplete","message":"Write the whole job title."}]}""",
+            ),
+        )
+        refusal = incomplete
+        assertEquals(SaveOutcome.Failed(R.string.edit_job_incomplete), model.saveJob("Mr"))
+        assertEquals(held, model.state.value.profile?.job)
+        assertFalse(model.state.value.saving)
+        // A field_invalid without that reason reads as before.
+        refusal = ApiError.Http(422, Problem.of(422, ProblemCodes.FIELD_INVALID))
+        assertEquals(SaveOutcome.Failed(R.string.settings_save_failed), model.saveJob("Mr"))
+        // The reason is the job sheet's: the name keeps its own words.
+        refusal = incomplete
+        assertEquals(SaveOutcome.Failed(R.string.onboarding_name_invalid), model.saveName("Mr"))
+        refusal = null
+        assertEquals(SaveOutcome.Saved, model.saveJob("Architect"))
+        assertEquals("Architect", model.state.value.profile?.job)
         model.viewModelScope.cancel()
     }
 

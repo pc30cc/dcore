@@ -195,6 +195,8 @@ internal object OnboardingLayout {
     val wheelsTop = 30.dp
     val optionsTop = 28.dp
     val gridTop = 26.dp
+    /** Between the photo grid (or its error) and the photo guide under it. */
+    val guideTop = 6.dp
     val cardsTop = 24.dp
     val sectionsTop = 16.dp
     val rulesTop = 18.dp

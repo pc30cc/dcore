@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
@@ -71,6 +72,7 @@ import app.core.media.PhotoPrep
 import app.core.model.Photo
 import app.core.model.PhotoStatus
 import app.core.ui.components.AddPhotoTile
+import app.core.ui.components.HelperLine
 import app.core.ui.components.PhotoTile
 import app.core.ui.components.PrimaryButton
 import app.core.ui.theme.AppTheme
@@ -89,6 +91,8 @@ import java.io.File
  * «اصلی» tag, one the server is still deciding on «در بررسی». Long-press
  * and drag to reorder (TalkBack: the tile's actions); the first is the main
  * photo. Six slots show until they are filled, then the rest up to the maximum.
+ * Under the grid, its error (a refused photo, one that could not be
+ * opened, …), then the photo guide ([PhotoGuide]).
  */
 @Composable
 fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
@@ -98,14 +102,13 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
 
     PhotoPicking(model.photos, onOpenFailed = { failedToOpen = it }) { pick ->
         val rejected = photos.uploaded.firstOrNull { it.status == PhotoStatus.Rejected }
+        // The grid's own error goes right under it; the step's (a failed send), at the page's end.
+        val photoError = if (failedToOpen) brandString(R.string.onboarding_photos_open_failed) else photosErrorText(photos, rejected)
         OnboardingPage(
             chrome = chrome,
             title = brandString(R.string.onboarding_photos_title),
             subtitle = brandString(R.string.onboarding_photos_min, Numerals.format(photos.min, language)),
-            error = when {
-                failedToOpen -> brandString(R.string.onboarding_photos_open_failed)
-                else -> photosErrorText(photos, rejected) ?: stepErrorText(state.error)
-            },
+            error = if (photoError == null) stepErrorText(state.error) else null,
             actions = {
                 if (photos.tiles.isEmpty()) {
                     PrimaryButton(brandString(R.string.onboarding_photos_choose), pick, enabled = photos.free > 0)
@@ -127,6 +130,8 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
                 onMove = model.photos::move,
                 onRemove = model.photos::remove,
             )
+            if (photoError != null) HelperLine(photoError, Modifier.padding(top = OnboardingLayout.errorTop), error = true)
+            PhotoGuide(Modifier.padding(top = OnboardingLayout.guideTop))
         }
     }
 }

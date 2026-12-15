@@ -5,6 +5,7 @@
     <string name="me_edit">Edit profile</string>
     <string name="me_preview">Preview</string>
     <string name="me_complete">Profile completion</string>
+    <string name="me_complete_why">More complete profiles are seen more</string>
     <string name="me_next_step">One step to %1$s: %2$s</string>
     <string name="me_step_about">write a few lines about yourself</string>
     <string name="me_step_fields">fill in your profile details</string>
@@ -29,6 +30,7 @@
     <!-- %1$s of %2$s: how many there are, and the most there may be. -->
     <string name="edit_count">%1$s of %2$s</string>
     <string name="edit_work">Work</string>
+    <string name="edit_job_incomplete">Write your whole job title</string>
     <string name="edit_suggestions">Suggestions</string>
     <string name="edit_save">Save</string>
     <string name="edit_remove">Remove</string>
@@ -48,6 +50,7 @@
     <string name="settings_account">Account</string>
     <string name="settings_help">Help</string>
     <string name="settings_legal">Terms and privacy</string>
+    <string name="settings_restore_purchases">Restore purchases</string>
     <string name="settings_delete">Delete account</string>
     <string name="settings_incognito">Incognito</string>
     <string name="settings_show_online">Show when I’m online</string>

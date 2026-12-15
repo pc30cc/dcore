@@ -61,6 +61,14 @@
     <string name="photo_move_later">Move later</string>
     <string name="photo_uploading">Uploading photo</string>
     <string name="photo_upload_failed">Photo not uploaded</string>
+    <string name="photo_guide">A clear face in your first photo, no sunglasses or filters; photos of you, not group shots</string>
+    <string name="photo_guide_more">More</string>
+    <string name="photo_guide_title">Photo tips</string>
+    <string name="photo_guide_tip_face">In your first photo, just you: your face clear and in good light.</string>
+    <string name="photo_guide_tip_plain">No sunglasses, masks or filters: just as you are.</string>
+    <string name="photo_guide_tip_alone">Photos of you, not group shots: no one should have to guess which one is you.</string>
+    <string name="photo_guide_tip_recent">Recent photos that look like you today.</string>
+    <string name="photo_guide_tip_doing">A few of you doing what you love: they get conversations going.</string>
 
     <string name="onboarding_crop_title">Crop</string>
     <string name="onboarding_crop_count">%1$s of %2$s</string>

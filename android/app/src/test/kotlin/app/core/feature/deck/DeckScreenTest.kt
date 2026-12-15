@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -169,18 +171,138 @@ class DeckScreenTest {
     }
 
     @Test
-    fun theTopCardShowsNameAgeBadgeAndOneLineInBothTemplates() {
+    fun theTopCardShowsNameAgeBadgeJobAndOneLineInBothTemplates() {
         for (dark in listOf(false, true)) {
             show(ready(ScreenTestData.negar, ScreenTestData.elif), dark)
             compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("27", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).assertIsDisplayed()
-            // The card is photo, name, age, badge, online and one line: no pills, intention or job.
+            // The card is photo, name, age, badge, online, the job and one line: no pills or intention.
             compose.onNodeWithText("Likes you", useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithText("Architect", substring = true, useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithText("Something serious", substring = true, useUnmergedTree = true).assertDoesNotExist()
             // TalkBack reads the whole card as one sentence, what it shows and that they like you.
-            compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km").assertExists()
+            compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km").assertExists()
+        }
+    }
+
+    @Test
+    fun theJobIsOneLineBetweenTheNameAndTheCityInBothTemplates() {
+        for (dark in listOf(false, true)) {
+            show(ready(ScreenTestData.negar), dark)
+            val name = compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).getBoundsInRoot()
+            val job = compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).getBoundsInRoot()
+            val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
+            assertTrue("dark=$dark: the job is under the name (${job.top} vs ${name.bottom})", job.top >= name.bottom)
+            assertTrue("dark=$dark: the city is under the job (${city.top} vs ${job.bottom})", city.top >= job.bottom)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongJobStaysOneEllipsisedLineInBothTemplates() {
+        val long = "Senior landscape architect and urban designer at a studio by the sea, weekends in the mountains"
+        val card = ScreenTestData.negar.copy(job = "$long\n$long")
+        for (dark in listOf(false, true)) {
+            show(ready(card), dark)
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("\u2068$long $long\u2069", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val layout = results.single()
+            assertEquals("dark=$dark", 1, layout.lineCount)
+            assertTrue("dark=$dark: ellipsised", layout.isLineEllipsized(0))
+            compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aCardWithoutAJobHasNoJobLineInBothTemplates() {
+        for (job in listOf(null, "", " \n ")) {
+            for (dark in listOf(false, true)) {
+                show(ready(ScreenTestData.negar.copy(job = job)), dark)
+                val name = compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).getBoundsInRoot()
+                val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
+                // The city follows the name straight away: no empty line between them.
+                assertTrue("job=$job dark=$dark: ${city.top - name.bottom}", city.top - name.bottom < 8.dp)
+                compose.onNodeWithText("\u2068\u2069", useUnmergedTree = true).assertDoesNotExist()
+                compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km").assertExists()
+            }
+        }
+    }
+
+    @Test
+    fun aJobWrittenOnSeveralLinesIsOneLineWhateverTheBreak() {
+        for (breaks in listOf("\n", "\r\n \n", "\u2028", "\u2029", "\u0085")) {
+            show(ready(ScreenTestData.negar.copy(job = "Architect${breaks}at a studio")))
+            compose.onNodeWithText("\u2068Architect at a studio\u2069", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun inTheCardTemplateThePhotoKeepsItsHeightWithAJobOrWithout() {
+        fun photoHeight(state: DeckUiState, description: String): Int {
+            show(state)
+            return compose.onNodeWithContentDescription(description).fetchSemanticsNode().size.height
+        }
+        val withJob = photoHeight(ready(ScreenTestData.negar), "\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km")
+        val without = photoHeight(ready(ScreenTestData.negar.copy(job = null)), "\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km")
+        val loading = photoHeight(DeckUiState(deck = DeckState(status = DeckStatus.Loading)), "Loading")
+        assertEquals("a card without a job", withJob, without)
+        assertEquals("the skeleton", withJob, loading)
+        // The city line is where it is on a card with a job: the job's room is left under it.
+        show(ready(ScreenTestData.negar.copy(job = null)))
+        val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
+        val like = compose.onAllNodesWithContentDescription("Like")[0].getBoundsInRoot()
+        assertTrue("room is left under the city line (${like.top - city.bottom})", like.top - city.bottom >= 24.dp)
+    }
+
+    @Test
+    @Config(fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun withLargeTextThePhotoKeepsItsHeightWithAJobOrWithoutToo() {
+        show(ready(ScreenTestData.negar))
+        val withJob = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km").fetchSemanticsNode().size.height
+        show(ready(ScreenTestData.negar.copy(job = null)))
+        val without = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km").fetchSemanticsNode().size.height
+        assertEquals(withJob, without)
+    }
+
+    /** The job's line as laid out: [text] is the whole isolated job. */
+    private fun jobLayout(text: String): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.single()
+    }
+
+    @Test
+    @Config(qualifiers = "+fa-ldrtl")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLatinJobInAPersianScreenReadsLeftToRightInsideARightToLeftLine() {
+        for (dark in listOf(false, true)) {
+            show(ready(ScreenTestData.negar), dark)
+            val layout = jobLayout("\u2068Architect\u2069")
+            assertEquals("dark=$dark", ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+            assertEquals("dark=$dark", ResolvedTextDirection.Ltr, layout.getBidiRunDirection(1))
+            // At the line's start, the right, as the city line under it.
+            val job = compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).getBoundsInRoot()
+            val city = compose.onNodeWithText("\u2068Tehran\u2069، ۴ کیلومتر", useUnmergedTree = true).getBoundsInRoot()
+            assertEquals("dark=$dark", city.right.value, job.right.value, 1f)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aPersianJobInAnEnglishScreenReadsRightToLeftInsideALeftToRightLine() {
+        for (dark in listOf(false, true)) {
+            show(ready(ScreenTestData.negar.copy(job = "معمار")), dark)
+            val layout = jobLayout("\u2068معمار\u2069")
+            assertEquals("dark=$dark", ResolvedTextDirection.Ltr, layout.getParagraphDirection(0))
+            assertEquals("dark=$dark", ResolvedTextDirection.Rtl, layout.getBidiRunDirection(1))
+            // At the line's start, the left, as the city line under it.
+            val job = compose.onNodeWithText("\u2068معمار\u2069", useUnmergedTree = true).getBoundsInRoot()
+            val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
+            assertEquals("dark=$dark", city.left.value, job.left.value, 1f)
         }
     }
 

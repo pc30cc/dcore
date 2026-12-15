@@ -6,8 +6,11 @@ import androidx.lifecycle.viewModelScope
 import app.core.R
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
+import app.core.billing.RestoreOutcome
 import app.core.feature.auth.AuthGate
 import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.RestoreNotice
+import app.core.feature.paywall.notice
 import app.core.model.Me
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
@@ -40,6 +43,10 @@ data class SettingsUi(
     val phone: String? = null,
     /** An export being asked for or read. */
     val exporting: Boolean = false,
+    /** Restore purchases is asking the store and the server. */
+    val restoring: Boolean = false,
+    /** What the last restore found, said under its row until the next one. */
+    val restoreNotice: RestoreNotice? = null,
 )
 
 /** What Settings tells the person once (a snackbar), or a link the screen opens. */
@@ -68,7 +75,9 @@ sealed interface SettingsEvent {
  * moves at once and goes back if the server refuses it. The switches wait
  * for the account's own values ([SettingsUi.loaded]); a read that failed is
  * tried again when a sheet with switches opens ([ensureLoaded]). The
- * place (home city and trips) is [place]'s.
+ * place (home city and trips) is [place]'s. Restore purchases runs the
+ * paywall's restore ([restore]) and keeps its answer as the paywall says it
+ * ([RestoreNotice]).
  */
 class SettingsModel(
     private val api: ServerApi,
@@ -82,6 +91,8 @@ class SettingsModel(
     /** Snooze went on or off: the deck is shown or paused now. */
     private val onSnoozeChanged: () -> Unit = {},
     private val phone: suspend () -> String? = { null },
+    /** The paywall's restore: every purchase the store holds, sent to the server. */
+    private val restore: suspend () -> RestoreOutcome,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUi())
     val state: StateFlow<SettingsUi> = _state.asStateFlow()
@@ -237,6 +248,20 @@ class SettingsModel(
             val event = dataExport.run()
             _state.update { it.copy(exporting = false) }
             _events.send(event)
+        }
+    }
+
+    /**
+     * Restore purchases: once at a time; the answer is the paywall's line
+     * ([RestoreOutcome.notice]), and a failure that is not the store's own
+     * answer reads as [RestoreNotice.FAILED].
+     */
+    fun restorePurchases() {
+        if (_state.value.restoring) return
+        _state.update { it.copy(restoring = true, restoreNotice = null) }
+        viewModelScope.launch {
+            val notice = runCatchingUnlessCancelled { restore() }.map { it.notice() }.getOrDefault(RestoreNotice.FAILED)
+            _state.update { it.copy(restoring = false, restoreNotice = notice) }
         }
     }
 

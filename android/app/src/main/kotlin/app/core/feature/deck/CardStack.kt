@@ -236,7 +236,7 @@ fun CardStack(
                 LaunchedEffect(top.id) {
                     if (reduced) grow.snapTo(1f) else grow.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 500f))
                 }
-                val description = cardDescription(top, number)
+                val description = cardDescription(top, number, job = true)
                 val photoPosition = brandString(
                     R.string.deck_photo_position,
                     number((photoIndexes[top.id] ?: 0) + 1),

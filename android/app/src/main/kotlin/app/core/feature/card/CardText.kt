@@ -83,6 +83,16 @@ fun locationLine(card: ProfileCard, number: (Int) -> String): String? {
     }
 }
 
+/**
+ * The card's job line: the job as one line (each run of line breaks, any
+ * of them, as one space), as a bidi isolate; null when the card holds none.
+ */
+fun jobLine(card: ProfileCard): String? =
+    card.job?.replace(LINE_BREAKS, " ")?.trim()?.takeIf { it.isNotEmpty() }?.let(::isolate)
+
+/** `\R`: CR, LF, CRLF, VT, FF, NEL (U+0085), and the line and paragraph separators (U+2028, U+2029). */
+private val LINE_BREAKS = Regex("\\s*(?:\\R\\s*)+")
+
 /** The city's name, or «در سفرِ تهران» while the person is travelling there; null when unknown. */
 @Composable
 fun cityText(city: City?, traveling: Boolean): String? {
@@ -107,13 +117,15 @@ fun intentionLabel(intention: Intention?, catalog: Catalog): String? {
 
 /**
  * The whole card in one sentence, for TalkBack: what the card shows (name,
- * age, badge, online, city and distance) and whether they already like you.
+ * age, badge, online, the job where [job] says the card shows it, city and
+ * distance) and whether they already like you.
  */
 @Composable
-fun cardDescription(card: ProfileCard, number: (Int) -> String): String = buildList {
+fun cardDescription(card: ProfileCard, number: (Int) -> String, job: Boolean = false): String = buildList {
     add(nameAndAge(card, number))
     if (card.verified) add(brandString(R.string.deck_verified))
     if (card.activeRecently) add(brandString(R.string.ui_online))
     if (card.superliked) add(brandString(R.string.deck_superliked_you)) else if (card.likesYou) add(brandString(R.string.deck_likes_you))
+    if (job) jobLine(card)?.let(::add)
     locationLine(card, number)?.let(::add)
 }.joinToString(". ")

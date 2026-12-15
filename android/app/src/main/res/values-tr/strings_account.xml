@@ -4,6 +4,7 @@
     <string name="me_edit">Profili düzenle</string>
     <string name="me_preview">Önizle</string>
     <string name="me_complete">Profil tamamlama</string>
+    <string name="me_complete_why">Daha eksiksiz profiller daha çok görülür</string>
     <string name="me_next_step">%1$s için bir adım: %2$s</string>
     <string name="me_step_about">kendinden birkaç satır yaz</string>
     <string name="me_step_fields">profil ayrıntılarını tamamla</string>
@@ -26,6 +27,7 @@
     <string name="edit_about">Hakkımda</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
+    <string name="edit_job_incomplete">İş unvanını eksiksiz yaz</string>
     <string name="edit_suggestions">Öneriler</string>
     <string name="edit_save">Kaydet</string>
     <string name="edit_remove">Kaldır</string>
@@ -44,6 +46,7 @@
     <string name="settings_account">Hesap</string>
     <string name="settings_help">Yardım</string>
     <string name="settings_legal">Koşullar ve gizlilik</string>
+    <string name="settings_restore_purchases">Satın alımları geri yükle</string>
     <string name="settings_delete">Hesabı sil</string>
     <string name="settings_incognito">Gizli mod</string>
     <string name="settings_show_online">Çevrimiçi olduğumu göster</string>

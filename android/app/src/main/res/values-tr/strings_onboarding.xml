@@ -61,6 +61,14 @@
     <string name="photo_move_later">Geriye taşı</string>
     <string name="photo_uploading">Fotoğraf yükleniyor</string>
     <string name="photo_upload_failed">Fotoğraf yüklenemedi</string>
+    <string name="photo_guide">İlk fotoğrafta net bir yüz, güneş gözlüğü ve filtre yok; grup değil, kendi fotoğrafların</string>
+    <string name="photo_guide_more">Daha fazla</string>
+    <string name="photo_guide_title">Fotoğraf ipuçları</string>
+    <string name="photo_guide_tip_face">İlk fotoğrafta yalnızca sen ol; yüzün net ve iyi ışıkta olsun.</string>
+    <string name="photo_guide_tip_plain">Güneş gözlüğü, maske ya da filtre yok; olduğun gibi.</string>
+    <string name="photo_guide_tip_alone">Grup değil, kendi fotoğrafların; kimse hangisinin sen olduğunu tahmin etmek zorunda kalmasın.</string>
+    <string name="photo_guide_tip_recent">Bugünkü haline benzeyen yeni fotoğraflar.</string>
+    <string name="photo_guide_tip_doing">Sevdiğin şeyleri yaparken çekilmiş birkaç fotoğraf; sohbeti başlatırlar.</string>
 
     <string name="onboarding_crop_title">Kırp</string>
     <string name="onboarding_crop_count">%1$s/%2$s</string>

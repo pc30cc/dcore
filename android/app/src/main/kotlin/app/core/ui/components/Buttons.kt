@@ -204,7 +204,10 @@ private const val LABEL_STEP_SP = 0.5f
 /** What a text button does: move on (the accent), something neutral, or remove something (error). */
 enum class TextActionKind { Primary, Neutral, Destructive }
 
-/** A text button (`--type-link`, or [style]: `--type-legal-link` in a footer): 48 dp tall, hugging its label; never an icon. */
+/**
+ * A text button (`--type-link`, or [style]: `--type-legal-link` in a footer): 48 dp tall, hugging its label; never an icon.
+ * [onClickLabel]: what TalkBack says a tap does, where the label alone does not say it.
+ */
 @Composable
 fun TextAction(
     text: String,
@@ -213,6 +216,7 @@ fun TextAction(
     kind: TextActionKind = TextActionKind.Primary,
     enabled: Boolean = true,
     style: TextStyle = AppTheme.template.type.link,
+    onClickLabel: String? = null,
 ) {
     val t = AppTheme.template
     val color = when (kind) {
@@ -225,7 +229,7 @@ fun TextAction(
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
             .clip(buttonShape())
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp)
             .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,

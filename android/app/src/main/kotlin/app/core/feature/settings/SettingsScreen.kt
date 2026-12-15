@@ -37,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -51,6 +54,9 @@ import app.core.R
 import app.core.brand.AppBrand
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.RestoreNotice
+import app.core.feature.paywall.isError
+import app.core.feature.paywall.message
 import app.core.feature.auth.PhoneNumbers
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.onboarding.CoarseLocation
@@ -90,7 +96,8 @@ private enum class SettingsSheet { Language, Location, Units, HomeCity, TravelCi
  * unless its switch follows the phone's dark mode),
  * then «زبان» (with the language), «موقعیت» (the city, or the trip's),
  * «واحدها» (automatic, kilometres or miles), «اعلان‌ها», «حریم خصوصی و ایمنی»;
- * «حساب», «اشتراک» (with the plan); «کمک و پشتیبانی», «قوانین و حریم
+ * «حساب», «اشتراک» (with the plan), «بازیابی خریدها» ([RestorePurchasesRow]);
+ * «کمک و پشتیبانی», «قوانین و حریم
  * خصوصی»; «خروج از حساب» and «حذف حساب» in `--error`; the version under
  * them. Rows are 52 dp, titles only, a chevron on the rows that open
  * something; each opens a sheet (or the plans, or [onDelete]).
@@ -120,6 +127,7 @@ fun SettingsRoute(
                     onPlaceChanged = { graph.deck.filtersChanged() },
                     onSnoozeChanged = { graph.deck.filtersChanged() },
                     phone = graph.preferences::phone,
+                    restore = { graph.purchases.restore(manual = true) },
                 )
             }
         },
@@ -231,6 +239,7 @@ fun SettingsRoute(
                         minHeight = SettingsLayout.row,
                         onClick = { paywall.plans(PaywallEntry.GENERAL) },
                     )
+                    RestorePurchasesRow(state.restoring, state.restoreNotice, onRestore = model::restorePurchases)
                 }
                 SettingsGroup {
                     SettingsRow(
@@ -496,6 +505,45 @@ fun SettingsRoute(
     }
 }
 
+/**
+ * «بازیابی خریدها», under the plan: the paywall's restore. The paywall's
+ * line goes under the row while it asks and once it answered (in `--error`
+ * when something went wrong), as a text of its own outside the row's tap
+ * target, so TalkBack reads it out as it changes; the row waits while one
+ * is on its way.
+ */
+@Composable
+internal fun RestorePurchasesRow(restoring: Boolean, notice: RestoreNotice?, onRestore: () -> Unit, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val line = when {
+        restoring -> brandString(R.string.paywall_restoring)
+        notice != null -> brandString(notice.message(), brandString(R.string.store_name))
+        else -> null
+    }
+    val error = !restoring && notice?.isError == true
+    Column(modifier.fillMaxWidth()) {
+        SettingsRow(
+            brandString(R.string.settings_restore_purchases),
+            end = RowEnd.None,
+            divider = true,
+            minHeight = SettingsLayout.row,
+            enabled = !restoring,
+            onClick = onRestore,
+        )
+        if (line != null) {
+            Text(
+                line,
+                style = t.type.bodySm,
+                color = if (error) t.colors.error else t.colors.text3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = SettingsLayout.restoreLineBottom)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
 /** The «موقعیت» row's value: the trip's city while one runs, else the home city. */
 @Composable
 private fun placeValue(location: AccountLocation?): String? {
@@ -548,4 +596,6 @@ internal object SettingsLayout {
     val row = 52.dp
     val versionTop = 2.dp
     val noteBottom = 8.dp
+    /** Under the restore's line, before the group's next row. */
+    val restoreLineBottom = 10.dp
 }

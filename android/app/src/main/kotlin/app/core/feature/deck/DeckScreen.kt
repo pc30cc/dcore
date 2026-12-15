@@ -40,11 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -424,10 +426,10 @@ fun DeckScreen(
                     }
                     Spacer(Modifier.height(DeckLayout.infoBelowPhoto))
                     val top = cards.firstOrNull()
-                    // At least the design's 66 dp; larger text takes its room from the photo above, never from the line.
-                    Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).heightIn(min = DeckLayout.cardInfo)) {
+                    // Larger text takes its room from the photo above, never from the lines.
+                    Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).heightIn(min = cardInfoMin())) {
                         if (top != null) {
-                            CardInfo(top, number, onPhoto = false, onOpen = { actions.openDetails(top) })
+                            CardInfo(top, number, onPhoto = false, job = true, onOpen = { actions.openDetails(top) })
                         } else {
                             InfoSkeleton()
                         }
@@ -653,6 +655,26 @@ fun CardSkeleton(modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * The least height of the info under a card photo: the name line and the
+ * city line (at least the design's [DeckLayout.cardInfo]), and the job's
+ * line kept on every card, one without a job and the skeleton too, so the
+ * photo above keeps its height from card to card. Each line is measured in
+ * the template's own style (`--type-h1`, `--type-body`), as the text is laid
+ * out, so it follows the reader's text size.
+ */
+@Composable
+private fun cardInfoMin(): Dp {
+    val t = AppTheme.template
+    val measurer = rememberTextMeasurer(cacheSize = 2)
+    val name = measurer.measure(LINE_PROBE, t.type.h1, maxLines = 1).size.height
+    val line = measurer.measure(LINE_PROBE, t.type.body, maxLines = 1).size.height
+    return with(LocalDensity.current) { (maxOf(DeckLayout.cardInfo.roundToPx(), name + line) + line).toDp() }
+}
+
+/** What a line is measured with: one letter, for the line's own height. */
+private const val LINE_PROBE = "A"
+
 /** Where the name and the line will be, while the first card is on its way. */
 @Composable
 private fun InfoSkeleton() {
@@ -807,6 +829,7 @@ internal object DeckLayout {
     /** Between the header and an announcement's banner under it. */
     val bannerGap = 4.dp
     val infoBelowPhoto = 12.dp
+    /** The name line and the city line under a card photo (40 + 26); the job's line comes on top ([cardInfoMin]). */
     val cardInfo = 66.dp
     val infoAboveActionsCard = 16.dp
     val actionRow = 68.dp

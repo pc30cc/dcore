@@ -61,6 +61,14 @@
     <string name="photo_move_later">عقب‌تر</string>
     <string name="photo_uploading">در حال بالا رفتن عکس</string>
     <string name="photo_upload_failed">عکس بالا نرفت</string>
+    <string name="photo_guide">چهره‌ی واضح توی عکس اول، بدون عینک آفتابی و فیلتر؛ عکس‌های خودت، نه گروهی</string>
+    <string name="photo_guide_more">بیشتر</string>
+    <string name="photo_guide_title">راهنمای عکس</string>
+    <string name="photo_guide_tip_face">توی عکس اول فقط خودت باش، با چهره‌ی واضح و نور خوب.</string>
+    <string name="photo_guide_tip_plain">بدون عینک آفتابی، ماسک و فیلتر؛ همون‌طور که هستی.</string>
+    <string name="photo_guide_tip_alone">عکس‌های خودت رو بذار، نه گروهی؛ کسی نباید حدس بزنه کدوم تویی.</string>
+    <string name="photo_guide_tip_recent">عکس‌های تازه بذار که شبیه امروزت باشن.</string>
+    <string name="photo_guide_tip_doing">چند تا عکس هم از کارهایی که دوست داری بذار؛ سر صحبت رو باز می‌کنن.</string>
 
     <string name="onboarding_crop_title">قاب عکس</string>
     <string name="onboarding_crop_count">%1$s از %2$s</string>

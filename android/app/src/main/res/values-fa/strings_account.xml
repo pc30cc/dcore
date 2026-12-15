@@ -4,6 +4,7 @@
     <string name="me_edit">ویرایش پروفایل</string>
     <string name="me_preview">پیش‌نمایش</string>
     <string name="me_complete">تکمیل پروفایل</string>
+    <string name="me_complete_why">پروفایل‌های کامل‌تر بیشتر دیده می‌شن</string>
     <string name="me_next_step">یه قدم تا %1$s: %2$s</string>
     <string name="me_step_about">چند خط درباره‌ی خودت بنویس</string>
     <string name="me_step_fields">جزئیات پروفایلت رو کامل کن</string>
@@ -26,6 +27,7 @@
     <string name="edit_about">درباره‌ی من</string>
     <string name="edit_count">%1$s از %2$s</string>
     <string name="edit_work">کار</string>
+    <string name="edit_job_incomplete">عنوان شغلت رو کامل بنویس</string>
     <string name="edit_suggestions">پیشنهادها</string>
     <string name="edit_save">ذخیره</string>
     <string name="edit_remove">حذف</string>
@@ -44,6 +46,7 @@
     <string name="settings_account">حساب</string>
     <string name="settings_help">کمک و پشتیبانی</string>
     <string name="settings_legal">قوانین و حریم خصوصی</string>
+    <string name="settings_restore_purchases">بازیابی خریدها</string>
     <string name="settings_delete">حذف حساب</string>
     <string name="settings_incognito">حالت ناشناس</string>
     <string name="settings_show_online">آنلاین بودنم دیده بشه</string>

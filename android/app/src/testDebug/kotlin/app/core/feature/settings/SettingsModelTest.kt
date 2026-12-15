@@ -2,11 +2,13 @@ package app.core.feature.settings
 
 import androidx.lifecycle.viewModelScope
 import app.core.R
+import app.core.billing.RestoreOutcome
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
 import app.core.feature.auth.Root
 import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.RestoreNotice
 import app.core.model.ConsentKind
 import app.core.model.ConsentRecord
 import app.core.model.NotificationPrefs
@@ -20,8 +22,10 @@ import app.core.net.ApiError
 import app.core.net.Fetched
 import app.core.net.SampleApi
 import app.core.net.ServerApi
+import app.core.store.BillingUnavailableReason
 import app.core.store.ExternalSignIn
 import app.core.store.SmsCodeReceiver
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -37,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +61,7 @@ class SettingsModelTest {
     fun eachNotificationKindIsSavedOnItsOwn() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.setNotifications(NotificationPrefsPatch(likes = false))
         model.setNotifications(NotificationPrefsPatch(previews = true))
@@ -78,7 +83,7 @@ class SettingsModelTest {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
         var deckTold = 0
-        val model = SettingsModel(api, gate, clock, onSnoozeChanged = { deckTold++ })
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE, onSnoozeChanged = { deckTold++ })
         runCurrent()
         model.setPrivacy(SettingsPatch(snoozed = true))
         assertTrue("shown at once", model.state.value.settings!!.snoozed)
@@ -102,7 +107,7 @@ class SettingsModelTest {
     fun incognitoWithoutThePlanOpensThePlansAndGoesBack() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.setPrivacy(SettingsPatch(incognito = true))
         runCurrent()
@@ -121,7 +126,7 @@ class SettingsModelTest {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
         var changed = 0
-        val model = SettingsModel(api, gate, clock, onPlaceChanged = { changed++ })
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE, onPlaceChanged = { changed++ })
         runCurrent()
         assertEquals(TEHRAN, model.place.state.value.location?.city?.id)
 
@@ -146,7 +151,7 @@ class SettingsModelTest {
     fun aTripWithoutThePlanOpensThePlansForTravel() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.place.startTravel(City(ISTANBUL, "Istanbul"), 7)
         runCurrent()
@@ -159,7 +164,7 @@ class SettingsModelTest {
     fun theExportIsAskedForThenOpenedOnceReady() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.export()
         runCurrent()
@@ -181,7 +186,7 @@ class SettingsModelTest {
         gate.start()
         runCurrent()
         assertEquals(Root.Main, gate.root.value)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         model.signOut(everywhere = true)
         runCurrent()
         assertEquals(Root.SignIn, gate.root.value)
@@ -202,7 +207,7 @@ class SettingsModelTest {
         gate.start()
         runCurrent()
         assertEquals(Root.Main, gate.root.value)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         model.signOut(everywhere = true)
         runCurrent()
         // The other devices are still signed in: nothing here pretends otherwise.
@@ -227,7 +232,7 @@ class SettingsModelTest {
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
         gate.start()
         runCurrent()
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         model.signOut(everywhere = false)
         runCurrent()
         assertEquals(Root.SignIn, gate.root.value)
@@ -243,7 +248,7 @@ class SettingsModelTest {
             override suspend fun me(): Fetched<Me> = if (down) throw ApiError.Network(java.io.IOException("down")) else sample.me()
         }
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         // Nothing read: the sheets draw the switches, but they cannot be moved.
         assertFalse(model.state.value.loaded)
@@ -260,7 +265,7 @@ class SettingsModelTest {
     fun theAccountRowNamesWhatThisPhoneSignedInWith() = runTest(dispatcher) {
         val api = SampleApi(clock = clock)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock, signedInAs = { "+989123456789" })
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE, signedInAs = { "+989123456789" })
         runCurrent()
         assertEquals("+989123456789", model.state.value.signedInAs)
         // As its holder writes it at home, in the screen's digits, kept left to right.
@@ -290,7 +295,7 @@ class SettingsModelTest {
     fun offersIsOffUntilTurnedOnAndRecordsTheMarketingConsent() = runTest(dispatcher) {
         val api = ConsentWrites(SampleApi(clock = clock))
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         assertFalse(model.state.value.notifications!!.offers)
         model.setOffers(true)
@@ -317,7 +322,7 @@ class SettingsModelTest {
     fun offersThatTheServerCouldNotTakeGoBackAndSaySo() = runTest(dispatcher) {
         val api = ConsentWrites(SampleApi(clock = clock))
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         api.failure = ApiError.Network(java.io.IOException("down"))
         model.setOffers(true)
@@ -334,7 +339,7 @@ class SettingsModelTest {
         // A server that answers with the consent withdrawn: the switch shows that, not the tap.
         api.answer = { saved -> saved.map { if (it.kind == ConsentKind.MarketingPush) it.copy(withdrawnAt = clock.now()) else it } }
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.setOffers(true)
         runCurrent()
@@ -360,7 +365,7 @@ class SettingsModelTest {
         val api = SlowConsent(sample)
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
         // As in the app: the writes run in a scope that outlives the screen.
-        val model = SettingsModel(api, gate, clock, offers = OffersConsent(api, backgroundScope))
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE, offers = OffersConsent(api, backgroundScope))
         runCurrent()
         assertTrue(model.state.value.notifications!!.offers)
         model.setOffers(false)
@@ -389,7 +394,7 @@ class SettingsModelTest {
         for (fails in listOf(true, false)) {
             val api = LateGroups(SampleApi(clock = clock), fails)
             val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-            val model = SettingsModel(api, gate, clock)
+            val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
             runCurrent()
             model.setNotifications(NotificationPrefsPatch(matches = false, likes = false))
             runCurrent()
@@ -414,7 +419,7 @@ class SettingsModelTest {
     fun quickTapsSendTheLastOneOnly() = runTest(dispatcher) {
         val api = ConsentWrites(SampleApi(clock = clock))
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
-        val model = SettingsModel(api, gate, clock)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
         runCurrent()
         model.setOffers(true)
         model.setOffers(false)
@@ -425,7 +430,60 @@ class SettingsModelTest {
         model.viewModelScope.cancel()
     }
 
+    @Test
+    fun restorePurchasesRunsThePaywallsRestoreOnceAndKeepsItsAnswer() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        var asked = 0
+        val answer = CompletableDeferred<RestoreOutcome>()
+        val model = SettingsModel(api, gate, clock, restore = {
+            asked++
+            answer.await()
+        })
+        runCurrent()
+        assertFalse(model.state.value.restoring)
+        assertNull(model.state.value.restoreNotice)
+        model.restorePurchases()
+        runCurrent()
+        assertTrue(model.state.value.restoring)
+        // A second tap while the first is on its way asks nothing more.
+        model.restorePurchases()
+        runCurrent()
+        assertEquals(1, asked)
+        answer.complete(RestoreOutcome.Done(granted = setOf("plus_monthly"), foreign = 0, invalid = 0, later = 0, added = setOf("plus_monthly"), addedKnown = true))
+        runCurrent()
+        assertFalse(model.state.value.restoring)
+        assertEquals(RestoreNotice.RESTORED, model.state.value.restoreNotice)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun restorePurchasesSaysWhatThePaywallSays() = runTest(dispatcher) {
+        val api = SampleApi(clock = clock)
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val answers = ArrayDeque<() -> RestoreOutcome>(
+            listOf(
+                { RestoreOutcome.NothingToRestore },
+                { RestoreOutcome.Offline },
+                { RestoreOutcome.StoreUnavailable(BillingUnavailableReason.STORE_NOT_INSTALLED) },
+                { throw IllegalStateException("broken") },
+            ),
+        )
+        val model = SettingsModel(api, gate, clock, restore = { answers.removeFirst()() })
+        runCurrent()
+        for (expected in listOf(RestoreNotice.NOTHING, RestoreNotice.OFFLINE, RestoreNotice.STORE_UNAVAILABLE, RestoreNotice.FAILED)) {
+            model.restorePurchases()
+            runCurrent()
+            assertFalse(model.state.value.restoring)
+            assertEquals(expected, model.state.value.restoreNotice)
+        }
+        model.viewModelScope.cancel()
+    }
+
     private companion object {
+        /** Settings without a restore to run: a store that holds nothing. */
+        val NO_RESTORE: suspend () -> RestoreOutcome = { RestoreOutcome.NothingToRestore }
+
         // Sample cities (SampleData).
         const val TEHRAN = 112931
         const val ISFAHAN = 418863

@@ -86,6 +86,32 @@ class MyProfileTest {
     }
 
     @Test
+    fun theCompletenessRowSaysWhyCompletionMattersUnderItsBar() {
+        show(me(completeness = 70))
+        val why = compose.onNodeWithText("More complete profiles are seen more")
+        why.assertIsDisplayed()
+        // Under the hint and the bar, in the same row (a tap on it edits the profile).
+        val hint = compose.onNodeWithText("One step to 85%", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val line = compose.onNodeWithText("More complete profiles are seen more", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the line is under the hint (${line.top} vs ${hint.bottom})", line.top >= hint.bottom)
+        why.performClick()
+        assertEquals(listOf("edit"), calls)
+    }
+
+    @Test
+    fun aCompleteProfileHasNoLineOnWhy() {
+        show(me(completeness = 100))
+        compose.onNodeWithText("More complete profiles are seen more").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "+fa")
+    fun thePersianLineIsTheAppsOwn() {
+        show(me(completeness = 55))
+        compose.onNodeWithText("پروفایل\u200cهای کامل\u200cتر بیشتر دیده می\u200cشن").assertIsDisplayed()
+    }
+
+    @Test
     fun aCompleteProfileHasNoStepLeft() {
         show(me(completeness = 100))
         assertEquals(0, count("One step to"))

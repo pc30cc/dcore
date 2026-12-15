@@ -541,8 +541,8 @@ internal fun StatusLine(state: StoreUiState, storeName: String, actions: StoreAc
     }
 }
 
-/** A restore's answer that says something went wrong, drawn in `--error`. */
-private val RestoreNotice.isError: Boolean
+/** A restore's answer that says something went wrong, drawn in `--error` (here and under Settings' row). */
+internal val RestoreNotice.isError: Boolean
     get() = this == RestoreNotice.OFFLINE || this == RestoreNotice.FAILED || this == RestoreNotice.STORE_UNAVAILABLE || this == RestoreNotice.OTHER_ACCOUNT
 
 /**
