@@ -80,7 +80,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Others' plans near this account, with "New plan" and "My plans" above them. */
+/**
+ * Others' plans near this account, with "New plan" and "My plans" above
+ * them: skeleton rows while the first page is on its way, the offline text
+ * or the failure with «دوباره», the empty text once read.
+ */
 @Composable
 internal fun PlansList(
     plans: PlansUiState,
@@ -117,6 +121,10 @@ internal fun PlansList(
             }
         }
         when {
+            plans.plans.isEmpty() && plans.status.firstPageOnItsWay -> item(key = "loading") { SkeletonRows(Modifier.fillMaxWidth()) }
+            plans.status == LoadStatus.Offline && plans.plans.isEmpty() -> item(key = "offline") {
+                EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = onRetry)
+            }
             plans.status == LoadStatus.Failed && plans.plans.isEmpty() -> item(key = "failed") {
                 EmptyState(brandString(R.string.error_generic), action = brandString(R.string.social_retry), onAction = onRetry)
             }

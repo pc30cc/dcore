@@ -1,5 +1,6 @@
 package app.core.feature.deck
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -260,6 +261,7 @@ fun DeckRoute(
         onPhotoBehindBar = onPhotoBehindBar,
         banner = { m, overPhoto -> AnnouncementBannerSlot(m, overPhoto) },
         onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
+        verification = config?.verification?.enabled == true,
     )
     val writingTo = writingToId?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: state.deck.cards.firstOrNull { it.id == wanted } }
     writingTo?.let { card ->
@@ -293,6 +295,8 @@ fun DeckScreen(
     onPhotoBehindBar: (Boolean) -> Unit = {},
     banner: (@Composable (modifier: Modifier, overPhoto: Boolean) -> Unit)? = null,
     onSocial: (() -> Unit)? = null,
+    /** Face verification is offered: the filters show the verified-only switch. */
+    verification: Boolean = false,
 ) {
     val t = AppTheme.template
     val bleed = t.switches.deck == DeckStyle.Bleed
@@ -304,6 +308,9 @@ fun DeckScreen(
     val status = state.deck.status
     val deckUp = cards.isNotEmpty() || status == DeckStatus.Loading || status == DeckStatus.Ready
     val glass = backdrop ?: rememberGlassBackdrop()
+    // The app's start counts as drawn once the deck shows its first card or the pane in its place.
+    val drawn = rememberUpdatedState(deckHasContent(state))
+    ReportDrawnWhen { drawn.value }
 
     val behind = bleed && deckUp
     val report by rememberUpdatedState(onPhotoBehindBar)
@@ -503,6 +510,7 @@ fun DeckScreen(
             advancedFields = advancedFilterFields(catalog),
             country = state.country,
             catalog = catalog,
+            verification = verification,
         )
         DeckSheet.BoostChoice -> BoostChoiceSheet(
             spotlights = state.entitlements?.wallet?.spotlight ?: 0,
@@ -619,6 +627,16 @@ private fun ActionRow(
 }
 
 private const val BOOST_TICK_MS = 15_000L
+
+/**
+ * The deck shows something of its own: a card, or what stands in for the
+ * deck (out of cards, offline, a failure, blocked); not the placeholder of a
+ * first page on its way.
+ */
+internal fun deckHasContent(state: DeckUiState): Boolean {
+    val status = state.deck.status
+    return state.deck.cards.isNotEmpty() || (status != DeckStatus.Loading && status != DeckStatus.Ready)
+}
 
 /** A card-shaped placeholder while the first page is on its way: never a bare spinner. */
 @Composable

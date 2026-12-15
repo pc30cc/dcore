@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +41,7 @@ import app.core.common.Clock
 import app.core.feature.likes.LikesSource
 import app.core.feature.likes.LikesViewModel
 import app.core.feature.likes.LikesScreen
+import app.core.feature.likes.SkeletonGrid
 import app.core.feature.likes.ServerLikesServices
 import app.core.feature.likes.VIEWS_KEY
 import app.core.feature.likes.likesActions
@@ -287,9 +286,9 @@ private fun ExploreChips(tabs: List<ExploreTab>, selected: String?, onTab: (Expl
     }
 }
 
-/** No tab to show yet: loading, offline, failed, or none open to the account. */
+/** No tab to show yet: loading (the grid's tiles), offline, failed, or none open to the account. */
 @Composable
-private fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier) {
+internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier) {
     val t = AppTheme.template
     Column(modifier.fillMaxSize()) {
         Row(
@@ -309,12 +308,16 @@ private fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, 
             )
         }
         chips()
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when (state.status) {
-                ExploreStatus.Loading -> CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                ExploreStatus.Offline -> EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = retry)
-                ExploreStatus.Failed -> EmptyState(brandString(R.string.error_generic), action = brandString(R.string.action_try_again), onAction = retry)
-                ExploreStatus.Ready -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.action_try_again), onAction = retry)
+        if (state.status == ExploreStatus.Loading) {
+            // The first read draws the grid's tiles, as each tab's list does while its first page loads.
+            SkeletonGrid()
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (state.status) {
+                    ExploreStatus.Offline -> EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = retry)
+                    ExploreStatus.Failed -> EmptyState(brandString(R.string.error_generic), action = brandString(R.string.action_try_again), onAction = retry)
+                    ExploreStatus.Ready, ExploreStatus.Loading -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.action_try_again), onAction = retry)
+                }
             }
         }
     }

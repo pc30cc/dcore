@@ -315,7 +315,8 @@ private fun NoteField(value: String, onValue: (String) -> Unit, max: Int, number
 
 /**
  * Who the deck shows (m03): distance (or anywhere in the country), ages,
- * verified only, and the catalogue's filters («بیشتر»): each filterable
+ * verified only (only while [verification] is on: a hidden switch is never
+ * sent), and the catalogue's filters («بیشتر»): each filterable
  * field as a row with its value («هر چی» when unset) and a chevron, opening
  * its options or, for a range (height), a range slider. A paid filter
  * ([FieldDef.premium]) needs a plan with advanced filters: without one its
@@ -340,6 +341,8 @@ fun FiltersSheet(
     country: String? = null,
     /** Names the intentions («دنبال چی باشه»), which every plan may filter by. */
     catalog: Catalog = Catalog(),
+    /** Face verification is offered (`config.verification.enabled`): only then is the verified-only switch shown. */
+    verification: Boolean = false,
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -412,7 +415,7 @@ fun FiltersSheet(
             startText = number(ages.start.roundToInt()),
             endText = number(ages.endInclusive.roundToInt()),
         )
-        SwitchRow(brandString(R.string.filters_verified_only), verifiedOnly) { verifiedOnly = it }
+        if (verification) SwitchRow(brandString(R.string.filters_verified_only), verifiedOnly) { verifiedOnly = it }
         Separator()
 
         // People active lately; "online now" is Explore's list, which a deck built ahead could not keep up with.
@@ -470,7 +473,7 @@ fun FiltersSheet(
                         wholeCountry = wholeCountry.takeIf { it != start.wholeCountry },
                         ageMin = min.takeIf { it != start.ageMin },
                         ageMax = max.takeIf { it != start.ageMax },
-                        verifiedOnly = verifiedOnly.takeIf { it != start.verifiedOnly },
+                        verifiedOnly = verifiedOnly.takeIf { verification && it != start.verifiedOnly },
                         activeWithinDays = active.takeIf { it != start.activeWithinDays },
                         intents = Intention.entries.filter { it in intents }.takeIf { intents != start.intents.toSet() },
                         filters = filtersPatch(chosen, start.filters, advancedFields, advanced),

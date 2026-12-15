@@ -1,6 +1,7 @@
 package app.core.feature.main
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawn
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -143,6 +144,8 @@ fun MainRoute(
             LocalMatchMessages provides messages,
         ) {
             Box(if (floating) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)) {
+                // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
+                if (tab != MainTab.DISCOVER) ReportDrawn()
                 when (tab) {
                     MainTab.DISCOVER -> DeckRoute(
                         onOpenChat = chat,

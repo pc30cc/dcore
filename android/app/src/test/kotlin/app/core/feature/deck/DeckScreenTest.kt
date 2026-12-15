@@ -67,6 +67,7 @@ import app.core.sync.DeckStatus
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -129,6 +130,7 @@ class DeckScreenTest {
     private var shownState by mutableStateOf<DeckUiState?>(null)
     private var shownDark by mutableStateOf(false)
     private var shownCatalog by mutableStateOf(ScreenTestData.catalog)
+    private var shownVerification by mutableStateOf(false)
     private var composed = false
 
     private fun show(state: DeckUiState, dark: Boolean = false) {
@@ -151,7 +153,7 @@ class DeckScreenTest {
                 LocalRemoteImages provides false,
                 LocalMatchMessages provides MatchMessages { id, text -> sent += id to text },
             ) {
-                DeckScreen(state, shownCatalog, 300, actions)
+                DeckScreen(state, shownCatalog, 300, actions, verification = shownVerification)
             }
         }
     }
@@ -755,6 +757,7 @@ class DeckScreenTest {
 
     @Test
     fun resetPutsTheDefaultsBackAndShowMeSendsThem() {
+        shownVerification = true
         val prefs = DiscoveryPreferences(ageMin = 23, ageMax = 34, maxDistanceKm = 25, verifiedOnly = true)
         show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.Filters, preferences = prefs, country = "DE"))
         compose.onNodeWithText("Anywhere in Germany").assertIsDisplayed()
@@ -766,6 +769,44 @@ class DeckScreenTest {
             PreferencesPatch(maxDistanceKm = defaults.maxDistanceKm, ageMin = defaults.ageMin, ageMax = defaults.ageMax, verifiedOnly = false),
             actions.applied.single(),
         )
+    }
+
+    @Test
+    fun verifiedOnlyIsHiddenWhileVerificationIsOffAndAHiddenSwitchSendsNothing() {
+        val prefs = DiscoveryPreferences(ageMin = 23, ageMax = 34, maxDistanceKm = 25, verifiedOnly = true)
+        show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.Filters, preferences = prefs))
+        compose.onNodeWithText("Up to 25 km").assertIsDisplayed()
+        compose.onNodeWithText("Verified only").assertDoesNotExist()
+        // Reset puts the stored true back to the default under the hood; still nothing about it is sent.
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        val defaults = DiscoveryPreferences()
+        assertEquals(
+            PreferencesPatch(maxDistanceKm = defaults.maxDistanceKm, ageMin = defaults.ageMin, ageMax = defaults.ageMax),
+            actions.applied.single(),
+        )
+    }
+
+    @Test
+    fun verifiedOnlyIsOfferedWhileVerificationIsOn() {
+        shownVerification = true
+        show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.Filters, preferences = DiscoveryPreferences(ageMin = 23, ageMax = 34, maxDistanceKm = 50)))
+        compose.onNodeWithText("Verified only").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        assertEquals(PreferencesPatch(verifiedOnly = true), actions.applied.single())
+    }
+
+    @Test
+    fun theStartCountsAsDrawnOnceTheDeckHasAFirstCardOrThePaneInItsPlace() {
+        assertFalse(deckHasContent(DeckUiState()))
+        assertFalse(deckHasContent(DeckUiState(deck = DeckState(status = DeckStatus.Loading))))
+        // The next page on its way with nothing queued is still the placeholder.
+        assertFalse(deckHasContent(DeckUiState(deck = DeckState(status = DeckStatus.Ready))))
+        assertTrue(deckHasContent(ready(ScreenTestData.negar)))
+        assertTrue(deckHasContent(DeckUiState(deck = DeckState(cards = listOf(ScreenTestData.negar), status = DeckStatus.Loading))))
+        for (status in listOf(DeckStatus.Exhausted, DeckStatus.Offline, DeckStatus.Failed, DeckStatus.Blocked(DeckBlock.Snoozed))) {
+            assertTrue(status.toString(), deckHasContent(DeckUiState(deck = DeckState(status = status))))
+        }
     }
 
     @Test

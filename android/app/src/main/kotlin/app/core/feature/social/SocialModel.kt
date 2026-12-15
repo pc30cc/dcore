@@ -35,7 +35,8 @@ sealed interface SocialList {
     data object Waves : SocialList
 }
 
-enum class LoadStatus { Idle, Loading, Ready, Failed }
+/** A list's first page: not asked yet, on its way, read, or not read (no connection, or another failure). */
+enum class LoadStatus { Idle, Loading, Ready, Offline, Failed }
 
 data class PeopleState(
     val list: SocialList = SocialList.Nearby,
@@ -179,7 +180,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.socialWaves(null) }
                 .onSuccess { page -> _state.update { it.copy(waves = PeopleState(SocialList.Waves, page.cards, LoadStatus.Ready, page.nextCursor)) } }
-                .onFailure { _state.update { it.copy(waves = it.waves.copy(status = if (it.waves.cards.isEmpty()) LoadStatus.Failed else LoadStatus.Ready)) } }
+                .onFailure { failure -> _state.update { it.copy(waves = it.waves.copy(status = if (it.waves.cards.isEmpty()) failure.failedStatus() else LoadStatus.Ready)) } }
         }
     }
 
@@ -256,7 +257,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
                 throw cancelled
             } catch (failure: Exception) {
                 if (failure.isOff()) markOff()
-                return PeopleState(list, status = LoadStatus.Failed)
+                return PeopleState(list, status = failure.failedStatus())
             }
             if (!page.building) return PeopleState(list, page.cards, LoadStatus.Ready, page.nextCursor)
             if (attempt < BUILD_TRIES - 1) delay(BUILD_WAIT_MS)
@@ -294,6 +295,9 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
     private fun markOff() = _state.update { it.copy(profile = it.profile?.copy(on = false)) }
 
     private fun Throwable.problemCode(): String? = (this as? ApiError.Http)?.problem?.code
+
+    /** How a list that could not be read says so: offline when there was no connection, else failed. */
+    private fun Throwable.failedStatus(): LoadStatus = if (this is ApiError.Network) LoadStatus.Offline else LoadStatus.Failed
 
     private fun Throwable.isOff(): Boolean = this is ApiError.Http && status == 409 && problem.code == SOCIAL_OFF
 

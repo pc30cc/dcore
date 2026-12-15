@@ -796,8 +796,9 @@ private fun LikeButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier
     }
 }
 
+/** Tile shapes while the first page is on its way (also Explore's, before its tabs are known); one label for TalkBack. */
 @Composable
-private fun SkeletonGrid() {
+internal fun SkeletonGrid() {
     val t = AppTheme.template
     val label = brandString(R.string.deck_loading)
     LazyVerticalGrid(

@@ -35,6 +35,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
@@ -79,9 +80,11 @@ class SocialPlansModelTest {
         val cancelled = mutableListOf<Id>()
         var askAnswer: (Id) -> PlanRequestResult = { PlanRequestResult() }
         var postAnswer: ((NewPlanBody) -> SocialPlan)? = null
+        var listFailure: Exception? = null
 
         override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage {
             listCalls += purpose
+            listFailure?.let { throw it }
             if (buildingReads > 0) {
                 buildingReads--
                 return SocialPlansPage(building = true)
@@ -131,6 +134,26 @@ class SocialPlansModelTest {
         assertEquals(listOf(4, 4, 4), api.listCalls)
         assertEquals(LoadStatus.Ready, model.state.value.status)
         assertEquals(listOf("1", "2"), model.state.value.plans.map { it.id })
+    }
+
+    @Test
+    fun aListThatCannotBeReadTellsOfflineFromAFailure() = runTest(dispatcher) {
+        val api = Api().apply { listFailure = ApiError.Network(IOException("offline")) }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        assertEquals(LoadStatus.Loading, model.state.value.status)
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Offline, model.state.value.status)
+
+        api.listFailure = ApiError.Http(500, Problem.of(500, "internal"))
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Failed, model.state.value.status)
+
+        api.listFailure = null
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Ready, model.state.value.status)
     }
 
     @Test

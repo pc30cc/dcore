@@ -1,7 +1,15 @@
 package app.core.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * `GET /v1/config?store=&locale=`: what every client reads before anyone
@@ -50,7 +58,38 @@ data class Config(
     val safety: SafetyConfig? = null,
     /** Which profile links the panel has on; both off when absent (a server without them). */
     val profileLinks: ProfileLinksConfig = ProfileLinksConfig(),
+    /** Whether face verification is offered; read leniently, off when absent. */
+    @Serializable(with = VerificationConfigSerializer::class)
+    val verification: VerificationConfig = VerificationConfig(),
 )
+
+/**
+ * `config.verification`: while [enabled] is false (and on a server that does
+ * not send it), nothing that needs a verified badge is offered, such as the
+ * deck's verified-only filter.
+ */
+@Serializable
+data class VerificationConfig(val enabled: Boolean = false)
+
+/**
+ * [VerificationConfig] leniently: anything but an object, and an `enabled`
+ * that is not a JSON boolean, read as off, so a newer server's shape can never
+ * fail the configuration.
+ */
+internal object VerificationConfigSerializer : KSerializer<VerificationConfig> {
+    private val strict = VerificationConfig.serializer()
+
+    override val descriptor: SerialDescriptor = strict.descriptor
+
+    override fun serialize(encoder: Encoder, value: VerificationConfig) = strict.serialize(encoder, value)
+
+    override fun deserialize(decoder: Decoder): VerificationConfig {
+        val json = decoder as? JsonDecoder ?: return strict.deserialize(decoder)
+        val body = json.decodeJsonElement() as? JsonObject ?: return VerificationConfig()
+        val enabled = (body["enabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: false
+        return VerificationConfig(enabled = enabled)
+    }
+}
 
 @Serializable
 data class ProfileLinksConfig(val instagram: Boolean = false, val spotify: Boolean = false)

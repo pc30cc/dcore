@@ -33,6 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
  * Social mode's screen model: the set-up's body, a list the server is still
@@ -59,6 +60,8 @@ class SocialModelTest {
         val waves = mutableListOf<PublicUid>()
         var waveAnswer: (PublicUid) -> SocialWaveResult = { SocialWaveResult() }
         var saveAnswer: ((SocialProfileBody) -> SocialProfile)? = null
+        var peopleFailure: Exception? = null
+        var wavesFailure: Exception? = null
 
         override suspend fun socialProfile(): SocialProfile = profile
 
@@ -69,6 +72,7 @@ class SocialModelTest {
 
         override suspend fun socialPeople(cell: String?, purpose: Int?, cursor: String?, limit: Int): SocialPeoplePage {
             peopleCalls += cell to purpose
+            peopleFailure?.let { throw it }
             if (buildingReads > 0) {
                 buildingReads--
                 return SocialPeoplePage(building = true)
@@ -79,6 +83,11 @@ class SocialModelTest {
         override suspend fun socialMap(west: Double, south: Double, east: Double, north: Double): SocialMap {
             boxes += listOf(west, south, east, north)
             return SocialMap(cells = listOf(SocialMapCell("872cf3016ffffff", 35.69, 51.39, 3)))
+        }
+
+        override suspend fun socialWaves(cursor: String?, limit: Int): SocialPeoplePage {
+            wavesFailure?.let { throw it }
+            return SocialPeoplePage(cards = listOf(SocialCard("w", "W", wavedAtYou = true)))
         }
 
         override suspend fun wave(to: PublicUid): SocialWaveResult {
@@ -144,6 +153,40 @@ class SocialModelTest {
         advanceUntilIdle()
         assertEquals(3 + SocialModel.BUILD_TRIES, api.peopleCalls.size)
         assertEquals(LoadStatus.Failed, model.state.value.people.status)
+    }
+
+    @Test
+    fun aListThatCannotBeReadTellsOfflineFromAFailure() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialModel(api)
+        val cell = SocialMapCell("872cf3016ffffff", 35.69, 51.39, 3)
+
+        api.peopleFailure = ApiError.Network(IOException("offline"))
+        model.refreshPeople()
+        model.openCell(cell)
+        api.wavesFailure = ApiError.Network(IOException("offline"))
+        model.loadWaves()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Offline, model.state.value.people.status)
+        assertEquals(LoadStatus.Offline, model.state.value.cellPeople?.status)
+        assertEquals(LoadStatus.Offline, model.state.value.waves.status)
+
+        api.peopleFailure = ApiError.Http(500, Problem.of(500, "internal"))
+        model.refreshPeople()
+        model.openCell(cell)
+        api.wavesFailure = ApiError.Http(500, Problem.of(500, "internal"))
+        model.loadWaves()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Failed, model.state.value.people.status)
+        assertEquals(LoadStatus.Failed, model.state.value.cellPeople?.status)
+        assertEquals(LoadStatus.Failed, model.state.value.waves.status)
+
+        // Back online, «دوباره» reads the first page.
+        api.peopleFailure = null
+        model.refreshPeople()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Ready, model.state.value.people.status)
+        assertEquals(listOf("a", "b"), model.state.value.people.cards.map { it.id })
     }
 
     @Test

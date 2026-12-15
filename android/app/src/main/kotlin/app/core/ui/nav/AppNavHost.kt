@@ -1,5 +1,6 @@
 package app.core.ui.nav
 
+import androidx.activity.compose.ReportDrawn
 import androidx.compose.runtime.CompositionLocalProvider
 import app.core.feature.announce.AnnouncementPrompt
 import app.core.feature.referral.InviteRoute
@@ -167,10 +168,12 @@ fun AppNavHost(config: Config?) {
 
     // The config is asked for this build's store, so its minimum is this store's.
     if (updateRequired(config, upgrade)) {
+        ReportDrawn()
         UpdateRequiredScreen(deleteUrl = deletionUrl(config))
         return
     }
     if (config?.maintenance?.enabled == true || maintenance != null) {
+        ReportDrawn()
         MaintenanceScreen(maintenance ?: config?.maintenance?.message, deleteUrl = deletionUrl(config))
         return
     }
@@ -258,6 +261,12 @@ fun AppNavHost(config: Config?) {
             links.taken(target)
         }
     }
+
+    // The start counts as drawn once it is past the splash, on whatever screen is on top, but the tabs: they report
+    // from their own screens (the deck once it has its first card or the pane in its place). A notification's screen
+    // opened over the tabs, or a restored stack, is on top without the tabs ever being drawn.
+    val top = backStack.lastOrNull()
+    if (top != null && top != SplashKey && top != MainKey) ReportDrawn()
 
     // The paywall and the packs sheets open over whatever screen asked for them; the store's prompts ride along.
     val bottomBar = remember { BottomBarRoom() }

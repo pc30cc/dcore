@@ -17,13 +17,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHost
@@ -41,7 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +96,7 @@ import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.TextAction
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -452,9 +458,23 @@ private val SocialView.label: Int
         SocialView.Waves -> R.string.social_view_waves
     }
 
+/**
+ * A list of people: skeleton rows while its first page is on its way, the
+ * offline text or the failure with «دوباره», the empty text once read, or
+ * the people, the next page asked for near the end.
+ */
 @Composable
-private fun PeopleList(people: PeopleState, onMore: () -> Unit, onRetry: () -> Unit, empty: Int, row: @Composable (SocialCard) -> Unit) {
+internal fun PeopleList(people: PeopleState, onMore: () -> Unit, onRetry: () -> Unit, empty: Int, row: @Composable (SocialCard) -> Unit) {
     when {
+        people.cards.isEmpty() && people.status.firstPageOnItsWay -> SkeletonRows(
+            Modifier.fillMaxSize().padding(start = Space.gutter, end = Space.gutter, top = Space.sm),
+        )
+        people.status == LoadStatus.Offline && people.cards.isEmpty() -> EmptyState(
+            brandString(R.string.error_offline),
+            Modifier.fillMaxSize(),
+            action = brandString(R.string.action_try_again),
+            onAction = onRetry,
+        )
         people.status == LoadStatus.Failed && people.cards.isEmpty() -> EmptyState(
             brandString(R.string.error_generic),
             Modifier.fillMaxSize(),
@@ -478,6 +498,46 @@ private fun PeopleList(people: PeopleState, onMore: () -> Unit, onRetry: () -> U
                 verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 items(people.cards, key = { it.id }) { card -> row(card) }
+            }
+        }
+    }
+}
+
+/** Not read yet: the list draws its skeleton rows. */
+internal val LoadStatus.firstPageOnItsWay: Boolean
+    get() = this == LoadStatus.Idle || this == LoadStatus.Loading
+
+/**
+ * Rows in a person's (or a plan's) shape while a list's first page is on its
+ * way: never an empty list or its empty text. TalkBack reads one "loading"
+ * for the whole area, not each row.
+ */
+@Composable
+internal fun SkeletonRows(modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val loading = brandString(R.string.ui_loading)
+    Column(
+        modifier
+            .clipToBounds()
+            .semantics(mergeDescendants = true) { contentDescription = loading }
+            .testTag(SKELETON_TAG),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        repeat(SocialLayout.skeletonRows) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(t.radii.card))
+                    .background(t.colors.surface1)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.size(SocialLayout.avatar).skeleton(CircleShape))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SocialLayout.skeletonGap)) {
+                    Box(Modifier.fillMaxWidth(SocialLayout.skeletonNameShare).height(SocialLayout.skeletonName).skeleton())
+                    Box(Modifier.fillMaxWidth(SocialLayout.skeletonLineShare).height(SocialLayout.skeletonLine).skeleton())
+                }
             }
         }
     }
@@ -641,10 +701,19 @@ private fun comma(language: AppLanguage): String = if (language == AppLanguage.F
 
 internal object SocialLayout {
     val avatar = 56.dp
+
+    /** Enough rows to fill a phone's list, or the map's sheet at its tallest. */
+    const val skeletonRows = 6
+    val skeletonGap = 8.dp
+    val skeletonName = 16.dp
+    val skeletonLine = 12.dp
+    const val skeletonNameShare = 0.45f
+    const val skeletonLineShare = 0.7f
 }
 
 const val LINE_TAG = "social.line"
 const val LINE_REMOVED_TAG = "social.line.removed"
 const val LIST_TAG = "social.list"
+const val SKELETON_TAG = "social.skeleton"
 const val ROW_TAG_PREFIX = "social.row."
 const val WAVE_TAG_PREFIX = "social.wave."

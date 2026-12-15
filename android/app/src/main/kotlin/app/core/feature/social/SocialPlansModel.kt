@@ -87,7 +87,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    _state.update { it.copy(status = LoadStatus.Failed) }
+                    _state.update { it.copy(status = if (failure is ApiError.Network) LoadStatus.Offline else LoadStatus.Failed) }
                     return@launch
                 }
                 if (!page.building) {
