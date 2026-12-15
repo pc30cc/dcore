@@ -103,7 +103,10 @@ SELECT format('CREATE DATABASE %I OWNER app_owner ENCODING ''UTF8'' TEMPLATE tem
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
 SELECT format('ALTER DATABASE %I OWNER TO app_owner', :'db') \gexec
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db') \gexec
-SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO app_owner, app_rw, app_ro', :'db') \gexec
+-- No application statement makes a temporary table: only the owner keeps TEMPORARY (migration 0071).
+SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO app_owner', :'db') \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO app_rw, app_ro', :'db') \gexec
+SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM app_rw, app_ro', :'db') \gexec
 SQL
 
 # The analyst login exists only while a password is configured; without one

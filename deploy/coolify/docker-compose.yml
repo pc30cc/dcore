@@ -44,7 +44,7 @@ services:
       options:
         max-size: "20m"
         max-file: "5"
-    shm_size: 256m
+    shm_size: 1g
     stop_grace_period: 60s
     environment:
       - POSTGRES_USER=postgres
@@ -73,6 +73,30 @@ services:
       - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
       - -c
       - wal_compression=lz4
+      # Checkpoints, planner, I/O and autovacuum for SSD storage (check.sh step 15); the three sizes below are the
+      # stack's own (.env.example names the figures for a dedicated host).
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - max_wal_size=${PG_MAX_WAL_SIZE:-4GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-512MB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - track_io_timing=on
+      - -c
+      - autovacuum_max_workers=4
+      - -c
+      - autovacuum_naptime=30s
+      - -c
+      - autovacuum_vacuum_cost_limit=2000
+      - -c
+      - autovacuum_work_mem=256MB
       - -c
       - log_min_duration_statement=250ms
       - -c

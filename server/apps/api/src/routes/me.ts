@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, holdsContactDetails, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, holdsContactDetails, jobTitleProblem, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -145,6 +145,13 @@ function heldAnswer(prompts: AccountView['prompts'], answer: string): AccountVie
 function fieldInvalid(detail: string, pointer: string, code = 'invalid'): HttpProblem {
   const errors: FieldIssue[] = [{ in: 'body', pointer, code, message: detail }];
   return new HttpProblem('field_invalid', { detail, errors });
+}
+
+/** A job title refused at its edit (`jobTitleProblem`): too short, only a form of address, or ending with a word that waits for another. */
+function jobIncomplete(): HttpProblem {
+  const detail = 'Write the whole job title.';
+  const errors: FieldIssue[] = [{ in: 'body', pointer: '/jobTitle', code: 'job_incomplete', message: detail }];
+  return new HttpProblem('field_invalid', { detail, errors, extensions: { reason: 'job_incomplete' } });
 }
 
 const LINK_INVALID: Readonly<Record<ProfileLinkKind, string>> = {
@@ -368,6 +375,7 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       if (job.set && job.value !== null && terms.severity(job.value, 'job', ctx.locale) >= 3) throw new HttpProblem('text_refused', { detail: 'This job title cannot be used.' });
       const aboutChanged = about.set && about.value !== (current?.about ?? null);
       const jobChanged = job.set && job.value !== (current?.job ?? null);
+      if (jobChanged && job.value !== null && jobTitleProblem(job.value) !== null) throw jobIncomplete();
       if (aboutChanged && about.value !== null) refuseContact(about.value, 'This text cannot hold a link or a contact.');
       if (jobChanged && job.value !== null) refuseContact(job.value, 'A job title cannot hold a link or a contact.');
       let textStateCode: number | undefined;

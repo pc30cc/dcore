@@ -106,6 +106,20 @@
 #      with max-file 5 (the render, so what Docker gets), set once in the file
 #      as the anchor `logging: &logging` that every other service names with
 #      `logging: *logging`: no container's logs fill the disk.
+#  15. The PostgreSQL settings reach the server's command (the postgres
+#      service's `-c` pairs in the render, so what the server starts with),
+#      each exactly once: checkpoint_timeout 15min, random_page_cost 1.1,
+#      effective_io_concurrency 200, track_io_timing on,
+#      autovacuum_max_workers 4, autovacuum_naptime 30s,
+#      autovacuum_vacuum_cost_limit 2000 and autovacuum_work_mem 256MB as
+#      they are; max_wal_size, work_mem and maintenance_work_mem from
+#      PG_MAX_WAL_SIZE, PG_WORK_MEM and PG_MAINTENANCE_WORK_MEM (the file
+#      passes each as ${VAR:-default}); every size a whole number with its
+#      unit (kB, MB, GB or TB) and at least what PostgreSQL takes
+#      (max_wal_size 32MB, work_mem 64kB, maintenance_work_mem and
+#      autovacuum_work_mem 1MB); rendered with .env.example, without the
+#      three (the file's defaults) and with each env file named on the
+#      command line; the shared files keep 4GB, 16MB and 512MB.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -942,6 +956,110 @@ if [ "$logging_failed" -eq 1 ]; then
   status=1
 else
   echo "check: every service logs with json-file, rotated at 20m with 5 files kept (one anchor)"
+fi
+
+# The PostgreSQL settings: in the postgres service's command, each once, with its value.
+# The `-c` settings of the postgres service in a JSON render ($1), one name=value per line.
+pg_settings() {
+  awk '
+    /^  "services": [{]$/ { on = 1; next }
+    on && /^  [}]/ { on = 0; next }
+    on && /^    "postgres": [{]$/ { svc = 1; next }
+    svc && /^    [}]/ { svc = 0; next }
+    svc && /^      "command": \[$/ { cmd = 1; next }
+    cmd && /^      \]/ { cmd = 0; next }
+    cmd { v = $0; sub(/^ *"/, "", v); sub(/",?$/, "", v); if (flag) { print v; flag = 0 } else if (v == "-c") flag = 1 }
+  ' "$1"
+}
+# A size as PostgreSQL's settings write it (a whole number and kB, MB, GB or TB) in kB; fails for anything else.
+pg_kb() {
+  case $1 in
+    *kB) pg_n=${1%kB}; pg_m=1 ;;
+    *MB) pg_n=${1%MB}; pg_m=1024 ;;
+    *GB) pg_n=${1%GB}; pg_m=1048576 ;;
+    *TB) pg_n=${1%TB}; pg_m=1073741824 ;;
+    *) return 1 ;;
+  esac
+  printf '%s' "$pg_n" | grep -Eq '^[1-9][0-9]{0,6}$' || return 1
+  echo $((pg_n * pg_m))
+}
+pg_fixed='checkpoint_timeout=15min random_page_cost=1.1 effective_io_concurrency=200 track_io_timing=on autovacuum_max_workers=4 autovacuum_naptime=30s autovacuum_vacuum_cost_limit=2000 autovacuum_work_mem=256MB'
+# setting:variable:default
+pg_sized='max_wal_size:PG_MAX_WAL_SIZE:4GB work_mem:PG_WORK_MEM:16MB maintenance_work_mem:PG_MAINTENANCE_WORK_MEM:512MB'
+# setting:the least PostgreSQL takes
+pg_min='max_wal_size:32MB work_mem:64kB maintenance_work_mem:1MB autovacuum_work_mem:1MB'
+# The variable a size comes from (empty for a fixed one).
+pg_var() {
+  for pg_e in $pg_sized; do
+    if [ "${pg_e%%:*}" = "$1" ]; then
+      pg_r=${pg_e#*:}
+      echo "${pg_r%%:*}"
+      return 0
+    fi
+  done
+}
+pg_failed=0
+for entry in $pg_sized; do
+  setting=${entry%%:*}; rest=${entry#*:}; var=${rest%%:*}; default=${rest#*:}
+  if ! grep -Fxq "      - $setting=\${$var:-$default}" "$compose"; then
+    echo "check: docker-compose.yml does not pass postgres \"-c $setting=\${$var:-$default}\" in its command: the stack's $var must reach the server, $default without it" >&2
+    pg_failed=1
+  fi
+done
+grep -vE '^(PG_MAX_WAL_SIZE|PG_WORK_MEM|PG_MAINTENANCE_WORK_MEM)=' "$example" > "$work/pg-unset.env"
+for env_file in "$work/pg-unset.env" "$example" "$@"; do
+  case $env_file in
+    "$work/pg-unset.env") name="a stack without PG_MAX_WAL_SIZE, PG_WORK_MEM and PG_MAINTENANCE_WORK_MEM"; shared=1 ;;
+    "$example") name=".env.example"; shared=1 ;;
+    *) name=$env_file; shared=0 ;;
+  esac
+  [ -f "$env_file" ] || continue
+  if ! docker compose --project-directory "$root" -f "$work/compose.yml" --env-file "$env_file" config --format json > "$work/pg.json" 2> /dev/null; then
+    echo "check: compose does not render with $name" >&2
+    pg_failed=1
+    continue
+  fi
+  pg_settings "$work/pg.json" > "$work/pg-settings"
+  for want in $pg_fixed; do
+    setting=${want%%=*}
+    got=$(grep -c "^$setting=" "$work/pg-settings" || true)
+    line=$(grep "^$setting=" "$work/pg-settings" | head -n 1 || true)
+    if [ "$got" -ne 1 ] || [ "$line" != "$want" ]; then
+      echo "check: with $name, postgres's command sets $setting $got times (${line:-none}); expected once, $want" >&2
+      pg_failed=1
+    fi
+  done
+  for entry in $pg_sized; do
+    setting=${entry%%:*}; rest=${entry#*:}; var=${rest%%:*}; default=${rest#*:}
+    got=$(grep -c "^$setting=" "$work/pg-settings" || true)
+    value=$(grep "^$setting=" "$work/pg-settings" | head -n 1 | cut -d= -f2- || true)
+    if [ "$got" -ne 1 ]; then
+      echo "check: with $name, postgres's command sets $setting $got times; expected once, from $var" >&2
+      pg_failed=1
+    elif [ "$shared" -eq 1 ] && [ "$value" != "$default" ]; then
+      echo "check: with $name, $setting is $value: the shared files keep $default (a stack sets another figure in its own variables)" >&2
+      pg_failed=1
+    fi
+  done
+  for entry in $pg_min; do
+    setting=${entry%%:*}; min=${entry#*:}
+    value=$(grep "^$setting=" "$work/pg-settings" | head -n 1 | cut -d= -f2- || true)
+    [ -n "$value" ] || continue
+    var=$(pg_var "$setting")
+    from=${var:+ (from $var)}
+    if ! kb=$(pg_kb "$value"); then
+      echo "check: with $name, $setting=$value$from: write the size as a whole number with its unit, kB, MB, GB or TB (as 512MB)" >&2
+      pg_failed=1
+    elif [ "$kb" -lt "$(pg_kb "$min")" ]; then
+      echo "check: with $name, $setting=$value$from: PostgreSQL takes at least $min; write $min or more" >&2
+      pg_failed=1
+    fi
+  done
+done
+if [ "$pg_failed" -eq 1 ]; then
+  status=1
+else
+  echo "check: the PostgreSQL settings reach the server's command (checkpoints, planner, I/O, autovacuum; max_wal_size, work_mem and maintenance_work_mem from the stack's variables)"
 fi
 
 exit "$status"

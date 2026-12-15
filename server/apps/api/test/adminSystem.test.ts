@@ -1,4 +1,7 @@
+import { ALERT_PLAY_ACK_LATE_MS } from '@app/db';
 import {
+  ALERT_PARTITION_XID_AGE_MARGIN,
+  ALERT_STORE_ACK_LATE_MS,
   ALERT_TESTS_PER_HOUR,
   BACKUP_LATE_MS,
   adminAlertMutedSchema,
@@ -775,8 +778,26 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
       { name: 'webhook', setUp: true, lastSentAt: null, lastFailure: null },
     ]);
-    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill']);
+    expect(body.kinds.map((k) => k.kind)).toEqual([
+      'worker_down',
+      'kv_memory',
+      'backup',
+      'dead_letters',
+      'stream_lag',
+      'partitions',
+      'jobs_failed',
+      'kv_down',
+      'reports_overdue',
+      'restore_drill',
+      'db_down',
+      'write_behind_stuck',
+      'store_ack',
+      'partition_xid_age',
+    ]);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
+    // partition_xid_age's line comes from the server's setting: none before the first read.
+    expect(body.kinds.find((k) => k.kind === 'partition_xid_age')!.line).toBeNull();
+    expect(body.kinds.filter((k) => k.line !== undefined).map((k) => k.kind)).toEqual(['partition_xid_age']);
   });
 
   it('checks under the lease from an API process, reads the backups and partitions out of any request, and posts the start', async () => {
@@ -816,6 +837,67 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       expect((await card()).kinds.find((k) => k.kind === 'restore_drill')!.state).toBe('firing');
     } finally {
       await db.sql.query('DELETE FROM restore_drills');
+    }
+  });
+
+  it('reads the database on a pool of its own: every connection of the main pool held by requests is no db_down', async () => {
+    const freezeMaxAge = Number((await db.sql.query<{ autovacuum_freeze_max_age: string }>('SHOW autovacuum_freeze_max_age')).rows[0]!.autovacuum_freeze_max_age);
+    // Written again only by a read that answered.
+    await h.redis.hdel(h.app.keys.alertState(), 'xid:line');
+    const held = await Promise.all(Array.from({ length: h.app.config.database.poolMax }, () => h.app.pg.connect()));
+    try {
+      expect(h.app.pg.totalCount).toBe(h.app.config.database.poolMax);
+      expect(h.app.pg.idleCount).toBe(0);
+      const started = Date.now();
+      const tick = await h.app.alerts.tick();
+      expect(tick.checked).toBe(true);
+      expect(tick.sent.map((s) => s.kind)).not.toContain('db_down');
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect((await h.redis.hget(h.app.keys.alertState(), 'db:fails')) ?? '0').toBe('0');
+      expect(await h.redis.hget(h.app.keys.alertState(), 'xid:line')).toBe(String(freezeMaxAge + ALERT_PARTITION_XID_AGE_MARGIN));
+      expect(h.app.pg.waitingCount).toBe(0);
+    } finally {
+      for (const client of held) client.release();
+    }
+    // The card shows the line the checker read: the server's setting plus 50 million.
+    const xid = (await card()).kinds.find((k) => k.kind === 'partition_xid_age')!;
+    expect(xid.line).toBe(freezeMaxAge + ALERT_PARTITION_XID_AGE_MARGIN);
+  });
+
+  it('counts a Play purchase unacknowledged after the same 48 hours store_ack names', () => {
+    expect(ALERT_PLAY_ACK_LATE_MS).toBe(ALERT_STORE_ACK_LATE_MS);
+  });
+
+  it('reads the granted Play purchases still unacknowledged after 48 hours in the same statement: store_ack fires, and clears once none is left', async () => {
+    const user = await db.sql.query<{ id: string }>(`INSERT INTO users (id, birth_date, status, gender, onboarding_step, country) VALUES (id_next(), '1994-01-01', 3, 2, 30, 'IR') RETURNING id::text AS id`);
+    const userId = user.rows[0]!.id;
+    try {
+      await db.sql.query(
+        `INSERT INTO store_purchases (id, user_id, purchased_at, expires_at, product_ref, store, kind, state, token_hash, token)
+         SELECT id_next(), $1, now() - interval '49 hours', now() + interval '20 days', p.id, 1, 1, 2, sha256(convert_to('alert-ack-probe', 'UTF8')), 'alert-ack-probe'
+           FROM store_products p WHERE p.store = 1 AND p.kind = 1 ORDER BY p.id LIMIT 1`,
+        [userId],
+      );
+      const tick = await h.app.alerts.tick();
+      expect(tick.checked).toBe(true);
+      expect(tick.sent).toContainEqual({ kind: 'store_ack', state: 'firing', delivered: true });
+      expect(sent.find((m) => m['kind'] === 'store_ack')).toEqual({
+        kind: 'store_ack',
+        state: 'firing',
+        title: 'Play purchases are not being acknowledged',
+        detail: 'Play purchases not acknowledged after 48 h: 1',
+        at: expect.any(String) as string,
+      });
+      expect((await card()).kinds.find((k) => k.kind === 'store_ack')!.state).toBe('firing');
+      // Acknowledged: it clears after 5 fine checks.
+      await db.sql.query(`UPDATE store_purchases SET acknowledged_at = now() WHERE token = 'alert-ack-probe'`);
+      const after: string[] = [];
+      for (let i = 0; i < 5; i += 1) for (const s of (await h.app.alerts.tick()).sent) after.push(`${s.kind}:${s.state}`);
+      expect(after).toContain('store_ack:cleared');
+      expect((await card()).kinds.find((k) => k.kind === 'store_ack')!.state).toBe('fine');
+    } finally {
+      await db.sql.query(`DELETE FROM store_purchases WHERE token = 'alert-ack-probe'`);
+      await db.sql.query('DELETE FROM users WHERE id = $1', [userId]);
     }
   });
 

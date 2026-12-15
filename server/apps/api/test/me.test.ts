@@ -386,6 +386,35 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       expect(strict(ownProfileSchema, consented.json()).fields).toEqual([{ fieldId: creed, option: 2 }]);
     });
 
+    it('refuses an incomplete job title at its edit (field_invalid, reason job_incomplete), in every language, and takes ordinary ones', async () => {
+      await setAppConfig(h, 'deck.pass_return_days', 30);
+      const user = await seed({ name: 'Noor' });
+      // A title stored before the rule: sent again unchanged, it is not checked again.
+      await db.sql.query(`UPDATE profiles SET job_title = 'Dr' WHERE user_id = $1`, [user.id]);
+      await call(h, '/v1/me', { token: user.token });
+      const edit = (jobTitle: string) => call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { jobTitle } });
+      const kept = await edit('Dr');
+      expect(kept.statusCode, kept.body).toBe(200);
+      for (const jobTitle of ['x', 'Mr.', 'Mrs', 'Engineer at', 'Head of the', 'خانم', 'آقای', 'کارمند در', 'مشاور و', 'Bayan', 'Mühendis ve', 'Satış ile']) {
+        const res = await edit(jobTitle);
+        expect(res.statusCode, jobTitle).toBe(422);
+        expect(res.json(), jobTitle).toMatchObject({
+          code: 'field_invalid',
+          reason: 'job_incomplete',
+          errors: [{ in: 'body', pointer: '/jobTitle', code: 'job_incomplete' }],
+        });
+      }
+      expect((await row<{ job_title: string | null }>(db, 'SELECT job_title FROM profiles WHERE user_id = $1', [user.id])).job_title).toBe('Dr');
+      for (const jobTitle of ['Software engineer', 'Head of design', 'مهندس نرم\u200cافزار', 'مدیر فروش در تهران', 'Yazılım mühendisi', 'QA']) {
+        const res = await edit(jobTitle);
+        expect(res.statusCode, jobTitle).toBe(200);
+        expect(strict(ownProfileSchema, res.json()).job, jobTitle).toBe(jobTitle);
+      }
+      // Removing the title is not an incomplete one.
+      const cleared = await call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { jobTitle: null } });
+      expect(cleared.statusCode, cleared.body).toBe(200);
+    });
+
     it('needs the name before anything else of the profile', async () => {
       const user = await seed({ status: 1 });
       const res = await call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { about: 'Hello' } });

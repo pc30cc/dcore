@@ -369,7 +369,22 @@ export function kvCopyState(newest: { outcome: KvBackupOutcome; atMs: number }, 
  * are appended). `kv_down` is sent by a process that cannot reach kv-core
  * (no lease, no state).
  */
-export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill'] as const;
+export const alertKinds = [
+  'worker_down',
+  'kv_memory',
+  'backup',
+  'dead_letters',
+  'stream_lag',
+  'partitions',
+  'jobs_failed',
+  'kv_down',
+  'reports_overdue',
+  'restore_drill',
+  'db_down',
+  'write_behind_stuck',
+  'store_ack',
+  'partition_xid_age',
+] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
 
@@ -393,14 +408,32 @@ export const ALERT_DEAD_LETTER_WINDOW_MS = 600_000;
 export const ALERT_STREAM_WAITING_LINE = 10_000;
 /** … for this many checks running. */
 export const ALERT_STREAM_LAG_CHECKS = 5;
-/** partitions: a registered parent has fewer partitions than this starting after now. */
+/** partitions: a registered parent has fewer partitions than this starting after now … */
 export const ALERT_PARTITIONS_AHEAD_MIN = 2;
+/** … or still holds a partition more than this past its drop time (`partitions_overview()`'s drop_after_ms). */
+export const ALERT_PARTITION_DROP_LATE_MS = 2 * 86_400_000;
 /** jobs_failed: more failed jobs of one name than this … */
 export const ALERT_JOBS_FAILED_LINE = 20;
 /** … in this window. */
 export const ALERT_JOBS_FAILED_WINDOW_MS = 600_000;
 /** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above this. */
 export const ALERT_REPORTS_OVERDUE_LINE = 0;
+/** db_down: the checker's database read failed on this many checks in a row. */
+export const ALERT_DB_DOWN_CHECKS = 3;
+/** write_behind_stuck: an entry still pending was delivered this many times or more … */
+export const ALERT_WB_DELIVERIES_LINE = 10;
+/** … or entries have waited longer than this while the stream's last flush is older than it … */
+export const ALERT_WB_FLUSH_LATE_MS = 300_000;
+/** … or a stream's memory (`MEMORY USAGE`, sampled) is above this (1 GiB), or rows went missing from a batch today. */
+export const ALERT_WB_STREAM_BYTES_LINE = 1_073_741_824;
+/** store_ack: a granted Play purchase not acknowledged this long after its start (the store refunds it after 3 days). */
+export const ALERT_STORE_ACK_LATE_MS = 48 * 3_600_000;
+/**
+ * partition_xid_age: a partition's `age(relfrozenxid)` above the server's `autovacuum_freeze_max_age` plus this
+ * (250 million with the default 200 million): autovacuum freezes a table once its age passes that setting, so an age
+ * this far over it means autovacuum is not keeping up (a closed partition below it is normal).
+ */
+export const ALERT_PARTITION_XID_AGE_MARGIN = 50_000_000;
 
 /** Why a send failed: `timeout`, `dns`, `refused`, `reset`, `tls`, `connection`, `redirect`, `http_<status>`; never a host, URL or token. */
 export const alertFailureCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
@@ -423,6 +456,11 @@ export const adminAlertKindSchema = z.object({
   mutedUntil: timeSchema.nullable(),
   /** The last message of this kind a channel took (start, repeat or clear). */
   lastSentAt: timeSchema.nullable(),
+  /**
+   * partition_xid_age only: its line as the checker last read it (the server's `autovacuum_freeze_max_age` plus
+   * {@link ALERT_PARTITION_XID_AGE_MARGIN}); null before a read. Absent for the other kinds.
+   */
+  line: z.number().int().nonnegative().nullable().optional(),
 });
 
 export const adminSystemAlertsSchema = z.object({

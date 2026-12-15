@@ -71,6 +71,7 @@ export * from './stats/index.js';
 export * from './content/catalogue.js';
 export * from './texts/appTexts.generated.js';
 export * from './texts/catalogue.js';
+export * from './texts/jobTitle.js';
 export * from './texts/push.js';
 export * from './texts/strings.js';
 

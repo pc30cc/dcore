@@ -1,5 +1,5 @@
-import { alertReads } from '@app/db';
-import { AlertChecker, queueNames, queueRetention, writeBehindStreams, type AlertCheckerOptions, type QueueName, type QueueRetention } from '@app/shared/server';
+import { alertReads, createAlertReadPool } from '@app/db';
+import { AlertChecker, alertDbReadsOf, queueNames, queueRetention, writeBehindStreams, type AlertCheckerOptions, type QueueName, type QueueRetention } from '@app/shared/server';
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
@@ -211,21 +211,24 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         })
       : null;
   announcer?.start();
-  // Alerts: once a minute here and in every API process; the lease holder checks, any process says kv_down.
+  // Alerts: once a minute here and in every API process; the lease holder checks, any process says kv_down. Its
+  // database read has a pool of its own (one connection), so busy jobs never make it time out into a db_down.
+  const alertPool = createAlertReadPool({
+    connectionString: config.database.url,
+    applicationName: `${config.database.applicationName}-alerts`,
+    target: config.database.target,
+    statementTimeoutMs: config.database.statementTimeoutMs,
+    idleInTransactionTimeoutMs: config.database.idleInTransactionTimeoutMs,
+    connectTimeoutMs: config.database.connectTimeoutMs,
+    onError: (error) => logger.warn({ errorKind: error.name }, 'alerts: idle database connection failed'),
+  });
   const alerts = new AlertChecker({
     redis: shared,
     keys: services.keys,
     settings: config.alerts,
     queuePrefix: config.queuePrefix,
     role: 'worker',
-    readDb: async (nowMs) => {
-      const reads = await alertReads(services.pg, nowMs);
-      return {
-        backup: { newest: reads.newestBackup && { outcome: reads.newestBackup.outcome, finishedAtMs: reads.newestBackup.finishedMs }, lastDoneMs: reads.lastDoneMs },
-        drill: reads.newestDrill && { outcome: reads.newestDrill.outcome, finishedAtMs: reads.newestDrill.finishedMs },
-        partitions: reads.ahead,
-      };
-    },
+    readDb: async (nowMs) => alertDbReadsOf(await alertReads(alertPool, nowMs)),
     log: logger.child({ component: 'alerts' }),
     ...options.alerts,
   });
@@ -266,6 +269,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         // system
         await announcer?.stop();
         await alerts.stop();
+        await alertPool.end().catch(() => undefined);
 
         await closeSocialQueues(shared);
         if (owned) await owned.close().catch((error: unknown) => logger.error({ err: error }, 'closing services failed'));

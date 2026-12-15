@@ -1,5 +1,5 @@
 import { REPORT_ANSWER_HOURS } from '../../api/adminModeration.js';
-import type { AlertKind } from '../../api/adminSystem.js';
+import { ALERT_STORE_ACK_LATE_MS, type AlertKind } from '../../api/adminSystem.js';
 import type { RestoreDrillOutcome } from '../../codes.js';
 
 /**
@@ -30,11 +30,34 @@ export type AlertFigure =
     }
   | { kind: 'dead_letters'; streams: readonly { name: string; dead: number }[] }
   | { kind: 'stream_lag'; streams: readonly { name: string; waiting: number }[] }
-  | { kind: 'partitions'; parents: readonly { parent: string; ahead: number }[] }
+  /** Parents with too few partitions made ahead, and parents holding a partition past its drop time (whole days late). */
+  | { kind: 'partitions'; parents: readonly { parent: string; ahead: number }[]; late: readonly { parent: string; days: number }[] }
   | { kind: 'jobs_failed'; jobs: readonly { queue: string; name: string; count: number }[] }
   | { kind: 'kv_down'; role: 'api' | 'worker'; reason: KvDownReason; usedRatio: number | null }
   | { kind: 'reports_overdue'; count: number }
-  | { kind: 'restore_drill'; why: 'failed' | 'late'; outcome: RestoreDrillOutcome; agoMs: number };
+  | { kind: 'restore_drill'; why: 'failed' | 'late'; outcome: RestoreDrillOutcome; agoMs: number }
+  /** No drill has ever run while backups have been taken this long (the oldest backup run's age). */
+  | { kind: 'restore_drill'; why: 'never'; backupsAgoMs: number }
+  /** The checks in a row whose database read failed. */
+  | { kind: 'db_down'; checks: number }
+  | { kind: 'write_behind_stuck'; streams: readonly WriteBehindStuck[] }
+  /** Today's Play acknowledgements and consumes that ended gave_up or refused, and granted Play purchases still not acknowledged 48 h after their start. */
+  | { kind: 'store_ack'; gaveUp: number; refused: number; unacknowledged: number }
+  /** Parents whose oldest partition's age is over `line` (the server's autovacuum_freeze_max_age plus 50 million). */
+  | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number };
+
+/** What holds on one write-behind stream (each part only when it holds). */
+export interface WriteBehindStuck {
+  name: string;
+  /** The highest delivery count of an entry still pending. */
+  deliveries?: number | undefined;
+  /** Rows missing from a batch's insert today. */
+  shortfall?: number | undefined;
+  /** Entries waiting while the last flush is old: how many, and how long ago it was (null: none recorded). */
+  stale?: { waiting: number; flushAgoMs: number | null } | undefined;
+  /** The stream's memory, sampled. */
+  bytes?: number | undefined;
+}
 
 export type AlertState = 'firing' | 'cleared' | 'test';
 
@@ -76,9 +99,22 @@ interface Words {
   deadLetters: (stream: string, n: string) => string;
   streamLag: (stream: string, n: string) => string;
   partitions: (parent: string, n: string) => string;
+  partitionsLate: (parent: string, days: string) => string;
   jobsFailed: (job: string, n: string) => string;
   kvDown: Record<'api' | 'worker', string>;
   reportsOverdue: (n: string, hours: string) => string;
+  drillNever: (days: string) => string;
+  dbDown: (checks: string) => string;
+  wbDeliveries: (n: string) => string;
+  wbShortfall: (n: string) => string;
+  wbStale: (waiting: string, minutes: string) => string;
+  wbNeverFlushed: (waiting: string) => string;
+  wbBytes: (gb: string) => string;
+  ackGaveUp: (n: string) => string;
+  ackRefused: (n: string) => string;
+  ackLate: (n: string, hours: string) => string;
+  xidAge: (parent: string, millions: string) => string;
+  xidOver: (line: string, list: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -92,11 +128,15 @@ const WORDS: Record<AlertLocale, Words> = {
       backup: 'پشتیبان\u200cگیری مشکل دارد',
       dead_letters: 'ورودی\u200cهای ناموفق در صف\u200cهای نوشتن',
       stream_lag: 'صف نوشتن عقب افتاده است',
-      partitions: 'پارتیشن\u200cهای آینده کم است',
+      partitions: 'نگهداری پارتیشن\u200cها عقب افتاده است',
       jobs_failed: 'کارهای ناموفق زیاد شده است',
       kv_down: 'پایگاه کلید-مقدار اصلی در دسترس نیست',
       reports_overdue: 'گزارش\u200cها بیش از موعد بی\u200cپاسخ مانده\u200cاند',
       restore_drill: 'تمرین بازگردانی پشتیبان مشکل دارد',
+      db_down: 'پایگاه داده پاسخ نمی\u200cدهد',
+      write_behind_stuck: 'صف نوشتن گیر کرده است',
+      store_ack: 'تأیید خریدهای گوگل\u200cپلی مشکل دارد',
+      partition_xid_age: 'پاک\u200cسازی خودکار (autovacuum) عقب مانده است',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'پایگاه کلید-مقدار اصلی نوشتن را رد می\u200cکند',
@@ -126,9 +166,22 @@ const WORDS: Record<AlertLocale, Words> = {
     deadLetters: (stream, n) => `${stream}: ${n} ورودی ناموفق`,
     streamLag: (stream, n) => `${stream}: ${n} در انتظار`,
     partitions: (parent, n) => `${parent}: ${n} دوره جلوتر`,
+    partitionsLate: (parent, days) => `${parent}: پارتیشنی ${days} روز پس از زمان حذفش مانده است`,
     jobsFailed: (job, n) => `${job}: ${n} بار در ۱۰ دقیقه`,
     kvDown: { api: 'از دید یک فرآیند API', worker: 'از دید پردازشگر پس\u200cزمینه' },
     reportsOverdue: (n, hours) => `گزارش\u200cهای باز بیش از ${hours} ساعت: ${n}`,
+    drillNever: (days) => `هیچ تمرین بازگردانی اجرا نشده است؛ پشتیبان\u200cگیری از ${days} روز پیش`,
+    dbDown: (checks) => `${checks} بررسی پشت سر هم بی\u200cپاسخ`,
+    wbDeliveries: (n) => `ورودی\u200cای ${n} بار تحویل شده`,
+    wbShortfall: (n) => `امروز ${n} ردیف از دسته\u200cها جا مانده`,
+    wbStale: (waiting, minutes) => `${waiting} در انتظار، آخرین ذخیره ${minutes} دقیقه پیش`,
+    wbNeverFlushed: (waiting) => `${waiting} در انتظار، هنوز ذخیره\u200cای ثبت نشده`,
+    wbBytes: (gb) => `${gb} گیگابایت حافظه`,
+    ackGaveUp: (n) => `امروز ${n} تأیید یا مصرف خرید گوگل\u200cپلی رها شد`,
+    ackRefused: (n) => `امروز ${n} تأیید یا مصرف خرید گوگل\u200cپلی رد شد`,
+    ackLate: (n, hours) => `${n} خرید گوگل\u200cپلی پس از ${hours} ساعت هنوز تأیید نشده`,
+    xidAge: (parent, millions) => `${parent} ${millions} میلیون`,
+    xidOver: (line, list) => `سن تراکنش بیش از ${line} میلیون: ${list}`,
   },
   en: {
     tag: 'en-GB',
@@ -140,11 +193,15 @@ const WORDS: Record<AlertLocale, Words> = {
       backup: 'Backups are failing',
       dead_letters: 'Write-behind entries failed',
       stream_lag: 'A write-behind stream is backing up',
-      partitions: 'Too few partitions made ahead',
+      partitions: 'Partition upkeep is behind',
       jobs_failed: 'Many jobs are failing',
       kv_down: 'kv-core is unreachable',
       reports_overdue: 'Reports are past their answer time',
       restore_drill: 'The restore drill is failing',
+      db_down: 'The database is not answering',
+      write_behind_stuck: 'A write-behind stream is stuck',
+      store_ack: 'Play purchases are not being acknowledged',
+      partition_xid_age: 'Autovacuum is not keeping up',
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -174,9 +231,22 @@ const WORDS: Record<AlertLocale, Words> = {
     deadLetters: (stream, n) => `${stream}: ${n} failed entries`,
     streamLag: (stream, n) => `${stream}: ${n} waiting`,
     partitions: (parent, n) => `${parent}: ${n} ahead`,
+    partitionsLate: (parent, days) => `${parent}: a partition kept ${days} days past its drop time`,
     jobsFailed: (job, n) => `${job}: ${n} in 10 min`,
     kvDown: { api: 'Seen from an API process', worker: 'Seen from the worker' },
     reportsOverdue: (n, hours) => `Open reports older than ${hours} h: ${n}`,
+    drillNever: (days) => `No restore drill has run yet; backups for ${days} days`,
+    dbDown: (checks) => `No answer on ${checks} checks in a row`,
+    wbDeliveries: (n) => `an entry delivered ${n} times`,
+    wbShortfall: (n) => `${n} rows missing from batches today`,
+    wbStale: (waiting, minutes) => `${waiting} waiting, last flush ${minutes} min ago`,
+    wbNeverFlushed: (waiting) => `${waiting} waiting, no flush recorded`,
+    wbBytes: (gb) => `${gb} GB in memory`,
+    ackGaveUp: (n) => `Play acknowledgements or consumes given up today: ${n}`,
+    ackRefused: (n) => `Play acknowledgements or consumes refused today: ${n}`,
+    ackLate: (n, hours) => `Play purchases not acknowledged after ${hours} h: ${n}`,
+    xidAge: (parent, millions) => `${parent} ${millions} million`,
+    xidOver: (line, list) => `Transaction age over ${line} million: ${list}`,
   },
   tr: {
     tag: 'tr-TR',
@@ -188,11 +258,15 @@ const WORDS: Record<AlertLocale, Words> = {
       backup: 'Yedeklemede sorun var',
       dead_letters: 'Yazma akışlarında başarısız kayıtlar',
       stream_lag: 'Bir yazma akışı birikiyor',
-      partitions: 'İleriye yeterli bölüm yok',
+      partitions: 'Bölüm bakımı geride kaldı',
       jobs_failed: 'Çok sayıda iş başarısız',
       kv_down: 'kv-core erişilemiyor',
       reports_overdue: 'Şikâyetler yanıt süresini aştı',
       restore_drill: 'Geri yükleme tatbikatı sorunlu',
+      db_down: 'Veritabanı yanıt vermiyor',
+      write_behind_stuck: 'Bir yazma akışı takıldı',
+      store_ack: 'Play satın alımları onaylanmıyor',
+      partition_xid_age: 'Autovacuum yetişemiyor',
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -222,9 +296,22 @@ const WORDS: Record<AlertLocale, Words> = {
     deadLetters: (stream, n) => `${stream}: ${n} başarısız kayıt`,
     streamLag: (stream, n) => `${stream}: ${n} bekliyor`,
     partitions: (parent, n) => `${parent}: ${n} dönem ileride`,
+    partitionsLate: (parent, days) => `${parent}: bir bölüm silinme zamanından ${days} gün sonra hâlâ duruyor`,
     jobsFailed: (job, n) => `${job}: 10 dk içinde ${n}`,
     kvDown: { api: 'Bir API sürecinden görüldü', worker: 'Arka plan işleyicisinden görüldü' },
     reportsOverdue: (n, hours) => `${hours} saatten eski açık şikâyetler: ${n}`,
+    drillNever: (days) => `Henüz geri yükleme tatbikatı yapılmadı; ${days} gündür yedek alınıyor`,
+    dbDown: (checks) => `Art arda ${checks} denetimde yanıt yok`,
+    wbDeliveries: (n) => `bir kayıt ${n} kez teslim edildi`,
+    wbShortfall: (n) => `bugün toplu yazmalardan ${n} satır eksik`,
+    wbStale: (waiting, minutes) => `${waiting} bekliyor, son yazma ${minutes} dk önce`,
+    wbNeverFlushed: (waiting) => `${waiting} bekliyor, kayıtlı yazma yok`,
+    wbBytes: (gb) => `bellekte ${gb} GB`,
+    ackGaveUp: (n) => `Bugün vazgeçilen Play onayı veya tüketimi: ${n}`,
+    ackRefused: (n) => `Bugün reddedilen Play onayı veya tüketimi: ${n}`,
+    ackLate: (n, hours) => `${hours} saat sonra hâlâ onaylanmamış Play satın alımları: ${n}`,
+    xidAge: (parent, millions) => `${parent} ${millions} milyon`,
+    xidOver: (line, list) => `İşlem yaşı ${line} milyonun üzerinde: ${list}`,
   },
 };
 
@@ -234,6 +321,7 @@ const LIST_MAX = 5;
 function detailOf(words: Words, figure: AlertFigure): string {
   const n = (value: number) => new Intl.NumberFormat(words.tag, { maximumFractionDigits: 0 }).format(value);
   const percent = (ratio: number) => new Intl.NumberFormat(words.tag, { style: 'percent', maximumFractionDigits: 0 }).format(Math.floor(ratio * 100) / 100);
+  const decimal = (value: number) => new Intl.NumberFormat(words.tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.floor(value * 10) / 10);
   const join = (items: readonly string[]) => items.slice(0, LIST_MAX).join(words.list);
   switch (figure.kind) {
     case 'worker_down':
@@ -256,7 +344,9 @@ function detailOf(words: Words, figure: AlertFigure): string {
     case 'stream_lag':
       return join(figure.streams.map((s) => words.streamLag(s.name, n(s.waiting))));
     case 'partitions':
-      return join(figure.parents.map((p) => words.partitions(p.parent, n(p.ahead))));
+      return [join(figure.parents.map((p) => words.partitions(p.parent, n(p.ahead)))), join(figure.late.map((p) => words.partitionsLate(p.parent, n(p.days))))]
+        .filter((part) => part !== '')
+        .join(words.sep);
     case 'jobs_failed':
       return join(figure.jobs.map((j) => words.jobsFailed(`${j.queue}/${j.name}`, n(j.count))));
     case 'kv_down':
@@ -264,7 +354,34 @@ function detailOf(words: Words, figure: AlertFigure): string {
     case 'reports_overdue':
       return words.reportsOverdue(n(figure.count), n(REPORT_ANSWER_HOURS));
     case 'restore_drill':
+      if (figure.why === 'never') return words.drillNever(n(Math.floor(figure.backupsAgoMs / 86_400_000)));
       return figure.outcome === 'done' ? words.drillLate(n(Math.floor(figure.agoMs / 86_400_000))) : words.drillFailed(words.drillOutcome[figure.outcome]);
+    case 'db_down':
+      return words.dbDown(n(figure.checks));
+    case 'write_behind_stuck':
+      return figure.streams
+        .slice(0, LIST_MAX)
+        .map((s) => {
+          const parts: string[] = [];
+          if (s.deliveries !== undefined) parts.push(words.wbDeliveries(n(s.deliveries)));
+          if (s.shortfall !== undefined) parts.push(words.wbShortfall(n(s.shortfall)));
+          if (s.stale !== undefined) {
+            const waiting = n(s.stale.waiting);
+            parts.push(s.stale.flushAgoMs === null ? words.wbNeverFlushed(waiting) : words.wbStale(waiting, n(Math.floor(s.stale.flushAgoMs / 60_000))));
+          }
+          if (s.bytes !== undefined) parts.push(words.wbBytes(decimal(s.bytes / 1_073_741_824)));
+          return `${s.name}: ${parts.join(words.list)}`;
+        })
+        .join(words.sep);
+    case 'store_ack': {
+      const parts: string[] = [];
+      if (figure.gaveUp > 0) parts.push(words.ackGaveUp(n(figure.gaveUp)));
+      if (figure.refused > 0) parts.push(words.ackRefused(n(figure.refused)));
+      if (figure.unacknowledged > 0) parts.push(words.ackLate(n(figure.unacknowledged), n(ALERT_STORE_ACK_LATE_MS / 3_600_000)));
+      return parts.join(words.sep);
+    }
+    case 'partition_xid_age':
+      return words.xidOver(n(Math.floor(figure.line / 1_000_000)), join(figure.parents.map((p) => words.xidAge(p.parent, n(Math.floor(p.xidAge / 1_000_000))))));
   }
 }
 

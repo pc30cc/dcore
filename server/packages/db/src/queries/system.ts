@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createPool, type Pool, type PoolOptions } from '../pool.js';
 import { many, maybeOne, one, sql } from '../query.js';
 import { msOf } from './adminShared.js';
 import { defineQuery } from './define.js';
@@ -218,41 +219,87 @@ const alertReadsRow = z.object({
   newest_outcome: z.number().int().nullable(),
   newest_finished_ms: nullableBigint,
   last_done_ms: nullableBigint,
-  ahead: z.array(z.object({ parent: z.string(), ahead: z.number().int() })),
+  oldest_backup_ms: nullableBigint,
+  ahead: z.array(z.object({ parent: z.string(), ahead: z.number().int(), xid_age: z.number().int(), late_ms: z.number().int().nonnegative() })),
   drill: z.object({ outcome: z.number().int(), finished_ms: z.number().int() }).nullable(),
+  play_unacked: z.number().int(),
+  freeze_max_age: z.coerce.number().int().positive(),
 });
+
+/** Granted Play purchases not acknowledged 48 h after their start, counted up to this. */
+export const ALERT_PLAY_UNACKED_CAP = 1_000;
+/** How long after its start a granted Play purchase still unacknowledged counts (the alert's `ALERT_STORE_ACK_LATE_MS`, pinned equal by a test). */
+export const ALERT_PLAY_ACK_LATE_MS = 48 * 3_600_000;
+/** Only purchases started within this window are read, so the count never walks the whole history. */
+export const ALERT_PLAY_ACK_WINDOW_MS = 30 * 86_400_000;
+
+/** The alert checker's pool closes a connection idle this long: above the check interval (60 s), so one connection is kept. */
+export const ALERT_POOL_IDLE_MS = 180_000;
+
+/**
+ * The alert checker's own pool: the main pool's URL and settings with one
+ * connection, kept between checks, so a main pool busy with requests or jobs
+ * never delays the checker's read into a `db_down`. Closed with the process.
+ */
+export function createAlertReadPool(options: PoolOptions): Pool {
+  return createPool({ ...options, max: 1, idleTimeoutMs: ALERT_POOL_IDLE_MS });
+}
 
 export interface AlertReads {
   /** The newest backup run (by finish, then id); null with none. */
   newestBackup: { outcome: number; finishedMs: number } | null;
   /** When the newest done run finished; null with none. */
   lastDoneMs: number | null;
-  /** Partitions starting after `nowMs`, per registered parent (one with no partition at all: 0). */
-  ahead: { parent: string; ahead: number }[];
+  /** When the oldest backup run still recorded finished; null with none. */
+  oldestBackupMs: number | null;
+  /** Partitions starting after `nowMs`, per registered parent (one with no partition at all: 0), its partitions' oldest `age(relfrozenxid)` (0 without any), and how far `nowMs` is past its oldest partition's drop time (0: none past, or kept). */
+  ahead: { parent: string; ahead: number; xidAge: number; lateMs: number }[];
   /** The newest restore drill (by id); null with none. */
   newestDrill: { outcome: number; finishedMs: number } | null;
+  /** Owned Play purchases in a granting state, neither acknowledged nor consumed, started more than 48 h and less than 30 days before `nowMs` (at most {@link ALERT_PLAY_UNACKED_CAP}). */
+  playUnacknowledged: number;
+  /** The server's `autovacuum_freeze_max_age`, read in the same statement as the ages. */
+  freezeMaxAge: number;
 }
 
 /**
  * What the alert checker reads from the database once a minute, in one
  * statement: the newest backup run and the newest done one (as the backups
- * card reads them), the partitions each registered parent has made ahead
- * of `nowMs` (from `partitioned_tables`, so a parent without any partition
- * counts 0; bounds from the catalog only, as the partitions card) and the
- * newest restore drill (by its key, as the backups card reads it).
+ * card reads them) and the oldest one, the partitions each registered parent
+ * has made ahead of `nowMs`, its partitions' oldest transaction age and how
+ * far `nowMs` is past its oldest drop time (from `partitioned_tables`, so a
+ * parent without any partition counts 0; bounds, drop times and ages from
+ * the catalog only, as the partitions card), the newest
+ * restore drill (by its key, as the backups card reads it), the server's
+ * `autovacuum_freeze_max_age` (partition_xid_age's line) and the granted
+ * Play purchases not acknowledged 48 h after their start, started within
+ * the last 30 days (on `store_purchases_owed_idx`, the hourly sweep's
+ * index: its predicate repeated, the purchase time as the range).
  */
 export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1 }, async (db, nowMs: number): Promise<AlertReads> => {
   const raw = await one(
     db,
     sql`SELECT n.outcome::integer AS newest_outcome, ${msOf(sql`n.finished_at`)}::text AS newest_finished_ms,
                (SELECT ${msOf(sql`max(d.finished_at)`)}::text FROM backup_runs d WHERE d.outcome = 0) AS last_done_ms,
-               coalesce((SELECT jsonb_agg(jsonb_build_object('parent', a.parent, 'ahead', a.ahead) ORDER BY a.parent)
-                           FROM (SELECT p.parent, count(o.from_ms) FILTER (WHERE o.from_ms > ${nowMs}::bigint)::integer AS ahead
+               (SELECT ${msOf(sql`min(b.finished_at)`)}::text FROM backup_runs b) AS oldest_backup_ms,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('parent', a.parent, 'ahead', a.ahead, 'xid_age', a.xid_age, 'late_ms', a.late_ms) ORDER BY a.parent)
+                           FROM (SELECT p.parent, count(o.from_ms) FILTER (WHERE o.from_ms > ${nowMs}::bigint)::integer AS ahead,
+                                        coalesce(max(o.xid_age), 0)::integer AS xid_age,
+                                        greatest(${nowMs}::bigint - min(o.drop_after_ms), 0)::bigint AS late_ms
                                    FROM partitioned_tables p
                                    LEFT JOIN partitions_overview() o ON o.parent = p.parent
                                   GROUP BY p.parent) a), '[]'::jsonb) AS ahead,
                (SELECT jsonb_build_object('outcome', x.outcome, 'finished_ms', ${msOf(sql`x.finished_at`)})
-                  FROM restore_drills x ORDER BY x.id DESC LIMIT 1) AS drill
+                  FROM restore_drills x ORDER BY x.id DESC LIMIT 1) AS drill,
+               (SELECT count(u.one)::integer
+                  FROM (SELECT 1 AS one FROM store_purchases s
+                         WHERE ((s.kind = 1 AND s.store = 1 AND s.acknowledged_at IS NULL) OR (s.kind = 2 AND s.consumed_at IS NULL))
+                           AND s.purchased_at < to_timestamp(${nowMs - ALERT_PLAY_ACK_LATE_MS}::double precision / 1000)
+                           AND s.purchased_at > to_timestamp(${nowMs - ALERT_PLAY_ACK_WINDOW_MS}::double precision / 1000)
+                           AND s.store = 1 AND s.acknowledged_at IS NULL AND s.user_id IS NOT NULL
+                           AND ((s.kind = 1 AND s.state IN (2, 3, 4)) OR (s.kind = 2 AND s.state = 12))
+                         LIMIT ${ALERT_PLAY_UNACKED_CAP}) u) AS play_unacked,
+               current_setting('autovacuum_freeze_max_age')::bigint::text AS freeze_max_age
           FROM (SELECT 1) one
           LEFT JOIN LATERAL (SELECT r.outcome, r.finished_at FROM backup_runs r ORDER BY r.finished_at DESC, r.id DESC LIMIT 1) n ON true`,
   );
@@ -260,8 +307,11 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
   return {
     newestBackup: row.newest_outcome === null || row.newest_finished_ms === null ? null : { outcome: row.newest_outcome, finishedMs: row.newest_finished_ms },
     lastDoneMs: row.last_done_ms,
-    ahead: row.ahead,
+    oldestBackupMs: row.oldest_backup_ms,
+    ahead: row.ahead.map((a) => ({ parent: a.parent, ahead: a.ahead, xidAge: a.xid_age, lateMs: a.late_ms })),
     newestDrill: row.drill === null ? null : { outcome: row.drill.outcome, finishedMs: row.drill.finished_ms },
+    playUnacknowledged: row.play_unacked,
+    freezeMaxAge: row.freeze_max_age,
   };
 });
 

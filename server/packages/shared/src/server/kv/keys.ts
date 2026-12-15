@@ -411,6 +411,20 @@ export function createKeys(prefix: string) {
      * `<channel>:code`, each written as it is, for `telegram` and `webhook`; never a URL or token).
      */
     alertChannels: () => k('alert', 'channel'),
+    /**
+     * A write-behind stream's consumer record (`ops:wb:<stream>`, kv-core hash, no TTL; written by the stream's
+     * consumers, read by the alert checker): `deliveries` (the highest delivery count of an entry still pending, as
+     * last seen; 0 with none pending), `shortfall:<YYYYMMDD>` (rows missing from a batch's insert, counted per UTC
+     * day with `utcDay()`, HINCRBY; older days' fields may be deleted) and `flushedAt` (the last flush, epoch ms).
+     * Counts and times only: never an entry, a body or an id.
+     */
+    opsWriteBehind: (stream: string) => k('ops', 'wb', stream),
+    /**
+     * Play acknowledgements and consumes that ended without one (`ops:iap:ack`, kv-core hash, no TTL; HINCRBY by the
+     * iap worker): `<YYYYMMDD>:gave_up` and `<YYYYMMDD>:refused` per UTC day (`utcDay()`); fields older than 30
+     * days are deleted by the writer. Counts only.
+     */
+    opsIapAck: () => k('ops', 'iap', 'ack'),
   };
 }
 

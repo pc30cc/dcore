@@ -12,6 +12,7 @@ import {
   createPublicIds,
   retryPlan,
   tokenHash,
+  utcDay,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
@@ -227,6 +228,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue (PostgreSQL, Valkey)',
     }
     play.failures.length = 0;
     expect(outcome).toBe('gave_up');
+    // Counted for the alert checker, on the day it gave up.
+    expect(await redis.hget(keys.opsIapAck(), `${utcDay(now)}:gave_up`)).toBe('1');
+  });
+
+  it('counts a Play acknowledgement or consume the store refuses per UTC day, never a Bazaar one, and keeps 30 days of counts', async () => {
+    const user = await newUser();
+    const now = Date.now();
+    const today = utcDay(now);
+    const field = (daysBack: number, outcome: string) => `${utcDay(now - daysBack * DAY)}:${outcome}`;
+    await redis.del(keys.opsIapAck());
+    await redis.hset(keys.opsIapAck(), field(29, 'refused'), '2', field(30, 'gave_up'), '5', '20250101:refused', '9');
+    const playToken = `ack-refused-${user}`;
+    const playId = await stored({ token: playToken, store: 1, productRef: product(1, 'sub.plus', 'm1'), kind: 1, state: 2, callerId: user });
+    play.failures.push(new StoreError('invalid', 'refused'));
+    const queue = iapQueue({ now: () => now });
+    expect((await queue.process(fakeJob('ack', { purchaseId: playId, store: 'play', deadlineMs: now + ACK_DEADLINE_MS }), context)).outcome).toBe('refused');
+    expect(await redis.hgetall(keys.opsIapAck())).toEqual({ [`${today}:refused`]: '1', [field(29, 'refused')]: '2' });
+    // Bazaar's refusal is not Play's: nothing counted.
+    const bazaarToken = `consume-refused-${user}`;
+    const bazaarId = await stored({ token: bazaarToken, store: 2, productRef: product(2, 'cons.superlike.5'), kind: 2, state: 12, callerId: user });
+    bazaar.failures.push(new StoreError('invalid', 'refused'));
+    expect((await queue.process(fakeJob('consume', { purchaseId: bazaarId, store: 'bazaar' }), context)).outcome).toBe('refused');
+    bazaar.failures.length = 0;
+    play.failures.length = 0;
+    expect(await redis.hget(keys.opsIapAck(), `${today}:refused`)).toBe('1');
+    // Counts only: no token, purchase or person in the record.
+    const record = JSON.stringify(await redis.hgetall(keys.opsIapAck()));
+    for (const secret of [playToken, bazaarToken, playId, bazaarId, user]) expect(record).not.toContain(secret);
   });
 
   it("counts Bazaar's already_consumed as a done consume", async () => {

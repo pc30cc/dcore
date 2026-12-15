@@ -1,12 +1,19 @@
 import {
+  ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
   ALERT_JOBS_FAILED_WINDOW_MS,
   ALERT_KV_MEMORY_LINE,
+  ALERT_PARTITION_DROP_LATE_MS,
+  ALERT_PARTITION_XID_AGE_MARGIN,
   ALERT_PARTITIONS_AHEAD_MIN,
+  ALERT_STORE_ACK_LATE_MS,
   ALERT_STREAM_LAG_CHECKS,
   ALERT_STREAM_WAITING_LINE,
   ALERT_TESTS_PER_HOUR,
+  ALERT_WB_DELIVERIES_LINE,
+  ALERT_WB_FLUSH_LATE_MS,
+  ALERT_WB_STREAM_BYTES_LINE,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
   REPORT_ANSWER_HOURS,
@@ -29,7 +36,7 @@ import { IconChip } from '@/components/ui/icon-chip';
 import { Segmented } from '@/components/ui/segmented';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
-import type { Translate } from '@/i18n/translate';
+import { hasMessage, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { formatDateTime, formatNumber, formatTime, listOf, unbreakable } from '@/lib/format';
@@ -60,16 +67,32 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   kv_down: 'jobs.alerts.kind.kv_down',
   reports_overdue: 'jobs.alerts.kind.reports_overdue',
   restore_drill: 'jobs.alerts.kind.restore_drill',
+  db_down: 'jobs.alerts.kind.db_down',
+  write_behind_stuck: 'jobs.alerts.kind.write_behind_stuck',
+  store_ack: 'jobs.alerts.kind.store_ack',
+  partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
 };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-/** Each kind's line, with the figures the checker uses (a count before a noun as a number, for its plural form). */
-function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
+type KindEntry = AdminSystemAlerts['kinds'][number];
+
+/** A kind's name; one this panel does not know yet (a newer server) shows as it is sent. */
+function kindName(kind: string, t: Translate): string {
+  const key = (KIND_NAME as Readonly<Record<string, MessageKey | undefined>>)[kind];
+  return key !== undefined && hasMessage(key) ? t(key) : kind;
+}
+
+/**
+ * Each kind's line, with the figures the checker uses (a count before a noun as a number, for its plural form);
+ * partition_xid_age's comes from the server (its autovacuum_freeze_max_age); none for a kind this panel does not know.
+ */
+function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
   const minutes = (ms: number) => Math.round(ms / MINUTE_MS);
-  switch (kind) {
+  const kind: string = entry.kind;
+  switch (kind as AlertKind) {
     case 'worker_down':
       return t('jobs.alerts.line.worker_down', { minutes: minutes(ALERT_WORKER_BEAT_MS) });
     case 'kv_memory':
@@ -81,7 +104,7 @@ function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
     case 'stream_lag':
       return t('jobs.alerts.line.stream_lag', { count: formatNumber(ALERT_STREAM_WAITING_LINE, locale), checks: formatNumber(ALERT_STREAM_LAG_CHECKS, locale) });
     case 'partitions':
-      return t('jobs.alerts.line.partitions', { count: ALERT_PARTITIONS_AHEAD_MIN });
+      return t('jobs.alerts.line.partitions', { count: ALERT_PARTITIONS_AHEAD_MIN, days: Math.round(ALERT_PARTITION_DROP_LATE_MS / DAY_MS) });
     case 'jobs_failed':
       return t('jobs.alerts.line.jobs_failed', { count: ALERT_JOBS_FAILED_LINE, minutes: minutes(ALERT_JOBS_FAILED_WINDOW_MS) });
     case 'kv_down':
@@ -90,6 +113,25 @@ function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.reports_overdue', { hours: REPORT_ANSWER_HOURS });
     case 'restore_drill':
       return t('jobs.alerts.line.restore_drill', { days: Math.round(RESTORE_DRILL_LATE_MS / DAY_MS) });
+    case 'db_down':
+      return t('jobs.alerts.line.db_down', { checks: ALERT_DB_DOWN_CHECKS });
+    case 'write_behind_stuck':
+      return t('jobs.alerts.line.write_behind_stuck', {
+        count: ALERT_WB_DELIVERIES_LINE,
+        minutes: minutes(ALERT_WB_FLUSH_LATE_MS),
+        gb: formatNumber(ALERT_WB_STREAM_BYTES_LINE / 1_073_741_824, locale),
+      });
+    case 'store_ack':
+      return t('jobs.alerts.line.store_ack', { hours: Math.round(ALERT_STORE_ACK_LATE_MS / HOUR_MS) });
+    case 'partition_xid_age': {
+      const margin = formatNumber(ALERT_PARTITION_XID_AGE_MARGIN, locale);
+      const line = entry.line ?? null;
+      return line === null
+        ? t('jobs.alerts.line.partition_xid_age_unread', { margin })
+        : t('jobs.alerts.line.partition_xid_age', { count: formatNumber(line, locale), margin });
+    }
+    default:
+      return '';
   }
 }
 
@@ -277,14 +319,17 @@ function Kinds({ data, canWrite }: { data: AdminSystemAlerts; canWrite: boolean 
         </TableHeader>
         <TableBody>
           {data.kinds.map((entry) => {
-            const name = t(KIND_NAME[entry.kind]);
+            const name = kindName(entry.kind, t);
             const lastSent = entry.lastSentAt === null ? t('common.none') : unbreakable(formatDateTime(entry.lastSentAt, locale));
             return (
               <TableRow key={entry.kind} data-kind={entry.kind} data-state={entry.state}>
                 <TableCell className="max-w-80">
                   <span className="grid justify-items-start gap-0.5">
                     <span className="font-semibold">{name}</span>
-                    <span className="text-xs whitespace-normal text-muted-foreground">{kindLine(entry.kind, t, locale)}</span>
+                    {(() => {
+                      const line = kindLine(entry, t, locale);
+                      return line ? <span className="text-xs whitespace-normal text-muted-foreground">{line}</span> : null;
+                    })()}
                     {/* Below md the last message sits here (its column is hidden). */}
                     <span className="text-xs text-muted-foreground md:hidden">
                       {t('jobs.alerts.col.lastSent')} <span className="text-foreground">{lastSent}</span>
@@ -330,7 +375,7 @@ function Kinds({ data, canWrite }: { data: AdminSystemAlerts; canWrite: boolean 
       <ConfirmDialog
         open={muting !== null}
         onOpenChange={(open) => !open && !busy && setMuting(null)}
-        title={muting ? t('jobs.alerts.mute.title', { kind: t(KIND_NAME[muting]) }) : ''}
+        title={muting ? t('jobs.alerts.mute.title', { kind: kindName(muting, t) }) : ''}
         description={t('jobs.alerts.mute.body')}
         confirmLabel={t('jobs.alerts.mute')}
         busy={busy}

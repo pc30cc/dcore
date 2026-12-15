@@ -1,4 +1,4 @@
-import { expandGrants, type AdminBackupRun, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
+import { alertKinds, expandGrants, type AdminBackupRun, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -1029,17 +1029,39 @@ describe('the alerts card', () => {
     expect(webhook).toContain(`Last failure ${unbreakable(formatDateTime('2026-11-28T08:00:00.000Z', 'en'))}: no answer in time`);
     const lines: Record<string, string> = {};
     for (const row of a.getByRole('table').querySelectorAll('tbody tr')) lines[row.getAttribute('data-kind') ?? ''] = row.querySelector('td')!.textContent;
-    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill']);
+    expect(Object.keys(lines)).toEqual([
+      'worker_down',
+      'kv_memory',
+      'backup',
+      'dead_letters',
+      'stream_lag',
+      'partitions',
+      'jobs_failed',
+      'kv_down',
+      'reports_overdue',
+      'restore_drill',
+      'db_down',
+      'write_behind_stuck',
+      'store_ack',
+      'partition_xid_age',
+    ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
     expect(lines['backup']).toContain('The last database backup or Valkey (core) copy failed, or none succeeded in 26 hours');
     expect(lines['dead_letters']).toContain('New failed entries in the last 10 minutes');
     expect(lines['stream_lag']).toContain('Over 10,000 in a queue for 5 checks running');
-    expect(lines['partitions']).toContain('Fewer than 2 periods made ahead');
+    expect(lines['partitions']).toContain('Partition upkeepFewer than 2 periods made ahead, or a partition kept over 2 days past its drop time');
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
     expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
     expect(lines['restore_drill']).toContain('Restore drillThe last drill did not end done, or none ran in 35 days');
+    expect(lines['db_down']).toContain('Database unreachableThe database read failed on 3 checks in a row');
+    expect(lines['write_behind_stuck']).toContain(
+      'Saving queue stuckAn entry delivered 10 times or more, rows missing from a batch today, no save for 5 minutes while entries wait, or a queue over 1 GB',
+    );
+    expect(lines['store_ack']).toContain('Play purchase acknowledgementsAn acknowledgement or consume given up or refused today, or a purchase not acknowledged after 48 hours');
+    // partition_xid_age's line is the one the checker read (the server's setting plus 50 million).
+    expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');
@@ -1050,6 +1072,28 @@ describe('the alerts card', () => {
     const fine = rowOf(a, 'partitions');
     expect(cellOf(fine, 'State').textContent).toBe('Fine');
     expect(cellOf(fine, 'Last sent').textContent).toBe('—');
+  });
+
+  it('names a condition this panel does not know as the server sends it (no blank row), and partition_xid_age before its first read', async () => {
+    const base = alerts();
+    const kinds = [
+      ...base.kinds.map((k) => (k.kind === 'partition_xid_age' ? { ...k, line: null } : k)),
+      { kind: 'future_kind', state: 'firing', since: '2026-11-28T09:50:00.000Z', mutedUntil: null, lastSentAt: null },
+    ] as unknown as AdminSystemAlerts['kinds'];
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => ({ ...base, kinds }) }));
+    const a = await card('Alerts');
+    const unknown = rowOf(a, 'future_kind');
+    expect(unknown.querySelector('td .font-semibold')!.textContent).toBe('future_kind');
+    expect(unknown.querySelector('td')!.textContent).toBe('future_kindLast sent —');
+    expect(cellOf(unknown, 'State').textContent).toContain('Firing since');
+    expect(a.getByRole('button', { name: 'Mute future_kind' })).toBeTruthy();
+    // Every row names its condition.
+    const rows = [...a.getByRole('table').querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(alertKinds.length + 1);
+    for (const row of rows) expect(row.querySelector('td .font-semibold')!.textContent, row.getAttribute('data-kind') ?? '').not.toBe('');
+    expect(rowOf(a, 'partition_xid_age').querySelector('td')!.textContent).toContain(
+      'Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over the server\u2019s freeze age plus 50,000,000',
+    );
   });
 
   it('says alerts are not set up, naming the variables, with no table and no action', async () => {
@@ -1073,9 +1117,9 @@ describe('the alerts card', () => {
     const user = userEvent.setup();
     renderPanel('/system/jobs', fake);
     const a = await card('Alerts');
-    await user.click(a.getByRole('button', { name: 'Mute Partitions ahead' }));
+    await user.click(a.getByRole('button', { name: 'Mute Partition upkeep' }));
     const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText('Mute “Partitions ahead”?')).toBeTruthy();
+    expect(dialog.getByText('Mute “Partition upkeep”?')).toBeTruthy();
     expect(dialog.getByRole('radio', { name: '1 hour' }).getAttribute('aria-checked')).toBe('true');
     expect(dialog.getByRole('radio', { name: '6 hours' })).toBeTruthy();
     await user.click(dialog.getByRole('radio', { name: '24 hours' }));

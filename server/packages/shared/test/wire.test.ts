@@ -68,6 +68,14 @@ describe('problems with extension members', () => {
     expect(() => problemSchemaFor('text_refused').parse({ ...named, reason: 'money' })).toThrow();
   });
 
+  it('gives field_invalid an optional reason, job_incomplete only', () => {
+    const errors = [{ in: 'body' as const, pointer: '/jobTitle', code: 'job_incomplete', message: 'x' }];
+    const named = problem('field_invalid', { detail: 'x', errors, extensions: { reason: 'job_incomplete' } });
+    expect(problemSchemaFor('field_invalid').parse(named)).toMatchObject({ code: 'field_invalid', status: 422, reason: 'job_incomplete', errors });
+    expect(problemSchemaFor('field_invalid').parse(problem('field_invalid', { errors }))).not.toHaveProperty('reason');
+    expect(() => problemSchemaFor('field_invalid').parse({ ...named, reason: 'contact' })).toThrow();
+  });
+
   it('never lets an extension replace a standard member', () => {
     expect(() => problem('maintenance', { extensions: { status: 200 } })).toThrow(TypeError);
   });

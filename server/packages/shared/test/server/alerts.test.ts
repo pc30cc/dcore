@@ -1,10 +1,17 @@
 import { Redis, ReplyError } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
+  ALERT_PARTITION_DROP_LATE_MS,
+  ALERT_PARTITION_XID_AGE_MARGIN,
+  ALERT_STORE_ACK_LATE_MS,
   ALERT_STREAM_LAG_CHECKS,
   ALERT_STREAM_WAITING_LINE,
+  ALERT_WB_DELIVERIES_LINE,
+  ALERT_WB_FLUSH_LATE_MS,
+  ALERT_WB_STREAM_BYTES_LINE,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
   RESTORE_DRILL_LATE_MS,
@@ -23,23 +30,31 @@ import {
   alertTestMessage,
   alertText,
   alertTime,
+  alertDbReadsOf,
   backupVerdict,
   createKeys,
+  dbDownVerdict,
   deadLettersVerdict,
   jobsFailedVerdict,
   kvCopyOf,
   kvCopyVerdict,
   kvMemoryVerdict,
   muteAlert,
+  partitionXidAgeLine,
+  partitionXidAgeVerdict,
   partitionsVerdict,
   readAlertStatus,
   reportsOverdueVerdict,
   restoreDrillVerdict,
   sendAlert,
   sendAlertTest,
+  storeAckVerdict,
   streamLagVerdict,
+  utcDay,
   withKvCopy,
   workerDownVerdict,
+  writeBehindStuckVerdict,
+  writeBehindWaiting,
   type AlertCheckerOptions,
   type AlertDbReads,
   type AlertEntry,
@@ -47,6 +62,7 @@ import {
   type AlertSettings,
   type AlertTick,
   type Fetch,
+  type WriteBehindReading,
 } from '../../src/server/index.js';
 import { dropPrefix, hasRedis, testPrefix, testRedis } from './support.js';
 
@@ -104,9 +120,18 @@ const FIGURES: AlertFigure[] = [
   { kind: 'restore_drill', why: 'failed', outcome: 'interrupted', agoMs: HOUR },
   { kind: 'restore_drill', why: 'failed', outcome: 'copy_left', agoMs: HOUR },
   { kind: 'restore_drill', why: 'late', outcome: 'done', agoMs: 36 * DAY },
+  { kind: 'restore_drill', why: 'never', backupsAgoMs: 40 * DAY },
+  { kind: 'db_down', checks: 3 },
+  { kind: 'write_behind_stuck', streams: [{ name: 'msg', deliveries: 12, shortfall: 3, stale: { waiting: 40, flushAgoMs: 7 * MIN }, bytes: 1.5 * 1_073_741_824 }] },
+  { kind: 'write_behind_stuck', streams: [{ name: 'like', stale: { waiting: 5, flushAgoMs: null } }, { name: 'match', deliveries: 10 }] },
+  { kind: 'store_ack', gaveUp: 1, refused: 0, unacknowledged: 0 },
+  { kind: 'store_ack', gaveUp: 2, refused: 1, unacknowledged: 4 },
+  { kind: 'partition_xid_age', parents: [{ parent: 'messages', xidAge: 251_000_000 }, { parent: 'likes', xidAge: 260_500_000 }], line: 250_000_000 },
   { kind: 'dead_letters', streams: [{ name: 'msg', dead: 3 }] },
   { kind: 'stream_lag', streams: [{ name: 'like', waiting: 12_345 }] },
-  { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] },
+  { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }], late: [] },
+  { kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] },
+  { kind: 'partitions', parents: [{ parent: 'messages', ahead: 0 }], late: [{ parent: 'likes', days: 40 }] },
   { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
   { kind: 'reports_overdue', count: 3 },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
@@ -170,7 +195,7 @@ describe('the alert conditions, at and under their lines', () => {
     expect(kvCopyOf({ outcome: 'done', at: String(T0), size: '-1' })).toEqual({ outcome: 'done', atMs: T0, sizeBytes: null });
   });
 
-  it('restore_drill: the newest drill did not end done, or ended more than 35 days ago; never a drill, never fires', () => {
+  it('restore_drill: the newest drill did not end done, or ended more than 35 days ago', () => {
     const done = restoreDrillOutcome.code('done');
     expect(restoreDrillVerdict(null, T0)).toEqual({ firing: false });
     expect(restoreDrillVerdict({ outcome: done, finishedAtMs: T0 - RESTORE_DRILL_LATE_MS }, T0)).toEqual({ firing: false });
@@ -188,6 +213,114 @@ describe('the alert conditions, at and under their lines', () => {
     expect(restoreDrillVerdict({ outcome: 9, finishedAtMs: T0 - HOUR }, T0)).toMatchObject({ firing: true, figure: { outcome: 'restore_failed' } });
   });
 
+  it('restore_drill with no drill ever: fires only once the oldest backup run is more than 35 days old', () => {
+    expect(restoreDrillVerdict(null, T0, null)).toEqual({ firing: false });
+    expect(restoreDrillVerdict(null, T0, T0 - HOUR)).toEqual({ firing: false });
+    expect(restoreDrillVerdict(null, T0, T0 - RESTORE_DRILL_LATE_MS)).toEqual({ firing: false });
+    expect(restoreDrillVerdict(null, T0, T0 - RESTORE_DRILL_LATE_MS - 1)).toEqual({ firing: true, figure: { kind: 'restore_drill', why: 'never', backupsAgoMs: RESTORE_DRILL_LATE_MS + 1 } });
+    // A drill on record: the oldest backup does not matter.
+    expect(restoreDrillVerdict({ outcome: restoreDrillOutcome.code('done'), finishedAtMs: T0 - HOUR }, T0, T0 - 400 * DAY)).toEqual({ firing: false });
+  });
+
+  it('db_down: the database read failed on 3 checks in a row', () => {
+    expect(dbDownVerdict(0)).toEqual({ firing: false });
+    expect(dbDownVerdict(ALERT_DB_DOWN_CHECKS - 1)).toEqual({ firing: false });
+    expect(dbDownVerdict(ALERT_DB_DOWN_CHECKS)).toEqual({ firing: true, figure: { kind: 'db_down', checks: ALERT_DB_DOWN_CHECKS } });
+  });
+
+  it('write_behind_stuck: an entry delivered 10 times, rows missing today, entries waiting over 5 minutes with no flush in 5 minutes, or over 1 GB', () => {
+    const quiet: WriteBehindReading = { name: 'msg', deliveries: 0, shortfallToday: 0, flushedAtMs: T0 - MIN, waiting: 0, lagMs: 0, bytes: 2_000 };
+    const one = (over: Partial<WriteBehindReading>) => writeBehindStuckVerdict([{ ...quiet, ...over }], T0);
+    expect(one({})).toEqual({ firing: false });
+    // Nothing recorded yet and nothing waiting: no part holds.
+    expect(one({ deliveries: null, flushedAtMs: null, waiting: 0, lagMs: 0, bytes: null })).toEqual({ firing: false });
+    // The waiting unknown (the streams' read failed, or entries without their group) and no other part holding: no verdict, the kind stays as it was.
+    expect(one({ deliveries: null, flushedAtMs: null, waiting: null, lagMs: null, bytes: null })).toBeNull();
+    expect(one({ deliveries: ALERT_WB_DELIVERIES_LINE - 1 })?.firing).toBe(false);
+    expect(one({ deliveries: ALERT_WB_DELIVERIES_LINE })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', deliveries: ALERT_WB_DELIVERIES_LINE }] } });
+    expect(one({ shortfallToday: 1 })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', shortfall: 1 }] } });
+    // Waiting: the oldest entry and the last flush both older than 5 minutes.
+    const late = ALERT_WB_FLUSH_LATE_MS + 1;
+    expect(one({ waiting: 3, lagMs: late, flushedAtMs: T0 - ALERT_WB_FLUSH_LATE_MS })?.firing).toBe(false);
+    expect(one({ waiting: 3, lagMs: ALERT_WB_FLUSH_LATE_MS, flushedAtMs: T0 - late })?.firing).toBe(false);
+    expect(one({ waiting: 0, lagMs: late, flushedAtMs: T0 - late })?.firing).toBe(false);
+    // Waiting, or its age, unknown: no verdict, unless another part holds.
+    expect(one({ waiting: null, lagMs: late, flushedAtMs: T0 - late })).toBeNull();
+    expect(one({ waiting: 3, lagMs: null, flushedAtMs: T0 - late })).toBeNull();
+    expect(one({ waiting: null, lagMs: null, deliveries: ALERT_WB_DELIVERIES_LINE })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', deliveries: ALERT_WB_DELIVERIES_LINE }] } });
+    expect(writeBehindStuckVerdict([{ ...quiet, waiting: null }, { ...quiet, name: 'like', shortfallToday: 1 }], T0)).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'like', shortfall: 1 }] } });
+    expect(one({ waiting: 3, lagMs: late, flushedAtMs: T0 - late })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', stale: { waiting: 3, flushAgoMs: late } }] } });
+    expect(one({ waiting: 3, lagMs: late, flushedAtMs: null })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', stale: { waiting: 3, flushAgoMs: null } }] } });
+    // Memory, sampled.
+    expect(one({ bytes: ALERT_WB_STREAM_BYTES_LINE })?.firing).toBe(false);
+    expect(one({ bytes: ALERT_WB_STREAM_BYTES_LINE + 1 })).toEqual({ firing: true, figure: { kind: 'write_behind_stuck', streams: [{ name: 'msg', bytes: ALERT_WB_STREAM_BYTES_LINE + 1 }] } });
+    // Only the streams where something holds are named.
+    expect(writeBehindStuckVerdict([quiet, { ...quiet, name: 'like', deliveries: 11, shortfallToday: 2 }], T0)).toEqual({
+      firing: true,
+      figure: { kind: 'write_behind_stuck', streams: [{ name: 'like', deliveries: 11, shortfall: 2 }] },
+    });
+  });
+
+  it('write_behind_stuck\'s waiting: pending and undelivered, pending alone when Valkey cannot tell the undelivered, unknown for entries without their group', () => {
+    expect(writeBehindWaiting({ group: true, length: 10, pending: 2, undelivered: 3 })).toBe(5);
+    // XINFO's lag nil: the pending entries alone.
+    expect(writeBehindWaiting({ group: true, length: 10, pending: 4, undelivered: null })).toBe(4);
+    expect(writeBehindWaiting({ group: true, length: 10, pending: 0, undelivered: null })).toBe(0);
+    // No stream: nothing waits. Entries but no group: unknown.
+    expect(writeBehindWaiting({ group: false, length: 0, pending: 0, undelivered: null })).toBe(0);
+    expect(writeBehindWaiting({ group: false, length: 3, pending: 0, undelivered: null })).toBeNull();
+  });
+
+  it('store_ack: a Play acknowledgement or consume given up or refused today, or a granted purchase unacknowledged after 48 hours', () => {
+    expect(storeAckVerdict({ gaveUp: 0, refused: 0 }, 0)).toEqual({ firing: false });
+    expect(storeAckVerdict({ gaveUp: 1, refused: 0 }, 0)).toEqual({ firing: true, figure: { kind: 'store_ack', gaveUp: 1, refused: 0, unacknowledged: 0 } });
+    expect(storeAckVerdict({ gaveUp: 0, refused: 2 }, 0)).toMatchObject({ firing: true, figure: { refused: 2 } });
+    expect(storeAckVerdict({ gaveUp: 0, refused: 0 }, 1)).toMatchObject({ firing: true, figure: { unacknowledged: 1 } });
+  });
+
+  it('partition_xid_age: a parent whose oldest partition\'s age(relfrozenxid) is over the server\'s autovacuum_freeze_max_age plus 50 million', () => {
+    const setting = 200_000_000;
+    const line = setting + ALERT_PARTITION_XID_AGE_MARGIN;
+    expect(ALERT_PARTITION_XID_AGE_MARGIN).toBe(50_000_000);
+    expect(partitionXidAgeLine(setting)).toBe(250_000_000);
+    // At the setting plus 49 million, and at the line itself: fine.
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: setting + 49_000_000 }, { parent: 'likes' }], setting)).toEqual({ firing: false });
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: line }], setting)).toEqual({ firing: false });
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: line + 1 }, { parent: 'likes', xidAge: line + 5 }, { parent: 'swipes', xidAge: 10 }], setting)).toEqual({
+      firing: true,
+      figure: { kind: 'partition_xid_age', parents: [{ parent: 'likes', xidAge: line + 5 }, { parent: 'messages', xidAge: line + 1 }], line },
+    });
+    // Another setting moves the line: over 250 million is fine under 400 million, and fires only over 450 million.
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: line + 1 }], 400_000_000)).toEqual({ firing: false });
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: 450_000_000 }], 400_000_000)).toEqual({ firing: false });
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: 450_000_001 }], 400_000_000)).toEqual({
+      firing: true,
+      figure: { kind: 'partition_xid_age', parents: [{ parent: 'messages', xidAge: 450_000_001 }], line: 450_000_000 },
+    });
+    expect(partitionXidAgeVerdict([{ parent: 'messages', xidAge: 150_000_001 }], 100_000_000)).toMatchObject({ firing: true, figure: { line: 150_000_000 } });
+  });
+
+  it('maps the database package\'s row to the checker\'s reads', () => {
+    expect(
+      alertDbReadsOf({
+        newestBackup: { outcome: 1, finishedMs: T0 - HOUR },
+        lastDoneMs: T0 - HOUR,
+        oldestBackupMs: T0 - 20 * DAY,
+        ahead: [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 3 * DAY }],
+        newestDrill: null,
+        playUnacknowledged: 2,
+        freezeMaxAge: 200_000_000,
+      }),
+    ).toEqual({
+      backup: { newest: { outcome: 1, finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - HOUR },
+      oldestBackupMs: T0 - 20 * DAY,
+      drill: null,
+      partitions: [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 3 * DAY }],
+      playUnacknowledged: 2,
+      freezeMaxAge: 200_000_000,
+    });
+  });
+
   it('dead_letters: a dead-letter stream took an entry in the last 10 minutes', () => {
     expect(deadLettersVerdict([{ name: 'msg', dead: 1, newestMs: T0 - ALERT_DEAD_LETTER_WINDOW_MS }], T0).firing).toBe(true);
     expect(deadLettersVerdict([{ name: 'msg', dead: 1, newestMs: T0 - ALERT_DEAD_LETTER_WINDOW_MS - 1 }], T0).firing).toBe(false);
@@ -201,7 +334,19 @@ describe('the alert conditions, at and under their lines', () => {
 
   it('partitions: a parent with fewer than 2 periods made ahead', () => {
     expect(partitionsVerdict([{ parent: 'messages', ahead: 2 }]).firing).toBe(false);
-    expect(partitionsVerdict([{ parent: 'messages', ahead: 2 }, { parent: 'likes', ahead: 1 }])).toEqual({ firing: true, figure: { kind: 'partitions', parents: [{ parent: 'likes', ahead: 1 }] } });
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 2 }, { parent: 'likes', ahead: 1 }])).toEqual({ firing: true, figure: { kind: 'partitions', parents: [{ parent: 'likes', ahead: 1 }], late: [] } });
+  });
+
+  it('partitions: a parent holding a partition more than 2 days past its drop time, in whole days', () => {
+    expect(ALERT_PARTITION_DROP_LATE_MS).toBe(2 * DAY);
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 3, lateMs: 0 }])).toEqual({ firing: false });
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 3, lateMs: DAY }])).toEqual({ firing: false });
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 3, lateMs: ALERT_PARTITION_DROP_LATE_MS }])).toEqual({ firing: false });
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 3, lateMs: ALERT_PARTITION_DROP_LATE_MS + 1 }])).toEqual({ firing: true, figure: { kind: 'partitions', parents: [], late: [{ parent: 'messages', days: 2 }] } });
+    expect(partitionsVerdict([{ parent: 'messages', ahead: 3, lateMs: 3 * DAY + HOUR }, { parent: 'likes', ahead: 1, lateMs: DAY }])).toEqual({
+      firing: true,
+      figure: { kind: 'partitions', parents: [{ parent: 'likes', ahead: 1 }], late: [{ parent: 'messages', days: 3 }] },
+    });
   });
 
   it('jobs_failed: more than 20 failed jobs of one name in 10 minutes', () => {
@@ -321,6 +466,39 @@ describe('the alert texts', () => {
     for (const figure of FIGURES) expect(alertText('fa', alertMessage('fa', figure, 'firing', T0)), figure.kind).not.toContain('kv-core');
   });
 
+  it('say what holds for the database, the write-behind streams, Play acknowledgements and partition ages', () => {
+    const line = (figure: AlertFigure, locale: 'en' | 'fa' | 'tr' = 'en') => alertText(locale, alertMessage(locale, figure, 'firing', T0)).split('\n').slice(0, 2);
+    expect(line({ kind: 'db_down', checks: 3 })).toEqual(['Alert: The database is not answering', 'No answer on 3 checks in a row']);
+    expect(line({ kind: 'restore_drill', why: 'never', backupsAgoMs: 40 * DAY + HOUR })).toEqual(['Alert: The restore drill is failing', 'No restore drill has run yet; backups for 40 days']);
+    expect(line({ kind: 'write_behind_stuck', streams: [{ name: 'msg', deliveries: 12, shortfall: 3, stale: { waiting: 40, flushAgoMs: 7 * MIN + 59_000 }, bytes: 1.56 * 1_073_741_824 }] })).toEqual([
+      'Alert: A write-behind stream is stuck',
+      'msg: an entry delivered 12 times, 3 rows missing from batches today, 40 waiting, last flush 7 min ago, 1.5 GB in memory',
+    ]);
+    expect(line({ kind: 'write_behind_stuck', streams: [{ name: 'like', stale: { waiting: 5, flushAgoMs: null } }, { name: 'match', deliveries: 10 }] })[1]).toBe('like: 5 waiting, no flush recorded; match: an entry delivered 10 times');
+    expect(line({ kind: 'store_ack', gaveUp: 2, refused: 1, unacknowledged: 4 })).toEqual([
+      'Alert: Play purchases are not being acknowledged',
+      'Play acknowledgements or consumes given up today: 2; Play acknowledgements or consumes refused today: 1; Play purchases not acknowledged after 48 h: 4',
+    ]);
+    expect(line({ kind: 'store_ack', gaveUp: 0, refused: 0, unacknowledged: 1 })[1]).toBe(`Play purchases not acknowledged after ${ALERT_STORE_ACK_LATE_MS / HOUR} h: 1`);
+    const xid: AlertFigure = { kind: 'partition_xid_age', parents: [{ parent: 'likes', xidAge: 260_500_000 }], line: 250_000_000 };
+    expect(line(xid)).toEqual(['Alert: Autovacuum is not keeping up', 'Transaction age over 250 million: likes 260 million']);
+    expect(line({ ...xid, line: 450_000_000 })[1]).toBe('Transaction age over 450 million: likes 260 million');
+    expect(line({ kind: 'db_down', checks: 3 }, 'fa')[0]).toBe('هشدار: پایگاه داده پاسخ نمی\u200cدهد');
+    expect(line(xid, 'fa')).toEqual(['هشدار: پاک\u200cسازی خودکار (autovacuum) عقب مانده است', 'سن تراکنش بیش از ۲۵۰ میلیون: likes ۲۶۰ میلیون']);
+    expect(line(xid, 'tr')).toEqual(['Uyarı: Autovacuum yetişemiyor', 'İşlem yaşı 250 milyonun üzerinde: likes 260 milyon']);
+    // partitions: too few made ahead, and a partition kept past its drop time.
+    const partitions: AlertFigure = { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }], late: [{ parent: 'likes', days: 3 }] };
+    expect(line(partitions)).toEqual(['Alert: Partition upkeep is behind', 'messages: 1 ahead; likes: a partition kept 3 days past its drop time']);
+    expect(line({ kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] })[1]).toBe('likes: a partition kept 3 days past its drop time');
+    expect(line(partitions, 'fa')).toEqual(['هشدار: نگهداری پارتیشن\u200cها عقب افتاده است', 'messages: ۱ دوره جلوتر؛ likes: پارتیشنی ۳ روز پس از زمان حذفش مانده است']);
+    expect(line(partitions, 'tr')[1]).toBe('messages: 1 dönem ileride; likes: bir bölüm silinme zamanından 3 gün sonra hâlâ duruyor');
+    for (const locale of alertLocales) {
+      for (const kind of ['db_down', 'write_behind_stuck', 'store_ack', 'partition_xid_age', 'partitions'] as const) {
+        expect(alertText(locale, alertMessage(locale, kind, 'cleared', T0)).split('\n'), `${locale} ${kind}`).toHaveLength(2);
+      }
+    }
+  });
+
   it('tell kv-core refusing writes (with its used share when known) from kv-core not answering', () => {
     const refusing = (usedRatio: number | null): AlertFigure => ({ kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio });
     expect(alertText('en', alertMessage('en', refusing(0.995), 'firing', T0))).toBe('Alert: kv-core is refusing writes\nSeen from the worker; 99% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
@@ -361,16 +539,16 @@ describe('sending an alert', () => {
   it('posts the text to the Telegram chat and the JSON to the webhook', async () => {
     const { calls, fetch } = fakeFetch();
     const { lines, log } = captureLog();
-    const results = await sendAlert(both, alertMessage('en', { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] }, 'firing', T0), { fetch, log });
+    const results = await sendAlert(both, alertMessage('en', { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }], late: [] }, 'firing', T0), { fetch, log });
     expect(results).toEqual([
       { channel: 'telegram', ok: true, code: null },
       { channel: 'webhook', ok: true, code: null },
     ]);
     expect(calls).toHaveLength(2);
     expect(calls[0]!.url).toBe(`https://api.telegram.org/bot${TOKEN}/sendMessage`);
-    expect(calls[0]!.body).toEqual({ chat_id: CHAT, text: 'Alert: Too few partitions made ahead\nmessages: 1 ahead\nTime: 14/12/2026, 10:00 UTC', disable_web_page_preview: true });
+    expect(calls[0]!.body).toEqual({ chat_id: CHAT, text: 'Alert: Partition upkeep is behind\nmessages: 1 ahead\nTime: 14/12/2026, 10:00 UTC', disable_web_page_preview: true });
     expect(calls[1]!.url).toBe(HOOK);
-    expect(calls[1]!.body).toEqual({ kind: 'partitions', state: 'firing', title: 'Too few partitions made ahead', detail: 'messages: 1 ahead', at: '2026-12-14T10:00:00.000Z' });
+    expect(calls[1]!.body).toEqual({ kind: 'partitions', state: 'firing', title: 'Partition upkeep is behind', detail: 'messages: 1 ahead', at: '2026-12-14T10:00:00.000Z' });
     expect(lines).toEqual([]);
   });
 
@@ -511,8 +689,11 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     clock = T0;
     db = {
       backup: { newest: { outcome: backupOutcome.code('done'), finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - HOUR },
+      oldestBackupMs: T0 - 2 * DAY,
       drill: null,
-      partitions: [{ parent: 'messages', ahead: 3 }],
+      partitions: [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 0 }],
+      playUnacknowledged: 0,
+      freezeMaxAge: 200_000_000,
     };
     await beat();
   });
@@ -600,7 +781,7 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(await minutes(a, 1)).toEqual([[{ kind: 'partitions', state: 'cleared', delivered: true }]]);
     expect(await redis.exists(keys.alertSent('partitions'))).toBe(0);
     expect(await minutes(a, 1)).toEqual([[]]);
-    expect(texts(calls)).toEqual(['Alert: Too few partitions made ahead', 'Alert: Too few partitions made ahead', 'Resolved: Too few partitions made ahead']);
+    expect(texts(calls)).toEqual(['Alert: Partition upkeep is behind', 'Alert: Partition upkeep is behind', 'Resolved: Partition upkeep is behind']);
     expect((await a.status(clock)).kinds.find((k) => k.kind === 'partitions')!.state).toBe('fine');
   });
 
@@ -708,6 +889,189 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'reports_overdue', state: 'cleared', delivered: true }]]);
     // The figure comes from Valkey: the one statement a check is all the database is asked.
     expect(readDb).toHaveBeenCalledTimes(3 + 3 * ALERT_CLEAR_AFTER_CHECKS);
+  });
+
+  it('sends db_down once the database read failed on 3 checks in a row, without the database, and clears once reads answer again', async () => {
+    let failing = false;
+    const readDb = vi.fn(() => (failing ? Promise.reject(new Error('connection refused')) : Promise.resolve(db)));
+    const { checker: a, calls, lines } = checker({ readDb });
+    db.partitions = [{ parent: 'messages', ahead: 1 }];
+    expect((await a.tick()).sent).toEqual([{ kind: 'partitions', state: 'firing', delivered: true }]);
+    failing = true;
+    expect(await minutes(a, ALERT_DB_DOWN_CHECKS - 1)).toEqual([[], []]);
+    expect(await redis.hget(keys.alertState(), 'db:fails')).toBe(String(ALERT_DB_DOWN_CHECKS - 1));
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'db_down', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text'])).toBe('Alert: The database is not answering\nNo answer on 3 checks in a row\nTime: 14/12/2026, 10:03 UTC');
+    // The database's kinds stay as they were while it does not answer: partitions does not clear.
+    db.partitions = [{ parent: 'messages', ahead: 3 }];
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
+    const down = await a.status(clock);
+    expect(down.kinds.find((k) => k.kind === 'partitions')!.state).toBe('firing');
+    expect(down.kinds.find((k) => k.kind === 'db_down')!.state).toBe('firing');
+    // A read answers: the run ends at once; the clear follows 5 fine checks, as for every kind (partitions clears with it).
+    failing = false;
+    const back = await minutes(a, ALERT_CLEAR_AFTER_CHECKS);
+    expect(await redis.hget(keys.alertState(), 'db:fails')).toBe('0');
+    expect(back.slice(0, 4)).toEqual([[], [], [], []]);
+    expect(back[4]!.map((s) => s.kind).sort()).toEqual(['db_down', 'partitions']);
+    expect(back[4]!.every((s) => s.state === 'cleared' && s.delivered)).toBe(true);
+    // Two failures then an answer: no alert, the count starts again.
+    failing = true;
+    expect(await minutes(a, ALERT_DB_DOWN_CHECKS - 1)).toEqual([[], []]);
+    failing = false;
+    expect(await minutes(a, 1)).toEqual([[]]);
+    failing = true;
+    expect(await minutes(a, ALERT_DB_DOWN_CHECKS - 1)).toEqual([[], []]);
+    expect(texts(calls).filter((t) => t?.includes('database'))).toEqual(['Alert: The database is not answering', 'Resolved: The database is not answering']);
+    expect(JSON.stringify(lines)).not.toContain('connection refused');
+  });
+
+  it('sends write_behind_stuck from the consumers\' record (ops:wb) and the stream, and clears when none holds', async () => {
+    const { checker: a, calls } = checker();
+    const record = keys.opsWriteBehind('msg');
+    const today = utcDay(clock);
+    // A quiet record: fine.
+    await redis.hset(record, { deliveries: '0', flushedAt: String(clock - MIN) });
+    expect((await a.tick()).sent).toEqual([]);
+    // An entry delivered 9 times, then 10.
+    await redis.hset(record, 'deliveries', String(ALERT_WB_DELIVERIES_LINE - 1));
+    expect(await minutes(a, 1)).toEqual([[]]);
+    await redis.hset(record, 'deliveries', String(ALERT_WB_DELIVERIES_LINE));
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'write_behind_stuck', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: A write-behind stream is stuck', 'msg: an entry delivered 10 times']);
+    await redis.hset(record, 'deliveries', '0');
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'write_behind_stuck', state: 'cleared', delivered: true }]]);
+    // A shortfall counted yesterday does not count; one today does.
+    await redis.hset(record, `shortfall:${utcDay(clock - DAY)}`, '7');
+    expect(await minutes(a, 1)).toEqual([[]]);
+    await redis.hincrby(record, `shortfall:${today}`, 2);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'write_behind_stuck', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('msg: 2 rows missing from batches today');
+    await redis.hdel(record, `shortfall:${today}`);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'write_behind_stuck', state: 'cleared', delivered: true }]]);
+    // An entry waiting 10 minutes: fine while a flush ran within 5 minutes, stuck once the last flush is older.
+    const stream = keys.stream('like');
+    await redis.xgroup('CREATE', stream, 'pg', '0', 'MKSTREAM');
+    await redis.xadd(stream, `${clock - 10 * MIN}-0`, 'f', 'x');
+    await redis.hset(keys.opsWriteBehind('like'), { deliveries: '0', flushedAt: String(clock - ALERT_WB_FLUSH_LATE_MS + MIN) });
+    expect(await minutes(a, 1)).toEqual([[]]);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'write_behind_stuck', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('like: 1 waiting, last flush 6 min ago');
+    // Written and acknowledged: nothing waits, it clears.
+    const read = (await redis.xreadgroup('GROUP', 'pg', 'c1', 'COUNT', 10, 'STREAMS', stream, '>')) as [string, [string, string[]][]][];
+    await redis.xack(stream, 'pg', ...read[0]![1].map(([id]) => id));
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'write_behind_stuck', state: 'cleared', delivered: true }]]);
+  });
+
+  it('keeps a write_behind_stuck episode the stale part started while the waiting cannot be read: no clear on 5 checks', async () => {
+    const { checker: a, calls } = checker();
+    const stream = keys.stream('like');
+    await redis.xgroup('CREATE', stream, 'pg', '0', 'MKSTREAM');
+    await redis.xadd(stream, `${clock - 10 * MIN}-0`, 'f', 'x');
+    await redis.hset(keys.opsWriteBehind('like'), { deliveries: '0', flushedAt: String(clock - 2 * ALERT_WB_FLUSH_LATE_MS) });
+    expect((await a.tick()).sent).toEqual([{ kind: 'write_behind_stuck', state: 'firing', delivered: true }]);
+    // The group goes: the entries' waiting is unknown. No verdict, so no clear however many checks run.
+    await redis.xgroup('DESTROY', stream, 'pg');
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'write_behind_stuck')!.state).toBe('firing');
+    // The stream emptied: nothing waits, it clears after 5 fine checks.
+    await redis.del(stream);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'write_behind_stuck', state: 'cleared', delivered: true }]]);
+    expect(texts(calls)).toEqual(['Alert: A write-behind stream is stuck', 'Resolved: A write-behind stream is stuck']);
+  });
+
+  it('reads each write-behind stream\'s memory, sampled, and a missing stream as unknown', async () => {
+    const { checker: a } = checker();
+    await redis.xadd(keys.stream('msg'), '*', 'f', 'x');
+    const ops = await (a as unknown as { opsRecords(now: number): Promise<{ wb: { name: string; bytes: number | null }[] }> }).opsRecords(clock);
+    expect(ops.wb.map((w) => w.name)).toEqual(['like', 'match', 'msg']);
+    expect(ops.wb.find((w) => w.name === 'msg')!.bytes).toBeGreaterThan(0);
+    expect(ops.wb.find((w) => w.name === 'like')!.bytes).toBeNull();
+  });
+
+  it('reads a stream\'s memory answered with an error as unknown for that stream alone, and still checks the other parts', async () => {
+    const { checker: a } = checker();
+    await redis.xadd(keys.stream('msg'), '*', 'f', 'x');
+    await redis.xadd(keys.stream('like'), '*', 'f', 'x');
+    // msg's MEMORY USAGE goes out without its key: Valkey answers that one with an error.
+    const proto = Object.getPrototypeOf(redis.pipeline()) as { memory: (...args: unknown[]) => unknown };
+    const memory = proto.memory;
+    const spy = vi.spyOn(proto, 'memory').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      return args[1] === keys.stream('msg') ? memory.call(this, 'USAGE') : memory.apply(this, args);
+    });
+    const ops = await (a as unknown as { opsRecords(now: number): Promise<{ wb: { name: string; bytes: number | null }[] }> }).opsRecords(clock);
+    expect(spy).toHaveBeenCalled();
+    expect(ops.wb.find((w) => w.name === 'msg')!.bytes).toBeNull();
+    expect(ops.wb.find((w) => w.name === 'like')!.bytes).toBeGreaterThan(0);
+    // The check goes on: store_ack and write_behind_stuck's other parts get their verdicts.
+    await redis.hset(keys.opsWriteBehind('msg'), 'deliveries', String(ALERT_WB_DELIVERIES_LINE));
+    await redis.hincrby(keys.opsIapAck(), `${utcDay(clock)}:gave_up`, 1);
+    expect((await a.tick()).sent.map((s) => s.kind).sort()).toEqual(['store_ack', 'write_behind_stuck']);
+  });
+
+  it('sends store_ack from the iap worker\'s count of today and the database\'s unacknowledged purchases, and clears when both are 0', async () => {
+    const { checker: a, calls } = checker();
+    const today = utcDay(clock);
+    // Yesterday's count does not hold today.
+    await redis.hset(keys.opsIapAck(), `${utcDay(clock - DAY)}:gave_up`, '4');
+    expect((await a.tick()).sent).toEqual([]);
+    await redis.hincrby(keys.opsIapAck(), `${today}:refused`, 1);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'store_ack', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Play acknowledgements or consumes refused today: 1');
+    // The next UTC day starts with no count: it clears.
+    clock = Date.parse('2026-12-15T00:00:00.000Z');
+    await beat();
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'store_ack', state: 'cleared', delivered: true }]]);
+    // Unacknowledged after 48 h, from the database read.
+    db.playUnacknowledged = 2;
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'store_ack', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Play purchases not acknowledged after 48 h: 2');
+    db.playUnacknowledged = 0;
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'store_ack', state: 'cleared', delivered: true }]]);
+  });
+
+  it('sends partition_xid_age when a partition\'s transaction age is over the server\'s autovacuum_freeze_max_age plus 50 million, and clears under it', async () => {
+    const { checker: a, calls } = checker();
+    const xidKind = async () => (await a.status(clock)).kinds.find((k) => k.kind === 'partition_xid_age')!;
+    // No read yet: the card has no line to show.
+    expect((await xidKind()).line).toBeNull();
+    db.freezeMaxAge = 200_000_000;
+    db.partitions = [{ parent: 'messages', ahead: 3, xidAge: 249_000_000 }];
+    expect((await a.tick()).sent).toEqual([]);
+    expect(await xidKind()).toMatchObject({ state: 'fine', line: 250_000_000 });
+    db.partitions = [{ parent: 'messages', ahead: 3, xidAge: 250_000_001 }];
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'partition_xid_age', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: Autovacuum is not keeping up', 'Transaction age over 250 million: messages 250 million']);
+    // The server's setting raised to 400 million: the same age is under the new line, so it clears, and the card shows the new line.
+    db.freezeMaxAge = 400_000_000;
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'partition_xid_age', state: 'cleared', delivered: true }]]);
+    expect(await xidKind()).toMatchObject({ state: 'fine', line: 450_000_000 });
+  });
+
+  it('sends partitions when a parent holds a partition more than 2 days past its drop time, and clears once it is dropped', async () => {
+    const { checker: a, calls } = checker();
+    // A day late: fine.
+    db.partitions = [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: DAY }];
+    expect((await a.tick()).sent).toEqual([]);
+    // Three days late: it fires, naming the parent and the days.
+    db.partitions = [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 3 * DAY }];
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'partitions', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: Partition upkeep is behind', 'messages: a partition kept 3 days past its drop time']);
+    // Dropped: nothing past its drop time, it clears after 5 fine checks.
+    db.partitions = [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 0 }];
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'partitions', state: 'cleared', delivered: true }]]);
+    expect(texts(calls)).toEqual(['Alert: Partition upkeep is behind', 'Resolved: Partition upkeep is behind']);
+  });
+
+  it('sends restore_drill when no drill ever ran and the oldest backup run is more than 35 days old', async () => {
+    const { checker: a, calls } = checker();
+    db.oldestBackupMs = clock - RESTORE_DRILL_LATE_MS;
+    expect((await a.tick()).sent).toEqual([]);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'restore_drill', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: The restore drill is failing', 'No restore drill has run yet; backups for 35 days']);
+    // The first drill, done: it clears.
+    db.drill = { outcome: restoreDrillOutcome.code('done'), finishedAtMs: clock };
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'restore_drill', state: 'cleared', delivered: true }]]);
   });
 
   it('remembers the last beat after the beat key is gone', async () => {

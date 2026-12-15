@@ -9,6 +9,7 @@ import {
   adminRoleForUpdate,
   adminRoleHolders,
   adminRoleSetGrants,
+  ALERT_PLAY_ACK_WINDOW_MS,
   alertReads,
   backupRunsRecent,
   createPool,
@@ -30,9 +31,12 @@ import { createTempDatabase, hasDatabase, type TempDatabase } from './support.js
  * the role editor's queries take one statement each. Migration 0061: the
  * backup runs, read by the API group alone and written by no application
  * role, listed newest first with the newest done run in one statement.
- * The alert checker's read: the newest run, the newest done one and the
- * partitions made ahead per registered parent (0 for one without any
- * partition), in one statement.
+ * The alert checker's read: the newest run, the newest done one, the
+ * oldest one, the partitions made ahead per registered parent (0 for one
+ * without any partition) with their oldest transaction age and how far its
+ * oldest partition is past its drop time, the server's
+ * autovacuum_freeze_max_age, and the granted Play purchases still
+ * unacknowledged after 48 hours (started within 30 days), in one statement.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -312,12 +316,40 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       await client.query('DELETE FROM backup_runs');
       const now = Date.now();
       const overview = await partitionsOverview(pool);
-      const expected = [...new Set(overview.map((r) => r.parent))].sort().map((parent) => ({ parent, ahead: overview.filter((r) => r.parent === parent && (r.fromMs ?? 0) > now).length }));
+      /** How far `at` is past the oldest drop time of `own` (0: none past, or none kept). */
+      const lateOf = (own: typeof overview, at: number) => {
+        const drops = own.map((r) => r.dropAfterMs).filter((ms): ms is number => ms !== null);
+        return drops.length === 0 ? 0 : Math.max(0, at - Math.min(...drops));
+      };
+      const parents = [...new Set(overview.map((r) => r.parent))].sort();
+      const expected = parents.map((parent) => {
+        const own = overview.filter((r) => r.parent === parent);
+        return { parent, ahead: own.filter((r) => (r.fromMs ?? 0) > now).length, xidAge: Math.max(0, ...own.map((r) => r.xidAge)), lateMs: lateOf(own, now) };
+      });
       expect(expected.find((p) => p.parent === 'likes')?.ahead).toBe(4);
+      expect(expected.every((p) => p.xidAge > 0)).toBe(true);
+      // Freshly made: nothing past its drop time.
+      expect(expected.every((p) => p.lateMs === 0)).toBe(true);
+      // The server's setting, read in the same statement as the ages.
+      const freezeMaxAge = Number(await scalar<string>('SHOW autovacuum_freeze_max_age'));
 
       await client.query('DELETE FROM restore_drills');
       const empty = await counted(() => alertReads(pool, now));
-      expect(empty).toEqual({ value: { newestBackup: null, lastDoneMs: null, ahead: expected, newestDrill: null }, statements: 1 });
+      expect(empty.statements).toBe(1);
+      // The ages move with every transaction: compared apart, as at least what the overview read.
+      const ages = empty.value.ahead.map((p) => p.xidAge);
+      expect(empty.value).toEqual({
+        newestBackup: null,
+        lastDoneMs: null,
+        oldestBackupMs: null,
+        ahead: expected.map((p, i) => ({ ...p, xidAge: ages[i] })),
+        newestDrill: null,
+        playUnacknowledged: 0,
+        freezeMaxAge,
+      });
+      expect(freezeMaxAge).toBeGreaterThan(0);
+      expected.forEach((p, i) => expect(ages[i], p.parent).toBeGreaterThanOrEqual(p.xidAge));
+      const parentsOf = (reads: { ahead: { parent: string; ahead: number }[] }) => reads.ahead.map(({ parent, ahead }) => ({ parent, ahead }));
 
       // A done run two days back, then a failed one yesterday.
       await client.query(
@@ -328,7 +360,15 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       const ms = (outcome: number) => scalar<string>(`SELECT floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS v FROM backup_runs WHERE outcome = $1`, [outcome]);
       const { value, statements } = await counted(() => alertReads(pool, now));
       expect(statements).toBe(1);
-      expect(value).toEqual({ newestBackup: { outcome: 3, finishedMs: Number(await ms(3)) }, lastDoneMs: Number(await ms(0)), ahead: expected, newestDrill: null });
+      expect({ ...value, ahead: parentsOf(value) }).toEqual({
+        newestBackup: { outcome: 3, finishedMs: Number(await ms(3)) },
+        lastDoneMs: Number(await ms(0)),
+        oldestBackupMs: Number(await ms(0)),
+        ahead: parentsOf({ ahead: expected }),
+        newestDrill: null,
+        playUnacknowledged: 0,
+        freezeMaxAge,
+      });
 
       // The newest restore drill, by its key, in the same statement.
       await client.query(
@@ -340,10 +380,12 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       expect(withDrill.value.newestDrill).toEqual({ outcome: 3, finishedMs: Number(drillMs) });
       await client.query('DELETE FROM restore_drills');
 
-      // Seen from a year on, nothing is made ahead any more.
+      // Seen from a year on, nothing is made ahead any more, and each parent with a retention is that far past its oldest drop time.
       const later = await alertReads(pool, now + 400 * DAY_MS);
       expect(later.ahead.every((p) => p.ahead === 0)).toBe(true);
       expect(later.ahead.map((p) => p.parent)).toEqual(expected.map((p) => p.parent));
+      expect(later.ahead.map((p) => p.lateMs)).toEqual(parents.map((parent) => lateOf(overview.filter((r) => r.parent === parent), now + 400 * DAY_MS)));
+      expect(later.ahead.some((p) => p.lateMs > 0)).toBe(true);
       await client.query('DELETE FROM backup_runs');
     });
 
@@ -355,18 +397,142 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
         expect((await partitionsOverview(pool)).some((r) => r.parent === 'alert_probe')).toBe(false);
         const { value, statements } = await counted(() => alertReads(pool, now));
         expect(statements).toBe(1);
-        expect(value.ahead.find((p) => p.parent === 'alert_probe')).toEqual({ parent: 'alert_probe', ahead: 0 });
+        expect(value.ahead.find((p) => p.parent === 'alert_probe')).toEqual({ parent: 'alert_probe', ahead: 0, xidAge: 0, lateMs: 0 });
         expect(value.ahead.map((p) => p.parent)).toEqual(['alert_probe', 'audit_log', 'likes', 'messages']);
         if (roles) {
           const asApi = await withTransaction(pool, async (tx) => {
             await tx.query('SET LOCAL ROLE app_rw');
             return alertReads(tx, now);
           });
-          expect(asApi.ahead).toEqual(value.ahead);
+          expect(asApi.ahead.map(({ parent, ahead }) => ({ parent, ahead }))).toEqual(value.ahead.map(({ parent, ahead }) => ({ parent, ahead })));
         }
       } finally {
         await client.query(`DELETE FROM partitioned_tables WHERE parent = 'alert_probe'`);
         await client.query('DROP TABLE alert_probe');
+      }
+    });
+
+    it('reads how far a parent\'s oldest partition is past its drop time: 3 days, then 1 day once it is dropped, then none', async () => {
+      const now = Date.now();
+      const HOUR_MS = 3_600_000;
+      /** The id bound of a time (as id_floor()). */
+      const idOf = (ms: number) => String((BigInt(ms) - 1_767_225_600_000n) << 22n);
+      await client.query('CREATE TABLE alert_late (id bigint NOT NULL) PARTITION BY RANGE (id)');
+      await client.query(`INSERT INTO partitioned_tables (parent, period, premake, retention) VALUES ('alert_late', 'week', 2, interval '7 days')`);
+      try {
+        // Drop time = the upper bound plus the 7 days' retention: 3 days 2 hours ago, 1 day 2 hours ago, and next week.
+        const bounds = [now - 17 * DAY_MS, now - 10 * DAY_MS - 2 * HOUR_MS, now - 8 * DAY_MS - 2 * HOUR_MS, now + 7 * DAY_MS];
+        for (const [i, name] of ['alert_late_a', 'alert_late_b', 'alert_late_c'].entries()) {
+          await client.query(`CREATE TABLE ${name} PARTITION OF alert_late FOR VALUES FROM (${idOf(bounds[i]!)}) TO (${idOf(bounds[i + 1]!)})`);
+        }
+        const lateNow = async () => {
+          const { value, statements } = await counted(() => alertReads(pool, now));
+          expect(statements).toBe(1);
+          const own = (await partitionsOverview(pool)).filter((r) => r.parent === 'alert_late');
+          const late = value.ahead.find((p) => p.parent === 'alert_late')!.lateMs;
+          expect(late).toBe(Math.max(0, now - Math.min(...own.map((r) => r.dropAfterMs!))));
+          return late;
+        };
+        expect(Math.floor((await lateNow()) / DAY_MS)).toBe(3);
+        await client.query('DROP TABLE alert_late_a');
+        expect(Math.floor((await lateNow()) / DAY_MS)).toBe(1);
+        await client.query('DROP TABLE alert_late_b');
+        expect(await lateNow()).toBe(0);
+        // Every application group reads it.
+        if (roles) {
+          const asApi = await withTransaction(pool, async (tx) => {
+            await tx.query('SET LOCAL ROLE app_rw');
+            return alertReads(tx, now + 30 * DAY_MS);
+          });
+          expect(asApi.ahead.find((p) => p.parent === 'alert_late')!.lateMs).toBeGreaterThan(2 * DAY_MS);
+        }
+      } finally {
+        await client.query(`DELETE FROM partitioned_tables WHERE parent = 'alert_late'`);
+        await client.query('DROP TABLE alert_late');
+      }
+    });
+  });
+
+  describe('alertReads, the Play purchases still unacknowledged', () => {
+    it('counts granted Play purchases neither acknowledged nor consumed 48 hours after their start, on the owed index, read by the API group too', async () => {
+      const user = await scalar<string>(`INSERT INTO users (id, birth_date, status, gender, onboarding_step, country) VALUES (id_next(), '1994-01-01', 3, 2, 30, 'IR') RETURNING id::text AS v`);
+      const sub = (store: number) => scalar<number>(`SELECT id AS v FROM store_products WHERE store = $1 AND kind = 1 LIMIT 1`, [store]);
+      const playSub = await sub(1);
+      const bazaarSub = await sub(2);
+      const pack = await scalar<number>(
+        `INSERT INTO store_products (store, kind, grant_item, grant_qty, product_id) VALUES (1, 2, 1, 5, 'alert.probe.pack') RETURNING id AS v`,
+      );
+      const now = Date.now();
+      const purchase = async (
+        tag: string,
+        p: { store?: number; kind?: number; state: number; product: number; hoursAgo: number; acknowledged?: boolean; consumed?: boolean; owner?: boolean },
+      ) => {
+        const kind = p.kind ?? 1;
+        await client.query(
+          `INSERT INTO store_purchases (id, user_id, purchased_at, expires_at, acknowledged_at, consumed_at, product_ref, store, kind, state, token_hash, token)
+           VALUES (id_next(), $1, to_timestamp($2::double precision / 1000), CASE WHEN $3::smallint = 1 THEN now() + interval '20 days' END,
+                   CASE WHEN $4 THEN now() END, CASE WHEN $5 THEN now() END, $6, $7, $3, $8, sha256(convert_to($9, 'UTF8')), $9)`,
+          [p.owner === false ? null : user, now - p.hoursAgo * 3_600_000, kind, p.acknowledged ?? false, p.consumed ?? false, p.product, p.store ?? 1, p.state, `alert-probe-${tag}`],
+        );
+      };
+      try {
+        // Counted: an active Play subscription and a purchased Play pack, both past 48 hours.
+        await purchase('sub-late', { state: 2, product: playSub, hoursAgo: 49 });
+        await purchase('grace-late', { state: 4, product: playSub, hoursAgo: 72 });
+        await purchase('pack-late', { kind: 2, state: 12, product: pack, hoursAgo: 49 });
+        // Counted: within the 30 days read.
+        await purchase('sub-month', { state: 2, product: playSub, hoursAgo: 29 * 24 });
+        // Not counted: within 48 hours, acknowledged, consumed, Bazaar, not granting, or nobody's yet.
+        await purchase('sub-recent', { state: 2, product: playSub, hoursAgo: 47 });
+        await purchase('sub-acked', { state: 2, product: playSub, hoursAgo: 49, acknowledged: true });
+        await purchase('pack-consumed', { kind: 2, state: 10, product: pack, hoursAgo: 49, consumed: true, acknowledged: true });
+        await purchase('bazaar', { store: 2, state: 2, product: bazaarSub, hoursAgo: 49 });
+        await purchase('expired', { state: 7, product: playSub, hoursAgo: 49 });
+        await purchase('on-hold', { state: 5, product: playSub, hoursAgo: 49 });
+        await purchase('pending', { state: 1, product: playSub, hoursAgo: 49 });
+        await purchase('unclaimed', { state: 11, product: playSub, hoursAgo: 49, owner: false });
+        // Not counted: started over 30 days ago (the read stays bounded).
+        await purchase('sub-old', { state: 2, product: playSub, hoursAgo: 31 * 24 });
+        expect(ALERT_PLAY_ACK_WINDOW_MS).toBe(30 * DAY_MS);
+
+        const { value, statements } = await counted(() => alertReads(pool, now));
+        expect(statements).toBe(1);
+        expect(value.playUnacknowledged).toBe(4);
+        // Seen 2 days earlier, only the month-old ones were past 48 hours, the 31-day one then within the 30 days.
+        expect((await alertReads(pool, now - 2 * DAY_MS)).playUnacknowledged).toBe(2);
+        if (roles) {
+          const asApi = await withTransaction(pool, async (tx) => {
+            await tx.query('SET LOCAL ROLE app_rw');
+            return alertReads(tx, now);
+          });
+          expect(asApi.playUnacknowledged).toBe(4);
+        }
+
+        // The statement reads the purchases through the owed index (its predicate repeated), never the table.
+        let statement: { text: string; values?: unknown[] } | null = null;
+        await alertReads(
+          {
+            query: (config) => {
+              statement = { text: config.text, values: config.values as unknown[] };
+              return pool.query(config);
+            },
+          },
+          now,
+        );
+        await client.query('BEGIN');
+        try {
+          await client.query('SET LOCAL enable_seqscan = off');
+          const { rows } = await client.query<{ 'QUERY PLAN': unknown }>(`EXPLAIN (FORMAT JSON) ${statement!.text}`, statement!.values);
+          const plan = JSON.stringify(rows[0]!['QUERY PLAN']);
+          expect(plan).toContain('store_purchases_owed_idx');
+          expect(plan).not.toMatch(/"Seq Scan"[^}]*"Relation Name":"store_purchases"/);
+        } finally {
+          await client.query('ROLLBACK');
+        }
+      } finally {
+        await client.query(`DELETE FROM store_purchases WHERE token LIKE 'alert-probe-%'`);
+        await client.query(`DELETE FROM store_products WHERE product_id = 'alert.probe.pack'`);
+        await client.query('DELETE FROM users WHERE id = $1', [user]);
       }
     });
   });

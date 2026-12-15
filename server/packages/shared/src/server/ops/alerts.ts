@@ -2,14 +2,20 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
   ALERT_JOBS_FAILED_WINDOW_MS,
   ALERT_KV_MEMORY_LINE,
+  ALERT_PARTITION_XID_AGE_MARGIN,
   ALERT_PARTITIONS_AHEAD_MIN,
+  ALERT_PARTITION_DROP_LATE_MS,
   ALERT_REPORTS_OVERDUE_LINE,
   ALERT_STREAM_LAG_CHECKS,
   ALERT_STREAM_WAITING_LINE,
+  ALERT_WB_DELIVERIES_LINE,
+  ALERT_WB_FLUSH_LATE_MS,
+  ALERT_WB_STREAM_BYTES_LINE,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
   RESTORE_DRILL_LATE_MS,
@@ -22,15 +28,25 @@ import {
 import { wireTime } from '../../api/common.js';
 import { backupOutcome, restoreDrillOutcome } from '../../codes.js';
 import { defaultFetch, discardBody, fetchWithTimeout, networkErrorCode, type Fetch } from '../clients/http.js';
-import type { KeyBuilder } from '../kv/keys.js';
+import { utcDay, type KeyBuilder } from '../kv/keys.js';
 import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
 
 /** The live snapshot's open reports past their answer time, read on their own. */
 const OVERDUE_FIGURE = z.object({ db: z.object({ reportsOverdue: statsLiveSnapshotSchema.shape.db.shape.reportsOverdue }) });
-import { alertMessage, alertTestMessage, alertText, type AlertFigure, type AlertLocale, type AlertMessage, type AlertState, type KvDownReason } from './alertTexts.js';
+import {
+  alertMessage,
+  alertTestMessage,
+  alertText,
+  type AlertFigure,
+  type AlertLocale,
+  type AlertMessage,
+  type AlertState,
+  type KvDownReason,
+  type WriteBehindStuck,
+} from './alertTexts.js';
 import { readKvCopy, type KvCopyRecord } from './kvCopy.js';
 import { activeQueueNames, jobNameOfId } from './policy.js';
-import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
+import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } from './streams.js';
 
 /**
  * Operational alerts: a few conditions that need someone now go to the
@@ -44,11 +60,20 @@ import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
  * worker's beat, `INFO memory`, the write-behind streams and their dead
  * letters, the queues' failed sets, the worker's live stats snapshot
  * (`stats:live`: the open reports past their answer time), the newest
- * kv-core copy run (`ops:kvbackup`) (Valkey), and one statement a minute for
- * the newest backup run, the newest restore drill and the partitions made
- * ahead (`readDb`). A read that fails, and a snapshot that is missing or
- * lacks the figure, leave their kinds as they were (backup needs both its
- * reads).
+ * kv-core copy run (`ops:kvbackup`), the write-behind consumers' records
+ * (`ops:wb:<stream>`) with each stream's sampled memory and today's Play
+ * acknowledgements that ended without one (`ops:iap:ack`) (Valkey), and one
+ * statement a minute for the newest and oldest backup runs, the newest
+ * restore drill, the partitions made ahead with their oldest transaction
+ * age and how long they are past their drop time, the server's
+ * autovacuum_freeze_max_age, and the granted Play
+ * purchases still not acknowledged (`readDb`, on a pool of its own in each
+ * process, so a busy main pool is not a database that does not answer). A
+ * read that fails, and a snapshot that is missing or lacks the figure, leave
+ * their kinds as they were (backup and store_ack need both their reads); a
+ * database read that fails on 3 checks in a row is `db_down` itself, sent
+ * like any kind (the channels come from the environment and the state lives
+ * in kv-core).
  *
  * A kind is sent when it starts, again when its `alert:sent:<kind>` (6 h)
  * is gone while it holds, and once when it clears (after 5 fine checks in a
@@ -317,10 +342,15 @@ export function withKvCopy(database: AlertVerdict, kvCopy: { why: 'failed' | 'ke
 
 /**
  * restore_drill: the newest drill did not end done, or it ended more than
- * 35 days ago (exactly 35 days is still fine). No drill ever: fine.
+ * 35 days ago (exactly 35 days is still fine). No drill ever: fires only
+ * while the oldest backup run is more than 35 days old (backups taken that
+ * long and no drill: the monthly task is missing).
  */
-export function restoreDrillVerdict(newest: { outcome: number; finishedAtMs: number } | null, nowMs: number): AlertVerdict {
-  if (newest === null) return fine;
+export function restoreDrillVerdict(newest: { outcome: number; finishedAtMs: number } | null, nowMs: number, oldestBackupMs: number | null = null): AlertVerdict {
+  if (newest === null) {
+    const backupsAgoMs = oldestBackupMs === null ? 0 : nowMs - oldestBackupMs;
+    return backupsAgoMs > RESTORE_DRILL_LATE_MS ? { firing: true, figure: { kind: 'restore_drill', why: 'never', backupsAgoMs } } : fine;
+  }
   const agoMs = Math.max(0, nowMs - newest.finishedAtMs);
   if (newest.outcome !== restoreDrillOutcome.code('done')) {
     // A code the table does not know reads as its worst: the restore failed.
@@ -346,10 +376,15 @@ export function streamLagVerdict(streams: readonly { name: string; checks: numbe
   return lagging.length > 0 ? { firing: true, figure: { kind: 'stream_lag', streams: lagging.map((s) => ({ name: s.name, waiting: s.waiting! })) } } : fine;
 }
 
-/** partitions: a registered parent with fewer than 2 partitions starting after now. */
-export function partitionsVerdict(parents: readonly { parent: string; ahead: number }[]): AlertVerdict {
-  const short = parents.filter((p) => p.ahead < ALERT_PARTITIONS_AHEAD_MIN);
-  return short.length > 0 ? { firing: true, figure: { kind: 'partitions', parents: short } } : fine;
+/**
+ * partitions: a registered parent with fewer than 2 partitions starting after
+ * now, or holding a partition more than 2 days past its drop time (whole days
+ * late in the figure). A parent read without its lateness has none.
+ */
+export function partitionsVerdict(parents: readonly { parent: string; ahead: number; lateMs?: number | undefined }[]): AlertVerdict {
+  const short = parents.filter((p) => p.ahead < ALERT_PARTITIONS_AHEAD_MIN).map((p) => ({ parent: p.parent, ahead: p.ahead }));
+  const late = parents.filter((p) => (p.lateMs ?? 0) > ALERT_PARTITION_DROP_LATE_MS).map((p) => ({ parent: p.parent, days: Math.floor(p.lateMs! / 86_400_000) }));
+  return short.length > 0 || late.length > 0 ? { firing: true, figure: { kind: 'partitions', parents: short, late } } : fine;
 }
 
 /** jobs_failed: more than 20 failed jobs of one name in the last 10 minutes. */
@@ -361,6 +396,100 @@ export function jobsFailedVerdict(groups: readonly { queue: string; name: string
 /** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
 export function reportsOverdueVerdict(count: number): AlertVerdict {
   return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
+}
+
+/** db_down: the checker's database read failed on 3 checks in a row (`checks`: the run so far, this one included). */
+export function dbDownVerdict(checks: number): AlertVerdict {
+  return checks >= ALERT_DB_DOWN_CHECKS ? { firing: true, figure: { kind: 'db_down', checks } } : fine;
+}
+
+/** One write-behind stream as the checker reads it. */
+export interface WriteBehindReading {
+  name: string;
+  /** The consumers' record (`ops:wb:<stream>`): the highest delivery count of a pending entry (null: not recorded). */
+  deliveries: number | null;
+  /** Rows missing from a batch's insert, counted today (UTC). */
+  shortfallToday: number;
+  /** The last flush (null: not recorded). */
+  flushedAtMs: number | null;
+  /** Entries still to be written (null: unknown). */
+  waiting: number | null;
+  /** How long the oldest of them has waited (null: unknown). */
+  lagMs: number | null;
+  /** `MEMORY USAGE`, sampled (null: the stream does not exist). */
+  bytes: number | null;
+}
+
+/**
+ * write_behind_stuck, per stream: an entry still pending was delivered 10
+ * times or more; rows went missing from a batch today; entries have waited
+ * over 5 minutes while the last flush is older than 5 minutes (or none is
+ * recorded), so an entry that just arrived on a quiet stream is not one; or
+ * the stream holds more than 1 GiB. A stream whose waiting entries cannot be
+ * read (waiting unknown, or entries waiting with no age) leaves that part
+ * unknown: with no part holding on any stream, no verdict (null), so the
+ * kind stays as it was.
+ */
+export function writeBehindStuckVerdict(streams: readonly WriteBehindReading[], nowMs: number): AlertVerdict | null {
+  const stuck: WriteBehindStuck[] = [];
+  let unknown = false;
+  for (const s of streams) {
+    const found: WriteBehindStuck = { name: s.name };
+    if (s.deliveries !== null && s.deliveries >= ALERT_WB_DELIVERIES_LINE) found.deliveries = s.deliveries;
+    if (s.shortfallToday > 0) found.shortfall = s.shortfallToday;
+    const flushAgoMs = s.flushedAtMs === null ? null : Math.max(0, nowMs - s.flushedAtMs);
+    if (s.waiting === null || (s.waiting > 0 && s.lagMs === null)) unknown = true;
+    else if (s.waiting > 0 && s.lagMs !== null && s.lagMs > ALERT_WB_FLUSH_LATE_MS && (flushAgoMs === null || flushAgoMs > ALERT_WB_FLUSH_LATE_MS)) {
+      found.stale = { waiting: s.waiting, flushAgoMs };
+    }
+    if (s.bytes !== null && s.bytes > ALERT_WB_STREAM_BYTES_LINE) found.bytes = s.bytes;
+    if (Object.keys(found).length > 1) stuck.push(found);
+  }
+  if (stuck.length > 0) return { firing: true, figure: { kind: 'write_behind_stuck', streams: stuck } };
+  return unknown ? null : fine;
+}
+
+/**
+ * The entries a write-behind stream still has to write, for
+ * write_behind_stuck: pending plus undelivered, or pending alone when
+ * Valkey cannot tell the undelivered count; a stream that does not exist
+ * holds none; entries on a stream without its group: unknown (null).
+ */
+export function writeBehindWaiting(health: Pick<StreamHealth, 'group' | 'length' | 'pending' | 'undelivered'>): number | null {
+  if (!health.group) return health.length === 0 ? 0 : null;
+  return streamWaiting(health) ?? health.pending;
+}
+
+/**
+ * store_ack: a Play acknowledgement or consume ended gave_up or refused
+ * today (UTC, the iap worker's count), or a granted Play purchase is still
+ * not acknowledged 48 h after its start (the database's count).
+ */
+export function storeAckVerdict(today: { gaveUp: number; refused: number }, unacknowledged: number): AlertVerdict {
+  return today.gaveUp > 0 || today.refused > 0 || unacknowledged > 0
+    ? { firing: true, figure: { kind: 'store_ack', gaveUp: today.gaveUp, refused: today.refused, unacknowledged } }
+    : fine;
+}
+
+/** partition_xid_age's line: the server's `autovacuum_freeze_max_age` plus 50 million. */
+export function partitionXidAgeLine(freezeMaxAge: number): number {
+  return freezeMaxAge + ALERT_PARTITION_XID_AGE_MARGIN;
+}
+
+/**
+ * partition_xid_age: a partition's `age(relfrozenxid)` above the server's
+ * `autovacuum_freeze_max_age` plus 50 million (per parent, its oldest).
+ * Autovacuum freezes a table once its age passes that setting, so a closed
+ * partition below it is normal; this far over it, autovacuum is not keeping
+ * up. The figure carries the line.
+ */
+export function partitionXidAgeVerdict(parents: readonly { parent: string; xidAge?: number | undefined }[], freezeMaxAge: number): AlertVerdict {
+  const line = partitionXidAgeLine(freezeMaxAge);
+  const old = parents
+    .filter((p) => (p.xidAge ?? 0) > line)
+    .map((p) => ({ parent: p.parent, xidAge: p.xidAge! }))
+    .sort((a, b) => b.xidAge - a.xidAge);
+  return old.length > 0 ? { firing: true, figure: { kind: 'partition_xid_age', parents: old, line } } : fine;
 }
 
 /** The stored half of a kind's transition: what to send now, given its verdict. */
@@ -422,10 +551,38 @@ function afterSend(step: AlertStep, delivered: boolean, nowMs: number): AlertEnt
 export interface AlertDbReads {
   /** The newest backup run (null: none), and when the newest done one finished. */
   backup: { newest: { outcome: number; finishedAtMs: number } | null; lastDoneMs: number | null };
+  /** When the oldest backup run still recorded finished (null: none). */
+  oldestBackupMs: number | null;
   /** The newest restore drill (null: none). */
   drill: { outcome: number; finishedAtMs: number } | null;
-  /** Partitions starting after now, per registered parent (one without any partition: 0). */
-  partitions: readonly { parent: string; ahead: number }[];
+  /** Partitions starting after now, per registered parent (one without any partition: 0), its partitions' oldest `age(relfrozenxid)`, and how long its oldest partition is past its drop time (0: none). */
+  partitions: readonly { parent: string; ahead: number; xidAge?: number | undefined; lateMs?: number | undefined }[];
+  /** Granted Play purchases not acknowledged 48 h after their start (capped). */
+  playUnacknowledged: number;
+  /** The server's `autovacuum_freeze_max_age`, read with the partitions' ages. */
+  freezeMaxAge: number;
+}
+
+/** The database package's answer to `system.alertReads`, as the checker takes it. */
+export interface AlertDbRow {
+  newestBackup: { outcome: number; finishedMs: number } | null;
+  lastDoneMs: number | null;
+  oldestBackupMs: number | null;
+  ahead: readonly { parent: string; ahead: number; xidAge: number; lateMs: number }[];
+  newestDrill: { outcome: number; finishedMs: number } | null;
+  playUnacknowledged: number;
+  freezeMaxAge: number;
+}
+
+export function alertDbReadsOf(row: AlertDbRow): AlertDbReads {
+  return {
+    backup: { newest: row.newestBackup && { outcome: row.newestBackup.outcome, finishedAtMs: row.newestBackup.finishedMs }, lastDoneMs: row.lastDoneMs },
+    oldestBackupMs: row.oldestBackupMs,
+    drill: row.newestDrill && { outcome: row.newestDrill.outcome, finishedAtMs: row.newestDrill.finishedMs },
+    partitions: row.ahead,
+    playUnacknowledged: row.playUnacknowledged,
+    freezeMaxAge: row.freezeMaxAge,
+  };
 }
 
 export interface AlertCheckerOptions {
@@ -436,7 +593,7 @@ export interface AlertCheckerOptions {
   queuePrefix: string;
   /** Which kind of process this is (kv_down's text says it). */
   role: 'api' | 'worker';
-  /** The newest backup run, the newest restore drill and the partitions made ahead, in one statement. */
+  /** The newest and oldest backup runs, the newest restore drill, the partitions and the unacknowledged Play purchases, in one statement. */
   readDb(nowMs: number): Promise<AlertDbReads>;
   log: AlertLog;
   fetch?: Fetch | undefined;
@@ -528,6 +685,12 @@ const STREAM_ID = /^([0-9]{1,15})-[0-9]{1,20}$/;
 const CHECKED = alertKinds.filter((kind): kind is Exclude<AlertKind, 'kv_down'> => kind !== 'kv_down');
 /** `alert:state`'s field for when the checker first saw no backup run at all. */
 const BACKUP_EMPTY_FIELD = 'backup:empty';
+/** `alert:state`'s field for the checks in a row whose database read failed. */
+const DB_FAILS_FIELD = 'db:fails';
+/** `alert:state`'s field for partition_xid_age's line as last read (the card shows it). */
+const XID_LINE_FIELD = 'xid:line';
+/** `MEMORY USAGE` samples per stream. */
+const STREAM_MEMORY_SAMPLES = 5;
 
 type Reading<T> = { ok: true; value: T } | { ok: false };
 const settle = <T>(promise: Promise<T>): Promise<Reading<T>> =>
@@ -739,7 +902,7 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, kvCopy, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, db] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
@@ -747,6 +910,7 @@ export class AlertChecker {
       settle(this.kv(this.failedGroups(now))),
       settle(this.kv(redis.get(keys.statsLive()))),
       settle(this.kv(readKvCopy(redis, keys))),
+      settle(this.kv(this.opsRecords(now))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
     ]);
 
@@ -803,7 +967,26 @@ export class AlertChecker {
       // The kv-core copies' part needs its own read: without it, backup stays as it was.
       if (kvCopy.ok) verdicts.set('backup', withKvCopy(backupVerdict(newest, lastDoneMs, now, emptySince), kvCopyVerdict(kvCopy.value, now), lastDoneMs, now));
       verdicts.set('partitions', partitionsVerdict(db.value.partitions));
-      verdicts.set('restore_drill', restoreDrillVerdict(db.value.drill, now));
+      verdicts.set('restore_drill', restoreDrillVerdict(db.value.drill, now, db.value.oldestBackupMs));
+      verdicts.set('partition_xid_age', partitionXidAgeVerdict(db.value.partitions, db.value.freezeMaxAge));
+      const xidLine = String(partitionXidAgeLine(db.value.freezeMaxAge));
+      if (stored.state[XID_LINE_FIELD] !== xidLine) writes.push(['hset', stateKey, XID_LINE_FIELD, xidLine]);
+      if (ops.ok) verdicts.set('store_ack', storeAckVerdict(ops.value.iapAck, db.value.playUnacknowledged));
+    }
+    // db_down: the run of failed database reads, kept in kv-core so another holder carries it on; a read that answers ends it.
+    const dbFails = db.ok ? 0 : Math.min((msOf(stored.state[DB_FAILS_FIELD]) ?? 0) + 1, 1_000_000);
+    if (String(dbFails) !== (stored.state[DB_FAILS_FIELD] ?? '0')) writes.push(['hset', stateKey, DB_FAILS_FIELD, String(dbFails)]);
+    verdicts.set('db_down', dbDownVerdict(dbFails));
+    if (ops.ok) {
+      // A stream's waiting entries and their age come from the streams' read; without it they are unknown, and
+      // with no other part holding the kind stays as it was.
+      const health = streams.ok ? streams.value : [];
+      const readings = ops.value.wb.map((record) => {
+        const s = health.find((h) => h.name === record.name);
+        return { ...record, waiting: s === undefined ? null : writeBehindWaiting(s), lagMs: s?.lagMs ?? null };
+      });
+      const verdict = writeBehindStuckVerdict(readings, now);
+      if (verdict !== null) verdicts.set('write_behind_stuck', verdict);
     }
 
     const steps: { kind: AlertKind; step: AlertStep; message: AlertMessage | null }[] = [];
@@ -865,6 +1048,45 @@ export class AlertChecker {
       newest[name] = match ? Number(match[1]) : null;
     });
     return newest;
+  }
+
+  /**
+   * The ops records in one pipeline: each write-behind stream's consumer
+   * record (`ops:wb:<stream>`) and sampled memory, and today's Play
+   * acknowledgements and consumes that ended without one (`ops:iap:ack`).
+   */
+  private async opsRecords(now: number): Promise<{ wb: Omit<WriteBehindReading, 'waiting' | 'lagMs'>[]; iapAck: { gaveUp: number; refused: number } }> {
+    const { redis, keys } = this.options;
+    const day = utcDay(now);
+    const pipeline = redis.pipeline();
+    for (const name of writeBehindStreams) {
+      pipeline.hgetall(keys.opsWriteBehind(name));
+      pipeline.memory('USAGE', keys.stream(name), 'SAMPLES', STREAM_MEMORY_SAMPLES);
+    }
+    pipeline.hmget(keys.opsIapAck(), `${day}:gave_up`, `${day}:refused`);
+    const replies = (await pipeline.exec()) ?? [];
+    const at = (i: number): unknown => {
+      const [error, value] = replies[i] ?? [new Error('no answer'), null];
+      if (error) throw error;
+      return value;
+    };
+    // A stream's memory that does not answer (an error reply) is unknown for that stream alone.
+    const bytesAt = (i: number): number | null => {
+      const [error, value] = replies[i] ?? [new Error('no answer'), null];
+      return !error && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    };
+    const wb = writeBehindStreams.map((name, i) => {
+      const record = (at(2 * i) ?? {}) as Record<string, string>;
+      return {
+        name,
+        deliveries: msOf(record['deliveries']),
+        shortfallToday: msOf(record[`shortfall:${day}`]) ?? 0,
+        flushedAtMs: msOf(record['flushedAt']),
+        bytes: bytesAt(2 * i + 1),
+      };
+    });
+    const ack = at(2 * writeBehindStreams.length) as (string | null)[];
+    return { wb, iapAck: { gaveUp: msOf(ack[0]) ?? 0, refused: msOf(ack[1]) ?? 0 } };
   }
 
   /** Failed jobs of the last 10 minutes by queue and job name, read only where a queue's window holds more than the line. */
@@ -952,6 +1174,7 @@ export async function readAlertStatus(redis: Redis, keys: KeyBuilder, settings: 
         since: time(entry.since),
         mutedUntil: muteUntil !== null && muteUntil > nowMs ? wireTime(muteUntil) : null,
         lastSentAt: time(entry.sentAt),
+        ...(kind === 'partition_xid_age' ? { line: msOf(state[XID_LINE_FIELD]) } : {}),
       };
     }),
   };

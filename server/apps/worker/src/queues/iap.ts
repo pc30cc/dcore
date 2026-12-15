@@ -24,6 +24,7 @@ import {
   revokeJobSchema,
   rtdnJobSchema,
   subEndJobSchema,
+  utcDay,
   verifiedFromRow,
   ACK_DEADLINE_MS,
   FOLLOW_UP_ATTEMPTS,
@@ -124,6 +125,32 @@ function integrationOf(context: JobContext, store: AppStore): StoreVerifier {
   return verifier;
 }
 
+/** Days of `ops:iap:ack` kept: older fields are deleted at the next count. */
+export const STORE_ACK_DAYS_KEPT = 30;
+
+// KEYS[1] ops:iap:ack; ARGV[1] the field (<YYYYMMDD>:<outcome>), ARGV[2] the oldest day kept (YYYYMMDD).
+const COUNT_ACK_END = `
+redis.call('HINCRBY', KEYS[1], ARGV[1], 1)
+for _, field in ipairs(redis.call('HKEYS', KEYS[1])) do
+  if string.sub(field, 1, 8) < ARGV[2] then redis.call('HDEL', KEYS[1], field) end
+end
+return 1
+`;
+
+/**
+ * Counts a Play acknowledgement or consume that ended without one (the
+ * store refused it, or the retries reached the deadline) in kv-core's
+ * `ops:iap:ack`, per UTC day, for the alert checker's store_ack; fields
+ * older than 30 days go. Counts only; a failed write is logged, never thrown.
+ */
+export async function countStoreAckEnd(context: Pick<JobContext, 'redis' | 'services' | 'log'>, outcome: 'gave_up' | 'refused', now: number): Promise<void> {
+  try {
+    await context.redis.eval(COUNT_ACK_END, 1, context.services.keys.opsIapAck(), `${utcDay(now)}:${outcome}`, utcDay(now - (STORE_ACK_DAYS_KEPT - 1) * 86_400_000));
+  } catch (error) {
+    context.log.warn({ errorKind: error instanceof Error ? error.name : 'unknown', outcome }, 'iap: the acknowledgement count was not recorded');
+  }
+}
+
 async function storeAction(job: Job, context: JobContext, action: 'acknowledged' | 'consumed', now: number): Promise<Outcome> {
   const { services, log } = context;
   const ack = action === 'acknowledged' ? ackJobSchema.parse(job.data) : null;
@@ -146,11 +173,13 @@ async function storeAction(job: Job, context: JobContext, action: 'acknowledged'
     if (error instanceof DelayedError) throw error;
     if (isStoreError(error, 'invalid')) {
       log.error({ err: error, purchaseId: data.purchaseId }, `iap: the store refuses the ${action === 'acknowledged' ? 'acknowledgement' : 'consume'}`);
+      if (data.store === 'play') await countStoreAckEnd(context, 'refused', now);
       return { outcome: 'refused' };
     }
     log.warn({ err: error, purchaseId: data.purchaseId, tries: data.tries }, `iap: ${verb} failed; trying again`);
     if ((await later(job, context, data.tries, deadlineMs, now)) === 'give_up') {
       log.error({ purchaseId: data.purchaseId }, `iap: gave up on the ${action === 'acknowledged' ? 'acknowledgement' : 'consume'} at the deadline`);
+      if (data.store === 'play') await countStoreAckEnd(context, 'gave_up', now);
       return { outcome: 'gave_up' };
     }
     throw error;

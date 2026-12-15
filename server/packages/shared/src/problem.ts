@@ -219,6 +219,8 @@ export const problemExtensions = {
   confirm_required: z.strictObject({ confirmToken: z.string().min(1), category: z.string().min(1) }),
   /** `reason` `contact`: a profile text holds a link, a phone number or an e-mail address; absent for a banned term. */
   text_refused: z.strictObject({ reason: z.enum(['contact']).optional() }),
+  /** `reason` `job_incomplete`: a job title with fewer than 2 letters, only a form of address, or ending with a word that waits for another. */
+  field_invalid: z.strictObject({ reason: z.enum(['job_incomplete']).optional() }),
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
   maintenance: z.strictObject({ message: z.string().optional() }),
