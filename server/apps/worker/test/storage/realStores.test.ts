@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chownSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, watch, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deletePhoto } from '@app/db';
+import { STORAGE_BACKUP_PART_BYTES } from '@app/shared';
 import {
   S3Storage,
   authorizationHeader,
@@ -19,6 +21,7 @@ import {
 } from '@app/shared/server';
 import { DelayedError } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { backupsJob, type BackupsResult } from '../../src/storage/backups.js';
 import { walkJob, type WalkResult } from '../../src/storage/walk.js';
 import { hasDatabase } from '../db.js';
 import { hasRedis } from '../support.js';
@@ -63,6 +66,14 @@ import {
  * refused unless pinned, then the Test over MLSD, a sealed copy, a proven
  * delete, a listing cut at the server's limit never taken as complete, other
  * credentials reaching another home (V26) and an empty walk.
+ *
+ * Database backup copies (the `storage.backups` job): on MinIO a file of three
+ * parts sent as a multipart upload and read back whole, MinIO listing an upload
+ * in progress for its exact name only (never for its folder) and the sweep
+ * aborting it by its pending name, a prune by proof, and an empty walk taking
+ * the copies, the upload and the pending set; on pure-ftpd the copy written
+ * through its temporary name and renamed, temporary names aged by MDTM, and an
+ * empty walk taking the copies and the temporary names.
  */
 
 const REQUIRED = process.env['REQUIRE_STORAGE_INTEGRATION'] === '1';
@@ -106,7 +117,7 @@ class Minio {
     method: string,
     path: string,
     options: { query?: string; body?: string | Uint8Array; headers?: Record<string, string>; service?: 's3' | 'sts' } = {},
-  ): Promise<{ status: number; body: Buffer }> {
+  ): Promise<{ status: number; body: Buffer; headers: Headers }> {
     const url = new URL(path, this.base);
     if (options.query) url.search = options.query;
     const body = typeof options.body === 'string' ? Buffer.from(options.body) : Buffer.from(options.body ?? new Uint8Array());
@@ -121,7 +132,7 @@ class Minio {
       ...(method === 'GET' || method === 'HEAD' ? {} : { body }),
       redirect: 'manual',
     });
-    return { status: response.status, body: method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await response.arrayBuffer()) };
+    return { status: response.status, body: method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await response.arrayBuffer()), headers: response.headers };
   }
 
   async createBucket(name: string, options: { lock?: boolean } = {}): Promise<void> {
@@ -147,6 +158,27 @@ class Minio {
   async keys(bucket: string, prefix: string): Promise<string[]> {
     const { body } = await this.send('GET', `/${bucket}`, { query: `list-type=2&prefix=${encodeURIComponent(prefix)}` });
     return [...body.toString().matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]!).sort();
+  }
+
+  /** The multipart uploads in progress of a bucket, as MinIO lists them for a prefix (none given: every one). */
+  async uploads(bucket: string, prefix?: string): Promise<{ key: string; uploadId: string }[]> {
+    const { status, body } = await this.send('GET', `/${bucket}`, { query: prefix === undefined ? 'uploads' : `uploads&prefix=${encodeURIComponent(prefix)}` });
+    if (status !== 200) throw new Error(`uploads not listed: ${status}`);
+    const out: { key: string; uploadId: string }[] = [];
+    for (const m of body.toString().matchAll(/<Upload>([\s\S]*?)<\/Upload>/g)) {
+      const key = /<Key>([^<]+)<\/Key>/.exec(m[1]!)?.[1];
+      const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(m[1]!)?.[1];
+      if (key && uploadId) out.push({ key, uploadId });
+    }
+    return out;
+  }
+
+  /** Starts a multipart upload and leaves it open (what an interrupted copy leaves behind); its upload id. */
+  async initiate(bucket: string, key: string): Promise<string> {
+    const { status, body } = await this.send('POST', `/${bucket}/${key}`, { query: 'uploads', headers: { 'content-type': 'application/octet-stream' } });
+    const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(body.toString())?.[1];
+    if (status !== 200 || !uploadId) throw new Error(`upload not started: ${status}`);
+    return uploadId;
   }
 
   /** Every version and delete marker of a bucket (or under a prefix). */
@@ -199,6 +231,7 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
 
   afterAll(async () => {
     for (const bucket of buckets) await minio.remove(bucket).catch(() => undefined);
+    for (const dir of backupDirs) rmSync(dir, { recursive: true, force: true });
     await b?.close();
   }, 120_000);
 
@@ -254,6 +287,58 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
       data = next.data;
     }
     return { last, delayed: false };
+  }
+
+  // ─── Database backup copies: helpers ─────────────────────────────────────
+
+  const backupDirs: string[] = [];
+  const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+  /** A backup file name of the form pg-backup writes, stamped `agoMs` before now (to the second). */
+  function backupName(agoMs: number): string {
+    const iso = new Date(Date.now() - agoMs).toISOString();
+    return `app-${iso.slice(0, 10).replaceAll('-', '')}T${iso.slice(11, 19).replaceAll(':', '')}Z.dump.gpg`;
+  }
+
+  /** A folder of backup files for one run of the job. */
+  function backupDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'st-real-backups-'));
+    backupDirs.push(dir);
+    return dir;
+  }
+
+  /** A backup file of random bytes in `dir`, stamped `agoMs` ago: its name and SHA-256. */
+  function backupFile(dir: string, agoMs: number, size: number): { file: string; sha256: string } {
+    const file = backupName(agoMs);
+    const bytes = randomBytes(size);
+    writeFileSync(join(dir, file), bytes);
+    return { file, sha256: sha(bytes) };
+  }
+
+  /** One run of the backups job over `dir`. */
+  async function backups(dir: string, keepDays = 14): Promise<BackupsResult> {
+    return backupsJob(fakeJob('backups', {}) as never, { ...b.context, config: { ...b.context.config, backups: { dir, keepDays } } });
+  }
+
+  async function markBackups(id: number, marked = true): Promise<void> {
+    await b.db.admin.query(`UPDATE storage_members SET backups = $2 WHERE id = $1`, [id, marked]);
+    await b.db.admin.query(`UPDATE storage_pool SET rev = rev + 1 WHERE id = 1`);
+    await b.pool.refresh(true);
+  }
+
+  async function copyRows(id: number): Promise<{ file: string; size_bytes: string }[]> {
+    return (await b.db.admin.query<{ file: string; size_bytes: string }>(`SELECT file, size_bytes::text FROM storage_backup_copies WHERE member_id = $1 ORDER BY file`, [id])).rows;
+  }
+
+  /** The member starts its empty walk (as a removal does). */
+  async function emptying(id: number): Promise<void> {
+    await b.db.admin.query(`UPDATE storage_members SET status = 3, copies_until = now() WHERE id = $1`, [id]);
+    await b.db.admin.query(`UPDATE storage_pool SET rev = rev + 1 WHERE id = 1`);
+    await b.pool.refresh(true);
+  }
+
+  async function statusOf(id: number): Promise<number> {
+    return (await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [id])).rows[0]!.status;
   }
 
   // ─── MinIO ───────────────────────────────────────────────────────────────
@@ -515,6 +600,114 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
     expect(await minio.keys(names[0], 'st-id/')).toHaveLength(1);
   });
 
+  // ─── MinIO: database backup copies ───────────────────────────────────────
+
+  it('copies a backup file of three parts to a marked MinIO member through the job: the same bytes under db/<deployment>/<file>, no upload left, its row', async () => {
+    const names = await pair('backup');
+    const id = await s3Member(names);
+    await on(id);
+    await markBackups(id);
+    try {
+      const dir = backupDir();
+      const size = 2 * STORAGE_BACKUP_PART_BYTES + 8 * 1024 * 1024 + 123;
+      const f = backupFile(dir, DAY_MS, size);
+      expect(await backups(dir)).toMatchObject({ outcome: 'done', copied: 1, failed: 0 });
+      const key = `db/${b.pool.view()!.deploymentId}/${f.file}`;
+      expect(await minio.keys(names[0], 'db/')).toEqual([key]);
+      expect(await minio.keys(names[1], 'db/')).toEqual([]);
+      const stored = (await minio.get(names[0], key))!;
+      expect(stored.length).toBe(size);
+      expect(sha(stored)).toBe(f.sha256);
+      // Sent as a multipart upload of three parts: MinIO's ETag of such an object ends with its part count.
+      expect((await minio.send('HEAD', `/${names[0]}/${key}`)).headers.get('etag')).toMatch(/-3"$/);
+      expect(await minio.uploads(names[0])).toEqual([]);
+      expect(await copyRows(id)).toEqual([{ file: f.file, size_bytes: String(size) }]);
+      expect(await b.redis.smembers(b.keys.storageBackupPending(id))).toEqual([]);
+    } finally {
+      await markBackups(id, false);
+    }
+  }, 120_000);
+
+  it('MinIO lists an upload in progress for its exact name only, never for its folder: the sweep aborts it by its pending name and takes the name out', async () => {
+    const names = await pair('uploads');
+    const id = await s3Member(names);
+    await on(id);
+    const folder = `db/${b.pool.view()!.deploymentId}/`;
+    const name = `${folder}${backupName(2 * DAY_MS)}`;
+    const uploadId = await minio.initiate(names[0], name);
+    // How this MinIO answers ListMultipartUploads (a release that changes it is noticed here).
+    expect(await minio.uploads(names[0], folder)).toEqual([]);
+    expect(await minio.uploads(names[0], 'db/')).toEqual([]);
+    expect(await minio.uploads(names[0], name)).toEqual([{ key: name, uploadId }]);
+    expect(await minio.uploads(names[0])).toEqual([{ key: name, uploadId }]);
+    const driver = b.pool.view()!.members.get(id)!.driver!;
+    // Without its name the folder listing finds nothing to abort.
+    expect(await driver.abortBackupUploads!([])).toEqual({ found: 0, failed: 0, cleared: [] });
+    expect(await minio.uploads(names[0], name)).toEqual([{ key: name, uploadId }]);
+    // With it pending: aborted, listed again and gone, the name cleared.
+    expect(await driver.abortBackupUploads!([name])).toEqual({ found: 1, failed: 0, cleared: [name] });
+    expect(await minio.uploads(names[0], name)).toEqual([]);
+    // Through the job: a name in the member's pending set (as a copy whose own abort failed leaves it) is found by the
+    // next run's sweep, its upload aborted and the name taken out of the set.
+    const second = `${folder}${backupName(3 * DAY_MS)}`;
+    await minio.initiate(names[0], second);
+    await b.redis.sadd(b.keys.storageBackupPending(id), second);
+    await markBackups(id);
+    try {
+      expect(await backups(backupDir())).toMatchObject({ outcome: 'done', copied: 0, failed: 0 });
+    } finally {
+      await markBackups(id, false);
+    }
+    expect(await minio.uploads(names[0])).toEqual([]);
+    expect(await b.redis.exists(b.keys.storageBackupPending(id))).toBe(0);
+  });
+
+  it('prunes an aged backup copy on MinIO by its proof: the object and its row go, a younger copy and the mark stay', async () => {
+    const names = await pair('prune');
+    const id = await s3Member(names);
+    await on(id);
+    await markBackups(id);
+    try {
+      const dir = backupDir();
+      const old = backupFile(dir, 3 * DAY_MS, 1_000);
+      const young = backupFile(dir, DAY_MS / 2, 1_000);
+      expect(await backups(dir)).toMatchObject({ copied: 2, failed: 0 });
+      const key = (file: string) => `db/${b.pool.view()!.deploymentId}/${file}`;
+      expect(await minio.keys(names[0], 'db/')).toEqual([key(old.file), key(young.file)]);
+      expect(await backups(dir, 2)).toMatchObject({ copied: 0, pruned: 1, pruneFailed: 0 });
+      expect(await minio.head(names[0], key(old.file))).toBe(404);
+      expect(await minio.keys(names[0], 'db/')).toEqual([key(young.file)]);
+      expect((await copyRows(id)).map((r) => r.file)).toEqual([young.file]);
+      const mark = storageMarkKey(b.pool.view()!.deploymentId, (await stateOf(b, id))['mark'] as string);
+      expect(await minio.head(names[0], mark)).toBe(200);
+    } finally {
+      await markBackups(id, false);
+    }
+  });
+
+  it('empties a MinIO member of its backup copies, the upload its pending name finds and the pending set, then removes it', async () => {
+    const names = await pair('backempty');
+    const id = await s3Member(names);
+    await on(id);
+    await markBackups(id);
+    const dir = backupDir();
+    backupFile(dir, DAY_MS, 1_000);
+    expect(await backups(dir)).toMatchObject({ copied: 1, failed: 0 });
+    await markBackups(id, false);
+    // An upload left in progress, named only in the pending set (MinIO lists nothing for the folder).
+    const name = `db/${b.pool.view()!.deploymentId}/${backupName(2 * DAY_MS)}`;
+    await minio.initiate(names[0], name);
+    await b.redis.sadd(b.keys.storageBackupPending(id), name);
+    await emptying(id);
+    const walked = await walk(id, 'empty');
+    expect(walked.last).toMatchObject({ outcome: 'ran', done: true });
+    for (const bucket of names) expect(await minio.keys(bucket, '')).toEqual([]);
+    expect(await minio.uploads(names[0])).toEqual([]);
+    expect(await copyRows(id)).toEqual([]);
+    expect(await b.redis.exists(b.keys.storageBackupPending(id))).toBe(0);
+    expect(await statusOf(id)).toBe(4);
+  });
+
   // ─── pure-ftpd ───────────────────────────────────────────────────────────
 
   describe.skipIf(!hasFtp)('pure-ftpd', () => {
@@ -622,6 +815,86 @@ describe.skipIf(!enabled)('real stores: MinIO and pure-ftpd on this machine (REQ
       expect(readdirSync(disk(id))).toEqual([]);
       const { rows } = await b.db.admin.query<{ status: number }>(`SELECT status FROM storage_members WHERE id = $1`, [id]);
       expect(rows[0]!.status).toBe(4);
+    });
+
+    // ─── pure-ftpd: database backup copies ──────────────────────────────────
+
+    /** Makes `rel` under the member's folder (a folder, or a file of `body`) owned by the server's user, as it would write it. */
+    function serverOwned(id: number, rel: string, body?: string, mtimeMs?: number): string {
+      const owner = statSync(disk(id));
+      const path = disk(id, rel);
+      if (body === undefined) mkdirSync(path, { recursive: true });
+      else writeFileSync(path, body);
+      chownSync(path, owner.uid, owner.gid);
+      if (mtimeMs !== undefined) utimesSync(path, mtimeMs / 1_000, mtimeMs / 1_000);
+      return path;
+    }
+
+    it('copies a backup file to db/<file> through its temporary name db/.part-<file> and a rename: the same bytes, nothing temporary left, its row', async () => {
+      const id = await ftpMember();
+      await on(id);
+      await markBackups(id);
+      // The folder made beforehand (as the server's user) so its entries can be watched.
+      const db = serverOwned(id, 'db');
+      const seen: string[] = [];
+      const watcher = watch(db, (_event, name) => {
+        if (name !== null) seen.push(name);
+      });
+      try {
+        const dir = backupDir();
+        const size = 3 * 1024 * 1024 + 17;
+        const f = backupFile(dir, DAY_MS, size);
+        expect(await backups(dir)).toMatchObject({ outcome: 'done', copied: 1, failed: 0 });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        // Written under the temporary name first, then renamed.
+        expect(seen).toContain(`.part-${f.file}`);
+        expect(seen.indexOf(`.part-${f.file}`)).toBeLessThan(seen.lastIndexOf(f.file));
+        expect(readdirSync(db)).toEqual([f.file]);
+        const stored = readFileSync(join(db, f.file));
+        expect(stored.length).toBe(size);
+        expect(sha(stored)).toBe(f.sha256);
+        expect(await copyRows(id)).toEqual([{ file: f.file, size_bytes: String(size) }]);
+      } finally {
+        watcher.close();
+        await markBackups(id, false);
+      }
+    });
+
+    it('deletes, by its proof, a temporary name last written more than 6 hours ago (its MDTM), and keeps a younger one and names not of ours', async () => {
+      const id = await ftpMember();
+      await on(id);
+      serverOwned(id, 'db');
+      const now = Date.now();
+      const stale = serverOwned(id, `db/.part-${backupName(2 * DAY_MS)}`, 'x', now - 7 * 3_600_000);
+      const young = serverOwned(id, `db/.part-${backupName(DAY_MS)}`, 'x', now - 3_600_000);
+      const other = serverOwned(id, 'db/.part-notes', 'x', now - 7 * 3_600_000);
+      await markBackups(id);
+      try {
+        expect(await backups(backupDir())).toMatchObject({ outcome: 'done', copied: 0, failed: 0 });
+      } finally {
+        await markBackups(id, false);
+      }
+      expect(existsSync(stale)).toBe(false);
+      expect(existsSync(young)).toBe(true);
+      expect(existsSync(other)).toBe(true);
+    });
+
+    it('empties an FTP member of its backup copies and its temporary names, however young, then removes it', async () => {
+      const id = await ftpMember();
+      await on(id);
+      await markBackups(id);
+      const dir = backupDir();
+      const f = backupFile(dir, DAY_MS, 1_000);
+      expect(await backups(dir)).toMatchObject({ copied: 1, failed: 0 });
+      await markBackups(id, false);
+      expect(existsSync(disk(id, `db/${f.file}`))).toBe(true);
+      serverOwned(id, `db/.part-${backupName(2 * DAY_MS)}`, 'x');
+      await emptying(id);
+      const walked = await walk(id, 'empty');
+      expect(walked.last).toMatchObject({ outcome: 'ran', done: true });
+      expect(readdirSync(disk(id))).toEqual([]);
+      expect(await copyRows(id)).toEqual([]);
+      expect(await statusOf(id)).toBe(4);
     });
   });
 });
