@@ -90,7 +90,9 @@ failures=0
 # expect NAME CODE PATTERN BAZAAR PLAY: the check exits CODE and (when CODE is 1) prints a FAIL line matching PATTERN
 expect() {
   local name="$1" code="$2" pattern="$3" got=0
-  bash "$check" "$4" "$5" "${maps[@]}" > "$work/out.txt" 2>&1 || got=$?
+  # macOS bash 3.2 treats an empty array as unset under -u, and then leaves
+  # through the EXIT trap with status 0: a debug run would pass unchecked.
+  bash "$check" "$4" "$5" ${maps[@]+"${maps[@]}"} > "$work/out.txt" 2>&1 || got=$?
   if [[ $got -ne $code ]]; then
     echo "NOT CAUGHT: $name (exit $got, expected $code)"
     sed 's/^/  /' "$work/out.txt"

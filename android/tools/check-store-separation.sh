@@ -36,6 +36,9 @@
 #
 # Exit status: 0 clean, 1 a violation, 2 a usage or tool error.
 set -euo pipefail
+# Byte-wise text tools: dexdump prints strings that are not valid UTF-8, and
+# macOS awk stops on them under a UTF-8 locale.
+export LC_ALL=C
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 android_dir="$(dirname "$here")"
@@ -92,6 +95,7 @@ aapt2="${tools_dir}aapt2"
 [[ -x "$dexdump" ]] || { echo "error: dexdump not found in $sdk/build-tools" >&2; exit 2; }
 [[ -x "$aapt2" ]] || { echo "error: aapt2 not found in $sdk/build-tools" >&2; exit 2; }
 command -v unzip >/dev/null || { echo "error: unzip is required" >&2; exit 2; }
+command -v perl >/dev/null || { echo "error: perl is required" >&2; exit 2; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -214,15 +218,21 @@ forbid_manifest() {
   fi
 }
 
-# utf16 STRING: a grep -P pattern for STRING in UTF-16LE (each character followed by a NUL byte)
-utf16() {
-  local s="$1" out="" c i
-  for ((i = 0; i < ${#s}; i++)); do
-    c="${s:i:1}"
-    case "$c" in [.\\/+*?\[\]\(\)\{\}^\$\|]) c="\\$c" ;; esac
-    out+="$c\\x00"
-  done
-  printf '%s' "$out"
+# files_holding DIR STRING: the files under DIR that hold the ASCII STRING as
+# UTF-8 or as UTF-16LE (each byte followed by a NUL), one path per line. Perl,
+# not grep -P: macOS grep has no -P. Each file is opened read-only by name
+# (three-argument open: an entry name cannot run a command); one that cannot
+# be read fails the search.
+files_holding() {
+  find "$1" -type f -exec perl -e '
+    my $s = shift; my $u = join "", map { "$_\0" } split //, $s;
+    for my $f (@ARGV) {
+      open(my $fh, "<:raw", $f) or die "cannot read $f: $!\n";
+      my $d = do { local $/; <$fh> };
+      close $fh;
+      print "$f\n" if index($d, $s) >= 0 || index($d, $u) >= 0;
+    }
+  ' -- "$2" {} +
 }
 
 # forbid_resources NAME STRING...: fails when res/, resources.arsc or assets/ hold any of them (UTF-8 or UTF-16)
@@ -230,7 +240,8 @@ forbid_resources() {
   local name="$1" hits="" s files
   shift
   for s in "$@"; do
-    files="$( { grep -rlaF -- "$s" "$work/$name/files" 2>/dev/null; grep -rlaP -- "$(utf16 "$s")" "$work/$name/files" 2>/dev/null; } | sort -u | sed "s|$work/$name/files/||" || true)"
+    files="$(files_holding "$work/$name/files" "$s" | sort -u | sed "s|$work/$name/files/||")" \
+      || { echo "error: the $name APK's resources could not be searched" >&2; exit 2; }
     if [[ -n "$files" ]]; then hits+="  \"$s\" in: $(head -n 5 <<<"$files" | tr '\n' ' ')"$'\n'; fi
   done
   if [[ -n "$hits" ]]; then
