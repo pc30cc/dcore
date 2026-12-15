@@ -30,9 +30,12 @@ import {
   decodeCursor,
   deadLetterReasons,
   encodeCursor,
+  kvCopyState,
   latencyMsOf,
   likeKind,
   messageKind,
+  restoreDrillOutcome,
+  restoreDrillState,
   wireTime,
   type AdminDeadLetter,
   type AdminSystemBackups,
@@ -49,6 +52,7 @@ import {
   isRunnable,
   manualRunId,
   muteAlert,
+  readKvCopy,
   readProcesses,
   runField,
   runRecordSchema,
@@ -82,7 +86,7 @@ import { backupView, readBackupAttempts } from '../services/storagePool.js';
  *   GET  /v1/admin/system/streams                         write-behind streams (Valkey only)
  *   GET  /v1/admin/system/streams/:stream/dead-letters    failed entries, newest first (Valkey only)
  *   GET  /v1/admin/system/partitions                      partitions of the registered parents (1 statement)
- *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first, and the stores marked for their copies (by name for the owner; 1 statement)
+ *   GET  /v1/admin/system/backups                         the backup runs pg-backup recorded, newest first, the stores marked for their copies (by name for the owner), the newest restore drill (1 statement) and the newest kv-core copy run (one HGETALL)
  *   GET  /v1/admin/system/alerts                          the alert channels (set up or not) and each kind's state (Valkey only)
  *   POST /v1/admin/system/dead-letters/delete             by ids, or every entry up to one
  *   POST /v1/admin/system/jobs/retry                      a failed group whose late run is harmless
@@ -91,8 +95,8 @@ import { backupView, readBackupAttempts } from '../services/storagePool.js';
  *   POST /v1/admin/system/alerts/mute                     an alert kind, for 1, 6 or 24 hours
  *   POST /v1/admin/system/alerts/test                     a test message to the alert channels (5 an hour per admin)
  *
- * Every read is Valkey, the catalog or backup_runs; the page polls it while
- * it is open.
+ * Every read is Valkey, the catalog, backup_runs or restore_drills; the page
+ * polls it while it is open.
  * Every write takes the admin's hourly `system_write` count, writes its
  * audit row (target none) as its only statement, and acts on Valkey after
  * the commit; a write that finds nothing to act on writes nothing. No
@@ -463,11 +467,15 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
     },
     async (request, reply) => {
       const now = Date.now();
-      const { runs, lastDoneMs, stores } = await backupRunsRecent(app.pg, BACKUP_RUNS_SHOWN);
+      const { runs, lastDoneMs, stores, drill } = await backupRunsRecent(app.pg, BACKUP_RUNS_SHOWN);
       const newest = runs[0];
       // The done runs of the last 26 hours (a nightly task: always among the runs listed) measure each marked store.
       const doneRuns = runs.filter((run) => backupOutcome.name(run.outcome) === 'done' && now - run.finishedMs <= STORAGE_BACKUP_RUNS_MS).map((run) => ({ startedMs: run.startedMs, finishedMs: run.finishedMs }));
-      const attempts = await readBackupAttempts(app, stores.map((store) => store.id));
+      // The kv-core copies' newest run: absent from the answer when kv-core cannot be read (null: none recorded).
+      const [attempts, kvCopy] = await Promise.all([
+        readBackupAttempts(app, stores.map((store) => store.id)),
+        readKvCopy(app.redis, app.keys).catch(() => undefined),
+      ]);
       const views = stores.map((store) => ({
         memberId: store.id,
         name: store.name,
@@ -489,6 +497,31 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
         ...(owner
           ? { stores: views }
           : { storesSummary: { count: views.length, worst: storageBackupWorst(views.flatMap((view) => (view.state === null ? [] : [view.state]))) } }),
+        drill:
+          drill === null
+            ? null
+            : {
+                startedAt: wireTime(drill.startedMs),
+                finishedAt: wireTime(drill.finishedMs),
+                outcome: restoreDrillOutcome.name(drill.outcome),
+                state: restoreDrillState({ outcome: restoreDrillOutcome.name(drill.outcome), finishedAtMs: drill.finishedMs }, now),
+                ...(drill.backupMs === null ? {} : { backupAt: wireTime(drill.backupMs) }),
+                ...(drill.sizeBytes === null ? {} : { sizeBytes: drill.sizeBytes }),
+                ...(drill.restoreMs === null ? {} : { restoreMs: drill.restoreMs }),
+              },
+        ...(kvCopy === undefined
+          ? {}
+          : {
+              kvCopy:
+                kvCopy === null
+                  ? null
+                  : {
+                      at: wireTime(kvCopy.atMs),
+                      outcome: kvCopy.outcome,
+                      state: kvCopyState({ outcome: kvCopy.outcome, atMs: kvCopy.atMs }, now),
+                      ...(kvCopy.sizeBytes === null ? {} : { sizeBytes: kvCopy.sizeBytes }),
+                    },
+            }),
       };
       return reply.headers(noStore).send(body);
     },

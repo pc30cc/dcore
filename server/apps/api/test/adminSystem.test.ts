@@ -17,6 +17,8 @@ import {
   composeId,
   problemSchemaFor,
   PUBLIC_UID_PATTERN,
+  RESTORE_DRILL_LATE_MS,
+  restoreDrillOutcome,
 } from '@app/shared';
 import { manualRunId, queuePrefix, type Fetch } from '@app/shared/server';
 import { Job, Queue } from 'bullmq';
@@ -232,10 +234,11 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
       return { raw: res.json<Record<string, unknown>>(), body: adminSystemBackupsSchema.parse(res.json()) };
     };
 
-    it('answers never with no run recorded, with the API\'s own keep figure', async () => {
+    it('answers never with no run recorded, with the API\'s own keep figure; no drill, no kv-core copy run', async () => {
       await runs();
+      await h.redis.del(h.app.keys.opsKvBackup());
       const { raw, body } = await backups();
-      expect(body).toEqual({ keepDays: 21, state: 'never', runs: [], stores: [] });
+      expect(body).toEqual({ keepDays: 21, state: 'never', runs: [], stores: [], drill: null, kvCopy: null });
       expect(raw).not.toHaveProperty('lastSuccessAt');
     });
 
@@ -251,7 +254,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
       expect(Date.parse(body.runs[0]!.finishedAt) - Date.parse(body.runs[0]!.startedAt)).toBe(4 * 60_000);
       // Nothing else on the wire: no file name, URL, key or host.
       for (const run of raw['runs'] as Record<string, unknown>[]) expect(Object.keys(run).sort()).toEqual(['finishedAt', 'offsite', 'outcome', 'sizeBytes', 'startedAt']);
-      expect(Object.keys(raw).sort()).toEqual(['keepDays', 'lastSuccessAt', 'runs', 'state', 'stores']);
+      expect(Object.keys(raw).sort()).toEqual(['drill', 'keepDays', 'kvCopy', 'lastSuccessAt', 'runs', 'state', 'stores']);
     });
 
     it('answers late once the newest run, done, finished more than 26 hours ago (the boundary itself is not late)', async () => {
@@ -348,6 +351,89 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
         await db.sql.query('DELETE FROM storage_backup_copies WHERE member_id = ANY($1::smallint[])', [ids]);
         await db.sql.query('UPDATE storage_members SET status = 4, secrets = NULL, backups = false WHERE id = ANY($1::smallint[])', [ids]);
         await runs();
+      }
+    });
+
+    it('the newest restore drill, in the same statement: when, outcome, the backup\'s time, its size and the restore\'s duration; late after 35 days, failing unless done', async () => {
+      const DAY = 24 * HOUR;
+      const drills = async (...rows: [finishedAgoMs: number, outcome: number, backupAgoMs: number | null, size: number | null, restoreMs: number | null][]) => {
+        await db.sql.query('DELETE FROM restore_drills');
+        for (const [ago, outcome, backupAgo, size, restoreMs] of rows) {
+          await db.sql.query(
+            `INSERT INTO restore_drills (started_at, finished_at, outcome, backup_at, size_bytes, restore_ms, restored_users, restored_matches, restored_purchases)
+             VALUES (now() - make_interval(secs => $1::double precision / 1000) - interval '3 minutes', now() - make_interval(secs => $1::double precision / 1000), $2,
+                     now() - make_interval(secs => $3::double precision / 1000), $4, $5, 10, 4, 2)`,
+            [ago, outcome, backupAgo, size, restoreMs],
+          );
+        }
+      };
+      try {
+        await runs([HOUR, 0, 5_000, 1]);
+        await drills([40 * DAY, 2, 41 * DAY, 9_000, 1_000], [2 * DAY, restoreDrillOutcome.code('done'), 2 * DAY + 3 * HOUR, 9_500, 125_000]);
+        const { raw, body } = await backups();
+        expect(body.drill).toEqual({
+          startedAt: expect.any(String) as string,
+          finishedAt: expect.any(String) as string,
+          outcome: 'done',
+          state: 'ok',
+          backupAt: expect.any(String) as string,
+          sizeBytes: 9_500,
+          restoreMs: 125_000,
+        });
+        // The backup restored was 3 hours old when the drill began (3 minutes before it finished).
+        expect(Date.parse(body.drill!.startedAt) - Date.parse(body.drill!.backupAt!)).toBe(3 * HOUR - 3 * 60_000);
+        expect(Date.parse(body.drill!.finishedAt) - Date.parse(body.drill!.startedAt)).toBe(3 * 60_000);
+        // Nothing else on the wire: no counts, no file, path or host.
+        expect(Object.keys(raw['drill'] as Record<string, unknown>).sort()).toEqual(['backupAt', 'finishedAt', 'outcome', 'restoreMs', 'sizeBytes', 'startedAt', 'state']);
+        // Done, more than 35 days ago: late; the boundary itself is not.
+        await drills([RESTORE_DRILL_LATE_MS - 60_000, 0, RESTORE_DRILL_LATE_MS, 9_000, 1_000]);
+        expect((await backups()).body.drill?.state).toBe('ok');
+        await drills([RESTORE_DRILL_LATE_MS + 60_000, 0, RESTORE_DRILL_LATE_MS + 2 * HOUR, 9_000, 1_000]);
+        expect((await backups()).body.drill?.state).toBe('late');
+        // The newest did not end done (by id, whatever its times): failing, with what it has.
+        await drills([HOUR, 0, 2 * HOUR, 9_000, 1_000], [HOUR, restoreDrillOutcome.code('no_backup'), null, null, null]);
+        const failing = await backups();
+        expect(failing.body.drill).toEqual({ startedAt: expect.any(String) as string, finishedAt: expect.any(String) as string, outcome: 'no_backup', state: 'failing' });
+        for (const name of ['restore_failed', 'checks_failed', 'no_room', 'interrupted', 'copy_left'] as const) {
+          await drills([HOUR, restoreDrillOutcome.code(name), 2 * HOUR, 9_000, name === 'no_room' ? null : 500]);
+          expect((await backups()).body.drill).toMatchObject({ outcome: name, state: 'failing' });
+        }
+      } finally {
+        await db.sql.query('DELETE FROM restore_drills');
+        await runs();
+      }
+    });
+
+    it('the newest kv-core copy run from its hash (one HGETALL): when, outcome, size; late after 26 hours, failing unless done, not set up as such, left out when kv-core cannot be read', async () => {
+      const key = h.app.keys.opsKvBackup();
+      const at = Date.now() - HOUR;
+      try {
+        await h.redis.hset(key, { outcome: 'done', at: String(at), size: '73400320' });
+        const { raw, body } = await backups();
+        expect(body.kvCopy).toEqual({ at: new Date(at).toISOString(), outcome: 'done', state: 'ok', sizeBytes: 73_400_320 });
+        expect(Object.keys(raw['kvCopy'] as Record<string, unknown>).sort()).toEqual(['at', 'outcome', 'sizeBytes', 'state']);
+        await h.redis.hset(key, { at: String(Date.now() - BACKUP_LATE_MS - 60_000) });
+        expect((await backups()).body.kvCopy?.state).toBe('late');
+        await h.redis.del(key);
+        await h.redis.hset(key, { outcome: 'upload_failed', at: String(at), size: '1000' });
+        expect((await backups()).body.kvCopy).toMatchObject({ outcome: 'upload_failed', state: 'failing', sizeBytes: 1_000 });
+        await h.redis.del(key);
+        // Not set up: never late or failing, however old.
+        await h.redis.hset(key, { outcome: 'not_set_up', at: String(Date.now() - 40 * BACKUP_LATE_MS) });
+        expect((await backups()).body.kvCopy).toEqual({ at: expect.any(String) as string, outcome: 'not_set_up', state: 'not_set_up' });
+        // A hash the script does not write reads as none.
+        await h.redis.del(key);
+        await h.redis.hset(key, { outcome: 'maybe', at: String(at) });
+        expect((await backups()).body.kvCopy).toBeNull();
+        // kv-core that cannot be read (here the key holds no hash): the field is left out, the rest answers.
+        await h.redis.del(key);
+        await h.redis.set(key, 'not a hash');
+        const unread = await backups();
+        expect(Object.keys(unread.raw)).not.toContain('kvCopy');
+        expect(unread.body.kvCopy).toBeUndefined();
+        expect(unread.body.state).toBeDefined();
+      } finally {
+        await h.redis.del(key);
       }
     });
 
@@ -689,7 +775,7 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       { name: 'telegram', setUp: false, lastSentAt: null, lastFailure: null },
       { name: 'webhook', setUp: true, lastSentAt: null, lastFailure: null },
     ]);
-    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue']);
+    expect(body.kinds.map((k) => k.kind)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill']);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
   });
 
@@ -707,7 +793,7 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
     const tick = await h.app.alerts.tick();
     expect(tick).toMatchObject({ checked: true, kvDown: false });
     expect(tick.sent).toEqual([{ kind: 'backup', state: 'firing', delivered: true }]);
-    expect(sent.at(-1)).toEqual({ kind: 'backup', state: 'firing', title: 'Database backups are failing', detail: 'The newest run failed', at: expect.any(String) as string });
+    expect(sent.at(-1)).toEqual({ kind: 'backup', state: 'firing', title: 'Backups are failing', detail: 'The newest database backup failed', at: expect.any(String) as string });
     expect(await h.redis.hexists(h.app.keys.alertState(), 'backup:empty')).toBe(0);
     expect(await h.redis.ttl(h.app.keys.alertLease())).toBeGreaterThan(60);
     const body = await card();
@@ -718,6 +804,19 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
     expect(body.channels[1]!.lastSentAt).toBe(backup.since);
     // Again within the 6 hours: nothing new.
     expect((await h.app.alerts.tick()).sent).toEqual([]);
+    // The newest restore drill ended with its checks failed: restore_drill fires, naming what failed.
+    try {
+      await db.sql.query(
+        `INSERT INTO restore_drills (started_at, finished_at, outcome, backup_at, size_bytes, restore_ms)
+         VALUES (now() - interval '20 minutes', now() - interval '2 minutes', $1, now() - interval '3 hours', 9000, 1000)`,
+        [restoreDrillOutcome.code('checks_failed')],
+      );
+      expect((await h.app.alerts.tick()).sent).toEqual([{ kind: 'restore_drill', state: 'firing', delivered: true }]);
+      expect(sent.at(-1)).toEqual({ kind: 'restore_drill', state: 'firing', title: 'The restore drill is failing', detail: 'The newest drill: the restored copy failed its checks', at: expect.any(String) as string });
+      expect((await card()).kinds.find((k) => k.kind === 'restore_drill')!.state).toBe('firing');
+    } finally {
+      await db.sql.query('DELETE FROM restore_drills');
+    }
   });
 
   it('mutes a kind for 1, 6 or 24 hours, audited, and shows it on the card', async () => {

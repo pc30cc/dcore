@@ -37,6 +37,7 @@ export const alertsPlugin = fp<AlertsPluginOptions>(
         const reads = await statementCounter.detached(() => alertReads(app.pg, nowMs));
         return {
           backup: { newest: reads.newestBackup && { outcome: reads.newestBackup.outcome, finishedAtMs: reads.newestBackup.finishedMs }, lastDoneMs: reads.lastDoneMs },
+          drill: reads.newestDrill && { outcome: reads.newestDrill.outcome, finishedAtMs: reads.newestDrill.finishedMs },
           partitions: reads.ahead,
         };
       },

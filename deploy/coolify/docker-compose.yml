@@ -38,6 +38,12 @@ services:
       context: .
       dockerfile: deploy/docker/postgres.Dockerfile
     restart: unless-stopped
+    # Every service: json-file logs rotated at 20 MB, 5 files kept (one anchor; check.sh step 14).
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     shm_size: 256m
     stop_grace_period: 60s
     environment:
@@ -89,6 +95,7 @@ services:
       context: .
       dockerfile: deploy/docker/pgbouncer.Dockerfile
     restart: unless-stopped
+    logging: *logging
     # One descriptor per client and per server connection (max_client_conn
     # is 2000); the container default soft limit is often 1024.
     ulimits:
@@ -118,11 +125,24 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/valkey.Dockerfile
+      target: kv-core
     restart: unless-stopped
+    logging: *logging
     environment:
       - KV_ROLE=core
       - KV_PASSWORD=${SERVICE_PASSWORD_KVCORE}
       - KV_MAXMEMORY=${KV_CORE_MAXMEMORY:-2gb}
+      # kv-backup (a Scheduled Task): the off-site copy, encrypted with the
+      # backups' passphrase; KV_BACKUP_S3_* fall back to the BACKUP_S3_* keys.
+      - REDIS_KEY_PREFIX=${REDIS_KEY_PREFIX:-app:}
+      - BACKUP_PASSPHRASE=${SERVICE_PASSWORD_64_BACKUP}
+      - KV_BACKUP_S3_URL=${KV_BACKUP_S3_URL:-}
+      - KV_BACKUP_S3_ACCESS_KEY_ID=${KV_BACKUP_S3_ACCESS_KEY_ID:-}
+      - KV_BACKUP_S3_SECRET_ACCESS_KEY=${KV_BACKUP_S3_SECRET_ACCESS_KEY:-}
+      - KV_BACKUP_S3_REGION=${KV_BACKUP_S3_REGION:-}
+      - BACKUP_S3_ACCESS_KEY_ID=${BACKUP_S3_ACCESS_KEY_ID:-}
+      - BACKUP_S3_SECRET_ACCESS_KEY=${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      - BACKUP_S3_REGION=${BACKUP_S3_REGION:-us-east-1}
     volumes:
       - kv-core-data:/data
     healthcheck:
@@ -136,7 +156,9 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/valkey.Dockerfile
+      target: kv-cache
     restart: unless-stopped
+    logging: *logging
     environment:
       - KV_ROLE=cache
       - KV_PASSWORD=${SERVICE_PASSWORD_KVCACHE}
@@ -152,7 +174,9 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/valkey.Dockerfile
+      target: kv-rt
     restart: unless-stopped
+    logging: *logging
     environment:
       - KV_ROLE=rt
       - KV_PASSWORD=${SERVICE_PASSWORD_KVRT}
@@ -169,6 +193,7 @@ services:
       context: .
       dockerfile: deploy/docker/minio.Dockerfile
     restart: unless-stopped
+    logging: *logging
     command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
     environment:
       - SERVICE_URL_MINIO_9000
@@ -190,6 +215,7 @@ services:
       context: .
       dockerfile: deploy/docker/storage-init.Dockerfile
     restart: "no"
+    logging: *logging
     exclude_from_hc: true
     depends_on:
       minio:
@@ -209,6 +235,7 @@ services:
       context: .
       dockerfile: deploy/docker/media.Dockerfile
     restart: unless-stopped
+    logging: *logging
     depends_on:
       minio:
         condition: service_healthy
@@ -232,6 +259,7 @@ services:
       dockerfile: deploy/docker/node.Dockerfile
       target: migrate
     restart: "no"
+    logging: *logging
     exclude_from_hc: true
     depends_on:
       postgres:
@@ -249,6 +277,7 @@ services:
       dockerfile: deploy/docker/node.Dockerfile
       target: api
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 30s
     depends_on:
       migrate:
@@ -381,6 +410,7 @@ services:
       dockerfile: deploy/docker/node.Dockerfile
       target: worker
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 45s
     depends_on:
       migrate:
@@ -487,6 +517,7 @@ services:
       context: .
       dockerfile: deploy/docker/centrifugo.Dockerfile
     restart: unless-stopped
+    logging: *logging
     depends_on:
       kv-rt:
         condition: service_healthy
@@ -511,6 +542,7 @@ services:
       context: .
       dockerfile: deploy/docker/livekit.Dockerfile
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 30s
     environment:
       - SERVICE_URL_LIVEKIT_7880
@@ -542,6 +574,7 @@ services:
         BRAND: ${BRAND:?BRAND is required (the brand id)}
         BRAND_JSON_BASE64: ${BRAND_JSON_BASE64:?BRAND_JSON_BASE64 is required (base64 of brand.json)}
     restart: unless-stopped
+    logging: *logging
     environment:
       - SERVICE_URL_ADMIN_8080
       - PUBLIC_API_URL=${SERVICE_URL_API}
@@ -572,6 +605,7 @@ services:
         DELETION_GRACE_DAYS: ${DELETION_GRACE_DAYS:-30}
         SUPPORT_CLOSED_DAYS: ${SUPPORT_CLOSED_DAYS:-730}
     restart: unless-stopped
+    logging: *logging
     environment:
       - SERVICE_URL_WEB_8080
     healthcheck:

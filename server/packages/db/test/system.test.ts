@@ -213,7 +213,7 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
 
     it('lists the newest runs first in one statement, and the newest done run even when it is older than those listed', async () => {
       await client.query('DELETE FROM backup_runs');
-      expect(await counted(() => backupRunsRecent(pool, 30))).toEqual({ value: { runs: [], lastDoneMs: null, stores: [] }, statements: 1 });
+      expect(await counted(() => backupRunsRecent(pool, 30))).toEqual({ value: { runs: [], lastDoneMs: null, stores: [], drill: null }, statements: 1 });
       // The one done run, 40 days back; 34 failed runs after it, a day apart; the newest two finished at the same moment.
       await insert(
         [
@@ -240,6 +240,73 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
     });
   });
 
+  describe('restore_drills (0070)', () => {
+    const insert = (values: string) =>
+      client.query(
+        `INSERT INTO restore_drills (started_at, finished_at, outcome, backup_at, size_bytes, restore_ms, restored_users, restored_matches, restored_purchases) VALUES ${values}`,
+      );
+
+    it('keeps its codes, sizes, durations and counts in range; finished_at defaults to now', async () => {
+      await client.query('DELETE FROM restore_drills');
+      for (const [values, constraint] of [
+        [`(now(), now(), 7, now(), 1, 1, 1, 1, 1)`, 'restore_drills_outcome_check'],
+        [`(now(), now(), -1, now(), 1, 1, 1, 1, 1)`, 'restore_drills_outcome_check'],
+        [`(now(), now(), 0, now(), -1, 1, 1, 1, 1)`, 'restore_drills_size_bytes_check'],
+        [`(now(), now(), 0, now(), 1, -1, 1, 1, 1)`, 'restore_drills_restore_ms_check'],
+        [`(now(), now(), 0, now(), 1, 1, -1, 1, 1)`, 'restore_drills_restored_users_check'],
+        [`(now(), now(), 0, now(), 1, 1, 1, -1, 1)`, 'restore_drills_restored_matches_check'],
+        [`(now(), now(), 0, now(), 1, 1, 1, 1, -1)`, 'restore_drills_restored_purchases_check'],
+      ] as const) {
+        await expect(insert(values), values).rejects.toThrow(constraint);
+      }
+      expect(await refusal(`INSERT INTO restore_drills (outcome) VALUES (0)`)).toMatchObject({ code: '23502' });
+      expect(await scalar<boolean>(`INSERT INTO restore_drills (started_at, outcome) VALUES (now() - interval '1 minute', 1) RETURNING finished_at = now() AS v`)).toBe(true);
+      await client.query('DELETE FROM restore_drills');
+    });
+
+    it('is read by the API group and written by no application role; app_ro cannot read it', async (ctx) => {
+      if (!roles) ctx.skip();
+      const privilege = (role: string, what: string) => scalar<boolean>(`SELECT has_table_privilege($1, 'restore_drills', $2) AS v`, [role, what]);
+      expect(await privilege('app_rw', 'SELECT')).toBe(true);
+      for (const what of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) expect(await privilege('app_rw', what), what).toBe(false);
+      for (const role of ['app_ro', 'app_maint']) expect(await privilege(role, 'SELECT'), role).toBe(false);
+      const sequence = await scalar<string>(`SELECT pg_get_serial_sequence('public.restore_drills', 'id') AS v`);
+      expect(await scalar<boolean>(`SELECT has_sequence_privilege('app_rw', $1, 'USAGE') AS v`, [sequence])).toBe(false);
+      const as = (role: string, statement: string) =>
+        withTransaction(pool, async (tx) => {
+          await tx.query(`SET LOCAL ROLE ${role}`);
+          return tx.query(statement);
+        });
+      expect((await as('app_rw', 'SELECT count(*) FROM restore_drills')).rowCount).toBe(1);
+      await expect(as('app_ro', 'SELECT count(*) FROM restore_drills')).rejects.toMatchObject({ code: '42501' });
+      for (const statement of [`INSERT INTO restore_drills (started_at, outcome) VALUES (now(), 0)`, `UPDATE restore_drills SET outcome = 0`, `DELETE FROM restore_drills`]) {
+        await expect(as('app_rw', statement), statement).rejects.toMatchObject({ code: '42501' });
+      }
+    });
+
+    it('rides on the backups card\'s one statement: the newest drill by its key, without its counts', async () => {
+      await client.query('DELETE FROM backup_runs');
+      await client.query('DELETE FROM restore_drills');
+      // Two drills; the newer key first even with the older finish (the key is the order the script wrote them in).
+      await insert(
+        [
+          `(now() - interval '2 days 1 hour', now() - interval '1 hour', 0, now() - interval '3 days', 4096, 61000, 10, 5, 2)`,
+          `(now() - interval '1 day 1 hour', now() - interval '1 day', 1, NULL, NULL, NULL, NULL, NULL, NULL)`,
+        ].join(', '),
+      );
+      const { value, statements } = await counted(() => backupRunsRecent(pool, 30));
+      expect(statements).toBe(1);
+      const ms = (column: string) => scalar<string>(`SELECT floor(extract(epoch FROM ${column}) * 1000)::bigint::text AS v FROM restore_drills WHERE outcome = 1`);
+      expect(value.runs).toEqual([]);
+      expect(value.drill).toEqual({ startedMs: Number(await ms('started_at')), finishedMs: Number(await ms('finished_at')), outcome: 1, backupMs: null, sizeBytes: null, restoreMs: null });
+      await client.query('DELETE FROM restore_drills WHERE outcome = 1');
+      const done = (await backupRunsRecent(pool, 30)).drill;
+      expect(done).toMatchObject({ outcome: 0, sizeBytes: 4096, restoreMs: 61000 });
+      expect(done!.finishedMs - done!.backupMs!).toBeGreaterThan(2 * DAY_MS);
+      await client.query('DELETE FROM restore_drills');
+    });
+  });
+
   describe('alertReads', () => {
     it('reads the newest backup run, the newest done one and the partitions made ahead in one statement', async () => {
       await client.query('DELETE FROM backup_runs');
@@ -248,8 +315,9 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       const expected = [...new Set(overview.map((r) => r.parent))].sort().map((parent) => ({ parent, ahead: overview.filter((r) => r.parent === parent && (r.fromMs ?? 0) > now).length }));
       expect(expected.find((p) => p.parent === 'likes')?.ahead).toBe(4);
 
+      await client.query('DELETE FROM restore_drills');
       const empty = await counted(() => alertReads(pool, now));
-      expect(empty).toEqual({ value: { newestBackup: null, lastDoneMs: null, ahead: expected }, statements: 1 });
+      expect(empty).toEqual({ value: { newestBackup: null, lastDoneMs: null, ahead: expected, newestDrill: null }, statements: 1 });
 
       // A done run two days back, then a failed one yesterday.
       await client.query(
@@ -260,7 +328,17 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
       const ms = (outcome: number) => scalar<string>(`SELECT floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS v FROM backup_runs WHERE outcome = $1`, [outcome]);
       const { value, statements } = await counted(() => alertReads(pool, now));
       expect(statements).toBe(1);
-      expect(value).toEqual({ newestBackup: { outcome: 3, finishedMs: Number(await ms(3)) }, lastDoneMs: Number(await ms(0)), ahead: expected });
+      expect(value).toEqual({ newestBackup: { outcome: 3, finishedMs: Number(await ms(3)) }, lastDoneMs: Number(await ms(0)), ahead: expected, newestDrill: null });
+
+      // The newest restore drill, by its key, in the same statement.
+      await client.query(
+        `INSERT INTO restore_drills (started_at, finished_at, outcome) VALUES (now() - interval '40 days', now() - interval '40 days', 0), (now() - interval '3 days', now() - interval '3 days', 3)`,
+      );
+      const drillMs = await scalar<string>(`SELECT floor(extract(epoch FROM finished_at) * 1000)::bigint::text AS v FROM restore_drills WHERE outcome = 3`);
+      const withDrill = await counted(() => alertReads(pool, now));
+      expect(withDrill.statements).toBe(1);
+      expect(withDrill.value.newestDrill).toEqual({ outcome: 3, finishedMs: Number(drillMs) });
+      await client.query('DELETE FROM restore_drills');
 
       // Seen from a year on, nothing is made ahead any more.
       const later = await alertReads(pool, now + 400 * DAY_MS);

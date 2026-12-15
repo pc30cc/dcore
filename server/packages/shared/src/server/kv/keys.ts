@@ -387,6 +387,12 @@ export function createKeys(prefix: string) {
     opsRuns: () => k('ops', 'runs'),
     /** The time of each such job's last success (kv-core hash; field `<queue>/<job>`, value epoch ms). */
     opsRunsOk: () => k('ops', 'runs', 'ok'),
+    /**
+     * The newest kv-backup run (kv-core hash, no TTL, replaced whole by each run of deploy/valkey/kv-backup.sh, which
+     * builds the name itself): `outcome` (kvBackupOutcomes), `at` (when it ended, epoch ms), `size` (the encrypted
+     * file in bytes, once one was written). Never a URL, key or file name.
+     */
+    opsKvBackup: () => k('ops', 'kvbackup'),
     /** Which process runs the alert checks (kv-core, `SET NX EX 70`, renewed by its holder each minute; value: a random holder id). */
     alertLease: () => k('alert', 'lease'),
     /** A kind's last firing message, start or repeat (kv-core, 6 hours: the next repeat waits for it to go; value: epoch ms). */

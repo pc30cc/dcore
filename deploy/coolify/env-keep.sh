@@ -3,8 +3,8 @@
 # deploy/env/<service>.keep lists the names of that service's `environment:`
 # in docker-compose.yml, as compose renders the file with .env.example, one per
 # line. The image of the service copies it to /etc/env-scrub/service.keep (the
-# three valkey services build one image, which copies kv-core.keep: their lists
-# are the same).
+# three valkey services build one Dockerfile, a target each, which copies its
+# own service's file).
 #
 #   deploy/coolify/env-keep.sh                       compare every deploy/env/*.keep
 #                                                    with its service; exit 1 on drift

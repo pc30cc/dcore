@@ -10,6 +10,7 @@ import {
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
   REPORT_ANSWER_HOURS,
+  RESTORE_DRILL_LATE_MS,
   alertMuteHours,
   type AdminSystemAlerts,
   type AlertChannelName,
@@ -58,10 +59,12 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   jobs_failed: 'jobs.alerts.kind.jobs_failed',
   kv_down: 'jobs.alerts.kind.kv_down',
   reports_overdue: 'jobs.alerts.kind.reports_overdue',
+  restore_drill: 'jobs.alerts.kind.restore_drill',
 };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 /** Each kind's line, with the figures the checker uses (a count before a noun as a number, for its plural form). */
 function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
@@ -85,6 +88,8 @@ function kindLine(kind: AlertKind, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.kv_down');
     case 'reports_overdue':
       return t('jobs.alerts.line.reports_overdue', { hours: REPORT_ANSWER_HOURS });
+    case 'restore_drill':
+      return t('jobs.alerts.line.restore_drill', { days: Math.round(RESTORE_DRILL_LATE_MS / DAY_MS) });
   }
 }
 

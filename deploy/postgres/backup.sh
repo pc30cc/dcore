@@ -97,7 +97,9 @@ trap record_run EXIT
 
 dir="${BACKUP_DIR:-/backups}"
 keep_days="${BACKUP_KEEP_DAYS:-14}"
+# Read once, then no longer exported: gpg gets it through a file descriptor.
 passphrase="${BACKUP_PASSPHRASE:-}"
+export -n BACKUP_PASSPHRASE
 
 if [ "${#passphrase}" -lt 20 ]; then
   echo "pg-backup: BACKUP_PASSPHRASE must be set (at least 20 characters)" >&2
@@ -131,7 +133,7 @@ umask 077
 # The passphrase goes through a file descriptor, never the command line.
 pg_dump --host "${PGHOST_SOCKET:-/var/run/postgresql}" --username "${POSTGRES_USER:-postgres}" \
     --dbname "$db" --format custom --compress 6 --no-password \
-  | gpg --batch --yes --quiet --no-tty --pinentry-mode loopback --passphrase-fd 3 \
+  | gpg --batch --yes --quiet --no-tty --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 \
       --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
       --compress-algo none --output "$partial" 3<<<"$passphrase"
 # The worker (group dbbackup) reads the finished file to copy it to the storage pool's stores: its group and mode are
@@ -151,10 +153,12 @@ elif [ -n "${BACKUP_S3_URL:-}" ]; then
   region="${BACKUP_S3_REGION:-us-east-1}"
   target="${BACKUP_S3_URL%/}/$(basename "$file")"
   # The credentials reach curl through a config on stdin, not its arguments.
+  # A stalled upload (under 1 KiB/s for 2 minutes) gives up.
   printf 'user = "%s:%s"\n' "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" \
     | curl --fail --silent --show-error --config - \
         --aws-sigv4 "aws:amz:$region:s3" \
         --header "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+        --speed-limit 1024 --speed-time 120 \
         --upload-file "$file" "$target"
   uploaded=1
   echo "pg-backup: uploaded to ${target%%\?*}"

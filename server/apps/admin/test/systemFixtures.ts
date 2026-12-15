@@ -107,7 +107,11 @@ export function run(overrides: Partial<NonNullable<AdminTask['last']>> = {}): No
   return { at: '2026-11-28T09:59:40.000Z', ok: true, durationMs: 240, attempt: 1, attempts: 1, willRetry: false, error: null, manual: false, summary: {}, ...overrides };
 }
 
-/** The backups as the API answers them: the newest run done and uploaded, the night before an upload that failed, before that nothing written. */
+/**
+ * The backups as the API answers them: the newest run done and uploaded, the night before an upload that failed,
+ * before that nothing written; the month's restore drill done (a backup 1 hour 4 minutes old, restored in 4 minutes
+ * 5 seconds) and the night's kv-core copy done.
+ */
 export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSystemBackups {
   return {
     keepDays: 14,
@@ -118,6 +122,8 @@ export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSyste
       { startedAt: '2026-11-27T03:10:00.000Z', finishedAt: '2026-11-27T03:11:05.000Z', outcome: 'upload_failed', sizeBytes: 1_500_000_000, offsite: 'not_uploaded' },
       { startedAt: '2026-11-26T03:10:00.000Z', finishedAt: '2026-11-26T03:10:00.400Z', outcome: 'not_written', offsite: 'none' },
     ],
+    drill: { startedAt: '2026-11-02T04:17:00.000Z', finishedAt: '2026-11-02T04:21:05.000Z', outcome: 'done', state: 'ok', backupAt: '2026-11-02T03:13:00.000Z', sizeBytes: 3 * GB / 2, restoreMs: 245_000 },
+    kvCopy: { at: '2026-11-28T03:41:20.000Z', outcome: 'done', state: 'ok', sizeBytes: 64 * 1024 * 1024 },
     ...overrides,
   };
 }

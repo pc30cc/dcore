@@ -819,6 +819,74 @@ describe('the backups card', () => {
     expect(fact(b, 'Size')).toBe(formatBytes(2048, 'en'));
   });
 
+  it('shows the newest restore drill (when, how it ended, the backup\'s age then, how long it took) and the newest kv-core copy (when, how, its size)', async () => {
+    renderPanel('/system/jobs', api());
+    const b = await card('Backups');
+    const checks = b.getByText('Last restore drill', { selector: 'dt' }).closest('[data-slot="backup-checks"]')!;
+    const drill = checks.querySelector<HTMLElement>('[data-line="drill"] dd')!;
+    expect(drill.textContent).toBe(`${unbreakable(formatDateTime('2026-11-02T04:21:05.000Z', 'en'))}DoneBackup ${formatShortSpan(64 * 60_000, 'en')} oldTook ${formatShortSpan(245_000, 'en')}`);
+    expect(formatShortSpan(64 * 60_000, 'en')).toBe('1.1 hr');
+    expect(drill.querySelector('[data-slot="badge"]')!.className).toContain('bg-success-soft');
+    const copy = checks.querySelector<HTMLElement>('[data-line="kv-copy"]')!;
+    expect(copy.querySelector('dt')!.textContent).toBe('Last Valkey (core) copy');
+    expect(copy.querySelector('dd')!.textContent).toBe(`${unbreakable(formatDateTime('2026-11-28T03:41:20.000Z', 'en'))}Done${formatBytes(64 * 1024 * 1024, 'en')}`);
+    expect(copy.querySelector('[data-slot="badge"]')!.className).toContain('bg-success-soft');
+  });
+
+  it('draws a drill that did not end done in red, a late one in amber, none yet; a kv-core copy failing, late, not set up, or unread', async () => {
+    const lines = async (answer: AdminSystemBackups) => {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => answer }));
+      const b = await card('Backups');
+      const checks = b.queryByText('Last restore drill', { selector: 'dt' })?.closest('[data-slot="backup-checks"]');
+      const read = (line: string) => {
+        const dd = checks?.querySelector<HTMLElement>(`[data-line="${line}"] dd`);
+        const badge = dd?.querySelector('[data-slot="badge"]');
+        return dd === undefined || dd === null ? null : { text: dd.textContent, tone: badge ? /bg-(\w+)-soft|bg-muted/.exec(badge.className)![0] : null };
+      };
+      const result = { drill: read('drill'), kvCopy: read('kv-copy') };
+      view.unmount();
+      return result;
+    };
+    const finished = unbreakable(formatDateTime('2026-11-02T04:21:05.000Z', 'en'));
+    const at = unbreakable(formatDateTime('2026-11-28T03:41:20.000Z', 'en'));
+    const base = backups();
+    // Checks failed: red, with its backup's age and the time the restore took; no room: nothing restored, no duration.
+    let seen = await lines(backups({ drill: { ...base.drill!, outcome: 'checks_failed', state: 'failing' }, kvCopy: { ...base.kvCopy!, outcome: 'upload_failed', state: 'failing' } }));
+    expect(seen.drill).toEqual({ text: `${finished}Checks failedBackup ${formatShortSpan(64 * 60_000, 'en')} oldTook ${formatShortSpan(245_000, 'en')}`, tone: 'bg-destructive-soft' });
+    expect(seen.kvCopy).toEqual({ text: `${at}Upload failed${formatBytes(64 * 1024 * 1024, 'en')}`, tone: 'bg-destructive-soft' });
+    seen = await lines(
+      backups({
+        drill: { startedAt: base.drill!.startedAt, finishedAt: base.drill!.finishedAt, outcome: 'no_room', state: 'failing', backupAt: base.drill!.backupAt!, sizeBytes: GB },
+        kvCopy: { at: base.kvCopy!.at, outcome: 'offsite_kept', state: 'failing', sizeBytes: 2048 },
+      }),
+    );
+    expect(seen.drill).toEqual({ text: `${finished}Not enough disk spaceBackup ${formatShortSpan(64 * 60_000, 'en')} old`, tone: 'bg-destructive-soft' });
+    expect(seen.kvCopy).toEqual({ text: `${at}Uploaded, but the bucket keeps old versions${formatBytes(2048, 'en')}`, tone: 'bg-warning-soft' });
+    // Stopped by a signal; its copy left on the disk: red, as any drill that did not end done.
+    seen = await lines(backups({ drill: { ...base.drill!, outcome: 'interrupted', state: 'failing' } }));
+    expect(seen.drill).toEqual({ text: `${finished}InterruptedBackup ${formatShortSpan(64 * 60_000, 'en')} oldTook ${formatShortSpan(245_000, 'en')}`, tone: 'bg-destructive-soft' });
+    seen = await lines(backups({ drill: { ...base.drill!, outcome: 'copy_left', state: 'failing' } }));
+    expect(seen.drill).toEqual({ text: `${finished}Copy left on the diskBackup ${formatShortSpan(64 * 60_000, 'en')} oldTook ${formatShortSpan(245_000, 'en')}`, tone: 'bg-destructive-soft' });
+    // No backup found: nothing but when; done but over 35 days ago, amber, saying so; a kv-core copy over 26 hours ago, the same.
+    seen = await lines(backups({ drill: { startedAt: base.drill!.startedAt, finishedAt: base.drill!.finishedAt, outcome: 'no_backup', state: 'failing' } }));
+    expect(seen.drill).toEqual({ text: `${finished}No backup found`, tone: 'bg-destructive-soft' });
+    seen = await lines(backups({ drill: { ...base.drill!, state: 'late' }, kvCopy: { ...base.kvCopy!, state: 'late' } }));
+    expect(seen.drill?.text).toBe(`${finished}Over 35 days agoBackup ${formatShortSpan(64 * 60_000, 'en')} oldTook ${formatShortSpan(245_000, 'en')}`);
+    expect(seen.drill?.tone).toBe('bg-warning-soft');
+    expect(seen.kvCopy).toEqual({ text: `${at}Over 26 hours ago${formatBytes(64 * 1024 * 1024, 'en')}`, tone: 'bg-warning-soft' });
+    // None ran yet (neither a drill nor a kv-core copy); a copy that found no place to upload to: not set up; kv-core unread: a dash.
+    seen = await lines(backups({ drill: null, kvCopy: null }));
+    expect(seen).toEqual({ drill: { text: 'None yet', tone: null }, kvCopy: { text: 'No copy yet', tone: null } });
+    seen = await lines(backups({ kvCopy: { at: base.kvCopy!.at, outcome: 'not_set_up', state: 'not_set_up' } }));
+    expect(seen.kvCopy).toEqual({ text: 'Not set up', tone: null });
+    const { kvCopy: _unread, ...withoutCopy } = backups();
+    seen = await lines(withoutCopy);
+    expect(seen.kvCopy).toEqual({ text: '—', tone: null });
+    // An answer from before these fields: neither line.
+    const { drill: _drill, kvCopy: _copy, ...older } = backups();
+    expect(await lines(older)).toEqual({ drill: null, kvCopy: null });
+  });
+
   it('says no backup is recorded yet, naming the scheduled task, with no table', async () => {
     const none: AdminSystemBackups = { keepDays: 30, state: 'never', runs: [] };
     renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => none }));
@@ -921,9 +989,26 @@ describe('the backups card', () => {
     const rows = within(b.getByRole('table')).getAllByRole('row').slice(1);
     expect(cellOf(rows[1]!, messages.fa['jobs.backups.col.result']).textContent).toBe(messages.fa['jobs.backups.outcome.upload_failed']);
     expect(cellOf(rows[2]!, messages.fa['jobs.backups.col.took']).textContent).toBe(formatShortSpan(400, 'fa'));
+    // The drill's and the kv-core copy's lines.
+    const drill = b.getByText(messages.fa['jobs.backups.drill'], { selector: 'dt' }).nextElementSibling!.textContent;
+    expect(drill).toContain(messages.fa['jobs.backups.drill.outcome.done']);
+    expect(drill).toContain(formatShortSpan(245_000, 'fa'));
+    expect(b.getByText(messages.fa['jobs.backups.kvCopy'], { selector: 'dt' }).nextElementSibling!.textContent).toContain(formatBytes(64 * 1024 * 1024, 'fa'));
     const text = b.getByRole('heading', { level: 2 }).closest('section')!.textContent;
     expect(plain(text)).not.toMatch(/[A-Za-z0-9]/);
     expect(text).toMatch(/[۰-۹]/);
+  });
+
+  it('says «هنوز اجرا نشده» in Persian while no kv-core copy ran, and «تنظیم نشده» only for a run that found it not set up', async () => {
+    const line = async (kvCopy: AdminSystemBackups['kvCopy']) => {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => backups({ kvCopy }) }), { locale: 'fa' });
+      const b = await card(messages.fa['jobs.backups.title']);
+      const text = b.getByText(messages.fa['jobs.backups.kvCopy'], { selector: 'dt' }).nextElementSibling!.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(await line(null)).toBe('هنوز اجرا نشده');
+    expect(await line({ at: backups().kvCopy!.at, outcome: 'not_set_up', state: 'not_set_up' })).toBe('تنظیم نشده');
   });
 });
 
@@ -944,16 +1029,17 @@ describe('the alerts card', () => {
     expect(webhook).toContain(`Last failure ${unbreakable(formatDateTime('2026-11-28T08:00:00.000Z', 'en'))}: no answer in time`);
     const lines: Record<string, string> = {};
     for (const row of a.getByRole('table').querySelectorAll('tbody tr')) lines[row.getAttribute('data-kind') ?? ''] = row.querySelector('td')!.textContent;
-    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue']);
+    expect(Object.keys(lines)).toEqual(['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill']);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
-    expect(lines['backup']).toContain('The last run failed, or none succeeded in 26 hours');
+    expect(lines['backup']).toContain('The last database backup or Valkey (core) copy failed, or none succeeded in 26 hours');
     expect(lines['dead_letters']).toContain('New failed entries in the last 10 minutes');
     expect(lines['stream_lag']).toContain('Over 10,000 in a queue for 5 checks running');
     expect(lines['partitions']).toContain('Fewer than 2 periods made ahead');
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
     expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
+    expect(lines['restore_drill']).toContain('Restore drillThe last drill did not end done, or none ran in 35 days');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');

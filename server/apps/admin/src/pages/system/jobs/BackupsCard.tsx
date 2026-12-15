@@ -1,4 +1,15 @@
-import type { AdminBackupRun, AdminSystemBackups, BackupOutcome, BackupState } from '@app/shared';
+import {
+  BACKUP_LATE_MS,
+  RESTORE_DRILL_LATE_MS,
+  type AdminBackupRun,
+  type AdminKvCopy,
+  type AdminRestoreDrill,
+  type AdminSystemBackups,
+  type BackupOutcome,
+  type BackupState,
+  type KvBackupOutcome,
+  type RestoreDrillState,
+} from '@app/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleDashed, Clock, DatabaseBackup, RefreshCw, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +19,7 @@ import { IconChip } from '@/components/ui/icon-chip';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Worded } from '@/i18n/Worded';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatTime, unbreakable } from '@/lib/format';
+import { formatDateTime, formatNumber, formatTime, unbreakable } from '@/lib/format';
 import { formatBytes, formatPeriodLength, formatShortSpan, type Tone } from '@/lib/system';
 import { cn } from '@/lib/utils';
 import { BackupCopies, BackupStateBadge } from '@/pages/app/storage/parts';
@@ -29,6 +40,18 @@ const OUTCOME_BADGE: Readonly<Record<BackupOutcome, 'success' | 'warning' | 'des
 
 const STATE_ICON: Readonly<Record<BackupState, LucideIcon>> = { ok: CircleCheck, late: Clock, failing: CircleAlert, never: CircleDashed };
 
+/** The newest restore drill as a pill: done green, done but over 35 days ago amber, any other end red. */
+const DRILL_BADGE: Readonly<Record<RestoreDrillState, 'success' | 'warning' | 'destructive'>> = { ok: 'success', late: 'warning', failing: 'destructive' };
+
+/** The newest kv-core copy run as a pill: as a backup run's, and grey while it found no place to upload to. */
+const KV_COPY_BADGE: Readonly<Record<KvBackupOutcome, 'success' | 'warning' | 'destructive' | 'muted'>> = {
+  ...OUTCOME_BADGE,
+  not_set_up: 'muted',
+};
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
 /** The state's tone: a failing run that still wrote and uploaded its copy (old copies left) is amber, any other failure red. */
 function stateTone(data: AdminSystemBackups): Tone {
   if (data.state === 'ok') return 'green';
@@ -41,9 +64,12 @@ function stateTone(data: AdminSystemBackups): Tone {
  * date, late or failing, the last good backup (when, its size, its off-site
  * copy), how long copies are kept, the storage pool's stores that take a
  * copy of each (for the owner by name: their newest copy, its size and
- * state; for the other roles one line: how many, the worst state), and the newest
- * runs. Read every 5 minutes while the tab is visible; its own "Updated"
- * and Refresh beside the page's. Nothing in it names a person.
+ * state; for the other roles one line: how many, the worst state), the
+ * newest restore drill (when, how it ended, the backup's age then, how long
+ * the restore took) and the newest kv-core copy run (when, how it ended, its
+ * size, or not set up), and the newest runs. Read every 5 minutes while the
+ * tab is visible; its own "Updated" and Refresh beside the page's. Nothing in
+ * it names a person.
  */
 export function BackupsCard({ query }: { query: UseQueryResult<AdminSystemBackups> }) {
   const { t, locale } = useI18n();
@@ -72,6 +98,7 @@ export function BackupsCard({ query }: { query: UseQueryResult<AdminSystemBackup
         {(data) => (
           <>
             <Summary data={data} />
+            <Checks data={data} />
             {data.stores !== undefined && data.stores.length > 0 && <Stores stores={data.stores} />}
             {data.stores === undefined && data.storesSummary !== undefined && data.storesSummary.count > 0 && <StoresSummary summary={data.storesSummary} />}
             {data.runs.length > 0 && <Runs runs={data.runs} />}
@@ -119,6 +146,70 @@ function Summary({ data }: { data: AdminSystemBackups }) {
         <Fact label={t('jobs.backups.kept')}>{kept}</Fact>
       </dl>
     </CardBody>
+  );
+}
+
+/**
+ * Two lines: the newest restore drill (when it finished, how it ended, how
+ * old the backup it restored was when it began, how long the restore took)
+ * and the newest kv-core copy run (when, how it ended, its size; "no copy
+ * yet" while none ran, "not set up" when it found no place to upload to). An
+ * answer from before these fields draws neither; a kv-core copy that could
+ * not be read, a dash.
+ */
+function Checks({ data }: { data: AdminSystemBackups }) {
+  const { t } = useI18n();
+  if (data.drill === undefined && data.kvCopy === undefined) return null;
+  return (
+    <CardBody className="border-t" data-slot="backup-checks">
+      <dl className="grid gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-line="drill">
+          <dt className="text-sm text-muted-foreground">{t('jobs.backups.drill')}</dt>
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">{data.drill === undefined || data.drill === null ? t('jobs.backups.drill.none') : <DrillLine drill={data.drill} />}</dd>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-line="kv-copy">
+          <dt className="text-sm text-muted-foreground">{t('jobs.backups.kvCopy')}</dt>
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            {data.kvCopy === undefined
+              ? t('common.none')
+              : data.kvCopy === null
+                ? t('jobs.backups.kvCopy.none')
+                : data.kvCopy.state === 'not_set_up'
+                  ? t('jobs.backups.kvCopy.outcome.not_set_up')
+                  : <KvCopyLine copy={data.kvCopy} />}
+          </dd>
+        </div>
+      </dl>
+    </CardBody>
+  );
+}
+
+function DrillLine({ drill }: { drill: AdminRestoreDrill }) {
+  const { t, locale } = useI18n();
+  return (
+    <>
+      <span className="whitespace-nowrap">{unbreakable(formatDateTime(drill.finishedAt, locale))}</span>
+      <Badge variant={DRILL_BADGE[drill.state]} dot>
+        {drill.state === 'late' ? t('jobs.backups.drill.late', { days: Math.round(RESTORE_DRILL_LATE_MS / DAY_MS) }) : t(`jobs.backups.drill.outcome.${drill.outcome}`)}
+      </Badge>
+      {drill.backupAt !== undefined && (
+        <span className="whitespace-nowrap">{t('jobs.backups.drill.backupAge', { age: formatShortSpan(Math.max(0, Date.parse(drill.startedAt) - Date.parse(drill.backupAt)), locale) })}</span>
+      )}
+      {drill.restoreMs !== undefined && <span className="whitespace-nowrap">{t('jobs.backups.drill.took', { span: formatShortSpan(drill.restoreMs, locale) })}</span>}
+    </>
+  );
+}
+
+function KvCopyLine({ copy }: { copy: AdminKvCopy }) {
+  const { t, locale } = useI18n();
+  return (
+    <>
+      <span className="whitespace-nowrap">{unbreakable(formatDateTime(copy.at, locale))}</span>
+      <Badge variant={copy.state === 'late' ? 'warning' : KV_COPY_BADGE[copy.outcome]} dot>
+        {copy.state === 'late' ? t('jobs.backups.kvCopy.late', { hours: formatNumber(BACKUP_LATE_MS / HOUR_MS, locale) }) : t(`jobs.backups.kvCopy.outcome.${copy.outcome}`)}
+      </Badge>
+      {copy.sizeBytes !== undefined && <span className="whitespace-nowrap">{formatBytes(copy.sizeBytes, locale)}</span>}
+    </>
   );
 }
 

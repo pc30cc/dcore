@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { backupOffsite, backupOutcome, likeKind, messageKind, type BackupOutcome } from '../codes.js';
+import { backupOffsite, backupOutcome, likeKind, messageKind, restoreDrillOutcome, type BackupOutcome, type RestoreDrillOutcome } from '../codes.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { PERMISSION_GRANT } from '../permissions.js';
 import { adminRoleKeySchema, adminRoleSchema } from './admin.js';
@@ -265,6 +265,48 @@ export const adminBackupRunSchema = z.object({
 });
 export type AdminBackupRun = z.infer<typeof adminBackupRunSchema>;
 
+/** A newest restore drill that finished longer ago than this is late: the monthly task stopped running. */
+export const RESTORE_DRILL_LATE_MS = 35 * 86_400_000;
+
+export const restoreDrillStates = ['ok', 'late', 'failing'] as const;
+export type RestoreDrillState = (typeof restoreDrillStates)[number];
+
+/** The newest run of pg-restore-drill (a restore_drills row): no file name, path, key or person. */
+export const adminRestoreDrillSchema = z.object({
+  startedAt: timeSchema,
+  finishedAt: timeSchema,
+  outcome: restoreDrillOutcome.schema,
+  state: z.enum(restoreDrillStates),
+  /** The restored backup's own time (from its name); absent when none was found. */
+  backupAt: timeSchema.optional(),
+  /** That backup's encrypted file; absent when none was found. */
+  sizeBytes: int.optional(),
+  /** How long the decryption and restore took; absent when nothing was restored. */
+  restoreMs: int.optional(),
+});
+export type AdminRestoreDrill = z.infer<typeof adminRestoreDrillSchema>;
+
+/**
+ * How a kv-backup run ended (the kv-core hash `ops:kvbackup`'s `outcome`): done; not set up (no KV_BACKUP_S3_URL);
+ * not written (the settings refused, the snapshot or the encryption failed); off-site settings unusable; upload
+ * failed; off-site copies kept (the bucket keeps versions or locks objects); prune failed.
+ */
+export const kvBackupOutcomes = ['done', 'not_set_up', 'not_written', 'offsite_settings', 'upload_failed', 'offsite_kept', 'prune_failed'] as const;
+export type KvBackupOutcome = (typeof kvBackupOutcomes)[number];
+
+export const kvCopyStates = ['ok', 'late', 'failing', 'not_set_up'] as const;
+export type KvCopyState = (typeof kvCopyStates)[number];
+
+/** The newest kv-backup run: when it ended, how, and the encrypted file's size. No URL, key or file name. */
+export const adminKvCopySchema = z.object({
+  at: timeSchema,
+  outcome: z.enum(kvBackupOutcomes),
+  state: z.enum(kvCopyStates),
+  /** The encrypted snapshot; absent when the run wrote none. */
+  sizeBytes: int.optional(),
+});
+export type AdminKvCopy = z.infer<typeof adminKvCopySchema>;
+
 export const adminSystemBackupsSchema = z.object({
   /** The API's BACKUP_KEEP_DAYS (the deploy keeps it equal to pg-backup's). */
   keepDays: int,
@@ -280,6 +322,10 @@ export const adminSystemBackupsSchema = z.object({
   stores: z.array(storageBackupViewSchema.extend({ memberId: z.number().int().positive(), name: z.string() })).optional(),
   /** For the other roles: how many stores are marked and the worst of their states (null without any), no name. */
   storesSummary: z.object({ count: int, worst: z.enum(storageBackupStates).nullable() }).optional(),
+  /** The newest restore drill (null: none ran yet). Absent from answers before this field existed. */
+  drill: adminRestoreDrillSchema.nullable().optional(),
+  /** The newest kv-core copy run (null: none ran yet). Absent from answers before this field existed. */
+  kvCopy: adminKvCopySchema.nullable().optional(),
 });
 export type AdminSystemBackups = z.infer<typeof adminSystemBackupsSchema>;
 
@@ -294,6 +340,28 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
   return nowMs - newest.finishedAtMs > BACKUP_LATE_MS ? 'late' : 'ok';
 }
 
+/**
+ * The restore drills' state from the newest drill: `failing` when it did not
+ * end done, `late` when it did but finished more than 35 days before `nowMs`
+ * (the monthly task stopped running), else `ok`.
+ */
+export function restoreDrillState(newest: { outcome: RestoreDrillOutcome; finishedAtMs: number }, nowMs: number): RestoreDrillState {
+  if (newest.outcome !== 'done') return 'failing';
+  return nowMs - newest.finishedAtMs > RESTORE_DRILL_LATE_MS ? 'late' : 'ok';
+}
+
+/**
+ * The kv-core copies' state from the newest run: `not_set_up` when it found
+ * no KV_BACKUP_S3_URL, `failing` when it ended otherwise than done, `late`
+ * when it did but ended more than 26 h before `nowMs` (the daily task
+ * stopped running), else `ok`.
+ */
+export function kvCopyState(newest: { outcome: KvBackupOutcome; atMs: number }, nowMs: number): KvCopyState {
+  if (newest.outcome === 'not_set_up') return 'not_set_up';
+  if (newest.outcome !== 'done') return 'failing';
+  return nowMs - newest.atMs > BACKUP_LATE_MS ? 'late' : 'ok';
+}
+
 // ─── Alerts ─────────────────────────────────────────────────────────────────
 
 /**
@@ -301,7 +369,7 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
  * are appended). `kv_down` is sent by a process that cannot reach kv-core
  * (no lease, no state).
  */
-export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue'] as const;
+export const alertKinds = ['worker_down', 'kv_memory', 'backup', 'dead_letters', 'stream_lag', 'partitions', 'jobs_failed', 'kv_down', 'reports_overdue', 'restore_drill'] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
 

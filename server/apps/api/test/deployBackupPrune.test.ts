@@ -687,9 +687,12 @@ describe('pg-backup', () => {
     expect(existsSync(oldLocal)).toBe(false);
     expect(existsSync(freshLocal)).toBe(true);
     expect(readdirSync(s.dir).filter((f) => f.endsWith('.dump.gpg'))).toHaveLength(2);
-    // pg-backup ran through the scrub: only the postgres service's names reached pg_dump.
+    // pg-backup ran through the scrub: only the postgres service's names reached pg_dump, and the passphrase, once
+    // read, no longer exported (gpg gets it through a descriptor); the off-site settings stay for the prune.
     const env = readFileSync(s.envOut, 'utf8');
-    expect(env).toContain('BACKUP_PASSPHRASE=');
+    expect(env).toMatch(/^BACKUP_S3_URL=/m);
+    expect(env).not.toMatch(/^BACKUP_PASSPHRASE=/m);
+    expect(env).not.toContain('backup-passphrase-not-real');
     expect(env).not.toMatch(/^(DATA_KEYS|PROVIDER_KEYS|SERVICE_PASSWORD_PGOWNER)=/m);
   });
 
@@ -1044,6 +1047,12 @@ describe('one keep figure', () => {
     expect(readFileSync(join(DEPLOY, 'env/worker.keep'), 'utf8')).toMatch(/^BACKUP_KEEP_DAYS$/m);
   });
 
+  it('pg-backup keeps no symmetric key in a gpg-agent and gives up a stalled upload (under 1 KiB/s for 2 minutes)', () => {
+    const script = readFileSync(join(DEPLOY, 'postgres/backup.sh'), 'utf8');
+    expect(script).toContain('gpg --batch --yes --quiet --no-tty --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3');
+    expect(script).toContain('--speed-limit 1024 --speed-time 120 \\\n        --upload-file "$file" "$target"');
+  });
+
   it('the postgres image ships the prune next to pg-backup', () => {
     const dockerfile = readFileSync(join(DEPLOY, 'docker/postgres.Dockerfile'), 'utf8');
     expect(dockerfile).toContain('COPY --chmod=0755 deploy/postgres/backup-prune.sh /usr/local/bin/pg-backup-prune');
@@ -1069,7 +1078,7 @@ describe('one keep figure', () => {
 });
 
 describe('pg-start', () => {
-  it('gives an existing backups folder and its finished files to the group dbbackup (2750, 0640), and starts the server whatever happens', async () => {
+  it('gives an existing backups folder and its finished files to the group dbbackup (2750, 0640), and starts the server whatever happens, without the backups\' secrets', async () => {
     const base = mkdtempSync(join(work, 'start-'));
     const bin = join(base, 'bin');
     const dir = join(base, 'backups');
@@ -1082,18 +1091,34 @@ describe('pg-start', () => {
       chmodSync(join(dir, name), 0o600);
     }
     const started = join(base, 'started');
-    // The image's entrypoint and pg_isready stand-ins: the server "runs" and stops at once.
-    writeFileSync(join(bin, 'docker-entrypoint.sh'), `#!/bin/sh\nprintf '%s' "$*" > '${started}'\n`);
+    // The image's entrypoint and pg_isready stand-ins: the server "runs" (noting its environment) and stops at once.
+    writeFileSync(join(bin, 'docker-entrypoint.sh'), `#!/bin/sh\nprintf '%s' "$*" > '${started}'\nenv > '${started}.env'\n`);
     writeFileSync(join(bin, 'pg_isready'), '#!/bin/sh\nexit 1\n');
     chmodSync(join(bin, 'docker-entrypoint.sh'), 0o755);
     chmodSync(join(bin, 'pg_isready'), 0o755);
     const log = join(base, 'perm.log');
     permissionStubs(bin, log);
     const start = join(DEPLOY, 'postgres/start.sh');
-    const env = { PATH: `${bin}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, BACKUP_DIR: dir };
+    // The backups' passphrase and the off-site settings, which the server never gets (pg-backup and pg-restore-drill,
+    // run with docker exec, have them from the container's configuration).
+    const secrets = {
+      BACKUP_PASSPHRASE: 'backup-passphrase-not-real-0123456789',
+      BACKUP_S3_URL: 'https://storage.invalid/bucket/backups',
+      BACKUP_S3_ACCESS_KEY_ID: KEY_ID,
+      BACKUP_S3_SECRET_ACCESS_KEY: SECRET,
+      BACKUP_S3_REGION: REGION,
+      KV_BACKUP_S3_SECRET_ACCESS_KEY: SECRET,
+    };
+    const env = { PATH: `${bin}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, BACKUP_DIR: dir, BACKUP_KEEP_DAYS: '14', ...secrets };
     const result = spawnSync('bash', [start, 'postgres'], { env, encoding: 'utf8', timeout: 20_000 });
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(started, 'utf8')).toBe('postgres');
+    const serverEnv = readFileSync(`${started}.env`, 'utf8');
+    expect(serverEnv).not.toMatch(/^(BACKUP_PASSPHRASE|BACKUP_S3_\w+|KV_BACKUP_S3_\w+)=/m);
+    for (const value of Object.values(secrets)) expect(serverEnv).not.toContain(value);
+    expect(serverEnv).toMatch(/^BACKUP_KEEP_DAYS=14$/m);
+    const keep = readFileSync(join(DEPLOY, 'env/postgres.keep'), 'utf8').split('\n');
+    expect(keep).toEqual(expect.arrayContaining(['BACKUP_PASSPHRASE', 'BACKUP_S3_URL', 'BACKUP_S3_ACCESS_KEY_ID', 'BACKUP_S3_SECRET_ACCESS_KEY', 'BACKUP_S3_REGION']));
     expect(statSync(dir).mode & 0o7777).toBe(0o2750);
     for (const name of finished) expect(statSync(join(dir, name)).mode & 0o7777, name).toBe(0o640);
     // A file still being written is left alone.

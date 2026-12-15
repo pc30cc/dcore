@@ -88,6 +88,7 @@ export * from './storage/index.js';
 export * from './ops/alerts.js';
 export * from './ops/alertTexts.js';
 export * from './ops/configBroadcast.js';
+export * from './ops/kvCopy.js';
 export * from './ops/policy.js';
 export * from './ops/processes.js';
 export * from './ops/runs.js';

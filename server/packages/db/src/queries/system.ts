@@ -96,6 +96,16 @@ const backupRunRow = z.object({
       newest: z.object({ file: z.string(), size: z.coerce.number().int() }).nullable(),
     }),
   ),
+  drill: z
+    .object({
+      started_ms: z.number().int(),
+      finished_ms: z.number().int(),
+      outcome: z.number().int(),
+      backup_ms: z.number().int().nullable(),
+      size: z.number().int().nullable(),
+      restore_ms: z.number().int().nullable(),
+    })
+    .nullable(),
 });
 
 export interface BackupRunRow {
@@ -121,6 +131,20 @@ export interface BackupStoreRow {
   newest: { file: string; sizeBytes: number } | null;
 }
 
+/** A pg-restore-drill run (a restore_drills row), without its restored counts. */
+export interface RestoreDrillRow {
+  startedMs: number;
+  finishedMs: number;
+  /** restore_drills.outcome (codes: restoreDrillOutcome). */
+  outcome: number;
+  /** The restored backup's own time; null when none was found. */
+  backupMs: number | null;
+  /** That backup's encrypted file; null when none was found. */
+  sizeBytes: number | null;
+  /** How long the restore took; null when nothing was restored. */
+  restoreMs: number | null;
+}
+
 export interface BackupRuns {
   /** Newest first (by finish, then id), at most the limit asked for. */
   runs: BackupRunRow[];
@@ -128,14 +152,17 @@ export interface BackupRuns {
   lastDoneMs: number | null;
   /** The members marked for the backup copies that are on or off, by id. */
   stores: BackupStoreRow[];
+  /** The newest restore drill (by id); null with none. */
+  drill: RestoreDrillRow | null;
 }
 
 /**
- * The newest backup runs, the newest done one and the members marked for
- * the backup copies, in one statement (the table keeps about a hundred rows:
- * pg-backup deletes the ones older than 90 days; members are a handful). The
- * done run's time and the members ride on every row, and on the one row a
- * table without runs answers with.
+ * The newest backup runs, the newest done one, the members marked for the
+ * backup copies and the newest restore drill (by its key), in one statement
+ * (the table keeps about a hundred rows: pg-backup deletes the ones older
+ * than 90 days; members are a handful; restore_drills about two dozen). The
+ * done run's time, the members and the drill ride on every row, and on the
+ * one row a table without runs answers with.
  */
 export const backupRunsRecent = defineQuery({ name: 'system.backups', statements: 1 }, async (db, limit: number): Promise<BackupRuns> => {
   const rows = await many(
@@ -147,7 +174,10 @@ export const backupRunsRecent = defineQuery({ name: 'system.backups', statements
                          'copies', (SELECT count(c.file) FROM storage_backup_copies c WHERE c.member_id = m.id),
                          'newest', (SELECT jsonb_build_object('file', c.file, 'size', c.size_bytes) FROM storage_backup_copies c WHERE c.member_id = m.id
                                      ORDER BY substring(c.file FROM '[0-9]{8}T[0-9]{6}Z') DESC, c.file DESC LIMIT 1)) ORDER BY m.id), '[]'::jsonb)
-                  FROM storage_members m WHERE m.backups AND m.status IN (1, 2)) AS stores
+                  FROM storage_members m WHERE m.backups AND m.status IN (1, 2)) AS stores,
+               (SELECT jsonb_build_object('started_ms', ${msOf(sql`x.started_at`)}, 'finished_ms', ${msOf(sql`x.finished_at`)}, 'outcome', x.outcome,
+                         'backup_ms', ${msOf(sql`x.backup_at`)}, 'size', x.size_bytes, 'restore_ms', x.restore_ms)
+                  FROM restore_drills x ORDER BY x.id DESC LIMIT 1) AS drill
           FROM (SELECT 1) one
           LEFT JOIN LATERAL (
                 SELECT ${msOf(sql`b.started_at`)}::text AS started_ms, ${msOf(sql`b.finished_at`)}::text AS finished_ms,
@@ -168,6 +198,17 @@ export const backupRunsRecent = defineQuery({ name: 'system.backups', statements
     ),
     lastDoneMs: first?.last_done_ms ?? null,
     stores: (first?.stores ?? []).map((m) => ({ id: m.id, name: m.name, status: m.status, copies: m.copies, newest: m.newest === null ? null : { file: m.newest.file, sizeBytes: m.newest.size } })),
+    drill:
+      first === undefined || first.drill === null
+        ? null
+        : {
+            startedMs: first.drill.started_ms,
+            finishedMs: first.drill.finished_ms,
+            outcome: first.drill.outcome,
+            backupMs: first.drill.backup_ms,
+            sizeBytes: first.drill.size,
+            restoreMs: first.drill.restore_ms,
+          },
   };
 });
 
@@ -178,6 +219,7 @@ const alertReadsRow = z.object({
   newest_finished_ms: nullableBigint,
   last_done_ms: nullableBigint,
   ahead: z.array(z.object({ parent: z.string(), ahead: z.number().int() })),
+  drill: z.object({ outcome: z.number().int(), finished_ms: z.number().int() }).nullable(),
 });
 
 export interface AlertReads {
@@ -187,14 +229,17 @@ export interface AlertReads {
   lastDoneMs: number | null;
   /** Partitions starting after `nowMs`, per registered parent (one with no partition at all: 0). */
   ahead: { parent: string; ahead: number }[];
+  /** The newest restore drill (by id); null with none. */
+  newestDrill: { outcome: number; finishedMs: number } | null;
 }
 
 /**
  * What the alert checker reads from the database once a minute, in one
  * statement: the newest backup run and the newest done one (as the backups
- * card reads them), and the partitions each registered parent has made
- * ahead of `nowMs` (from `partitioned_tables`, so a parent without any
- * partition counts 0; bounds from the catalog only, as the partitions card).
+ * card reads them), the partitions each registered parent has made ahead
+ * of `nowMs` (from `partitioned_tables`, so a parent without any partition
+ * counts 0; bounds from the catalog only, as the partitions card) and the
+ * newest restore drill (by its key, as the backups card reads it).
  */
 export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1 }, async (db, nowMs: number): Promise<AlertReads> => {
   const raw = await one(
@@ -205,7 +250,9 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
                            FROM (SELECT p.parent, count(o.from_ms) FILTER (WHERE o.from_ms > ${nowMs}::bigint)::integer AS ahead
                                    FROM partitioned_tables p
                                    LEFT JOIN partitions_overview() o ON o.parent = p.parent
-                                  GROUP BY p.parent) a), '[]'::jsonb) AS ahead
+                                  GROUP BY p.parent) a), '[]'::jsonb) AS ahead,
+               (SELECT jsonb_build_object('outcome', x.outcome, 'finished_ms', ${msOf(sql`x.finished_at`)})
+                  FROM restore_drills x ORDER BY x.id DESC LIMIT 1) AS drill
           FROM (SELECT 1) one
           LEFT JOIN LATERAL (SELECT r.outcome, r.finished_at FROM backup_runs r ORDER BY r.finished_at DESC, r.id DESC LIMIT 1) n ON true`,
   );
@@ -214,6 +261,7 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
     newestBackup: row.newest_outcome === null || row.newest_finished_ms === null ? null : { outcome: row.newest_outcome, finishedMs: row.newest_finished_ms },
     lastDoneMs: row.last_done_ms,
     ahead: row.ahead,
+    newestDrill: row.drill === null ? null : { outcome: row.drill.outcome, finishedMs: row.drill.finished_ms },
   };
 });
 

@@ -102,6 +102,10 @@
 #      (pg-backups at /backups) at /backups, read only: it copies those files
 #      to the storage pool's marked stores and never writes there. No other
 #      service mounts that volume.
+#  14. Every service logs with the json-file driver, rotated at max-size 20m
+#      with max-file 5 (the render, so what Docker gets), set once in the file
+#      as the anchor `logging: &logging` that every other service names with
+#      `logging: *logging`: no container's logs fill the disk.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -891,6 +895,53 @@ if [ "$mounts_failed" -eq 1 ]; then
   status=1
 else
   echo "check: the worker reads the backups' volume at /backups, read only"
+fi
+
+# The containers' logs: json-file, 20m, 5 files, on every service, from one anchor.
+# Each service of a JSON render, one line: name, driver, max-size, max-file and the count of other options ("-": none).
+service_logging() {
+  awk '
+    function val(s) { sub(/^[^"]*"[^"]*": "/, "", s); sub(/",?$/, "", s); return s }
+    function flush() { if (name != "") print name, drv, size, files, extra }
+    /^  "services": [{]$/ { on = 1; next }
+    on && /^  [}]/ { flush(); name = ""; on = 0; next }
+    !on { next }
+    /^    "[^"]+": [{]$/ { flush(); name = $0; sub(/^    "/, "", name); sub(/": [{]$/, "", name); drv = "-"; size = "-"; files = "-"; extra = 0; lg = 0; opt = 0; next }
+    /^      "logging": [{]$/ { lg = 1; next }
+    lg && /^      [}]/ { lg = 0; next }
+    lg && /^        "driver": "/ { drv = val($0); next }
+    lg && /^        "options": [{]$/ { opt = 1; next }
+    opt && /^        [}]/ { opt = 0; next }
+    opt && /^          "max-size": "/ { size = val($0); next }
+    opt && /^          "max-file": "/ { files = val($0); next }
+    opt { extra++ }
+  ' "$1"
+}
+logging_failed=0
+if docker compose --project-directory "$root" -f "$work/compose.yml" --env-file "$example" config --format json > "$work/logging.json" 2> /dev/null; then
+  for svc in $(json_services "$work/logging.json"); do
+    line=$(service_logging "$work/logging.json" | awk -v svc="$svc" '$1 == svc')
+    if [ "$line" != "$svc json-file 20m 5 0" ]; then
+      echo "check: $svc does not log with the json-file driver, max-size 20m and max-file 5 (driver, max-size, max-file, other options: ${line#"$svc" }); give it logging: *logging" >&2
+      logging_failed=1
+    fi
+  done
+  anchors=$(grep -cE '^    logging: &logging[[:space:]]*$' "$compose" || true)
+  aliases=$(grep -cE '^    logging: [*]logging[[:space:]]*$' "$compose" || true)
+  others=$(grep -E '^    logging:' "$compose" | grep -cvE '^    logging: (&logging|[*]logging)[[:space:]]*$' || true)
+  count=$(json_services "$work/logging.json" | wc -l)
+  if [ "$anchors" -ne 1 ] || [ "$others" -ne 0 ] || [ $((anchors + aliases)) -ne "$count" ]; then
+    echo "check: the logging settings must be one anchor (logging: &logging, once) named by every other service (logging: *logging): found $anchors anchors, $aliases aliases and $others other logging keys for $count services" >&2
+    logging_failed=1
+  fi
+else
+  echo "check: compose does not render as JSON" >&2
+  logging_failed=1
+fi
+if [ "$logging_failed" -eq 1 ]; then
+  status=1
+else
+  echo "check: every service logs with json-file, rotated at 20m with 5 files kept (one anchor)"
 fi
 
 exit "$status"

@@ -1,4 +1,7 @@
 *
 !deploy/valkey
+!deploy/postgres/backup-prune.sh
 !deploy/scripts/env-scrub.sh
 !deploy/env/kv-core.keep
+!deploy/env/kv-cache.keep
+!deploy/env/kv-rt.keep

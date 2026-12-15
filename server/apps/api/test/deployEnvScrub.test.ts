@@ -443,9 +443,19 @@ describe('the keep files (deploy/env)', () => {
     expect(keepFile(service)).toEqual(Object.keys(composeEnv(service)).sort());
   });
 
-  it('the three valkey services, which build one image, have the same list', () => {
-    expect(keepFile('kv-cache')).toEqual(keepFile('kv-core'));
-    expect(keepFile('kv-rt')).toEqual(keepFile('kv-core'));
+  it('kv-cache and kv-rt have the same list; kv-core adds only what kv-backup reads, and no other service keeps the passphrase or the off-site keys', () => {
+    expect(keepFile('kv-rt')).toEqual(keepFile('kv-cache'));
+    const backup = ['BACKUP_PASSPHRASE', 'BACKUP_S3_ACCESS_KEY_ID', 'BACKUP_S3_REGION', 'BACKUP_S3_SECRET_ACCESS_KEY'];
+    const kvOnly = ['KV_BACKUP_S3_ACCESS_KEY_ID', 'KV_BACKUP_S3_REGION', 'KV_BACKUP_S3_SECRET_ACCESS_KEY', 'KV_BACKUP_S3_URL'];
+    expect(keepFile('kv-core')).toEqual([...keepFile('kv-cache'), ...backup, ...kvOnly, 'REDIS_KEY_PREFIX'].sort());
+    // pg-backup's own URL stays postgres's: kv-core uploads only to its own.
+    expect(keepFile('kv-core')).not.toContain('BACKUP_S3_URL');
+    for (const service of Object.keys(composeServices())) {
+      const held = keepFile(service).filter((name) => [...backup, ...kvOnly, 'BACKUP_S3_URL'].includes(name));
+      if (service === 'postgres') expect(held).toEqual([...backup, 'BACKUP_S3_URL'].sort());
+      else if (service === 'kv-core') expect(held).toEqual([...backup, ...kvOnly].sort());
+      else expect(held, service).toEqual([]);
+    }
   });
 
   it('each belongs to a compose service', () => {
@@ -487,9 +497,9 @@ const chrootTo = (owner: string): string[] => [CHROOT, `--userspec=${owner}`, '-
 const IMAGES: Record<string, { dockerfile: string; target?: string; keep: string; entrypoint: string[]; cmd?: string[]; runsAs: string | null }> = {
   postgres: { dockerfile: 'postgres.Dockerfile', keep: 'postgres', entrypoint: [SCRUB_PATH, 'pg-start'], cmd: ['postgres'], runsAs: null },
   pgbouncer: { dockerfile: 'pgbouncer.Dockerfile', keep: 'pgbouncer', entrypoint: [SCRUB_PATH, ...suExec('postgres'), '/usr/local/bin/pgbouncer-entrypoint'], cmd: [], runsAs: 'postgres' },
-  'kv-core': { dockerfile: 'valkey.Dockerfile', keep: 'kv-core', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
-  'kv-cache': { dockerfile: 'valkey.Dockerfile', keep: 'kv-core', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
-  'kv-rt': { dockerfile: 'valkey.Dockerfile', keep: 'kv-core', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
+  'kv-core': { dockerfile: 'valkey.Dockerfile', target: 'kv-core', keep: 'kv-core', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
+  'kv-cache': { dockerfile: 'valkey.Dockerfile', target: 'kv-cache', keep: 'kv-cache', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
+  'kv-rt': { dockerfile: 'valkey.Dockerfile', target: 'kv-rt', keep: 'kv-rt', entrypoint: [SCRUB_PATH, ...suExec('valkey'), 'tini', '--', '/usr/local/bin/kv-start'], cmd: [], runsAs: 'valkey' },
   minio: {
     dockerfile: 'minio.Dockerfile',
     keep: 'minio',
@@ -725,9 +735,9 @@ cat > /dev/null
     }
   });
 
-  it('pg-backup, pg-roles and pg-backup-prune re-run themselves through the image\'s scrub, marked by an argument', () => {
-    for (const script of ['backup.sh', 'roles.sh', 'backup-prune.sh']) {
-      const text = readFileSync(join(DEPLOY, 'postgres', script), 'utf8');
+  it('pg-backup, pg-restore-drill, pg-roles, pg-backup-prune and kv-backup re-run themselves through the image\'s scrub, marked by an argument', () => {
+    for (const script of ['postgres/backup.sh', 'postgres/restore-drill.sh', 'postgres/roles.sh', 'postgres/backup-prune.sh', 'valkey/kv-backup.sh']) {
+      const text = readFileSync(join(DEPLOY, script), 'utf8');
       expect(text, script).toContain('if [ "${1:-}" != --scrubbed ]; then');
       expect(text, script).toContain('scrub=/usr/local/bin/env-scrub');
       expect(text, script).toContain('exec /bin/sh "$scrub" "$BASH" "$0" --scrubbed "$@"');

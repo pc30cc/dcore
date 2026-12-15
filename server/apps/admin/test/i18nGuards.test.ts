@@ -34,6 +34,7 @@ import {
   integrity,
   intention,
   isAdminErrorCode,
+  kvBackupOutcomes,
   ledgerReason,
   legalHoldKind,
   locales,
@@ -60,6 +61,7 @@ import {
   reportResolution,
   reportStatus,
   requestStatus,
+  restoreDrillOutcome,
   revokeReason,
   sessionIntegrity,
   store,
@@ -326,6 +328,8 @@ describe('server values the panel shows have words in every language', () => {
       ['jobs.backups.outcome.', backupOutcome.names],
       ['jobs.backups.why.', backupOutcome.names.filter((outcome) => outcome !== 'done')],
       ['jobs.backups.offsite.', backupOffsite.names],
+      ['jobs.backups.drill.outcome.', restoreDrillOutcome.names],
+      ['jobs.backups.kvCopy.outcome.', kvBackupOutcomes],
     ];
     for (const [prefix, codes] of tables) expectWords(prefix, codes);
   });
@@ -642,7 +646,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
   'evidence.from.', 'explore.kind.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
-  'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
+  'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
   'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'productKind.', 'promptKind.', 'providers.source.',
   'purchase.refund.', 'purchaseState.', 'reason.moderation.', 'reason.photo.', 'reason.text.', 'report.event.', 'reportContext.', 'reportReason.',
   'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'sessionIntegrity.', 'stats.metric.', 'stats.provider.',

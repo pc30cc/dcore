@@ -12,6 +12,7 @@ import {
   ALERT_STREAM_WAITING_LINE,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
+  RESTORE_DRILL_LATE_MS,
   alertChannelNames,
   alertKinds,
   type AdminSystemAlerts,
@@ -19,7 +20,7 @@ import {
   type AlertKind,
 } from '../../api/adminSystem.js';
 import { wireTime } from '../../api/common.js';
-import { backupOutcome } from '../../codes.js';
+import { backupOutcome, restoreDrillOutcome } from '../../codes.js';
 import { defaultFetch, discardBody, fetchWithTimeout, networkErrorCode, type Fetch } from '../clients/http.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
@@ -27,6 +28,7 @@ import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
 /** The live snapshot's open reports past their answer time, read on their own. */
 const OVERDUE_FIGURE = z.object({ db: z.object({ reportsOverdue: statsLiveSnapshotSchema.shape.db.shape.reportsOverdue }) });
 import { alertMessage, alertTestMessage, alertText, type AlertFigure, type AlertLocale, type AlertMessage, type AlertState, type KvDownReason } from './alertTexts.js';
+import { readKvCopy, type KvCopyRecord } from './kvCopy.js';
 import { activeQueueNames, jobNameOfId } from './policy.js';
 import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
 
@@ -41,10 +43,12 @@ import { streamHealth, streamWaiting, writeBehindStreams } from './streams.js';
  * is alive runs them. The checks read what the system page reads: the
  * worker's beat, `INFO memory`, the write-behind streams and their dead
  * letters, the queues' failed sets, the worker's live stats snapshot
- * (`stats:live`: the open reports past their answer time) (Valkey), and one
- * statement a minute for the newest backup run and the partitions made
+ * (`stats:live`: the open reports past their answer time), the newest
+ * kv-core copy run (`ops:kvbackup`) (Valkey), and one statement a minute for
+ * the newest backup run, the newest restore drill and the partitions made
  * ahead (`readDb`). A read that fails, and a snapshot that is missing or
- * lacks the figure, leave their kinds as they were.
+ * lacks the figure, leave their kinds as they were (backup needs both its
+ * reads).
  *
  * A kind is sent when it starts, again when its `alert:sent:<kind>` (6 h)
  * is gone while it holds, and once when it clears (after 5 fine checks in a
@@ -289,6 +293,43 @@ export function backupVerdict(newest: { outcome: number; finishedAtMs: number } 
   return fine;
 }
 
+/**
+ * The kv-core copies' part of backup: the newest kv-backup run did not end
+ * done (`kept` when it uploaded into a bucket that keeps versions, so nothing
+ * was pruned; `failed` otherwise), or ended more than 26 h ago (exactly 26 h
+ * is still fine). Only while the run found KV_BACKUP_S3_URL set (its outcome
+ * is not `not_set_up`); null: fine, or no run recorded.
+ */
+export function kvCopyVerdict(newest: KvCopyRecord | null, nowMs: number): { why: 'failed' | 'kept' | 'late'; agoMs: number } | null {
+  if (newest === null || newest.outcome === 'not_set_up') return null;
+  const agoMs = Math.max(0, nowMs - newest.atMs);
+  if (newest.outcome === 'offsite_kept') return { why: 'kept', agoMs };
+  if (newest.outcome !== 'done') return { why: 'failed', agoMs };
+  return agoMs > BACKUP_LATE_MS ? { why: 'late', agoMs } : null;
+}
+
+/** backup with both parts: the database's verdict, firing too (with the copy's figure) when the kv-core copies' part does. */
+export function withKvCopy(database: AlertVerdict, kvCopy: { why: 'failed' | 'kept' | 'late'; agoMs: number } | null, lastDoneMs: number | null, nowMs: number): AlertVerdict {
+  if (kvCopy === null) return database;
+  if (database.firing && database.figure.kind === 'backup') return { firing: true, figure: { ...database.figure, kvCopy } };
+  return { firing: true, figure: { kind: 'backup', why: null, lastDoneAgoMs: lastDoneMs === null ? null : Math.max(0, nowMs - lastDoneMs), kvCopy } };
+}
+
+/**
+ * restore_drill: the newest drill did not end done, or it ended more than
+ * 35 days ago (exactly 35 days is still fine). No drill ever: fine.
+ */
+export function restoreDrillVerdict(newest: { outcome: number; finishedAtMs: number } | null, nowMs: number): AlertVerdict {
+  if (newest === null) return fine;
+  const agoMs = Math.max(0, nowMs - newest.finishedAtMs);
+  if (newest.outcome !== restoreDrillOutcome.code('done')) {
+    // A code the table does not know reads as its worst: the restore failed.
+    const outcome = restoreDrillOutcome.nameOrUndefined(newest.outcome) ?? 'restore_failed';
+    return { firing: true, figure: { kind: 'restore_drill', why: 'failed', outcome, agoMs } };
+  }
+  return agoMs > RESTORE_DRILL_LATE_MS ? { firing: true, figure: { kind: 'restore_drill', why: 'late', outcome: 'done', agoMs } } : fine;
+}
+
 /** dead_letters: a dead-letter stream took an entry in the last 10 minutes (its newest id's time). */
 export function deadLettersVerdict(streams: readonly { name: string; newestMs: number | null; dead: number }[], nowMs: number): AlertVerdict {
   const grew = streams.filter((s) => s.newestMs !== null && s.newestMs >= nowMs - ALERT_DEAD_LETTER_WINDOW_MS);
@@ -381,6 +422,8 @@ function afterSend(step: AlertStep, delivered: boolean, nowMs: number): AlertEnt
 export interface AlertDbReads {
   /** The newest backup run (null: none), and when the newest done one finished. */
   backup: { newest: { outcome: number; finishedAtMs: number } | null; lastDoneMs: number | null };
+  /** The newest restore drill (null: none). */
+  drill: { outcome: number; finishedAtMs: number } | null;
   /** Partitions starting after now, per registered parent (one without any partition: 0). */
   partitions: readonly { parent: string; ahead: number }[];
 }
@@ -393,7 +436,7 @@ export interface AlertCheckerOptions {
   queuePrefix: string;
   /** Which kind of process this is (kv_down's text says it). */
   role: 'api' | 'worker';
-  /** The newest backup run and the partitions made ahead, in one statement. */
+  /** The newest backup run, the newest restore drill and the partitions made ahead, in one statement. */
   readDb(nowMs: number): Promise<AlertDbReads>;
   log: AlertLog;
   fetch?: Fetch | undefined;
@@ -696,13 +739,14 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, db] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
       settle(this.kv(this.deadNewest())),
       settle(this.kv(this.failedGroups(now))),
       settle(this.kv(redis.get(keys.statsLive()))),
+      settle(this.kv(readKvCopy(redis, keys))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
     ]);
 
@@ -756,8 +800,10 @@ export class AlertChecker {
         if (seen === null) writes.push(['hset', stateKey, BACKUP_EMPTY_FIELD, String(now)]);
         else emptySince = seen;
       } else if (stored.state[BACKUP_EMPTY_FIELD] !== undefined) writes.push(['hdel', stateKey, BACKUP_EMPTY_FIELD]);
-      verdicts.set('backup', backupVerdict(newest, lastDoneMs, now, emptySince));
+      // The kv-core copies' part needs its own read: without it, backup stays as it was.
+      if (kvCopy.ok) verdicts.set('backup', withKvCopy(backupVerdict(newest, lastDoneMs, now, emptySince), kvCopyVerdict(kvCopy.value, now), lastDoneMs, now));
       verdicts.set('partitions', partitionsVerdict(db.value.partitions));
+      verdicts.set('restore_drill', restoreDrillVerdict(db.value.drill, now));
     }
 
     const steps: { kind: AlertKind; step: AlertStep; message: AlertMessage | null }[] = [];

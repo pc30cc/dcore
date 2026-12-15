@@ -2,18 +2,19 @@
 #
 # PostgreSQL 17 with PostGIS 3.7, the role and database setup the
 # migrations expect (applied on every start, before the container reports
-# healthy) and the logical backup command `pg-backup` (with its off-site
-# prune, pg-backup-prune). Build context: the repository root.
+# healthy), the logical backup command `pg-backup` (with its off-site
+# prune, pg-backup-prune) and the monthly restore drill of its newest file,
+# `pg-restore-drill`. Build context: the repository root.
 #
 # Starts through env-scrub (deploy/scripts/env-scrub.sh) before the image's
 # own entrypoint: the server keeps only the service's variables
 # (deploy/env/postgres.keep), the image's ENV names (PGDATA among them) and
 # PATH, HOME, HOSTNAME, TERM, whatever else the platform hands the container.
-# pg-backup, pg-roles and pg-backup-prune, run with `docker exec` (the
-# Scheduled Task), pass through it again themselves. The image's user is
-# root, which docker exec and health checks run as; the server runs as
-# postgres (the base image's entrypoint switches with gosu after pg-start), so
-# it cannot read a root process's /proc/<pid>/environ.
+# pg-backup, pg-restore-drill, pg-roles and pg-backup-prune, run with
+# `docker exec` (the Scheduled Tasks), pass through it again themselves. The
+# image's user is root, which docker exec and health checks run as; the
+# server runs as postgres (the base image's entrypoint switches with gosu
+# after pg-start), so it cannot read a root process's /proc/<pid>/environ.
 ARG POSTGIS_IMAGE=postgis/postgis:17-3.7
 FROM ${POSTGIS_IMAGE}
 
@@ -33,6 +34,7 @@ COPY --chmod=0755 deploy/postgres/roles.sh /usr/local/bin/pg-roles
 COPY --chmod=0755 deploy/postgres/start.sh /usr/local/bin/pg-start
 COPY --chmod=0755 deploy/postgres/backup.sh /usr/local/bin/pg-backup
 COPY --chmod=0755 deploy/postgres/backup-prune.sh /usr/local/bin/pg-backup-prune
+COPY --chmod=0755 deploy/postgres/restore-drill.sh /usr/local/bin/pg-restore-drill
 COPY --chmod=0755 deploy/scripts/env-scrub.sh /usr/local/bin/env-scrub
 # The image's own ENV names, which env-scrub keeps (written once every ENV of
 # the image is set; the proxy variables a builder passes are not the image's).

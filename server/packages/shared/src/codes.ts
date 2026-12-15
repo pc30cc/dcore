@@ -1023,6 +1023,18 @@ export const backupOffsite = codes('backup_runs', 'offsite', {
 });
 export type BackupOffsite = (typeof backupOffsite.names)[number];
 
+/** restore_drills.outcome: how a pg-restore-drill run ended. */
+export const restoreDrillOutcome = codes('restore_drills', 'outcome', {
+  done: [0, 'done'],
+  no_backup: [1, 'no backup'],
+  restore_failed: [2, 'restore failed'],
+  checks_failed: [3, 'checks failed'],
+  no_room: [4, 'no room'],
+  interrupted: [5, 'interrupted'],
+  copy_left: [6, 'copy left on the disk'],
+});
+export type RestoreDrillOutcome = (typeof restoreDrillOutcome.names)[number];
+
 /** Every table, for the test that holds them against the SQL comments. */
 export const codeTables: readonly CodeTable<string>[] = [
   accountStatus,
@@ -1128,4 +1140,5 @@ export const codeTables: readonly CodeTable<string>[] = [
   // system
   backupOutcome,
   backupOffsite,
+  restoreDrillOutcome,
 ];

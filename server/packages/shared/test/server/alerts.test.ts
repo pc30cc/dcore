@@ -7,8 +7,10 @@ import {
   ALERT_STREAM_WAITING_LINE,
   ALERT_WORKER_BEAT_MS,
   BACKUP_LATE_MS,
+  RESTORE_DRILL_LATE_MS,
   alertKinds,
   backupOutcome,
+  restoreDrillOutcome,
 } from '../../src/index.js';
 import {
   ALERT_CLEAR_AFTER_CHECKS,
@@ -25,14 +27,18 @@ import {
   createKeys,
   deadLettersVerdict,
   jobsFailedVerdict,
+  kvCopyOf,
+  kvCopyVerdict,
   kvMemoryVerdict,
   muteAlert,
   partitionsVerdict,
   readAlertStatus,
   reportsOverdueVerdict,
+  restoreDrillVerdict,
   sendAlert,
   sendAlertTest,
   streamLagVerdict,
+  withKvCopy,
   workerDownVerdict,
   type AlertCheckerOptions,
   type AlertDbReads,
@@ -58,6 +64,7 @@ const OOM = "OOM command not allowed when used memory > 'maxmemory'.";
 const T0 = Date.parse('2026-12-14T10:00:00.000Z');
 const MIN = 60_000;
 const HOUR = 3_600_000;
+const DAY = 86_400_000;
 
 interface Call {
   url: string;
@@ -87,6 +94,16 @@ const FIGURES: AlertFigure[] = [
   { kind: 'backup', why: 'never', lastDoneAgoMs: null },
   { kind: 'backup', why: 'failed', lastDoneAgoMs: 2 * HOUR },
   { kind: 'backup', why: 'late', lastDoneAgoMs: 30 * HOUR },
+  { kind: 'backup', why: null, lastDoneAgoMs: 2 * HOUR, kvCopy: { why: 'failed', agoMs: HOUR } },
+  { kind: 'backup', why: 'failed', lastDoneAgoMs: 30 * HOUR, kvCopy: { why: 'late', agoMs: 27 * HOUR } },
+  { kind: 'backup', why: 'never', lastDoneAgoMs: null, kvCopy: { why: 'kept', agoMs: HOUR } },
+  { kind: 'restore_drill', why: 'failed', outcome: 'no_backup', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'failed', outcome: 'restore_failed', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'failed', outcome: 'checks_failed', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'failed', outcome: 'no_room', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'failed', outcome: 'interrupted', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'failed', outcome: 'copy_left', agoMs: HOUR },
+  { kind: 'restore_drill', why: 'late', outcome: 'done', agoMs: 36 * DAY },
   { kind: 'dead_letters', streams: [{ name: 'msg', dead: 3 }] },
   { kind: 'stream_lag', streams: [{ name: 'like', waiting: 12_345 }] },
   { kind: 'partitions', parents: [{ parent: 'messages', ahead: 1 }] },
@@ -121,6 +138,54 @@ describe('the alert conditions, at and under their lines', () => {
     expect(backupVerdict(null, null, T0, T0).firing).toBe(false);
     expect(backupVerdict(null, null, T0, T0 - BACKUP_LATE_MS).firing).toBe(false);
     expect(backupVerdict(null, null, T0, T0 - BACKUP_LATE_MS - 1)).toMatchObject({ firing: true, figure: { why: 'never' } });
+  });
+
+  it('backup, the kv-core copies\' part: the newest copy run failed (or was kept by a versioned bucket), or ended more than 26 hours ago, while it found KV_BACKUP_S3_URL set', () => {
+    const at = (outcome: string, atMs: number) => kvCopyOf({ outcome, at: String(atMs) });
+    expect(kvCopyVerdict(null, T0)).toBeNull();
+    expect(kvCopyVerdict(at('not_set_up', T0 - 40 * HOUR), T0)).toBeNull();
+    expect(kvCopyVerdict(at('done', T0 - BACKUP_LATE_MS), T0)).toBeNull();
+    expect(kvCopyVerdict(at('done', T0 - BACKUP_LATE_MS - 1), T0)).toEqual({ why: 'late', agoMs: BACKUP_LATE_MS + 1 });
+    for (const outcome of ['not_written', 'offsite_settings', 'upload_failed', 'prune_failed']) {
+      expect(kvCopyVerdict(at(outcome, T0 - HOUR), T0), outcome).toEqual({ why: 'failed', agoMs: HOUR });
+    }
+    // Uploaded, nothing pruned: a sentence of its own.
+    expect(kvCopyVerdict(at('offsite_kept', T0 - HOUR), T0)).toEqual({ why: 'kept', agoMs: HOUR });
+    // With the database's part: either one fires the kind, the figure carries both.
+    const fineDb = backupVerdict({ outcome: backupOutcome.code('done'), finishedAtMs: T0 - HOUR }, T0 - HOUR, T0, T0);
+    const failedDb = backupVerdict({ outcome: backupOutcome.code('upload_failed'), finishedAtMs: T0 - HOUR }, T0 - 2 * HOUR, T0, T0);
+    expect(withKvCopy(fineDb, null, T0 - HOUR, T0)).toEqual({ firing: false });
+    expect(withKvCopy(fineDb, { why: 'failed', agoMs: HOUR }, T0 - HOUR, T0)).toEqual({ firing: true, figure: { kind: 'backup', why: null, lastDoneAgoMs: HOUR, kvCopy: { why: 'failed', agoMs: HOUR } } });
+    expect(withKvCopy(failedDb, null, T0 - 2 * HOUR, T0)).toEqual(failedDb);
+    expect(withKvCopy(failedDb, { why: 'late', agoMs: 27 * HOUR }, T0 - 2 * HOUR, T0)).toEqual({ firing: true, figure: { kind: 'backup', why: 'failed', lastDoneAgoMs: 2 * HOUR, kvCopy: { why: 'late', agoMs: 27 * HOUR } } });
+  });
+
+  it('reads the kv-core copy record as the script writes it, and nothing else', () => {
+    expect(kvCopyOf({})).toBeNull();
+    expect(kvCopyOf({ outcome: 'done', at: String(T0), size: '1234' })).toEqual({ outcome: 'done', atMs: T0, sizeBytes: 1234 });
+    expect(kvCopyOf({ outcome: 'not_set_up', at: String(T0) })).toEqual({ outcome: 'not_set_up', atMs: T0, sizeBytes: null });
+    expect(kvCopyOf({ outcome: 'exploded', at: String(T0) })).toBeNull();
+    expect(kvCopyOf({ outcome: 'done', at: 'soon' })).toBeNull();
+    expect(kvCopyOf({ outcome: 'done', at: '-5' })).toBeNull();
+    expect(kvCopyOf({ outcome: 'done', at: String(T0), size: '-1' })).toEqual({ outcome: 'done', atMs: T0, sizeBytes: null });
+  });
+
+  it('restore_drill: the newest drill did not end done, or ended more than 35 days ago; never a drill, never fires', () => {
+    const done = restoreDrillOutcome.code('done');
+    expect(restoreDrillVerdict(null, T0)).toEqual({ firing: false });
+    expect(restoreDrillVerdict({ outcome: done, finishedAtMs: T0 - RESTORE_DRILL_LATE_MS }, T0)).toEqual({ firing: false });
+    expect(restoreDrillVerdict({ outcome: done, finishedAtMs: T0 - RESTORE_DRILL_LATE_MS - 1 }, T0)).toEqual({
+      firing: true,
+      figure: { kind: 'restore_drill', why: 'late', outcome: 'done', agoMs: RESTORE_DRILL_LATE_MS + 1 },
+    });
+    for (const outcome of ['no_backup', 'restore_failed', 'checks_failed', 'no_room', 'interrupted', 'copy_left'] as const) {
+      expect(restoreDrillVerdict({ outcome: restoreDrillOutcome.code(outcome), finishedAtMs: T0 - HOUR }, T0), outcome).toEqual({
+        firing: true,
+        figure: { kind: 'restore_drill', why: 'failed', outcome, agoMs: HOUR },
+      });
+    }
+    // A code the table does not know reads as a failed restore.
+    expect(restoreDrillVerdict({ outcome: 9, finishedAtMs: T0 - HOUR }, T0)).toMatchObject({ firing: true, figure: { outcome: 'restore_failed' } });
   });
 
   it('dead_letters: a dead-letter stream took an entry in the last 10 minutes', () => {
@@ -229,6 +294,31 @@ describe('the alert texts', () => {
     expect(alertText('en', alertMessage('en', { kind: 'kv_memory', ratio: 0.83 }, 'firing', T0))).toBe('Alert: kv-core memory is filling up\n83% of maxmemory used\nTime: 14/12/2026, 10:00 UTC');
     expect(alertText('en', alertMessage('en', { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] }, 'firing', T0))).toContain('photo/process: 25 in 10 min');
     expect(alertText('en', alertMessage('en', { kind: 'reports_overdue', count: 3 }, 'firing', T0))).toBe('Alert: Reports are past their answer time\nOpen reports older than 24 h: 3\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', { kind: 'restore_drill', why: 'failed', outcome: 'checks_failed', agoMs: HOUR }, 'firing', T0))).toBe(
+      'Alert: The restore drill is failing\nThe newest drill: the restored copy failed its checks\nTime: 14/12/2026, 10:00 UTC',
+    );
+    expect(alertText('en', alertMessage('en', { kind: 'restore_drill', why: 'late', outcome: 'done', agoMs: 36 * DAY + HOUR }, 'firing', T0))).toBe(
+      'Alert: The restore drill is failing\nLast drill 36 days ago\nTime: 14/12/2026, 10:00 UTC',
+    );
+    expect(alertText('en', alertMessage('en', { kind: 'restore_drill', why: 'failed', outcome: 'interrupted', agoMs: HOUR }, 'firing', T0)).split('\n')[1]).toBe('The newest drill: it was stopped before the end');
+    expect(alertText('en', alertMessage('en', { kind: 'restore_drill', why: 'failed', outcome: 'copy_left', agoMs: HOUR }, 'firing', T0)).split('\n')[1]).toBe(
+      'The newest drill: the restored copy could not be dropped and is left on the disk',
+    );
+    // The kind's title names no database: its kv-core part fires alone too.
+    expect(alertText('en', alertMessage('en', { kind: 'backup', why: null, lastDoneAgoMs: HOUR, kvCopy: { why: 'failed', agoMs: HOUR } }, 'firing', T0))).toBe(
+      'Alert: Backups are failing\nThe newest kv-core copy failed\nTime: 14/12/2026, 10:00 UTC',
+    );
+    expect(alertText('en', alertMessage('en', { kind: 'backup', why: 'late', lastDoneAgoMs: 30 * HOUR, kvCopy: { why: 'late', agoMs: 27 * HOUR } }, 'firing', T0))).toBe(
+      'Alert: Backups are failing\nLast good database backup 30 h ago; Last kv-core copy 27 h ago\nTime: 14/12/2026, 10:00 UTC',
+    );
+    expect(alertText('en', alertMessage('en', { kind: 'backup', why: null, lastDoneAgoMs: HOUR, kvCopy: { why: 'kept', agoMs: HOUR } }, 'firing', T0)).split('\n')[1]).toBe(
+      'The newest kv-core copy was uploaded, but the bucket keeps old versions',
+    );
+    expect(alertText('fa', alertMessage('fa', { kind: 'restore_drill', why: 'failed', outcome: 'no_room', agoMs: HOUR }, 'firing', T0)).split('\n')[1]).toBe('آخرین تمرین: جای کافی روی دیسک نبود');
+    const kvOnly = alertText('fa', alertMessage('fa', { kind: 'backup', why: null, lastDoneAgoMs: HOUR, kvCopy: { why: 'failed', agoMs: HOUR } }, 'firing', T0)).split('\n');
+    expect(kvOnly.slice(0, 2)).toEqual(['هشدار: پشتیبان\u200cگیری مشکل دارد', 'آخرین کپی پایگاه کلید-مقدار اصلی ناموفق بود']);
+    // One Persian name for kv-core in every message.
+    for (const figure of FIGURES) expect(alertText('fa', alertMessage('fa', figure, 'firing', T0)), figure.kind).not.toContain('kv-core');
   });
 
   it('tell kv-core refusing writes (with its used share when known) from kv-core not answering', () => {
@@ -247,7 +337,7 @@ describe('the alert texts', () => {
     const fa = alertText('fa', alertMessage('fa', 'backup', 'cleared', T0));
     expect(fa.startsWith('برطرف شد: ')).toBe(true);
     expect(fa.split('\n')).toHaveLength(2);
-    expect(alertText('en', alertMessage('en', 'backup', 'cleared', T0))).toBe('Resolved: Database backups are failing\nTime: 14/12/2026, 10:00 UTC');
+    expect(alertText('en', alertMessage('en', 'backup', 'cleared', T0))).toBe('Resolved: Backups are failing\nTime: 14/12/2026, 10:00 UTC');
     expect(alertText('tr', alertMessage('tr', 'backup', 'cleared', T0)).startsWith('Giderildi: ')).toBe(true);
   });
 
@@ -421,6 +511,7 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     clock = T0;
     db = {
       backup: { newest: { outcome: backupOutcome.code('done'), finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - HOUR },
+      drill: null,
       partitions: [{ parent: 'messages', ahead: 3 }],
     };
     await beat();
@@ -551,7 +642,43 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(bodies.find((text) => text.includes('kv-core memory'))).toContain('80% of maxmemory used');
     expect(bodies.find((text) => text.includes('Write-behind entries failed'))).toContain('msg: 2 failed entries');
     expect(bodies.find((text) => text.includes('background worker'))).toContain('Last beat 3 min ago');
-    expect(bodies.find((text) => text.includes('backups'))).toContain('Last good backup 26 h ago');
+    expect(bodies.find((text) => text.includes('Backups'))).toContain('Last good database backup 26 h ago');
+  });
+
+  it('sends restore_drill from the newest drill: one that did not end done, or none in 35 days', async () => {
+    const { checker: a, calls } = checker();
+    db.drill = { outcome: restoreDrillOutcome.code('done'), finishedAtMs: T0 - RESTORE_DRILL_LATE_MS };
+    expect((await a.tick()).sent).toEqual([]);
+    db.drill = { outcome: restoreDrillOutcome.code('restore_failed'), finishedAtMs: T0 - HOUR };
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'restore_drill', state: 'firing', delivered: true }]]);
+    expect(String(calls[0]!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: The restore drill is failing', 'The newest drill: the restore failed']);
+    // A good drill: it clears after 5 fine checks.
+    db.drill = { outcome: restoreDrillOutcome.code('done'), finishedAtMs: clock };
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'restore_drill', state: 'cleared', delivered: true }]]);
+    // 35 days later with no new drill (the nightly backups still fine): late.
+    clock += RESTORE_DRILL_LATE_MS;
+    db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock }, lastDoneMs: clock };
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'restore_drill', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Last drill 35 days ago');
+  });
+
+  it('sends backup when the newest kv-core copy run failed or is older than 26 hours, never while it found no KV_BACKUP_S3_URL', async () => {
+    const { checker: a, calls } = checker();
+    const record = (outcome: string, atMs: number) => redis.hset(keys.opsKvBackup(), { outcome, at: String(atMs) });
+    // No record, and a run that found no URL: the database's part alone.
+    expect((await a.tick()).sent).toEqual([]);
+    await record('not_set_up', T0 - 40 * HOUR);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    await record('done', clock - BACKUP_LATE_MS + MIN);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'backup', state: 'firing', delivered: true }]]);
+    expect(String(calls[0]!.body['text']).split('\n')[1]).toBe('Last kv-core copy 26 h ago');
+    // A good copy: it clears; a failed one fires again.
+    await record('done', clock);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'backup', state: 'cleared', delivered: true }]]);
+    await record('upload_failed', clock);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'backup', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('The newest kv-core copy failed');
   });
 
   /** The worker's live snapshot with `reportsOverdue` (undefined: one written before the figure). */
@@ -636,7 +763,7 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock }, lastDoneMs: clock };
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS + 1)).toEqual([[], [], [], [], [], []]);
     expect((await a.status(clock)).kinds.find((k) => k.kind === 'backup')!.state).toBe('fine');
-    expect(texts(calls)).toEqual(['Alert: Database backups are failing']);
+    expect(texts(calls)).toEqual(['Alert: Backups are failing']);
   });
 
   it('runs the checks in one process at a time, under the lease', async () => {
@@ -798,7 +925,7 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     clock += 1;
     await beat();
     expect((await a.tick()).sent).toEqual([{ kind: 'backup', state: 'firing', delivered: true }]);
-    expect(String(calls[0]!.body['text'])).toContain('No backup has succeeded yet');
+    expect(String(calls[0]!.body['text'])).toContain('No database backup has succeeded yet');
     // A run recorded: the mark goes.
     db.backup = { newest: { outcome: backupOutcome.code('done'), finishedAtMs: clock }, lastDoneMs: clock };
     await minutes(a, 1);
