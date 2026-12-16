@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.common.runCatchingUnlessCancelled
+import app.core.feature.card.NameAgeLine
 import app.core.feature.card.cityText
 import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
@@ -545,7 +546,7 @@ internal fun SkeletonRows(modifier: Modifier = Modifier) {
 
 /** One person: photo, name and age, where (rounded), purposes, their line, and Wave. */
 @Composable
-private fun PersonRow(
+internal fun PersonRow(
     card: SocialCard,
     labels: Map<Int, String>,
     state: SocialUiState,
@@ -569,8 +570,7 @@ private fun PersonRow(
         Avatar(SocialLayout.avatar) { PhotoImage(card.photos.firstOrNull(), null, Modifier.fillMaxSize()) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val age = card.age?.let { comma(language) + Numerals.format(it, language) }.orEmpty()
-                Text("${card.name}$age", style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                NameAgeLine(card.name, card.age, { Numerals.format(it, language) }, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
                 if (card.verified) VerifiedBadge(16.dp)
             }
             where(card)?.let { Text(it, style = t.type.bodySm, color = t.colors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }

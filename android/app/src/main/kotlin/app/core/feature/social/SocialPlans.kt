@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.card.NameAgeLine
 import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
@@ -225,8 +226,7 @@ internal fun PlanSheet(
                 Avatar(SocialLayout.avatar) { PhotoImage(plan.host.photos.firstOrNull(), null, Modifier.fillMaxSize()) }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val age = plan.host.age?.let { (if (language == app.core.i18n.AppLanguage.FA) "، " else ", ") + Numerals.format(it, language) }.orEmpty()
-                        Text("${plan.host.name}$age", style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NameAgeLine(plan.host.name, plan.host.age, { Numerals.format(it, language) }, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
                         if (plan.host.verified) VerifiedBadge(16.dp)
                     }
                     plan.host.line?.let { Text(it, style = t.type.bodySm, color = t.colors.text2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -520,8 +520,7 @@ private fun RequestRow(plan: SocialPlan, request: PlanRequest, deciding: Boolean
             Avatar(SocialLayout.avatar) { PhotoImage(user.photos.firstOrNull(), null, Modifier.fillMaxSize()) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val age = user.age?.let { (if (language == app.core.i18n.AppLanguage.FA) "، " else ", ") + Numerals.format(it, language) }.orEmpty()
-                    Text("${user.name}$age", style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NameAgeLine(user.name, user.age, { Numerals.format(it, language) }, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
                     if (user.verified) VerifiedBadge(16.dp)
                 }
                 request.message?.let { Text(it, style = t.type.bodySm, color = t.colors.text) }
