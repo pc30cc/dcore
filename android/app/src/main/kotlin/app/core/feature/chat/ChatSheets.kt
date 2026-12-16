@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.i18n.brandString
 import app.core.model.Catalog
+import app.core.model.Id
 import app.core.model.MessageKind
 import app.core.model.ReportReason
 import app.core.sync.ChatMessage
@@ -53,6 +54,9 @@ sealed interface ChatSheet {
     data class Message(val item: ChatItem.Bubble) : ChatSheet
     /** [reason]: the one preselected (a word of care's «گزارش» names harassment or a scam). */
     data class Report(val message: ChatMessage?, val reason: ReportReason? = null) : ChatSheet
+
+    /** A report on one of the person's photos ([photoId]), from their profile: no messages go with it. */
+    data class ReportPhoto(val photoId: Id) : ChatSheet
     data class Unsend(val message: ChatMessage) : ChatSheet
     data object Block : ChatSheet
     data object Unmatch : ChatSheet
@@ -86,6 +90,17 @@ internal fun ChatSheets(
                 actions.report(reason, details, block, sheet.message)
                 onDismiss()
             },
+        )
+        is ChatSheet.ReportPhoto -> ReportSheet(
+            name = name,
+            catalog = catalog,
+            withMessage = false,
+            onDismiss = onDismiss,
+            onSend = { reason, details, block ->
+                actions.reportPhoto(sheet.photoId, reason, details, block)
+                onDismiss()
+            },
+            evidenceNote = brandString(R.string.report_photo_note),
         )
         is ChatSheet.Unsend -> AppDialog(
             title = brandString(R.string.chat_unsend_title),
@@ -190,7 +205,8 @@ private fun MessageSheet(
                 }
                 if (text != null) add(SheetAction(brandString(R.string.chat_action_copy)) { copy(text); onDismiss() })
                 if (message.mine && message.sent && item.unsent == null && live) add(SheetAction(brandString(R.string.chat_action_unsend)) { onSheet(ChatSheet.Unsend(message)) })
-                if (!message.mine && message.sent && live) add(SheetAction(brandString(R.string.chat_action_report), danger = true) { onSheet(ChatSheet.Report(message)) })
+                // A message stays reportable after the conversation ended (its evidence is kept for that).
+                if (!message.mine && message.sent && !state.gone) add(SheetAction(brandString(R.string.chat_action_report), danger = true) { onSheet(ChatSheet.Report(message)) })
             }
             rows.forEachIndexed { index, row -> SheetRow(row, divider = index > 0) }
         }

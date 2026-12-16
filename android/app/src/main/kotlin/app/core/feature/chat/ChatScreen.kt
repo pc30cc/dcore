@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
@@ -138,6 +139,9 @@ interface ChatActions {
     fun unmatch()
     fun block()
     fun report(reason: ReportReason, details: String?, block: Boolean, message: ChatMessage?)
+
+    /** Reports one of the person's photos ([photoId], from their profile), and blocks them when [block]. */
+    fun reportPhoto(photoId: Id, reason: ReportReason, details: String?, block: Boolean)
     fun noticeShown(id: Long)
 
     /** Starts a recording (the microphone's permission granted); false when it could not. */
@@ -228,6 +232,8 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             override fun block() = vm.block()
             override fun report(reason: ReportReason, details: String?, block: Boolean, message: ChatMessage?) =
                 vm.report(reason, details, block, message)
+            override fun reportPhoto(photoId: Id, reason: ReportReason, details: String?, block: Boolean) =
+                vm.reportPhoto(photoId, reason, details, block)
             override fun noticeShown(id: Long) = vm.noticeShown(id)
             override fun startRecording() = vm.startRecording()
             override fun finishRecording() = vm.finishRecording()
@@ -311,7 +317,20 @@ fun ChatScreen(
     }
     val photo: () -> Unit = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
-    NoticeEffect(state.notice, snackbar, actions)
+    // What the match's profile opened over itself (its report, the report of the photo with this id, the
+    // block) survives the activity being made again.
+    var reportingProfile by rememberSaveable { mutableStateOf(false) }
+    var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    var blockingProfile by rememberSaveable { mutableStateOf(false) }
+
+    // A notice while the match's profile is up is drawn over it (its window covers this screen's).
+    val notice = state.notice?.let { DetailsNotice(it.id, noticeText(it)) }
+    if (notice != null && state.profile == null) {
+        LaunchedEffect(notice.id) {
+            snackbar.showSnackbar(notice.text)
+            actions.noticeShown(notice.id)
+        }
+    }
 
     Box(modifier.fillMaxSize().background(t.colors.bg)) {
         Column(Modifier.fillMaxSize()) {
@@ -405,6 +424,8 @@ fun ChatScreen(
         )
     }
 
+    // Report and block are offered on the profile while the conversation is known, ended or not, as in the bar's menu.
+    val safety = state.conversation != null && !state.gone
     state.profile?.let { card ->
         ProfileDetailsDialog(
             card = card,
@@ -415,14 +436,53 @@ fun ChatScreen(
             onLike = actions::closeProfile,
             onSuperlike = null,
             onLikeItem = { },
+            onReport = if (safety) {
+                {
+                    reportingProfile = true
+                    reportingPhoto = null
+                }
+            } else {
+                null
+            },
+            onBlock = if (safety) ({ blockingProfile = true }) else null,
+            notice = notice,
+            onNoticeShown = actions::noticeShown,
+            onReportPhoto = if (safety) {
+                { photo ->
+                    reportingProfile = true
+                    reportingPhoto = photo.id
+                }
+            } else {
+                null
+            },
         )
     }
+
+    // After the profile, so their windows are added after its own and stay above it, also when both
+    // are shown again at once (the activity made again).
+    ChatSheets(
+        sheet = when {
+            blockingProfile -> ChatSheet.Block
+            reportingProfile -> reportingPhoto?.let { ChatSheet.ReportPhoto(it) } ?: ChatSheet.Report(null)
+            else -> null
+        },
+        state = state,
+        catalog = catalog,
+        actions = actions,
+        onEdit = { },
+        onDismiss = {
+            reportingProfile = false
+            reportingPhoto = null
+            blockingProfile = false
+        },
+        onSheet = { },
+    )
 }
 
+/** What a notice says. */
 @Composable
-private fun NoticeEffect(notice: ChatNotice?, snackbar: SnackbarHostState, actions: ChatActions) {
-    val text = when (notice) {
-        null -> null
+private fun noticeText(notice: ChatNotice): String =
+    when (notice) {
         is ChatNotice.ActionFailed -> brandString(if (notice.offline) R.string.chat_action_offline else R.string.chat_action_failed)
         is ChatNotice.Reported -> brandString(if (notice.blocked) R.string.report_sent_blocked else R.string.report_sent)
         is ChatNotice.UnsendFailed -> brandString(R.string.chat_unsend_failed)
@@ -433,13 +493,6 @@ private fun NoticeEffect(notice: ChatNotice?, snackbar: SnackbarHostState, actio
         is ChatNotice.MicrophoneRefused -> brandString(R.string.chat_voice_mic_refused)
         is ChatNotice.PhotoUnreadable -> brandString(R.string.chat_photo_unreadable)
     }
-    LaunchedEffect(notice?.id) {
-        if (notice != null && text != null) {
-            snackbar.showSnackbar(text)
-            actions.noticeShown(notice.id)
-        }
-    }
-}
 
 /**
  * The thread's bar (`.appbar`): back; the face (40 dp), the name
@@ -454,18 +507,22 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
     PushedAppBar(
         onBack = actions::back,
         actions = {
-            if (conversation != null && !state.ended && !state.gone) {
-                LocalChatHeaderActions.current.invoke(this, conversation)
+            // An ended conversation keeps report and block only: its messages are still the report's evidence.
+            if (conversation != null && !state.gone) {
+                val live = !state.ended
+                if (live) LocalChatHeaderActions.current.invoke(this, conversation)
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     AppIconButton(AppIcons.More, brandString(R.string.action_more), { menu = true })
                     AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
-                        AppMenuItem(brandString(if (conversation.muted) R.string.chat_unmute else R.string.chat_mute)) { menu = false; actions.setMuted(!conversation.muted) }
-                        AppMenuItem(brandString(R.string.chat_date_safety)) { menu = false; onSheet(ChatSheet.DateSafety) }
+                        if (live) {
+                            AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
+                            AppMenuItem(brandString(if (conversation.muted) R.string.chat_unmute else R.string.chat_mute)) { menu = false; actions.setMuted(!conversation.muted) }
+                            AppMenuItem(brandString(R.string.chat_date_safety)) { menu = false; onSheet(ChatSheet.DateSafety) }
+                        }
                         AppMenuItem(brandString(R.string.chat_report)) { menu = false; onSheet(ChatSheet.Report(null)) }
                         AppMenuItem(brandString(R.string.chat_block), danger = true) { menu = false; onSheet(ChatSheet.Block) }
-                        AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
+                        if (live) AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
                     }
                 }
             }

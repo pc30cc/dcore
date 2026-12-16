@@ -18,6 +18,7 @@ import app.core.model.ReportContext
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
 import app.core.model.SwipesResult
+import app.core.model.profileReport
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.realtime.RealtimeHealth
@@ -644,6 +645,24 @@ class ChatSync(
                 block = block,
             ),
         )
+        if (block) removePeer(peer)
+        id
+    }
+
+    /**
+     * Reports one of [peer]'s photos ([photoId]) from their profile: a
+     * [ReportContext.Photo] report with no conversation or messages, and a
+     * block when [block] (their conversations then leave this phone, as with
+     * [report]).
+     */
+    suspend fun reportPhoto(
+        peer: PublicUid,
+        photoId: Id,
+        reason: ReportReason,
+        details: String?,
+        block: Boolean,
+    ): Result<Id> = conversationCall {
+        val id = api.report(profileReport(peer, reason, details?.trim()?.takeIf { it.isNotEmpty() }, block, photoId = photoId))
         if (block) removePeer(peer)
         id
     }

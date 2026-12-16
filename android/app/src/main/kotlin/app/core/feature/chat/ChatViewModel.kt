@@ -547,10 +547,25 @@ class ChatViewModel(
                 .take(MAX_EVIDENCE)
                 .mapNotNull { it.serverId }
                 .reversed()
+        sendReport(block) { sync.report(peer, conversationId, reason, details, ids, block) }
+    }
+
+    /**
+     * Reports one of the person's photos ([photoId], from their profile):
+     * the photo is the evidence, no messages go with it. As [report]
+     * otherwise: with [block], the conversation is left once it went through.
+     */
+    fun reportPhoto(photoId: Id, reason: ReportReason, details: String?, block: Boolean) {
+        val peer = state.value.conversation?.peer?.id ?: return
+        sendReport(block) { sync.reportPhoto(peer, photoId, reason, details, block) }
+    }
+
+    /** Sends a report; [block] with a success leaves the conversation. */
+    private fun sendReport(block: Boolean, send: suspend () -> Result<Id>) {
         ui.update { it.copy(busy = true) }
         viewModelScope.launch {
-            val result = sync.report(peer, conversationId, reason, details, ids, block)
-            ui.update { it.copy(busy = false, left = block && result.isSuccess) }
+            val result = send()
+            ui.update { it.settled(left = block && result.isSuccess) }
             result
                 .onSuccess { notify { id -> ChatNotice.Reported(id, block) } }
                 .onFailure { e -> notify { id -> ChatNotice.ActionFailed(id, offline = e is ApiError.Network) } }
@@ -577,10 +592,13 @@ class ChatViewModel(
         ui.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = block()
-            ui.update { it.copy(busy = false, left = leaves && result.isSuccess) }
+            ui.update { it.settled(left = leaves && result.isSuccess) }
             result.onFailure { e -> notify { id -> ChatNotice.ActionFailed(id, offline = e is ApiError.Network) } }
         }
     }
+
+    /** The state once an action ended: no longer busy; a conversation [left] closes the profile drawn over it too. */
+    private fun ChatUiState.settled(left: Boolean) = copy(busy = false, left = left, profile = if (left) null else profile)
 
     private fun notify(make: (Long) -> ChatNotice) {
         val notice = make(++noticeIds)

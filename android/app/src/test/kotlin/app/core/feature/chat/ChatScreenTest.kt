@@ -1,7 +1,13 @@
 package app.core.feature.chat
 
+import android.view.View
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -9,10 +15,21 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -63,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
 /** Every state of a thread: loading, failed, gone, ended, sending, failed sends, marks, typing, actions, safety. */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w411dp-h891dp")
 class ChatScreenTest {
@@ -91,7 +109,11 @@ class ChatScreenTest {
         override fun report(reason: ReportReason, details: String?, block: Boolean, message: ChatMessage?) {
             calls += "report:${reason.wire}:$block:${message?.serverId}"
         }
-        override fun noticeShown(id: Long) {}
+        override fun reportPhoto(photoId: String, reason: ReportReason, details: String?, block: Boolean) {
+            calls += "reportPhoto:$photoId:${reason.wire}:$block"
+        }
+        val noticesShown = mutableListOf<Long>()
+        override fun noticeShown(id: Long) { noticesShown += id }
         override fun startRecording(): Boolean { calls += "startRecording"; return true }
         override fun finishRecording() { calls += "finishRecording" }
         override fun cancelRecording() { calls += "cancelRecording" }
@@ -163,7 +185,74 @@ class ChatScreenTest {
         compose.onNodeWithText("Bye").assertIsDisplayed()
         compose.onNodeWithText("This conversation has ended").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    /** An ended thread, with the call buttons another feature adds to the bar. */
+    private fun showEnded(state: ChatUiState = thread(listOf(row(1, mine = false, body = "Bye")), conversation = conversation(state = ConversationState.Ended))) {
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(
+                    LocalRemoteImages provides false,
+                    LocalChatHeaderActions provides { Box(Modifier.testTag(CALLS_TAG)) },
+                ) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anEndedConversationsMenuOffersOnlyReportAndBlock() {
+        showEnded()
+        compose.onNodeWithTag(CALLS_TAG).assertDoesNotExist()
+        compose.onNodeWithContentDescription("More options").performClick()
+        val report = compose.onNodeWithText("Report").assertIsDisplayed().getBoundsInRoot()
+        val block = compose.onNodeWithText("Block").assertIsDisplayed().getBoundsInRoot()
+        assertTrue("report, then block", report.top < block.top)
+        for (gone in listOf("View profile", "Mute notifications", "Unmute notifications", "Date safety", "Unmatch")) {
+            compose.onNodeWithText(gone).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aLiveConversationsMenuIsUnchanged() {
+        showEnded(thread(listOf(row(1, mine = false, body = "Hey"))))
+        compose.onNodeWithTag(CALLS_TAG).assertExists()
+        compose.onNodeWithContentDescription("More options").performClick()
+        val tops = listOf("View profile", "Mute notifications", "Date safety", "Report", "Block", "Unmatch").map { text ->
+            compose.onNodeWithText(text).assertIsDisplayed().getBoundsInRoot().top
+        }
+        assertEquals(tops.sorted(), tops)
+    }
+
+    @Test
+    fun anEndedConversationIsReportedWithItsRecentMessages() {
+        showEnded()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Report").performClick()
+        compose.onNodeWithText("Their recent messages go with the report, so the team can check.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Harassment or bullying").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("report:harassment:true:null"), actions.calls)
+    }
+
+    @Test
+    fun anEndedConversationCanBeBlockedAfterAConfirmation() {
+        showEnded()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Block").performClick()
+        compose.onNodeWithText("Block \u2068Negar\u2069?").assertIsDisplayed()
+        compose.onNodeWithText("Block").performClick()
+        assertEquals(listOf("block"), actions.calls)
+    }
+
+    @Test
+    fun aGoneConversationHasNoMenu() {
+        val ended = conversation(state = ConversationState.Ended)
+        showEnded(ChatUiState(me = ME, conversation = ended, loading = false, gone = true, ended = true))
+        compose.onNodeWithText("This conversation isn’t available").assertIsDisplayed()
         compose.onNodeWithContentDescription("More options").assertDoesNotExist()
+        compose.onNodeWithTag(CALLS_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -319,6 +408,19 @@ class ChatScreenTest {
         compose.onNodeWithText("Harassment or bullying").performClick()
         compose.onNodeWithText("Send report").assertIsEnabled().performClick()
         assertEquals("report:harassment:true:50", actions.calls.last())
+    }
+
+    @Test
+    fun aMessageOfAnEndedConversationCanStillBeReported() {
+        show(thread(listOf(row(51, mine = false, body = "Nasty words")), conversation = conversation(state = ConversationState.Ended)))
+        compose.onNode(bubble("Nasty words")).performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("React with ❤️").assertDoesNotExist()
+        compose.onNodeWithText("Copy").assertIsDisplayed()
+        compose.onNodeWithText("Report message").performClick()
+        compose.onNodeWithText("The message you picked goes with the report.").assertIsDisplayed()
+        compose.onNodeWithText("Harassment or bullying").performClick()
+        compose.onNodeWithText("Send report").assertIsEnabled().performClick()
+        assertEquals("report:harassment:true:51", actions.calls.last())
     }
 
     @Test
@@ -761,5 +863,205 @@ class ChatScreenTest {
         // A blank note adds nothing after the label: only the answer's own bubble goes on after it.
         compose.onAllNodes(hasContentDescription("Liked your answer: ", substring = true)).assertCountEquals(1)
         compose.onAllNodesWithTag(LIKED_QUOTE_TAG, useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    /** A live thread with the match's profile open over it. */
+    private fun withProfile() = thread(listOf(row(1, mine = false, body = "Hey"))).copy(profile = ScreenTestData.negar)
+
+    /** The app's windows, bottom to top: the order they were added in. */
+    private fun windows(): List<View> {
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val instance = global.getMethod("getInstance").invoke(null)
+        val views = global.getDeclaredField("mViews").apply { isAccessible = true }.get(instance) as List<*>
+        return views.filterIsInstance<View>()
+    }
+
+    /** The place among [windows] of the window that holds [matcher]'s node. */
+    private fun windowOf(matcher: SemanticsMatcher): Int {
+        val root = compose.onNode(matcher).fetchSemanticsNode().root as ViewRootForTest
+        return windows().indexOf(root.view.rootView).also { assertTrue("${matcher.description} is in no window", it >= 0) }
+    }
+
+    /** The profile's window: its first screen's photos. */
+    private val profilePhotos = hasStateDescription("Photo 1 of 4") or hasStateDescription("Photo 2 of 4")
+
+    @Test
+    fun theMatchProfilesMoreOffersReportThePhotoAndBlockButNoMessage() {
+        show(withProfile())
+        compose.onNodeWithContentDescription("More").performClick()
+        val report = compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().assertIsDisplayed().getBoundsInRoot()
+        val photo = compose.onAllNodesWithText("Report this photo").onLast().assertIsDisplayed().getBoundsInRoot()
+        val block = compose.onAllNodesWithText("Block").onLast().assertIsDisplayed().getBoundsInRoot()
+        assertTrue("report, then the photo, then block", report.top < photo.top && photo.top < block.top)
+        compose.onNodeWithText("Message them").assertDoesNotExist()
+    }
+
+    @Test
+    fun fromTheMatchProfilesBarMoreOffersReportAndBlockOnly() {
+        show(withProfile())
+        compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 3000f) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Block").onLast().assertIsDisplayed()
+        compose.onNodeWithText("Report this photo").assertDoesNotExist()
+        compose.onNodeWithText("Message them").assertDoesNotExist()
+    }
+
+    @Test
+    fun theMatchProfilesReportIsTheConversationsOwnAndItsNoticeShowsOverTheProfile() {
+        var state by mutableStateOf(withProfile())
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().performClick()
+        // The conversation's report: its recent messages go with it. Its sheet is over the profile.
+        val note = hasText("Their recent messages go with the report, so the team can check.")
+        compose.onNode(note).performScrollTo().assertIsDisplayed()
+        assertTrue("the report sheet is over the profile", windowOf(note) > windowOf(profilePhotos))
+        compose.onNodeWithText("Fake profile").performScrollTo().performClick()
+        compose.onNodeWithText("Also block them").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("report:fake:false:null"), actions.calls)
+
+        // Sent without a block: the profile stays up and says so over itself.
+        state = state.copy(notice = ChatNotice.Reported(1, blocked = false))
+        compose.onNode(hasText("Report sent.") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        assertEquals(windowOf(profilePhotos), windowOf(hasText("Report sent.")))
+        compose.waitUntil(10_000) { actions.noticesShown == listOf(1L) }
+    }
+
+    @Test
+    fun aNoticeWithTheProfileClosedShowsOnTheThread() {
+        show(thread(listOf(row(1, mine = false, body = "Hey"))).copy(notice = ChatNotice.Reported(2, blocked = false)))
+        compose.onNodeWithText("Report sent.").assertIsDisplayed()
+        compose.waitUntil(10_000) { actions.noticesShown == listOf(2L) }
+    }
+
+    @Test
+    fun thePhotoInViewIsReportedFromTheMatchProfileWithThePhotosNote() {
+        show(withProfile())
+        compose.onNode(hasStateDescription("Photo 1 of 4")).performCustomAccessibilityActionWithLabel("Next photo")
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report this photo").onLast().performClick()
+        val note = hasText("The team checks this photo with your report.")
+        compose.onNode(note).performScrollTo().assertIsDisplayed()
+        assertTrue("the photo's report sheet is over the profile", windowOf(note) > windowOf(profilePhotos))
+        compose.onNodeWithText("Their recent messages go with the report, so the team can check.").assertDoesNotExist()
+        compose.onNodeWithText("Fake profile").performScrollTo().performClick()
+        // Blocking stays ticked: the conversation is left once the report went through.
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("reportPhoto:9002:fake:true"), actions.calls)
+        compose.onNode(note).assertDoesNotExist()
+    }
+
+    @Test
+    fun theMatchProfilesBlockIsTheChatsOwnOverTheProfile() {
+        show(withProfile())
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Block").onLast().performClick()
+        val title = hasText("Block \u2068Negar\u2069?")
+        compose.onNode(title).assertIsDisplayed()
+        compose.onNodeWithText("They won't be able to see you or write to you, and this conversation ends. They aren't told.").assertIsDisplayed()
+        assertTrue("the block dialog is over the profile", windowOf(title) > windowOf(profilePhotos))
+        compose.onAllNodesWithText("Block").onLast().performClick()
+        assertEquals(listOf("block"), actions.calls)
+        compose.onNode(title).assertDoesNotExist()
+    }
+
+    @Test
+    fun aSheetOpenedFromTheMatchProfileIsStillOverItWhenTheActivityIsMadeAgain() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(withProfile(), actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report this photo").onLast().performClick()
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        // Both windows are made again in one go: the sheet's still comes after the profile's.
+        val note = hasText("The team checks this photo with your report.")
+        compose.onNode(note).performScrollTo().assertIsDisplayed()
+        assertTrue("the photo's report sheet is over the profile", windowOf(note) > windowOf(profilePhotos))
+        compose.onNodeWithText("Fake profile").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("reportPhoto:9001:fake:true"), actions.calls)
+    }
+
+    @Test
+    fun theBlockDialogOpenedFromTheMatchProfileOutlivesTheActivityBeingMadeAgain() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(withProfile(), actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Block").onLast().performClick()
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        val title = hasText("Block \u2068Negar\u2069?")
+        compose.onNode(title).assertIsDisplayed()
+        assertTrue("the block dialog is over the profile", windowOf(title) > windowOf(profilePhotos))
+    }
+
+    @Test
+    fun aProfileOpenWhenTheConversationEndsKeepsReportThePhotoAndBlock() {
+        val live = withProfile()
+        var state by mutableStateOf(live)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        compose.onNode(profilePhotos).assertExists()
+        // The other person unmatched while the profile was up.
+        state = live.copy(conversation = conversation(state = ConversationState.Ended), ended = true)
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Report this photo").onLast().performClick()
+        compose.onNodeWithText("Fake profile").performScrollTo().performClick()
+        compose.onNodeWithText("Send report").performScrollTo().performClick()
+        assertEquals(listOf("reportPhoto:9001:fake:true"), actions.calls)
+    }
+
+    @Test
+    fun anEndedConversationsProfileOffersReportThePhotoAndBlock() {
+        show(thread(listOf(row(1, mine = false, body = "Bye")), conversation = conversation(state = ConversationState.Ended)).copy(profile = ScreenTestData.negar))
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Report this photo").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Block").onLast().performClick()
+        val title = hasText("Block \u2068Negar\u2069?")
+        assertTrue("the block dialog is over the profile", windowOf(title) > windowOf(profilePhotos))
+        compose.onAllNodesWithText("Block").onLast().performClick()
+        assertEquals(listOf("block"), actions.calls)
+    }
+
+    @Test
+    fun aGoneConversationsProfileOffersNoReportOrBlock() {
+        val ended = conversation(state = ConversationState.Ended)
+        show(ChatUiState(me = ME, conversation = ended, loading = false, gone = true, ended = true, profile = ScreenTestData.negar))
+        compose.onNode(profilePhotos).assertExists()
+        compose.onNodeWithContentDescription("More").assertDoesNotExist()
+    }
+
+    private companion object {
+        const val CALLS_TAG = "test.calls"
     }
 }
