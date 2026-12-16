@@ -99,7 +99,7 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'In the app',
         body: ['If you can still sign in, this is the fastest way:'],
-        list: ['Open {appName}.', 'Go to Settings, then Account, then Delete account.', 'Confirm.'],
+        list: ['Open {appName}.', 'Open Settings from your profile and tap Delete account at the bottom.', 'Confirm.'],
         ordered: true,
       },
       {
@@ -182,7 +182,7 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'در اپ',
         body: ['اگر هنوز می‌توانید وارد شوید، سریع‌ترین راه این است:'],
-        list: ['{appName} را باز کنید.', 'به تنظیمات، سپس حساب، سپس حذف حساب بروید.', 'تأیید کنید.'],
+        list: ['{appName} را باز کنید.', 'از پروفایلتان تنظیمات را باز کنید و پایین آن «حذف حساب» را بزنید.', 'تأیید کنید.'],
         ordered: true,
       },
       {
@@ -264,7 +264,7 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'Uygulamada',
         body: ['Hâlâ giriş yapabiliyorsan en hızlı yol bu:'],
-        list: ['{appName} uygulamasını aç.', 'Ayarlar, ardından Hesap, ardından Hesabı sil bölümüne git.', 'Onayla.'],
+        list: ['{appName} uygulamasını aç.', 'Profilinden Ayarlar’ı aç ve en alttaki Hesabı sil seçeneğine dokun.', 'Onayla.'],
         ordered: true,
       },
       {
