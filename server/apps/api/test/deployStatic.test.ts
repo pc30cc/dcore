@@ -172,9 +172,6 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
   }
 
   beforeAll(async () => {
-    ports.admin = await freePort();
-    ports.web = await freePort();
-    ports.media = await freePort();
     await new Promise<void>((resolve) => store.listen(0, '127.0.0.1', resolve));
     const storeAddress = store.address();
     const storePort = typeof storeAddress === 'object' && storeAddress ? storeAddress.port : 0;
@@ -217,30 +214,33 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
     write('web/.well-known/assetlinks.json', '[]\n');
     write('web/robots.txt', 'User-agent: *\n');
 
-    const admin = replaceAll(readFileSync(join(DEPLOY, 'nginx/admin.conf'), 'utf8'), [
-      ['listen 8080;', `listen 127.0.0.1:${ports.admin};`],
-      ['/usr/share/nginx/html', `${work}/admin`],
-      ...paths,
-    ]);
-    const web = replaceAll(readFileSync(join(DEPLOY, 'nginx/web.conf'), 'utf8'), [
-      ['listen 8080;', `listen 127.0.0.1:${ports.web};`],
-      ['/usr/share/nginx/html', `${work}/web`],
-      ['/etc/nginx/snippets/', `${work}/snippets/`],
-    ]);
     // The media image's http block limits request bodies; the shared http block here does not.
     const bodyLimit = /^\s*client_max_body_size\s+([^;]+);/m.exec(readFileSync(join(DEPLOY, 'media/nginx.conf'), 'utf8'))?.[1];
     if (!bodyLimit) throw new Error('deploy/media/nginx.conf sets no client_max_body_size any more: update this test');
-    const media = replaceAll(readFileSync(join(DEPLOY, 'media/media.conf.template'), 'utf8'), [
-      ['listen 8080;', `listen 127.0.0.1:${ports.media};\n    client_max_body_size ${bodyLimit};`],
-      ['@ORIGIN@', `127.0.0.1:${storePort}`],
-      ['@BUCKET@', 'media'],
-      ['@ORIGIN_SECRET@', 'x'.repeat(32)],
-      ['@API@', `127.0.0.1:${gifPort}`],
-      ['@RESOLVER@', '127.0.0.1'],
-    ]);
-    write('admin.conf', admin);
-    write('web.conf', web);
-    write('media.conf', media);
+    /** The three sites' configurations, on the ports picked for this start. */
+    const writeSites = () => {
+      const admin = replaceAll(readFileSync(join(DEPLOY, 'nginx/admin.conf'), 'utf8'), [
+        ['listen 8080;', `listen 127.0.0.1:${ports.admin};`],
+        ['/usr/share/nginx/html', `${work}/admin`],
+        ...paths,
+      ]);
+      const web = replaceAll(readFileSync(join(DEPLOY, 'nginx/web.conf'), 'utf8'), [
+        ['listen 8080;', `listen 127.0.0.1:${ports.web};`],
+        ['/usr/share/nginx/html', `${work}/web`],
+        ['/etc/nginx/snippets/', `${work}/snippets/`],
+      ]);
+      const media = replaceAll(readFileSync(join(DEPLOY, 'media/media.conf.template'), 'utf8'), [
+        ['listen 8080;', `listen 127.0.0.1:${ports.media};\n    client_max_body_size ${bodyLimit};`],
+        ['@ORIGIN@', `127.0.0.1:${storePort}`],
+        ['@BUCKET@', 'media'],
+        ['@ORIGIN_SECRET@', 'x'.repeat(32)],
+        ['@API@', `127.0.0.1:${gifPort}`],
+        ['@RESOLVER@', '127.0.0.1'],
+      ]);
+      write('admin.conf', admin);
+      write('web.conf', web);
+      write('media.conf', media);
+    };
     const root = typeof process.getuid === 'function' && process.getuid() === 0;
     write(
       'nginx.conf',
@@ -266,19 +266,35 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
         '}',
       ].join('\n'),
     );
-    nginx = spawn('nginx', ['-p', work, '-e', join(work, 'error.log'), '-c', join(work, 'nginx.conf'), '-g', 'daemon off;'], { stdio: 'ignore' });
-    for (const port of Object.values(ports)) {
-      if (!(await listening(port))) {
-        let log = '';
-        try {
-          log = readFileSync(join(work, 'error.log'), 'utf8');
-        } catch {
-          // No log written.
+    /** Starts nginx and waits for its three ports; its error log when it does not come up (then it is stopped). */
+    const startNginx = async (): Promise<string | null> => {
+      writeFileSync(join(work, 'error.log'), '');
+      const started = spawn('nginx', ['-p', work, '-e', join(work, 'error.log'), '-c', join(work, 'nginx.conf'), '-g', 'daemon off;'], { stdio: 'ignore' });
+      nginx = started;
+      for (const port of Object.values(ports)) {
+        if (!(await listening(port))) {
+          started.kill('SIGTERM');
+          try {
+            return readFileSync(join(work, 'error.log'), 'utf8');
+          } catch {
+            return '';
+          }
         }
-        throw new Error(`nginx did not start: ${log}`);
       }
+      return null;
+    };
+    // A port freePort() found is closed again before nginx binds it, so another test file may take it meanwhile:
+    // a start that fails on a port in use is tried again on fresh ports.
+    for (let attempt = 1; ; attempt += 1) {
+      ports.admin = await freePort();
+      ports.web = await freePort();
+      ports.media = await freePort();
+      writeSites();
+      const log = await startNginx();
+      if (log === null) break;
+      if (attempt >= 3 || !log.includes('Address already in use')) throw new Error(`nginx did not start: ${log}`);
     }
-  }, 30_000);
+  }, 60_000);
 
   afterAll(() => {
     nginx?.kill('SIGTERM');
