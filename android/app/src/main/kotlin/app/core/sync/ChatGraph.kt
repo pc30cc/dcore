@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,6 +118,7 @@ class ChatGraph(
         reconnected = { config.refreshIfStale(ConfigRepository.RECONNECTED_STALE_MS) },
         clock = clock,
         diag = diag,
+        entitlements = entitlements,
     )
 
     /** The socket. [RealtimeCoordinator.events] and [RealtimeCoordinator.health] are for any feature that needs the stream. */
@@ -163,6 +165,10 @@ class ChatGraph(
         }
         scope.launch {
             realtime.events.collect { event -> sideEffects(event) }
+        }
+        scope.launch {
+            // A new configuration may change what the plans give (the panel's plan switches).
+            entitlements.followConfig(config.fresh.map { it?.v })
         }
     }
 

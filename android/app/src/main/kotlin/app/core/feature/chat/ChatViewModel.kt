@@ -12,6 +12,8 @@ import app.core.media.VoiceCapture
 import app.core.media.VoiceEngine
 import app.core.media.VoicePlayback
 import app.core.media.VoicePlayer
+import app.core.model.ChatMedia
+import app.core.model.ChatMediaKind
 import app.core.model.Conversation
 import app.core.model.ConversationSource
 import app.core.model.ConversationState
@@ -132,6 +134,9 @@ sealed interface ChatNotice {
 
     /** The picked photo could not be read (not a picture, or one this phone cannot open): nothing was sent. */
     data class PhotoUnreadable(override val id: Long) : ChatNotice
+
+    /** The plan does not let the account send [kind] here: what was on its way is gone. */
+    data class NotInPlan(override val id: Long, val kind: ChatMediaKind) : ChatNotice
 }
 
 /** A recording being made: how long it has run and the microphone's level (0..1). */
@@ -174,6 +179,8 @@ data class ChatUiState(
     val typing: Boolean = false,
     /** A message of yours was delivered and the plan has no read receipts: the hint that opens the paywall. */
     val readReceiptsLocked: Boolean = false,
+    /** What the plan lets the account send (everything while the entitlements are not known: the server decides). */
+    val media: ChatMedia = ChatMedia(),
     val connection: RealtimeHealth = RealtimeHealth.IDLE,
     /** A message the server asked "are you sure?" about, waiting for the answer. */
     val confirm: ChatMessage? = null,
@@ -251,6 +258,7 @@ class ChatViewModel(
             conversation = conversation ?: base.conversation,
             items = items,
             readReceiptsLocked = ent != null && !readReceipts && !ended && offersReadReceipts(items),
+            media = ent?.chatMedia ?: ChatMedia(),
             loading = base.loading && rows.isEmpty(),
             loadFailed = base.loadFailed && rows.isEmpty(),
             ended = ended,
@@ -278,6 +286,11 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch { entitlements.ensure() }
+        viewModelScope.launch {
+            sync.mediaRefused.collect { refusal ->
+                if (refusal.conversationId == conversationId) notify { ChatNotice.NotInPlan(it, refusal.kind) }
+            }
+        }
         readOwn()
         // Failed unsends and reactions are not left lying around: the target
         // shows as it was, and the person is told once.
@@ -398,6 +411,7 @@ class ChatViewModel(
         val capture = voice?.capture ?: return false
         val now = state.value
         if (now.ended || now.gone || capture.recording) return false
+        if (!allowed(ChatMediaKind.Voice)) return false
         player?.stop()
         if (!capture.start(onMaxReached = { finishRecording() })) {
             notify { ChatNotice.MicrophoneBusy(it) }
@@ -446,6 +460,7 @@ class ChatViewModel(
         val prepare = photos?.prepare ?: return
         val now = state.value
         if (now.ended || now.gone) return
+        if (!allowed(ChatMediaKind.Photo)) return
         viewModelScope.launch {
             val picked = prepare(uri)
             if (picked == null) {
@@ -480,7 +495,18 @@ class ChatViewModel(
     fun sendGif(gif: GifItem) {
         val now = state.value
         if (now.ended || now.gone) return
+        if (!allowed(ChatMediaKind.Gif)) return
         viewModelScope.launch { sync.sendGif(conversationId, gif) }
+    }
+
+    /** The server refused [kind] outside a send (the GIF search): the plan is read again and the person told. */
+    fun notInPlan(kind: ChatMediaKind) = sync.notInPlan(conversationId, kind)
+
+    /** Whether the plan, as known, lets [kind] be sent; when it does not, the person is told and nothing starts. */
+    private fun allowed(kind: ChatMediaKind): Boolean {
+        if (state.value.media.allows(kind)) return true
+        notify { ChatNotice.NotInPlan(it, kind) }
+        return false
     }
 
     /** Plays [message], or pauses it when it plays. */

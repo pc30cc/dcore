@@ -85,6 +85,15 @@ enum class PlanNeed {
 
     /** Messages before a match. */
     MESSAGES,
+
+    /** Sending photos in chats. */
+    CHAT_PHOTOS,
+
+    /** Sending voice messages in chats. */
+    CHAT_VOICE,
+
+    /** Searching and sending GIFs in chats. */
+    CHAT_GIFS,
     ;
 
     fun givenBy(plan: PlanGroup): Boolean = when (this) {
@@ -100,6 +109,9 @@ enum class PlanNeed {
         MORE_SUPERLIKES -> plan.quotas.weeklySuperlikes != 0
         BOOSTS -> plan.quotas.monthlyBoosts != 0
         MESSAGES -> plan.quotas.dailyDm != 0 || plan.quotas.weeklyDmGift != 0
+        CHAT_PHOTOS -> plan.features.chatPhotos
+        CHAT_VOICE -> plan.features.chatVoice
+        CHAT_GIFS -> plan.features.chatGifs
     }
 }
 

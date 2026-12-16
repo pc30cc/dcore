@@ -47,8 +47,14 @@ class Problem(
     val resetsAt: Instant? get() = time("resetsAt")
     val canBuy: Boolean? get() = bool("canBuy")
 
-    /** `calls_not_allowed`: `consent`, `disabled` or `plan`; `text_refused`, `line_rejected`: `contact`. */
+    /**
+     * `calls_not_allowed`: `consent`, `disabled` or `plan`; `chat_media_not_allowed`: `plan`;
+     * `text_refused`, `line_rejected`: `contact`.
+     */
     val reason: String? get() = string("reason")
+
+    /** `chat_media_not_allowed`: what was refused, `photo`, `voice` or `gif`. */
+    val mediaKind: String? get() = string("kind")
 
     /** `text_refused` or `line_rejected` for contact details (a number, an e-mail, a link or a handle). */
     val refusesContact: Boolean
@@ -188,6 +194,9 @@ object ProblemCodes {
     const val LOCATION_REQUIRED = "location_required"
     const val ENTITLEMENT_REQUIRED = "entitlement_required"
     const val CALLS_NOT_ALLOWED = "calls_not_allowed"
+
+    /** The plan does not let the account send this kind of media in chats (`kind`: photo, voice or gif). */
+    const val CHAT_MEDIA_NOT_ALLOWED = "chat_media_not_allowed"
     const val STORE_NOT_SUPPORTED = "store_not_supported"
 
     /** Sign-up is not open in the account's country (its location, during sign-up). */

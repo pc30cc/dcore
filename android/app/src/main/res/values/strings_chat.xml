@@ -220,6 +220,12 @@
     <string name="chat_gif_empty">No GIFs for that</string>
     <string name="chat_gif_failed">GIFs didn’t load</string>
     <string name="chat_gif_unavailable">GIFs aren’t available right now</string>
+    <string name="chat_photo_send_locked">Send a photo, not part of your plan</string>
+    <string name="chat_voice_record_locked">Record a voice message, not part of your plan</string>
+    <string name="chat_gif_open_locked">Send a GIF, not part of your plan</string>
+    <string name="chat_photo_not_in_plan">Sending photos isn’t part of your plan</string>
+    <string name="chat_voice_not_in_plan">Sending voice messages isn’t part of your plan</string>
+    <string name="chat_gif_not_in_plan">Sending GIFs isn’t part of your plan</string>
     <string name="chat_preview_gif">GIF</string>
     <string name="chat_preview_view_once">View-once photo</string>
     <string name="chat_view_once">View-once photo</string>

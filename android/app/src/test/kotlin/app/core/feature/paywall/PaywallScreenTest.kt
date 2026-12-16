@@ -254,6 +254,48 @@ class PaywallScreenTest {
         assertTrue(compose.onAllNodesWithText("Everything in Plus").fetchSemanticsNodes().isEmpty())
     }
 
+    /**
+     * Photos, voice messages and GIFs in chats are open on every plan unless
+     * one turns them off: a plan lists one only where the plan right below
+     * lacks it, never where every plan gives it.
+     */
+    @Test
+    fun chatMediaIsAPlansLineOnlyWhereThePlanBelowLacksIt() {
+        val media = listOf("Send photos in chat", "Send voice messages", "Send GIFs")
+        fun shown(line: String) = compose.onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty()
+
+        // Every plan gives all three (the default): no plan says so.
+        show(ready(c = designCatalogue, plan = "platinum"))
+        assertTrue(media.none(::shown))
+        show(ready(c = designCatalogue, plan = "plus"))
+        assertTrue(media.none(::shown))
+
+        // Plus has no photos or GIFs; Premium adds photos, Platinum then GIFs.
+        val plans = listOf(
+            plan("plus", 1, "Plus", PlanFlags(rewind = true, chatPhotos = false, chatGifs = false), PlanQuotas(dailyLikes = -1)),
+            plan("premium", 2, "Premium", PlanFlags(rewind = true, seeLikes = true, chatGifs = false), PlanQuotas(dailyLikes = -1)),
+            plan("platinum", 3, "Platinum", PlanFlags(rewind = true, seeLikes = true), PlanQuotas(dailyLikes = -1)),
+        )
+        val c = tomanCatalogue(plans, plans.associate { it.key to designPrices })
+        show(ready(c = c, plan = "premium"))
+        listOf("Everything in Plus", "See who likes you", "Send photos in chat").forEach { compose.onNodeWithText(it).assertExists() }
+        assertTrue("Premium lacks GIFs; Plus has voice", listOf("Send GIFs", "Send voice messages").none(::shown))
+        show(ready(c = c, plan = "platinum"))
+        listOf("Everything in Premium", "Send GIFs").forEach { compose.onNodeWithText(it).assertExists() }
+        assertTrue("photos are Premium's already", !shown("Send photos in chat"))
+        show(ready(c = c, plan = "plus"))
+        assertTrue("the lowest plan has nothing below it to differ from", media.none(::shown))
+
+        // A plan that is not the one below and more still lists what that one lacks.
+        val apart = listOf(
+            plan("basic", 1, "Basic", PlanFlags(rewind = true, chatPhotos = false)),
+            plan("social", 2, "Social", PlanFlags(seeLikes = true)),
+        )
+        show(ready(c = tomanCatalogue(apart, apart.associate { it.key to designPrices }), plan = "social"))
+        listOf("See who likes you", "Send photos in chat").forEach { compose.onNodeWithText(it).assertExists() }
+        assertTrue(!shown("Everything in Basic") && !shown("Send voice messages") && !shown("Send GIFs"))
+    }
+
     @Test
     fun nothingCanBeChosenWhileAPurchaseIsUnderWayAndOnlyItsButtonWorks() {
         val key = designCatalogue.defaultOption("premium")!!.key

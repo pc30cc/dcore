@@ -562,6 +562,42 @@ class SharedFixturesTest {
         assertTrue(read.subscriptions.all { s -> read.plans.any { it.key == s.plan } })
     }
 
+    /**
+     * The plan's chat media switches as the server writes them: `chatMedia`
+     * in the entitlements and their realtime event (always sent), and
+     * `chat_photos`, `chat_voice` and `chat_gifs` in every store plan's
+     * features, each read as sent.
+     */
+    @Test
+    fun theChatMediaSwitchesAreReadAsTheServerWritesThem() {
+        for ((dir, name, path) in listOf(
+            Triple("v1", "entitlements", emptyList()),
+            Triple("realtime", RealtimeTypes.ENTITLEMENT, listOf("d")),
+            Triple("v1", "purchase-result", listOf("entitlements")),
+            Triple("v1", "restore-result", listOf("entitlements")),
+        )) {
+            var sent: JsonObject = Wire.json.parseToJsonElement(text(dir, name)).jsonObject
+            path.forEach { sent = sent[it]!!.jsonObject }
+            val media = sent["chatMedia"]?.jsonObject
+            if (path.firstOrNull() != "entitlements") assertNotNull("$dir/$name carries chatMedia", media)
+            media ?: continue
+            val read = Wire.json.decodeFromJsonElement(Entitlements.serializer(), sent).chatMedia
+            assertEquals("$dir/$name photos", media["photos"]!!.jsonPrimitive.booleanOrNull, read.photos)
+            assertEquals("$dir/$name voice", media["voice"]!!.jsonPrimitive.booleanOrNull, read.voice)
+            assertEquals("$dir/$name gifs", media["gifs"]!!.jsonPrimitive.booleanOrNull, read.gifs)
+        }
+        val plans = Wire.json.parseToJsonElement(text("v1", "store-products")).jsonObject["plans"] as kotlinx.serialization.json.JsonArray
+        val read = Wire.json.decodeFromString(StoreProducts.serializer(), text("v1", "store-products")).plans
+        for ((i, plan) in plans.withIndex()) {
+            val features = plan.jsonObject["features"]!!.jsonObject
+            val flags = read[i].features
+            for ((key, value) in listOf("chat_photos" to flags.chatPhotos, "chat_voice" to flags.chatVoice, "chat_gifs" to flags.chatGifs)) {
+                assertNotNull("${read[i].key} lists $key", features[key])
+                assertEquals("${read[i].key} $key", features[key]!!.jsonPrimitive.booleanOrNull, value)
+            }
+        }
+    }
+
     @Test
     fun theEntitlementEventKeepsTheStoreWhoseViewItIs() {
         val fixture = Wire.json.parseToJsonElement(text("realtime", RealtimeTypes.ENTITLEMENT)).jsonObject

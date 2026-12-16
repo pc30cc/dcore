@@ -3,6 +3,7 @@ package app.core.sync
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
+import app.core.model.ChatMediaKind
 import app.core.model.Conversation
 import app.core.model.ConversationChange
 import app.core.model.ChatMediaLink
@@ -27,12 +28,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -64,6 +68,9 @@ data class ChatTiming(
     /** A message for a conversation the phone does not have: one list read, this soon. */
     val missingConversationReadMs: Long = 500,
 )
+
+/** A photo, recording or GIF of [kind] the plan does not allow, refused in [conversationId]. */
+data class MediaRefusal(val conversationId: Id, val kind: ChatMediaKind)
 
 /** Where the conversation list's last read stands, for the list screen's states. */
 data class ListSyncState(
@@ -120,6 +127,8 @@ class ChatSync(
     private val clock: Clock = Clock.System,
     private val diag: Diag = Diag.Android,
     private val timing: ChatTiming = ChatTiming(),
+    /** Read again (and the refused kind marked off at once) when the plan refuses a kind of media. */
+    private val entitlements: EntitlementRepository? = null,
 ) : RealtimeListener {
 
     private val _account = MutableStateFlow<PublicUid?>(null)
@@ -134,6 +143,14 @@ class ChatSync(
     /** Conversations whose peer is typing, and until when (epoch ms). */
     private val _typing = MutableStateFlow<Map<Id, Long>>(emptyMap())
     val typing: StateFlow<Map<Id, Long>> = _typing.asStateFlow()
+
+    private val _mediaRefused = MutableSharedFlow<MediaRefusal>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Media the plan refused ([notInPlan]): what was sent is gone, a thread on screen says so once. */
+    val mediaRefused: SharedFlow<MediaRefusal> = _mediaRefused.asSharedFlow()
+
+    /** One entitlements read at a time for [notInPlan]; a refusal meanwhile rides on the next. */
+    private val planRead = CoalescedRun(scope, diag) { entitlements?.refresh() }
 
     /** The keys of the words of care the signed-in account put away outside a thread. */
     val hiddenCautionKeys: Flow<Set<String>> = account.flatMapLatest { who ->
@@ -546,6 +563,18 @@ class ChatSync(
         scope.launch { if (messages.confirmSend(who, localId)) deliver(who, localId) }
     }
 
+    /**
+     * The server said the plan does not let the account send [kind] (a send
+     * from the outbox, whose row is gone, or a GIF search): the kind reads as
+     * off at once, the entitlements are read again (conditionally), and a
+     * thread on screen is told ([mediaRefused]).
+     */
+    fun notInPlan(conversationId: Id, kind: ChatMediaKind) {
+        entitlements?.patch { it.copy(chatMedia = it.chatMedia.without(kind)) }
+        planRead.request()
+        _mediaRefused.tryEmit(MediaRefusal(conversationId, kind))
+    }
+
     fun discard(localId: String) {
         val who = _account.value ?: return
         sendJobs.remove(localId)?.cancel()
@@ -570,6 +599,10 @@ class ChatSync(
                     SendOutcome.Closed -> {
                         // 404 or 410: the conversation ended (the server never says how); nothing more goes in it.
                         messages.message(who, localId)?.let { conversations.end(who, it.conversationId) }
+                        break
+                    }
+                    is SendOutcome.NotInPlan -> {
+                        notInPlan(outcome.conversationId, outcome.kind)
                         break
                     }
                     is SendOutcome.RetryLater -> {

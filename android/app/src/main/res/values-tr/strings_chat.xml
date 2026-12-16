@@ -215,6 +215,12 @@
     <string name="chat_gif_empty">Bunun için GIF yok</string>
     <string name="chat_gif_failed">GIF’ler yüklenemedi</string>
     <string name="chat_gif_unavailable">GIF’ler şu anda kullanılamıyor</string>
+    <string name="chat_photo_send_locked">Fotoğraf gönder, planında yok</string>
+    <string name="chat_voice_record_locked">Sesli mesaj kaydet, planında yok</string>
+    <string name="chat_gif_open_locked">GIF gönder, planında yok</string>
+    <string name="chat_photo_not_in_plan">Fotoğraf göndermek planında yok</string>
+    <string name="chat_voice_not_in_plan">Sesli mesaj göndermek planında yok</string>
+    <string name="chat_gif_not_in_plan">GIF göndermek planında yok</string>
     <string name="chat_preview_gif">GIF</string>
     <string name="chat_preview_view_once">Tek seferlik fotoğraf</string>
     <string name="chat_view_once">Tek seferlik fotoğraf</string>

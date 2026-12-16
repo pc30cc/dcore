@@ -116,6 +116,36 @@ class GifSearchTest {
     }
 
     @Test
+    fun aSearchThePlanRefusesIsCountedAndAskedAgainOnlyWhenThePickerReopens() = runTest(dispatcher) {
+        val refused = ApiError.Http(403, Problem.of(403, GifSearch.NOT_IN_PLAN, "kind" to "gif", "reason" to "plan"))
+        val api = Api().apply { answer = { _, _ -> throw refused } }
+        val search = GifSearch(api)
+        advanceUntilIdle()
+        assertEquals(GifSearchState.Status.NotInPlan, search.state.value.status)
+        assertEquals("each refusal moves the count the open picker watches", 1, search.state.value.refusals)
+        assertEquals(1, api.calls.size)
+
+        // A picker opened again asks again: the plan may give GIFs now.
+        api.answer = { _, _ -> GifPage(listOf(gif("kl:ok")), nextCursor = "p2") }
+        search.reopened()
+        advanceUntilIdle()
+        assertEquals(GifSearchState.Status.Ready, search.state.value.status)
+        assertEquals(2, api.calls.size)
+        // Reopened while it answers: nothing more is asked.
+        search.reopened()
+        advanceUntilIdle()
+        assertEquals(2, api.calls.size)
+
+        // A next page refused the same way.
+        api.answer = { _, _ -> throw refused }
+        search.more()
+        advanceUntilIdle()
+        assertEquals(GifSearchState.Status.NotInPlan, search.state.value.status)
+        assertEquals(2, search.state.value.refusals)
+        assertEquals(emptyList<GifItem>(), search.state.value.items)
+    }
+
+    @Test
     fun aGifMessageStillIsItsAnimatedFilesSibling() {
         assertEquals("https://cdn.example.com/gif/kl:a/still", gifStill("https://cdn.example.com/gif/kl:a/anim"))
         assertEquals("https://cdn.example.com/x.webp", gifStill("https://cdn.example.com/x.webp"))

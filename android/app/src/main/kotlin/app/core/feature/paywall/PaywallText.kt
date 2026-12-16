@@ -66,7 +66,13 @@ private enum class Benefit {
     TRAVEL,
     PROFILE_VIEWS,
     SECOND_LOOK,
+    CHAT_PHOTOS,
+    CHAT_VOICE,
+    CHAT_GIFS,
     ;
+
+    /** Open on every plan unless one turns it off: a line only where the plan right below lacks it. */
+    val onlyAsDifference: Boolean get() = this == CHAT_PHOTOS || this == CHAT_VOICE || this == CHAT_GIFS
 
     fun givenBy(plan: PlanGroup): Boolean {
         val f = plan.features
@@ -85,6 +91,9 @@ private enum class Benefit {
             TRAVEL -> f.travelMode
             PROFILE_VIEWS -> f.profileViews
             SECOND_LOOK -> f.secondLook
+            CHAT_PHOTOS -> f.chatPhotos
+            CHAT_VOICE -> f.chatVoice
+            CHAT_GIFS -> f.chatGifs
         }
     }
 
@@ -114,6 +123,7 @@ private fun PlanGroup.covers(lower: PlanGroup): Boolean {
         a.seeLikes to b.seeLikes, a.rewind to b.rewind, a.readReceipts to b.readReceipts, a.incognito to b.incognito,
         a.travelMode to b.travelMode, a.advancedFilters to b.advancedFilters, a.profileViews to b.profileViews,
         a.secondLook to b.secondLook, a.priorityLikes to b.priorityLikes, a.audioCalls to b.audioCalls, a.videoCalls to b.videoCalls,
+        a.chatPhotos to b.chatPhotos, a.chatVoice to b.chatVoice, a.chatGifs to b.chatGifs,
     )
     val q = quotas
     val r = lower.quotas
@@ -160,6 +170,9 @@ private fun line(benefit: Benefit, plan: PlanGroup, language: AppLanguage): Stri
         Benefit.TRAVEL -> brandString(R.string.paywall_benefit_travel)
         Benefit.PROFILE_VIEWS -> brandString(R.string.paywall_benefit_profile_views)
         Benefit.SECOND_LOOK -> brandString(R.string.paywall_benefit_second_look)
+        Benefit.CHAT_PHOTOS -> brandString(R.string.paywall_benefit_chat_photos)
+        Benefit.CHAT_VOICE -> brandString(R.string.paywall_benefit_chat_voice)
+        Benefit.CHAT_GIFS -> brandString(R.string.paywall_benefit_chat_gifs)
     }
 }
 
@@ -167,7 +180,11 @@ private fun line(benefit: Benefit, plan: PlanGroup, language: AppLanguage): Stri
  * What a plan gives, at most [MAX_BENEFITS] lines, from the server's switches
  * and quotas in this order: see who likes you, unlimited likes, messages
  * before a match, super likes, undo, boosts, likes seen first, read
- * receipts, incognito, filters, travel, profile views, a second look.
+ * receipts, incognito, filters, travel, profile views, a second look, and
+ * sending photos, voice messages and GIFs in chats. The last three are open
+ * on every plan unless one turns them off, so each is listed only on a plan
+ * whose plan right below ([plans], by the server's rank) lacks it: never
+ * where every plan gives it.
  *
  * A plan that gives everything the plan sold right below it ([plans], by
  * the server's rank) gives, and more, says so first («همه‌ی امکانات
@@ -177,8 +194,9 @@ private fun line(benefit: Benefit, plan: PlanGroup, language: AppLanguage): Stri
  */
 @Composable
 fun benefitLines(plan: PlanGroup, plans: List<PlanGroup>, planNames: Map<String, String>, language: AppLanguage): List<String> {
-    val given = Benefit.entries.filter { it.givenBy(plan) }
-    val lower = plans.below(plan)?.takeIf { plan.covers(it) }
+    val below = plans.below(plan)
+    val given = Benefit.entries.filter { it.givenBy(plan) && (!it.onlyAsDifference || (below != null && !it.givenBy(below))) }
+    val lower = below?.takeIf { plan.covers(it) }
     if (lower != null) {
         val added = given.filter { it.raisedOver(plan, lower) }
         if (added.isNotEmpty()) {

@@ -169,6 +169,18 @@ class PhotoOutboxTest {
     }
 
     @Test
+    fun aPhotoThePlanRefusesLeavesTheOutboxWithItsFile() = runTest {
+        api.conversation(c)
+        val localId = repo.enqueuePhoto(ME, c, local, "image/jpeg", 800, 600)!!
+        photos.uploadError = ApiError.Http(403, Problem.of(403, ProblemCodes.CHAT_MEDIA_NOT_ALLOWED, "kind" to "photo", "reason" to "plan"))
+        assertEquals(SendOutcome.NotInPlan(c, app.core.model.ChatMediaKind.Photo), repo.deliver(ME, localId))
+        assertTrue("no failed bubble is left", repo.observeNewest(ME, c, 50).first().isEmpty())
+        assertEquals(listOf(local), photos.discarded)
+        assertTrue(repo.outboxPhotos(ME).isEmpty())
+        assertTrue(api.sent.isEmpty())
+    }
+
+    @Test
     fun aPhotoNoLongerOnThePhoneFailsForGoodAndDeletingItDeletesTheFile() = runTest {
         api.conversation(c)
         val localId = repo.enqueuePhoto(ME, c, local, "image/jpeg", 800, 600)!!

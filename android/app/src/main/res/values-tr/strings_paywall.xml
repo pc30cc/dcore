@@ -90,6 +90,9 @@
     <string name="paywall_benefit_travel">Seyahat modu</string>
     <string name="paywall_benefit_profile_views">Profiline kimin baktığını gör</string>
     <string name="paywall_benefit_second_look">Geçtiklerine ikinci bakış</string>
+    <string name="paywall_benefit_chat_photos">Sohbette fotoğraf gönder</string>
+    <string name="paywall_benefit_chat_voice">Sesli mesaj gönder</string>
+    <string name="paywall_benefit_chat_gifs">GIF gönder</string>
     <string name="packs_tab_superlike">Süper beğeniler</string>
     <string name="packs_tab_boost">Boostlar</string>
     <string name="packs_tab_spotlight">Öne çıkma</string>

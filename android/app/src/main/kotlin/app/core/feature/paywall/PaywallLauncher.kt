@@ -24,6 +24,11 @@ enum class PaywallEntry(val need: PlanNeed?) {
     OUT_OF_SUPERLIKES(PlanNeed.MORE_SUPERLIKES),
     BOOSTS(PlanNeed.BOOSTS),
     MESSAGES(PlanNeed.MESSAGES),
+
+    /** A chat's photo, microphone or GIF button the plan does not give. */
+    CHAT_PHOTOS(PlanNeed.CHAT_PHOTOS),
+    CHAT_VOICE(PlanNeed.CHAT_VOICE),
+    CHAT_GIFS(PlanNeed.CHAT_GIFS),
     /** The profile tab's "plans" row, the restricted screen: no feature in particular. */
     GENERAL(null),
 }

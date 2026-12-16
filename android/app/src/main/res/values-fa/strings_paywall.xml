@@ -90,6 +90,9 @@
     <string name="paywall_benefit_travel">حالت سفر</string>
     <string name="paywall_benefit_profile_views">ببین کی پروفایلت رو دیده</string>
     <string name="paywall_benefit_second_look">یه نگاه دوباره به ردشده‌ها</string>
+    <string name="paywall_benefit_chat_photos">ارسال عکس در چت</string>
+    <string name="paywall_benefit_chat_voice">ارسال پیام صوتی</string>
+    <string name="paywall_benefit_chat_gifs">ارسال گیف</string>
     <string name="packs_tab_superlike">سوپرلایک</string>
     <string name="packs_tab_boost">بوست</string>
     <string name="packs_tab_spotlight">نمایش ویژه</string>

@@ -376,6 +376,51 @@ data class Features(
     @SerialName("priority_likes") val priorityLikes: Boolean = false,
 )
 
+/**
+ * What the plan lets the account send in chats (`chatMedia`). Each is on
+ * unless the plan turns it off; a server older than the switches sends none,
+ * which reads as all on. Receiving and viewing are never limited.
+ */
+@Serializable
+data class ChatMedia(
+    val photos: Boolean = true,
+    val voice: Boolean = true,
+    val gifs: Boolean = true,
+) {
+    fun allows(kind: ChatMediaKind): Boolean = when (kind) {
+        ChatMediaKind.Photo -> photos
+        ChatMediaKind.Voice -> voice
+        ChatMediaKind.Gif -> gifs
+    }
+
+    /** The same with [kind] off. */
+    fun without(kind: ChatMediaKind): ChatMedia = when (kind) {
+        ChatMediaKind.Photo -> copy(photos = false)
+        ChatMediaKind.Voice -> copy(voice = false)
+        ChatMediaKind.Gif -> copy(gifs = false)
+    }
+}
+
+/** A kind of chat media a plan can turn off; [wire] is `chat_media_not_allowed`'s `kind`. */
+enum class ChatMediaKind(val wire: String) {
+    Photo("photo"),
+    Voice("voice"),
+    Gif("gif"),
+    ;
+
+    companion object {
+        fun of(wire: String?): ChatMediaKind? = entries.firstOrNull { it.wire == wire }
+
+        /** The kind a message of [kind] is sent as; null for one no plan limits (text, reactions, ...). */
+        fun of(kind: MessageKind): ChatMediaKind? = when (kind) {
+            MessageKind.Image -> Photo
+            MessageKind.Voice -> Voice
+            MessageKind.Gif -> Gif
+            else -> null
+        }
+    }
+}
+
 @Serializable
 data class Wallet(
     val superlike: Int = 0,
@@ -408,6 +453,8 @@ data class Entitlements(
     val boostEndsAt: Instant? = null,
     /** What runs until [boostEndsAt]: a boost or a spotlight (absent from an older server: a boost). */
     val boostKind: BoostKind? = null,
+    /** What the plan lets the account send in chats (absent from an older server: everything). */
+    val chatMedia: ChatMedia = ChatMedia(),
 )
 
 @Serializable

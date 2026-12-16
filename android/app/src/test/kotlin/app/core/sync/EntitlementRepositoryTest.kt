@@ -133,4 +133,36 @@ class EntitlementRepositoryTest {
         repo3.refresh()
         assertNull(repo3.entitlements.value?.boostEndsAt)
     }
+
+    /**
+     * A new configuration may change what the plans give: once the
+     * entitlements were read, each move of the configuration's version past
+     * the first one seen reads them again (conditionally); the same version
+     * again, or one before anything read them, costs nothing.
+     */
+    @Test
+    fun aNewConfigurationVersionReadsTheEntitlementsAgainOnceTheyWereRead() = runTest {
+        var fetches = 0
+        var answer = read
+        val repo = EntitlementRepository(fetch = { fetches++; Fetched(answer, true) })
+        val versions = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+        val following = launch { repo.followConfig(versions) }
+        versions.value = 5
+        runCurrent()
+        versions.value = 6
+        runCurrent()
+        assertEquals("nothing read them yet: nothing to refresh", 0, fetches)
+
+        repo.ensure()
+        assertEquals(1, fetches)
+        versions.value = 6
+        runCurrent()
+        assertEquals("the same version again", 1, fetches)
+        answer = read.copy(chatMedia = app.core.model.ChatMedia(gifs = false))
+        versions.value = 7
+        runCurrent()
+        assertEquals(2, fetches)
+        assertFalse("the plan's new switches are shown", repo.entitlements.value!!.chatMedia.gifs)
+        following.cancel()
+    }
 }

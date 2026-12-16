@@ -73,8 +73,11 @@ data class GifSearchState(
     val nextCursor: String? = null,
     val status: Status = Status.Loading,
     val loadingMore: Boolean = false,
+    /** Moves at each refusal by the plan (`chat_media_not_allowed`): an open picker closes and says so. */
+    val refusals: Int = 0,
 ) {
-    enum class Status { Loading, Ready, Failed, Unavailable }
+    /** [NotInPlan]: the plan does not give GIFs. */
+    enum class Status { Loading, Ready, Failed, Unavailable, NotInPlan }
 }
 
 /** The GIF picker's search: one request at a time, the newest query wins, more on scroll. */
@@ -96,6 +99,11 @@ class GifSearch(private val api: ServerApi) : ViewModel() {
 
     fun retry() = load(_state.value.query, settle = false)
 
+    /** The picker opens again: a search the plan refused before is asked again (the plan may give GIFs now). */
+    fun reopened() {
+        if (_state.value.status == GifSearchState.Status.NotInPlan) retry()
+    }
+
     fun more() {
         val now = _state.value
         val cursor = now.nextCursor ?: return
@@ -109,7 +117,9 @@ class GifSearch(private val api: ServerApi) : ViewModel() {
                         state.copy(items = state.items + page.items.filter { it.usable() && seen.add(it.id) }, nextCursor = page.nextCursor, loadingMore = false)
                     }
                 }
-                .onFailure { _state.update { it.copy(loadingMore = false) } }
+                .onFailure { failure ->
+                    _state.update { if (failure.notInPlan()) it.refused() else it.copy(loadingMore = false) }
+                }
         }
     }
 
@@ -124,26 +134,45 @@ class GifSearch(private val api: ServerApi) : ViewModel() {
                 }
                 .onFailure { failure ->
                     val code = (failure as? ApiError.Http)?.problem?.code
-                    _state.update { it.copy(status = if (code == GIF_UNAVAILABLE) GifSearchState.Status.Unavailable else GifSearchState.Status.Failed) }
+                    _state.update {
+                        when {
+                            failure.notInPlan() -> it.refused()
+                            code == GIF_UNAVAILABLE -> it.copy(status = GifSearchState.Status.Unavailable)
+                            else -> it.copy(status = GifSearchState.Status.Failed)
+                        }
+                    }
                 }
         }
     }
+
+    private fun Throwable.notInPlan(): Boolean = (this as? ApiError.Http)?.problem?.code == NOT_IN_PLAN
+
+    private fun GifSearchState.refused() =
+        copy(status = GifSearchState.Status.NotInPlan, items = emptyList(), nextCursor = null, loadingMore = false, refusals = refusals + 1)
 
     private fun GifItem.usable(): Boolean = GifLimits.ID.matches(id) && still.startsWith("https://") && anim.startsWith("https://")
 
     companion object {
         const val SETTLE_MS = 400L
         const val GIF_UNAVAILABLE = ProblemCodes.GIF_UNAVAILABLE
+        const val NOT_IN_PLAN = ProblemCodes.CHAT_MEDIA_NOT_ALLOWED
     }
 }
 
-/** The picker: a search field over a two-column grid; a tap sends that GIF ([onPick]). */
+/**
+ * The picker: a search field over a two-column grid; a tap sends that GIF
+ * ([onPick]). A search the plan refuses closes it ([onNotInPlan]).
+ */
 @Composable
-internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss: () -> Unit) {
+internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss: () -> Unit, onNotInPlan: () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val search: GifSearch = viewModel(key = "gif-search") { GifSearch(graph.api) }
     val state by search.state.collectAsStateWithLifecycle()
     val t = AppTheme.template
+    // Only a refusal of this opening closes it; one from an earlier opening is asked again.
+    val refusedBefore = remember(search) { search.state.value.refusals }
+    LaunchedEffect(search) { search.reopened() }
+    LaunchedEffect(state.refusals) { if (state.refusals != refusedBefore) onNotInPlan() }
     AppBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(GifLayout.gap)) {
             AppTextField(
@@ -160,6 +189,8 @@ internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss
                         CircularProgressIndicator(color = t.colors.text3, modifier = Modifier.align(Alignment.Center))
                     state.status == GifSearchState.Status.Unavailable ->
                         GifMessage(brandString(R.string.chat_gif_unavailable), Modifier.align(Alignment.Center))
+                    state.status == GifSearchState.Status.NotInPlan ->
+                        GifMessage(brandString(R.string.chat_gif_not_in_plan), Modifier.align(Alignment.Center))
                     state.status == GifSearchState.Status.Failed ->
                         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                             GifMessage(brandString(R.string.chat_gif_failed))

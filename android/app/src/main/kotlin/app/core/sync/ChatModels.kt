@@ -4,6 +4,7 @@ import app.core.cache.ChatMapping
 import app.core.cache.MessageEntity
 import app.core.cache.SendState
 import app.core.model.CallLine
+import app.core.model.ChatMediaKind
 import app.core.model.Id
 import app.core.model.MessageCaution
 import app.core.model.MessageKind
@@ -144,6 +145,13 @@ sealed interface SendOutcome {
 
     /** The conversation is gone or ended: nothing more can be sent in it. */
     data object Closed : SendOutcome
+
+    /**
+     * The plan does not let the account send this [kind] of media in chats
+     * (`chat_media_not_allowed`): the row and its file are gone, nothing of
+     * it stays in [conversationId].
+     */
+    data class NotInPlan(val conversationId: Id, val kind: ChatMediaKind) : SendOutcome
 
     /** The row is no longer in the outbox. */
     data object Missing : SendOutcome

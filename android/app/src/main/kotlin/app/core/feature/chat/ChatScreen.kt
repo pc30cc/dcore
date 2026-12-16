@@ -46,6 +46,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -75,12 +77,16 @@ import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
+import app.core.feature.paywall.LocalPaywall
+import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
 import app.core.media.MediaVoiceEngine
 import app.core.media.PhotoImage
 import app.core.media.VoicePlayback
 import app.core.model.CallKind
 import app.core.model.Catalog
+import app.core.model.ChatMedia
+import app.core.model.ChatMediaKind
 import app.core.model.Conversation
 import app.core.model.GifConfig
 import app.core.model.GifItem
@@ -164,6 +170,9 @@ interface ChatActions {
     /** Sends the GIF picked in the GIF sheet. */
     fun sendGif(item: GifItem) {}
 
+    /** The server refused [kind] outside a send (the GIF search): the plan does not give it. */
+    fun notInPlan(kind: ChatMediaKind) {}
+
     /** Date safety: hands [text] to the share sheet, and keeps a check-in at [checkInAt] on this phone (none when null). */
     fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {}
 
@@ -244,6 +253,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             override suspend fun openViewOnce(message: ChatMessage) = vm.openViewOnce(message)
             override fun hideCaution(message: ChatMessage) = vm.hideCaution(message)
             override fun sendGif(item: GifItem) = vm.sendGif(item)
+            override fun notInPlan(kind: ChatMediaKind) = vm.notInPlan(kind)
             override fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }
@@ -299,6 +309,9 @@ fun ChatScreen(
     var sheet by remember { mutableStateOf<ChatSheet?>(null) }
     var gifSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val paywall = LocalPaywall.current
+    // A kind the plan does not give keeps its button, which opens the plans instead: no picker, no microphone.
+    val media = state.media
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) actions.startRecording() else actions.microphoneRefused()
     }
@@ -373,9 +386,22 @@ fun ChatScreen(
                                 if (value.isNotBlank()) actions.typed()
                             },
                             onSend = { if (actions.send(draft)) draft = "" },
-                            onRecord = if (canRecord) record else null,
-                            onPhoto = if (canSendPhotos) photo else null,
-                            onGif = if (gifs != null) ({ gifSheet = true }) else null,
+                            onRecord = when {
+                                !canRecord -> null
+                                media.voice -> record
+                                else -> ({ paywall.plans(PaywallEntry.CHAT_VOICE) })
+                            },
+                            onPhoto = when {
+                                !canSendPhotos -> null
+                                media.photos -> photo
+                                else -> ({ paywall.plans(PaywallEntry.CHAT_PHOTOS) })
+                            },
+                            onGif = when {
+                                gifs == null -> null
+                                media.gifs -> ({ gifSheet = true })
+                                else -> ({ paywall.plans(PaywallEntry.CHAT_GIFS) })
+                            },
+                            allowed = media,
                         )
                     }
                 }
@@ -383,11 +409,15 @@ fun ChatScreen(
         }
     }
 
-    if (gifSheet && gifs != null && !state.ended && !state.gone) {
+    if (gifSheet && gifs != null && media.gifs && !state.ended && !state.gone) {
         GifSheet(
             attribution = gifs.attribution,
             onPick = { item -> gifSheet = false; actions.sendGif(item) },
             onDismiss = { gifSheet = false },
+            onNotInPlan = {
+                gifSheet = false
+                actions.notInPlan(ChatMediaKind.Gif)
+            },
         )
     }
     pickedPhoto?.let { uri ->
@@ -492,6 +522,13 @@ private fun noticeText(notice: ChatNotice): String =
         is ChatNotice.MicrophoneBusy -> brandString(R.string.chat_voice_mic_busy)
         is ChatNotice.MicrophoneRefused -> brandString(R.string.chat_voice_mic_refused)
         is ChatNotice.PhotoUnreadable -> brandString(R.string.chat_photo_unreadable)
+        is ChatNotice.NotInPlan -> brandString(
+            when (notice.kind) {
+                ChatMediaKind.Photo -> R.string.chat_photo_not_in_plan
+                ChatMediaKind.Voice -> R.string.chat_voice_not_in_plan
+                ChatMediaKind.Gif -> R.string.chat_gif_not_in_plan
+            },
+        )
     }
 
 /**
@@ -571,7 +608,8 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
  * end: `--surface-2` while there is nothing to send, `--primary-fill` with
  * `--on-primary` once there is. While the field is empty and [onRecord] is
  * given, the button records a voice message instead (the microphone). The
- * count shows near the limit.
+ * count shows near the limit. A photo, GIF or microphone button whose kind
+ * [allowed] says the plan does not give carries a small lock ([MediaButton]).
  */
 @Composable
 private fun Composer(
@@ -582,6 +620,7 @@ private fun Composer(
     onRecord: (() -> Unit)? = null,
     onPhoto: (() -> Unit)? = null,
     onGif: (() -> Unit)? = null,
+    allowed: ChatMedia = ChatMedia(),
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -604,30 +643,14 @@ private fun Composer(
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(ChatLayout.composerGap)) {
             if (onPhoto != null) {
-                val photoLabel = brandString(R.string.chat_photo_send)
-                Box(
-                    Modifier
-                        .size(ChatLayout.composer)
-                        .clip(CircleShape)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhoto)
-                        .semantics { contentDescription = photoLabel }
-                        .testTag(PHOTO_TAG),
-                    contentAlignment = Alignment.Center,
-                ) {
+                val locked = !allowed.photos
+                MediaButton(brandString(if (locked) R.string.chat_photo_send_locked else R.string.chat_photo_send), locked, PHOTO_TAG, onPhoto) {
                     Icon(AppIcons.Image, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(ChatLayout.sendIcon))
                 }
             }
             if (onGif != null) {
-                val gifLabel = brandString(R.string.chat_gif_open)
-                Box(
-                    Modifier
-                        .size(ChatLayout.composer)
-                        .clip(CircleShape)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onGif)
-                        .semantics { contentDescription = gifLabel }
-                        .testTag(GIF_TAG),
-                    contentAlignment = Alignment.Center,
-                ) {
+                val locked = !allowed.gifs
+                MediaButton(brandString(if (locked) R.string.chat_gif_open_locked else R.string.chat_gif_open), locked, GIF_TAG, onGif) {
                     // The word is the same in every language; drawn as a small framed label.
                     Text(
                         "GIF",
@@ -662,16 +685,13 @@ private fun Composer(
                 },
             )
             if (!canSend && onRecord != null) {
-                val recordLabel = brandString(R.string.chat_voice_record)
-                Box(
-                    Modifier
-                        .size(ChatLayout.composer)
-                        .clip(CircleShape)
-                        .background(t.colors.surface2, CircleShape)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRecord)
-                        .semantics { contentDescription = recordLabel }
-                        .testTag(RECORD_TAG),
-                    contentAlignment = Alignment.Center,
+                val locked = !allowed.voice
+                MediaButton(
+                    brandString(if (locked) R.string.chat_voice_record_locked else R.string.chat_voice_record),
+                    locked,
+                    RECORD_TAG,
+                    onRecord,
+                    fill = t.colors.surface2,
                 ) {
                     Icon(AppIcons.Mic, contentDescription = null, tint = t.colors.text, modifier = Modifier.size(ChatLayout.sendIcon))
                 }
@@ -693,12 +713,63 @@ private fun Composer(
     }
 }
 
+/**
+ * A round button beside the field (photo, GIF, the microphone) labelled
+ * [label] for TalkBack. [locked]: the plan does not give it; a small lock
+ * sits at its corner and a tap opens the plans ([onClick] does).
+ */
+@Composable
+private fun MediaButton(
+    label: String,
+    locked: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    fill: Color? = null,
+    content: @Composable () -> Unit,
+) {
+    val seePlans = brandString(R.string.upsell_see_plans)
+    Box(Modifier.size(ChatLayout.composer)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .then(if (fill != null) Modifier.background(fill, CircleShape) else Modifier)
+                .clickable(onClickLabel = if (locked) seePlans else null, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+                .testTag(tag),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+        if (locked) LockBadge(Modifier.align(Alignment.BottomEnd).testTag(tag + LOCK_TAG_SUFFIX))
+    }
+}
+
+/** The plan's lock on a media button: a padlock on `--surface-2`, ringed in the page's colour so it stands off the button. */
+@Composable
+private fun LockBadge(modifier: Modifier) {
+    val t = AppTheme.template
+    Box(
+        modifier
+            .size(ChatLayout.lockBadge)
+            .background(t.colors.bg, CircleShape)
+            .padding(ChatLayout.lockRing)
+            .background(t.colors.surface2, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(AppIcons.Lock, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(ChatLayout.lockIcon))
+    }
+}
+
 private const val COUNTER_AT = 100
 private const val COMPOSER_LINES = 5
 
 /** Test tags of the voice controls. */
 internal const val RECORD_TAG = "chat.record"
 internal const val PHOTO_TAG = "chat.photo"
+
+/** Added to a media button's tag: its lock, while the plan does not give it. */
+internal const val LOCK_TAG_SUFFIX = ".lock"
 internal const val RECORDING_SEND_TAG = "chat.recording.send"
 internal const val RECORDING_CANCEL_TAG = "chat.recording.cancel"
 
@@ -814,6 +885,9 @@ private object ChatLayout {
     val gifCorner = 4.dp
     val gifPadH = 4.dp
     val gifPadV = 1.dp
+    val lockBadge = 20.dp
+    val lockRing = 2.dp
+    val lockIcon = 12.dp
 }
 
 /** The copy action, shared by the message sheet. */

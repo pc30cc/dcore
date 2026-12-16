@@ -7,9 +7,13 @@ import app.core.model.Quotas
 import app.core.net.ApiError
 import app.core.net.Fetched
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +69,18 @@ class EntitlementRepository(
      * read failed: the hint still stands.
      */
     suspend fun reread(): Boolean = lock.withLock { read(keepApplied = true) }
+
+    /**
+     * Reads the entitlements again ([reread]) each time [versions] (the
+     * configuration's version, as the server sent it) moves past the first
+     * one seen: what a plan gives is part of the configuration. Only once
+     * they were read; the read is conditional (a 304 when nothing changed).
+     */
+    suspend fun followConfig(versions: Flow<Long?>) {
+        versions.filterNotNull().distinctUntilChanged().drop(1).collect {
+            if (_entitlements.value != null) reread()
+        }
+    }
 
     /** One read under [lock]; false when it failed. */
     private suspend fun read(keepApplied: Boolean): Boolean {

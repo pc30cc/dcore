@@ -98,6 +98,9 @@
     <string name="paywall_benefit_travel">Travel mode</string>
     <string name="paywall_benefit_profile_views">See who viewed your profile</string>
     <string name="paywall_benefit_second_look">A second look at passes</string>
+    <string name="paywall_benefit_chat_photos">Send photos in chat</string>
+    <string name="paywall_benefit_chat_voice">Send voice messages</string>
+    <string name="paywall_benefit_chat_gifs">Send GIFs</string>
     <!-- Packs (m15). -->
     <string name="packs_tab_superlike">Super likes</string>
     <string name="packs_tab_boost">Boosts</string>

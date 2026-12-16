@@ -15,6 +15,7 @@ import app.core.cache.SyncKeys
 import app.core.cache.SyncStateEntity
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.model.ChatMediaKind
 import app.core.model.GifItem
 import app.core.model.Id
 import app.core.model.Message
@@ -645,6 +646,7 @@ class MessageRepository(
 
     private suspend fun refused(account: PublicUid, row: MessageEntity, e: ApiError): SendOutcome {
         val http = e as? ApiError.Http
+        if (http?.code == ProblemCodes.CHAT_MEDIA_NOT_ALLOWED) notInPlan(account, row, http)?.let { return it }
         val outcome = when {
             e is ApiError.Network -> SendOutcome.RetryLater(null)
             e is ApiError.Unauthorized -> SendOutcome.RetryLater(null)
@@ -674,6 +676,18 @@ class MessageRepository(
         }
         diag.warn(AREA, "send not done in ${Diag.id(row.conversationId)}: ${e.code ?: e.javaClass.simpleName}")
         return outcome
+    }
+
+    /**
+     * A photo, recording or GIF the plan does not allow: the row goes, with
+     * its file, as a discard would take it. Null for a row of another kind
+     * (then it fails as any refusal does).
+     */
+    private suspend fun notInPlan(account: PublicUid, row: MessageEntity, http: ApiError.Http): SendOutcome? {
+        val kind = ChatMediaKind.of(ChatMapping.kind(row)) ?: return null
+        discard(account, row.localId)
+        diag.info(AREA, "${kind.wire} not in the plan in ${Diag.id(row.conversationId)}; dropped")
+        return SendOutcome.NotInPlan(row.conversationId, ChatMediaKind.of(http.problem.mediaKind) ?: kind)
     }
 
     /**

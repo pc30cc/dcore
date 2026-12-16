@@ -215,6 +215,12 @@
     <string name="chat_gif_empty">گیفی برای این پیدا نشد</string>
     <string name="chat_gif_failed">گیف‌ها بار نشدند</string>
     <string name="chat_gif_unavailable">فعلاً گیف در دسترس نیست</string>
+    <string name="chat_photo_send_locked">فرستادن عکس، در طرح شما نیست</string>
+    <string name="chat_voice_record_locked">ضبط پیام صوتی، در طرح شما نیست</string>
+    <string name="chat_gif_open_locked">فرستادن گیف، در طرح شما نیست</string>
+    <string name="chat_photo_not_in_plan">ارسال عکس در طرح شما نیست</string>
+    <string name="chat_voice_not_in_plan">ارسال پیام صوتی در طرح شما نیست</string>
+    <string name="chat_gif_not_in_plan">ارسال گیف در طرح شما نیست</string>
     <string name="chat_preview_gif">گیف</string>
     <string name="chat_preview_view_once">عکس یک‌بار دیدنی</string>
     <string name="chat_view_once">عکس یک‌بار دیدنی</string>

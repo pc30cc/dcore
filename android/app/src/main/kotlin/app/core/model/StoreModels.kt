@@ -22,7 +22,10 @@ object PlanKey {
     fun isPaid(key: String?): Boolean = !key.isNullOrBlank() && key != FREE
 }
 
-/** A plan's switches as the server sends them (`plan_features` booleans); calls are open unless turned off. */
+/**
+ * A plan's switches as the server sends them (`plan_features` booleans);
+ * calls and sending chat media are open unless turned off.
+ */
 @Serializable
 data class PlanFlags(
     @SerialName("see_likes") val seeLikes: Boolean = false,
@@ -36,6 +39,9 @@ data class PlanFlags(
     @SerialName("priority_likes") val priorityLikes: Boolean = false,
     @SerialName("audio_calls") val audioCalls: Boolean = true,
     @SerialName("video_calls") val videoCalls: Boolean = true,
+    @SerialName("chat_photos") val chatPhotos: Boolean = true,
+    @SerialName("chat_voice") val chatVoice: Boolean = true,
+    @SerialName("chat_gifs") val chatGifs: Boolean = true,
 )
 
 /** A plan's quotas (-1 is unlimited, 0 gives none). */
