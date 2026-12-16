@@ -77,8 +77,9 @@ sealed interface ChatItem {
         val mine: String?,
         /** Taken back by its sender, or hidden by moderation: no text is kept. */
         val unsent: Unsent?,
-        /** The next older message is from the same person, close in time: no gap, a flatter corner. */
+        /** The next older message is from the same person, close in time: the two are one run. */
         val joinsOlder: Boolean,
+        /** The next newer message is in the same run: this one is not its newest, so it draws no tail. */
         val joinsNewer: Boolean,
         /** The word of care drawn under it, when one is due ([buildTranscript] decides). */
         val caution: MessageCaution? = null,

@@ -180,7 +180,9 @@ fun CallHost(hooks: CallActivityHooks?) {
         onPauseOrDispose {}
     }
 
-    val safety = rememberCallSafety(current.callId)
+    // Observed, not read once: the id can arrive with nothing else about the call changing.
+    val id by current.callIdFlow.collectAsStateWithLifecycle()
+    val safety = rememberCallSafety(id)
     val state = rememberCallScreenState(current, safety.done)
     val room = current.room as? LiveKitRoom
     val none = remember { MutableStateFlow<io.livekit.android.room.track.VideoTrack?>(null) }
@@ -367,7 +369,7 @@ internal fun CallSafetySheets(
     }
     val open = safety.sheet ?: return
     val peer by session.peer.collectAsStateWithLifecycle()
-    val callId = session.callId ?: return
+    val callId = session.callIdFlow.collectAsStateWithLifecycle().value ?: return
     val name = peer.name.ifBlank { brandString(R.string.call_peer_fallback) }
     val reportNow by rememberUpdatedState(report)
     val blockNow by rememberUpdatedState(block)
@@ -436,8 +438,9 @@ internal fun CallSafetySheets(
 
 /** The session's flows as one state for the screen. */
 @Composable
-private fun rememberCallScreenState(session: MatchCallSession, done: CallSafetyDone? = null): CallScreenState {
+internal fun rememberCallScreenState(session: MatchCallSession, done: CallSafetyDone? = null): CallScreenState {
     val phase by session.phase.collectAsStateWithLifecycle()
+    val callId by session.callIdFlow.collectAsStateWithLifecycle()
     val peer by session.peer.collectAsStateWithLifecycle()
     val muted by session.muted.collectAsStateWithLifecycle()
     val cameraOn by session.cameraOn.collectAsStateWithLifecycle()
@@ -462,7 +465,7 @@ private fun rememberCallScreenState(session: MatchCallSession, done: CallSafetyD
         degraded = degraded,
         weakNetwork = weak,
         onHold = onHold,
-        safety = session.callId != null && peer.reportable,
+        safety = callId != null && peer.reportable,
         toast = callSafetyText(done, peer.name),
     )
 }

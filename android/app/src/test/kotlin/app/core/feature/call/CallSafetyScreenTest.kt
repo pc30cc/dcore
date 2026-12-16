@@ -33,8 +33,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -112,6 +114,42 @@ class CallSafetyScreenTest {
         compose.onNodeWithTag(CallTags.MENU).assertIsDisplayed()
         state = state.copy(phase = CallPhase.Live(at(5_000)), incoming = false, kind = CallKind.Video, cameraOn = true)
         compose.onNodeWithTag(CallTags.MENU).assertIsDisplayed()
+    }
+
+    @Test
+    fun theMenuShowsOnceTheCreateAnswersWithTheIdEvenBeforeTheirPhoneRings() {
+        val scheduler = TestCoroutineScheduler()
+        val api = ScriptedCallApi().apply {
+            // Created, ringing on the server, their phone not ringing yet (no `rangAt`), the peer the one already known.
+            place = { conversation, kind -> testCall(conversationId = conversation, kind = kind, rangAt = null, peerId = negar.peerId) }
+        }
+        val session = MatchCallSession(
+            api = api,
+            room = FakeCallRoom(),
+            signals = CallSignals().apply { setRealtimeConnected(true) },
+            ringback = SilentRingback,
+            foreground = NoCallForeground,
+            clock = Clock { T0 },
+            dispatcher = StandardTestDispatcher(scheduler),
+        )
+        session.place(negar, CallKind.Audio)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.NEON)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    CallScreen(rememberCallScreenState(session), actions, now = { at(1_000) })
+                }
+            }
+        }
+        compose.onNodeWithTag(CallTags.MENU).assertDoesNotExist()
+        val peer = session.peer.value
+        compose.runOnIdle { scheduler.runCurrent() }
+        assertEquals(listOf("place"), api.log)
+        assertEquals("9001", session.callId)
+        assertEquals("9001", session.callIdFlow.value)
+        assertEquals("still calling", CallPhase.Placing, session.phase.value)
+        assertSame("the peer as it was", peer, session.peer.value)
+        compose.onNodeWithTag(CallTags.MENU).assertIsDisplayed()
+        compose.runOnIdle { session.close() }
     }
 
     @Test

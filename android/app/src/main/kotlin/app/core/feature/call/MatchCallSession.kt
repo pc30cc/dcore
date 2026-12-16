@@ -126,9 +126,21 @@ class MatchCallSession(
     var kind: CallKind = CallKind.Audio
         private set
 
-    /** The server's id for the call; null while an outgoing one is being placed. */
-    var callId: Id? = null
-        private set
+    private val _callIdFlow = MutableStateFlow<Id?>(null)
+
+    /**
+     * [callId] as a flow: what is drawn from the id (report and block) follows
+     * it, since its arrival changes nothing else that can be observed (the
+     * create's answer leaves an outgoing call in [CallPhase.Placing]).
+     */
+    val callIdFlow: StateFlow<Id?> = _callIdFlow.asStateFlow()
+
+    /** The server's id for the call; null while an outgoing one is being placed. Every write goes to [callIdFlow]. */
+    var callId: Id?
+        get() = _callIdFlow.value
+        private set(value) {
+            _callIdFlow.value = value
+        }
 
     /** Whether [place], [ring] or [refuseWithoutMicrophone] has run: one session is one call. */
     var started: Boolean = false

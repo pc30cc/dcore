@@ -1,5 +1,6 @@
 package app.core.feature.support
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -27,6 +29,7 @@ import app.core.model.Id
 import app.core.model.TicketAuthor
 import app.core.model.TicketStatus
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Space
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -322,5 +325,46 @@ class SupportScreensTest {
         compose.onNodeWithText("جواب داده شد").assertIsDisplayed()
         compose.onNodeWithText("تیم ${AppBrand.appName}").assertIsDisplayed()
         compose.onNodeWithContentDescription("یه پیام بنویس").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "+fa")
+    fun inPersianThePersonsMessagesAreOnTheRightAndTheTeamsOnTheLeft() = sides(LayoutDirection.Rtl)
+
+    @Test
+    fun inEnglishThePersonsMessagesAreOnTheRightAndTheTeamsOnTheLeft() = sides(LayoutDirection.Ltr)
+
+    /** The person's messages (sent and on their way) against the right edge, the team's against the left, in [direction]. */
+    private fun sides(direction: LayoutDirection) {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                AppTheme(template = Templates.White) {
+                    SupportThreadScreen(
+                        SupportThreadState(
+                            ticket = ticket("t1", category = "billing", status = TicketStatus.Answered),
+                            messages = listOf(
+                                message("m1", "Mine sent", TicketAuthor.User),
+                                message("m2", "Team answer", TicketAuthor.Staff),
+                            ),
+                            pending = listOf(PendingSupportMessage("c-1", "Mine pending", SupportTestApi.T0)),
+                            loading = false,
+                        ),
+                        catalog,
+                        threadActions,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val gutter = with(compose.density) { Space.gutter.toPx() }
+        for (body in listOf("Mine sent", "Mine pending")) {
+            val b = compose.onNodeWithText(body).fetchSemanticsNode().boundsInRoot
+            assertEquals("$body: against the right edge", root.right - gutter, b.right, 1f)
+            assertTrue("$body: in the right half ($b)", b.left > root.center.x)
+        }
+        val team = compose.onNodeWithText("Team answer").fetchSemanticsNode().boundsInRoot
+        assertEquals("the team's answer: against the left edge", root.left + gutter, team.left, 1f)
+        assertTrue("the team's answer: in the left half ($team)", team.right < root.center.x)
     }
 }

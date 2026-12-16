@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -84,6 +85,7 @@ import app.core.model.ProblemCodes
 import app.core.sync.ChatErrors
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.BUBBLE_MAX
+import app.core.ui.components.BubbleSide
 import app.core.ui.components.ChatBubbleFrame
 import app.core.ui.components.ChatBubbleMeta
 import app.core.ui.components.ChatSystemLine
@@ -284,14 +286,15 @@ private fun BubbleRow(
         Modifier
     }
 
+    // The bubble and all that goes with it on its physical side (BubbleSide); the tail on the newest of a run.
     Column(
         Modifier.fillMaxWidth().padding(top = TranscriptLayout.gap),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+        horizontalAlignment = BubbleSide.horizontal(mine),
     ) {
         Box {
             ChatBubbleFrame(
                 mine = mine,
-                tail = !item.joinsOlder,
+                tail = !item.joinsNewer,
                 outline = unsent,
                 maxWidth = maxWidth,
                 interaction = Modifier
@@ -320,7 +323,8 @@ private fun BubbleRow(
                     style = t.type.labelSm,
                     color = t.colors.text,
                     modifier = Modifier
-                        .align(if (mine) Alignment.BottomStart else Alignment.BottomEnd)
+                        // On the bubble's inner corner, toward the middle of the screen, away from the tail.
+                        .align(if (mine) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
                         .offset(y = TranscriptLayout.reactionDrop)
                         .background(t.colors.surface2, RoundedCornerShape(t.radii.chip))
                         .padding(horizontal = TranscriptLayout.reactionPadH, vertical = TranscriptLayout.reactionPadV),
@@ -616,7 +620,8 @@ private fun TypingBubble(name: String) {
     val t = AppTheme.template
     val reduced = LocalReducedMotion.current
     val description = brandString(R.string.chat_typing_a11y, name)
-    Row(Modifier.fillMaxWidth().padding(top = TranscriptLayout.gap)) {
+    // The other side's: against the left edge in every layout direction.
+    Row(Modifier.fillMaxWidth().padding(top = TranscriptLayout.gap), horizontalArrangement = BubbleSide.row(mine = false)) {
         Row(
             Modifier
                 .clip(RoundedCornerShape(t.radii.bubble))
@@ -670,7 +675,7 @@ internal fun TranscriptSkeleton() {
         verticalArrangement = Arrangement.spacedBy(Space.md, Alignment.Bottom),
     ) {
         listOf(0.55f to false, 0.4f to true, 0.7f to false, 0.35f to true, 0.6f to true).forEach { (width, mine) ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = BubbleSide.row(mine)) {
                 Box(Modifier.fillMaxWidth(width).height(TranscriptLayout.skeletonBubble).skeleton(RoundedCornerShape(t.radii.bubble)))
             }
         }

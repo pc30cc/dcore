@@ -78,6 +78,7 @@ import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppMenu
 import app.core.ui.components.AppMenuItem
 import app.core.ui.components.AppSnackbar
+import app.core.ui.components.BubbleSide
 import app.core.ui.components.ChatBubbleFrame
 import app.core.ui.components.ChatBubbleMeta
 import app.core.ui.components.ChatSystemLine
@@ -374,12 +375,16 @@ private fun threadLines(state: SupportThreadState, clock: ChatClockText): List<T
     return out
 }
 
-/** A message: the person's on the end side; the team's on the start side under «تیم {appName}». Their words keep their own direction. */
+/**
+ * A message: the person's against the right edge; the team's against the left
+ * edge under «تیم {appName}», in every layout direction ([BubbleSide]). Their
+ * words keep their own direction.
+ */
 @Composable
 private fun MessageBubble(message: SupportMessage, clock: ChatClockText, team: String) {
     val t = AppTheme.template
     val mine = message.author == TicketAuthor.User
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine)) {
         ChatBubbleFrame(mine, Modifier.semantics(mergeDescendants = true) { }) {
             if (!mine) Text(team, style = t.type.captionStrong, color = t.colors.text2)
             Text(
@@ -397,7 +402,7 @@ private fun MessageBubble(message: SupportMessage, clock: ChatClockText, team: S
 private fun PendingBubble(pending: PendingSupportMessage, onRetry: () -> Unit) {
     val t = AppTheme.template
     val meta = brandString(if (pending.failed) R.string.support_not_sent else R.string.support_sending)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine = true)) {
         ChatBubbleFrame(
             mine = true,
             modifier = Modifier.semantics(mergeDescendants = true) { },
@@ -519,7 +524,7 @@ private fun ThreadSkeleton() {
         verticalArrangement = Arrangement.spacedBy(ThreadLayout.lineGap, Alignment.Bottom),
     ) {
         for ((mine, width) in listOf(false to 220.dp, true to 180.dp, false to 240.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine)) {
                 Box(Modifier.width(width).height(ThreadLayout.skeletonBubble).skeleton(RoundedCornerShape(t.radii.bubble)))
             }
         }

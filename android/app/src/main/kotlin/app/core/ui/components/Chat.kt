@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -23,16 +25,17 @@ import androidx.compose.ui.unit.dp
 import app.core.ui.theme.AppTheme
 
 /**
- * A chat bubble (`--type-body`, `--r-bubble`, at most 286 dp): theirs on the
- * start side (the right in Persian) in `--bubble-in`, yours on the end side
- * in `--bubble-out` with `--on-bubble-out`; the corner at the top on the
- * speaker's side is `--r-bubble-tail`. [meta] is the time and state joined
+ * A chat bubble (`--type-body`, `--r-bubble`, at most 286 dp) on a row of its
+ * own: yours ([mine]) against the right edge in `--bubble-out` with
+ * `--on-bubble-out`, theirs against the left edge in `--bubble-in`, in either
+ * layout direction ([BubbleSide]); the tail is the bottom corner on the
+ * bubble's own side ([ChatBubbleFrame]). [meta] is the time and state joined
  * with «،» («۱۸:۲۵، دیده شد»), in `--on-bubble-out-2` on yours.
  */
 @Composable
 fun ChatBubble(text: String, meta: String?, mine: Boolean, modifier: Modifier = Modifier) {
     val t = AppTheme.template
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine)) {
         ChatBubbleFrame(mine, modifier) {
             Text(text, style = t.type.body, color = if (mine) t.colors.onBubbleOut else t.colors.onBubbleIn)
             if (meta != null) ChatBubbleMeta(meta, mine)
@@ -42,11 +45,15 @@ fun ChatBubble(text: String, meta: String?, mine: Boolean, modifier: Modifier = 
 
 /**
  * A bubble's frame with any content: `--bubble-in` or `--bubble-out`, 10 dp
- * 14 dp 9 dp inside, `--r-bubble` with the tail corner at the top on the
- * speaker's side ([tail]: the first of a run; the rest are round). [outline]
- * draws a message with no text left (unsent, removed): no fill, a `--line`
- * edge. [interaction] goes inside the shape (a click, a long press, its
- * semantics), so a press is clipped to the bubble.
+ * 14 dp 9 dp inside, `--r-bubble` on every corner but the tail. The tail
+ * corner (`--r-bubble-tail`, only with [tail]: the newest of a run, the rest
+ * are round) is fixed in screen terms, whatever the layout direction:
+ * bottom-right for [mine], bottom-left otherwise ([bubbleShape]). The frame
+ * does not place itself: its row puts it on the same side ([BubbleSide]).
+ * What it holds keeps the layout direction. [outline] draws a message with no
+ * text left (unsent, removed): no fill, a `--line` edge. [interaction] goes
+ * inside the shape (a click, a long press, its semantics), so a press is
+ * clipped to the bubble.
  */
 @Composable
 fun ChatBubbleFrame(
@@ -59,13 +66,7 @@ fun ChatBubbleFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = AppTheme.template
-    val r = t.radii.bubble
-    val top = if (tail) t.radii.bubbleTail else r
-    val shape = if (mine) {
-        RoundedCornerShape(topStart = r, topEnd = top, bottomEnd = r, bottomStart = r)
-    } else {
-        RoundedCornerShape(topStart = top, topEnd = r, bottomEnd = r, bottomStart = r)
-    }
+    val shape = bubbleShape(mine, tail, round = t.radii.bubble, tailRadius = t.radii.bubbleTail)
     Column(
         modifier
             .widthIn(max = maxWidth)
@@ -82,6 +83,38 @@ fun ChatBubbleFrame(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
     )
+}
+
+/**
+ * [ChatBubbleFrame]'s outline, by physical corners so the layout direction
+ * never mirrors it: [round] on every corner, except the bottom-right for
+ * [mine] (the bottom-left otherwise), which is [tailRadius] when [tail].
+ */
+internal fun bubbleShape(mine: Boolean, tail: Boolean, round: Dp, tailRadius: Dp): Shape {
+    val corner = if (tail) tailRadius else round
+    return if (mine) {
+        AbsoluteRoundedCornerShape(topLeft = round, topRight = round, bottomRight = corner, bottomLeft = round)
+    } else {
+        AbsoluteRoundedCornerShape(topLeft = round, topRight = round, bottomRight = round, bottomLeft = corner)
+    }
+}
+
+/**
+ * The side of the screen a conversation's message sits on, in absolute
+ * terms: the account's own ([mine]) against the right edge, the other
+ * side's against the left edge, in every layout direction. For the rows
+ * that hold bubbles and whatever goes with one (its reactions, its failed
+ * line, its caution card, a typing bubble, a loading row).
+ */
+object BubbleSide {
+    /** In a Column: [AbsoluteAlignment.Right] or [AbsoluteAlignment.Left]. */
+    fun horizontal(mine: Boolean): Alignment.Horizontal = if (mine) AbsoluteAlignment.Right else AbsoluteAlignment.Left
+
+    /** In a Box: the same side, centred vertically. */
+    fun box(mine: Boolean): Alignment = if (mine) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
+
+    /** In a Row: packed against the same side. */
+    fun row(mine: Boolean): Arrangement.Horizontal = if (mine) Arrangement.Absolute.Right else Arrangement.Absolute.Left
 }
 
 /** A bubble's time and state («۱۸:۲۵، دیده شد»): `--type-caption`, `--on-bubble-out-2` on yours, `--text-3` on theirs. */
