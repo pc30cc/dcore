@@ -880,14 +880,7 @@ private fun DetailsBar(card: ProfileCard, number: (Int) -> String, statusTop: Dp
                 Modifier.weight(1f).padding(start = DetailsLayout.nameStart).semantics(mergeDescendants = true) { heading() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    nameAndAge(card, number),
-                    style = t.type.h3,
-                    color = t.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                NameAgeLine(card.name, card.age, number, style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
                 if (card.verified) VerifiedBadge(DetailsLayout.badge, Modifier.padding(start = DetailsLayout.badgeGap))
             }
             if (onMore != null) AppIconButton(AppIcons.More, brandString(R.string.profile_view_more), onMore)

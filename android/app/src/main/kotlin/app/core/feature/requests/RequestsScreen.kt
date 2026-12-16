@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.card.NameAgeLine
 import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
@@ -291,14 +292,7 @@ private fun RequestCard(
                 val number = rememberNumbers()
                 val peer = request.peer
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RequestsLayout.nameGap)) {
-                    Text(
-                        peer.age?.let { brandString(R.string.deck_name_age, isolate(peer.name), number(it)) } ?: peer.name,
-                        style = t.type.h3,
-                        color = t.colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    NameAgeLine(peer.name, peer.age, number, style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f, fill = false))
                     if (peer.verified) VerifiedBadge(RequestsLayout.badge)
                     if (peer.superliked) Pill(brandString(R.string.likes_superlike), kind = PillKind.Tag)
                 }

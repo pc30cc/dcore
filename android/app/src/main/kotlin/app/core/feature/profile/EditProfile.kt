@@ -179,6 +179,14 @@ fun EditProfileRoute(onBack: () -> Unit) {
     }
 }
 
+/**
+ * Whether the editor shows its questions: something answered, or a question
+ * still to add. Nothing answered and nothing the catalogue offers puts no
+ * heading over an empty group.
+ */
+internal fun promptsSectionShown(shown: Boolean, answered: Int, max: Int, left: Boolean, voiceLeft: Boolean): Boolean =
+    shown || (answered < max && (left || voiceLeft))
+
 @Composable
 internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: Catalog, onOpen: (EditSheet) -> Unit) {
     val t = AppTheme.template
@@ -229,49 +237,51 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                 if (photoError != null) HelperLine(photoError, Modifier.padding(top = EditLayout.errorTop), error = true)
                 PhotoGuide(Modifier.padding(top = EditLayout.guideTop))
 
-                SectionLabel(
-                    brandString(R.string.edit_prompts),
-                    Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom),
-                    end = brandString(R.string.edit_count, Numerals.format(answered, language), Numerals.format(max, language)),
-                )
-                SettingsGroup {
-                    prompts.forEachIndexed { index, prompt ->
-                        // A question the catalogue no longer offers: its answer stays here, to replace or remove.
-                        val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
-                        SettingsRow(
-                            prompt.answer.orEmpty(),
-                            overline = question,
-                            below = declinedLine(prompt.status, prompt.rejectReason)?.let { line -> { DeclinedLine(line) } },
-                            titleLines = 2,
-                            divider = index > 0,
-                            minHeight = EditLayout.row,
-                            ownWords = true,
-                            onClick = { onOpen(EditSheet.Answer(prompt.promptId, prompt.position)) },
-                        )
-                    }
-                    val spoken = model.voicePrompts()
-                    spoken.forEachIndexed { index, prompt ->
-                        val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
-                        val length = callDuration(((prompt.audioMs ?: 0) + 999L) / 1_000, language)
-                        val line = when (prompt.status) {
-                            TextState.Checking -> R.string.edit_voice_review
-                            TextState.Rejected -> R.string.edit_voice_rejected
-                            else -> R.string.edit_voice_answer
+                val spoken = model.voicePrompts()
+                val shown = prompts.isNotEmpty() || spoken.isNotEmpty()
+                val left = catalog.prompts.any { c -> c.category != VOICE && model.answered().none { it.promptId == c.id } }
+                val voiceLeft = model.recordsVoice && catalog.prompts.any { c -> c.category == VOICE && model.answered().none { it.promptId == c.id } }
+                if (promptsSectionShown(shown, answered, max, left, voiceLeft)) {
+                    SectionLabel(
+                        brandString(R.string.edit_prompts),
+                        Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom),
+                        end = brandString(R.string.edit_count, Numerals.format(answered, language), Numerals.format(max, language)),
+                    )
+                    SettingsGroup {
+                        prompts.forEachIndexed { index, prompt ->
+                            // A question the catalogue no longer offers: its answer stays here, to replace or remove.
+                            val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
+                            SettingsRow(
+                                prompt.answer.orEmpty(),
+                                overline = question,
+                                below = declinedLine(prompt.status, prompt.rejectReason)?.let { line -> { DeclinedLine(line) } },
+                                titleLines = 2,
+                                divider = index > 0,
+                                minHeight = EditLayout.row,
+                                ownWords = true,
+                                onClick = { onOpen(EditSheet.Answer(prompt.promptId, prompt.position)) },
+                            )
                         }
-                        SettingsRow(
-                            brandString(line, length),
-                            overline = question,
-                            below = prompt.rejectReason?.takeIf { prompt.status == TextState.Rejected && it.isNotBlank() }?.let { line -> { DeclinedLine(line) } },
-                            divider = index > 0 || prompts.isNotEmpty(),
-                            minHeight = EditLayout.row,
-                            onClick = { onOpen(EditSheet.Voice(prompt.promptId, prompt.position)) },
-                        )
+                        spoken.forEachIndexed { index, prompt ->
+                            val question = catalog.prompts.firstOrNull { it.id == prompt.promptId }?.text ?: brandString(R.string.edit_prompt_retired)
+                            val length = callDuration(((prompt.audioMs ?: 0) + 999L) / 1_000, language)
+                            val line = when (prompt.status) {
+                                TextState.Checking -> R.string.edit_voice_review
+                                TextState.Rejected -> R.string.edit_voice_rejected
+                                else -> R.string.edit_voice_answer
+                            }
+                            SettingsRow(
+                                brandString(line, length),
+                                overline = question,
+                                below = prompt.rejectReason?.takeIf { prompt.status == TextState.Rejected && it.isNotBlank() }?.let { line -> { DeclinedLine(line) } },
+                                divider = index > 0 || prompts.isNotEmpty(),
+                                minHeight = EditLayout.row,
+                                onClick = { onOpen(EditSheet.Voice(prompt.promptId, prompt.position)) },
+                            )
+                        }
+                        if (answered < max && left) AddRow(brandString(R.string.onboarding_prompts_add), divider = shown) { onOpen(EditSheet.Pick) }
+                        if (answered < max && voiceLeft) AddRow(brandString(R.string.edit_voice_add), divider = shown || (answered < max && left)) { onOpen(EditSheet.PickVoice) }
                     }
-                    val shown = prompts.isNotEmpty() || spoken.isNotEmpty()
-                    val left = catalog.prompts.any { c -> c.category != VOICE && model.answered().none { it.promptId == c.id } }
-                    if (answered < max && left) AddRow(brandString(R.string.onboarding_prompts_add), divider = shown) { onOpen(EditSheet.Pick) }
-                    val voiceLeft = model.recordsVoice && catalog.prompts.any { c -> c.category == VOICE && model.answered().none { it.promptId == c.id } }
-                    if (answered < max && voiceLeft) AddRow(brandString(R.string.edit_voice_add), divider = shown || (answered < max && left)) { onOpen(EditSheet.PickVoice) }
                 }
 
                 SectionLabel(brandString(R.string.edit_about), Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom))

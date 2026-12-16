@@ -67,6 +67,7 @@ import app.core.R
 import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
+import app.core.feature.card.NameAgeLine
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
 import app.core.feature.card.nameAndAge
@@ -787,7 +788,7 @@ private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> Stri
                 .height(LikesLayout.like),
             contentAlignment = Alignment.CenterStart,
         ) {
-            TileName(nameAndAge(card, number), verified = card.verified, online = card.activeRecently)
+            TileName(card.name, card.age, number, verified = card.verified, online = card.activeRecently)
         }
         LikeButton(onLike, enabled = !liking, modifier = Modifier.align(Alignment.BottomEnd).padding(LikesLayout.likeInset - (LikesLayout.likeTarget - LikesLayout.like) / 2))
     }
@@ -796,15 +797,15 @@ private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> Stri
 /**
  * The tile's name line: the name and age (`--type-h3`, one line), the badge
  * and the online dot, as wide as they need up to the room there is. The dot
- * is left out when the three do not fit; then the name is cut, never the badge.
+ * is left out when the three do not fit; then the name is cut, never the age or the badge.
  * One measure pass, no subcomposition: a grid draws many of these.
  */
 @Composable
-private fun TileName(name: String, verified: Boolean, online: Boolean) {
+private fun TileName(name: String, age: Int?, number: (Int) -> String, verified: Boolean, online: Boolean) {
     val t = AppTheme.template
     Layout(
         content = {
-            Text(name, style = t.type.h3, color = t.colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NameAgeLine(name, age, number, style = t.type.h3, color = t.colors.onPhoto)
             if (verified) VerifiedBadge(LikesLayout.badge)
             if (online) Box(Modifier.size(LikesLayout.onlineDot).background(t.colors.online, CircleShape))
         },
