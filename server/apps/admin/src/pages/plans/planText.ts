@@ -8,6 +8,7 @@ export const flagGroups: readonly { label: MessageKey; flags: readonly PlanFlag[
   { label: 'plan.flags.group.discovery', flags: ['see_likes', 'priority_likes', 'second_look', 'rewind', 'advanced_filters', 'travel_mode'] },
   { label: 'plan.flags.group.privacy', flags: ['incognito', 'profile_views', 'read_receipts'] },
   { label: 'plan.flags.group.calls', flags: ['audio_calls', 'video_calls'] },
+  { label: 'plan.flags.group.chat', flags: ['chat_photos', 'chat_voice', 'chat_gifs'] },
 ];
 
 export const flagText: Readonly<Record<PlanFlag, { label: MessageKey; help: MessageKey }>> = {
@@ -22,6 +23,9 @@ export const flagText: Readonly<Record<PlanFlag, { label: MessageKey; help: Mess
   priority_likes: { label: 'plan.flag.priority_likes', help: 'plan.flag.priority_likes.help' },
   audio_calls: { label: 'plan.flag.audio_calls', help: 'plan.flag.audio_calls.help' },
   video_calls: { label: 'plan.flag.video_calls', help: 'plan.flag.video_calls.help' },
+  chat_photos: { label: 'plan.flag.chat_photos', help: 'plan.flag.chat_photos.help' },
+  chat_voice: { label: 'plan.flag.chat_voice', help: 'plan.flag.chat_voice.help' },
+  chat_gifs: { label: 'plan.flag.chat_gifs', help: 'plan.flag.chat_gifs.help' },
 };
 
 export const quotaText: Readonly<Record<PlanQuota, { label: MessageKey; help: MessageKey }>> = {

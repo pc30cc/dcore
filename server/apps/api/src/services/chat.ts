@@ -1,5 +1,6 @@
 import { chatEligibility, historyPage, isTransientDatabaseError, messageSender, setConversationFlags } from '@app/db';
 import {
+  chatMediaFlags,
   GIF_ID_PATTERN,
   idFloor,
   idTime,
@@ -10,6 +11,7 @@ import {
   userChannel,
   type Conversation,
   wireTime,
+  type ChatMediaKind,
   type ChatMediaLink,
   type ChatMediaTicket,
   type ChatMediaUpload,
@@ -107,7 +109,7 @@ import type { ConfigSnapshot } from './cfg.js';
 import { ChatImageError, ChatImagePreparer, type PreparedChatImage } from './chatImages.js';
 import { ConversationService, laterId } from './conversations.js';
 import { gifOriginOf } from './gif/index.js';
-import { bestPlan, planFeature, sessionPlan } from './plans.js';
+import { bestPlan, planFeature, planSwitchOn, sessionPlan } from './plans.js';
 import type { AppSession } from './session.js';
 import { SpamDetectors } from './spam.js';
 
@@ -198,6 +200,20 @@ function openedUntil(mark: string | null | undefined, now: number): number | nul
   const until = openedAt + VIEW_ONCE_LINK_SECONDS * 1_000;
   if (now >= until) throw new HttpProblem('view_once_opened');
   return until;
+}
+
+/**
+ * Sending a photo, a voice message or a GIF, held to the session's plan
+ * (`chat_photos`, `chat_voice`, `chat_gifs`; on unless a plan turns it
+ * off): 403 `chat_media_not_allowed` naming the kind. No read while every
+ * plan allows it ({@link planSwitchOn}). Checked where the media is made
+ * (the upload ticket, a GIF's search and send), after the membership
+ * checks; a send naming an upload made while allowed is not checked again.
+ */
+export async function requireChatMedia(app: FastifyInstance, request: FastifyRequest, cfg: ConfigSnapshot, session: AppSession, kind: ChatMediaKind): Promise<void> {
+  const lookup = { cache: app.cache, keys: app.keys, db: app.pg, log: request.log };
+  if (await planSwitchOn(lookup, request, cfg, session.userId, session.storeCode, chatMediaFlags[kind])) return;
+  throw new HttpProblem('chat_media_not_allowed', { detail: 'Sending this is not part of your plan.', extensions: { kind, reason: 'plan' } });
 }
 
 /** The photo preparer of this process (a few photos at a time). */
@@ -341,6 +357,7 @@ export class ChatService {
       refId = voice.mediaId;
       text = encodeVoiceBody(voiceSummaryOf(voice.intent));
     } else if (kind === KIND.gif) {
+      await requireChatMedia(app, this.request, cfg, session, 'gif');
       text = await this.checkGif(body.body ?? '');
     } else if (kind === KIND.image) {
       const photo = await this.checkPhoto(userId, matchId, body.mediaId!);
@@ -555,6 +572,7 @@ export class ChatService {
     const store = this.mediaStore();
     const userId = session.userId;
     await this.member(userId, matchId);
+    await requireChatMedia(app, this.request, app.cfg.get(), session, req.kind === 'voice' ? 'voice' : 'photo');
     const mediaId = nextId(app);
     const now = Date.now();
     const intent: MediaIntent =

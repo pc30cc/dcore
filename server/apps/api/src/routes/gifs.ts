@@ -2,8 +2,9 @@ import { gifIdSchema, gifPageSchema, gifQuerySchema } from '@app/shared';
 import { gifVariants } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { requireChatMedia } from '../services/chat.js';
 import { GifService, type GifOptions } from '../services/gif/index.js';
-import { requireScope } from '../services/session.js';
+import { requireScope, sessionOf } from '../services/session.js';
 
 /**
  * GIF search and its files (services/gif):
@@ -11,8 +12,11 @@ import { requireScope } from '../services/session.js';
  * - `GET /v1/gifs?q=&cursor=&limit=` (no `q`: trending): a full session,
  *   no statement, 30 a minute per person. 503 `gif_unavailable` while GIFs
  *   are off, past the day's provider calls without a cached answer, or when
- *   the provider fails or takes over 3 s. Request lines never carry the
- *   query (lib/requestLog.ts logs the route's pattern only).
+ *   the provider fails or takes over 3 s; 403 `chat_media_not_allowed`
+ *   (`kind` `gif`) when the session's plan turns GIFs off, before any answer
+ *   is read (no read while every plan allows them; else the plan, cached or
+ *   one statement). Request lines never carry the query (lib/requestLog.ts
+ *   logs the route's pattern only).
  * - `GET /gif/:id/:variant` (`still`, `anim`): no session, no statement, no
  *   cookie; a listed GIF's file, cached by the CDN for 30 days. 404 for an
  *   id no answer listed.
@@ -48,7 +52,7 @@ export const gifRoutes: FastifyPluginAsyncZod<GifOptions> = async (app, options)
         response: { 200: gifPageSchema },
       },
     },
-    async (request) => gifs.search(request.query, request.log),
+    async (request) => gifs.search(request.query, request.log, () => requireChatMedia(app, request, app.cfg.get(), sessionOf(app, request), 'gif')),
   );
 
   app.get(

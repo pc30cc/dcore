@@ -155,9 +155,11 @@ export class GifService {
     return { adapter: gifAdapterImpls[config.adapter], config, origin, cap: setting.dailySearchCap };
   }
 
-  async search(query: GifQuery, log: FastifyBaseLogger): Promise<GifPage> {
+  /** `gate`: the caller's own check, run once GIFs are on and before any answer is read or the provider is called. */
+  async search(query: GifQuery, log: FastifyBaseLogger, gate?: () => Promise<void>): Promise<GifPage> {
     const { app } = this;
     const { adapter, config, origin, cap } = this.active();
+    await gate?.();
     let cursor: string | null = null;
     if (query.cursor !== undefined) {
       const decoded = decodeCursor(cursorKeySchema, query.cursor);

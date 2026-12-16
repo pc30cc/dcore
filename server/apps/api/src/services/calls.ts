@@ -49,7 +49,7 @@ import { HttpProblem } from '../lib/problem.js';
 import type { AccountView } from './account.js';
 import { activeAccount } from './active.js';
 import type { ConfigSnapshot } from './cfg.js';
-import { sessionPlan } from './plans.js';
+import { planSwitchOn } from './plans.js';
 import { sessionOf, type AppSession } from './session.js';
 
 /**
@@ -282,10 +282,8 @@ export class CallService {
 
   /** Calls are free unless a plan sets `<kind>_calls` to false; only then is the caller's plan read. */
   private async planAllows(cfg: ConfigSnapshot, session: AppSession, kind: CallKind): Promise<boolean> {
-    const feature = `${kind}_calls`;
-    if (!cfg.plans.some((plan) => plan.features[feature] === false)) return true;
-    const { plan } = await sessionPlan({ cache: this.app.cache, keys: this.app.keys, db: this.app.pg, log: this.log }, this.request, cfg, session.userId, session.storeCode);
-    return plan?.features[feature] !== false;
+    const lookup = { cache: this.app.cache, keys: this.app.keys, db: this.app.pg, log: this.log };
+    return planSwitchOn(lookup, this.request, cfg, session.userId, session.storeCode, `${kind}_calls`);
   }
 
   /** What the callee's phone shows: the caller's first name and the small variant of their first approved photo. */

@@ -30,13 +30,19 @@ import { requireScope, sessionOf } from '../services/session.js';
  * - `POST /v1/conversations/:id/messages`: no statement (a cold
  *   conversation state one, an unsend of an older message one); 201, or
  *   200 with the same message for a retry with the same client id. 60 a
- *   minute per person, 20 in 10 s per conversation.
+ *   minute per person, 20 in 10 s per conversation. A GIF on a plan that
+ *   turns GIFs off: 403 `chat_media_not_allowed` (a cold plan one more
+ *   statement); a photo or voice message naming its upload is not held to
+ *   the plan again.
  * - `POST …/receipts`: read and delivered pointers, no statement; one of
  *   each per conversation per 2 s.
  * - `POST …/typing`: no statement; one per 3 s.
  * - `PATCH /v1/conversations/:id`: call consent and mute, one statement.
  * - `POST /v1/conversations/:id/media`: a presigned PUT for a voice
- *   message's recording, no statement; 30 a minute per person.
+ *   message's recording or a photo, no statement; 30 a minute per person.
+ *   403 `chat_media_not_allowed` (`kind` `voice` or `photo`) on a plan that
+ *   turns that kind off, before anything is written (a cold plan one
+ *   statement).
  * - `GET /v1/conversations/:id/media/:mediaId`: a 10-minute link to one of
  *   the conversation's recordings, no statement; 120 a minute per person.
  *   Never a view-once photo (404).

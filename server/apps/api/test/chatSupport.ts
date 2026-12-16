@@ -16,7 +16,9 @@ import {
 import type { Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import pino from 'pino';
+import { vi } from 'vitest';
 import type { Harness } from './accountSupport.js';
+import { reloadConfig } from './moderationSupport.js';
 
 /**
  * The worker's half of the chat, run in the test process against the
@@ -150,5 +152,47 @@ export async function until(check: () => boolean | Promise<boolean>, timeoutMs =
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs} ms`);
     await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/**
+ * Sets a plan switch on the named plans (`plan_features` rows), or removes
+ * every plan's row of it (null: the default again), then waits until this
+ * process loaded the configuration.
+ */
+export async function setPlanSwitch(h: Harness, flag: string, values: Readonly<Record<string, boolean>> | null): Promise<void> {
+  if (values === null) {
+    await h.db.sql.query(`DELETE FROM plan_features WHERE feature = $1`, [flag]);
+  } else {
+    for (const [plan, value] of Object.entries(values)) {
+      await h.db.sql.query(
+        `INSERT INTO plan_features (plan_id, feature, value) SELECT id, $2, $3::jsonb FROM plans WHERE key = $1
+         ON CONFLICT (plan_id, feature) DO UPDATE SET value = EXCLUDED.value`,
+        [plan, flag, JSON.stringify(value)],
+      );
+    }
+  }
+  await reloadConfig(h);
+}
+
+/** Drops a person's cached plan (`ent:<uid>:<store>` of every store): the next plan read is a cold one. */
+export async function dropCachedPlan(h: Harness, userId: string): Promise<void> {
+  await h.app.cache.del(...[0, 1, 2, 3].map((store) => h.app.keys.entitlements(userId, store)));
+}
+
+/**
+ * What `run` answers, and which of the person's plan keys (the cached base
+ * `ent:` and its version `entv:`) this process read from Valkey meanwhile.
+ */
+export async function planReadsDuring<T>(h: Harness, userId: string, run: () => Promise<T>): Promise<{ result: T; planKeysRead: number }> {
+  const planKeys = new Set([...[0, 1, 2, 3].map((store) => h.app.keys.entitlements(userId, store)), h.app.keys.entitlementsVersion(userId)]);
+  const clients = [...new Set([h.app.cache, h.app.redis])];
+  const spies = clients.flatMap((client) => [vi.spyOn(client, 'get'), vi.spyOn(client, 'mget')]);
+  try {
+    const result = await run();
+    const read = new Set(spies.flatMap((spy) => (spy.mock.calls as unknown[][]).flat()).filter((key): key is string => typeof key === 'string' && planKeys.has(key)));
+    return { result, planKeysRead: read.size };
+  } finally {
+    for (const spy of spies) spy.mockRestore();
   }
 }

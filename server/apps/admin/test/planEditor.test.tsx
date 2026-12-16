@@ -67,7 +67,7 @@ describe('the plan form rules', () => {
     expect(body).toMatchObject({ key: 'gold', names: { fa: 'طلایی', en: 'Gold' }, sort: 5, badge: 'best_value', copyFrom: 'premium', active: true });
     expect(body.rank).toBeUndefined();
     expect(body.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
-    expect(Object.keys(body.features ?? {})).toHaveLength(11);
+    expect(Object.keys(body.features ?? {})).toHaveLength(14);
   });
 
   it('sends only what changed, whole maps for texts and key by key for switches and quotas', () => {
@@ -199,6 +199,37 @@ describe('the plan editor', () => {
     expect(screen.queryByRole('button', { name: 'Archive plan' })).toBeNull();
   });
 
+  it('shows the chat switches in their own group after the calls, on by default, and saves one turned off', async () => {
+    let patched: unknown;
+    const api = fakeApi({
+      'GET /v1/admin/plans': () => planList(all),
+      'PATCH /v1/admin/plans/plus': (call) => {
+        patched = call.body;
+        return { ...plus, features: { ...plus.features, chat_gifs: false }, updatedAt: '2026-11-09T13:00:00.000Z' };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/plans/plus', api);
+    await screen.findByRole('heading', { name: 'Plus' });
+    const calls = screen.getByRole('heading', { name: 'Calls' });
+    const chatHeading = screen.getByRole('heading', { name: 'Chat' });
+    expect(calls.compareDocumentPosition(chatHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const chat = chatHeading.parentElement!;
+    const switches = within(chat).getAllByRole('switch');
+    expect(switches.map((s) => s.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true']);
+    expect(switches).toEqual([
+      within(chat).getByRole('switch', { name: 'Send photos' }),
+      within(chat).getByRole('switch', { name: 'Send voice messages' }),
+      within(chat).getByRole('switch', { name: 'Send GIFs' }),
+    ]);
+    expect(within(chat).getByText('Send photos in conversations. Off: seeing photos others send stays open.')).toBeTruthy();
+    await user.click(within(chat).getByRole('switch', { name: 'Send GIFs' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved.');
+    expect(patched).toEqual({ features: { chat_gifs: false } });
+    expect(screen.getByRole('switch', { name: 'Send GIFs' }).getAttribute('aria-checked')).toBe('false');
+  });
+
   it('asks before archiving, and says people keep the plan', async () => {
     const held = { ...premium, hasLiveSubscriptions: true };
     const api = fakeApi({
@@ -259,6 +290,9 @@ describe('the plan editor in Persian', () => {
     await screen.findByRole('heading', { name: 'پلاس' });
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByText('امکانات')).toBeTruthy();
+    const chat = screen.getByRole('heading', { name: messages.fa['plan.flags.group.chat'] }).parentElement!;
+    expect(within(chat).getAllByRole('switch')).toHaveLength(3);
+    expect(within(chat).getByRole('switch', { name: messages.fa['plan.flag.chat_photos'] })).toBeTruthy();
     expect(screen.getAllByLabelText('نام')[0]!.getAttribute('dir')).toBe('rtl');
   });
 

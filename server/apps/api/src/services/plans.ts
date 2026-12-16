@@ -1,9 +1,11 @@
 import { entitlementRows, type Queryable } from '@app/db';
+import type { PlanFlag } from '@app/shared';
 import {
   bestPlanOf,
   entitlementBase,
   entitlementBaseTtl,
   parseEntitlementBase,
+  planAllowsFeature,
   planHas,
   planLimitOf,
   type EntitlementBase,
@@ -16,7 +18,8 @@ import type { ConfigSnapshot, PlanDefinition } from './cfg.js';
 /**
  * The plan a session counts under, for every gated feature (see likes,
  * incognito, advanced filters, read receipts, boosts, daily likes and
- * direct messages, weekly super likes): the same computation as
+ * direct messages, weekly super likes, and the switches open unless a plan
+ * turns them off: calls and chat media): the same computation as
  * `GET /v1/me/entitlements`, from the same cache (`ent:<uid>:<st>`, see
  * `@app/shared/server` billing/entitlements), so a gate and the app never
  * disagree. Warm: two Valkey reads in parallel (the cached base and its
@@ -91,4 +94,23 @@ export function planLimit(plan: PlanDefinition | undefined, feature: string): nu
 
 export function planFeature(plan: PlanDefinition | undefined, feature: string): boolean {
   return planHas(plan, feature);
+}
+
+/**
+ * A switch that is on unless a plan turns it off (calls, chat media): true
+ * with no read at all while no plan in the configuration sets `flag` to
+ * false; otherwise the session's plan decides ({@link sessionPlan}: warm,
+ * Valkey only; a miss, one statement with the budget raised for it).
+ */
+export async function planSwitchOn(
+  lookup: PlanLookup,
+  request: FastifyRequest,
+  cfg: ConfigSnapshot,
+  userId: string,
+  storeCode: number | undefined,
+  flag: PlanFlag,
+): Promise<boolean> {
+  if (!cfg.plans.some((plan) => plan.features[flag] === false)) return true;
+  const { plan } = await sessionPlan(lookup, request, cfg, userId, storeCode);
+  return planAllowsFeature(plan, flag);
 }

@@ -15,7 +15,7 @@ import { DataSealer, FakeRealtimePublisher } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, json, migratedDatabase, problemExt, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, lastAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { eventsOf, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
 import { seedEvidenceReport } from './moderationSupport.js';
@@ -29,8 +29,9 @@ import { hasInfrastructure } from './support.js';
  * kept), `GET /gif/:id/:variant` (listed ids only, the adapter's hosts
  * only, the size cap, the CDN headers), a GIF send (`gif_unknown`, the
  * stored `<id> <w>x<h>`, `media` built on read everywhere), the panel's
- * provider and switch, the health page's count and a report's evidence.
- * Provider and file requests go to an injected fetch.
+ * provider and switch, the health page's count and a report's evidence,
+ * and the plan's `chat_gifs` switch on the search and the send. Provider
+ * and file requests go to an injected fetch.
  */
 
 const MEDIA = 'https://cdn.example.com';
@@ -510,6 +511,69 @@ describe.skipIf(!hasInfrastructure)('GIF search (PostgreSQL, Valkey)', () => {
       const twice = await send(a, m.id, { clientId, kind: 'gif', body: KLIPY_FIRST });
       expect(twice.statusCode).toBe(200);
       expect(sentMessageSchema.parse(twice.json()).message).toEqual(sentMessageSchema.parse(once.json()).message);
+    });
+
+    it('holds the search and the send to the plan: no read while every plan allows GIFs, 403 before the provider on a plan without them', async () => {
+      await on();
+      const planGifs = async (plan: string, allowed: boolean) => {
+        const res = await admin(h, `/v1/admin/plans/${plan}`, { features: { chat_gifs: allowed } }, { token: superadmin.accessToken, method: 'PATCH' });
+        expect(res.statusCode, res.body).toBe(200);
+        await until(() => h.app.cfg.peek()?.plans.find((p) => p.key === plan)?.features['chat_gifs'] === allowed, 5_000);
+      };
+      const a = await seedUser(h, { name: 'Gif G' });
+      const b = await seedUser(h, { name: 'Gif H' });
+      const m = await matchOf(h, a.id, b.id);
+      const listed = await gifs(a);
+      expect(listed.statusCode).toBe(200);
+      expect(statements(listed)).toBe(0);
+      // A first message warms the conversation's state and the push's sender name; then a GIF costs no statement.
+      expect((await send(a, m.id, { kind: 'text', body: 'hello' })).statusCode).toBe(201);
+      const clientId = randomUUID();
+      const first = await send(a, m.id, { clientId, kind: 'gif', body: KLIPY_FIRST });
+      expect(first.statusCode, first.body).toBe(201);
+      expect(statements(first)).toBe(0);
+      const entitlements = await call(h, '/v1/me/entitlements', { token: a.token });
+      expect(entitlements.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+      try {
+        // Another plan without GIFs: the caller's own plan still has them.
+        await planGifs('plus', false);
+        expect((await gifs(a)).statusCode).toBe(200);
+        expect((await send(a, m.id, { kind: 'gif', body: KLIPY_FIRST })).statusCode).toBe(201);
+
+        // The caller's plan without GIFs: refused before any answer is read or the provider is asked.
+        await planGifs('free', false);
+        await dropAnswers();
+        const asked = providerCalls.length;
+        for (const query of ['', '?q=cats']) {
+          const refused = await gifs(a, query);
+          expect(refused.statusCode, query).toBe(403);
+          expect(problemExt('chat_media_not_allowed', refused.json())).toMatchObject({ kind: 'gif', reason: 'plan' });
+        }
+        expect(providerCalls.length).toBe(asked);
+        const sent = await send(a, m.id, { kind: 'gif', body: KLIPY_FIRST });
+        expect(sent.statusCode).toBe(403);
+        expect(problemExt('chat_media_not_allowed', sent.json())).toMatchObject({ kind: 'gif', reason: 'plan' });
+        // A retry of a GIF sent while allowed gets that message back; text still goes.
+        const retry = await send(a, m.id, { clientId, kind: 'gif', body: KLIPY_FIRST });
+        expect(retry.statusCode).toBe(200);
+        expect(sentMessageSchema.parse(retry.json()).message.id).toBe(sentMessageSchema.parse(first.json()).message.id);
+        expect((await send(a, m.id, { kind: 'text', body: 'hi' })).statusCode).toBe(201);
+        // Someone outside the conversation gets 404, as ever.
+        const stranger = await seedUser(h, { name: 'Gif I' });
+        expect((await send(stranger, m.id, { kind: 'gif', body: KLIPY_FIRST })).statusCode).toBe(404);
+        // GIFs off for everyone answer 503 first.
+        await setSwitch({ enabled: false, dailySearchCap: 20_000 });
+        expect(json(await gifs(a))['code']).toBe('gif_unavailable');
+        await on();
+        // The saved plan applies at once: the entitlements' ETag moved and they say so.
+        const now = await call(h, '/v1/me/entitlements', { token: a.token, headers: { 'if-none-match': String(entitlements.headers['etag']) } });
+        expect(now.statusCode).toBe(200);
+        expect(now.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: true, voice: true, gifs: false });
+      } finally {
+        await planGifs('free', true);
+        await planGifs('plus', true);
+      }
+      expect((await gifs(a)).statusCode).toBe(200);
     });
 
     it('shows a GIF in a report\'s evidence by its id, through the media route', async () => {

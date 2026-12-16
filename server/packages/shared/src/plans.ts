@@ -10,13 +10,15 @@ import type { Locale } from './locale.js';
  *
  * - switches: the entitlement features (see likes, rewind, read receipts,
  *   incognito, travel mode, advanced filters, profile views, second look,
- *   priority likes) and the call switches (`audio_calls`, `video_calls`:
- *   calls are open unless a plan turns them off);
+ *   priority likes), the call switches (`audio_calls`, `video_calls`) and
+ *   the chat media switches (`chat_photos`, `chat_voice`, `chat_gifs`:
+ *   sending only). Calls and chat media are open unless a plan turns them
+ *   off;
  * - quotas: daily likes, weekly super likes, daily direct messages, the
  *   weekly direct-message gift, monthly boosts.
  */
 
-export const planFlagKeys = [...entitlementFeatureKeys, 'audio_calls', 'video_calls'] as const;
+export const planFlagKeys = [...entitlementFeatureKeys, 'audio_calls', 'video_calls', 'chat_photos', 'chat_voice', 'chat_gifs'] as const;
 export type PlanFlag = (typeof planFlagKeys)[number];
 
 export const planQuotaKeys = ['daily_likes', 'weekly_superlikes', 'daily_dm', 'weekly_dm_gift', 'monthly_boosts'] as const;
@@ -35,7 +37,14 @@ export const planFlagDefaults: Readonly<Record<PlanFlag, boolean>> = {
   priority_likes: false,
   audio_calls: true,
   video_calls: true,
+  chat_photos: true,
+  chat_voice: true,
+  chat_gifs: true,
 };
+
+/** The chat media a switch lets a person send, by the kind `chat_media_not_allowed` names. */
+export const chatMediaFlags = { photo: 'chat_photos', voice: 'chat_voice', gif: 'chat_gifs' } as const satisfies Record<string, PlanFlag>;
+export type ChatMediaKind = keyof typeof chatMediaFlags;
 
 /** A quota a plan has no row for gives nothing. */
 export const PLAN_QUOTA_DEFAULT = 0;

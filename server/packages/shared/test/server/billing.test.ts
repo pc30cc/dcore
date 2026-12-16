@@ -144,6 +144,26 @@ describe('entitlements', () => {
     expect(both.plan).toBe('premium');
   });
 
+  it('says what the plan lets the session send in a conversation: every kind unless the plan turns one off', () => {
+    const base = entitlementBase(rows, 1, false, 4, 7, NOW);
+    // No plan sets a chat media switch: everything is on, the free plan's too.
+    const all = buildEntitlements({ base, plans, use, now: NOW });
+    expect(all.chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+    const free = buildEntitlements({ base: entitlementBase({ subs: [], wallet: [] }, 1, false, 0, 0, NOW), plans, use, now: NOW });
+    expect(free.chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+    // A plan that turns one off: only that one, and only on that plan; true is the same as no row.
+    const limited: PlanLike[] = plans.map((p) => (p.key === 'free' ? { ...p, features: { ...p.features, chat_gifs: false, chat_voice: false, chat_photos: true } } : p));
+    const freeLimited = buildEntitlements({ base: entitlementBase({ subs: [], wallet: [] }, 1, false, 0, 0, NOW), plans: limited, use, now: NOW });
+    expect(freeLimited.chatMedia).toEqual({ photos: true, voice: false, gifs: false });
+    expect(entitlementsSchema.parse(freeLimited)).toEqual(freeLimited);
+    expect(buildEntitlements({ base, plans: limited, use, now: NOW }).chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+    // Only a boolean false turns one off.
+    const odd: PlanLike[] = plans.map((p) => (p.key === 'premium' ? { ...p, features: { ...p.features, chat_photos: 0 } } : p));
+    expect(buildEntitlements({ base, plans: odd, use, now: NOW }).chatMedia.photos).toBe(true);
+    // The wire object always carries it.
+    expect(entitlementsSchema.safeParse({ ...all, chatMedia: undefined }).success).toBe(false);
+  });
+
   it('has an ETag that moves with the rows, the configuration and the counters, and only with them', () => {
     const base = entitlementBase(rows, 1, false, 4, 7, NOW);
     const tag = entitlementsEtag(base, 'cfg1', use, NOW);
@@ -193,7 +213,7 @@ describe('the catalogue in memory', () => {
       row({ id: 6, store: 1, planId: 9, productId: 'sub.gold', basePlanId: 'x1', sort: 20 }),
       row({ id: 7, store: 1, planId: 7, productId: 'sub.old', basePlanId: 'm1', sort: 30 }),
     ],
-    [plan({ id: 2, key: 'plus', rank: 1, sort: 2, names: { en: 'Plus', fa: 'پلاس' }, features: { see_likes: true, daily_likes: 100 } }),
+    [plan({ id: 2, key: 'plus', rank: 1, sort: 2, names: { en: 'Plus', fa: 'پلاس' }, features: { see_likes: true, daily_likes: 100, chat_gifs: false } }),
      plan({ id: 9, key: 'gold', rank: 3, sort: 1, badge: 1, names: { fa: 'طلایی' }, descriptions: { en: 'Everything', tr: 'Her şey' } }),
      plan({ id: 7, key: 'old', rank: 4, active: false })],
     { planNames: { plus: { tr: 'Artı', en: 'Brand plus' } } },
@@ -225,7 +245,7 @@ describe('the catalogue in memory', () => {
     expect(en[0]).toMatchObject({ key: 'gold', rank: 3, sort: 1, name: 'طلایی', description: 'Everything', badge: 'popular' });
     expect(en[1]).toMatchObject({ key: 'plus', name: 'Plus' });
     expect(en[1]!.description).toBeUndefined();
-    expect(en[1]!.features).toMatchObject({ see_likes: true, travel_mode: false, audio_calls: true, video_calls: true });
+    expect(en[1]!.features).toMatchObject({ see_likes: true, travel_mode: false, audio_calls: true, video_calls: true, chat_photos: true, chat_voice: true, chat_gifs: false });
     expect(en[1]!.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 0, daily_dm: 0, weekly_dm_gift: 0, monthly_boosts: 0 });
     const tr = catalog.listing('play', 'tr').plans;
     // The plan's own names win; the brand's names fill a locale the plan lacks.

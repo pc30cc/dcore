@@ -193,7 +193,7 @@ describe('problem catalogue', () => {
       'not_ringing', 'answered_elsewhere', 'call_not_live', 'appeal_open', 'purchase_other_account', 'otp_expired',
       'conversation_ended', 'under_age', 'field_invalid', 'text_refused', 'message_refused', 'photo_limit', 'photo_min',
       'upload_missing', 'purchase_invalid', 'limit_reached', 'not_appealable', 'upgrade_required', 'rate_limited',
-      'quota_exceeded', 'otp_locked', 'maintenance', 'sms_unavailable', 'store_unavailable',
+      'quota_exceeded', 'otp_locked', 'maintenance', 'sms_unavailable', 'store_unavailable', 'chat_media_not_allowed',
     ];
     for (const code of contract) expect(errorCodes, code).toContain(code);
     // A busy callee is never revealed: there is no such code.

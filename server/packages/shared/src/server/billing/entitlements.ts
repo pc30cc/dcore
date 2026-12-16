@@ -6,7 +6,7 @@ import { store as storeCodes, walletItem } from '../../codes.js';
 import { realtimeEnvelope, type RealtimeEnvelope } from '../../realtime.js';
 import { utcDay, type KeyBuilder } from '../kv/keys.js';
 import { isoWeek, quotaPeriod } from '../social/quota.js';
-import { FREE_PLAN_KEY } from '../../plans.js';
+import { chatMediaFlags, FREE_PLAN_KEY } from '../../plans.js';
 
 /**
  * What a session may use: its plan (the best of its store's subscription
@@ -178,6 +178,11 @@ export function planLimitOf(plan: PlanLike | undefined, feature: string): number
 
 export function planHas(plan: PlanLike | undefined, feature: string): boolean {
   return plan?.features[feature] === true;
+}
+
+/** A switch that is on unless the plan sets it to false (calls, chat media). */
+export function planAllowsFeature(plan: PlanLike | undefined, feature: string): boolean {
+  return plan?.features[feature] !== false;
 }
 
 // ─── Quotas ───────────────────────────────────────────────────────────────
@@ -363,13 +368,18 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
       dm: { limit: planLimitOf(plan, 'daily_dm'), used: use.dm, resetsAt: wireTime(day.resetsAtMs) },
       boosts: { limit: planLimitOf(plan, 'monthly_boosts'), used: use.boosts, resetsAt: wireTime(month.resetsAtMs) },
     },
+    chatMedia: {
+      photos: planAllowsFeature(plan, chatMediaFlags.photo),
+      voice: planAllowsFeature(plan, chatMediaFlags.voice),
+      gifs: planAllowsFeature(plan, chatMediaFlags.gif),
+    },
     wallet: { ...base.wallet },
     ...(use.boostEndsMs !== null && use.boostEndsMs > now ? { boostEndsAt: wireTime(use.boostEndsMs), boostKind: use.boostKind ?? 'boost' } : {}),
   };
 }
 
 /** Moves when the wire object gains or changes a field, so a 304 never keeps a body of an older shape. */
-const ENTITLEMENTS_WIRE_FORMAT = 4;
+const ENTITLEMENTS_WIRE_FORMAT = 5;
 
 /**
  * The ETag of the entitlements a base and the counters give, decided

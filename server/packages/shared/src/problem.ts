@@ -48,6 +48,8 @@ const catalogue = {
   location_required: [403, 'Location required'],
   entitlement_required: [403, 'Subscription required'],
   calls_not_allowed: [403, 'Calls not allowed'],
+  /** Sending a photo, a voice message or a GIF is off in the session's plan (receiving never is). */
+  chat_media_not_allowed: [403, 'Not in your plan'],
   store_not_supported: [403, 'Not available in this store'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
@@ -215,6 +217,8 @@ export const problemExtensions = {
   consent_required: z.strictObject({ kinds: z.array(z.enum(['terms', 'privacy', 'guidelines'])).min(1) }),
   entitlement_required: z.strictObject({ feature: z.string().min(1) }),
   calls_not_allowed: z.strictObject({ reason: z.enum(['consent', 'disabled', 'plan']) }),
+  /** `kind`: what the plan does not let the session send. */
+  chat_media_not_allowed: z.strictObject({ kind: z.enum(['photo', 'voice', 'gif']), reason: z.enum(['plan']) }),
   /** `category`: `banned_term`, or the named pattern asked about: `money`, `links` or `contact`. */
   confirm_required: z.strictObject({ confirmToken: z.string().min(1), category: z.string().min(1) }),
   /** `reason` `contact`: a profile text holds a link, a phone number or an e-mail address; absent for a banned term. */

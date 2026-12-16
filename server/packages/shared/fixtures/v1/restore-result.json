@@ -57,6 +57,11 @@
         "resetsAt": "2026-12-01T00:00:00.000Z"
       }
     },
+    "chatMedia": {
+      "photos": true,
+      "voice": true,
+      "gifs": true
+    },
     "wallet": {
       "superlike": 4,
       "boost": 1,

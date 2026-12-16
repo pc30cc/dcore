@@ -155,6 +155,9 @@ const flags = {
   priority_likes: false,
   audio_calls: true,
   video_calls: true,
+  chat_photos: true,
+  chat_voice: true,
+  chat_gifs: true,
 };
 const quotas = { daily_likes: 25, weekly_superlikes: 1, daily_dm: 0, weekly_dm_gift: 1, monthly_boosts: 0 };
 

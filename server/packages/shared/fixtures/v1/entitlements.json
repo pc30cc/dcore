@@ -23,6 +23,7 @@
     "dm": { "limit": 3, "used": 0, "resetsAt": "2026-11-10T00:00:00.000Z" },
     "boosts": { "limit": 1, "used": 0, "resetsAt": "2026-12-01T00:00:00.000Z" }
   },
+  "chatMedia": { "photos": true, "voice": true, "gifs": true },
   "wallet": { "superlike": 4, "boost": 1, "spotlight": 0, "dm": 0 },
   "boostEndsAt": "2026-11-09T08:30:00.000Z",
   "boostKind": "spotlight"

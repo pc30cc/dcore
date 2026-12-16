@@ -6,14 +6,15 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ChatImagePreparer, prepareChatImage } from '../src/services/chatImages.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
-import { eventsOf, fakeJob, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
+import { call, json, migratedDatabase, problemExt, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { dropCachedPlan, eventsOf, fakeJob, matchOf, planReadsDuring, setPlanSwitch, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
  * Photo messages end to end: the upload ticket, the send held to it and
  * re-encoding it (upright, fitted, no metadata, a placeholder), the members'
- * link to the copy, the take-back and the jobs that delete it.
+ * link to the copy, the take-back and the jobs that delete it, and the
+ * plan's `chat_photos` switch on the ticket.
  */
 
 /** A camera-like JPEG: sideways (EXIF orientation 6) and carrying EXIF of its own. */
@@ -234,6 +235,58 @@ describe.skipIf(!hasInfrastructure)('photo messages (PostgreSQL, Valkey)', () =>
     expect(again.statusCode).toBe(201);
     expect(sentMessageSchema.parse(again.json()).message.media).toEqual(sentMessageSchema.parse(first.json()).message.media);
     expect(Buffer.compare(Buffer.from((await storage.getObject('uploads', key))!), Buffer.from(copy))).toBe(0);
+  });
+
+  it('holds a photo ticket to the plan: no read while every plan allows photos, 403 on a plan without them, and a photo uploaded before still sends', async () => {
+    const { a, b, id } = await pair();
+    const asked = () => ticketFor(a, id, { kind: 'image', mime: 'image/jpeg', bytes: 5_000 });
+    // Every plan allows photos: the ticket reads no plan, even a cold one (warm conversation state: no statement).
+    expect((await asked()).statusCode).toBe(201);
+    await dropCachedPlan(h, a.id);
+    const open = await planReadsDuring(h, a.id, asked);
+    expect(open.result.statusCode).toBe(201);
+    expect(statements(open.result)).toBe(0);
+    expect(open.planKeysRead).toBe(0);
+    // Uploaded while photos were allowed.
+    const before = await upload(a, id, await cameraJpeg(1200, 900));
+    try {
+      // Another plan turns photos off: the caller's own plan (free) is read, cold once (one statement), then from Valkey.
+      await setPlanSwitch(h, 'chat_photos', { plus: false });
+      const cold = await asked();
+      expect(cold.statusCode).toBe(201);
+      expect(statements(cold)).toBe(1);
+      const warm = await planReadsDuring(h, a.id, asked);
+      expect(warm.result.statusCode).toBe(201);
+      expect(statements(warm.result)).toBe(0);
+      expect(warm.planKeysRead).toBeGreaterThan(0);
+
+      // The caller's plan turns photos off: refused before anything is written or presigned.
+      await setPlanSwitch(h, 'chat_photos', { free: false });
+      const orphans = jobs.jobs.filter((j) => j.name === 'media-orphan').length;
+      const intents = (await h.redis.keys(`${h.prefix}cmd:*`)).length;
+      const refused = await asked();
+      expect(refused.statusCode).toBe(403);
+      expect(problemExt('chat_media_not_allowed', refused.json())).toMatchObject({ kind: 'photo', reason: 'plan' });
+      expect(statements(refused)).toBe(0);
+      expect(jobs.jobs.filter((j) => j.name === 'media-orphan').length).toBe(orphans);
+      expect((await h.redis.keys(`${h.prefix}cmd:*`)).length).toBe(intents);
+      // A recording is another switch.
+      expect((await ticketFor(a, id, { kind: 'voice', mime: 'audio/mp4', bytes: 2_000, durationMs: 2_000 })).statusCode).toBe(201);
+      // Someone outside the conversation still learns nothing of it.
+      const stranger = await seedUser(h, { name: 'Cem' });
+      seeded.push(stranger);
+      expect((await ticketFor(stranger, id, { kind: 'image', mime: 'image/jpeg', bytes: 5_000 })).statusCode).toBe(404);
+
+      // The photo uploaded while allowed is sent: its upload was allowed when it was made.
+      const sent = await send(a, id, { kind: 'image', mediaId: before.mediaId });
+      expect(sent.statusCode, sent.body).toBe(201);
+      expect(sentMessageSchema.parse(sent.json()).message.kind).toBe('image');
+      // Seeing it is never limited.
+      expect((await link(b, id, before.mediaId)).statusCode).toBe(200);
+    } finally {
+      await setPlanSwitch(h, 'chat_photos', null);
+    }
+    expect((await asked()).statusCode).toBe(201);
   });
 
   it('refuses a taken-back photo at once and deletes it with the body', async () => {

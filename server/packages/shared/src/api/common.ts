@@ -476,6 +476,13 @@ export const entitlementsSchema = z.object({
     dm: quotaSchema.optional(),
     boosts: quotaSchema.optional(),
   }),
+  /**
+   * What the plan lets the session send in a conversation (the plan
+   * switches `chat_photos`, `chat_voice`, `chat_gifs`; on unless the plan
+   * turns one off). Receiving and viewing are never limited. A client
+   * reads a missing object as everything on.
+   */
+  chatMedia: z.object({ photos: z.boolean(), voice: z.boolean(), gifs: z.boolean() }),
   wallet: z.object({
     superlike: z.number().int().nonnegative(),
     boost: z.number().int().nonnegative(),

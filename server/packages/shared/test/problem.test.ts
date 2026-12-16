@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorCodeStatus, errorCodes, problem, problemSchema, problemType, toJsonPointer } from '../src/index.js';
+import { chatMediaFlags, errorCodeStatus, errorCodes, planFlagDefaults, planFlagKeys, problem, problemSchema, problemSchemaFor, problemType, toJsonPointer } from '../src/index.js';
 
 describe('problem documents', () => {
   it('builds a valid document for every known code', () => {
@@ -9,6 +9,22 @@ describe('problem documents', () => {
       expect(doc.status).toBe(errorCodeStatus[code]);
       expect(doc.type).toBe(problemType(code));
       expect(doc.type).toMatch(/^urn:problem-type:[a-z-]+$/);
+    }
+  });
+
+  it('names the chat media a plan refuses, with exactly its members', () => {
+    const doc = problem('chat_media_not_allowed', { extensions: { kind: 'gif', reason: 'plan' } });
+    expect(doc).toMatchObject({ status: 403, title: 'Not in your plan', code: 'chat_media_not_allowed', kind: 'gif', reason: 'plan' });
+    const schema = problemSchemaFor('chat_media_not_allowed');
+    expect(schema.parse(doc)).toEqual(doc);
+    for (const kind of Object.keys(chatMediaFlags)) expect(schema.safeParse({ ...doc, kind }).success, kind).toBe(true);
+    expect(schema.safeParse({ ...doc, kind: 'image' }).success).toBe(false);
+    expect(schema.safeParse({ ...doc, reason: 'disabled' }).success).toBe(false);
+    expect(schema.safeParse({ ...doc, feature: 'chat_gifs' }).success).toBe(false);
+    // Each kind is a plan switch that is on unless a plan turns it off.
+    for (const flag of Object.values(chatMediaFlags)) {
+      expect(planFlagKeys).toContain(flag);
+      expect(planFlagDefaults[flag]).toBe(true);
     }
   });
 

@@ -4,14 +4,15 @@ import { chatMediaKey, chatMediaKeys, FakeObjectStorage, FakeRealtimePublisher, 
 import { mediaOrphanJob, mediaPurgeJob, unmatchPurgeJob, unsendClearJob } from '@app/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
-import { eventsOf, fakeJob, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
+import { call, json, migratedDatabase, problemExt, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { eventsOf, fakeJob, matchOf, setPlanSwitch, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
  * Voice messages end to end: the upload ticket, the send held to it (the
  * stored file's size and container), the members' link, the take-back,
- * and the jobs that delete recordings (never sent, taken back, purged).
+ * the jobs that delete recordings (never sent, taken back, purged), and the
+ * plan's `chat_voice` switch on the ticket.
  */
 
 /** An MPEG-4 file's first box, `ftyp`, then audio-looking bytes. */
@@ -191,6 +192,37 @@ describe.skipIf(!hasInfrastructure)('voice messages (PostgreSQL, Valkey)', () =>
     storage.upload(oggTicket.upload.url, ogg, 'audio/ogg');
     const sent = sentMessageSchema.parse((await send(a, id, { kind: 'voice', mediaId: oggTicket.mediaId })).json()).message;
     expect(sent.media).toEqual({ id: oggTicket.mediaId, mime: 'audio/ogg', durationMs: 1_500 });
+  });
+
+  it('refuses a recording ticket on a plan without voice messages while photos stay allowed, and sends one uploaded before', async () => {
+    const { a, b, id } = await pair();
+    const before = await upload(a, id, m4a(4_000));
+    try {
+      await setPlanSwitch(h, 'chat_voice', { free: false });
+      const orphans = jobs.jobs.filter((j) => j.name === 'media-orphan').length;
+      const refused = await ticketFor(a, id, { kind: 'voice', mime: 'audio/mp4', bytes: 4_000, durationMs: 3_000 });
+      expect(refused.statusCode).toBe(403);
+      expect(problemExt('chat_media_not_allowed', refused.json())).toMatchObject({ kind: 'voice', reason: 'plan' });
+      // A cold plan costs one statement, a cold conversation state one more.
+      expect(statements(refused)).toBeLessThanOrEqual(2);
+      expect(jobs.jobs.filter((j) => j.name === 'media-orphan').length).toBe(orphans);
+      // The other person is on the same plan; the photo switch is still on for both.
+      expect((await ticketFor(b, id, { kind: 'voice', mime: 'audio/mp4', bytes: 4_000, durationMs: 3_000 })).statusCode).toBe(403);
+      const photo = await ticketFor(a, id, { kind: 'image', mime: 'image/jpeg', bytes: 5_000 });
+      expect(photo.statusCode).toBe(201);
+      expect(statements(photo)).toBe(0);
+      // Asked for a conversation that is not theirs: 404 first, as ever.
+      const stranger = await seedUser(h, { name: 'Dag' });
+      seeded.push(stranger);
+      expect((await ticketFor(stranger, id, { kind: 'voice', mime: 'audio/mp4', bytes: 4_000, durationMs: 3_000 })).statusCode).toBe(404);
+      // The recording made while voice messages were allowed goes, and both members hear it.
+      const sent = await send(a, id, { kind: 'voice', mediaId: before.mediaId });
+      expect(sent.statusCode, sent.body).toBe(201);
+      for (const user of [a, b]) expect((await link(user, id, before.mediaId)).statusCode).toBe(200);
+    } finally {
+      await setPlanSwitch(h, 'chat_voice', null);
+    }
+    expect((await ticketFor(a, id, { kind: 'voice', mime: 'audio/mp4', bytes: 4_000, durationMs: 3_000 })).statusCode).toBe(201);
   });
 
   it('refuses a taken-back recording at once and deletes it with the body', async () => {

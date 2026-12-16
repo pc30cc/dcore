@@ -20,7 +20,10 @@
         "second_look": true,
         "priority_likes": false,
         "audio_calls": true,
-        "video_calls": true
+        "video_calls": true,
+        "chat_photos": true,
+        "chat_voice": true,
+        "chat_gifs": true
       },
       "quotas": { "daily_likes": 100, "weekly_superlikes": 5, "daily_dm": 3, "weekly_dm_gift": 0, "monthly_boosts": 1 }
     },
@@ -40,7 +43,10 @@
         "second_look": true,
         "priority_likes": true,
         "audio_calls": true,
-        "video_calls": true
+        "video_calls": true,
+        "chat_photos": true,
+        "chat_voice": true,
+        "chat_gifs": true
       },
       "quotas": { "daily_likes": -1, "weekly_superlikes": -1, "daily_dm": -1, "weekly_dm_gift": 0, "monthly_boosts": 4 }
     }

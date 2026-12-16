@@ -146,9 +146,15 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     ]);
     const plus = body.items[1]!;
     expect(plus.names).toEqual({ en: 'Plus', fa: 'پلاس', tr: 'Plus' });
-    expect(plus.features).toMatchObject({ see_likes: true, travel_mode: false, audio_calls: true, video_calls: true });
+    expect(plus.features).toMatchObject({ see_likes: true, travel_mode: false, audio_calls: true, video_calls: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(plus.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 5, daily_dm: 3, weekly_dm_gift: 0, monthly_boosts: 1 });
     expect(body.catalog.flags.map((f) => f.key)).toContain('incognito');
+    // The chat media switches are open unless a plan turns them off, as the calls are.
+    expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_'))).toEqual([
+      { key: 'chat_photos', default: true },
+      { key: 'chat_voice', default: true },
+      { key: 'chat_gifs', default: true },
+    ]);
     expect(body.catalog.quotas.map((q) => q.key)).toEqual(['daily_likes', 'weekly_superlikes', 'daily_dm', 'weekly_dm_gift', 'monthly_boosts']);
     const one = await send('GET', '/v1/admin/plans/premium');
     expect(plan(one).quotas.daily_likes).toBe(-1);
@@ -202,14 +208,14 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(statements(created)).toBeLessThanOrEqual(4);
     const gold = plan(created);
     expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', hasLiveSubscriptions: false });
-    expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true });
+    expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(gold.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     const audit = await lastAudit('plan.create');
     expect(audit).toMatchObject({ target_type: PLAN_TARGET, target_id: gold.id });
     expect(audit?.admin_id).not.toBeNull();
     expect(audit?.detail).toMatchObject({ key: 'gold', copyFrom: 'premium', after: { rank: 3, quotas: { monthly_boosts: 10 } } });
     // Every switch and quota is a row of its own.
-    expect(await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM plan_features WHERE plan_id = $1`, [Number(gold.id)])).toEqual({ n: 16 });
+    expect(await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM plan_features WHERE plan_id = $1`, [Number(gold.id)])).toEqual({ n: 19 });
 
     const playRow = await createProduct({ store: 'play', kind: 'subscription', productId: 'sub.gold', basePlanId: 'm1', plan: 'gold', period: 'P1M', sort: 30, badge: 'popular', active: true, listPrice: { amountMinor: 999, currency: 'USD' } });
     expect(playRow).toMatchObject({ store: 'play', kind: 'subscription', plan: 'gold', period: 'P1M', active: true, badge: 'popular', hasPurchases: false, listPrice: { amountMinor: 999, currency: 'USD' } });
@@ -288,13 +294,14 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(result.entitlements).toMatchObject({ plan: 'gold', source: 'play', productId: 'sub.gold', basePlanId: 'm1', features: { travel_mode: true, rewind: false } });
     expect(result.entitlements.quotas.likes?.limit).toBe(777);
     expect(result.entitlements.quotas.boosts?.limit).toBe(10);
+    expect(result.entitlements.chatMedia).toEqual({ photos: true, voice: true, gifs: true });
 
     const read = await call(h, '/v1/me/entitlements', { token: u.token, client: 'play/120' });
     const etag = String(read.headers['etag']);
     expect(statements(read)).toBe(0);
     expect(entitlementsSchema.parse(read.json()).plan).toBe('gold');
 
-    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { incognito: false } })).statusCode).toBe(200);
+    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { incognito: false, chat_voice: false } })).statusCode).toBe(200);
     await settled();
     const again = await call(h, '/v1/me/entitlements', { token: u.token, client: 'play/120', headers: { 'if-none-match': etag } });
     expect(again.statusCode).toBe(200);
@@ -302,6 +309,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const ent = entitlementsSchema.parse(again.json());
     expect(ent.quotas.likes?.limit).toBe(888);
     expect(ent.features.incognito).toBe(false);
+    expect(ent.chatMedia).toEqual({ photos: true, voice: false, gifs: true });
     // The admin list now says someone holds it.
     expect(plan(await send('GET', '/v1/admin/plans/gold')).hasLiveSubscriptions).toBe(true);
     // What the product grants is fixed now that a purchase names it.
