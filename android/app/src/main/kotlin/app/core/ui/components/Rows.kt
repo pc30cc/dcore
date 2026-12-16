@@ -153,8 +153,9 @@ fun SettingsRow(
 /**
  * The title (first) and the value (second, when there is one) side by side:
  * the title takes the width it wants and the value what is left, ending in
- * an ellipsis; the value keeps at least [VALUE_FLOOR] (or less, if it needs
- * less) and the title never less than its longest word.
+ * an ellipsis. When both do not fit on one line, the value keeps what it
+ * needs up to half the row (never under [VALUE_FLOOR]), since the title can
+ * wrap and the value cannot, and the title never less than its longest word.
  */
 @Composable
 private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDirection, title: @Composable () -> Unit) {
@@ -177,7 +178,7 @@ private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDir
         val valueWant = valueM.maxIntrinsicWidth(Constraints.Infinity)
         val titleWant = titleM.maxIntrinsicWidth(Constraints.Infinity)
         val titleLeast = titleM.minIntrinsicWidth(Constraints.Infinity)
-        val floor = minOf(valueWant, VALUE_FLOOR.roundToPx())
+        val floor = minOf(valueWant, maxOf(VALUE_FLOOR.roundToPx(), (width - gap) / 2))
         val titleWidth = when {
             titleWant + gap + valueWant <= width -> width - gap - valueWant
             else -> maxOf(titleLeast, minOf(titleWant, width - gap - floor))

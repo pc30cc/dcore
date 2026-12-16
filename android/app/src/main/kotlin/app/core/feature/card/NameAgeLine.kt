@@ -1,5 +1,6 @@
 package app.core.feature.card
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -8,11 +9,15 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import app.core.R
 import app.core.i18n.brandString
+import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Stands for the name while [R.string.deck_name_age] is cut around it (a private-use character). */
 private const val NAME_SLOT = "\uE000"
@@ -38,9 +43,12 @@ internal fun ageAround(age: Int?, number: (Int) -> String): Pair<String, String>
 fun NameAgeLine(name: String, age: Int?, number: (Int) -> String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val (before, after) = ageAround(age, number)
     val whole = if (before.isEmpty() && after.isEmpty()) name else before + isolate(name) + after
+    // The style the name is drawn in, merged here so the measure below lays it out the same way.
+    val nameStyle = LocalTextStyle.current.merge(style)
+    val measurer = rememberTextMeasurer()
     Layout(
         content = {
-            Text(name, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = nameStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(before, style = style, color = color, maxLines = 1, softWrap = false)
             Text(after, style = style, color = color, maxLines = 1, softWrap = false)
         },
@@ -50,7 +58,8 @@ fun NameAgeLine(name: String, age: Int?, number: (Int) -> String, style: TextSty
         val head = measurables[1].measure(free)
         val tail = measurables[2].measure(free)
         val nameConstraints = if (constraints.hasBoundedWidth) {
-            Constraints(maxWidth = (constraints.maxWidth - head.width - tail.width).coerceAtLeast(0))
+            val room = (constraints.maxWidth - head.width - tail.width).coerceAtLeast(0)
+            Constraints(maxWidth = drawnWidth(measurer, name, nameStyle, room))
         } else {
             free
         }
@@ -63,4 +72,22 @@ fun NameAgeLine(name: String, age: Int?, number: (Int) -> String, style: TextSty
             tail.placeRelative(head.width + text.width, (height - tail.height) / 2)
         }
     }
+}
+
+/**
+ * The room [name] is given in a line of [room] pixels: [room] when it fits, else the width its
+ * cut glyphs and ellipsis take. A cut text's box keeps all the room while its glyphs end up to
+ * a letter short of it, so the words after the name would stand apart from the ellipsis; the
+ * box is given just what the glyphs take, as long as that cuts the name at the same letter (a
+ * cut after a space needs the space's room too, which the drawn width leaves out: then the
+ * whole room, as before).
+ */
+internal fun drawnWidth(measurer: TextMeasurer, name: String, style: TextStyle, room: Int): Int {
+    val inRoom = measurer.measure(name, style, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room))
+    if (inRoom.lineCount == 0 || !inRoom.isLineEllipsized(0)) return room
+    val drawn = inRoom.getLineRight(0) - inRoom.getLineLeft(0)
+    val tight = ceil(drawn).toInt().coerceIn(0, room)
+    if (tight == room) return room
+    val inTight = measurer.measure(name, style, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = tight))
+    return if (abs(inTight.getLineRight(0) - inTight.getLineLeft(0) - drawn) < 0.01f) tight else room
 }
