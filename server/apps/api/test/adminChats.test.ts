@@ -904,6 +904,14 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
         monitor.on('monitor', (_time: string, args: string[]) => {
           if (args.some((arg) => typeof arg === 'string' && arg.startsWith(h.prefix))) seen.push(args);
         });
+        // MONITOR streams every client's commands, other test files' included. A line still on its way when the
+        // monitor disconnects reaches a client no longer monitoring, which ioredis reports as an 'error' event
+        // ("Command queue state error"); only an error while watching counts.
+        let watching = true;
+        const monitorErrors: unknown[] = [];
+        monitor.on('error', (error: unknown) => {
+          if (watching) monitorErrors.push(error);
+        });
         for (const token of readers) {
           for (let round = 0; round < 2; round += 1) {
             for (const subject of [a, b]) {
@@ -916,8 +924,10 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
           }
         }
         await new Promise((resolve) => setTimeout(resolve, 200));
+        watching = false;
         monitor.disconnect();
         watcher.disconnect();
+        expect(monitorErrors).toEqual([]);
 
         // No row anywhere: no audit row, no read pointer, no record of the read.
         expect(await tableDigest(db)).toEqual(tables);
