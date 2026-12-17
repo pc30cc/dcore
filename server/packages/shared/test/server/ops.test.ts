@@ -37,7 +37,7 @@ describe('the jobs page policy', () => {
       if (rule === '*') continue;
       for (const name of rule) expect((queueJobs as Record<string, readonly string[]>)[queue], `${queue}/${name}`).toContain(name);
     }
-    for (const [queue, name] of [['photo', 'process'], ['photo', 'delete'], ['maint', 'partitions'], ['iap', 'recheck'], ['account', 'purge'], ['deck', 'refill'], ['calls', 'finalize'], ['stats', 'rollup'], ['system', 'origins-publish'], ['chat', 'like-notes'], ['storage', 'copy'], ['storage', 'delete'], ['storage-ctl', 'daily']] as const) {
+    for (const [queue, name] of [['photo', 'process'], ['photo', 'delete'], ['video', 'process'], ['video', 'video-sweep'], ['maint', 'partitions'], ['iap', 'recheck'], ['account', 'purge'], ['deck', 'refill'], ['calls', 'finalize'], ['stats', 'rollup'], ['system', 'origins-publish'], ['chat', 'like-notes'], ['storage', 'copy'], ['storage', 'delete'], ['storage-ctl', 'daily']] as const) {
       expect(isRetryable(queue, name), `${queue}/${name}`).toBe(true);
     }
     for (const [queue, name] of [['push', 'send'], ['calls', 'ring'], ['calls', 'ring-push'], ['calls', 'ring-stop'], ['calls', 'room'], ['system', 'heartbeat'], ['chat', 'read-flush'], ['stats', 'live'], ['storage-ctl', 'test'], ['storage-ctl', 'mark'], ['storage-ctl', 'tick'], ['photo', 'other'], ['photo', 'nope'], ['nope', 'process']] as const) {

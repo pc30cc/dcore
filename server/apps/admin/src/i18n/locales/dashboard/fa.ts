@@ -71,6 +71,7 @@ export const fa = {
   'dashboard.queue.system': 'سیستم',
   'dashboard.queue.deck': 'کشف',
   'dashboard.queue.photo': 'عکس‌ها',
+  'dashboard.queue.video': 'ویدیوهای پروفایل',
   'dashboard.queue.moderation': 'نظارت',
   'dashboard.queue.push': 'اعلان‌ها',
   'dashboard.queue.calls': 'تماس‌ها',

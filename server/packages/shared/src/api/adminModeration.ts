@@ -87,6 +87,41 @@ export const adminPhotoDecisionSchema = z.object({
 });
 export type AdminPhotoDecision = z.infer<typeof adminPhotoDecisionSchema>;
 
+// ─── The video queue ──────────────────────────────────────────────────────
+
+export const adminVideoQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(12) });
+
+/** A profile video waiting for a human, oldest first. */
+export const adminQueueVideoSchema = z.object({
+  id: idSchema,
+  /** Automatic labels of its frames (`photoModFlags` names). */
+  modFlags: z.array(z.string()),
+  durationMs: z.number().int().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  uploadedAt: timeSchema,
+  /** The MP4 and its poster; absent without a CDN. */
+  url: httpUrl.optional(),
+  posterUrl: httpUrl.optional(),
+  user: adminQueuePersonSchema,
+});
+export type AdminQueueVideo = z.infer<typeof adminQueueVideoSchema>;
+export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema);
+
+/**
+ * `from`: the video's status as the admin saw it; one decided otherwise
+ * meanwhile is a 409. Approving a rejected video is a 409 too (its files are
+ * gone); `unreadable` and `no_face` are not an admin's reasons (422 `wrong_reason`).
+ */
+export const adminVideoApproveRequestSchema = z.strictObject({ from: photoStatus.schema.optional() });
+export const adminVideoRejectRequestSchema = z.strictObject({ reason: photoRejectReason.schema, from: photoStatus.schema.optional() });
+
+export const adminVideoDecisionSchema = z.object({
+  video: z.object({ id: idSchema, status: photoStatus.schema, rejectReason: photoRejectReason.schema.optional() }),
+  sideEffects: sideEffectsSchema,
+});
+export type AdminVideoDecision = z.infer<typeof adminVideoDecisionSchema>;
+
 // ─── The text queue ───────────────────────────────────────────────────────
 
 export const adminTextQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(20) });

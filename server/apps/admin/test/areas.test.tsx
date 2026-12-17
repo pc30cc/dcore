@@ -111,8 +111,8 @@ describe('the shell', () => {
     expect(paths('nav.group.revenue')).toEqual(['revenue/plans', 'revenue/products', 'probe/revenue']);
     expect(paths('nav.group.product')).toEqual(['app/appearance', 'probe/content', 'probe/growth', 'probe/app']);
     expect(paths('nav.group.system')).toEqual(['system/admins', 'probe/system-roles', 'hosts', 'system/audit', 'probe/system']);
-    // The app area's new-profile queue sits in Moderation, after the text queue.
-    expect(paths('nav.group.moderation')?.slice(0, 3)).toEqual(['moderation/photos', 'moderation/texts', 'probe/app-reviews']);
+    // The app area's new-profile queue sits in Moderation, after the photo, video and text queues.
+    expect(paths('nav.group.moderation')?.slice(0, 4)).toEqual(['moderation/photos', 'moderation/videos', 'moderation/texts', 'probe/app-reviews']);
 
     const children = routes.find((route) => route.path === '/')?.children ?? [];
     const fallback = children.findIndex((child) => child.path === '*');

@@ -113,6 +113,8 @@ export const adminStatsLiveSchema = z.object({
   queues: z
     .object({
       photos: statsCappedSchema,
+      /** Profile videos waiting for a human; null in a snapshot an older service wrote. */
+      videos: statsCappedSchema.nullable(),
       texts: statsCappedSchema,
       reports: statsCappedSchema,
       urgentReports: statsCappedSchema,

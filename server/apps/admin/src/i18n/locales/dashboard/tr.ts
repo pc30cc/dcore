@@ -71,6 +71,7 @@ export const tr = {
   'dashboard.queue.system': 'Sistem',
   'dashboard.queue.deck': 'Keşfet',
   'dashboard.queue.photo': 'Fotoğraflar',
+  'dashboard.queue.video': 'Profil videoları',
   'dashboard.queue.moderation': 'Moderasyon',
   'dashboard.queue.push': 'Anlık bildirimler',
   'dashboard.queue.calls': 'Aramalar',

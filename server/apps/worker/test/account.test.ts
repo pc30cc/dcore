@@ -14,6 +14,9 @@ import {
   createPublicIds,
   photoUploadKey,
   photoVariantKeys,
+  profileVideoKey,
+  profileVideoPosterKey,
+  profileVideoUploadKey,
   voicePromptKey,
   voicePromptUploadKey,
   placeCall,
@@ -353,6 +356,15 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
         ['uploads', voicePromptUploadKey(owner, '7')],
       ] as const;
       for (const [bucket, key] of voiceFiles) await storage.putObject(bucket, key, Buffer.from('voice'), { contentType: 'audio/mp4' });
+      // The profile video: its row, its served files, and an upload of an earlier one never processed.
+      const video = ids.nextId();
+      await db.admin.query(`INSERT INTO profile_videos (id, user_id, status, duration_ms, w, h) VALUES ($1, $2, 3, 9000, 720, 1280)`, [video, a]);
+      const videoFiles = [
+        ['media', profileVideoKey(owner, video)],
+        ['media', profileVideoPosterKey(owner, video)],
+        ['uploads', profileVideoUploadKey(owner, '9')],
+      ] as const;
+      for (const [bucket, key] of videoFiles) await storage.putObject(bucket, key, Buffer.from('video'), { contentType: 'video/mp4' });
       const deletedAtMs = await deleted(a);
       const purgeAtMs = deletedAtMs + 30 * DAY_MS;
       const data: PurgeData = { userId: a, deletedAtMs, purgeAtMs };
@@ -371,8 +383,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       const version = await readVersion(redis, keys.meVersion(a));
       const { result, tally } = await statementCounter.measure(() => purgeJob(job, context, () => deletedAtMs + 31 * DAY_MS));
       expect(tally.statements).toBe(2);
-      expect(result).toEqual({ outcome: 'purged', matches: 0, heldMatches: 0, photos: 2, objects: 3 + 3 + 9 + 2 });
-      for (const [bucket, key] of voiceFiles) expect(await stored(bucket, key), key).toBe(false);
+      expect(result).toEqual({ outcome: 'purged', matches: 0, heldMatches: 0, photos: 2, objects: 3 + 3 + 3 + 9 + 2 });
+      for (const [bucket, key] of [...voiceFiles, ...videoFiles]) expect(await stored(bucket, key), key).toBe(false);
       const tomb = await db.admin.query<{ status: number }>(`SELECT status, birth_date, gender, country FROM users WHERE id = $1`, [a]);
       expect(tomb.rows[0]).toEqual({
         status: 8,
@@ -380,7 +392,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
         gender: null,
         country: null,
       });
-      for (const table of ['profiles', 'preferences', 'user_locations', 'devices', 'photos']) {
+      for (const table of ['profiles', 'preferences', 'user_locations', 'devices', 'photos', 'profile_videos']) {
         expect(await value<string>(`SELECT count(*)::text FROM ${table} WHERE user_id = $1`, [a]), table).toBe('0');
       }
       expect(await value<string>(`SELECT count(*)::text FROM user_consents WHERE user_id = $1`, [a])).toBe('1');

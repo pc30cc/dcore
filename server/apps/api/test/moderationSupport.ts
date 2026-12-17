@@ -3,7 +3,7 @@ import { newRefreshToken } from '../src/auth/sessions.js';
 import { row, type Harness, type SeededUser } from './accountSupport.js';
 
 /**
- * Seeds for the admin moderation suites, in plain SQL: photos in any state,
+ * Seeds for the admin moderation suites, in plain SQL: photos and profile videos in any state,
  * profile texts and prompt answers waiting for a decision, reports, a phone
  * identity (hashed and sealed as sign-in writes it) and a refresh token for
  * a seeded session.
@@ -23,6 +23,36 @@ export async function seedPhoto(h: Harness, userId: string, options: PhotoSeed =
     `INSERT INTO photos (id, user_id, position, status, reject_reason, mod_flags, width, height, blurhash, blob_ver, has_face)
      VALUES ($1, $2, $3, $4::smallint, $5, $6, CASE WHEN $4::smallint > 1 THEN 1080 END, CASE WHEN $4::smallint > 1 THEN 1350 END, CASE WHEN $4::smallint > 1 THEN 'L6PZfSi_.AyE' END, 1, CASE WHEN $4::smallint > 1 THEN true END)`,
     [id, userId, options.position ?? 0, status, status === 4 ? (options.rejectReason ?? 2) : null, options.modFlags ?? 0],
+  );
+  return id;
+}
+
+export interface VideoSeed {
+  status?: 1 | 2 | 3 | 4;
+  rejectReason?: number;
+  modFlags?: number;
+}
+
+/** A profile video as the worker or a decision leaves it (length, size and blurhash once processed). */
+export async function seedVideo(h: Harness, userId: string, options: VideoSeed = {}): Promise<string> {
+  const id = h.app.ids.nextId();
+  const status = options.status ?? 2;
+  const processed = status !== 1;
+  await h.db.sql.query(
+    `INSERT INTO profile_videos (id, user_id, status, reject_reason, mod_flags, duration_ms, w, h, bytes, blurhash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      id,
+      userId,
+      status,
+      status === 4 ? (options.rejectReason ?? 2) : null,
+      options.modFlags ?? 0,
+      processed ? 12_480 : null,
+      processed ? 720 : null,
+      processed ? 1280 : null,
+      processed ? 900_000 : null,
+      processed ? 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH' : null,
+    ],
   );
   return id;
 }

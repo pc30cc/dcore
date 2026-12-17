@@ -6,6 +6,8 @@ import {
   messageKind,
   moderationKind,
   myReportState,
+  photoRejectReason,
+  photoStatus,
   realtimeEnvelope,
   reportContext,
   reportReason,
@@ -40,6 +42,8 @@ import {
   exportReadyValue,
   isViewOnce,
   photoVariantKey,
+  PROFILE_VIDEO_SERVED_MAX_BYTES,
+  profileVideoKey,
   readViewOnceMarks,
   recordAdminExport,
   viewOnceStateOf,
@@ -76,7 +80,8 @@ import { buildZip, type ZipEntry } from './zip.js';
  * messages they and the team wrote: the team as `team`, never which admin,
  * and never an internal note), `photos/<n>.webp` (the largest stripped
  * variant of each photo the person still has), `voice/<n>.m4a|ogg` (each
- * voice prompt's recording), `chat-media/<message id>.webp|m4a|ogg` (the
+ * voice prompt's recording), `video/<id>.mp4` (the profile video while it
+ * waits or is approved, up to its own limit), `chat-media/<message id>.webp|m4a|ogg` (the
  * files of the person's own photo and voice messages still kept, newest
  * first: never one unsent, even before its body is cleared, nor a view-once
  * photo once opened or expired) and `README.txt` (every file, and each one
@@ -113,7 +118,7 @@ const ARCHIVE_FETCH_MIN_BYTES = 64 * 1024;
 const ARCHIVE_MAX_BYTES = 0xffff_ffff - 64 * 1024 * 1024;
 /**
  * The files' bytes the archive takes (it is built in memory): files are added
- * profile photos and voice prompts first, then chat media newest first, and
+ * profile photos, voice prompts and the profile video first, then chat media newest first, and
  * one past this is named in `README.txt` instead. Never above
  * {@link ARCHIVE_MAX_BYTES}.
  */
@@ -291,7 +296,7 @@ export class ArchiveEntries {
     this.bytes += ArchiveEntries.size(entry.name, entry.data.byteLength);
   }
 
-  async file(name: string, bucket: string, key: string): Promise<boolean> {
+  async file(name: string, bucket: string, key: string, maxBytes: number = EXPORT_FILE_MAX_BYTES): Promise<boolean> {
     if (this.entries.length >= ARCHIVE_MAX_ENTRIES) {
       this.leftOut.push({ name, why: 'archive_full' });
       return false;
@@ -303,7 +308,7 @@ export class ArchiveEntries {
     }
     let data: Uint8Array | null;
     try {
-      data = await this.media.storage.getObject(bucket, key, { maxBytes: EXPORT_FILE_MAX_BYTES });
+      data = await this.media.storage.getObject(bucket, key, { maxBytes });
     } catch (error) {
       if (error instanceof ProviderError && error.code === 'too_large') {
         this.leftOut.push({ name, why: 'too_large' });
@@ -379,8 +384,21 @@ function blocksOf(data: Record<string, unknown>, locale: string): { name: string
   return ((data['blocks'] as { name: string | null; at: string }[] | undefined) ?? []).map((b) => ({ name: b.name ?? deleted, at: b.at }));
 }
 
-/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), and the city names. */
-function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined): Record<string, unknown> {
+/** `profile.json`'s video: its state by name, and the archive's file while it waits or is approved. */
+function videoOf(data: Record<string, unknown>, file: string | null): Record<string, unknown> | null {
+  const video = data['video'] as { status?: number; rejectReason?: number; durationMs?: number; uploadedAt?: string } | null | undefined;
+  if (!video || typeof video.status !== 'number') return null;
+  return {
+    status: photoStatus.nameOrUndefined(video.status) ?? video.status,
+    ...(typeof video.rejectReason === 'number' ? { rejectReason: photoRejectReason.nameOrUndefined(video.rejectReason) ?? video.rejectReason } : {}),
+    ...(typeof video.durationMs === 'number' ? { durationMs: video.durationMs } : {}),
+    ...(video.uploadedAt ? { uploadedAt: video.uploadedAt } : {}),
+    ...(file ? { file } : {}),
+  };
+}
+
+/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the video, and the city names. */
+function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null): Record<string, unknown> {
   const prompts = ((data['prompts'] as (Record<string, unknown> & { position?: number })[] | undefined) ?? []).map((p) => {
     const recording = p.position === undefined ? undefined : recordings.get(p.position);
     return recording ? { ...p, recording } : p;
@@ -389,6 +407,7 @@ function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number
     profile: data['profile'] ?? null,
     fields: data['fields'],
     prompts,
+    video: videoOf(data, videoFile),
     ...(cities?.home ? { homeCity: cities.home } : {}),
     ...(cities?.travel ? { travelCity: { name: cities.travel.name, until: wireTime(cities.travel.untilMs) } } : {}),
   };
@@ -420,13 +439,17 @@ async function build(
     if (ext) recordings.set(v.position, `voice/${v.position + 1}.${ext}`);
   }
 
+  // Processing has no file yet; a rejected video's files are swept.
+  const video = account.video && (account.video.status === 2 || account.video.status === 3) ? account.video : null;
+  const videoFile = video ? `video/${video.id}.mp4` : null;
+
   const archive = new ArchiveEntries(media, options.archiveBudgetBytes ?? EXPORT_ARCHIVE_BUDGET_BYTES);
   if (admin) archive.add({ name: 'about.json', data: json({ messages: admin.messages, support: admin.support, reports: withReports, createdAt: wireTime(madeAt.getTime()) }) });
   archive.add({
     name: 'account.json',
     data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'] }),
   });
-  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities)) });
+  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile)) });
   archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });
   archive.add({ name: 'moderation.json', data: json(moderationOf(data)) });
   archive.add({ name: 'blocks.json', data: json(blocksOf(data, locale)) });
@@ -445,6 +468,7 @@ async function build(
     const name = recordings.get(v.position);
     if (name) await archive.file(name, media.mediaBucket, voicePromptKey(owner, v.audioId));
   }
+  if (video && videoFile) await archive.file(videoFile, media.mediaBucket, profileVideoKey(owner, video.id), PROFILE_VIDEO_SERVED_MAX_BYTES);
   if (messages) {
     const days = typeof data['viewOnceDays'] === 'number' ? data['viewOnceDays'] : VIEW_ONCE_DAYS;
     // Newest first: past the budget, the older files are the ones named in README.txt.

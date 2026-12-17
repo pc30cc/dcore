@@ -7,6 +7,7 @@ import { supportCategory } from './codes.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
+import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
 import { uiTemplatesConfigSchema } from './templates.js';
 
 /**
@@ -435,6 +436,12 @@ export const appConfigSchemas = {
    * every read; the stored values stay. Both on when no row is stored.
    */
   'profile.links': z.strictObject({ instagram: z.boolean(), spotify: z.boolean() }),
+  /**
+   * The profile's short video (`GET /v1/config` `profileVideo`): off refuses
+   * new uploads and hides every video from cards (rows and files stay);
+   * `maxSeconds` bounds an upload's length and cuts the re-encoded file.
+   */
+  'profile.video': profileVideoSwitchSchema.strict(),
 
   // support
   /**
@@ -483,6 +490,7 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 /** The value a key takes when app_config holds no row for it (any other key missing is an error). */
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
   'profile.links': PROFILE_LINKS_DEFAULT,
+  'profile.video': PROFILE_VIDEO_DEFAULT,
   'chat.nudge': CHAT_NUDGE_DEFAULT,
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,

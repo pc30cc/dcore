@@ -55,6 +55,8 @@ export const adminConflictReasons = [
   'processing',
   'stale',
   'lifted',
+  /** A rejected profile video is never approved again: its files are gone. */
+  'files_gone',
   // People
   /** The account is in onboarding, deleted or purged: its birth date and gender are not corrected. */
   'account_not_editable',

@@ -5,6 +5,7 @@ import { gender, photoStatus, profileReviewState } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
+import { PROFILE_VIDEO_MAX_SECONDS } from '../profileVideo.js';
 import { adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { httpUrl, idSchema, timeSchema } from './common.js';
 
@@ -50,6 +51,8 @@ export const adminConfigKeys = {
   'deck.quick_pass_ms': { write: 'config.write' },
   /** The profile links people may set and are shown (Instagram, Spotify). */
   'profile.links': { write: 'config.write' },
+  /** The profile video's switch and longest length: content, on the profile fields page. */
+  'profile.video': { write: 'content.write' },
   /** Read-only: the website states the length its build carries. */
   'retention.deleted_account_days': { write: null },
   'retention.message_requests_days': { write: 'config.legal' },
@@ -117,6 +120,8 @@ export const ADMIN_CONFIG_BOUNDS = {
   viewOnceDays: { min: 1, max: 30 },
   /** `chat.nudge` `afterHours` (the schema's NUDGE_AFTER_HOURS; a value import here would be a cycle). */
   nudgeAfterHours: { min: 6, max: 72 },
+  /** `profile.video` `maxSeconds`. */
+  profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
   /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
   quickPassMs: { min: 0, max: 5_000 },
   /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */

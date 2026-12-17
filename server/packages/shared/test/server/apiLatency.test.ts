@@ -171,6 +171,8 @@ describe('the live snapshot’s API figures', () => {
 
   it('reads null from a snapshot written before they were recorded', () => {
     expect(statsLiveSnapshotSchema.parse(older).api).toBeNull();
+    // As the waiting profile videos.
+    expect(statsLiveSnapshotSchema.parse(older).db.videos).toBeNull();
   });
 
   it('carries them as written, a capped minute marked, in the shape the live answer passes on', () => {
@@ -186,7 +188,7 @@ describe('the live snapshot’s API figures', () => {
   it('reads null from figures it refuses (an unknown surface, a minute without capped), and keeps the rest of the snapshot', () => {
     const streams = [{ name: 'msg', length: 10, waiting: 2, pending: 0, dead: 0, lagMs: 120 }];
     const jobs = [{ queue: 'push', waiting: 4, active: 1, delayed: 0, failed: 0 }];
-    const base = { ...older, db: { ...older.db, photos: 3, reportsOpen: 1, reportsOverdue: 0, tickets: 2 }, streams, jobs };
+    const base = { ...older, db: { ...older.db, photos: 3, videos: 1, reportsOpen: 1, reportsOverdue: 0, tickets: 2 }, streams, jobs };
     const unknownSurface = statsLiveSnapshotSchema.safeParse({ ...base, api: { surfaces: [{ ...api.surfaces[0], surface: 'web' }, api.surfaces[1]] } });
     expect(unknownSurface.success).toBe(true);
     expect(unknownSurface.data).toEqual({ ...base, api: null });

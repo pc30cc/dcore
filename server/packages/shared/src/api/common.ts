@@ -95,6 +95,21 @@ export const photoSchema = z.object({
 });
 export type Photo = z.infer<typeof photoSchema>;
 
+/**
+ * The profile's short video as a card shows it: approved only, and only
+ * while the switch is on. `url` (MP4) and `posterUrl` (WebP) are signed like
+ * the photo URLs.
+ */
+export const profileVideoSchema = z.object({
+  url: httpUrl,
+  posterUrl: httpUrl,
+  w: z.number().int().positive(),
+  h: z.number().int().positive(),
+  durationMs: z.number().int().positive(),
+  blurhash: z.string().max(64).optional(),
+});
+export type ProfileVideo = z.infer<typeof profileVideoSchema>;
+
 export const peerSummarySchema = z.object({
   id: publicUidSchema,
   name: z.string(),
@@ -170,6 +185,8 @@ export const profileCardSchema = z.object({
   likesYou: onlyTrue,
   superliked: onlyTrue,
   photos: z.array(photoSchema),
+  /** Approved and while the switch is on; absent otherwise. */
+  video: profileVideoSchema.optional(),
   prompts: z.array(profilePromptSchema),
   fields: z.array(profileFieldValueSchema),
 });
@@ -202,6 +219,25 @@ export const ownPhotoSchema = z.object({
   url: httpUrl.optional(),
 });
 export type OwnPhoto = z.infer<typeof ownPhotoSchema>;
+
+/**
+ * The account's own short video, in any state. Length, size and blurhash
+ * are absent while it is processing; `url` and `posterUrl` (signed) are
+ * present while its files exist (review and approved), never once rejected;
+ * `rejectReason` is the text the uploader reads.
+ */
+export const ownVideoSchema = z.object({
+  id: idSchema,
+  status: photoStatusSchema,
+  rejectReason: z.string().optional(),
+  durationMs: z.number().int().positive().optional(),
+  w: z.number().int().positive().optional(),
+  h: z.number().int().positive().optional(),
+  blurhash: z.string().max(64).optional(),
+  posterUrl: httpUrl.optional(),
+  url: httpUrl.optional(),
+});
+export type OwnVideo = z.infer<typeof ownVideoSchema>;
 
 export const ownPromptSchema = profilePromptSchema.extend({
   position: z.number().int().min(0).max(2),
@@ -246,6 +282,8 @@ export const ownProfileSchema = z.object({
   traveling: onlyTrue,
   activeRecently: onlyTrue,
   photos: z.array(ownPhotoSchema),
+  /** Absent when the account has none (whatever the switch). */
+  video: ownVideoSchema.optional(),
   textState: textStateSchema,
   /** While `textState` is rejected: why, as the person reads it. */
   textRejectReason: z.string().optional(),

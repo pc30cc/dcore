@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, holdsContactDetails, jobTitleProblem, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, holdsContactDetails, jobTitleProblem, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -111,6 +111,7 @@ export function meContextOf(app: FastifyInstance, request: FastifyRequest, sessi
     cities: app.cities,
     photoUrl: app.ownPhotoUrl,
     recordingUrl: app.media?.urls ? (mediaId: string) => app.media?.urls?.url(voicePromptKey(session.publicUid, mediaId)) : undefined,
+    videoUrls: app.media?.urls ? (videoId: string) => profileVideoUrls(app.media, session.publicUid, videoId) : undefined,
   };
 }
 

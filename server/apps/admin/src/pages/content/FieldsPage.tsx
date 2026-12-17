@@ -11,8 +11,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { IconChip } from '@/components/ui/icon-chip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageKey } from '@/i18n/messages';
+import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
+import { PROFILE_VIDEO_KEY, useProfileVideoSetting } from '@/lib/appSettings';
 import {
   contentKeys,
   contentName,
@@ -38,10 +41,15 @@ import { showToast } from '@/lib/toast';
 import { savedToast } from '@/lib/users';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { ProfileVideoCard } from '../app/ConfigCards';
 import { ActiveCell, CatalogOrderDialog, EmptyCatalogue, RowMenu } from './CatalogParts';
 import { FieldDialog } from './FieldDialog';
 
-/** `/content/fields`: the profile field catalogue, in the order the app asks it; added, changed, turned off and reordered. */
+/**
+ * `/content/fields`: the profile field catalogue, in the order the app asks
+ * it; added, changed, turned off and reordered. Below it, the profile
+ * video's switch and length.
+ */
 export function FieldsPage() {
   const { t, locale, dir } = useI18n();
   const { me } = useSession();
@@ -252,6 +260,7 @@ export function FieldsPage() {
           </Table>
         )}
       </Card>
+      <ProfileVideoSetting />
       {editing && (
         <FieldDialog
           field={editing === 'new' ? null : editing}
@@ -304,6 +313,17 @@ export function FieldsPage() {
       {starter !== null && starter !== 'confirm' && <StarterResultDialog result={starter} onClose={() => setStarter(null)} onCloseAutoFocus={returnFocus} />}
     </div>
   );
+}
+
+/** The profile video's card, keyed by its version: a save (or a newer read) starts it again from what is stored. */
+function ProfileVideoSetting() {
+  const setting = useProfileVideoSetting();
+  const [notice, setNotice] = useState<Wording | null>(null);
+  if (setting.isPending) return <Skeleton className="h-56 w-full rounded-xl" />;
+  if (setting.isError) return <LoadError error={setting.error} onRetry={() => void setting.refetch()} />;
+  const item = setting.data.items.find((held) => held.key === PROFILE_VIDEO_KEY);
+  // A notice is a function of the language: stored as a value, never run as a state updater.
+  return item ? <ProfileVideoCard key={item.version} item={item} notice={notice} setNotice={(text) => setNotice(() => text)} /> : null;
 }
 
 /** What the starter list added, by name (fields, then prompts), and the starter fields left out, by key; or that nothing was missing. */

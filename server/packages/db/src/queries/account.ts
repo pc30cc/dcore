@@ -22,6 +22,17 @@ const photo = z.object({
   blobVer: z.number().int().positive(),
 });
 
+/** The profile video (0075) in any state; absent when there is none or in a view cached before it. */
+const video = z.object({
+  id,
+  status: z.number().int().min(1).max(4),
+  rejectReason: z.number().int().optional(),
+  durationMs: z.number().int().optional(),
+  w: z.number().int().optional(),
+  h: z.number().int().optional(),
+  blurhash: z.string().optional(),
+});
+
 const prompt = z.object({
   position: z.number().int().min(0).max(2),
   promptId: z.number().int(),
@@ -91,6 +102,7 @@ export const accountViewSchema = z.object({
     })
     .optional(),
   photos: z.array(photo),
+  video: video.optional(),
   prompts: z.array(prompt),
   fields: z.array(field),
   preferences: z

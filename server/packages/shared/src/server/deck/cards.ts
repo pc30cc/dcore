@@ -9,9 +9,10 @@ import type { KeyBuilder } from '../kv/keys.js';
  * the field catalogue's (`cfg:catv`), so an edit or a catalogue change
  * never needs a purge: the old key is simply not read again and expires.
  *
- * The stored card is the database's form (codes, internal `hd`/`so`); the
- * API turns it into a viewer's `ProfileCard` (public id, distance, signed
- * photo links, city names) and never sends `hd` or `so`.
+ * The stored card is the database's form (codes, internal `hd`/`so`/`vd`);
+ * the API turns it into a viewer's `ProfileCard` (public id, distance,
+ * signed photo links, city names, the video while its switch is on) and
+ * never sends `hd`, `so` or `vd` as such.
  *
  * Builds are batched: the deck worker builds every missing card of a refill
  * in one statement, and a request that meets a missing card builds the
@@ -39,6 +40,8 @@ export const cardSourceSchema = z.object({
   /** Show online: presence and "active recently" only when true. */
   so: z.boolean().optional(),
   photos: z.array(z.object({ id, w: z.number().int().optional(), h: z.number().int().optional(), bh: z.string().optional(), bv: z.number().int() })),
+  /** An approved profile video (0075): shown only while app_config `profile.video` is on. */
+  vd: z.object({ id, w: z.number().int(), h: z.number().int(), ms: z.number().int(), bh: z.string().optional() }).optional(),
   prompts: z.array(z.object({ p: z.number().int(), a: z.string().optional(), ms: z.number().int().optional(), m: z.string().optional() })),
   fields: z.array(
     z.object({

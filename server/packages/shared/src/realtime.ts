@@ -70,6 +70,8 @@ export const realtimePayloads = {
   /** Moderation results of the person's own profile. */
   profile: z.object({
     photo: z.object({ id: idSchema, status: photoStatusSchema, rejectReason: z.string().optional() }).optional(),
+    /** The profile video's outcome: the same shape as `photo`. */
+    video: z.object({ id: idSchema, status: photoStatusSchema, rejectReason: z.string().optional() }).optional(),
     textState: textStateSchema.optional(),
     /** While `textState` is rejected: why, in the person's language. */
     textRejectReason: z.string().optional(),

@@ -21,6 +21,7 @@ import {
   TriangleAlert,
   Type,
   UserPlus,
+  Video,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -321,6 +322,9 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
       ) : (
         <ul className="divide-y px-2 py-1.5 [&>li]:mx-1">
           <Row icon={ImageIcon} label={t('nav.photos')} value={capped(q.photos)} zero={q.photos.count === 0} to={link('moderation/photos', 'moderation.read')} />
+          {q.videos ? (
+            <Row icon={Video} label={t('nav.videos')} value={capped(q.videos)} zero={q.videos.count === 0} to={link('moderation/videos', 'moderation.read')} />
+          ) : null}
           <Row icon={Type} label={t('nav.texts')} value={capped(q.texts)} zero={q.texts.count === 0} to={link('moderation/texts', 'moderation.read')} />
           <Row
             icon={Flag}

@@ -19,6 +19,7 @@ export const retryableJobs: { readonly [Q in ActiveQueueName]?: readonly (typeof
   system: ['origins-publish'],
   deck: '*',
   photo: '*',
+  video: '*',
   account: '*',
   safety: '*',
   chat: ['like-notes', 'unsend-clear', 'media-orphan', 'media-purge', 'evidence-media-purge'],

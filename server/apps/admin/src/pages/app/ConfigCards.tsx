@@ -12,7 +12,7 @@ import {
   type EmergencyKind,
   type Locale,
 } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Wrench } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -57,6 +57,9 @@ import {
   nudgeCheck,
   nudgeFormOf,
   numberInput,
+  PROFILE_VIDEO_SECONDS_FIELD,
+  profileVideoCheck,
+  profileVideoFormOf,
   QUICK_PASS_MS_FIELD,
   quickPassCheck,
   quickPassFormOf,
@@ -92,6 +95,7 @@ import {
   type LegalText,
   type LimitName,
   type NudgeForm,
+  type ProfileVideoForm,
   type Problem,
   type Problems,
   type RetentionKey,
@@ -176,7 +180,7 @@ function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => voi
       const entry = entries[saved.length];
       if (failure.code === 'conflict' && failure.reason === 'settings_changed') {
         showToast((t) => t('settings.conflict'), 'error', 6_000);
-        void queryClient.invalidateQueries({ queryKey: appKeys.config });
+        for (const key of [appKeys.config, appKeys.profileVideo]) void queryClient.invalidateQueries({ queryKey: key });
       } else if (failure.code === 'field_invalid' && entry) {
         onFields(serverProblems(failure.errors, entry.prefix ?? '', (path) => bounds?.(entry.item.key, path) ?? null));
         setNotice((t) => t('form.fixMarked'));
@@ -1480,6 +1484,78 @@ export function NudgeCard({ item, ...notice }: { item: AdminConfigItem } & CardN
         error={problemOf(problems, t, NUDGE_HOURS_FIELD) ?? problemOf(fieldErrors, t, NUDGE_HOURS_FIELD)}
       >
         {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.afterHours} onChange={(event) => edit({ ...form, afterHours: event.target.value })} />}
+      </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── Profile video ────────────────────────────────────────────────────────
+
+const profileVideoInDigitsOf = (form: ProfileVideoForm, locale: Locale): ProfileVideoForm => ({ ...form, maxSeconds: inDigitsOf(form.maxSeconds, locale) });
+
+/**
+ * The profile video (on the profile fields page): the switch, and the
+ * longest a clip may run. Off, the app offers no upload and no card shows
+ * a video; what was uploaded stays, and shows again when it is turned back
+ * on. A shorter length applies to the next uploads, not to those served.
+ */
+export function ProfileVideoCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['profile.video'];
+  const [initial, setInitial] = useState(() => profileVideoFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, profileVideoInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || asciiDigits(form.maxSeconds.trim()) !== asciiDigits(initial.maxSeconds);
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => (path === PROFILE_VIDEO_SECONDS_FIELD ? ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds : null));
+  const { min, max } = ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds;
+
+  function edit(next: ProfileVideoForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = profileVideoCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={Video}
+      title={t('content.video.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('content.video.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('content.video.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <Field
+        id={`${id}-seconds`}
+        label={t('content.video.seconds')}
+        hint={`${t('content.video.secondsHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, PROFILE_VIDEO_SECONDS_FIELD) ?? problemOf(fieldErrors, t, PROFILE_VIDEO_SECONDS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.maxSeconds} onChange={(event) => edit({ ...form, maxSeconds: event.target.value })} />}
       </Field>
     </SettingsCard>
   );

@@ -1,4 +1,4 @@
-import type { AdminAppeal, AdminHold, AdminQueuePhoto, AdminReportDetail, AdminReportSummary, AdminTextItem, Permission } from '@app/shared';
+import type { AdminAppeal, AdminHold, AdminQueuePhoto, AdminQueueVideo, AdminReportDetail, AdminReportSummary, AdminTextItem, AdminUserVideo, Permission } from '@app/shared';
 import { adminWith } from './panel';
 import { action } from './userFixtures';
 
@@ -26,6 +26,39 @@ export function queuePhoto(id: string, n = 1, overrides: Partial<AdminQueuePhoto
     uploadedAt: '2026-11-25T10:00:00.000Z',
     user: { ...person(n), age: 29, gender: 'woman', country: 'IR', verified: false },
     others: [],
+    ...overrides,
+  };
+}
+
+export function queueVideo(id: string, n = 1, overrides: Partial<AdminQueueVideo> = {}): AdminQueueVideo {
+  return {
+    id,
+    modFlags: [],
+    durationMs: 12_480,
+    width: 720,
+    height: 1280,
+    uploadedAt: '2026-11-25T10:00:00.000Z',
+    url: `https://cdn.test/pv/${id}.mp4`,
+    posterUrl: `https://cdn.test/pv/${id}.webp`,
+    user: { ...person(n), age: 29, gender: 'woman', country: 'IR', verified: false },
+    ...overrides,
+  };
+}
+
+/** `GET /v1/admin/users/{id}/video`'s video. */
+export function userVideo(id: string, overrides: Partial<AdminUserVideo> = {}): AdminUserVideo {
+  return {
+    id,
+    status: 'review',
+    modFlags: [],
+    durationMs: 9_960,
+    width: 720,
+    height: 1280,
+    uploadedAt: '2026-11-25T10:00:00.000Z',
+    decidedAt: null,
+    decidedBy: null,
+    url: `https://cdn.test/pv/${id}.mp4`,
+    posterUrl: `https://cdn.test/pv/${id}.webp`,
     ...overrides,
   };
 }

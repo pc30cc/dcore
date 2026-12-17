@@ -13,6 +13,7 @@ export * from './permissions.js';
 export * from './plans.js';
 export * from './problem.js';
 export * from './profileLinks.js';
+export * from './profileVideo.js';
 export * from './push.js';
 export * from './realtime.js';
 export * from './templates.js';

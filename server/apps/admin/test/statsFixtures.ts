@@ -73,6 +73,7 @@ export function live(overrides: Partial<AdminStatsLive> = {}): AdminStatsLive {
     reportsToday: 41,
     queues: {
       photos: { count: 37, more: false },
+      videos: { count: 6, more: false },
       texts: { count: 12, more: false },
       reports: { count: 23, more: false },
       urgentReports: { count: 2, more: false },

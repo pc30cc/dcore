@@ -113,6 +113,8 @@ COPY --chmod=0644 deploy/node/worker-health.mjs /app/health.mjs
 # only at /backups. su-exec takes the user's groups from /etc/group.
 RUN addgroup -g 2468 dbbackup \
  && addgroup node dbbackup
+# ffprobe and ffmpeg for the profile videos (queue `video`); the worker only.
+RUN apk add --no-cache ffmpeg
 # A health check runs with the container's full environment (as docker exec
 # does), as root, so it goes through the scrub too (it reads REDIS_URL and
 # DATABASE_URL).

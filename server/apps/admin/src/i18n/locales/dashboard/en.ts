@@ -70,6 +70,7 @@ export const en = {
   'dashboard.queue.system': 'System',
   'dashboard.queue.deck': 'Discover',
   'dashboard.queue.photo': 'Photos',
+  'dashboard.queue.video': 'Profile videos',
   'dashboard.queue.moderation': 'Moderation',
   'dashboard.queue.push': 'Push notifications',
   'dashboard.queue.calls': 'Calls',

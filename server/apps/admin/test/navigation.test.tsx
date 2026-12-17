@@ -23,12 +23,12 @@ const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   analyst: ['dashboard.read', 'dashboard.revenue'],
 };
 
-const W7D = ['Users', 'Photos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans', 'Audit log'];
+const W7D = ['Users', 'Photos', 'Videos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans', 'Audit log'];
 
 const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   superadmin: W7D,
   admin: W7D,
-  moderator: ['Users', 'Photos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans'],
+  moderator: ['Users', 'Photos', 'Videos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans'],
   support: ['Users'],
   finance: ['Users'],
   marketing: [],
@@ -57,7 +57,7 @@ function signInRole(role: string): void {
 const emptyApi = () =>
   fakeApi(
     Object.fromEntries(
-      ['/v1/admin/moderation/photos', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
+      ['/v1/admin/moderation/photos', '/v1/admin/moderation/videos', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
         (path) => [`GET ${path}`, () => ({ items: [], nextCursor: null })],
       ),
     ),

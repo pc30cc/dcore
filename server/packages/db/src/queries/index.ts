@@ -23,6 +23,7 @@ export * from './me.js';
 export * from './moderation.js';
 export * from './origins.js';
 export * from './photos.js';
+export * from './profileVideos.js';
 export * from './requests.js';
 export * from './retention.js';
 export * from './safety.js';

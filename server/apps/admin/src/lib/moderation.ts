@@ -18,8 +18,9 @@ import {
 /**
  * The moderation pages' rules, apart from the components: the reports
  * views, a priority's tone, the resolutions of each way to close, what a
- * penalty taken from a report closes it with, the photo reasons an admin
- * gives, a hold kind's tone and the labels that veil a photo.
+ * penalty taken from a report closes it with, the photo and video reasons
+ * an admin gives, a hold kind's tone and the labels that veil a photo or a
+ * video.
  */
 
 export const reportViews: readonly AdminReportView[] = adminReportViews;
@@ -62,6 +63,9 @@ export const resolutionOfPenalty: Readonly<Record<AdminPenaltyKind, ReportResolu
 
 /** The reasons an admin rejects a photo with (`unreadable` is the automatic checks' own). */
 export const photoReasons: readonly PhotoRejectReason[] = photoRejectReason.names.filter((name) => name !== 'unreadable');
+
+/** The reasons an admin rejects a profile video with: neither the automatic checks' `unreadable` nor `no_face` (the API refuses both). */
+export const videoReasons: readonly PhotoRejectReason[] = photoReasons.filter((name) => name !== 'no_face');
 
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;

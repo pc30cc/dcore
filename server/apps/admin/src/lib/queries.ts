@@ -13,6 +13,7 @@ import type {
   AdminPlan,
   AdminProduct,
   AdminQueuePhoto,
+  AdminQueueVideo,
   AdminReasons,
   AdminReportDetail,
   AdminReportSummary,
@@ -72,6 +73,7 @@ export const queryKeys = {
   userChatRequests: (id: string) => ['user', id, 'chat-requests'] as const,
   reasons: ['reasons'] as const,
   photoQueue: ['photoQueue'] as const,
+  videoQueue: ['videoQueue'] as const,
   textQueue: ['textQueue'] as const,
   reports: (view: AdminReportView) => ['reports', view] as const,
   report: (id: string) => ['report', id] as const,
@@ -199,6 +201,11 @@ function usePages<T>(queryKey: readonly unknown[], path: string, limit: number, 
 /** Photos waiting for a human, oldest first. */
 export function usePhotoQueue(enabled = true) {
   return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24, enabled);
+}
+
+/** Profile videos waiting for a human, oldest first. */
+export function useVideoQueue(enabled = true) {
+  return usePages<AdminQueueVideo>(queryKeys.videoQueue, '/v1/admin/moderation/videos', 12, enabled);
 }
 
 /** People with a text waiting, by account. */

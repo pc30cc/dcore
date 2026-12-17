@@ -20,6 +20,7 @@ import {
   parseExportReady,
   chatMediaKey,
   photoVariantKey,
+  profileVideoKey,
   voicePromptKey,
   type ExportData,
   type MediaStore,
@@ -416,6 +417,42 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(left!.trim().split('\n').sort()).toEqual(['- voice/3.m4a', `- chat-media/${big.id}.webp`].sort());
     for (const name of names.filter((n) => n !== 'README.txt')) expect(listed, name).toContain(`- ${name}\n`);
     expect(listed).not.toContain('voice/3.m4a');
+  });
+
+  it('puts in the profile video while it waits or is approved, and only its state once it is rejected', async () => {
+    const owners: string[] = [];
+    const videos: string[] = [];
+    for (const [name, status, reason] of [
+      ['Roya', 3, null],
+      ['Kian', 2, null],
+      ['Dara', 4, 2],
+    ] as const) {
+      const me = await person(name);
+      const video = ids.nextId();
+      await db.admin.query(
+        `INSERT INTO profile_videos (id, user_id, status, reject_reason, duration_ms, w, h) VALUES ($1, $2, $3, $4, 9000, 720, 1280)`,
+        [video, me, status, reason],
+      );
+      await storage.putObject('media', profileVideoKey(publicIds.user.encode(me), video), Buffer.from(`clip of ${name}`), { contentType: 'video/mp4' });
+      owners.push(me);
+      videos.push(video);
+    }
+
+    for (const [i, status] of (['approved', 'review'] as const).entries()) {
+      const entries = await archiveOf({ userId: owners[i]!, exportId: ids.nextId() });
+      const file = `video/${videos[i]}.mp4`;
+      expect([...entries.keys()].filter((n) => n.startsWith('video/'))).toEqual([file]);
+      expect(entries.get(file)!.toString('utf8')).toMatch(/^clip of /);
+      expect(entries.get('README.txt')!.toString('utf8')).toContain(`- ${file}\n`);
+      expect((parsed(entries, 'profile.json') as { video: unknown }).video).toEqual({ status, durationMs: 9000, uploadedAt: expect.any(String) as unknown, file });
+    }
+
+    const rejected = await archiveOf({ userId: owners[2]!, exportId: ids.nextId() });
+    expect([...rejected.keys()].some((n) => n.startsWith('video/'))).toBe(false);
+    expect((parsed(rejected, 'profile.json') as { video: unknown }).video).toEqual({ status: 'rejected', rejectReason: 'nudity', durationMs: 9000, uploadedAt: expect.any(String) as unknown });
+
+    const none = await archiveOf({ userId: await person('Nima'), exportId: ids.nextId() });
+    expect((parsed(none, 'profile.json') as { video: unknown }).video).toBeNull();
   });
 
   it('lists a photo, a voice message and a text unsent before their clear as unsent, without their bodies or files', async () => {

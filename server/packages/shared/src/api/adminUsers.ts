@@ -243,6 +243,26 @@ export const adminUserPhotoSchema = z.object({
 export const adminUserPhotosSchema = z.object({ items: z.array(adminUserPhotoSchema) });
 export type AdminUserPhoto = z.infer<typeof adminUserPhotoSchema>;
 
+/** The account's short video in any state (`GET /v1/admin/users/{id}/video`; `video` null when it has none). */
+export const adminUserVideoSchema = z.object({
+  id: idSchema,
+  status: photoStatus.schema,
+  rejectReason: photoRejectReason.schema.optional(),
+  /** Automatic labels of its frames (`photoModFlags` names). */
+  modFlags: z.array(z.string()),
+  durationMs: z.number().int().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  uploadedAt: timeSchema,
+  decidedAt: timeSchema.nullable(),
+  decidedBy: adminRefSchema.nullable(),
+  /** The MP4 and its poster; present while the files exist (review, approved) and a CDN is set. */
+  url: httpUrl.optional(),
+  posterUrl: httpUrl.optional(),
+});
+export type AdminUserVideo = z.infer<typeof adminUserVideoSchema>;
+export const adminUserVideoBodySchema = z.object({ video: adminUserVideoSchema.nullable() });
+
 /** The automatic detectors that file reports (`reports.evidence.detector`). */
 export const spamDetectors = ['like_burst', 'copied_messages', 'early_links', 'shared_device'] as const;
 export type SpamDetector = (typeof spamDetectors)[number];

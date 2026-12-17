@@ -14,6 +14,7 @@ export const AppearancePage = lazy(() => import('@/pages/appearance/AppearancePa
 export const UsersPage = lazy(() => import('@/pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
 export const UserPage = lazy(() => import('@/pages/users/UserPage').then((m) => ({ default: m.UserPage })));
 export const PhotoQueuePage = lazy(() => import('@/pages/moderation/PhotoQueuePage').then((m) => ({ default: m.PhotoQueuePage })));
+export const VideoQueuePage = lazy(() => import('@/pages/moderation/VideoQueuePage').then((m) => ({ default: m.VideoQueuePage })));
 export const TextQueuePage = lazy(() => import('@/pages/moderation/TextQueuePage').then((m) => ({ default: m.TextQueuePage })));
 export const ReportsPage = lazy(() => import('@/pages/moderation/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 export const ReportPage = lazy(() => import('@/pages/moderation/ReportPage').then((m) => ({ default: m.ReportPage })));

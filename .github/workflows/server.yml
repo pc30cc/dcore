@@ -52,6 +52,15 @@ jobs:
           bash infra/dev/native.sh up
           bash infra/dev/native.sh env | sed -n 's/^export //p' >> "$GITHUB_ENV"
 
+      # The profile video tests run the real ffprobe and ffmpeg.
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | head -n 1
+
       - run: pnpm install --frozen-lockfile
 
       - name: Lint

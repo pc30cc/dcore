@@ -12,8 +12,10 @@ import { createTempDatabase, hasDatabase, requireSetup, type TempDatabase } from
  * choice: the dry run changes nothing, the real run widens
  * profiles_ui_template to 0..3 under its name (validated, the row kept), and
  * running the file again changes nothing (the same constraint, not dropped
- * and added again). Then what it promises: a stored 3 is accepted and read
- * back by account_view() and the export, 4 and -1 are refused.
+ * and added again). Then what it promises, on the database brought to the
+ * end of the chain (the own view and the export are today's queries, which
+ * read relations later files add): a stored 3 is accepted and read back by
+ * account_view() and the export, 4 and -1 are refused.
  */
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -56,6 +58,12 @@ describe.skipIf(!hasDatabase)('migration 0066: the system template choice', () =
   }
 
   const stored = () => value<number>(`SELECT ui_template FROM profiles WHERE user_id = $1`, [user]);
+
+  /** Every file of the chain applied: today's queries find what they read. */
+  async function toEndOfChain(): Promise<void> {
+    for (const name of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql'))) copyFileSync(join(MIGRATIONS, name), join(dir, name));
+    await runMigrations({ connectionString: db.url, directory: dir, log: quiet });
+  }
 
   beforeAll(async () => {
     db = await createTempDatabase();
@@ -114,6 +122,9 @@ describe.skipIf(!hasDatabase)('migration 0066: the system template choice', () =
 
   it('accepts a stored 3, read back by the own view and the export; refuses 4 and -1', async (ctx) => {
     if (!ready) ctx.skip();
+    await toEndOfChain();
+    // The constraint 0066 left is the one the chain ends with.
+    expect(await check()).toEqual([expect.objectContaining({ valid: true, def: WIDE })]);
     expect(await write(3)).toBeUndefined();
     expect(await stored()).toBe(3);
     expect(await value<unknown>(`SELECT account_view($1::bigint) -> 'profile' -> 'uiTemplate'`, [user])).toBe(3);

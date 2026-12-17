@@ -29,6 +29,8 @@ const liveSchema = z.object({
   callsAnswered: z.number().int(),
   reports: z.number().int(),
   photos: z.number().int(),
+  /** Profile videos waiting for a human (0075); null from a function before it. */
+  videos: z.number().int().nullable().default(null),
   texts: z.number().int(),
   reportsOpen: z.number().int(),
   reportsUrgent: z.number().int(),

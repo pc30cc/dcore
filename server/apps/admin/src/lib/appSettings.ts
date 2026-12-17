@@ -38,6 +38,7 @@ export const CONFIG_PAGE_KEYS = [
 export const ROUTING_KEY = 'auth.sms_routing' satisfies AdminConfigKey;
 export const EXPLORE_KEY = 'explore.tabs' satisfies AdminConfigKey;
 export const COLLECTIONS_KEY = 'explore.collections' satisfies AdminConfigKey;
+export const PROFILE_VIDEO_KEY = 'profile.video' satisfies AdminConfigKey;
 
 export const appKeys = {
   config: ['app', 'config'] as const,
@@ -48,6 +49,7 @@ export const appKeys = {
   reviewAccounts: ['app', 'reviewAccounts'] as const,
   explore: ['content', 'explore'] as const,
   collections: ['content', 'collections'] as const,
+  profileVideo: ['content', 'profileVideo'] as const,
 };
 
 function readConfig(keys: readonly AdminConfigKey[], signal: AbortSignal) {
@@ -78,6 +80,14 @@ export function useExploreCollections() {
   return useQuery({
     queryKey: appKeys.collections,
     queryFn: ({ signal }) => readConfig([COLLECTIONS_KEY, EXPLORE_KEY], signal),
+  });
+}
+
+/** The profile video's switch and length (read with `content.read` or `config.read`, written with `content.write`). */
+export function useProfileVideoSetting() {
+  return useQuery({
+    queryKey: appKeys.profileVideo,
+    queryFn: ({ signal }) => readConfig([PROFILE_VIDEO_KEY], signal),
   });
 }
 
@@ -122,7 +132,7 @@ export function useRtcSettings() {
 
 /** One setting as the API now has it, in every read that holds it. */
 export function storeConfigItem(item: AdminConfigItem): void {
-  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections]) {
+  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections, appKeys.profileVideo]) {
     queryClient.setQueryData<AdminConfigList>(key, (list) =>
       list
         ? {

@@ -259,7 +259,7 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
         '  default_type application/octet-stream;',
         '  access_log off;',
         // Stands in for njs verify.ok: one path passes as signed, to reach the store.
-        '  map $uri $media_ok { default "0"; /signed/a.jpg "1"; }',
+        '  map $uri $media_ok { default "0"; /signed/a.jpg "1"; /pv/u1/1.mp4 "1"; }',
         `  include ${work}/admin.conf;`,
         `  include ${work}/web.conf;`,
         `  include ${work}/media.conf;`,
@@ -476,6 +476,21 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
         expect(answer.cacheControl, label).toEqual([value]);
         expect(answer.headers, label).not.toContain('x-amz-request-id');
       }
+    } finally {
+      storeState.up = false;
+    }
+  });
+
+  it('serves a profile video in parts under a signed link (Range: 206 with its Content-Range, as players seek)', async () => {
+    storeState.up = true;
+    try {
+      const part = await fetchRaw(ports.media, '/pv/u1/1.mp4', 'GET', { range: 'bytes=1-2' });
+      expect(part.status).toBe(206);
+      expect(part.headers).toContain('content-range');
+      expect(part.cacheControl).toEqual(['public, max-age=86400']);
+      expect((await fetchRaw(ports.media, '/pv/u1/1.mp4')).status).toBe(200);
+      // Unsigned, a key is not found (the refusal reads as a miss).
+      expect((await fetchRaw(ports.media, '/pv/u1/2.mp4', 'GET', { range: 'bytes=1-2' })).status).toBe(404);
     } finally {
       storeState.up = false;
     }

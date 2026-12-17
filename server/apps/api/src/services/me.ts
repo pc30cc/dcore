@@ -30,13 +30,14 @@ import {
   type ModerationAction,
   type NotificationPrefs,
   type OwnProfile,
+  type OwnVideo,
   type Preferences,
   type Settings,
 } from '@app/shared';
 import { flagApplies } from '@app/shared/server';
 import type { ConfigSnapshot } from './cfg.js';
 import type { CityIndex } from './cities.js';
-import { label, photoRejectLabels, textRejectLabels } from './labels.js';
+import { label, photoRejectLabels, textRejectLabels, videoRejectLabels } from './labels.js';
 
 /**
  * From the cached own-account view (codes, epoch-ms times) to the wire
@@ -61,6 +62,8 @@ export interface MeContext {
   photoUrl: OwnPhotoUrl;
   /** A voice prompt's recording, by its media id (absent without a CDN). */
   recordingUrl?: ((mediaId: string) => string | undefined) | undefined;
+  /** The profile video's MP4 and poster, by its id (absent without a CDN). */
+  videoUrls?: ((videoId: string) => { url: string; posterUrl: string } | undefined) | undefined;
   now?: Date | undefined;
   /** The session's best plan key (`free` when none): read only while an app flag has a plans rule. */
   planKey?: string | undefined;
@@ -104,6 +107,40 @@ export function rejectText(cfg: ConfigSnapshot, code: number | undefined, locale
   const strings = cfg.strings.get(locale) ?? {};
   const key = code ?? 0;
   return strings[`photo.reject.${key}`] ?? label(photoRejectLabels[key] ?? photoRejectLabels[0], locale, 'Not approved');
+}
+
+/** The text a person reads for a rejected profile video (`video.reject.<code>`). */
+export function videoRejectText(cfg: ConfigSnapshot, code: number | undefined, locale: Locale): string {
+  const strings = cfg.strings.get(locale) ?? {};
+  const key = code !== undefined && Object.hasOwn(videoRejectLabels, code) ? code : 0;
+  return strings[`video.reject.${key}`] ?? label(videoRejectLabels[key] ?? videoRejectLabels[0], locale, 'Not approved');
+}
+
+/** The account's video as its own view, its completion and its decisions read it. */
+export interface OwnVideoSource {
+  id: string;
+  status: number;
+  rejectReason?: number | null | undefined;
+  durationMs?: number | null | undefined;
+  w?: number | null | undefined;
+  h?: number | null | undefined;
+  blurhash?: string | null | undefined;
+}
+
+/** The own video on the wire: links only while its files exist (waiting or approved). */
+export function ownVideoOf(video: OwnVideoSource, ctx: Pick<MeContext, 'cfg' | 'locale' | 'videoUrls'>): OwnVideo {
+  const status = photoStatus.name(video.status);
+  const urls = status === 'approved' || status === 'review' ? ctx.videoUrls?.(video.id) : undefined;
+  const positive = (n: number | null | undefined): n is number => typeof n === 'number' && n > 0;
+  return {
+    id: video.id,
+    status,
+    ...(status === 'rejected' ? { rejectReason: videoRejectText(ctx.cfg, video.rejectReason ?? undefined, ctx.locale) } : {}),
+    ...(positive(video.durationMs) ? { durationMs: video.durationMs } : {}),
+    ...(positive(video.w) && positive(video.h) ? { w: video.w, h: video.h } : {}),
+    ...(video.blurhash ? { blurhash: video.blurhash } : {}),
+    ...(urls ? { posterUrl: urls.posterUrl, url: urls.url } : {}),
+  };
 }
 
 /** The text a person reads for a rejected profile text or prompt answer (`text.reject.<code>`). */
@@ -216,6 +253,7 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
         ...(url ? { url } : {}),
       };
     }),
+    ...(view.video ? { video: ownVideoOf(view.video, ctx) } : {}),
     textState: textState.name(p?.textState ?? textState.code('checking')),
     ...(p?.textState === textState.code('rejected') ? { textRejectReason: textRejectText(ctx.cfg, p.textRejectReason, ctx.locale) } : {}),
     ...(p?.nameRejectReason !== undefined ? { nameRejectReason: textRejectText(ctx.cfg, p.nameRejectReason, ctx.locale) } : {}),

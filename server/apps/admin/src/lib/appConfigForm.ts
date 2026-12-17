@@ -484,6 +484,28 @@ export function nudgeCheck(form: NudgeForm): { value: AppConfig['chat.nudge'] | 
   return hours === null ? { value: null, problems } : { value: { enabled: form.enabled, afterHours: hours }, problems };
 }
 
+// ─── Profile video ────────────────────────────────────────────────────────
+
+/** `profile.video` as typed: the switch and the longest length in seconds. */
+export interface ProfileVideoForm {
+  enabled: boolean;
+  maxSeconds: string;
+}
+
+/** The length's field name in the card's problems (and the API's pointer under `/value`). */
+export const PROFILE_VIDEO_SECONDS_FIELD = 'maxSeconds';
+
+export function profileVideoFormOf(value: AppConfig['profile.video'], plain: (n: number) => string): ProfileVideoForm {
+  return { enabled: value.enabled, maxSeconds: plain(value.maxSeconds) };
+}
+
+export function profileVideoCheck(form: ProfileVideoForm): { value: AppConfig['profile.video'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds;
+  const seconds = inRange(problems, PROFILE_VIDEO_SECONDS_FIELD, form.maxSeconds, min, max);
+  return seconds === null ? { value: null, problems } : { value: { enabled: form.enabled, maxSeconds: seconds }, problems };
+}
+
 // ─── Automatic spam detectors ─────────────────────────────────────────────
 
 /**

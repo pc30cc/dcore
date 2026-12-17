@@ -28,6 +28,8 @@ export const statsLiveSnapshotSchema = z.object({
     callsAnswered: int,
     reports: int,
     photos: int,
+    /** Profile videos waiting for a human; null in a snapshot written before it was recorded. */
+    videos: int.nullable().default(null),
     texts: int,
     reportsOpen: int,
     reportsUrgent: int,

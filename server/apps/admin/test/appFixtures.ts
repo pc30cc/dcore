@@ -21,6 +21,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'chat.nudge'
   | 'deck.quick_pass_ms'
   | 'profile.links'
+  | 'profile.video'
   | 'limits.rates'
   | 'legal.versions'
   | 'safety.child_safety_contact'
@@ -48,6 +49,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   'chat.nudge': { enabled: true, afterHours: 24 },
   'deck.quick_pass_ms': 1500,
   'profile.links': { instagram: true, spotify: true },
+  'profile.video': { enabled: false, maxSeconds: 15 },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,

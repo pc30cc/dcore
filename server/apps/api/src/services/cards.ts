@@ -1,5 +1,5 @@
 import { deckFilterOf, filterApplies, gender, intention, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
-import { photoVariantUrl, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
+import { photoVariantUrl, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
 /**
@@ -10,7 +10,9 @@ import type { CityIndex } from './cities.js';
  * signed CDN links of the approved photos. The internal `hd` and `so` are
  * read and never sent: no distance with `hd`, no "active recently" without
  * `so`. A photo without a link (no CDN configured) is left out rather than
- * sent without one.
+ * sent without one. The approved video (`vd`) is shown only while the
+ * catalogue's `profile.video` switch is on and a CDN signs its links: the
+ * switch hides every video at once, the rows and files stay.
  */
 
 /** Cards are shown full screen: the largest variant. */
@@ -33,6 +35,8 @@ export interface CardExtras {
 export interface CardCatalogue {
   fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined }>;
   promptsById: ReadonlyMap<number, { active: boolean }>;
+  /** The switches a card follows; without them no video is shown. */
+  app?: { readonly 'profile.video': { readonly enabled: boolean } } | undefined;
 }
 
 export interface CardRenderer {
@@ -62,6 +66,16 @@ export function cardDistance(card: CardSource, km: number | null | undefined): P
   return card.hd !== true && km !== undefined && km !== null && Number.isFinite(km) ? shownDistance(km) : undefined;
 }
 
+/** The card's video as a viewer gets it: approved, the switch on, signed links; otherwise none. */
+export function cardVideo(deps: Pick<CardRenderer, 'media' | 'catalogue'>, publicId: string, card: CardSource): ProfileCard['video'] {
+  const vd = card.vd;
+  if (!vd || deps.catalogue?.app?.['profile.video'].enabled !== true) return undefined;
+  if (vd.w <= 0 || vd.h <= 0 || vd.ms <= 0) return undefined;
+  const urls = profileVideoUrls(deps.media, publicId, vd.id);
+  if (!urls) return undefined;
+  return { url: urls.url, posterUrl: urls.posterUrl, w: vd.w, h: vd.h, durationMs: vd.ms, ...(vd.bh ? { blurhash: vd.bh } : {}) };
+}
+
 export function renderCard(
   deps: CardRenderer,
   userId: string,
@@ -80,6 +94,7 @@ export function renderCard(
   const age = cardAge(card);
   const distance = cardDistance(card, extras.km);
   const publicId = deps.publicIds.user.encode(userId);
+  const video = cardVideo(deps, publicId, card);
   return {
     id: publicId,
     v: card.v,
@@ -97,6 +112,7 @@ export function renderCard(
     ...(extras.likesYou || extras.superliked ? { likesYou: true as const } : {}),
     ...(extras.superliked ? { superliked: true as const } : {}),
     photos,
+    ...(video ? { video } : {}),
     prompts: card.prompts.flatMap((p) => {
       if (deps.catalogue && deps.catalogue.promptsById.get(p.p)?.active !== true) return [];
       // A voice prompt is shown only with a link to its recording (none without a CDN).

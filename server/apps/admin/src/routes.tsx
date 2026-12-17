@@ -12,6 +12,7 @@ import {
   HostsPage,
   Loading,
   PhotoQueuePage,
+  VideoQueuePage,
   PlanEditorPage,
   PlansPage,
   ProductsPage,
@@ -85,6 +86,7 @@ export const routes: RouteObject[] = [
       ...(
         [
           ['moderation/photos', 'moderation.read', <PhotoQueuePage key="photos" />],
+          ['moderation/videos', 'moderation.read', <VideoQueuePage key="videos" />],
           ['moderation/texts', 'moderation.read', <TextQueuePage key="texts" />],
           ['moderation/reports', 'reports.read', <ReportsPage key="reports" />],
           ['moderation/reports/:id', 'reports.read', <ReportPage key="report" />],

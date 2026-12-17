@@ -51,6 +51,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/photos/{photoId}/complete', '202', true],
   ['PUT', '/v1/me/photos/order', '200', true],
   ['DELETE', '/v1/me/photos/{photoId}', '204', false],
+  ['POST', '/v1/me/video', '201', true],
+  ['POST', '/v1/me/video/{videoId}/complete', '202', true],
+  ['DELETE', '/v1/me/video', '204', false],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],
   // §3.6
@@ -182,6 +185,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/users/search', '200', true],
   ['GET', '/v1/admin/users/{id}', '200', true],
   ['GET', '/v1/admin/users/{id}/photos', '200', true],
+  ['GET', '/v1/admin/users/{id}/video', '200', true],
   ['GET', '/v1/admin/users/{id}/reports', '200', true],
   ['GET', '/v1/admin/users/{id}/moderation', '200', true],
   ['GET', '/v1/admin/users/{id}/purchases', '200', true],
@@ -223,6 +227,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/moderation/photos', '200', true],
   ['POST', '/v1/admin/moderation/photos/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/photos/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/videos', '200', true],
+  ['POST', '/v1/admin/moderation/videos/{id}/approve', '200', true],
+  ['POST', '/v1/admin/moderation/videos/{id}/reject', '200', true],
   ['GET', '/v1/admin/reports', '200', true],
   ['GET', '/v1/admin/reports/{id}', '200', true],
   ['POST', '/v1/admin/reports/{id}/evidence', '200', true],

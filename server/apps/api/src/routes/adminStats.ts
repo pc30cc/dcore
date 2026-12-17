@@ -198,6 +198,7 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
     queues: snapshot
       ? {
           photos: cap(snapshot.db.photos, 10_000),
+          videos: snapshot.db.videos === null ? null : cap(snapshot.db.videos, 10_000),
           texts: cap(snapshot.db.texts, 10_000),
           reports: cap(snapshot.db.reportsOpen, 10_000),
           urgentReports: cap(snapshot.db.reportsUrgent, 10_000),

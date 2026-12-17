@@ -53,6 +53,8 @@ const catalogue = {
   store_not_supported: [403, 'Not available in this store'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
+  /** The profile video is switched off (app_config `profile.video`): no new upload; deleting one stays open. */
+  profile_video_off: [403, 'Profile video is off'],
   // 404
   /** An invite code that names nobody (or invites are off). */
   referral_code_unknown: [404, 'Invite code not found'],

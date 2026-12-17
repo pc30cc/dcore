@@ -19,7 +19,7 @@ import {
   type AdminSession,
   type SignedIn,
 } from './adminSupport.js';
-import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedTexts } from './moderationSupport.js';
+import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedTexts, seedVideo } from './moderationSupport.js';
 import { SoftAuthenticator, seedPasskey } from './passkeySupport.js';
 import { seedPurchase, type SeededPurchase } from './revenueSupport.js';
 import { createStorage, recordTest, s3Member, setState, snapshotHas, storageMember } from './storageSupport.js';
@@ -80,6 +80,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let reviewEditor: AdminSession;
   // The starter terms' own moderator, for the same reason.
   let termsEditor: AdminSession;
+  /** The profile video decisions' own session: the superadmin's requests per minute are spent by the rest. */
+  let videoEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -105,6 +107,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     backupsEditor = await adminAs(h, 'superadmin');
     reviewEditor = await adminAs(h, 'superadmin');
     termsEditor = await adminAs(h, 'moderator');
+    videoEditor = await adminAs(h, 'moderator');
     await installTableDigest(db);
   }, 120_000);
 
@@ -555,6 +558,14 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/moderation/photos/{id}/reject': {
       actions: ['photo.reject'],
       prepare: async () => send('POST', `/v1/admin/moderation/photos/${await seedPhoto(h, (await person()).id, { status: 2 })}/reject`, { reason: 'nudity' }),
+    },
+    'POST /v1/admin/moderation/videos/{id}/approve': {
+      actions: ['video.approve'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/videos/${await seedVideo(h, (await person()).id)}/approve`),
+    },
+    'POST /v1/admin/moderation/videos/{id}/reject': {
+      actions: ['video.reject'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/videos/${await seedVideo(h, (await person()).id)}/reject`, { reason: 'nudity' }),
     },
     'POST /v1/admin/reports/{id}/evidence': { actions: ['report.view_chat'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/evidence`) },
     'POST /v1/admin/reports/{id}/evidence/{messageId}/recording': {

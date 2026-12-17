@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { localeSchema } from '../locale.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
+import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
 import { templateIdSchema } from '../templates.js';
 import { campaignLinkSchema } from './adminGrowth.js';
 import { appStoreNameSchema, httpUrl, timeSchema } from './common.js';
@@ -226,5 +227,7 @@ export const configSchema = z.object({
   safety: safetyConfigSchema,
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
   profileLinks: profileLinksSwitchSchema,
+  /** The profile's short video (app_config `profile.video`); off when the document predates it. */
+  profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
 });
 export type Config = z.infer<typeof configSchema>;

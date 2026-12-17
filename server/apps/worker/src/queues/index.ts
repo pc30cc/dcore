@@ -12,6 +12,7 @@ import { pushQueue } from './push.js';
 import { safetyQueue } from './safety.js';
 import { statsQueue } from './stats.js';
 import { systemQueue } from './system.js';
+import { videoQueue } from './video.js';
 import type { QueueDefinition } from './types.js';
 
 /**
@@ -23,6 +24,7 @@ export function defaultQueues(config: WorkerConfig): QueueDefinition[] {
   return [
     systemQueue,
     photoQueue(config.photos.concurrency),
+    videoQueue(),
     accountQueue(),
     deckQueue(),
     pushQueue,
@@ -73,6 +75,9 @@ export * from './photo.js';
 export * from './push.js';
 export * from './safety.js';
 export * from './system.js';
+export * from './video.js';
+export * from '../video/pipeline.js';
+export * from '../video/tools.js';
 export * from './types.js';
 
 // dashboard

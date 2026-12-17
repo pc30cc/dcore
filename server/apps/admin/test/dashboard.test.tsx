@@ -142,6 +142,7 @@ describe('the dashboard', () => {
     renderPanel('/', liveApi());
     const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ }).getAttribute('href')).toBe('/moderation/photos');
+    expect(within(card).getByRole('link', { name: /Videos/ }).getAttribute('href')).toBe('/moderation/videos');
     expect(within(card).getByRole('link', { name: /Texts/ }).getAttribute('href')).toBe('/moderation/texts');
     // No reports.read, no appeals.read: plain rows.
     expect(within(card).queryByRole('link', { name: /Open reports/ })).toBeNull();
@@ -154,6 +155,15 @@ describe('the dashboard', () => {
     // A row without a link keeps the chevron's place, so its count lines up with the linked rows'.
     const rows = within(card).getAllByRole('listitem');
     for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
+  });
+
+  it('leaves the video row out while the snapshot has no video count (an older worker wrote it)', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    renderPanel('/', liveApi(() => ({ ...answer, queues: { ...answer.queues, videos: null } })));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByRole('link', { name: /Photos/ })).toBeTruthy();
+    expect(within(card).queryByText('Videos')).toBeNull();
   });
 
   /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */

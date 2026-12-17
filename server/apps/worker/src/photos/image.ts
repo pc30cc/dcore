@@ -16,7 +16,7 @@ import sharp from 'sharp';
 export const MIN_SHORT_SIDE = 320;
 /** photos.width and height are smallints; no phone takes pictures this wide. */
 export const MAX_SIDE = 16_384;
-const WEBP_QUALITY = 80;
+export const WEBP_QUALITY = 80;
 
 export type UnreadableReason = 'format' | 'decode' | 'too_large' | 'too_small';
 
@@ -111,6 +111,20 @@ export function hammingDistance(a: bigint, b: bigint): number {
   return n;
 }
 
+/** The blurhash placeholder of the picture `open` reads (`width` and `height` upright, for its aspect). */
+export async function blurhashOf(open: () => ReturnType<typeof sharp>, width: number, height: number): Promise<string> {
+  const bw = width >= height ? 32 : Math.max(8, Math.round((32 * width) / height));
+  const bh = width >= height ? Math.max(8, Math.round((32 * height) / width)) : 32;
+  const small = await open().resize(bw, bh, { fit: 'fill' }).flatten({ background: '#ffffff' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return encodeBlurhash(
+    new Uint8ClampedArray(small.data.buffer, small.data.byteOffset, small.data.length),
+    small.info.width,
+    small.info.height,
+    width >= height ? 4 : 3,
+    width >= height ? 3 : 4,
+  );
+}
+
 export interface ProcessOptions {
   /** Pixels (width x height) refused undecoded. */
   maxPixels: number;
@@ -145,16 +159,7 @@ export async function processImage(input: Uint8Array, options: ProcessOptions): 
         return { size, body: data, width: info.width, height: info.height } satisfies PhotoVariant;
       }),
     );
-    const bw = width >= height ? 32 : Math.max(8, Math.round((32 * width) / height));
-    const bh = width >= height ? Math.max(8, Math.round((32 * height) / width)) : 32;
-    const small = await open().resize(bw, bh, { fit: 'fill' }).flatten({ background: '#ffffff' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const blurhash = encodeBlurhash(
-      new Uint8ClampedArray(small.data.buffer, small.data.byteOffset, small.data.length),
-      small.info.width,
-      small.info.height,
-      width >= height ? 4 : 3,
-      width >= height ? 3 : 4,
-    );
+    const blurhash = await blurhashOf(open, width, height);
     const grey = await open().resize(N, N, { fit: 'fill' }).flatten({ background: '#ffffff' }).toColourspace('b-w').raw().toBuffer({ resolveWithObject: true });
     const samples = grey.info.channels === 1 ? grey.data : Uint8Array.from({ length: N * N }, (_, i) => grey.data[i * grey.info.channels]!);
     return { width, height, variants, blurhash, phash: perceptualHash(new Uint8Array(samples)) };

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { distanceUnits } from '../appConfig.js';
 import { consentKind, legalConsentKinds, profileReviewState } from '../codes.js';
+import { PROFILE_VIDEO_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, PROFILE_VIDEO_MIN_MS, profileVideoMaxMs } from '../profileVideo.js';
 import {
   accountStatusSchema,
   appStoreNameSchema,
@@ -14,6 +15,7 @@ import {
   moderationActionSchema,
   notificationPrefsSchema,
   ownProfileSchema,
+  ownVideoSchema,
   preferencesSchema,
   publicUidSchema,
   settingsSchema,
@@ -146,6 +148,36 @@ export const voicePromptTicketSchema = z.object({
   upload: uploadTargetSchema,
 });
 export type VoicePromptTicket = z.infer<typeof voicePromptTicketSchema>;
+
+/**
+ * The profile's short video: `POST /v1/me/video` hands out a presigned PUT
+ * for one MP4 (its size and declared length bound what the server takes;
+ * the length's upper end follows the switch's `maxSeconds`, see
+ * {@link profileVideoMaxMs}), the app uploads it, then
+ * `POST /v1/me/video/:videoId/complete` replaces the account's video with it
+ * and queues its processing.
+ */
+export const profileVideoUploadSchema = z.object({
+  mime: z.literal('video/mp4'),
+  bytes: z.number().int().min(1).max(PROFILE_VIDEO_MAX_BYTES),
+  durationMs: z
+    .number()
+    .int()
+    .min(PROFILE_VIDEO_MIN_MS)
+    .max(profileVideoMaxMs(PROFILE_VIDEO_MAX_SECONDS.max)),
+});
+export type ProfileVideoUpload = z.infer<typeof profileVideoUploadSchema>;
+
+export const profileVideoTicketSchema = z.object({
+  videoId: idSchema,
+  upload: uploadTargetSchema,
+});
+export type ProfileVideoTicket = z.infer<typeof profileVideoTicketSchema>;
+
+export const profileVideoParamsSchema = z.object({ videoId: idSchema });
+
+export const profileVideoCompletedSchema = z.object({ video: ownVideoSchema });
+export type ProfileVideoCompleted = z.infer<typeof profileVideoCompletedSchema>;
 
 /**
  * A prompt in a position: a text prompt takes `answer`, a voice prompt

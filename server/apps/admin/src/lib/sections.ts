@@ -14,6 +14,7 @@ import {
   Type,
   UserCog,
   Users,
+  Video,
   type LucideIcon,
 } from 'lucide-react';
 import type { MessageKey } from '@/i18n/messages';
@@ -44,6 +45,7 @@ export interface SectionGroup {
 /** The moderation pages, in the order `/moderation` picks the first one an admin may open. */
 export const moderationSections: readonly Section[] = [
   { path: 'moderation/photos', label: 'nav.photos', icon: ImageIcon, permission: 'moderation.read' },
+  { path: 'moderation/videos', label: 'nav.videos', icon: Video, permission: 'moderation.read' },
   { path: 'moderation/texts', label: 'nav.texts', icon: Type, permission: 'moderation.read' },
   ...app.reviewSections,
   { path: 'moderation/reports', label: 'nav.reports', icon: Flag, permission: 'reports.read' },

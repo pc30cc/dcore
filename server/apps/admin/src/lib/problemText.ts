@@ -35,6 +35,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   processing: 'photos.processing',
   stale: 'texts.stale',
   lifted: 'appeals.lifted',
+  files_gone: 'videos.filesGone',
   account_not_editable: 'basics.error.notEditable',
   self_change: 'admins.error.self',
   last_owner: 'admins.error.lastOwner',
@@ -387,6 +388,12 @@ export function fieldText(code: string, t: Translate, pointer = ''): string | nu
 export function conflictText(error: ApiError, t: Translate): string | null {
   if (error.code !== 'conflict' || error.reason === undefined || !Object.hasOwn(CONFLICT_TEXT, error.reason)) return null;
   return t(CONFLICT_TEXT[error.reason as AdminConflictReason]);
+}
+
+/** A 409 of a profile video's decision: "still processing" in the video's words, the rest as {@link conflictText}. */
+export function videoConflictText(error: ApiError, t: Translate): string | null {
+  if (error.code === 'conflict' && error.reason === 'processing') return t('videos.processing');
+  return conflictText(error, t);
 }
 
 /** The panel's names of permissions, as a list in the panel's language. */

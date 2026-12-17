@@ -4,7 +4,7 @@ import { defineQuery } from './define.js';
 /**
  * What an account's data export reads (the worker's `account/export` job): a
  * few keyset reads, never on a request path. Only the person's own data:
- * their account, profile, photos and voice prompts (the rows; the files come
+ * their account, profile, photos, voice prompts and profile video (the rows; the files come
  * from the media bucket), their social profile, the warnings, suspensions
  * and bans they were shown (never a shadowban) with their appeals, whom they
  * blocked, the reports they filed (never whom they named, never the
@@ -29,11 +29,18 @@ export interface ExportVoicePromptRow {
   audioMt: number;
 }
 
+/** The profile video: `pv/<owner>/<id>.mp4` in the media bucket while it waits or is approved (status 2 or 3). */
+export interface ExportVideoRow {
+  id: string;
+  status: number;
+}
+
 export interface ExportAccountRow {
   status: number;
   /**
    * The document of the person's own data: account, profile, fields, prompts,
-   * preferences, consents, conversations, purchases, `social` (purposes as
+   * preferences, consents, conversations, purchases, `video` (its status,
+   * length and upload time; null without one), `social` (purposes as
    * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
    * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
    * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
@@ -43,13 +50,14 @@ export interface ExportAccountRow {
   data: Record<string, unknown>;
   photos: ExportPhotoRow[];
   voicePrompts: ExportVoicePromptRow[];
+  video: ExportVideoRow | null;
   /** The ids of every conversation the person had (for their messages). */
   conversationIds: string[];
 }
 
 /** The account's own data in one statement; null for an account that is gone (deleted or purged). */
 export const exportAccount = defineQuery({ name: 'dataExport.account', statements: 1 }, async (db, userId: string): Promise<ExportAccountRow | null> => {
-  const row = await maybeOne<{ status: number; data: Record<string, unknown>; photos: ExportPhotoRow[]; voice_prompts: ExportVoicePromptRow[]; conversation_ids: string[] }>(
+  const row = await maybeOne<{ status: number; data: Record<string, unknown>; photos: ExportPhotoRow[]; voice_prompts: ExportVoicePromptRow[]; video: ExportVideoRow | null; conversation_ids: string[] }>(
     db,
     sql`SELECT u.status,
                jsonb_build_object(
@@ -96,6 +104,9 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                ORDER BY w.id), '[]'::jsonb)
                               FROM wallet_ledger w WHERE w.user_id = u.id)
                ) || jsonb_build_object(
+                 'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
+                              'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
+                             FROM profile_videos pv WHERE pv.user_id = u.id),
                  'social', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                'purposes', sp.purposes, 'line', sp.line, 'onMap', sp.on_map, 'updatedAt', sp.updated_at))
                               FROM social_profiles sp WHERE sp.user_id = u.id),
@@ -127,12 +138,13 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                (SELECT coalesce(jsonb_agg(jsonb_build_object('position', x.position, 'audioId', x.audio_id::text, 'audioMt', x.audio_mt)
                                  ORDER BY x.position), '[]'::jsonb)
                   FROM profile_prompts x WHERE x.user_id = u.id AND x.audio_id IS NOT NULL) AS voice_prompts,
+               (SELECT jsonb_build_object('id', pv.id::text, 'status', pv.status) FROM profile_videos pv WHERE pv.user_id = u.id) AS video,
                ARRAY(SELECT m.id::text FROM matches m WHERE m.user_lo = u.id OR m.user_hi = u.id ORDER BY m.id) AS conversation_ids
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status NOT IN (7, 8)`,
   );
   if (!row) return null;
-  return { status: row.status, data: row.data, photos: row.photos, voicePrompts: row.voice_prompts, conversationIds: row.conversation_ids };
+  return { status: row.status, data: row.data, photos: row.photos, voicePrompts: row.voice_prompts, video: row.video, conversationIds: row.conversation_ids };
 });
 
 export interface ExportMessageRow {

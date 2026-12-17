@@ -6,7 +6,7 @@ import type { Locale } from '@app/shared';
  * reasons, text rejection reasons and moderation reasons. The panel
  * overrides any of them per brand and locale with an i18n string
  * (`catalog.intention.<key>`, `catalog.report.<key>`,
- * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `text.reject.<code>`,
+ * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `video.reject.<code>`, `text.reject.<code>`,
  * `moderation.reason.<code>`).
  */
 
@@ -63,6 +63,26 @@ export const photoRejectLabels: Readonly<Record<number, Texts>> = {
   7: { en: 'Only adults may appear in photos.', fa: 'در عکس‌ها فقط بزرگسالان می‌توانند باشند.', tr: 'Fotoğraflarda yalnızca yetişkinler yer alabilir.' },
   8: { en: 'This file could not be read as a photo. Try another one.', fa: 'این فایل به‌عنوان عکس خوانده نشد. عکس دیگری را امتحان کنید.', tr: 'Bu dosya fotoğraf olarak okunamadı. Başka bir tane deneyin.' },
   9: { en: 'This photo was not approved.', fa: 'این عکس تأیید نشد.', tr: 'Bu fotoğraf onaylanmadı.' },
+};
+
+/**
+ * Profile video rejection reasons (profile_videos.reject_reason: photoRejectReason
+ * codes, never 1); codes without their own text use 0.
+ */
+export const videoRejectLabels: Readonly<Record<number, Texts>> = {
+  0: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
+  2: { en: 'Nudity or sexual content is not allowed.', fa: 'برهنگی یا محتوای جنسی مجاز نیست.', tr: 'Çıplaklık veya cinsel içerik yasaktır.' },
+  3: { en: 'Violent content is not allowed.', fa: 'محتوای خشونت‌آمیز مجاز نیست.', tr: 'Şiddet içeren içerik yasaktır.' },
+  4: { en: 'Text, contact details or links are not allowed in videos.', fa: 'متن، راه تماس یا پیوند در ویدیو مجاز نیست.', tr: 'Videolarda yazı, iletişim bilgisi veya bağlantı olamaz.' },
+  5: { en: 'This video seems to belong to someone else.', fa: 'به نظر می‌رسد این ویدیو متعلق به شخص دیگری است.', tr: 'Bu video başka birine ait görünüyor.' },
+  6: { en: 'The video is too blurry or too small.', fa: 'ویدیو بیش از حد تار یا کوچک است.', tr: 'Video çok bulanık veya çok küçük.' },
+  7: { en: 'Only adults may appear in videos.', fa: 'در ویدیوها فقط بزرگسالان می‌توانند باشند.', tr: 'Videolarda yalnızca yetişkinler yer alabilir.' },
+  8: {
+    en: 'This file could not be read as a video, or it is too long. Try another one.',
+    fa: 'این فایل به‌عنوان ویدیو خوانده نشد یا بیش از حد طولانی است. ویدیوی دیگری را امتحان کنید.',
+    tr: 'Bu dosya video olarak okunamadı veya çok uzun. Başka bir tane deneyin.',
+  },
+  9: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
 };
 
 /**

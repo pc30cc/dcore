@@ -36,6 +36,7 @@ import {
   meSchema,
   travelResultSchema,
   moderationHistorySchema,
+  profileVideoTicketSchema,
   restoredAccountSchema,
   reviewResubmitSchema,
 } from './me.js';
@@ -88,6 +89,8 @@ export const responseSchemas = {
   'me-review': meSchema,
   'review-resubmit': reviewResubmitSchema,
   'own-profile': ownProfileSchema,
+  /** The own profile with its short video waiting for review. */
+  'own-profile-video': ownProfileSchema,
   settings: settingsSchema,
   preferences: preferencesSchema,
   notifications: notificationPrefsSchema,
@@ -97,6 +100,8 @@ export const responseSchemas = {
   consents: consentListSchema,
   'photo-upload': photoUploadTicketSchema,
   'photo-complete': photoCompletedSchema,
+  /** `POST /v1/me/video`: the upload ticket of a profile video. */
+  'video-upload': profileVideoTicketSchema,
   deletion: deletionScheduledSchema,
   'deletion-preflight': deletionPreflightSchema,
   'public-deletion-start': publicDeletionChallengeSchema,
@@ -107,6 +112,8 @@ export const responseSchemas = {
   'profile-card': profileCardSchema,
   /** `GET /v1/profiles/:publicUid` between two people with an active conversation: the card with `links`. */
   'profile-card-links': openedProfileCardSchema,
+  /** A card with its approved short video. */
+  'profile-card-video': profileCardSchema,
   'deck-page': deckPageSchema,
   'swipes-result': swipesResponseSchema,
   'likes-page': likesPageSchema,

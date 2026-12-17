@@ -9,6 +9,10 @@
       "status": "rejected",
       "rejectReason": "A face must be visible."
     },
+    "video": {
+      "id": "1287390234923410240",
+      "status": "approved"
+    },
     "textState": "approved",
     "review": {
       "state": "needs_changes",

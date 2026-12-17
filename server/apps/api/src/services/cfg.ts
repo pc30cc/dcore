@@ -566,6 +566,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         // The same numbers for everyone: the app picks the phone's country.
         safety: app['safety.emergency'],
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
+        profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.
       const checked = configSchema.parse(document);

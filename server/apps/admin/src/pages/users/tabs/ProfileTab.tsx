@@ -27,6 +27,7 @@ import { ReferralCard } from '../ReferralCard';
 import { SectionCard } from '../SectionCard';
 import { SocialCard } from '../SocialCard';
 import { PhotosTab } from './PhotosTab';
+import { VideoCard } from './VideoCard';
 
 const stateVariant: Readonly<Record<TextState, 'success' | 'warning' | 'destructive'>> = { checking: 'warning', approved: 'success', rejected: 'destructive' };
 
@@ -39,7 +40,7 @@ function StateBadge({ state }: { state: TextState }) {
   );
 }
 
-/** The profile tab: the texts with their states and decisions, the photos, and the account's details. */
+/** The profile tab: the texts with their states and decisions, the photos, the profile video, and the account's details. */
 export function ProfileTab({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
   const { me } = useSession();
@@ -122,6 +123,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
         <SectionCard icon={Images} title={t('user.section.photos')}>
           <PhotosTab user={user} />
         </SectionCard>
+        <VideoCard user={user} />
       </div>
       <div className="contents lg:grid lg:content-start lg:gap-6">
         {user.standing.length > 0 && (

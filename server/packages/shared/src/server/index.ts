@@ -47,6 +47,7 @@ export * from './media/cdn.js';
 export * from './media/layout.js';
 export * from './media/placeholder.js';
 export * from './media/store.js';
+export * from './media/profileVideos.js';
 export * from './media/voicePrompts.js';
 export * from './net/clientIp.js';
 export * from './origins/index.js';

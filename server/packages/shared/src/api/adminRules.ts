@@ -190,6 +190,8 @@ export const auditActions = [
   'text.reject',
   'photo.approve',
   'photo.reject',
+  'video.approve',
+  'video.reject',
   'report.view_chat',
   'report.listen_recording',
   'report.view_photo',

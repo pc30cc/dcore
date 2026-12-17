@@ -309,5 +309,9 @@
   "profileLinks": {
     "instagram": true,
     "spotify": true
+  },
+  "profileVideo": {
+    "enabled": true,
+    "maxSeconds": 15
   }
 }
