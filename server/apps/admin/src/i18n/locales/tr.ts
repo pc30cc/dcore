@@ -1102,6 +1102,10 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'language.label': 'Dil',
   'notFound.title': 'Sayfa bulunamadı',
   'notFound.back': 'Panoya dön',
+  'routeError.title': 'Bu sayfa açılamadı',
+  'routeError.body': 'Sayfa gösterilirken bir sorun oluştu. Sayfayı yeniden yükleyin; tekrar ederse ekibe bildirin.',
+  'routeError.newVersion': 'Panelin daha yeni bir sürümü kuruldu. Kullanmak için sayfayı yeniden yükleyin.',
+  'routeError.reload': 'Yeniden yükle',
 
   // Moderation: queues, reports, holds, appeals
   'queue.approve': 'Onayla',

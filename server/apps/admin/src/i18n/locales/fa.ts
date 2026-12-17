@@ -1101,6 +1101,10 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'language.label': 'زبان',
   'notFound.title': 'صفحه پیدا نشد',
   'notFound.back': 'بازگشت به داشبورد',
+  'routeError.title': 'این صفحه باز نشد',
+  'routeError.body': 'هنگام نمایش این صفحه مشکلی پیش آمد. صفحه را دوباره بارگذاری کنید؛ اگر تکرار شد به تیم خبر دهید.',
+  'routeError.newVersion': 'نسخه‌ی تازه‌تری از پنل نصب شده است. برای استفاده از آن صفحه را دوباره بارگذاری کنید.',
+  'routeError.reload': 'بارگذاری دوباره',
 
   // Moderation: queues, reports, holds, appeals
   'queue.approve': 'تأیید',

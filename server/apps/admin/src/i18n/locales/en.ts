@@ -1105,6 +1105,10 @@ export const en = {
   'language.label': 'Language',
   'notFound.title': 'Page not found',
   'notFound.back': 'Back to the dashboard',
+  'routeError.title': 'This page could not open',
+  'routeError.body': 'Something went wrong while showing it. Reload the page; if it keeps happening, tell the team.',
+  'routeError.newVersion': 'A newer version of the panel was installed. Reload to use it.',
+  'routeError.reload': 'Reload',
 
   // Moderation: queues, reports, holds, appeals
   'queue.approve': 'Approve',
