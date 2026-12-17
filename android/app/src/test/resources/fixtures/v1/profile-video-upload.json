@@ -1,0 +1,11 @@
+{
+  "videoId": "1287390234923420017",
+  "upload": {
+    "url": "https://uploads.example.com/v/1287390234923420017?X-Amz-Signature=abc",
+    "method": "PUT",
+    "headers": {
+      "Content-Type": "video/mp4"
+    },
+    "expiresAt": "2026-12-17T10:14:03.120Z"
+  }
+}

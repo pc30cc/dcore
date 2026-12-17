@@ -146,6 +146,10 @@ import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
 import app.core.model.VoicePromptTicket
 import app.core.model.VoicePromptUpload
+import app.core.model.OwnVideo
+import app.core.model.ProfileVideoCompleted
+import app.core.model.ProfileVideoTicket
+import app.core.model.ProfileVideoUpload
 import app.core.storage.SessionStore
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
@@ -404,6 +408,26 @@ class HttpServerApi(
     override suspend fun deletePhoto(photoId: Id) =
         client.sendNoContent<Unit>(
             "me.photos.delete", HttpMethod.Delete, "v1/me/photos/${seg(photoId)}", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun startProfileVideo(request: ProfileVideoUpload): ProfileVideoTicket =
+        client.send(
+            "me.video.start", HttpMethod.Post, "v1/me/video",
+            request, ProfileVideoUpload.serializer(), ProfileVideoTicket.serializer(),
+            // A ticket not used is swept by the server.
+            Idempotency.NONE,
+        ).value
+
+    override suspend fun completeProfileVideo(videoId: Id): OwnVideo =
+        client.post(
+            "me.video.complete", "v1/me/video/${seg(videoId)}/complete", ProfileVideoCompleted.serializer(),
+            // Completing the same id again answers the video as it is.
+            Idempotency.KEYED,
+        ).value.video
+
+    override suspend fun deleteProfileVideo() =
+        client.sendNoContent<Unit>(
+            "me.video.delete", HttpMethod.Delete, "v1/me/video", null, null, Idempotency.IDEMPOTENT,
         )
 
     override suspend fun profile(id: PublicUid): ProfileCard =

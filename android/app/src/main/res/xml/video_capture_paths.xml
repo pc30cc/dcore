@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folder the camera app is lent a file in (TransformerClips.CAPTURE_FOLDER). -->
+<paths>
+    <cache-path name="captures" path="video-capture/" />
+</paths>

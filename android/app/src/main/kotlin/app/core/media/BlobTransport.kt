@@ -6,7 +6,9 @@ import app.core.net.ApiError
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.onUpload
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
@@ -16,11 +18,17 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.readByteArray
+import java.io.File
 
 /**
  * Where an upload's bytes go, and a recording's come from: the presigned URL
@@ -35,6 +43,17 @@ interface BlobTransport {
      * failure ([ApiError.Network] when there was no answer).
      */
     suspend fun put(target: UploadTarget, body: ByteArray, contentType: String, onProgress: (Float) -> Unit = {})
+
+    /**
+     * Sends the file at [file] as [put] sends bytes. This default reads it
+     * whole; [HttpBlobTransport] streams it from the disk, with no limit on
+     * the whole request (a large file on a slow uplink takes as long as it
+     * takes), only on a connection that stops moving.
+     */
+    suspend fun putFile(target: UploadTarget, file: File, contentType: String, onProgress: (Float) -> Unit = {}) {
+        val body = withContext(Dispatchers.IO) { file.readBytes() }
+        put(target, body, contentType, onProgress)
+    }
 
     /**
      * The bytes at a presigned GET [url], at most [maxBytes] (a longer body
@@ -52,7 +71,7 @@ class HttpBlobTransport(engine: HttpClientEngine) : BlobTransport {
             connectTimeoutMillis = 15_000
             // A slow uplink moves a 1-2 MB photo in well under this.
             requestTimeoutMillis = 120_000
-            socketTimeoutMillis = 30_000
+            socketTimeoutMillis = SOCKET_TIMEOUT_MS
         }
     }
 
@@ -87,6 +106,55 @@ class HttpBlobTransport(engine: HttpClientEngine) : BlobTransport {
         onProgress(1f)
     }
 
+    override suspend fun putFile(target: UploadTarget, file: File, contentType: String, onProgress: (Float) -> Unit) {
+        val type = target.headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: contentType
+        val length = withContext(Dispatchers.IO) { file.length() }
+        val body = object : OutgoingContent.WriteChannelContent() {
+            override val contentLength: Long = length
+            override val contentType: ContentType = ContentType.parse(type)
+
+            override suspend fun writeTo(channel: ByteWriteChannel) {
+                withContext(Dispatchers.IO) { file.inputStream() }.use { input ->
+                    val buffer = ByteArray(CHUNK)
+                    while (true) {
+                        val read = withContext(Dispatchers.IO) { input.read(buffer) }
+                        if (read < 0) break
+                        channel.writeFully(buffer, 0, read)
+                    }
+                }
+            }
+        }
+        val answer = try {
+            http.request(target.url) {
+                method = HttpMethod.parse(target.method.uppercase())
+                headers {
+                    target.headers.forEach { (name, value) ->
+                        if (ENGINE_HEADERS.none { it.equals(name, ignoreCase = true) }) append(name, value)
+                    }
+                }
+                setBody(body)
+                timeout {
+                    // Up to 25 MiB: only a socket that stays silent ends it.
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    socketTimeoutMillis = SOCKET_TIMEOUT_MS
+                }
+                onUpload { sent, total ->
+                    val all = total ?: length
+                    if (all > 0) onProgress((sent.toFloat() / all).coerceIn(0f, 1f))
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw ApiError.Network(error)
+        }
+        if (!answer.status.isSuccess()) {
+            runCatching { answer.bodyAsText() }
+            throw ApiError.Http(answer.status.value, Problem(status = answer.status.value, code = null))
+        }
+        onProgress(1f)
+    }
+
     override suspend fun get(url: String, maxBytes: Long): ByteArray {
         val bytes = try {
             http.prepareGet(url).execute { response ->
@@ -109,8 +177,11 @@ class HttpBlobTransport(engine: HttpClientEngine) : BlobTransport {
         return bytes
     }
 
-    private companion object {
-        const val TOO_LARGE = 413
-        val ENGINE_HEADERS = listOf("Content-Type", "Content-Length", "Host", "Transfer-Encoding")
+    internal companion object {
+        /** No byte moving either way for this long ends a request. */
+        const val SOCKET_TIMEOUT_MS = 30_000L
+        private const val TOO_LARGE = 413
+        private const val CHUNK = 64 * 1024
+        private val ENGINE_HEADERS = listOf("Content-Type", "Content-Length", "Host", "Transfer-Encoding")
     }
 }

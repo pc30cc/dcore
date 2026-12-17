@@ -23,6 +23,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -57,6 +61,10 @@ import app.core.feature.card.spotifyKindText
 import app.core.model.Catalog
 import app.core.model.FieldDef
 import app.core.model.OwnProfile
+import app.core.model.ProfileVideoConfig
+import app.core.model.RealtimeEvent
+import app.core.media.VideoClipMaker
+import kotlinx.coroutines.flow.filterIsInstance
 import app.core.model.ProfileLinks
 import app.core.model.ProfileLinksConfig
 import app.core.model.TextState
@@ -121,7 +129,8 @@ internal sealed interface EditSheet : java.io.Serializable {
  * text itself, under the section's own label). Every row opens a sheet that
  * saves it on its own; the bottom of the page fades out under the edge. The
  * grid shows every slot the account may fill, as its count says, with its
- * error and then the photo guide ([PhotoGuide]) under it.
+ * error and then the photo guide ([PhotoGuide]) under it, then the short
+ * video ([VideoSection]) while videos are on or the account has one.
  */
 @Composable
 fun EditProfileRoute(onBack: () -> Unit) {
@@ -129,7 +138,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
     val model: EditProfileModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                EditProfileModel(graph.api, graph.ownPhotos, graph.clock, VoiceAnswers(graph.promptRecorder, graph.promptUploads)) { graph.config.config.value }
+                EditProfileModel(graph.api, graph.ownPhotos, graph.clock, VoiceAnswers(graph.promptRecorder, graph.promptUploads), graph.profileVideo) { graph.config.config.value }
             }
         },
     )
@@ -140,6 +149,17 @@ fun EditProfileRoute(onBack: () -> Unit) {
     val t = AppTheme.template
     val profile = state.profile
     val catalog = config?.catalog ?: Catalog()
+    // A moderation result for the account (a photo, the video): read the profile again.
+    LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
+    // Back in front (from another app, or the screen turned on): what is still being made ready is read again.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.resumed() }
+    // A refusal that cannot be retried was said once; leaving the editor clears it.
+    DisposableEffect(model) {
+        onDispose {
+            val step = graph.profileVideo.state.value.step
+            if (step is VideoStep.Failed && !step.canRetry) graph.profileVideo.dismiss()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(t.colors.bg)) {
         Column(Modifier.fillMaxSize()) {
@@ -148,7 +168,16 @@ fun EditProfileRoute(onBack: () -> Unit) {
                 actions = { if (profile != null) TextAction(brandString(R.string.me_preview), { preview = true }) },
             ) { AppBarTitle(brandString(R.string.me_edit)) }
             when {
-                profile != null -> EditorBody(model, profile, catalog, onOpen = { sheet = it })
+                profile != null -> EditorBody(
+                    model,
+                    profile,
+                    catalog,
+                    videoConfig = config?.profileVideo ?: ProfileVideoConfig(),
+                    configV = config?.v ?: 0L,
+                    clips = graph.videoClips,
+                    playVideo = !preview && sheet == null,
+                    onOpen = { sheet = it },
+                )
                 state.loading -> EditorSkeleton()
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
@@ -188,7 +217,16 @@ internal fun promptsSectionShown(shown: Boolean, answered: Int, max: Int, left: 
     shown || (answered < max && (left || voiceLeft))
 
 @Composable
-internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: Catalog, onOpen: (EditSheet) -> Unit) {
+internal fun EditorBody(
+    model: EditProfileModel,
+    profile: OwnProfile,
+    catalog: Catalog,
+    videoConfig: ProfileVideoConfig = ProfileVideoConfig(),
+    configV: Long = 0,
+    clips: VideoClipMaker? = null,
+    playVideo: Boolean = true,
+    onOpen: (EditSheet) -> Unit,
+) {
     val t = AppTheme.template
     val language = screenLanguage()
     val photos by model.photos.state.collectAsStateWithLifecycle()
@@ -236,6 +274,21 @@ internal fun EditorBody(model: EditProfileModel, profile: OwnProfile, catalog: C
                 val photoError = if (failedToOpen) brandString(R.string.onboarding_photos_open_failed) else photosErrorText(photos)
                 if (photoError != null) HelperLine(photoError, Modifier.padding(top = EditLayout.errorTop), error = true)
                 PhotoGuide(Modifier.padding(top = EditLayout.guideTop))
+                model.video?.let { work ->
+                    val sending by work.state.collectAsStateWithLifecycle()
+                    VideoSection(
+                        video = profile.video,
+                        config = videoConfig,
+                        configV = configV,
+                        work = sending,
+                        clips = clips,
+                        playInline = playVideo,
+                        onAdd = work::add,
+                        onRetry = work::retry,
+                        onDiscard = work::dismiss,
+                        onDelete = model::deleteVideo,
+                    )
+                }
 
                 val spoken = model.voicePrompts()
                 val shown = prompts.isNotEmpty() || spoken.isNotEmpty()

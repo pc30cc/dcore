@@ -81,11 +81,14 @@ class SharedFixturesTest {
         "notifications" to NotificationPrefs.serializer(),
         "otp-start" to OtpChallenge.serializer(),
         "own-profile" to OwnProfile.serializer(),
+        "own-profile-video" to OwnProfile.serializer(),
         "photo-complete" to PhotoCompleted.serializer(),
         "photo-upload" to PhotoUploadTicket.serializer(),
+        "video-upload" to ProfileVideoTicket.serializer(),
         "preferences" to DiscoveryPreferences.serializer(),
         "profile-card" to ProfileCard.serializer(),
         "profile-card-links" to ProfileCard.serializer(),
+        "profile-card-video" to ProfileCard.serializer(),
         "public-deletion-start" to PublicDeletionChallenge.serializer(),
         "realtime-token" to RealtimeToken.serializer(),
         "report" to ReportReceipt.serializer(),
@@ -229,6 +232,21 @@ class SharedFixturesTest {
             val sent = Wire.json.parseToJsonElement(text("requests", name))
             assertEquals(name, sent, roundTrip(requestBodies.getValue(name), sent.toString()))
         }
+    }
+
+    @Test
+    fun theProfileVideoReadsAsTheServerMeantIt() {
+        val own = Wire.json.decodeFromString(OwnProfile.serializer(), text("v1", "own-profile-video")).video!!
+        assertEquals(PhotoStatus.Review, own.status)
+        assertEquals(12_480L, own.durationMs)
+        assertEquals(720 to 1280, own.w to own.h)
+        assertTrue(own.posterUrl!!.isNotBlank() && own.url!!.isNotBlank())
+        val card = Wire.json.decodeFromString(ProfileCard.serializer(), text("v1", "profile-card-video")).video!!
+        assertEquals(9_960L, card.durationMs)
+        assertTrue(card.url.isNotBlank() && card.posterUrl.isNotBlank())
+        val ticket = Wire.json.decodeFromString(ProfileVideoTicket.serializer(), text("v1", "video-upload"))
+        assertEquals("1287390234923410240", ticket.videoId)
+        assertEquals("video/mp4", ticket.upload.headers["Content-Type"])
     }
 
     @Test

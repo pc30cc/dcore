@@ -58,6 +58,9 @@ import app.core.model.CallToken
 import app.core.model.CallsAllowed
 import app.core.model.City
 import app.core.model.Config
+import app.core.model.OwnVideo
+import app.core.model.ProfileVideoTicket
+import app.core.model.ProfileVideoUpload
 import app.core.model.Conversation
 import app.core.model.ConversationPatch
 import app.core.model.ConversationPeer
@@ -354,6 +357,14 @@ class SampleApi(
     private val recordings = mutableMapOf<Id, ByteArray>()
     private val processingSince = mutableMapOf<Id, Long>()
     private var uploadCount = 0
+
+    /** Profile video uploads by video id, as the server's ticket: the size and length asked for, and whether the PUT came. */
+    private class VideoUpload(val bytes: Long, val durationMs: Long, var uploaded: Boolean = false)
+    private val videoUploads = mutableMapOf<Id, VideoUpload>()
+
+    /** When the profile video entered its current state (processing, then review); null once decided. */
+    private var videoSince: Long? = null
+    private var videoCount = 0
     private val toReject = mutableSetOf<Id>()
 
     /** Accepted consents: kind to version. A new account starts with none. */
@@ -1207,6 +1218,7 @@ class SampleApi(
             decided.forEach { processingSince.remove(it) }
             if (profile.photos != before) bumpMe()
         }
+        advanceVideo()
         val waiting = reviewSince
         val current = session
         if (waiting != null && current?.status == AccountStatus.PendingReview && review.state == ReviewState.Waiting && nowMs() - waiting >= REVIEW_MS) {
@@ -1221,6 +1233,38 @@ class SampleApi(
             profile = profile.copy(verified = true)
             bumpMe()
         }
+    }
+
+    /** The profile video: processed a few seconds after it completed, then reviewed (every third one refused). */
+    private fun advanceVideo() {
+        val video = profile.video ?: return
+        val since = videoSince ?: return
+        if (nowMs() - since < PROCESSING_MS) return
+        val made = "https://media.example.com/v/${video.id}"
+        profile = profile.copy(
+            video = when (video.status) {
+                PhotoStatus.Processing -> {
+                    videoSince = nowMs()
+                    video.copy(
+                        status = PhotoStatus.Review,
+                        w = VIDEO_W,
+                        h = VIDEO_H,
+                        blurhash = VIDEO_BLURHASH,
+                        posterUrl = "$made/poster.webp",
+                        url = "$made/720.mp4",
+                    )
+                }
+                PhotoStatus.Review -> {
+                    videoSince = null
+                    if (videoCount % REJECT_VIDEO_EVERY == 0) video.copy(status = PhotoStatus.Rejected, rejectReason = VIDEO_REJECT_REASON) else video.copy(status = PhotoStatus.Approved)
+                }
+                else -> {
+                    videoSince = null
+                    video
+                }
+            },
+        )
+        bumpMe()
     }
 
     private fun meNow(): Me {
@@ -1563,6 +1607,21 @@ class SampleApi(
      */
     override suspend fun put(target: UploadTarget, body: ByteArray, contentType: String, onProgress: (Float) -> Unit) {
         synchronized(_requestLog) { _requestLog += "sample.upload" }
+        if (target.url.contains("/pvu/")) {
+            // A profile video: the size and type its ticket was asked for, before it expires, in a few steps.
+            val id = target.url.substringAfterLast('/').substringBefore('?')
+            for (step in 1..UPLOAD_STEPS) {
+                kotlinx.coroutines.delay(UPLOAD_STEP_MS)
+                onProgress(step.toFloat() / UPLOAD_STEPS)
+            }
+            lock.withLock {
+                val upload = videoUploads[id] ?: throw ApiError.Http(403, Problem(status = 403, code = null))
+                if (target.expiresAt != null && now() > target.expiresAt) throw ApiError.Http(403, Problem(status = 403, code = null))
+                if (body.size.toLong() != upload.bytes || contentType != ProfileVideoUpload.MIME) throw ApiError.Http(403, Problem(status = 403, code = null))
+                upload.uploaded = true
+            }
+            return
+        }
         if (target.url.contains("/m/") || target.url.contains("/vu/")) {
             // A recording or a chat photo: the size and type its ticket was asked for, before it expires.
             val id = target.url.substringAfterLast('/').substringBefore('?')
@@ -1615,6 +1674,49 @@ class SampleApi(
         if (++uploadCount % REJECT_EVERY == 0) toReject += photoId
         bumpMe()
         PhotoProcessing(photoId, upload.position, PhotoStatus.Processing)
+    }
+
+    override suspend fun startProfileVideo(request: ProfileVideoUpload): ProfileVideoTicket = route("me.video.start") {
+        val me = full()
+        val on = configNow(language()).profileVideo
+        if (!on.enabled) fail(403, ProblemCodes.PROFILE_VIDEO_OFF)
+        if (request.mime != ProfileVideoUpload.MIME) fail(415, ProblemCodes.UNSUPPORTED_MEDIA_TYPE)
+        if (request.bytes !in 1..ProfileVideoUpload.MAX_BYTES) fail(413, ProblemCodes.PAYLOAD_TOO_LARGE)
+        if (request.durationMs !in 1..on.maxMs + VIDEO_GRACE_MS) fail(422, ProblemCodes.FIELD_INVALID)
+        val id = nextId()
+        videoUploads[id] = VideoUpload(request.bytes, request.durationMs)
+        ProfileVideoTicket(
+            id,
+            UploadTarget(
+                url = "https://uploads.example.com/pvu/${me.id}/$id?X-Amz-Signature=sample",
+                method = "PUT",
+                headers = mapOf("Content-Type" to request.mime, "Content-Length" to request.bytes.toString()),
+                expiresAt = now().plusSeconds(900),
+            ),
+        )
+    }
+
+    override suspend fun completeProfileVideo(videoId: Id): OwnVideo = route("me.video.complete") {
+        full()
+        profile.video?.takeIf { it.id == videoId }?.let { return@route it }
+        val upload = videoUploads[videoId] ?: fail(404, ProblemCodes.NOT_FOUND)
+        if (!upload.uploaded) fail(422, ProblemCodes.UPLOAD_MISSING)
+        videoUploads.remove(videoId)
+        val video = OwnVideo(videoId, PhotoStatus.Processing, durationMs = upload.durationMs)
+        profile = profile.copy(video = video)
+        videoSince = nowMs()
+        videoCount++
+        bumpMe()
+        video
+    }
+
+    override suspend fun deleteProfileVideo() = route("me.video.delete") {
+        full()
+        if (profile.video != null) {
+            profile = profile.copy(video = null)
+            videoSince = null
+            bumpMe()
+        }
     }
 
     override suspend fun reorderPhotos(photoIds: List<Id>): OwnProfile = route("me.photos.order") {
@@ -3481,6 +3583,12 @@ class SampleApi(
         private const val EXPORT_BUILD_MS = 8_000L
         private const val EXPORT_LINK_MS = 24L * 3600 * 1000
         private const val PROCESSING_MS = 5_000L
+        private const val VIDEO_GRACE_MS = 500L
+        private const val VIDEO_W = 720
+        private const val VIDEO_H = 1280
+        private const val VIDEO_BLURHASH = "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
+        private const val REJECT_VIDEO_EVERY = 3
+        private const val VIDEO_REJECT_REASON = "The video shows someone other than you."
         private const val VERIFICATION_MS = 10_000L
         private const val MAX_PHOTO_BYTES = 15L * 1024 * 1024
         private const val LIMITS_PHOTOS = 9

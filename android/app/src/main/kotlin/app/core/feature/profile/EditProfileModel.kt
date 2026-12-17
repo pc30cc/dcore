@@ -23,6 +23,8 @@ import app.core.model.EXPLICIT_CONSENT_VERSION
 import app.core.model.FieldDef
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
+import app.core.model.OwnVideo
+import app.core.model.PhotoStatus
 import app.core.model.ProblemCodes
 import app.core.model.ProfileLinks
 import app.core.model.ProfileLinksConfig
@@ -90,13 +92,16 @@ sealed interface SaveOutcome {
  * is the profile as it now is). A save answers how it went ([SaveOutcome]:
  * the sheet closes only once saved, and says why and keeps the text
  * otherwise); the profile stays as the server has it. An answer older than
- * the profile already held is ignored.
+ * the profile already held is ignored. The short video goes up through
+ * [video] (app-scoped like the photos); a completed one is drawn at once
+ * and read again until the server has decided.
  */
 class EditProfileModel(
     private val api: ServerApi,
     private val ownPhotos: OwnPhotos,
     private val clock: Clock,
     private val voice: VoiceAnswers? = null,
+    val video: ProfileVideoWork? = null,
     private val config: () -> Config?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditProfileUi())
@@ -115,7 +120,63 @@ class EditProfileModel(
         config()?.limits?.let { photos.limits(it.photosMin, it.photosMax) }
         viewModelScope.launch { ownPhotos.profiles.collect { adopt(it) } }
         viewModelScope.launch { ownPhotos.changed.collect { refresh() } }
+        video?.let { work ->
+            viewModelScope.launch { work.done.collect(::adoptVideo) }
+            viewModelScope.launch { work.removed.collect { dropVideo() } }
+        }
         load()
+    }
+
+    private fun clearVideo() {
+        _state.value.profile?.let { held -> _state.update { it.copy(profile = held.copy(video = null)) } }
+    }
+
+    private fun dropVideo() {
+        clearVideo()
+        refresh()
+    }
+
+    /**
+     * The editor is in front again: while a photo or the video is still being
+     * made ready, the account is read now and the polling starts over (it
+     * stops on its own after a few minutes).
+     */
+    fun resumed() {
+        if (!processing()) return
+        refresh()
+        watchProcessing()
+    }
+
+    /** The video the server just took: drawn at once (processing), then read again. */
+    private fun adoptVideo(sent: OwnVideo) {
+        val held = _state.value.profile ?: return refresh()
+        _state.update { it.copy(profile = held.copy(video = sent)) }
+        watchProcessing()
+        refresh()
+    }
+
+    /**
+     * `DELETE /v1/me/video`: the video is gone from the profile. It runs in
+     * the app's scope ([ProfileVideoWork.delete]): closing the editor while
+     * it is on its way does not cancel it.
+     */
+    suspend fun deleteVideo(): SaveOutcome {
+        if (_state.value.saving) return SaveOutcome.NotSent
+        _state.update { it.copy(saving = true) }
+        return try {
+            val work = video
+            val sent = work?.delete() ?: runCatchingUnlessCancelled { api.deleteProfileVideo() }
+            sent.fold(
+                onSuccess = {
+                    // With the work, its removal also comes back through [ProfileVideoWork.removed], which reads the account again.
+                    if (work == null) dropVideo() else clearVideo()
+                    SaveOutcome.Saved
+                },
+                onFailure = { e -> SaveOutcome.Failed(failureText(e)) },
+            )
+        } finally {
+            _state.update { it.copy(saving = false) }
+        }
     }
 
     /** Prepares a framed picture and adds it, where closing the editor cannot cancel it. */
@@ -366,9 +427,12 @@ class EditProfileModel(
         watchProcessing()
     }
 
-    /** While the server decides on a photo, ask again with a growing wait (2 s up to 15 s), for at most 3 minutes. */
+    /** A photo, or the video, the server is still making ready. */
+    private fun processing(): Boolean = photos.state.value.processing || _state.value.profile?.video?.status == PhotoStatus.Processing
+
+    /** While the server decides on a photo or the video, ask again with a growing wait (2 s up to 15 s), for at most 3 minutes. */
     private fun watchProcessing() {
-        if (!photos.state.value.processing) {
+        if (!processing()) {
             poll?.cancel()
             poll = null
             return
@@ -377,7 +441,7 @@ class EditProfileModel(
         poll = viewModelScope.launch {
             var wait = POLL_FIRST_MS
             val until = clock.nowMillis() + POLL_FOR_MS
-            while (photos.state.value.processing && clock.nowMillis() < until) {
+            while (processing() && clock.nowMillis() < until) {
                 delay(wait)
                 runCatchingUnlessCancelled { api.me() }.onSuccess { fetched -> if (fetched.changed) fetched.value.profile?.let(::adopt) }
                 wait = (wait * 3 / 2).coerceAtMost(POLL_MAX_MS)

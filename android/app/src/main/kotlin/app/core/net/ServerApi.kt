@@ -104,6 +104,9 @@ import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
 import app.core.model.VoicePromptTicket
 import app.core.model.VoicePromptUpload
+import app.core.model.OwnVideo
+import app.core.model.ProfileVideoTicket
+import app.core.model.ProfileVideoUpload
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -259,6 +262,23 @@ interface ServerApi {
 
     /** `DELETE /v1/me/photos/:photoId`; one that would leave too few is refused (`photo_min`). */
     suspend fun deletePhoto(photoId: Id)
+
+    /**
+     * `POST /v1/me/video`: a presigned upload (15 minutes) for the profile
+     * video. Refused with `profile_video_off` while the switch is off.
+     */
+    suspend fun startProfileVideo(request: ProfileVideoUpload): ProfileVideoTicket
+
+    /**
+     * `POST /v1/me/video/:videoId/complete`, after the upload: the video
+     * replaces the account's previous one and is processed. `upload_missing`
+     * when storage has nothing; `unsupported_media_type` when the file is not
+     * an MP4 or larger than declared (the server deletes it).
+     */
+    suspend fun completeProfileVideo(videoId: Id): OwnVideo
+
+    /** `DELETE /v1/me/video`: also while the switch is off, and when there is none. */
+    suspend fun deleteProfileVideo()
 
     /** `GET /v1/profiles/:publicUid`: a profile opened from chat, likes or requests. */
     suspend fun profile(id: PublicUid): ProfileCard

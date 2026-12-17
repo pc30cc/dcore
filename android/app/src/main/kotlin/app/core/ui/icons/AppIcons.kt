@@ -196,6 +196,8 @@ object AppIcons {
         )
     }
     val Speaker: ImageVector by lazy { icon("speaker", line("M4,9.5h3.2L12,5.5v13l-4.8,-4H4z"), line("M15.5,9.2a4,4 0 0,1 0,5.6"), line("M18,6.8a7.4,7.4 0 0,1 0,10.4")) }
+    /** The speaker crossed out: sound off. */
+    val SpeakerOff: ImageVector by lazy { icon("speakerOff", line("M4,9.5h3.2L12,5.5v13l-4.8,-4H4z"), line("M15.5,9.5l5,5"), line("M20.5,9.5l-5,5")) }
     /** A message (the call screen's way back to the chat). */
     val Message: ImageVector by lazy {
         mirrored("message", line("M6.8,4.4h10.4a3,3 0 0,1 3,3v6.9a3,3 0 0,1 -3,3h-6.1l-4.6,3.5v-3.5h0.3a3,3 0 0,1 -3,-3V7.4a3,3 0 0,1 3,-3z"))

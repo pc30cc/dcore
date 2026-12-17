@@ -61,6 +61,8 @@ data class Config(
     /** Whether face verification is offered; read leniently, off when absent. */
     @Serializable(with = VerificationConfigSerializer::class)
     val verification: VerificationConfig = VerificationConfig(),
+    /** The short profile video: off, 15 seconds, when absent (a server without it). */
+    val profileVideo: ProfileVideoConfig = ProfileVideoConfig(),
 )
 
 /**

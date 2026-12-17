@@ -163,6 +163,18 @@
                 tools:node="remove" />
         </provider>
 
+        <!-- Lends the camera app one file in the cache to record a profile
+             video into (res/xml/video_capture_paths.xml: that folder only). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.videocapture"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/video_capture_paths" />
+        </provider>
+
         <!-- Decline on a ring and End on a call, without opening the app. Not
              exported: only this app's own notifications send it. -->
         <receiver

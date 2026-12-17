@@ -27,6 +27,7 @@ import app.core.i18n.AppLocales
 import app.core.i18n.LocalAppName
 import app.core.i18n.LocalTextOverrides
 import app.core.media.LocalProfileVoice
+import app.core.media.LocalVideoPlayers
 import app.core.model.OwnProfile
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     LocalSystemBars provides bars,
                     LocalDistanceUnit provides distanceUnit,
                     LocalProfileVoice provides graph.profileVoice,
+                    LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,
                 ) {
                     Box(Modifier.fillMaxSize()) {

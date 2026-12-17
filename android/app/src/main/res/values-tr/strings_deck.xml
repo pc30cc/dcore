@@ -278,4 +278,14 @@
     <string name="social_plan_asked">İsteğin gönderildi. Ev sahibi kabul ederse haber vereceğiz.</string>
     <string name="social_plan_gone">Bu plan artık yok.</string>
     <string name="social_plan_asks_used_up">Bugünkü isteklerin bitti. Yarın yine.</string>
+    <!-- Profile video on cards -->
+    <plurals name="card_video">
+        <item quantity="one">Video, %1$s saniye</item>
+        <item quantity="other">Video, %1$s saniye</item>
+    </plurals>
+    <string name="card_video_plain">Video</string>
+    <string name="card_video_play">Videoyu oynat</string>
+    <string name="card_video_pause">Videoyu duraklat</string>
+    <string name="card_video_sound_on">Sesi aç</string>
+    <string name="card_video_sound_off">Sesi kapat</string>
 </resources>

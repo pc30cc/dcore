@@ -276,4 +276,14 @@
     <string name="social_plan_asked">درخواستت رفت. اگه میزبان قبول کنه خبرت می‌کنیم.</string>
     <string name="social_plan_gone">این برنامه دیگه در دسترس نیست.</string>
     <string name="social_plan_asks_used_up">درخواست‌های امروزت تموم شد. فردا دوباره.</string>
+    <!-- Profile video on cards -->
+    <plurals name="card_video">
+        <item quantity="one">ویدیو، %1$s ثانیه</item>
+        <item quantity="other">ویدیو، %1$s ثانیه</item>
+    </plurals>
+    <string name="card_video_plain">ویدیو</string>
+    <string name="card_video_play">پخش ویدیو</string>
+    <string name="card_video_pause">توقف ویدیو</string>
+    <string name="card_video_sound_on">روشن کردن صدا</string>
+    <string name="card_video_sound_off">خاموش کردن صدا</string>
 </resources>

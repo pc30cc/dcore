@@ -125,6 +125,8 @@ data class ProfileEvent(
     val verification: VerificationStatus? = null,
     /** The team decided on a profile waiting for review: what to change, or why it was not accepted. */
     val review: ProfileReview? = null,
+    /** The profile video's outcome (its id, status, and why when rejected). */
+    val video: PhotoModeration? = null,
 )
 
 @Serializable

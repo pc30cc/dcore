@@ -29,6 +29,7 @@ import app.core.model.PhotoMime
 import app.core.model.PlayPurchaseRequest
 import app.core.model.PreferencesPatch
 import app.core.model.ProfilePatch
+import app.core.model.ProfileVideoUpload
 import app.core.model.PurchaseKind
 import app.core.model.ReceiptsRequest
 import app.core.model.ReportContext
@@ -128,6 +129,7 @@ class HttpServerApiTest {
     private val conv = "1287390234923400001"
     private val callId = "1287390234923499001"
     private val photo = "1287390234923410099"
+    private val video = "1287390234923420017"
     private val uid = "bnegar2kq7xm4"
 
     private val cases = listOf(
@@ -160,6 +162,11 @@ class HttpServerApiTest {
         Case("completePhotoUpload", HttpMethod.Post, "/v1/me/photos/$photo/complete", "photo-complete", HttpStatusCode.Accepted) { completePhotoUpload(photo) },
         Case("reorderPhotos", HttpMethod.Put, "/v1/me/photos/order", "own-profile") { reorderPhotos(listOf(photo)) },
         Case("deletePhoto", HttpMethod.Delete, "/v1/me/photos/$photo", null, HttpStatusCode.NoContent) { deletePhoto(photo) },
+        Case("startProfileVideo", HttpMethod.Post, "/v1/me/video", "profile-video-upload", HttpStatusCode.Created) {
+            startProfileVideo(ProfileVideoUpload(ProfileVideoUpload.MIME, 4_200_000, 12_480))
+        },
+        Case("completeProfileVideo", HttpMethod.Post, "/v1/me/video/$video/complete", "profile-video-complete", HttpStatusCode.Accepted) { completeProfileVideo(video) },
+        Case("deleteProfileVideo", HttpMethod.Delete, "/v1/me/video", null, HttpStatusCode.NoContent) { deleteProfileVideo() },
         Case("profile", HttpMethod.Get, "/v1/profiles/$uid", "profile-card") { profile(uid) },
         Case("startVerification", HttpMethod.Post, "/v1/verification/sessions", "verification-session") { startVerification() },
         Case("submitVerification", HttpMethod.Post, "/v1/verification/1287390234923466001/submit", "verification-state") { submitVerification("1287390234923466001") },

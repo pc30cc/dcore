@@ -201,6 +201,9 @@ object ProblemCodes {
 
     /** Sign-up is not open in the account's country (its location, during sign-up). */
     const val COUNTRY_NOT_SUPPORTED = "country_not_supported"
+
+    /** Profile videos are switched off: no new one is taken (deleting one still is). */
+    const val PROFILE_VIDEO_OFF = "profile_video_off"
     const val CONSENT_REQUIRED = "consent_required"
 
     // 409

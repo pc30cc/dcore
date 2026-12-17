@@ -33,7 +33,10 @@ import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.media.MediaVoiceEngine
 import app.core.media.PhotoPrep
+import app.core.media.ProfileVideoPlayers
+import app.core.media.ProfileVideoUploader
 import app.core.media.ProfileVoice
+import app.core.media.TransformerClips
 import app.core.media.ProfileVoiceUploads
 import app.core.media.VoicePromptUploads
 import app.core.media.VoiceRecorder
@@ -87,6 +90,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import app.core.feature.profile.OwnPhotos
+import app.core.feature.profile.ProfileVideoWork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -247,6 +251,7 @@ class AppGraph(private val app: Application) {
                 entitlements.clear()
                 if (purchasesHolder.isInitialized()) purchases.clear()
                 if (ownPhotosHolder.isInitialized()) ownPhotos.reset()
+                if (profileVideoHolder.isInitialized()) profileVideo.reset()
                 preferences.rememberSignIn(null)
                 support.clear()
                 referrals.clear()
@@ -270,6 +275,31 @@ class AppGraph(private val app: Application) {
 
     /** The account's photos as the profile editor changes them: uploads outlive the editor (feature/profile). */
     val ownPhotos: OwnPhotos by ownPhotosHolder
+
+    /** Profile videos made on this phone: the camera's recordings and the clips to upload, in the cache (left-overs swept). */
+    val videoClips: TransformerClips by lazy {
+        TransformerClips(app, java.io.File(app.cacheDir, "video-clips"), diag).also { clips ->
+            appScope.launch(Dispatchers.IO) { clips.sweep(clock.nowMillis()) }
+        }
+    }
+
+    private val profileVideoHolder = lazy {
+        ProfileVideoWork(
+            uploader = ProfileVideoUploader(api, blobs, clock, diag),
+            clips = videoClips,
+            parent = appScope,
+            diag = diag,
+            configVersion = { config.config.value?.v ?: 0L },
+            refreshConfig = { config.refresh() },
+            remove = { api.deleteProfileVideo() },
+        )
+    }
+
+    /** The profile video on its way up: it outlives the editor (feature/profile). */
+    val profileVideo: ProfileVideoWork by profileVideoHolder
+
+    /** The cards' video players (two at most) and their disk cache. */
+    val videoPlayers: ProfileVideoPlayers by lazy { ProfileVideoPlayers(app, java.io.File(app.cacheDir, ProfileVideoPlayers.FOLDER)) }
 
     /** Plan, features and quotas, read when a screen first needs them (sync/). */
     val entitlements: EntitlementRepository by lazy {

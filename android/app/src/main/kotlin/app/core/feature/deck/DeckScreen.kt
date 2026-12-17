@@ -376,6 +376,7 @@ fun DeckScreen(
                             onSwiped = actions::swiped,
                             onOpenDetails = actions::openDetails,
                             onReturnShown = actions::returnShown,
+                            covered = state.details != null,
                             modifier = Modifier.fillMaxSize(),
                             infoBottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions,
                             storyTop = statusTop + DeckLayout.storyBelowStatus,
@@ -425,6 +426,7 @@ fun DeckScreen(
                                 onSwiped = actions::swiped,
                                 onOpenDetails = actions::openDetails,
                                 onReturnShown = actions::returnShown,
+                                covered = state.details != null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

@@ -45,7 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.util.lerp
 import app.core.R
+import app.core.feature.card.CardMedia
+import app.core.feature.card.CardVideoState
 import app.core.feature.card.cardDescription
+import app.core.feature.card.media
+import app.core.feature.card.rememberCardVideoState
+import app.core.feature.card.rememberVideoAutoplay
+import app.core.feature.card.videoActions
+import app.core.feature.card.videoLabel
 import app.core.i18n.brandString
 import app.core.model.ProfileCard
 import app.core.model.SwipeAction
@@ -150,6 +157,8 @@ fun CardStack(
     modifier: Modifier = Modifier,
     infoBottom: Dp = 0.dp,
     storyTop: Dp = DeckLayout.storyInset,
+    /** Something covers the deck (the full profile): the top card's video does not play. */
+    covered: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -237,17 +246,26 @@ fun CardStack(
                     if (reduced) grow.snapTo(1f) else grow.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 500f))
                 }
                 val description = cardDescription(top, number, job = true)
-                val photoPosition = brandString(
-                    R.string.deck_photo_position,
-                    number((photoIndexes[top.id] ?: 0) + 1),
-                    number(top.photos.size.coerceAtLeast(1)),
-                )
+                val media = remember(top.photos, top.video) { top.media() }
+                val shown = media.getOrNull((photoIndexes[top.id] ?: 0).coerceIn(0, (media.size - 1).coerceAtLeast(0)))
+                val topVideo = top.video?.takeIf { it.url.isNotBlank() }?.let { rememberCardVideoState(top.id, it) }
+                // The video's page says what it is and how long; a photo's, where it stands among the photos.
+                val photoPosition = when (shown) {
+                    is CardMedia.Clip -> videoLabel(shown.video, number)
+                    is CardMedia.Picture -> brandString(R.string.deck_photo_position, number(shown.index + 1), number(top.photos.size.coerceAtLeast(1)))
+                    null -> brandString(R.string.deck_photo_position, number((photoIndexes[top.id] ?: 0) + 1), number(top.photos.size.coerceAtLeast(1)))
+                }
                 val likeLabel = brandString(R.string.deck_action_like)
                 val passLabel = brandString(R.string.deck_action_pass)
                 val superLabel = brandString(R.string.deck_action_superlike)
                 val detailsLabel = brandString(R.string.deck_action_details)
                 val nextLabel = brandString(R.string.deck_action_next_photo)
                 val previousLabel = brandString(R.string.deck_action_previous_photo)
+                val videoActions = if (shown is CardMedia.Clip && topVideo != null) {
+                    videoActions(topVideo, topVideo.plays(visible = !covered, autoplay = rememberVideoAutoplay()))
+                } else {
+                    emptyList()
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -262,7 +280,7 @@ fun CardStack(
                                 CustomAccessibilityAction(detailsLabel) { openDetails(top); true },
                                 CustomAccessibilityAction(nextLabel) {
                                     val i = photoIndexes[top.id] ?: 0
-                                    if (i + 1 < top.photos.size) photoIndexes[top.id] = i + 1
+                                    if (i + 1 < media.size) photoIndexes[top.id] = i + 1
                                     true
                                 },
                                 CustomAccessibilityAction(previousLabel) {
@@ -270,7 +288,7 @@ fun CardStack(
                                     if (i > 0) photoIndexes[top.id] = i - 1
                                     true
                                 },
-                            )
+                            ) + videoActions
                         }
                         .pointerInput(top.id) {
                             val tracker = VelocityTracker()
@@ -320,6 +338,8 @@ fun CardStack(
                         infoBottom = infoBottom,
                         storyTop = storyTop,
                         onOpenInfo = { openDetails(top) },
+                        video = topVideo,
+                        playVideo = !covered,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
@@ -362,6 +382,8 @@ private fun StackCard(
     infoBottom: Dp = 0.dp,
     storyTop: Dp = DeckLayout.storyInset,
     onOpenInfo: (() -> Unit)? = null,
+    video: CardVideoState? = null,
+    playVideo: Boolean = interactive,
 ) {
     val reduced = LocalReducedMotion.current
     val moved = if (state != null) {
@@ -387,6 +409,8 @@ private fun StackCard(
         storyTop = storyTop,
         onOpenInfo = onOpenInfo,
         modifier = modifier.then(moved),
+        video = video,
+        playVideo = playVideo,
     )
 }
 

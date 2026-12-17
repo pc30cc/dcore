@@ -40,7 +40,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.card.CardMedia
+import app.core.feature.card.CardVideoControls
+import app.core.feature.card.CardVideoPlayButton
+import app.core.feature.card.CardVideoSoundButton
+import app.core.feature.card.CardVideoFrame
+import app.core.feature.card.CardVideoPlayback
+import app.core.feature.card.CardVideoState
+import app.core.feature.card.VideoLayout
 import app.core.feature.card.jobLine
+import app.core.feature.card.media
+import app.core.feature.card.rememberCardVideoState
+import app.core.feature.card.rememberVideoAutoplay
 import app.core.feature.card.locationLine
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
@@ -66,8 +77,13 @@ import kotlinx.coroutines.launch
  *   line are drawn under the photo by the screen ([CardInfo]), not on it.
  * Tapping the start or end side of the photo pages through the photos (the
  * end side of the reading direction is "next"), with a small bump at either
- * end. The job is one line between the name and the city, ellipsised, only
- * when the card holds one. Nothing else is on the card: no bio, chips or
+ * end. A card with a video has it as the second page ([media]): it plays
+ * muted while it is the page shown and [playVideo] ([video] is its state,
+ * kept by the stack), with the speaker and, while it does not play, the
+ * play button over it on the [interactive] card; the speaker is at the top
+ * end on a card photo, and at the end just above the name on a photo edge to
+ * edge (the deck's header holds the top end there). The job is one line
+ * between the name and the city, ellipsised, only when the card holds one. Nothing else is on the card: no bio, chips or
  * icons.
  */
 @Composable
@@ -81,11 +97,13 @@ fun DeckCardFace(
     infoBottom: Dp = 0.dp,
     storyTop: Dp = DeckLayout.storyInset,
     onOpenInfo: (() -> Unit)? = null,
+    video: CardVideoState? = null,
+    playVideo: Boolean = interactive,
 ) {
     val t = AppTheme.template
     val bleed = t.switches.deck == DeckStyle.Bleed
-    val photos = card.photos
-    val index = photoIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
+    val media = remember(card.photos, card.video) { card.media() }
+    val index = photoIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = LocalHapticFeedback.current
     val reduced = LocalReducedMotion.current
@@ -95,7 +113,7 @@ fun DeckCardFace(
 
     fun page(forward: Boolean) {
         val next = if (forward) index + 1 else index - 1
-        if (next in photos.indices) {
+        if (next in media.indices) {
             onPhotoIndex(next)
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         } else if (!reduced) {
@@ -111,48 +129,85 @@ fun DeckCardFace(
 
     val currentPage = rememberUpdatedState(::page)
     val shape = RoundedCornerShape(t.radii.photo)
+    val item = media.getOrNull(index)
+    val clip = (item as? CardMedia.Clip)?.let { video?.takeIf { state -> state.video == it.video } ?: rememberCardVideoState(card.id, it.video) }
+    val playing = if (clip != null) {
+        val autoplay = rememberVideoAutoplay()
+        CardVideoPlayback(clip, visible = playVideo, autoplay = autoplay)
+        clip.plays(playVideo, autoplay)
+    } else {
+        false
+    }
 
     Box(
         modifier
             .clip(shape)
             .background(t.colors.photoPlaceholder, shape),
     ) {
-        PhotoImage(
-            photo = photos.getOrNull(index),
-            contentDescription = null,
-            alignment = Alignment.TopCenter,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationX = nudge.value }
-                .then(
-                    if (interactive) {
-                        Modifier.pointerInput(card.id, rtl) {
-                            detectTapGestures { offset ->
-                                // The end side of the reading direction is "next".
-                                val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
-                                currentPage.value(endSide)
-                            }
+        val surface = Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationX = nudge.value }
+            .then(
+                if (interactive) {
+                    Modifier.pointerInput(card.id, rtl) {
+                        detectTapGestures { offset ->
+                            // The end side of the reading direction is "next".
+                            val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
+                            currentPage.value(endSide)
                         }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+        if (clip != null) {
+            CardVideoFrame(clip, surface, Alignment.TopCenter)
+        } else {
+            PhotoImage(
+                photo = (item as? CardMedia.Picture)?.photo,
+                contentDescription = null,
+                alignment = Alignment.TopCenter,
+                modifier = surface,
+            )
+        }
         if (bleed) {
             PhotoScrimTop()
             PhotoScrimBottom(Modifier.align(Alignment.BottomCenter).fillMaxHeight(DeckLayout.BOTTOM_SCRIM))
         } else {
             PhotoScrimTop(Modifier.alpha(DeckLayout.CARD_SCRIM_ALPHA), height = DeckLayout.cardScrim)
         }
-        if (photos.size > 1) {
+        val stories = if (bleed) storyTop else DeckLayout.storyInset
+        if (media.size > 1) {
             StoryProgress(
-                count = photos.size,
+                count = media.size,
                 current = index,
                 progress = 1f,
-                modifier = Modifier.padding(top = if (bleed) storyTop else DeckLayout.storyInset).clearAndSetSemantics { },
+                modifier = Modifier.padding(top = stories).clearAndSetSemantics { },
             )
         }
-        if (bleed) {
+        val controlled = clip?.takeIf { interactive }
+        if (controlled != null) {
+            if (bleed) CardVideoPlayButton(controlled, playing) else CardVideoControls(controlled, playing, top = stories + VideoLayout.belowStories)
+        }
+        if (bleed && controlled != null) {
+            // The deck's header covers the top end here: the speaker sits at the end, just above the name.
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(bottom = infoBottom),
+            ) {
+                CardVideoSoundButton(controlled, Modifier.align(Alignment.End).padding(end = VideoLayout.edge, bottom = VideoLayout.aboveInfo))
+                CardInfo(
+                    card,
+                    number,
+                    onPhoto = true,
+                    job = true,
+                    onOpen = onOpenInfo,
+                    modifier = Modifier.padding(start = Space.gutter, end = Space.gutter),
+                )
+            }
+        } else if (bleed) {
             CardInfo(
                 card,
                 number,

@@ -11,10 +11,12 @@ import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.LocalPreview
 import app.core.feature.onboarding.StepError
 import app.core.media.PhotoImage
+import app.core.model.CardVideo
 import app.core.model.Catalog
 import app.core.model.Me
 import app.core.model.OwnPhoto
 import app.core.model.OwnProfile
+import app.core.model.OwnVideo
 import app.core.model.Photo
 import app.core.model.PhotoStatus
 import app.core.model.ProfileCard
@@ -62,8 +64,8 @@ internal val OwnProfile.mainPhoto: OwnPhoto? get() = orderedPhotos.firstOrNull {
  * The profile as other people see it ([app.core.feature.card.ProfileDetails]
  * draws it for «پیش‌نمایش»): approved photos only, the answered prompts in
  * their order but those to a question no longer offered (once a catalogue is
- * read: the server leaves them off the card), and the fields that are not
- * kept private.
+ * read: the server leaves them off the card), the fields that are not kept
+ * private, and the video once approved.
  */
 internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
     val private = catalog.fields.filter { it.isPrivate }.map { it.id }.toSet()
@@ -89,7 +91,15 @@ internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
             .filter { offered.isEmpty() || it.promptId in offered }
             .map { ProfilePrompt(it.promptId, it.answer, it.audioMs, it.audioUrl) },
         fields = fields.filter { it.fieldId !in private },
+        video = video?.asSeenByOthers(),
     )
+}
+
+/** The account's video as a card carries it: only once approved, with a link to play. */
+internal fun OwnVideo.asSeenByOthers(): CardVideo? {
+    val link = url?.takeIf { it.isNotBlank() } ?: return null
+    if (status != PhotoStatus.Approved) return null
+    return CardVideo(url = link, posterUrl = posterUrl.orEmpty(), w = w ?: 0, h = h ?: 0, durationMs = durationMs ?: 0, blurhash = blurhash)
 }
 
 /**

@@ -640,7 +640,8 @@ class ScreenTourTest {
         captureRest("m17-edit-profile-end")
         scrollToTop()
         val answer = if (language == "fa") "یه هفته کوه‌پیمایی دور ماسوله، با یه کوله" else "A week hiking around Masuleh with one backpack"
-        compose.onNodeWithText(answer).performClick()
+        // Below the photos and the video at large text: brought on screen before the tap.
+        compose.onNodeWithText(answer).performScrollTo().performClick()
         waitFor(hasText(str(R.string.edit_save)), timeoutMs = 10_000)
         captureWithSheet("m17-answer-sheet")
         dismissSheet()

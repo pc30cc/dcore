@@ -22,6 +22,7 @@ import app.core.model.Intention
 import app.core.model.LegalLinks
 import app.core.model.Limits
 import app.core.model.MinVersion
+import app.core.model.ProfileVideoConfig
 import app.core.model.OwnPhoto
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
@@ -324,6 +325,7 @@ internal object SampleData {
             ),
             planNames = offer.keys.mapNotNull(::plan).associate { it.key to t(it.names.first, it.names.second, it.names.third) },
             minVersion = MinVersion(required = 1, recommended = 1),
+            profileVideo = ProfileVideoConfig(enabled = true, maxSeconds = ProfileVideoConfig.DEFAULT_SECONDS),
             auth = AuthOptions(
                 otpLength = CODE.length,
                 methods = if (store == "play") listOf(AuthMethod.Phone, AuthMethod.Google) else listOf(AuthMethod.Phone),

@@ -849,6 +849,16 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
 
+    // Profile videos (media/ProfileVideo*, feature/card/CardVideo): ExoPlayer
+    // with a disk cache, its Compose surface, and Transformer for the clip
+    // made on the phone. The same media3 version for each.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.database)
+    implementation(libs.media3.ui.compose)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+
     // Calls: WebRTC through LiveKit's SDK (feature/call: LiveKitRoom, VideoView
     // and CallVideoEncoding are the only files that name it).
     implementation(libs.livekit.android)

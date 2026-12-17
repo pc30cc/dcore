@@ -102,6 +102,9 @@ data class ProfileCard(
     val fields: List<ProfileFieldValue> = emptyList(),
     /** Only on a profile opened from a conversation with them (`GET /v1/profiles/:id`), and only the ones on. */
     val links: ProfileLinks? = null,
+    /** The approved video, while the server's switch is on; one that does not read is left out. */
+    @Serializable(with = CardVideoOrNull::class)
+    val video: CardVideo? = null,
 )
 
 /** One of the account's own photos, in any moderation state. */
@@ -179,6 +182,9 @@ data class OwnProfile(
     val settings: Settings = Settings(),
     /** The account's own links, shown to the people it has a conversation with. */
     val links: ProfileLinks? = null,
+    /** The account's own video in any state; one that does not read is left out. */
+    @Serializable(with = OwnVideoOrNull::class)
+    val video: OwnVideo? = null,
 )
 
 /** Who the deck shows. `filters` (advanced filters) maps a field key to option ids or a `[min, max]` range. */

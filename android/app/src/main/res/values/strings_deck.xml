@@ -281,4 +281,14 @@
     <string name="social_plan_asked">Ask sent. You’ll hear if the host says yes.</string>
     <string name="social_plan_gone">This plan isn’t available any more.</string>
     <string name="social_plan_asks_used_up">You’ve sent today’s asks. More tomorrow.</string>
+    <!-- Profile video on cards -->
+    <plurals name="card_video">
+        <item quantity="one">Video, %1$s second</item>
+        <item quantity="other">Video, %1$s seconds</item>
+    </plurals>
+    <string name="card_video_plain">Video</string>
+    <string name="card_video_play">Play video</string>
+    <string name="card_video_pause">Pause video</string>
+    <string name="card_video_sound_on">Turn sound on</string>
+    <string name="card_video_sound_off">Turn sound off</string>
 </resources>

@@ -5,6 +5,8 @@ import app.core.net.ApiError
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.HttpTimeoutCapability
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -13,10 +15,14 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** The presigned PUT and GET: the signed headers, the exact bytes, and nothing of the API's session. */
 class HttpBlobTransportTest {
+
+    @get:Rule val folder = TemporaryFolder()
 
     private val target = UploadTarget(
         url = "https://storage.example.com/private/u/1287390234923410099?X-Amz-Signature=abc",
@@ -91,5 +97,33 @@ class HttpBlobTransportTest {
         } catch (e: ApiError.Network) {
             // the player says so; a tap tries again
         }
+    }
+
+    @Test
+    fun aFileGoesUpWithNoLimitOnTheWholeRequestOnlyOnSilence() = runTest {
+        val clip = folder.newFile("clip.mp4").apply { writeBytes(ByteArray(200_000) { (it % 251).toByte() }) }
+        val video = target.copy(headers = mapOf("Content-Type" to "video/mp4", "Content-Length" to "200000"))
+        val engine = MockEngine { request ->
+            val timeouts = request.getCapabilityOrNull(HttpTimeoutCapability)
+            assertEquals(HttpTimeoutConfig.INFINITE_TIMEOUT_MS, timeouts?.requestTimeoutMillis)
+            assertEquals(HttpBlobTransport.SOCKET_TIMEOUT_MS, timeouts?.socketTimeoutMillis)
+            assertEquals("video/mp4", request.body.contentType?.toString())
+            assertEquals(200_000L, request.body.contentLength)
+            assertNull(request.headers[HttpHeaders.Authorization])
+            assertArrayEquals(clip.readBytes(), request.body.toByteArray())
+            respond("", HttpStatusCode.OK)
+        }
+        var last = 0f
+        HttpBlobTransport(engine).putFile(video, clip, "video/mp4") { last = it }
+        assertEquals(1f, last)
+    }
+
+    @Test
+    fun aPhotoKeepsTheWholeRequestsLimit() = runTest {
+        val engine = MockEngine { request ->
+            assertEquals(120_000L, request.getCapabilityOrNull(HttpTimeoutCapability)?.requestTimeoutMillis)
+            respond("", HttpStatusCode.OK)
+        }
+        HttpBlobTransport(engine).put(target, byteArrayOf(1, 2, 3, 4), "image/jpeg")
     }
 }

@@ -63,6 +63,8 @@ class WireModelsTest {
         "own-profile" to OwnProfile.serializer(),
         "photo-complete" to PhotoCompleted.serializer(),
         "photo-upload" to PhotoUploadTicket.serializer(),
+        "profile-video-upload" to ProfileVideoTicket.serializer(),
+        "profile-video-complete" to ProfileVideoCompleted.serializer(),
         "chat-media" to ChatMediaTicket.serializer(),
         "chat-media-link" to ChatMediaLink.serializer(),
         "preferences" to DiscoveryPreferences.serializer(),

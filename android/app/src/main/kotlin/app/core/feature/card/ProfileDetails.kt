@@ -252,7 +252,10 @@ fun ProfileDetails(
     LaunchedEffect(card.id) { if (!reduced) enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
     val pane = nameAndAge(card, number)
     val list = rememberLazyListState()
+    // The page of the first screen: an index into [media] (the photos, and the video second).
     var photoIndex by rememberSaveable(card.id) { mutableIntStateOf(0) }
+    val media = remember(card.photos, card.video) { card.media() }
+    val video = card.video?.takeIf { it.url.isNotBlank() }?.let { rememberCardVideoState(card.id, it) }
     var more by rememberSaveable(card.id) { mutableStateOf(false) }
     // The photo in view when «بیشتر» was opened over the first screen; null from the app bar.
     var morePhoto by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
@@ -290,7 +293,7 @@ fun ProfileDetails(
     }
     val onHeroMoreClick: (() -> Unit)? = if (hasMore) {
         {
-            morePhoto = card.photos.getOrNull(photoIndex)?.id
+            morePhoto = (media.getOrNull(photoIndex) as? CardMedia.Picture)?.photo?.id
             more = true
         }
     } else {
@@ -345,6 +348,8 @@ fun ProfileDetails(
                     onLikePhoto = if (match) null else likePhoto,
                     backdrop = backdrop,
                     withActions = !match,
+                    media = media,
+                    video = video,
                 )
             }
             itemsIndexed(sections, key = { _, it -> it.key }, contentType = { _, it -> it.contentType }) { index, section ->
@@ -508,11 +513,22 @@ private fun Hero(
     onLikePhoto: ((Int) -> Unit)?,
     backdrop: GlassBackdrop,
     withActions: Boolean,
+    media: List<CardMedia>,
+    video: CardVideoState?,
 ) {
     val t = AppTheme.template
     val bleed = t.switches.deck == DeckStyle.Bleed
     // The first screen's only words: TalkBack reads them as the page's heading.
     val spoken = cardDescription(card, number)
+    // The video plays while it is the page shown and this screen is composed (the list disposes it once scrolled away).
+    val clip = video?.takeIf { media.getOrNull(photoIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))) is CardMedia.Clip }
+    val playing = if (clip != null) {
+        val autoplay = rememberVideoAutoplay()
+        CardVideoPlayback(clip, visible = true, autoplay = autoplay)
+        clip.plays(true, autoplay)
+    } else {
+        false
+    }
     val below = when {
         !withActions -> DetailsLayout.infoBottomNoActions
         bleed -> DetailsLayout.infoBottom
@@ -521,11 +537,15 @@ private fun Hero(
     if (bleed) {
         Box(Modifier.fillMaxWidth().height(height)) {
             Box(Modifier.fillMaxSize().glassSource(backdrop)) {
-                PhotoPager(card, number, photoIndex, onPhotoIndex, onLikePhoto, Modifier.fillMaxSize())
+                PhotoPager(card, number, photoIndex, onPhotoIndex, onLikePhoto, Modifier.fillMaxSize(), media, clip, playing)
             }
             PhotoScrimTop()
             PhotoScrimBottom(Modifier.align(Alignment.BottomCenter).fillMaxHeight(DetailsLayout.BOTTOM_SCRIM))
-            Stories(card, photoIndex, Modifier.padding(top = statusTop + DetailsLayout.storyBelowStatus))
+            Stories(media.size, photoIndex, Modifier.padding(top = statusTop + DetailsLayout.storyBelowStatus))
+            if (clip != null) {
+                // Under the pinned close and «بیشتر».
+                CardVideoControls(clip, playing, top = statusTop + DetailsLayout.chromeBelowStatus + DetailsLayout.chromeButton + VideoLayout.belowStories)
+            }
             CardInfo(
                 card,
                 number,
@@ -546,9 +566,12 @@ private fun Hero(
                     .clip(RoundedCornerShape(t.radii.photo))
                     .background(t.colors.photoPlaceholder),
             ) {
-                PhotoPager(card, number, photoIndex, onPhotoIndex, onLikePhoto, Modifier.fillMaxSize())
+                PhotoPager(card, number, photoIndex, onPhotoIndex, onLikePhoto, Modifier.fillMaxSize(), media, clip, playing)
                 PhotoScrimTop(Modifier.alpha(DetailsLayout.CARD_SCRIM_ALPHA), height = DetailsLayout.cardScrim)
-                Stories(card, photoIndex, Modifier.padding(top = DetailsLayout.storyInset))
+                Stories(media.size, photoIndex, Modifier.padding(top = DetailsLayout.storyInset))
+                if (clip != null) {
+                    CardVideoControls(clip, playing, top = DetailsLayout.storyInset + VideoLayout.belowStories)
+                }
             }
             Spacer(Modifier.height(DetailsLayout.infoBelowPhoto))
             CardInfo(card, number, onPhoto = false, modifier = Modifier.padding(horizontal = Space.gutter), description = spoken)
@@ -558,16 +581,18 @@ private fun Hero(
 }
 
 @Composable
-private fun Stories(card: ProfileCard, index: Int, modifier: Modifier) {
-    if (card.photos.size > 1) {
-        StoryProgress(card.photos.size, current = index, progress = 1f, modifier = modifier.clearAndSetSemantics { })
+private fun Stories(count: Int, index: Int, modifier: Modifier) {
+    if (count > 1) {
+        StoryProgress(count, current = index, progress = 1f, modifier = modifier.clearAndSetSemantics { })
     }
 }
 
 /**
- * The photos one at a time: tapping the end side of the reading direction
- * shows the next, the start side the one before; a long press likes the
- * photo shown. TalkBack hears the position and has the same as actions.
+ * The photos one at a time, the video second ([media]): tapping the end
+ * side of the reading direction shows the next, the start side the one
+ * before; a long press likes the photo shown. TalkBack hears the position
+ * (on the video, "Video, N seconds") and has the same as actions, with play
+ * and sound on the video.
  */
 @Composable
 private fun PhotoPager(
@@ -577,46 +602,69 @@ private fun PhotoPager(
     onIndex: (Int) -> Unit,
     onLike: ((Int) -> Unit)?,
     modifier: Modifier,
+    media: List<CardMedia>,
+    video: CardVideoState?,
+    playing: Boolean,
 ) {
     val photos = card.photos
-    val shown = index.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
+    val shown = index.coerceIn(0, (media.size - 1).coerceAtLeast(0))
+    val item = media.getOrNull(shown)
+    val clip = video?.takeIf { item is CardMedia.Clip }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val position = brandString(R.string.profile_view_photo, number(shown + 1), number(photos.size.coerceAtLeast(1)))
+    val position = when (item) {
+        is CardMedia.Clip -> videoLabel(item.video, number)
+        is CardMedia.Picture -> brandString(R.string.profile_view_photo, number(item.index + 1), number(photos.size.coerceAtLeast(1)))
+        null -> brandString(R.string.profile_view_photo, number(shown + 1), number(photos.size.coerceAtLeast(1)))
+    }
     val pager = brandString(R.string.profile_view_photos, isolate(card.name))
     val nextLabel = brandString(R.string.deck_action_next_photo)
     val previousLabel = brandString(R.string.deck_action_previous_photo)
     val likeLabel = brandString(R.string.like_photo)
+    val clipActions = if (clip != null) videoActions(clip, playing) else emptyList()
+    // The photo a like is for: its index among the photos (none on the video).
+    val likedPhoto = when (item) {
+        is CardMedia.Picture -> item.index
+        is CardMedia.Clip -> null
+        null -> shown
+    }
     // The gesture outlives a recomposition: it reads where the pager stands now, not where it stood when it began.
     val now by rememberUpdatedState(shown)
-    val count by rememberUpdatedState(photos.size)
+    val nowLiked by rememberUpdatedState(likedPhoto)
+    val count by rememberUpdatedState(media.size)
     val show by rememberUpdatedState(onIndex)
     val like by rememberUpdatedState(onLike)
-    PhotoImage(
-        photo = photos.getOrNull(shown),
-        contentDescription = null,
-        alignment = DetailsLayout.photoAlignment,
-        modifier = modifier
-            .pointerInput(card.id, rtl) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
-                        val next = if (endSide) now + 1 else now - 1
-                        if (next in 0 until count) show(next)
-                    },
-                    onLongPress = { like?.invoke(now) },
-                )
+    val surface = modifier
+        .pointerInput(card.id, rtl) {
+            detectTapGestures(
+                onTap = { offset ->
+                    val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
+                    val next = if (endSide) now + 1 else now - 1
+                    if (next in 0 until count) show(next)
+                },
+                onLongPress = { nowLiked?.let { photo -> like?.invoke(photo) } },
+            )
+        }
+        .semantics {
+            // What it is, then where it stands: read once each.
+            contentDescription = pager
+            stateDescription = position
+            customActions = buildList {
+                if (shown + 1 < media.size) add(CustomAccessibilityAction(nextLabel) { onIndex(shown + 1); true })
+                if (shown > 0) add(CustomAccessibilityAction(previousLabel) { onIndex(shown - 1); true })
+                if (onLike != null && likedPhoto != null) add(CustomAccessibilityAction(likeLabel) { onLike(likedPhoto); true })
+                addAll(clipActions)
             }
-            .semantics {
-                // What it is, then where it stands: read once each.
-                contentDescription = pager
-                stateDescription = position
-                customActions = buildList {
-                    if (shown + 1 < photos.size) add(CustomAccessibilityAction(nextLabel) { onIndex(shown + 1); true })
-                    if (shown > 0) add(CustomAccessibilityAction(previousLabel) { onIndex(shown - 1); true })
-                    if (onLike != null) add(CustomAccessibilityAction(likeLabel) { onLike(shown); true })
-                }
-            },
-    )
+        }
+    if (clip != null) {
+        CardVideoFrame(clip, surface, DetailsLayout.photoAlignment)
+    } else {
+        PhotoImage(
+            photo = (item as? CardMedia.Picture)?.photo,
+            contentDescription = null,
+            alignment = DetailsLayout.photoAlignment,
+            modifier = surface,
+        )
+    }
 }
 
 /** A section of the page in the 20 dp gutter, [top] under the one before. */
