@@ -1077,6 +1077,12 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
       await likeOf(ex, exTarget);
       const id = resultOf(await likeOf(exTarget, ex)).conversation!.id;
       expect((await call(h, `/v1/conversations/${id}`, { method: 'DELETE', token: exTarget.token })).statusCode).toBe(204);
+      // The first like is told when the writer takes it in an earlier batch than the like back, and folded into the
+      // match when both share one: only what follows the re-like below is judged.
+      await until(async () => (await likesWritten(ex, exTarget)) === 1 && (await likesWritten(exTarget, ex)) === 1);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const exToldBefore = eventsOf(realtime, exTarget.publicUid, 'like').length;
+      const exPushBefore = await h.redis.exists(`${h.prefix}bull:push:send.like.${exTarget.id}`);
       // More than a week later: the matched-pair marker is gone, the like reaches the stream.
       await h.redis.del(h.app.keys.likesMatched(ex.id, exTarget.id));
       expect(resultOf(await swipe(ex, [{ target: exTarget.publicUid, action: 'superlike' }])).result).toBe('liked');
@@ -1094,7 +1100,9 @@ describe.skipIf(!hasInfrastructure)('swipes, likes and conversations (PostgreSQL
         await until(async () => (await likesWritten(actor, target)) === rows);
       }
       await new Promise((resolve) => setTimeout(resolve, 400));
-      for (const target of [blocker, shadowTarget, testTarget, exTarget]) await quietFor(target);
+      for (const target of [blocker, shadowTarget, testTarget]) await quietFor(target);
+      expect(eventsOf(realtime, exTarget.publicUid, 'like'), exTarget.publicUid).toHaveLength(exToldBefore);
+      expect(await h.redis.exists(`${h.prefix}bull:push:send.like.${exTarget.id}`)).toBe(exPushBefore);
       // The blocked person's like is nowhere: not in the blocker's bucket, not written.
       expect(likesPageSchema.parse((await call(h, '/v1/likes', { token: blocker.token })).json()).total).toBe(0);
       expect(await likesWritten(blocked, blocker)).toBe(0);
