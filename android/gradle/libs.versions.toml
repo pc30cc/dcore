@@ -5,40 +5,40 @@
 # (maven-metadata.xml), Poolakey from JitPack's metadata.
 
 [versions]
-agp = "9.4.1"
-kotlin = "2.4.20"
-composeBom = "2026.09.00"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
 coreKtx = "1.19.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.0"
-datastore = "1.2.1"
-ktor = "3.6.0"
-serialization = "1.11.0"
+datastore = "1.3.0"
+ktor = "3.6.2"
+serialization = "1.13.0"
 coroutines = "1.11.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 androidxTestJunit = "1.3.0"
 junit = "4.13.2"
 desugar = "2.1.5"
-coil = "3.6.3"
+coil = "3.7.0"
 # Navigation 3: the back stack is app state (a list of keys) that the app owns.
 navigation3 = "1.2.0"
 # Calls (feature/call). The SDK only, not its Compose components, which pin
 # a Compose BOM of their own. Resolved from Maven Central 2026-11-07.
-livekit = "2.29.2"
+livekit = "2.32.0"
 profileinstaller = "1.4.1"
 room = "2.8.5"
 # Since 2.3.0 KSP's version is no longer tied to Kotlin's; AGP 9's built-in
 # Kotlin is supported from 2.3.1.
-ksp = "2.3.12"
+ksp = "2.3.15"
 # Push (FCM, both store builds, behind app.core.push.PushTransport). Phones
 # without Google Play services get realtime while the app is open instead.
 # 34.19.0 resolves firebase-messaging 25.1.3 (Google Maven, 2026-11-07).
 firebaseBom = "34.19.0"
 # The one Play services call the app makes itself: isGooglePlayServicesAvailable
 # (GoogleApiAvailabilityLight). The same version firebase-messaging brings.
-playServicesBasement = "18.9.0"
+playServicesBasement = "18.12.1"
 # One-off jobs with a network constraint (push registration), never polling.
-work = "2.11.2"
+work = "2.12.0"
 # Ed25519 verification of the signed origins list (minSdk 24 has no platform
 # Ed25519). Only subtle.Ed25519Verify is used; after R8 it costs about 18 KB of
 # dex, against about 35 KB for bcprov's rfc8032.Ed25519 (measured 2026-11-09,
@@ -58,12 +58,12 @@ media3 = "1.11.1"
 poolakey = "2.3.0"
 # Play Billing Library. 9.1.0 is the newest on Google Maven (2026-06-18); Play
 # requires a supported major (8 or later) for new apps and updates.
-playBilling = "9.1.0"
+playBilling = "9.2.1"
 playReview = "2.0.2"
 playAppUpdate = "2.1.0"
 playIntegrity = "1.6.0"
 # Play Age Signals, beta (Google Maven, release 0.0.4 of 2026-07-20, read 2026-11-09).
-playAgeSignals = "0.0.4"
+playAgeSignals = "0.0.6"
 installReferrer = "2.2"
 # Sign in with Google through Credential Manager, and the SMS Retriever (Play
 # build only; resolved from Google Maven on 2026-11-06).
