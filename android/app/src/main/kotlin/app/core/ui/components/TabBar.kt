@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,7 +75,9 @@ data class TabItem(
  * - docked (white): full width at the bottom, `--tabbar-fill` with a
  *   hairline on top, 62 dp plus the gesture area inside it ([safeArea];
  *   null takes the system's navigation inset, at least `--tabbar-safe`,
- *   the gesture area's height on a phone with gesture navigation).
+ *   the gesture area's height on a phone with gesture navigation); over the
+ *   deck photo it is part of the picture: `--tabbar-fill-photo` (clear), no
+ *   hairline, white tabs on the photo's dark end.
  * The first tab is at the start (the right in Persian). Lists under a
  * floating bar keep [listBottomPadding] free.
  */
@@ -90,7 +93,6 @@ fun AppTabBar(
 ) {
     val t = AppTheme.template
     val floating = t.switches.tabBar == TabBarStyle.Floating
-    val photo = overPhoto && floating
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val row: @Composable () -> Unit = {
         Row(
@@ -98,26 +100,26 @@ fun AppTabBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { index, tab ->
-                TabCell(tab, index == selected, photo, Modifier.weight(1f)) { onSelect(index) }
+                TabCell(tab, index == selected, overPhoto, Modifier.weight(1f)) { onSelect(index) }
             }
         }
     }
     if (floating) {
         val shape = RoundedCornerShape(t.sizes.tabbarR)
-        val style = if (photo) {
+        val style = if (overPhoto) {
             GlassStyle(t.colors.tabbarFillPhoto, t.colors.tabbarFill, t.sizes.tabbarBlur, t.colors.tabbarLine, t.shadows.tabbarShadow)
         } else {
             GlassStyle(t.colors.tabbarFill, t.colors.tabbarFill, 0.dp, t.colors.tabbarLine, t.shadows.tabbarShadow)
         }
         Box(modifier.fillMaxWidth().padding(start = t.sizes.tabbarInset, end = t.sizes.tabbarInset, bottom = t.sizes.tabbarBottom + (safeArea ?: navigation))) {
-            GlassBox(shape, style, Modifier.fillMaxWidth(), if (photo) backdrop else null) { row() }
+            GlassBox(shape, style, Modifier.fillMaxWidth(), if (overPhoto) backdrop else null) { row() }
         }
     } else {
         Column(
             modifier
                 .fillMaxWidth()
-                .background(t.colors.tabbarFill)
-                .drawBehind { drawRect(t.colors.tabbarLine, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
+                .background(if (overPhoto) t.colors.tabbarFillPhoto else t.colors.tabbarFill)
+                .drawBehind { if (!overPhoto) drawRect(t.colors.tabbarLine, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
                 .padding(bottom = safeArea ?: maxOf(navigation, t.sizes.tabbarSafe)),
         ) { row() }
     }
@@ -161,7 +163,8 @@ private val SNACKBAR_GAP = 8.dp
 /**
  * How far from the bottom of the window a screen under the tab bar keeps
  * its own controls (the deck's actions sit 16 dp above it): a floating
- * bar's measured height with its gap and the navigation inset; 0 under a
+ * bar's measured height with its gap and the navigation inset (a docked
+ * bar's too while the deck's photo runs under it); otherwise 0 under a
  * docked bar, which takes its own room (navigation inset included); null
  * without a tab bar, where the screen keeps clear of the navigation bar
  * itself.
@@ -185,6 +188,8 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
     val t = AppTheme.template
     val c = t.colors
     val reduced = LocalReducedMotion.current
+    // The clear docked bar draws its chosen icon as its label; the pill keeps the accent's own icon.
+    val activeIcon = if (overPhoto && t.switches.tabBar == TabBarStyle.Docked) SolidColor(c.tabActiveColorPhoto) else t.paints.tabActiveIcon
     val activeFill = if (overPhoto) c.tabActiveFillPhoto else c.tabActiveFill
     val pill by animateColorAsState(if (selected) activeFill else Color.Transparent, tween(if (reduced) 0 else Motion.MEDIUM_MS, easing = Motion.Standard), label = "tab")
     val labelColor = when {
@@ -212,7 +217,7 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (selected) {
-                Icon(tab.selectedIcon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp).brushTint(t.paints.tabActiveIcon))
+                Icon(tab.selectedIcon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp).brushTint(activeIcon))
             } else {
                 Icon(tab.icon, contentDescription = null, tint = labelColor, modifier = Modifier.size(24.dp))
             }

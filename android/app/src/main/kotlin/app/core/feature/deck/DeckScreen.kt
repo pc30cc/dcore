@@ -111,6 +111,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.BarIcons
 import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.SystemBarsOverride
+import app.core.ui.theme.TabBarStyle
 import app.core.ui.theme.Space
 import java.time.Instant
 import java.io.File
@@ -323,7 +324,8 @@ fun DeckScreen(
     val drawn = rememberUpdatedState(deckHasContent(state))
     ReportDrawnWhen { drawn.value }
 
-    val behind = bleed && deckUp
+    // A docked bar turns clear only over a photo; its white tabs would be lost on the placeholder.
+    val behind = bleed && deckUp && (t.switches.tabBar == TabBarStyle.Floating || cards.isNotEmpty())
     val report by rememberUpdatedState(onPhotoBehindBar)
     LaunchedEffect(behind) { report(behind) }
     DisposableEffect(Unit) { onDispose { report(false) } }
@@ -368,7 +370,7 @@ fun DeckScreen(
         if (bleed) {
             if (deckUp) {
                 // The clock and the battery sit on the photo's dark top: light, on a light template too.
-                if (cards.isNotEmpty()) SystemBarsOverride(BarIcons(lightStatus = true, lightNavigation = t.dark))
+                if (cards.isNotEmpty()) SystemBarsOverride(BarIcons(lightStatus = true, lightNavigation = t.dark || (LocalTabBarSpace.current ?: 0.dp) > 0.dp))
                 if (cards.isEmpty()) {
                     // Not a glass source: each frame of the sweep would re-render every blur drawn over it.
                     CardSkeleton(Modifier.fillMaxSize())
