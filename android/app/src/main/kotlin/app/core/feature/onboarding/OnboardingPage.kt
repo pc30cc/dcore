@@ -2,6 +2,7 @@ package app.core.feature.onboarding
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,15 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
@@ -59,9 +64,8 @@ import app.core.ui.theme.Space
  * content too little room: a phone on its side keeps them at the bottom,
  * under the keyboard, whose own action goes on). When the content runs under
  * the docked actions it fades into the page above them. `--hero-bg` behind
- * it where the template has a glow. A step may open with a picture ([art])
- * over its title; the words are then centred under it, as they are over
- * picture cards ([centred]). No step count, no menu.
+ * it where the template has a glow. On a photograph ([OnPhoto]) the words
+ * and answers sit at the bottom, over the actions. No step count, no menu.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,8 +74,6 @@ internal fun OnboardingPage(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    art: StepArt? = null,
-    centred: Boolean = art != null,
     onSkip: (() -> Unit)? = null,
     error: String? = null,
     scroll: ScrollState = rememberScrollState(),
@@ -79,6 +81,7 @@ internal fun OnboardingPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = AppTheme.template
+    val onPhoto = LocalOnPhoto.current
     // Measured: the page under the status bar, its header, the actions themselves and the whole dock under them.
     var pageHeight by remember { mutableIntStateOf(0) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -116,25 +119,22 @@ internal fun OnboardingPage(
             // shrinks it and the focused field is kept in view above them. With the actions left under the
             // keyboard, it ends at the keyboard instead.
             val underKeyboard = if (docked) Modifier else Modifier.windowInsetsPadding(ime.exclude(WindowInsets(bottom = with(density) { dockHeight.toDp() })))
-            // What the picture may take from: where the page will be once the keyboard is in or out, so it resizes once.
-            val room by remember(ime, target, density) {
-                derivedStateOf { with(density) { (pageHeight - headerHeight - dockHeight - target.getBottom(density)).toDp() } }
-            }
             Box(Modifier.weight(1f).fillMaxWidth().then(underKeyboard)) {
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .then(if (onPhoto) Modifier.fadedEdges(scroll) else Modifier)
                         .verticalScroll(scroll)
                         .padding(horizontal = Space.gutter)
-                        .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
+                        .padding(top = OnboardingLayout.titleTop, bottom = if (onPhoto) OnboardingLayout.photoBottom else OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
+                    // The scrolling column is at least the viewport tall, so what fits sits at its end.
+                    verticalArrangement = if (onPhoto) Arrangement.Bottom else Arrangement.Top,
                 ) {
-                    if (art != null) StepPicture(art, room)
-                    val align = if (centred) TextAlign.Center else TextAlign.Start
                     // Balanced lines (the design's `text-wrap: balance`): no word left alone on a second line.
-                    Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, textAlign = align, modifier = Modifier.fillMaxWidth().semantics { heading() })
+                    Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, modifier = Modifier.semantics { heading() })
                     if (subtitle != null) {
                         Spacer(Modifier.height(OnboardingLayout.subtitleTop))
-                        Text(subtitle, style = t.type.bodySm, color = t.colors.text2, textAlign = align, modifier = Modifier.fillMaxWidth())
+                        Text(subtitle, style = t.type.bodySm, color = t.colors.text2)
                     }
                     content()
                     if (error != null) {
@@ -144,7 +144,7 @@ internal fun OnboardingPage(
                 }
                 // What scrolls on under the actions fades into the page above them. Not while typing: the
                 // field being typed in sits right above the actions then, and nothing is drawn over it.
-                if (fades && !typing) {
+                if (fades && !typing && !onPhoto) {
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -171,6 +171,18 @@ internal fun OnboardingPage(
     }
 }
 
+/** Over a photograph nothing solid can hide what scrolls under the header and the actions: it thins out there instead. */
+private fun Modifier.fadedEdges(scroll: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val fade = OnboardingLayout.photoFade.toPx()
+        if (scroll.value > 0) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
+        if (scroll.value < scroll.maxValue) {
+            val from = size.height - fade
+            drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), from, size.height), Offset(0f, from), Size(size.width, fade), blendMode = BlendMode.DstIn)
+        }
+    }
+
 /** A 1 dp `--line` hairline along the top of what follows it, drawn inside it (it takes no room, as the design's do). */
 @Composable
 internal fun Modifier.topHairline(draw: Boolean = true): Modifier {
@@ -190,6 +202,9 @@ internal object OnboardingLayout {
     val subtitleTop = 6.dp
     val errorTop = 12.dp
     val contentBottom = 16.dp
+    /** On a photograph: from the content to the actions' own gap, and the height it thins out over. */
+    val photoBottom = 18.dp
+    val photoFade = 18.dp
     /**
      * The docked actions sit 30 dp from the bottom; the fade reaches 54 dp
      * above them and is solid 6 dp above their top, so nothing that scrolls

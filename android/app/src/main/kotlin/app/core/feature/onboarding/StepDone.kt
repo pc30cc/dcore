@@ -42,7 +42,6 @@ import app.core.ui.components.PhotoScrimBottom
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.StoryProgress
 import app.core.ui.components.TextAction
-import app.core.ui.components.filmGrain
 import app.core.ui.components.raised
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -53,7 +52,7 @@ import kotlin.math.roundToInt
  * and age, the city, on a bottom scrim; `--raised-shadow`), «آماده‌ای،
  * آرش!» (the name in `--accent-text`), «بریم» into the app and «پروفایلم رو
  * ببینم» (the Profile tab; not while the profile waits for a review).
- * `--hero-bg-strong` and grain behind it where the template has a glow.
+ * Friends behind it, and paper falling once over it all.
  */
 @Composable
 internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLeave: (profile: Boolean) -> Unit) {
@@ -67,7 +66,7 @@ internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLe
     val city = (state.location as? LocationPhase.Set)?.city?.name
     val user = state.done
     Box(Modifier.fillMaxSize().background(t.colors.bg)) {
-        if (t.switches.glow) Box(Modifier.fillMaxSize().background(t.paints.heroBgStrong).filmGrain())
+        StepBackdrop(Backdrop.Interest)
         Column(Modifier.fillMaxSize().authTopInsets().authSideInsets()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val viewport = maxHeight

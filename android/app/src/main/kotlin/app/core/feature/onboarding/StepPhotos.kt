@@ -107,7 +107,6 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
         OnboardingPage(
             chrome = chrome,
             title = brandString(R.string.onboarding_photos_title),
-            art = StepArt(R.drawable.onboarding_photos, content = 500.dp),
             subtitle = brandString(R.string.onboarding_photos_min, Numerals.format(photos.min, language)),
             error = if (photoError == null) stepErrorText(state.error) else null,
             actions = {

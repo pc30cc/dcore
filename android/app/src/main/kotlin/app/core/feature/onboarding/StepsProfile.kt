@@ -116,7 +116,6 @@ fun PromptsStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: St
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_prompts_title),
-        art = StepArt(R.drawable.onboarding_prompts, content = 430.dp),
         subtitle = brandString(R.string.onboarding_prompts_max, Numerals.format(max, language)),
         onSkip = if (!state.busy) ({ model.submitPrompts(skip = true) }) else null,
         error = stepErrorText(state.error),
@@ -393,7 +392,6 @@ fun FieldsStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_fields_title),
-        art = StepArt(R.drawable.onboarding_about, content = 470.dp),
         onSkip = if (fields.none { it.required } && !state.busy) ({ model.submitFields(skip = true) }) else null,
         error = stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), { model.submitFields() }, enabled = model.fieldsComplete(), loading = state.busy) },
