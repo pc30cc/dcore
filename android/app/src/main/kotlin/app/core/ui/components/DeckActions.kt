@@ -115,13 +115,15 @@ fun DeckActionButton(
     active: Boolean = false,
     highlight: () -> Float = { 0f },
     description: String? = null,
+    /** Another size than the action's own. */
+    size: Dp? = null,
 ) {
     val t = AppTheme.template
     val c = t.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed && enabled, if (action == DeckAction.Like) 0.90f else 0.94f)
-    val (size, icon, label) = when (action) {
+    val (own, icon, label) = when (action) {
         DeckAction.Rewind -> Triple(DeckActionTokens.rewind, AppIcons.Rewind, R.string.ui_rewind)
         DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.Close, R.string.ui_pass)
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
@@ -130,7 +132,8 @@ fun DeckActionButton(
         DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
-    val iconSize = if (size >= 68.dp) 30.dp else 24.dp
+    val side = size ?: own
+    val iconSize = if (side >= 80.dp) 36.dp else if (side >= 68.dp) 30.dp else 24.dp
     val tint: Color = when (action) {
         DeckAction.Like -> c.onLike
         DeckAction.SuperLike -> c.superIcon
@@ -140,7 +143,7 @@ fun DeckActionButton(
     }
     Box(
         modifier = modifier
-            .size(size)
+            .size(side)
             .graphicsLayer {
                 val grow = 1f + HIGHLIGHT_GROWTH * highlight().coerceIn(0f, 1f)
                 scaleX = scale * grow
@@ -156,19 +159,19 @@ fun DeckActionButton(
         when (action) {
             DeckAction.Like -> Box(
                 Modifier
-                    .size(size)
+                    .size(side)
                     .likeGlow(CircleShape)
                     .background(t.paints.likeFill, CircleShape)
                     .insetShadow(CircleShape, t.shadows.btnHighlight),
             )
             DeckAction.SuperLike -> Box(
                 Modifier
-                    .size(size)
+                    .size(side)
                     .outerShadow(CircleShape, t.shadows.actShadow)
                     .background(c.superFill, CircleShape)
                     .border(1.5.dp, c.superLine, CircleShape),
             )
-            else -> GlassBox(CircleShape, GlassStyle.deckAction(), Modifier.size(size), backdrop) {}
+            else -> GlassBox(CircleShape, GlassStyle.deckAction(), Modifier.size(side), backdrop) {}
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
     }

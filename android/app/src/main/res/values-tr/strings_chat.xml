@@ -5,6 +5,8 @@
     <string name="chat_list_loading">Sohbetler yükleniyor</string>
     <string name="chats_search">Ara</string>
     <string name="chats_search_none">Bu isimde kimse yok</string>
+    <string name="chats_filter_unread">Okunmamış</string>
+    <string name="chats_unread_none">Okunmamış mesaj yok</string>
     <string name="chat_new_matches">Yeni eşleşmeler</string>
     <string name="chat_messages">Mesajlar</string>
     <string name="chat_new_match_open">%1$s, yeni eşleşme. Sohbeti aç.</string>
@@ -182,9 +184,9 @@
     <string name="requests_empty_sent_title">Gönderilen yok</string>
     <string name="request_write_to">Mesaj gönder</string>
     <string name="request_send_title">%1$s kişisine yaz</string>
-    <string name="request_send_hint">Profili hakkında bir şey söyle…</string>
+    <string name="request_send_hint">Mesajını yaz</string>
     <string name="request_send">Gönder</string>
-    <string name="request_sent">Gönderildi.</string>
+    <string name="request_sent">Mesajın gönderildi</string>
     <string name="request_already">%1$s kişisine zaten yazdın.</string>
     <string name="request_matched">Eşleştiniz. Sohbetinizde yaz.</string>
     <string name="request_open_chat">Sohbeti aç</string>

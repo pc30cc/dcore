@@ -181,9 +181,10 @@ private val TURN_KINDS = setOf(MessageKind.Text, MessageKind.Image, MessageKind.
  * side ("You: …"), with unsent messages, calls and media named rather than
  * shown. [spoken] for TalkBack: a call's length with its units spelt out
  * ("Video call, 12 minutes, 34 seconds"); the rest reads as it is shown.
+ * Without [named] there is no "You:" (the list draws ticks instead).
  */
 @Composable
-fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: ItemKind? = null): String? {
+fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: ItemKind? = null, named: Boolean = true): String? {
     message ?: return null
     val mine = message.senderId == me
     val core = when (message.kind) {
@@ -201,6 +202,6 @@ fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: 
         MessageKind.Reaction -> brandString(R.string.chat_preview_reaction, message.body.orEmpty())
         MessageKind.Unknown -> brandString(R.string.chat_preview_message)
     }
-    return if (mine && message.kind != MessageKind.Call) brandString(R.string.chat_preview_you, core) else core
+    return if (mine && named && message.kind != MessageKind.Call) brandString(R.string.chat_preview_you, core) else core
 }
 

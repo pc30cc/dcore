@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,20 +60,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.cache.ChatMapping
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Conversation
 import app.core.model.Id
+import app.core.model.MessageKind
 import app.core.model.OwnProfile
 import app.core.realtime.RealtimeHealth
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppTextField
+import app.core.ui.components.ChoiceChip
+import app.core.ui.components.ChoiceKind
 import app.core.ui.components.ConversationRow
 import app.core.ui.components.EmptyState
 import app.core.ui.components.MatchTile
+import app.core.ui.components.RowTicks
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.UnreadCount
 import app.core.ui.components.badgeCount
@@ -121,11 +128,12 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenRequests: () -> Unit, onBrows
 }
 
 /**
- * The Chats tab (m09): the title with search, «مچ‌های تازه» and the strip
- * of new matches (fresh ones ringed), the requests as one row with their
- * count, then «پیام‌ها» and the conversations. Search narrows the strip and
- * the list to the names that match what is typed. Nothing else: no
- * subtitles, no icon tiles, no «نوبت توئه».
+ * The Chats tab, laid out as people know a messenger: the title, the search
+ * field, the filters (all, unread), the strip of new matches (fresh ones
+ * ringed), the requests as one row with their count, then the conversations
+ * edge to edge. Search narrows the strip and the list to the names that
+ * match what is typed; «خوانده‌نشده» shows only conversations with something
+ * unread.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +146,7 @@ fun ConversationsScreen(
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
     // Back closes the search first (this handler comes after the tabs' own, so it is asked first).
     BackHandler(enabled = searching) {
         searching = false
@@ -156,6 +165,9 @@ fun ConversationsScreen(
             searchable = !state.loading && !state.empty,
             onRequests = actions::openRequests,
         )
+        if (!searching && !state.loading && state.conversations.isNotEmpty()) {
+            ListFilters(unreadOnly, state.conversations.count { it.unread > 0 }) { unreadOnly = it }
+        }
         ConnectionLine(state.connection, state.offline)
         AnimatedVisibility(state.pushUnavailable) { PushNotice(actions::dismissPushNotice) }
         when {
@@ -167,7 +179,7 @@ fun ConversationsScreen(
                 val search = query.takeIf { searching }?.trim().orEmpty()
                 val found = search.isBlank() || state.newMatches.any { matchesSearch(it, search) } || state.conversations.any { matchesSearch(it, search) }
                 if (found) {
-                    ConversationList(state, actions, today, now, search)
+                    ConversationList(state, actions, today, now, search, unreadOnly = unreadOnly && !searching)
                 } else {
                     // The name may be on a page not read yet: read on (each page asks for the next) until it shows or none is left.
                     LaunchedEffect(search, state.conversations.size) { actions.nearEnd() }
@@ -225,8 +237,53 @@ private fun ListHeader(
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
             AppIconButton(AppIcons.Mail, brandString(R.string.chat_requests), onRequests)
-            if (searchable) AppIconButton(AppIcons.Search, brandString(R.string.chats_search), onSearch)
         }
+    }
+    if (!searching && searchable) SearchField(onSearch)
+}
+
+/** The search as a field under the title: a tap puts the real one in the title's place. */
+@Composable
+private fun SearchField(onClick: () -> Unit) {
+    val t = AppTheme.template
+    val label = brandString(R.string.chats_search)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.searchTop)
+            .clip(CircleShape)
+            .background(t.colors.surface2)
+            .clickable(onClick = onClick)
+            .heightIn(min = ChatsLayout.searchHeight)
+            .padding(horizontal = ChatsLayout.cardPad)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.searchGap),
+    ) {
+        Icon(AppIcons.Search, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(ChatsLayout.searchIcon))
+        Text(label, style = t.type.body, color = t.colors.text3, maxLines = 1)
+    }
+}
+
+/** «همه» and «خوانده‌نشده» (with how many conversations have something unread). */
+@Composable
+private fun ListFilters(unreadOnly: Boolean, unread: Int, onChange: (Boolean) -> Unit) {
+    val number = rememberNumbers()
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.filtersTop).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.filterGap),
+    ) {
+        ChoiceChip(brandString(R.string.likes_filter_all), selected = !unreadOnly, onClick = { onChange(false) }, kind = ChoiceKind.Tab)
+        ChoiceChip(
+            brandString(R.string.chats_filter_unread),
+            selected = unreadOnly,
+            onClick = { onChange(true) },
+            count = if (unread > 0) badgeCount(unread, MAX_BADGE, number) else null,
+            kind = ChoiceKind.Tab,
+        )
     }
 }
 
@@ -296,15 +353,17 @@ internal fun searchFold(text: String): String =
     Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(MARKS, "").replace('ı', 'i')
 
 @Composable
-private fun ConversationList(state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, now: Instant, query: String) {
+private fun ConversationList(state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, now: Instant, query: String, unreadOnly: Boolean) {
     val list = rememberLazyListState()
     LaunchedEffect(list, state.conversations.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (last >= list.layoutInfo.totalItemsCount - 3) actions.nearEnd() }
     }
     val clock = rememberChatClock()
-    val matches = state.newMatches.filter { matchesSearch(it, query) }
-    val conversations = state.conversations.filter { matchesSearch(it, query) }
+    val matches = if (unreadOnly) emptyList() else state.newMatches.filter { matchesSearch(it, query) }
+    val conversations = state.conversations.filter { matchesSearch(it, query) && (!unreadOnly || it.unread > 0) }
+    // The unread may be on a page not read yet.
+    if (unreadOnly) LaunchedEffect(state.conversations.size) { actions.nearEnd() }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottomPadding)) {
         if (matches.isNotEmpty()) {
             item(key = "matches-title") { Label(brandString(R.string.chat_new_matches), ChatsLayout.firstLabelTop) }
@@ -317,20 +376,28 @@ private fun ConversationList(state: ConversationsUiState, actions: Conversations
                 }
             }
         }
-        if (state.requests > 0 && query.isBlank()) {
+        if (state.requests > 0 && query.isBlank() && !unreadOnly) {
             item(key = "requests") {
                 RequestsRow(
                     state.requests,
                     actions::openRequests,
-                    Modifier.padding(top = if (matches.isNotEmpty()) ChatsLayout.requestsTop else ChatsLayout.firstLabelTop),
+                    Modifier.padding(top = ChatsLayout.listTop),
+                )
+            }
+        }
+        if (unreadOnly && conversations.isEmpty()) {
+            item(key = "unread-none") {
+                Text(
+                    brandString(R.string.chats_unread_none),
+                    style = AppTheme.template.type.body,
+                    color = AppTheme.template.colors.text2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = ChatsLayout.noneTop),
                 )
             }
         }
         if (conversations.isNotEmpty()) {
-            val first = matches.isEmpty() && (state.requests == 0 || query.isNotBlank())
-            item(key = "messages-title") {
-                Label(brandString(R.string.chat_messages), if (first) ChatsLayout.firstLabelTop else ChatsLayout.messagesTop, bottom = ChatsLayout.messagesLabelBottom)
-            }
+            if (matches.isNotEmpty() || state.requests == 0 || query.isNotBlank() || unreadOnly) item(key = "list-top") { Spacer(Modifier.height(ChatsLayout.listTop)) }
             itemsIndexed(conversations, key = { _, it -> it.id }) { index, conversation ->
                 ConversationItem(conversation, state.me, state.own, typing = conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
                     actions.open(conversation.id)
@@ -369,31 +436,30 @@ private fun NewMatch(match: Conversation, fresh: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** «درخواست‌ها» as one row in a group: the count and a chevron. */
+/** «درخواست‌ها» as the list's first row: the letter in the avatars' column, the name, the count. */
 @Composable
 private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier) {
     val t = AppTheme.template
     val number = rememberNumbers()
     val text = brandString(R.string.chat_requests_count, number(count))
-    val shape = RoundedCornerShape(t.radii.card)
     Row(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.gutter)
-            .templateCard(shape)
             .clickable(onClick = onClick)
             .heightIn(min = ChatsLayout.requestsRow)
-            .padding(horizontal = ChatsLayout.cardPad)
+            .padding(horizontal = Space.gutter)
             .clearAndSetSemantics {
                 contentDescription = text
                 role = Role.Button
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.rowGap),
+        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.rowTextGap),
     ) {
-        Text(brandString(R.string.chat_requests), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
+        Box(Modifier.width(ChatsLayout.skeletonAvatar), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Mail, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(ChatsLayout.requestsIcon))
+        }
+        Text(brandString(R.string.chat_requests), style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f))
         UnreadCount(requestsBadgeText(count, number))
-        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(ChatsLayout.chevron))
     }
 }
 
@@ -412,7 +478,7 @@ private fun ConversationItem(
     val number = rememberNumbers()
     val unread = conversation.unread
     val liked = likedKindOf(conversation.lastMessage, me, own)
-    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked).orEmpty()
+    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked, named = false).orEmpty()
     // What TalkBack reads: a call's length in words ("12 minutes, 34 seconds"), not the short units shown.
     val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true, liked = liked).orEmpty()
     val time = conversation.lastMessage?.at?.let { listTime(clock, it, today, now) }.orEmpty()
@@ -433,7 +499,8 @@ private fun ConversationItem(
         preview = preview,
         time = time,
         onClick = onClick,
-        modifier = Modifier.padding(horizontal = Space.gutter),
+        inset = Space.gutter,
+        ticks = ticksOf(conversation, me),
         verified = conversation.peer.verified,
         online = conversation.peer.online,
         typing = typing,
@@ -443,8 +510,19 @@ private fun ConversationItem(
         divider = divider,
         description = description,
         photo = conversation.peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } },
-        turn = turn,
     )
+}
+
+/** The checks before the account's own last message; none for theirs, a call's line, a like's note or an unsent one. */
+internal fun ticksOf(conversation: Conversation, me: String?): RowTicks? {
+    val last = conversation.lastMessage?.takeIf { it.senderId == me } ?: return null
+    if (last.kind == MessageKind.Call || last.kind == MessageKind.Unsend || last.kind == MessageKind.LikeNote) return null
+    val id = ChatMapping.idOf(last.id) ?: return null
+    return when {
+        id <= (ChatMapping.idOf(conversation.peerReadId) ?: 0) -> RowTicks.Read
+        id <= (ChatMapping.idOf(conversation.peerDeliveredId) ?: 0) -> RowTicks.Delivered
+        else -> RowTicks.Sent
+    }
 }
 
 @Composable
@@ -489,16 +567,17 @@ private object ChatsLayout {
     val nameGap = 8.dp
     val tileAlignment = androidx.compose.ui.BiasAlignment(0f, -0.64f)
 
-    /** The requests group 16 dp under the strip's names, the messages label 24 dp under it. */
-    val requestsTop = 16.dp
-
-    /** The rows start 22 dp under the top of «پیام‌ها» (`.sl2` at 366, `.convs` at 388): its 20 dp line, then 2. */
-    val messagesLabelBottom = 2.dp
+    val searchTop = 8.dp
+    val searchHeight = 48.dp
+    val searchGap = 10.dp
+    val searchIcon = 20.dp
+    val filtersTop = 8.dp
+    val filterGap = 8.dp
+    val listTop = 8.dp
+    val noneTop = 48.dp
     val requestsRow = 56.dp
-    val messagesTop = 24.dp
+    val requestsIcon = 24.dp
     val cardPad = 16.dp
-    val rowGap = 12.dp
-    val chevron = 20.dp
     val rowTextGap = 14.dp
     val noticeGap = 8.dp
     val noticePad = 4.dp

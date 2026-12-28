@@ -113,7 +113,8 @@ fun DeckCardFace(
     val nudgePx = with(LocalDensity.current) { DeckLayout.nudge.toPx() }
 
     fun page(forward: Boolean) {
-        val next = if (forward) index + 1 else index - 1
+        // After the last one the first comes round again.
+        val next = if (!forward) index - 1 else if (media.size > 1) (index + 1) % media.size else index + 1
         if (next in media.indices) {
             onPhotoIndex(next)
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)

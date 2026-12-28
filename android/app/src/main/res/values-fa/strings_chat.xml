@@ -5,6 +5,8 @@
     <string name="chat_list_loading">در حال بارگذاری گفتگوها</string>
     <string name="chats_search">جستجو</string>
     <string name="chats_search_none">کسی با این اسم نیست</string>
+    <string name="chats_filter_unread">خوانده‌نشده</string>
+    <string name="chats_unread_none">پیام نخونده‌ای نداری</string>
     <string name="chat_new_matches">مچ‌های تازه</string>
     <string name="chat_messages">پیام‌ها</string>
     <string name="chat_new_match_open">%1$s، مچ تازه. گفتگو رو باز کن.</string>
@@ -182,9 +184,9 @@
     <string name="requests_empty_sent_title">چیزی نفرستادی</string>
     <string name="request_write_to">بهش پیام بده</string>
     <string name="request_send_title">به %1$s بنویس</string>
-    <string name="request_send_hint">یه چیزی درباره‌ی پروفایلش بگو…</string>
+    <string name="request_send_hint">پیغام خودتان را بنویسید</string>
     <string name="request_send">بفرست</string>
-    <string name="request_sent">فرستاده شد.</string>
+    <string name="request_sent">پیغام شما ارسال شد</string>
     <string name="request_already">قبلاً به %1$s پیام دادی.</string>
     <string name="request_matched">مچ شدین. توی گفتگوتون بنویس.</string>
     <string name="request_open_chat">برو به گفتگو</string>

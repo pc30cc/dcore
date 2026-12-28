@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -119,7 +120,6 @@ class ConversationsScreenTest {
     @Test
     fun aConversationReadsItsNameUnreadCountPreviewAndTimeAsOneSentence() {
         show(ready(newMatch, talking, mineLast))
-        compose.onNodeWithText("Messages").assertIsDisplayed()
         compose.onNode(
             hasContentDescription("Negar, Verified, 3 unread, \u2068Are you free on Friday?\u2069", substring = true),
         ).assertIsDisplayed().performClick()
@@ -156,18 +156,33 @@ class ConversationsScreenTest {
     }
 
     @Test
-    fun theTurnIsAPillUnderTheTimeWhenNothingIsUnread() {
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.WHITE)) {
-                androidx.compose.foundation.layout.Column {
-                    app.core.ui.components.ConversationRow("Negar", "Are you free on Friday?", "10:24", onClick = {}, turn = "Your turn")
-                    // A count wins over the turn.
-                    app.core.ui.components.ConversationRow("Sara", "See you there", "Yesterday", onClick = {}, unread = 2, turn = "Your turn")
-                }
-            }
-        }
-        compose.onNodeWithText("Your turn", substring = true, useUnmergedTree = true).assertIsDisplayed()
-        compose.onAllNodes(androidx.compose.ui.test.hasText("Your turn"), useUnmergedTree = true).assertCountEquals(1)
+    fun theirOwnLastMessageShowsHowFarItGot() {
+        val last = wire(5002, ME, "See you there", at = minutesAgo(5))
+        fun ticks(delivered: String?, read: String?) = ticksOf(conversation(id = "2003", peer = peer(), lastMessage = last).copy(peerDeliveredId = delivered, peerReadId = read), ME)
+        assertEquals(app.core.ui.components.RowTicks.Sent, ticks(null, null))
+        assertEquals(app.core.ui.components.RowTicks.Sent, ticks("5001", null))
+        assertEquals(app.core.ui.components.RowTicks.Delivered, ticks("5002", "5001"))
+        assertEquals(app.core.ui.components.RowTicks.Read, ticks("5002", "5002"))
+        // Theirs carries none.
+        assertEquals(null, ticksOf(talking, ME))
+    }
+
+    @Test
+    fun theUnreadFilterKeepsOnlyWhatIsWaiting() {
+        show(ready(talking, mineLast, requests = 1))
+        compose.onNode(hasText("Unread", substring = true)).performClick()
+        compose.onNode(hasContentDescription("Negar, ", substring = true)).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Sara, ", substring = true)).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Requests: 1").assertDoesNotExist()
+        compose.onNode(hasText("All")).performClick()
+        compose.onNode(hasContentDescription("Sara, ", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    fun nothingUnreadSaysSo() {
+        show(ready(mineLast))
+        compose.onNode(hasText("Unread", substring = true)).performClick()
+        compose.onNodeWithText("No unread messages").assertIsDisplayed()
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.media.LocalRemoteImages
@@ -86,7 +87,8 @@ class ProfilePhotoPagerTest {
         tap(right = forward)
         assertEquals("Photo 4 of 4", position())
         tap(right = forward)
-        assertEquals("at the last photo a tap forward stays", "Photo 4 of 4", position())
+        assertEquals("after the last photo the first comes round", "Photo 1 of 4", position())
+        repeat(3) { tap(right = forward) }
         repeat(3) { tap(right = !forward) }
         assertEquals("Photo 1 of 4", position())
         tap(right = !forward)
@@ -98,6 +100,33 @@ class ProfilePhotoPagerTest {
 
     @Test
     fun pagesForwardAndBackOnNeonRtl() = pagesBothWays(neon = true, direction = LayoutDirection.Rtl)
+
+    /** A finger drawn across the photo. */
+    private fun drag(toRight: Boolean) {
+        pager.performTouchInput {
+            swipe(Offset(width * (if (toRight) 0.3f else 0.7f), height * 0.5f), Offset(width * (if (toRight) 0.7f else 0.3f), height * 0.5f), 200)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun swipesBothWays(direction: LayoutDirection) {
+        show(false, direction)
+        val nextIsRight = direction == LayoutDirection.Rtl
+        drag(toRight = nextIsRight)
+        assertEquals("Photo 2 of 4", position())
+        drag(toRight = !nextIsRight)
+        assertEquals("Photo 1 of 4", position())
+        drag(toRight = !nextIsRight)
+        assertEquals("before the first comes the last", "Photo 4 of 4", position())
+        drag(toRight = nextIsRight)
+        assertEquals("Photo 1 of 4", position())
+    }
+
+    @Test
+    fun aSwipePagesLtr() = swipesBothWays(LayoutDirection.Ltr)
+
+    @Test
+    fun aSwipePagesRtl() = swipesBothWays(LayoutDirection.Rtl)
 
     @Test
     fun aLongPressLikesThePhotoShownNow() {

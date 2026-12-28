@@ -10,6 +10,8 @@
     <string name="chat_list_loading">Loading conversations</string>
     <string name="chats_search">Search</string>
     <string name="chats_search_none">No one by that name</string>
+    <string name="chats_filter_unread">Unread</string>
+    <string name="chats_unread_none">No unread messages</string>
     <string name="chat_new_matches">New matches</string>
     <string name="chat_messages">Messages</string>
     <string name="chat_new_match_open">%1$s, new match. Open the conversation.</string>
@@ -187,9 +189,9 @@
     <string name="requests_empty_sent_title">Nothing sent</string>
     <string name="request_write_to">Message them</string>
     <string name="request_send_title">Write to %1$s</string>
-    <string name="request_send_hint">Say something about their profile…</string>
+    <string name="request_send_hint">Write your message</string>
     <string name="request_send">Send</string>
-    <string name="request_sent">Sent.</string>
+    <string name="request_sent">Your message was sent</string>
     <string name="request_already">You’ve already written to %1$s.</string>
     <string name="request_matched">You’ve matched. Write in your chat.</string>
     <string name="request_open_chat">Open chat</string>
