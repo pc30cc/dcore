@@ -137,7 +137,10 @@ class WelcomeTourTest {
         assertEquals(1, compose.onAllNodes(hasContentDescription(AppBrand.appName)).fetchSemanticsNodes().size)
         val texts = compose.onAllNodes(SemanticsMatcher("has text") { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text) })
             .fetchSemanticsNodes().size
-        assertEquals("title, two buttons, terms line", 4, texts)
+        // Over the app's own photograph (white's frame, no pictures from the brand) one more line under the title.
+        val body = compose.onAllNodes(hasText(str(R.string.welcome_body))).fetchSemanticsNodes()
+        for (line in body) assertTrue("the line is off screen: ${line.boundsInRoot}", line.boundsInRoot.top >= root.top && line.boundsInRoot.bottom <= root.bottom)
+        assertEquals("title, its line, two buttons, terms line", 4 + minOf(body.size, 1), texts)
     }
 
     /**
