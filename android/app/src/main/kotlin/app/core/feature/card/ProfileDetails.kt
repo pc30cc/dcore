@@ -456,6 +456,7 @@ fun ProfileDetails(
                 source = source,
                 onPass = onPass,
                 onLike = onLike,
+                onMessage = writeTo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     // The animated insets are read while measuring, so their frames re-measure the row, never recompose the page.
@@ -947,12 +948,13 @@ private fun DetailsBar(card: ProfileCard, number: (Int) -> String, statusTop: Dp
     }
 }
 
-/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck. */
+/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck; writing to them between the two. */
 @Composable
-private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () -> Unit, modifier: Modifier) {
+private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, modifier: Modifier) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             DeckActionButton(DeckAction.Pass, onPass, description = brandString(R.string.deck_action_pass))
+            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage)
             DeckActionButton(
                 DeckAction.Like,
                 onLike,

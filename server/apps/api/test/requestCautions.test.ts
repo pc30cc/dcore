@@ -117,6 +117,16 @@ describe.skipIf(!hasInfrastructure)('message request cautions (PostgreSQL, Valke
     for (const [i, [body, caution]] of old.entries()) expectCaution(inbox.find((r) => r.id === ids[i]), caution, `flags 0: ${body}`);
   });
 
+  it('lets a hundred requests through in a day, then none until tomorrow', async () => {
+    const from = await seedUser(h, { name: 'Many' });
+    const [last, over] = [await seedUser(h, { name: 'Last' }), await seedUser(h, { name: 'Over' })];
+    await h.redis.set(h.app.keys.quota('dmcap', from.id, new Date().toISOString().slice(0, 10).replaceAll('-', '')), '99', 'EX', 3_600);
+    await request(from, last, 'Coffee at six?');
+    const refused = await call(h, '/v1/message-requests', { method: 'POST', token: from.token, body: { to: over.publicUid, body: 'Coffee at six?', clientId: randomUUID() } });
+    expect(refused.statusCode).toBe(429);
+    expect(json(refused)['code']).toBe('rate_limited');
+  });
+
   it('refuses a body with a term of severity 3 and stores nothing', async () => {
     const me = await seedUser(h, { name: 'Nora' });
     const sender = await seedUser(h, { name: 'Omid' });

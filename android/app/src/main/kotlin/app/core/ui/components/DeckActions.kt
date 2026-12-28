@@ -38,8 +38,8 @@ import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
 import androidx.compose.runtime.getValue
 
-/** One of the deck's five actions. */
-enum class DeckAction { Rewind, Pass, SuperLike, Like, Boost }
+/** The deck's five actions, and writing to the person (above the row, and between pass and like on their profile). */
+enum class DeckAction { Rewind, Pass, SuperLike, Like, Boost, Message }
 
 /**
  * The deck's action row: rewind 48, pass 68, super like 56, like 68,
@@ -127,6 +127,7 @@ fun DeckActionButton(
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
         DeckAction.Like -> Triple(DeckActionTokens.like, AppIcons.Heart, R.string.ui_like)
         DeckAction.Boost -> Triple(DeckActionTokens.boost, AppIcons.Bolt, R.string.ui_boost)
+        DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
     val iconSize = if (size >= 68.dp) 30.dp else 24.dp
@@ -134,6 +135,7 @@ fun DeckActionButton(
         DeckAction.Like -> c.onLike
         DeckAction.SuperLike -> c.superIcon
         DeckAction.Boost -> if (active) c.primary else c.boostIcon
+        DeckAction.Message -> c.primary
         DeckAction.Rewind, DeckAction.Pass -> c.actIcon
     }
     Box(

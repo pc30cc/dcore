@@ -361,6 +361,7 @@ fun LikesScreen(
     var reportingReason by rememberSaveable { mutableStateOf<String?>(null) }
     var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var writingToId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // A notice while the profile is up is drawn over it (its window covers this screen's).
     val notice: DetailsNotice? = state.message?.let { message ->
@@ -494,6 +495,8 @@ fun LikesScreen(
             onLike = actions::likeBack,
             onSuperlike = null,
             onLikeItem = actions::openItemLike,
+            // Someone who liked the account opens a chat by a like back: no first message is spent on them.
+            onMessage = if (state.source == LikesSource.Likes) null else { { writingToId = card.id } },
             onReport = {
                 reportingId = card.id
                 reportingReason = null
@@ -508,6 +511,9 @@ fun LikesScreen(
             notice = notice,
             onNoticeShown = actions::messageShown,
         )
+    }
+    state.details?.takeIf { it.id == writingToId }?.let { card ->
+        app.core.feature.requests.MessageRequestSheet(card, onDismiss = { writingToId = null }, onOpenChat = actions::openChat)
     }
     reporting?.let { card ->
         val photoId = reportingPhoto

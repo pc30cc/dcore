@@ -206,7 +206,7 @@ fun DeckCardFace(
                     onPhoto = true,
                     job = true,
                     onOpen = onOpenInfo,
-                    modifier = Modifier.padding(start = Space.gutter, end = Space.gutter),
+                    modifier = Modifier.padding(start = Space.gutter, end = DeckLayout.infoEnd),
                 )
             }
         } else if (bleed) {
@@ -218,7 +218,7 @@ fun DeckCardFace(
                 onOpen = onOpenInfo,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = Space.gutter, end = Space.gutter, bottom = infoBottom),
+                    .padding(start = Space.gutter, end = DeckLayout.infoEnd, bottom = infoBottom),
             )
         }
     }

@@ -17,7 +17,7 @@ import { requireScope, sessionOf } from '../services/session.js';
  *
  * - `POST /v1/message-requests`: one statement (a cold plan one more, and
  *   one read after it for the recipient's `request` event); the free quota,
- *   the week's gift, then the wallet; 20 a day at most.
+ *   the week's gift, then the wallet; 100 a day at most.
  * - `GET /v1/message-requests?box=inbox|sent`: one statement (the requests
  *   and the other side's visibility and card; in the inbox also the
  *   distance between the two cells and a pending super like).

@@ -58,7 +58,7 @@ import { SpamDetectors } from './spam.js';
  *
  * Sending: the day's free requests (plan `daily_dm`, -1 unlimited), then
  * the week's gift (`weekly_dm_gift`), then the wallet's direct messages,
- * in Valkey counters; never more than 20 a day whatever is paid. One
+ * in Valkey counters; never more than 100 a day whatever is paid. One
  * statement (`message_request_send()`) checks and writes, the wallet's use
  * included; a refusal gives the counted quota back. A request sent again
  * with the same client id within 15 minutes gets the same answer. The
@@ -90,7 +90,7 @@ import { SpamDetectors } from './spam.js';
  * like a match, and sends both people their own view of it.
  */
 
-export const REQUESTS_DAILY_CAP = 20;
+export const REQUESTS_DAILY_CAP = 100;
 const DAY_MS = 86_400_000;
 
 const cursorSchema = z.object({ i: z.string().regex(/^[1-9][0-9]{0,18}$/) });

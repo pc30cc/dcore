@@ -123,6 +123,7 @@ class DeckScreenTest {
         override fun openChat(conversationId: Id?) { calls += "chat:$conversationId" }
         override fun openProfile() { calls += "profile" }
         override fun openExplore() { calls += "explore" }
+        override fun writeTo(card: ProfileCard) { calls += "write:${card.id}" }
         override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) { calls += "report:${card.id}:$block" }
         override fun reportPhoto(card: ProfileCard, photoId: Id, reason: ReportReason, details: String?, block: Boolean) {
             calls += "reportPhoto:${card.id}:$photoId:${reason.wire}:$block"
@@ -168,6 +169,22 @@ class DeckScreenTest {
     }
 
     private fun ready(vararg cards: ProfileCard) = DeckUiState(deck = DeckState(cards = cards.toList(), status = DeckStatus.Ready))
+
+    @Test
+    fun theMessageButtonWritesToThePersonOnTheCardAndFromTheirProfile() {
+        val write = "Message them"
+        val her = ScreenTestData.negar
+        for (dark in listOf(false, true)) {
+            actions.calls.clear()
+            show(ready(her), dark)
+            compose.onNodeWithContentDescription(write).assertIsDisplayed().performClick()
+            assertEquals(listOf("write:${her.id}"), actions.calls)
+        }
+        actions.calls.clear()
+        show(ready(her).copy(details = her))
+        compose.onNode(hasContentDescription(write) and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf("write:${her.id}"), actions.calls)
+    }
 
     @Test
     fun loadingIsACardShapedPlaceholderWithTheButtonsOff() {
