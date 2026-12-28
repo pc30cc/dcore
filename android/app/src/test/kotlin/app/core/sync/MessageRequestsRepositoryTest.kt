@@ -108,7 +108,7 @@ class MessageRequestsRepositoryTest {
 
     @Test
     fun theDaysCapAndTheQuotaAreTwoDifferentAnswers() = runTest {
-        val api = Api(emptyMap())
+        val api = Api(mapOf(RequestBox.Sent to MessageRequestsPage(emptyList(), null)))
         val repo = repository(api)
 
         api.sendError = ApiError.Http(429, serverProblem("problem-quota"))
@@ -125,7 +125,8 @@ class MessageRequestsRepositoryTest {
         assertEquals(listOf("c-1", "c-2", "c-3", "c-4"), api.clientIds)
 
         api.sendError = ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_REQUESTED))
-        assertEquals(RequestSendResult.AlreadySent, repo.send("aaaaaaaaaaaab", "hi"))
+        // One waits, says the server, and its box shows none: nothing to add to.
+        assertEquals(RequestSendResult.AlreadySent, repo.send("aaaaaaaaaaaac", "hi"))
     }
 
     @Test
