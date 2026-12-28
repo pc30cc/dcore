@@ -530,6 +530,16 @@ class ChatSyncTest {
         h.sync.reconcile("test")
         runCurrent()
         assertEquals(1, api.sent.size)
+
+        // One the server has, whose answer was lost: it is in the conversation already, so it is not sent again.
+        val lost = h.sync.requests.write(PEER, "Hello?")
+        api.writtenFirsts += lost
+        h.sync.requests.mark(lost, RequestSendResult.Failed(offline = true))
+        h.sync.reconcile("test")
+        runCurrent()
+        assertEquals(1, api.sent.size)
+        assertTrue(h.sync.requests.outgoing.value.isEmpty())
+        assertTrue(h.sync.requests.sent.value.items.isEmpty())
     }
 
     @Test

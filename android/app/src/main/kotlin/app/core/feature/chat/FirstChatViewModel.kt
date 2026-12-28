@@ -166,17 +166,27 @@ class FirstChatViewModel(
     fun open() {
         opening = viewModelScope.launch {
             ui.update { it.copy(loadFailed = false, offline = false, loading = true) }
-            sync.requests.refresh(RequestBox.Inbox)
+            read(RequestBox.Inbox)
             if (peer.value == null) peer.value = sync.requests.seek(RequestBox.Inbox) { it.id == requestId }?.peer?.id
-            sync.requests.refresh(RequestBox.Sent)
+            read(RequestBox.Sent)
             // Further down than the first page of either box.
             peer.value?.let { who ->
                 if (talk.first() == null) sync.requests.seek(RequestBox.Inbox) { it.peer.id == who } ?: sync.requests.seek(RequestBox.Sent) { it.peer.id == who }
             }
             val inbox = sync.requests.inbox.value
-            val failed = inbox.failed || sync.requests.sent.value.failed
+            val sent = sync.requests.sent.value
+            // A person looked for further down and not reached is not a person gone.
+            val failed = inbox.failed || sent.failed || (talk.first() == null && (inbox.moreFailed || sent.moreFailed))
             ui.update { it.copy(loading = false, loadFailed = failed, offline = inbox.offline, gone = !failed && talk.first() == null) }
         }
+    }
+
+    /** Reads [which] from its top, and down to theirs when that is where it is. */
+    private suspend fun read(which: RequestBox) {
+        sync.requests.refresh(which)
+        val who = peer.value ?: return
+        val box = (if (which == RequestBox.Inbox) sync.requests.inbox else sync.requests.sent).value
+        if (box.items.any { it.peer.id == who && it.id in box.stale }) sync.requests.seek(which) { it.peer.id == who }
     }
 
     fun visible(value: Boolean) {
@@ -190,12 +200,12 @@ class FirstChatViewModel(
         watching = viewModelScope.launch {
             // What came while nobody listened; then, as in any thread, when they were last here.
             if (opening?.isActive != true) {
-                sync.requests.refresh(RequestBox.Inbox)
-                sync.requests.refresh(RequestBox.Sent)
+                read(RequestBox.Inbox)
+                read(RequestBox.Sent)
             }
             while (isActive) {
                 delay(PRESENCE_MS)
-                sync.requests.refresh(if (seenTalk.value?.received.isNullOrEmpty()) RequestBox.Sent else RequestBox.Inbox)
+                read(if (seenTalk.value?.received.isNullOrEmpty()) RequestBox.Sent else RequestBox.Inbox)
             }
         }
     }
@@ -312,7 +322,7 @@ class FirstChatViewModel(
 
     private fun settle(result: Result<Unit>, leaves: Boolean) {
         val left = leaves && result.isSuccess
-        if (!left) leaving = false
+        if (left) peer.value?.let(sync.requests::abandon) else leaving = false
         ui.update { it.copy(busy = false, left = left, profile = if (left) null else it.profile) }
         result.onFailure { e -> notify { ChatNotice.ActionFailed(it, offline = e is ApiError.Network) } }
     }

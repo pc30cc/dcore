@@ -49,6 +49,8 @@ data class RequestsBox(
      * rest waits for the person to ask, instead of reading on unasked.
      */
     val moreHidden: Boolean = false,
+    /** Requests kept from an earlier read, below what the last one reached: read again, or dropped, on the way down. */
+    val stale: Set<Id> = emptySet(),
 )
 
 /** What sending a message request came to. */
@@ -86,6 +88,8 @@ data class OutgoingFirst(
     val body: String,
     val at: Instant,
     val failed: RequestSendResult? = null,
+    /** The request it was sent to join; null for a first message. A retry goes to the same one. */
+    val requestId: Id? = null,
 )
 
 /** The first messages between the account and [peer], whichever way, not a conversation yet. */
@@ -178,7 +182,12 @@ class MessageRequestsRepository(
         flow.update { it.copy(loading = true, failed = false, offline = false) }
         try {
             val read = pages(which, from = null)
-            flow.update { RequestsBox(items = merged(it.items, before, read), loaded = true, nextCursor = read.next, moreHidden = read.hidden) }
+            flow.update { box ->
+                val items = merged(box.items, before, read)
+                val answered = read.items.mapTo(HashSet()) { it.id }
+                val stale = items.filter { it === before[it.id] && it.id !in answered }.mapTo(HashSet()) { it.id }
+                RequestsBox(items, loaded = true, nextCursor = read.next, moreHidden = read.hidden, stale = stale)
+            }
         } catch (e: CancellationException) {
             flow.update { it.copy(loading = false) }
             throw e
@@ -201,11 +210,13 @@ class MessageRequestsRepository(
 
     /**
      * The first request of [which] that [match]es, reading on down the box
-     * while it is not there, up to [SEEK_READS] times.
+     * while it is not there or only from an earlier read, up to
+     * [SEEK_READS] times.
      */
     suspend fun seek(which: RequestBox, match: (MessageRequest) -> Boolean): MessageRequest? {
         repeat(SEEK_READS) {
-            box(which).value.items.firstOrNull(match)?.let { return it }
+            val now = box(which).value
+            now.items.firstOrNull { it.id !in now.stale && match(it) }?.let { return it }
             if (box(which).value.nextCursor == null) return null
             loadMore(which)
             if (box(which).value.moreFailed) return null
@@ -228,8 +239,20 @@ class MessageRequestsRepository(
             flow.update { box ->
                 // Already shown (realtime puts new ones on top): not twice.
                 val known = box.items.mapTo(HashSet()) { it.id }
+                val answered = read.items.associateBy { it.id }
+                val end = read.items.lastOrNull()?.id?.toLongOrNull()
+                // Kept from an earlier read and passed now: as the answer has it, or gone when it has not.
+                val passed = box.stale.filterTo(HashSet()) { read.next == null || (end != null && (it.toLongOrNull() ?: end) >= end) }
                 box.copy(
-                    items = box.items + read.items.filterNot { it.id in known },
+                    items = box.items.mapNotNull { item ->
+                        val fresh = answered[item.id]
+                        when {
+                            fresh != null && fresh.texts.size >= item.texts.size -> fresh
+                            item.id in passed && fresh == null -> null
+                            else -> item
+                        }
+                    } + read.items.filterNot { it.id in known },
+                    stale = box.stale - passed,
                     nextCursor = read.next,
                     loadingMore = false,
                     moreHidden = read.hidden,
@@ -309,7 +332,7 @@ class MessageRequestsRepository(
         _inbox.update { box ->
             // Two events out of order: the one with more texts stands.
             if (box.items.any { it.id == item.id && it.texts.size > item.texts.size }) box
-            else box.copy(items = listOf(item.seenAs(box.items)) + box.items.filterNot { it.id == item.id })
+            else box.copy(stale = box.stale - item.id, items = listOf(item.seenAs(box.items)) + box.items.filterNot { it.id == item.id })
         }
     }
 
@@ -340,12 +363,18 @@ class MessageRequestsRepository(
     suspend fun deliver(localId: String): RequestSendResult? = delivering.withLock {
         val item = _outgoing.value.firstOrNull { it.localId == localId } ?: return@withLock null
         mark(localId, null)
-        send(item.peer, item.body, clientId = localId, bubble = localId).also { result ->
+        send(item.peer, item.body, clientId = localId, bubble = localId, joined = item.requestId).also { result ->
             if (result is RequestSendResult.Sent) discard(localId) else mark(localId, result)
         }
     }
 
     fun discard(localId: String) { take(localId) }
+
+    /** Drops what was written to [peer] and not sent: they were turned down, or the message taken back. */
+    fun abandon(peer: PublicUid) = _outgoing.update { list -> list.filterNot { it.peer == peer } }
+
+    /** Drops the account's own requests to [peer]: they are in a conversation by now. */
+    fun settled(peer: PublicUid) = _sent.update { box -> box.copy(items = box.items.filterNot { it.peer.id == peer }) }
 
     /** Takes the text written as [localId] out of here; false when something else had already. */
     fun take(localId: String): Boolean =
@@ -402,16 +431,25 @@ class MessageRequestsRepository(
      * Writes to [to]: a first message, or one more text in the one that waits
      * for their answer. One client id per text the person writes.
      */
-    suspend fun send(to: PublicUid, body: String, clientId: String = newClientId()): RequestSendResult = send(to, body, clientId, bubble = null)
+    suspend fun send(to: PublicUid, body: String, clientId: String = newClientId()): RequestSendResult = send(to, body, clientId, bubble = null, joined = null)
 
-    private suspend fun send(to: PublicUid, body: String, clientId: String, bubble: String?): RequestSendResult {
-        waiting(to)?.let { return post(bubble) { api.addRequestText(it.id, body.trim(), clientId) } }
+    private suspend fun send(to: PublicUid, body: String, clientId: String, bubble: String?, joined: Id?): RequestSendResult {
+        // Sent before, maybe: only the request it went to knows, whatever became of it since.
+        (joined ?: waiting(to)?.id)?.let { return join(bubble, it, body, clientId) }
         val first = post(bubble) { api.sendMessageRequest(to, body.trim(), clientId) }
         if (first != RequestSendResult.AlreadySent) return first
         // One waits that this phone has not read (written on another phone, or before this start).
         refresh(RequestBox.Sent)
         val known = seek(RequestBox.Sent) { it.peer.id == to && it.status == RequestStatus.Pending } ?: return first
-        return post(bubble) { api.addRequestText(known.id, body.trim(), clientId) }
+        return join(bubble, known.id, body, clientId)
+    }
+
+    private suspend fun join(bubble: String?, requestId: Id, body: String, clientId: String): RequestSendResult {
+        _outgoing.update { list -> list.map { if (it.localId == bubble) it.copy(requestId = requestId) else it } }
+        val result = post(bubble) { api.addRequestText(requestId, body.trim(), clientId) }
+        // That request is over without it: the next try starts afresh.
+        if (result == RequestSendResult.Unavailable) _outgoing.update { list -> list.map { if (it.localId == bubble) it.copy(requestId = null) else it } }
+        return result
     }
 
     private suspend fun post(bubble: String?, call: suspend () -> SentRequest): RequestSendResult =
@@ -421,7 +459,7 @@ class MessageRequestsRepository(
             _sent.update { box ->
                 // Over already (a text sent again after they accepted): it is in the conversation, not here.
                 val item = listOf(MessageRequest(sent.id, sent.to, sent.body, sent.status, sent.at, texts = sent.texts).seenAs(box.items))
-                box.copy(items = item.filter { it.status in shown(RequestBox.Sent) } + box.items.filterNot { it.id == sent.id })
+                box.copy(stale = box.stale - sent.id, items = item.filter { it.status in shown(RequestBox.Sent) } + box.items.filterNot { it.id == sent.id })
             }
             RequestSendResult.Sent(sent)
         } catch (e: CancellationException) {

@@ -136,6 +136,12 @@ describe.skipIf(!hasInfrastructure)('the texts of a message request (PostgreSQL,
     const late = await add(a, request.id, 'again', clientId);
     expect(late.statusCode).toBe(200);
     expect(sentRequestBodySchema.parse(late.json()).request.status).toBe('accepted');
+    // And the request's own text, sent again as it was first: not turned away as matched.
+    await h.app.redis.del(...(await h.app.redis.keys('*')).filter((k) => k.includes(first)));
+    const again = await call(h, '/v1/message-requests', { method: 'POST', token: a.token, body: { to: b.publicUid, body: 'Hi', clientId: first } });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(sentRequestBodySchema.parse(again.json()).request).toMatchObject({ id: request.id, status: 'accepted' });
+    expect(await balance(a)).toBe(before - 1);
   });
 
   it('takes no more texts once the two matched another way, or that match ended', async () => {
@@ -151,6 +157,18 @@ describe.skipIf(!hasInfrastructure)('the texts of a message request (PostgreSQL,
     expect((await add(a, request.id, 'here?')).statusCode).toBe(404);
     expect(await balance(a)).toBe(left);
     expect((await box(b, 'inbox'))[0]!.texts).toBeUndefined();
+  });
+
+  it('answers a retry of a request taken back meanwhile with what it is, and sends no other', async () => {
+    const a = await seedUser(h, { name: 'Ava' });
+    const b = await seedUser(h, { name: 'Ben' });
+    const clientId = randomUUID();
+    const post = () => call(h, '/v1/message-requests', { method: 'POST', token: a.token, body: { to: b.publicUid, body: 'Hi', clientId } });
+    const { request } = sentRequestBodySchema.parse((await post()).json());
+    expect((await call(h, `/v1/message-requests/${request.id}`, { method: 'DELETE', token: a.token })).statusCode).toBe(204);
+    await h.app.redis.del(...(await h.app.redis.keys('*')).filter((k) => k.includes(clientId)));
+    expect(sentRequestBodySchema.parse((await post()).json()).request).toMatchObject({ id: request.id, status: 'withdrawn' });
+    expect(await box(b, 'inbox')).toHaveLength(0);
   });
 
   it('shows no presence on a request that is over', async () => {

@@ -332,6 +332,50 @@ class MessageRequestsRepositoryTest {
     }
 
     @Test
+    fun whatWasReadFurtherDownIsReadAgainOrDroppedOnTheWayDown() = runTest {
+        val pages = mutableMapOf(null to page("30", next = "c1"), "c1" to page("20", "10", next = null))
+        val repo = repository(PagedApi(pages))
+        repo.refresh(RequestBox.Inbox)
+        repo.loadMore(RequestBox.Inbox)
+        // Meanwhile, unheard: one more text in 20, and 10 answered on another phone.
+        val more = page("20", next = null).items.single().copy(texts = listOf(RequestText("21", "more", at = at)))
+        pages["c1"] = MessageRequestsPage(listOf(more), null)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals(setOf("20", "10"), repo.inbox.value.stale)
+        assertEquals(1, repo.seek(RequestBox.Inbox) { it.id == "20" }?.texts?.size)
+        assertEquals(listOf("30", "20"), repo.inbox.value.items.map { it.id })
+        assertTrue(repo.inbox.value.stale.isEmpty())
+    }
+
+    @Test
+    fun aTextWhoseAnswerWasLostIsAskedAgainOfTheSameRequest() = runTest {
+        val them = "aaaaaaaaaaaab"
+        val asked = mutableListOf<Pair<String, String>>()
+        var error: ApiError? = ApiError.Network(java.io.IOException("lost"))
+        val api = object : ServerApi by unsupportedApi() {
+            override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String) =
+                SentRequest("50", PeerSummary(to, "N"), body, RequestStatus.Pending, at)
+
+            override suspend fun addRequestText(requestId: String, body: String, clientId: String): SentRequest {
+                asked += requestId to clientId
+                error?.let { throw it }
+                return SentRequest("50", PeerSummary(them, "N"), "hi", RequestStatus.Accepted, at, listOf(RequestText("60", body, at = at)))
+            }
+        }
+        val repo = repository(api)
+        repo.deliver(repo.write(them, "hi"))
+        val two = repo.write(them, "there?")
+        assertEquals(RequestSendResult.Failed(offline = true), repo.deliver(two))
+        // They accepted: the request has left the box, and the retry still knows where it went.
+        repo.onAccepted(them)
+        error = null
+        assertTrue(repo.deliver(two) is RequestSendResult.Sent)
+        assertEquals(listOf("50" to two, "50" to two), asked)
+        assertTrue("an accepted request is not in the box", repo.sent.value.items.isEmpty())
+        assertTrue(repo.outgoing.value.isEmpty())
+    }
+
+    @Test
     fun whatComesWhileABoxIsReadIsNotUndoneByTheOlderAnswer() = runTest {
         lateinit var repo: MessageRequestsRepository
         val seen = at.plusSeconds(30)

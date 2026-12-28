@@ -1,4 +1,4 @@
-import { acceptMessageRequest, addRequestText, declineMessageRequest, requestBox, requestSender, sendMessageRequest, withdrawMessageRequest, type RequestText } from '@app/db';
+import { acceptMessageRequest, addRequestText, declineMessageRequest, REQUEST_EXPIRY_DAYS, requestBox, requestSender, sendMessageRequest, withdrawMessageRequest, type RequestText } from '@app/db';
 import {
   decodeCursor,
   encodeCursor,
@@ -64,8 +64,8 @@ import { SpamDetectors } from './spam.js';
  * in Valkey counters; never more than 100 a day whatever is paid. One
  * statement (`message_request_send()`) checks and writes, the wallet's use
  * included; a refusal gives the counted quota back. A request sent again
- * with the same client id within 15 minutes gets the same answer; a further
- * text is known by its client id in the database, however late. The
+ * with the same client id within 15 minutes gets the same answer; after
+ * that the database knows its client id, and a further text's too. The
  * recipient hears `request` and gets a push, unless they may not see the
  * sender (it then waits unseen, as in the inbox). The event's sender is the
  * inbox's: one read once the send has committed (`requestSender()`), never
@@ -152,6 +152,12 @@ function presenceKeys(card: CardSource, presence: PeerPresence | undefined): Pic
   return presence.lastSeenAt === undefined ? {} : { lastSeenAt: presence.lastSeenAt };
 }
 
+/** A request's status as its sender may see it: a decline reads as pending, then as expired, like one left alone. */
+function senderStatus(status: number, requestId: string) {
+  if (status !== 1 && status !== 3) return requestStatus.name(status);
+  return idTime(requestId).getTime() < Date.now() - REQUEST_EXPIRY_DAYS * DAY_MS ? 'expired' : 'pending';
+}
+
 /** The texts added to a request, for the wire: `caution` for the recipient's side only. */
 function textsOf(texts: readonly RequestText[], recipient: boolean): { texts?: MessageRequestText[] } {
   if (texts.length === 0) return {};
@@ -197,15 +203,17 @@ export class RequestService {
     if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
     const toCard = parseCardSource(outcome.toCard);
     if (!toCard) throw new HttpProblem('not_found');
+    const written = outcome.prior?.id ?? requestId;
     const sent: SentRequest = {
-      id: requestId,
+      id: written,
       to: peerSummaryOf(this.render(), targetId, toCard),
       body: body.body,
-      status: 'pending',
-      at: wireTime(idTime(requestId)),
+      ...textsOf(outcome.prior?.texts ?? [], false),
+      status: outcome.prior ? senderStatus(outcome.prior.status, written) : 'pending',
+      at: wireTime(idTime(written)),
     };
     await this.keep(account, targetId, body, patterns, sent, () => (outcome.told ? this.tell(userId, targetId, { id: requestId, body: body.body, flags, texts: [] }) : undefined));
-    return { request: sent, replayed: false };
+    return { request: sent, replayed: outcome.prior !== undefined };
   }
 
   /** One more text in a request of theirs that still waits; the whole request comes back. */
@@ -229,8 +237,7 @@ export class RequestService {
       to: peerSummaryOf(this.render(), outcome.toId, toCard),
       body: outcome.body,
       ...textsOf(outcome.texts, false),
-      // Accepted already: only for a text that was written before. A decline still reads as pending.
-      status: outcome.status === 2 ? 'accepted' : 'pending',
+      status: senderStatus(outcome.status, requestId),
       at: wireTime(idTime(requestId)),
     };
     await this.keep(account, outcome.toId, body, patterns, sent, () => (outcome.told ? this.tell(userId, outcome.toId, { ...outcome, id: requestId }) : undefined));
@@ -259,7 +266,7 @@ export class RequestService {
    * Counts one text (the day's cap, then the free ones, the week's gift, or the wallet) and runs the write that
    * uses it. A refusal, or a text written before, gives the counted quota back; a refusal throws what it stands for; `not_found` is left to the caller.
    */
-  private async spend<T extends { outcome: string; replayed?: boolean }>(
+  private async spend<T extends { outcome: string; replayed?: boolean; prior?: object | undefined }>(
     account: ActiveAccount,
     write: (use: { pay: boolean; ledgerId: string; store: number; crossStore: boolean }) => Promise<T>,
   ): Promise<{ outcome: T; base: EntitlementBase | null }> {
@@ -303,7 +310,7 @@ export class RequestService {
       await giveBack();
       throw error;
     }
-    if (outcome.replayed === true) await giveBack();
+    if (outcome.replayed === true || outcome.prior) await giveBack();
     else if (outcome.outcome !== 'sent' && outcome.outcome !== 'added') {
       await giveBack();
       if (outcome.outcome === 'already_matched') throw new HttpProblem('already_matched');

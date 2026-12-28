@@ -674,15 +674,31 @@ class ChatSync(
         if (requests.take(item.localId)) send(conversationId, item.body)
     }
 
+    private val handing = Mutex()
+
     /**
      * First messages that were not sent, to people there is a conversation
-     * with by now, go into it: the thread they were written in is gone.
+     * with by now, go into it: the thread they were written in is gone. One
+     * whose answer was lost may be there already: it is asked again under its
+     * own client id first, and moves only when the server never had it.
      */
-    private suspend fun handOver(who: PublicUid) {
-        for (item in requests.outgoing.value.filter { it.failed != null }) {
-            // Theirs still waits: their thread is still the one of first messages.
-            if (requests.inbox.value.items.any { it.peer.id == item.peer }) continue
-            conversations.byPeer(who, item.peer).firstOrNull()?.let { move(item, it) }
+    private fun handOver(who: PublicUid) {
+        if (requests.outgoing.value.none { it.failed != null }) return
+        scope.launch {
+            handing.withLock {
+                for (item in requests.outgoing.value) {
+                    // Theirs still waits: their thread is still the one of first messages.
+                    if (item.failed == null || requests.inbox.value.items.any { it.peer.id == item.peer }) continue
+                    val conversationId = conversations.byPeer(who, item.peer).firstOrNull() ?: continue
+                    val result = if (item.failed is RequestSendResult.Failed) requests.deliver(item.localId) ?: continue else item.failed
+                    when (result) {
+                        is RequestSendResult.Sent -> requests.settled(item.peer)
+                        // Still not known: the next read of the list asks again.
+                        is RequestSendResult.Failed -> Unit
+                        else -> move(item, conversationId)
+                    }
+                }
+            }
         }
     }
 

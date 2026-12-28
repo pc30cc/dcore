@@ -5,13 +5,22 @@ import { defineQuery } from './define.js';
 
 /**
  * Message requests: a first message to someone not matched yet. One
- * statement per action (the functions of migrations 0018, 0074, 0078 and 0079
+ * statement per action (the functions of migrations 0018, 0074 and 0078 to 0080
  * for the send, a further text and the accept); the boxes read the requests and the other side's visibility
  * in one statement; a daily sweep expires pending requests after 14 days
  * and deletes decided ones once their retention is over.
  */
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
+
+/** A text added to a request after its body. */
+export interface RequestText {
+  id: string;
+  body: string;
+  flags: number;
+}
+
+const requestTextSchema = z.object({ id, body: z.string(), flags: z.number().int().min(0).max(255) });
 
 export interface RequestSend {
   requestId: string;
@@ -32,11 +41,29 @@ export interface RequestSend {
 }
 
 export type RequestSendOutcome =
-  | { outcome: 'sent'; paid: boolean; balance?: number | undefined; told: boolean; toCard: unknown }
+  | {
+      outcome: 'sent';
+      paid: boolean;
+      balance?: number | undefined;
+      told: boolean;
+      toCard: unknown;
+      /** Set when it was written before under the same client id: that request as it is now. */
+      prior?: { id: string; status: number; texts: RequestText[] } | undefined;
+    }
   | { outcome: 'not_found' | 'already_matched' | 'already_requested' | 'no_balance' };
 
 const sendSchema = z.union([
-  z.object({ outcome: z.literal('sent'), paid: z.boolean(), balance: z.number().int().optional(), told: z.boolean(), toCard: z.unknown().optional() }),
+  z.object({
+    outcome: z.literal('sent'),
+    paid: z.boolean(),
+    balance: z.number().int().optional(),
+    told: z.boolean(),
+    toCard: z.unknown().optional(),
+    replayed: z.boolean().default(false),
+    id: id.optional(),
+    status: z.number().int().default(1),
+    texts: z.array(requestTextSchema).default([]),
+  }),
   z.object({ outcome: z.enum(['not_found', 'already_matched', 'already_requested', 'no_balance']) }),
 ]);
 
@@ -51,7 +78,7 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
     );
     const parsed = sendSchema.parse(row.out);
     return parsed.outcome === 'sent'
-      ? { outcome: 'sent', paid: parsed.paid, balance: parsed.balance, told: parsed.told, toCard: parsed.toCard ?? null }
+      ? { outcome: 'sent', paid: parsed.paid, balance: parsed.balance, told: parsed.told, toCard: parsed.toCard ?? null, prior: parsed.replayed && parsed.id ? { id: parsed.id, status: parsed.status, texts: parsed.texts } : undefined }
       : parsed;
   } catch (error) {
     // Two requests of the pair at the same moment: the second finds the first's pending row.
@@ -60,15 +87,6 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
     throw error;
   }
 });
-
-/** A text added to a request after its body. */
-export interface RequestText {
-  id: string;
-  body: string;
-  flags: number;
-}
-
-const requestTextSchema = z.object({ id, body: z.string(), flags: z.number().int().min(0).max(255) });
 
 export interface RequestAdd extends Omit<RequestSend, 'toId' | 'resendAfterDays'> {
   textId: string;
