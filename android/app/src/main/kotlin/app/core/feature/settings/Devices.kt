@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import app.core.R
 import app.core.feature.card.isolate
 import app.core.i18n.brandString
+import app.core.feature.auth.thisPhone
 import app.core.model.Id
 import app.core.model.ProblemCodes
 import app.core.model.SignedInDevice
@@ -172,4 +173,5 @@ private fun DeviceRow(device: SignedInDevice, lastUsed: @Composable (Instant) ->
 /** The phone as it names itself, its first letter upper case ("samsung SM-S921B"), or «یه گوشی دیگه». */
 @Composable
 internal fun deviceName(device: SignedInDevice): String =
-    device.model?.takeIf { it.isNotBlank() }?.let { isolate(it.replaceFirstChar(Char::uppercaseChar)) } ?: brandString(R.string.devices_unknown)
+    // A session from before the server kept names has none; this phone knows its own.
+    (device.model?.takeIf { it.isNotBlank() } ?: thisPhone().takeIf { device.current && it.isNotBlank() })?.let { isolate(it.replaceFirstChar(Char::uppercaseChar)) } ?: brandString(R.string.devices_unknown)
