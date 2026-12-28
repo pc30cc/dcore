@@ -301,7 +301,6 @@ fun AppNavHost(config: Config?) {
                         entry<MainKey> {
                             MainRoute(
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
-                                onOpenRequests = { backStack.push(RequestsKey) },
                                 tabRequests = tabRequests,
                                 onOpenSettings = { backStack.push(SettingsKey) },
                                 onOpenEditProfile = { backStack.push(EditProfileKey) },

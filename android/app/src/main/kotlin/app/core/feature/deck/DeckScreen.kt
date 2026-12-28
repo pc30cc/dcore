@@ -413,6 +413,7 @@ fun DeckScreen(
                             .align(Alignment.BottomEnd)
                             .padding(end = Space.gutter, bottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions),
                         backdrop = glass,
+                        clear = true,
                     )
                 }
             } else {
@@ -525,6 +526,8 @@ fun DeckScreen(
             onBlock = { blockingId = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
+            startPhoto = controller.photoIndexes[card.id] ?: 0,
+            onPhoto = { controller.photoIndexes[card.id] = it },
             writing = writingTo == card.id,
             onWriteEnd = onWriteEnd,
             onOpenChat = actions::openChat,
@@ -681,6 +684,7 @@ private fun ActionRow(
         enabled = enabled,
         progress = { controller.progress },
         boostActive = left != null,
+        clear = backdrop != null,
         superLikeDescription = superDescription,
         boostDescription = left?.let { brandString(if (spotlight) R.string.deck_spotlight_active else R.string.deck_boost_active, number(it)) },
     )

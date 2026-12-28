@@ -39,7 +39,7 @@ class ProfilePhotoPagerTest {
 
     private val liked = mutableListOf<LikeTarget>()
 
-    private fun show(neon: Boolean, direction: LayoutDirection) {
+    private fun show(neon: Boolean, direction: LayoutDirection, startPhoto: Int = 0) {
         compose.setContent {
             AppTheme(template = Templates.of(if (neon) Templates.NEON else Templates.WHITE)) {
                 CompositionLocalProvider(LocalRemoteImages provides false, LocalLayoutDirection provides direction) {
@@ -53,6 +53,7 @@ class ProfilePhotoPagerTest {
                             onLike = {},
                             onSuperlike = null,
                             onLikeItem = { liked += it },
+                            startPhoto = startPhoto,
                         )
                     }
                 }
@@ -120,6 +121,12 @@ class ProfilePhotoPagerTest {
         assertEquals("before the first comes the last", "Photo 4 of 4", position())
         drag(toRight = nextIsRight)
         assertEquals("Photo 1 of 4", position())
+    }
+
+    @Test
+    fun itOpensAtThePhotoTheCardShowed() {
+        show(false, LayoutDirection.Rtl, startPhoto = 2)
+        assertEquals("Photo 3 of 4", position())
     }
 
     @Test

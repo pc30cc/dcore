@@ -11,12 +11,9 @@
     <string name="chats_search">Search</string>
     <string name="chats_search_none">No one by that name</string>
     <string name="chats_filter_unread">Unread</string>
+    <string name="chats_new_match">You matched</string>
     <string name="chats_unread_none">No unread messages</string>
-    <string name="chat_new_matches">New matches</string>
-    <string name="chat_messages">Messages</string>
-    <string name="chat_new_match_open">%1$s, new match. Open the conversation.</string>
     <string name="chat_requests">Requests</string>
-    <string name="chat_requests_count">Requests: %1$s</string>
     <string name="chat_status_offline">You’re offline.</string>
     <string name="chat_status_reconnecting">Reconnecting…</string>
     <string name="chat_status_connecting">Connecting…</string>

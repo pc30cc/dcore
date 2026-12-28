@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -146,6 +147,19 @@ data class GlassStyle(
         fun callButton(): GlassStyle {
             val t = AppTheme.template
             return GlassStyle(t.colors.callBtnFill, t.colors.callBtnFill, t.sizes.callBlur, t.colors.callBtnLine)
+        }
+
+        /** A round action resting on a photo: clear glass ([tinted]: the like's colour in it), turning [solid] (0 to 1) as the page takes the photo's place. */
+        @Composable
+        fun photoAction(tinted: Color?, solid: Float): GlassStyle {
+            val c = AppTheme.template.colors
+            val end = tinted ?: c.actFill
+            return GlassStyle(
+                fill = lerp(tinted?.copy(alpha = 0.5f) ?: Color.White.copy(alpha = 0.18f), end, solid),
+                fallback = lerp(tinted?.copy(alpha = 0.8f) ?: Color(0x7A100E16), end, solid),
+                blur = 18.dp,
+                stroke = lerp(Color.White.copy(alpha = 0.5f), if (tinted != null) Color.White.copy(alpha = 0f) else c.actLine, solid),
+            )
         }
 
         /** The deck's rewind, pass and boost (`--act-*`): blurred where glass is on. */

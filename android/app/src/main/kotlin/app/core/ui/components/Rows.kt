@@ -202,8 +202,8 @@ private val ROW_DOT = 9.dp
 enum class RowTicks { Sent, Delivered, Read }
 
 /**
- * A conversation in the list (76 dp), edge to edge as a messenger's: the
- * 54 dp avatar with the online dot, the name (`--type-h3`) with the verified
+ * A conversation in the list (64 dp), edge to edge as a messenger's: the
+ * 48 dp avatar with the online dot, the name (`--type-body-strong`) with the verified
  * badge and the time at its end, and under them the last message
  * (`--type-body-sm`: `--text-3`, `--text` while unread, «داره می‌نویسه…» in
  * `--primary`), after its [ticks] when it is the account's own, with the
@@ -264,11 +264,11 @@ fun ConversationRow(
         horizontalArrangement = Arrangement.spacedBy(CONVERSATION_GAP),
     ) {
         Avatar(CONVERSATION_AVATAR, online = online, photo = photo)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(name, style = t.type.h3, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (verified) VerifiedBadge(16.dp)
+                    Text(name, style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (verified) VerifiedBadge(15.dp)
                 }
                 Text(time, style = t.type.caption, color = if (unread > 0 && !muted) t.colors.primary else t.colors.text3, maxLines = 1)
             }
@@ -313,5 +313,5 @@ fun ConversationRow(
 private val ROW_TICKS = 17.dp
 
 /** The list's avatar and its gap to the text: the divider starts after them. */
-private val CONVERSATION_AVATAR = 54.dp
-private val CONVERSATION_GAP = 14.dp
+private val CONVERSATION_AVATAR = 48dp
+private val CONVERSATION_GAP = 12dp

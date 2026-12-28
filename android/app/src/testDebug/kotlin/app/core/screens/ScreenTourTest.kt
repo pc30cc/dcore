@@ -1710,9 +1710,8 @@ class ScreenTourTest {
         capture("chats")
 
         // The sample has a request waiting in the inbox.
-        val requests = hasContentDescription(str(R.string.chat_requests), substring = true) and hasClickAction()
-        waitFor(requests, timeoutMs = 20_000)
-        compose.onAllNodes(requests)[0].performClick()
+        // It is a row of the list like any chat; its notification opens the page of them.
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("requests")
@@ -1795,9 +1794,8 @@ class ScreenTourTest {
 
         // A message request in the inbox.
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-        val requests = hasContentDescription(str(R.string.chat_requests), substring = true) and hasClickAction()
-        waitFor(requests, timeoutMs = 20_000)
-        compose.onAllNodes(requests)[0].performClick()
+        // It is a row of the list like any chat; its notification opens the page of them.
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("requests")
@@ -1947,9 +1945,8 @@ class ScreenTourTest {
         pump(10_000) { graph.calls.controller.session.value == null }
 
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-        val requests = hasContentDescription(str(R.string.chat_requests), substring = true) and hasClickAction()
-        waitFor(requests, timeoutMs = 20_000)
-        compose.onAllNodes(requests)[0].performClick()
+        // It is a row of the list like any chat; its notification opens the page of them.
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m11-requests")

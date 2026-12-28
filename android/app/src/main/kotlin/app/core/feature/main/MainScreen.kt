@@ -81,7 +81,7 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  *
  * Discover is the deck, Likes the likes list, Chats the conversations
  * (feature/deck, feature/likes, feature/chat). A thread and the message
- * requests open over the tabs ([onOpenChat], [onOpenRequests]); a match's
+ * requests open over the tabs ([onOpenChat]); a match's
  * first message goes out through [LocalMatchMessages] and then opens its
  * thread. A notification that names a tab selects it ([tabRequests]).
  * Settings and the profile editor open over the tabs too ([onOpenSettings],
@@ -91,7 +91,6 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
 @Composable
 fun MainRoute(
     onOpenChat: (Id) -> Unit = {},
-    onOpenRequests: () -> Unit = {},
     tabRequests: Flow<MainTab> = emptyFlow(),
     onOpenSettings: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
@@ -180,7 +179,6 @@ fun MainRoute(
                     )
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
-                        onOpenRequests = onOpenRequests,
                         onBrowse = { tab = MainTab.DISCOVER },
                         modifier = Modifier.tabTopInsets(),
                     )

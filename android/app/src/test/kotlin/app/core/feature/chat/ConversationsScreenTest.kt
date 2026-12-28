@@ -47,7 +47,7 @@ class ConversationsScreenTest {
     private class Recorder : ConversationsActions {
         val calls = mutableListOf<String>()
         override fun open(conversationId: String) { calls += "open:$conversationId" }
-        override fun openRequests() { calls += "requests" }
+        override fun openRequest(request: app.core.model.MessageRequest, mine: Boolean) { calls += "first:${request.id}:$mine" }
         override fun browse() { calls += "browse" }
         override fun refresh() { calls += "refresh" }
         override fun nearEnd() { calls += "end" }
@@ -80,13 +80,14 @@ class ConversationsScreenTest {
         muted = true,
     )
 
-    private fun ready(vararg list: app.core.model.Conversation, typing: Set<String> = emptySet(), requests: Int = 0) =
+    private fun ready(vararg list: app.core.model.Conversation, typing: Set<String> = emptySet(), received: List<app.core.model.MessageRequest> = emptyList(), written: List<app.core.model.MessageRequest> = emptyList()) =
         ConversationsUiState(
             me = ME,
             newMatches = list.filter { it.lastMessage == null },
             conversations = list.filter { it.lastMessage != null },
             typing = typing,
-            requests = requests,
+            received = received,
+            written = written,
             loading = false,
             connection = RealtimeHealth.CONNECTED,
         )
@@ -102,18 +103,16 @@ class ConversationsScreenTest {
         show(ConversationsUiState(loading = false, me = ME))
         compose.onNodeWithText("No conversations yet").assertIsDisplayed()
         compose.onNodeWithText("Discover people").performClick()
-        // Nothing received: requests sent from a profile can still be seen and pulled back.
-        compose.onNodeWithContentDescription("Requests").performClick()
-        assertEquals(listOf("browse", "requests"), actions.calls)
+        assertEquals(listOf("browse"), actions.calls)
+        // No separate place for first messages: they are rows of the list.
+        compose.onNodeWithContentDescription("Requests").assertDoesNotExist()
     }
 
     @Test
-    fun newMatchesAreARowOfFacesAndOpenTheirThread() {
+    fun aNewMatchIsARowOfTheListAndOpensItsThread() {
         show(ready(newMatch))
-        compose.onNodeWithText("New matches").assertIsDisplayed()
-        // The faces alone: no advice under them.
-        compose.onNodeWithText("Say hello", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("\u2068Elif\u2069, new match. Open the conversation.").performClick()
+        compose.onNodeWithText("New matches").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Elif, Verified, Online, You matched", substring = true)).assertIsDisplayed().performClick()
         assertEquals("open:2001", actions.calls.last())
     }
 
@@ -169,11 +168,11 @@ class ConversationsScreenTest {
 
     @Test
     fun theUnreadFilterKeepsOnlyWhatIsWaiting() {
-        show(ready(talking, mineLast, requests = 1))
+        show(ready(talking, mineLast, written = listOf(first("9", "Dana", 1))))
         compose.onNode(hasText("Unread", substring = true)).performClick()
         compose.onNode(hasContentDescription("Negar, ", substring = true)).assertIsDisplayed()
         compose.onNode(hasContentDescription("Sara, ", substring = true)).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Requests: 1").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Dana, ", substring = true)).assertDoesNotExist()
         compose.onNode(hasText("All")).performClick()
         compose.onNode(hasContentDescription("Sara, ", substring = true)).assertIsDisplayed()
     }
@@ -268,23 +267,21 @@ class ConversationsScreenTest {
         compose.onNode(hasContentDescription("Negar, Verified, 3 unread, typing…", substring = true)).assertIsDisplayed()
     }
 
-    @Test
-    fun requestsAreOneRowAboveTheConversations() {
-        show(ready(talking, requests = 2))
-        // One place says how many are waiting: the row (the header's requests button carries no count).
-        val row = compose.onAllNodesWithContentDescription("Requests: 2")
-        assertEquals(1, row.fetchSemanticsNodes().size)
-        row[0].performClick()
-        assertEquals("requests", actions.calls.last())
-        compose.onNodeWithContentDescription("Search").assertIsDisplayed()
-    }
+    private fun first(id: String, name: String, minutes: Long) =
+        app.core.model.MessageRequest(id, app.core.model.PeerSummary(id = "p$id", name = name), "Hello from $name", app.core.model.RequestStatus.Pending, minutesAgo(minutes))
 
     @Test
-    fun withoutRequestsThereIsNoRowButTheHeaderStillOpensThem() {
-        show(ready(talking, requests = 0))
-        compose.onNode(hasContentDescription("Requests:", substring = true)).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Requests").performClick()
-        assertEquals(listOf("requests"), actions.calls.filter { it == "requests" })
+    fun firstMessagesAreRowsAmongTheChatsNewestFirst() {
+        val state = ready(newMatch, talking, mineLast, received = listOf(first("1", "Lena", 1)), written = listOf(first("2", "Dana", 10)))
+        assertEquals(listOf("first:1", "2002", "first:2"), chatRows(state, "", unreadOnly = false).map { it.key }.filter { it != "2001" && it != "2003" })
+        assertEquals(listOf("first:1", "2002"), chatRows(state, "", unreadOnly = true).map { it.key })
+        assertEquals(listOf("first:2"), chatRows(state, "dan", unreadOnly = false).map { it.key })
+        show(state)
+        // Theirs is unread; the account's own reads "You:".
+        compose.onNode(hasContentDescription("Lena, 1 unread, \u2068Hello from Lena\u2069", substring = true)).assertIsDisplayed().performClick()
+        assertEquals("first:1:false", actions.calls.last())
+        compose.onNode(hasContentDescription("Dana, You: \u2068Hello from Dana\u2069", substring = true)).assertIsDisplayed().performClick()
+        assertEquals("first:2:true", actions.calls.last())
     }
 
     @Test
@@ -346,15 +343,6 @@ class ConversationsScreenTest {
     }
 
     @Test
-    fun theRequestsCountStopsAtNinetyNinePlus() {
-        val ascii: (Int) -> String = { it.toString() }
-        assertEquals("3", requestsBadgeText(3, ascii))
-        assertEquals("12", requestsBadgeText(12, ascii))
-        assertEquals("99", requestsBadgeText(99, ascii))
-        assertEquals("99+", requestsBadgeText(250, ascii))
-    }
-
-    @Test
     fun offlineAndReconnectingAreAQuietLineOverWhatThePhoneHas() {
         show(ready(talking).copy(offline = true, connection = RealtimeHealth.DEGRADED))
         compose.onNodeWithText("You’re offline.").assertIsDisplayed()
@@ -384,7 +372,7 @@ class ConversationsScreenTest {
     @Test
     @Config(qualifiers = "fa-w411dp-h891dp")
     fun persianCountsInPersianDigits() {
-        show(ready(talking, requests = 2))
+        show(ready(talking))
         compose.onNodeWithText("گفتگوها").assertExists()
         compose.onNode(hasContentDescription("Negar، تأییدشده، ۳ پیام نخونده", substring = true)).assertIsDisplayed()
     }

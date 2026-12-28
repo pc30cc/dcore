@@ -6,12 +6,9 @@
     <string name="chats_search">جستجو</string>
     <string name="chats_search_none">کسی با این اسم نیست</string>
     <string name="chats_filter_unread">خوانده‌نشده</string>
+    <string name="chats_new_match">با هم مچ شدید</string>
     <string name="chats_unread_none">پیام نخونده‌ای نداری</string>
-    <string name="chat_new_matches">مچ‌های تازه</string>
-    <string name="chat_messages">پیام‌ها</string>
-    <string name="chat_new_match_open">%1$s، مچ تازه. گفتگو رو باز کن.</string>
     <string name="chat_requests">درخواست‌ها</string>
-    <string name="chat_requests_count">درخواست‌ها: %1$s</string>
     <string name="chat_status_offline">اینترنت قطعه.</string>
     <string name="chat_status_reconnecting">دوباره داره وصل می‌شه…</string>
     <string name="chat_status_connecting">داره وصل می‌شه…</string>

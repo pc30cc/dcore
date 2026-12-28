@@ -330,6 +330,7 @@ private fun LetterForm(
                 enabled = !sending,
                 placeholder = brandString(R.string.request_send_hint),
                 singleLine = false,
+                clear = true,
                 helper = if (text.length > max - COUNTER_FROM) brandString(R.string.chat_counter, number(text.length), number(max)) else null,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -478,10 +479,10 @@ private const val NOTICE_MS = 1_400L
 private const val SHEET_GONE = 0.16f
 private const val LANDING_Y = 0.36f
 private const val TILT = 14f
-private const val SCRIM = 0.55f
-private const val GLASS_FILL = 0.66f
+private const val SCRIM = 0.3f
+private const val GLASS_FILL = 0.42f
 private const val GLASS_FALLBACK = 0.96f
-private const val GLASS_EDGE = 0.5f
+private const val GLASS_EDGE = 0.65f
 private const val DISMISS_VELOCITY = 1_200f
 
 private object LetterLayout {
@@ -489,7 +490,7 @@ private object LetterLayout {
     val avatarGap = 12.dp
     val gap = 14.dp
     val bottom = 20.dp
-    val blur = 28.dp
+    val blur = 34.dp
     /** How far under the edge it starts before it has been measured. */
     val start = 360.dp
     val dismiss = 96.dp

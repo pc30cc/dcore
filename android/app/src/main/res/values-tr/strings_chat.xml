@@ -6,12 +6,9 @@
     <string name="chats_search">Ara</string>
     <string name="chats_search_none">Bu isimde kimse yok</string>
     <string name="chats_filter_unread">Okunmamış</string>
+    <string name="chats_new_match">Eşleştiniz</string>
     <string name="chats_unread_none">Okunmamış mesaj yok</string>
-    <string name="chat_new_matches">Yeni eşleşmeler</string>
-    <string name="chat_messages">Mesajlar</string>
-    <string name="chat_new_match_open">%1$s, yeni eşleşme. Sohbeti aç.</string>
     <string name="chat_requests">İstekler</string>
-    <string name="chat_requests_count">İstekler: %1$s</string>
     <string name="chat_status_offline">İnternet yok.</string>
     <string name="chat_status_reconnecting">Yeniden bağlanıyor…</string>
     <string name="chat_status_connecting">Bağlanıyor…</string>

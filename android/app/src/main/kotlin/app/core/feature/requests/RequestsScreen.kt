@@ -39,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +73,7 @@ import app.core.model.RequestStatus
 import app.core.sync.RequestsBox
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.AppBarTitle
+import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppMenu
 import app.core.ui.components.AppMenuItem
@@ -246,6 +249,89 @@ fun RequestsScreen(
             onDismiss = { reporting = null },
             onSend = { reason, details, block ->
                 actions.report(request, reason, details, block)
+                reporting = null
+            },
+        )
+    }
+}
+
+/**
+ * One first message in a sheet over the chat list: theirs with «رد» and
+ * «قبول» (accepting opens the conversation), the account's own with «پس بگیر».
+ * It closes once the message has left its box.
+ */
+@Composable
+fun RequestSheet(request: MessageRequest, mine: Boolean, onDismiss: () -> Unit, onOpenChat: (Id) -> Unit) {
+    val graph = LocalAppGraph.current
+    val vm: RequestsViewModel = viewModel(key = "sheet") { RequestsViewModel(graph.chat.sync) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val config by graph.config.config.collectAsStateWithLifecycle()
+    val now = rememberMinuteNow()
+    val open by rememberUpdatedState(onOpenChat)
+    val close by rememberUpdatedState(onDismiss)
+    var reporting by remember { mutableStateOf<RequestReport?>(null) }
+    LaunchedEffect(state.opened) {
+        state.opened?.let {
+            vm.openedShown()
+            close()
+            open(it)
+        }
+    }
+    val waiting = (if (mine) state.sent else state.inbox).items.any { it.id == request.id }
+    // The first state is the empty boxes: gone only after it was seen there.
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(waiting) { if (waiting) seen = true else if (seen && request.id !in state.working) close() }
+    val failed = state.notice as? RequestsNotice.Failed
+    val actions = remember(vm) {
+        object : RequestsActions {
+            override fun back() = close()
+            override fun select(box: RequestBox) = Unit
+            override fun refresh() = Unit
+            override fun loadMore() = Unit
+            override fun accept(request: MessageRequest) = vm.accept(request)
+            override fun decline(request: MessageRequest) = vm.decline(request)
+            override fun withdraw(request: MessageRequest) = vm.withdraw(request)
+            override fun report(request: MessageRequest, reason: ReportReason, details: String?, block: Boolean) =
+                vm.report(request, reason, details, block)
+            override fun noticeShown(id: Long) = vm.noticeShown(id)
+            override fun hideCaution(request: MessageRequest) = vm.hideCaution(request)
+        }
+    }
+    AppBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = RequestsLayout.listBottom),
+            verticalArrangement = Arrangement.spacedBy(RequestsLayout.cardGap),
+        ) {
+            RequestCard(
+                request = request,
+                inbox = !mine,
+                working = request.id in state.working,
+                today = rememberToday(now),
+                now = now,
+                actions = actions,
+                caution = if (mine) null else request.shownCaution(state.hiddenCautions),
+                onReport = { reason -> reporting = RequestReport(request, reason) },
+            )
+            if (failed != null) {
+                Text(
+                    brandString(if (failed.offline) R.string.chat_action_offline else R.string.chat_action_failed),
+                    style = AppTheme.template.type.bodySm,
+                    color = AppTheme.template.colors.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+    }
+    reporting?.let { (reported, reason) ->
+        ReportSheet(
+            name = isolate(reported.peer.name),
+            catalog = config?.catalog ?: Catalog(),
+            withMessage = true,
+            evidenceNote = brandString(R.string.requests_report_note),
+            initialReason = reason,
+            onDismiss = { reporting = null },
+            onSend = { picked, details, block ->
+                vm.report(reported, picked, details, block)
                 reporting = null
             },
         )
