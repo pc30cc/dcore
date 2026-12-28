@@ -27,10 +27,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -38,6 +43,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.onboarding.OnboardingLayout
+import app.core.feature.onboarding.SignUpHeaderBack
+import app.core.feature.onboarding.SignUpLook
+import app.core.feature.onboarding.StepOpening
+import app.core.feature.onboarding.StepPhoto
+import app.core.feature.onboarding.photoLead
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.icons.AppIcons
@@ -90,7 +101,9 @@ internal object AuthInsets {
  * into sight while typing. A [snackbar] shows its notices just above the
  * docked actions (or the page's bottom), wherever they end up. A [liveTitle]
  * is a polite live region: a screen reader announces it when it changes
- * while the page is open (a decision that arrives over the socket).
+ * while the page is open (a decision that arrives over the socket). An
+ * [opening] gives the page sign-up's own top: its photograph, faint, and a few
+ * words over the title, pushed down as far as the page leaves room.
  */
 @Composable
 internal fun AuthPage(
@@ -100,17 +113,25 @@ internal fun AuthPage(
     hero: Boolean = true,
     titleTop: Dp = PageLayout.titleTop,
     liveTitle: Boolean = false,
+    opening: StepOpening? = null,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = AppTheme.template
     val scroll = rememberScrollState()
+    var lead by remember { mutableIntStateOf(0) }
+    val leadMax = with(LocalDensity.current) { SignUpLook.photoRoom.toPx() }
     Box(modifier.fillMaxSize().background(t.colors.bg)) {
         if (hero && t.switches.glow) Box(Modifier.fillMaxSize().background(t.paints.heroBg))
+        if (opening != null) StepPhoto(opening.photo, clear = { (lead / leadMax).coerceIn(0f, 1f) }, scrolled = { scroll.value })
         Column(Modifier.fillMaxSize().authTopInsets().authSideInsets()) {
-            Row(Modifier.fillMaxWidth().height(PageLayout.topRow).padding(start = PageLayout.backInset), verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
+            Row(Modifier.fillMaxWidth().height(PageLayout.topRow).padding(start = if (opening != null) Space.gutter else PageLayout.backInset), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    onBack == null -> Unit
+                    opening != null -> SignUpHeaderBack(onBack)
+                    else -> AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
+                }
             }
             Box(
                 Modifier
@@ -123,8 +144,13 @@ internal fun AuthPage(
                         .fillMaxSize()
                         .verticalScroll(scroll)
                         .padding(horizontal = Space.gutter)
-                        .padding(top = titleTop, bottom = PageLayout.contentBottom),
+                        .padding(top = titleTop, bottom = PageLayout.contentBottom)
+                        .then(if (opening != null) Modifier.photoLead(SignUpLook.photoRoom) { lead = it } else Modifier),
                 ) {
+                    if (opening != null) {
+                        Text(opening.kicker, style = t.type.link, color = t.colors.primary)
+                        Gap(OnboardingLayout.kickerGap)
+                    }
                     Text(
                         title,
                         style = t.type.h1,

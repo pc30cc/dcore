@@ -31,6 +31,7 @@
     <string name="auth_code_expired">کد منقضی شد.</string>
     <string name="auth_code_locked">کد اشتباه زیاد زدی.</string>
     <string name="privacy_title">حریم خصوصی</string>
+    <string name="privacy_kicker">خیالت راحت</string>
     <string name="privacy_photos_title">عکس‌ها</string>
     <string name="privacy_photos_body">قبل از نمایش بررسی می‌شن و اطلاعات مکانشون پاک می‌شه.</string>
     <string name="privacy_accept">قبول دارم</string>
@@ -66,6 +67,7 @@
         <item quantity="other">کد درست نبود. %d بار دیگه فرصت داری.</item>
     </plurals>
     <string name="welcome_title">سلام کن.</string>
+    <string name="welcome_body">با آدم‌های نزدیک خودت آشنا شو.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">آدم‌هایی که به دلت می‌شینن، همین دور و برن</string>
     <string name="intro_near_body">کارت‌ها رو ببین و هر کی به دلت نشست لایک کن.</string>
@@ -81,6 +83,9 @@
     <string name="intro_sample_their_line">آخر هفته بریم کافه؟</string>
     <string name="intro_sample_my_line">آره، خیلی دوست دارم!</string>
     <string name="auth_phone_title">شماره موبایلت چنده؟</string>
+    <string name="auth_phone_kicker">خوش اومدی</string>
+    <string name="auth_phone_body">شماره‌ت رو به کسی نشون نمی‌دیم.</string>
+    <string name="auth_code_kicker">کدت تو راهه</string>
     <string name="auth_send_code">کد رو بفرست</string>
     <string name="auth_or">یا</string>
     <string name="auth_code_sent_to">به %1$s فرستادیم.</string>

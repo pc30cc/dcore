@@ -76,6 +76,7 @@ fun LocationStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: S
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_location_title),
+        opening = StepOpening(brandString(R.string.onboarding_location_kicker), R.drawable.signup_location),
         subtitle = brandString(R.string.onboarding_location_body),
         error = if (picking) null else stepErrorText(state.error),
         actions = {
@@ -149,6 +150,7 @@ fun NotificationsStep(state: OnboardingUiState, model: OnboardingViewModel, chro
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_notifications_title),
+        opening = StepOpening(brandString(R.string.onboarding_notifications_kicker), R.drawable.signup_notifications),
         error = stepErrorText(state.error),
         actions = {
             PrimaryButton(
@@ -204,6 +206,7 @@ fun GuidelinesStep(state: OnboardingUiState, model: OnboardingViewModel, chrome:
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_rules_title),
+        opening = StepOpening(brandString(R.string.onboarding_rules_kicker), R.drawable.signup_rules),
         error = stepErrorText(state.error),
         actions = {
             PrimaryButton(brandString(R.string.onboarding_rules_agree), model::acceptGuidelines, loading = state.busy || state.finishing)

@@ -53,7 +53,8 @@ import kotlin.math.roundToInt
  * and age, the city, on a bottom scrim; `--raised-shadow`), «آماده‌ای،
  * آرش!» (the name in `--accent-text`), «بریم» into the app and «پروفایلم رو
  * ببینم» (the Profile tab; not while the profile waits for a review).
- * `--hero-bg-strong` and grain behind it where the template has a glow.
+ * `--hero-bg-strong` and grain behind it where the template has a glow;
+ * paper falls once over it all.
  */
 @Composable
 internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLeave: (profile: Boolean) -> Unit) {
@@ -132,6 +133,7 @@ internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLe
                 }
             }
         }
+        Confetti()
     }
 }
 

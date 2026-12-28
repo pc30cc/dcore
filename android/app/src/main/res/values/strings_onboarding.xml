@@ -30,13 +30,11 @@
     <string name="onboarding_gender_title">What’s your gender?</string>
     <string name="gender_woman">Woman</string>
     <string name="gender_man">Man</string>
-    <string name="gender_nonbinary">Non-binary</string>
 
     <string name="onboarding_interest_title">Who do you want to meet?</string>
-    <string name="onboarding_interest_body">One or more.</string>
     <string name="interest_women">Women</string>
     <string name="interest_men">Men</string>
-    <string name="interest_nonbinary">Non-binary people</string>
+    <string name="interest_everyone">Everyone</string>
 
     <string name="onboarding_goal_title">What are you looking for?</string>
     <string name="intention_serious">Something serious</string>
@@ -139,4 +137,26 @@
         <item quantity="one">You can add up to %d photo.</item>
         <item quantity="other">You can add up to %d photos.</item>
     </plurals>
+
+    <!-- The words over a step's title, and the lines about its answers. -->
+    <string name="onboarding_name_kicker">Let\'s start with you</string>
+    <string name="onboarding_name_body">This is the name others see.</string>
+    <string name="onboarding_birthday_kicker">Nice to meet you, %1$s</string>
+    <string name="onboarding_gender_kicker">A little more about you</string>
+    <string name="onboarding_interest_kicker">Your choice</string>
+    <string name="onboarding_goal_kicker">Say what you want</string>
+    <string name="onboarding_goal_body">It shows on your profile.</string>
+    <string name="onboarding_photos_kicker">Show yourself</string>
+    <string name="onboarding_prompts_kicker">Give them something to ask</string>
+    <string name="onboarding_fields_kicker">A few small things</string>
+    <string name="onboarding_location_kicker">People near you</string>
+    <string name="onboarding_notifications_kicker">Don\'t miss a match</string>
+    <string name="onboarding_rules_kicker">The last step</string>
+    <string name="interest_women_about">Only women</string>
+    <string name="interest_men_about">Only men</string>
+    <string name="interest_everyone_about">No preference</string>
+    <string name="intention_serious_about">One person, to stay</string>
+    <string name="intention_marriage_about">To build a life together</string>
+    <string name="intention_friendship_about">Good company and talk</string>
+    <string name="intention_not_sure_about">See how it goes</string>
 </resources>

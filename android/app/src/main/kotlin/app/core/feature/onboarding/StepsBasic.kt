@@ -1,14 +1,15 @@
 package app.core.feature.onboarding
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,8 +27,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selectableGroup
@@ -49,8 +49,8 @@ import app.core.i18n.screenLanguage
 import app.core.model.Gender
 import app.core.model.Intention
 import app.core.ui.components.AppDialog
-import app.core.ui.components.OptionRow
 import app.core.ui.components.PrimaryButton
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import java.time.LocalDate
 import java.util.Locale
@@ -58,9 +58,9 @@ import java.util.Locale
 // MARK: - Name
 
 /**
- * The first name, typed on a line (`--type-h1`) over a 2 dp
- * `--primary-fill` rule, the count («۳ / ۲۰») at its end; the keyboard
- * comes up at once and «ادامه» rides above it.
+ * The first name, typed large in a card edged in the accent, the count
+ * («۳ / ۲۰») at its end; the keyboard comes up at once and «ادامه» rides
+ * above it.
  */
 @Composable
 fun NameStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
@@ -74,64 +74,56 @@ fun NameStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepC
     OnboardingPage(
         chrome = chrome,
         title = title,
+        opening = StepOpening(brandString(R.string.onboarding_name_kicker), R.drawable.signup_name),
+        subtitle = brandString(R.string.onboarding_name_body),
         error = if (showInvalid) brandString(R.string.onboarding_name_invalid) else stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), model::submitName, enabled = valid, loading = state.busy) },
     ) {
         Gap(OnboardingLayout.nameTop)
-        Box(Modifier.fillMaxWidth().height(NameLayout.height)) {
-            Row(
-                Modifier.fillMaxWidth().height(NameLayout.height).padding(bottom = NameLayout.ruleGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicTextField(
-                    value = state.name,
-                    onValueChange = model::nameChanged,
-                    singleLine = true,
-                    textStyle = t.type.h1.copy(color = t.colors.text),
-                    cursorBrush = SolidColor(t.colors.caret),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (valid) model.submitName() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focus)
-                        .semantics {
-                            contentDescription = title
-                            contentType = ContentType.PersonFirstName
-                        },
-                )
-                Text(
-                    brandString(
-                        R.string.onboarding_name_count,
-                        Numerals.format(state.name.trim().length, language),
-                        Numerals.format(OnboardingViewModel.NAME_MAX, language),
-                    ),
-                    style = t.type.bodySm,
-                    color = if (state.name.trim().length > OnboardingViewModel.NAME_MAX) t.colors.error else t.colors.text3,
-                    modifier = Modifier.padding(start = NameLayout.countGap),
-                )
-            }
-            // The rule under the name: the accent (the gradient in neon, ink in white); red while the name is refused.
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(NameLayout.rule)
-                    .then(
-                        if (showInvalid || state.error != null) {
-                            Modifier.background(t.colors.error, CircleShape)
-                        } else {
-                            Modifier.background(t.paints.primaryFill, CircleShape)
-                        },
-                    ),
+        val shape = RoundedCornerShape(SignUpLook.radius)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NameLayout.height)
+                .background(t.colors.bg.copy(alpha = 0.6f), shape)
+                .border(NameLayout.rule, if (showInvalid || state.error != null) SolidColor(t.colors.error) else t.paints.primaryRing, shape)
+                .padding(horizontal = NameLayout.padX),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = state.name,
+                onValueChange = model::nameChanged,
+                singleLine = true,
+                textStyle = t.type.h1.copy(color = t.colors.text),
+                cursorBrush = SolidColor(t.colors.caret),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (valid) model.submitName() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focus)
+                    .semantics {
+                        contentDescription = title
+                        contentType = ContentType.PersonFirstName
+                    },
+            )
+            Text(
+                brandString(
+                    R.string.onboarding_name_count,
+                    Numerals.format(state.name.trim().length, language),
+                    Numerals.format(OnboardingViewModel.NAME_MAX, language),
+                ),
+                style = t.type.bodySm,
+                color = if (state.name.trim().length > OnboardingViewModel.NAME_MAX) t.colors.error else t.colors.text3,
+                modifier = Modifier.padding(start = NameLayout.countGap),
             )
         }
     }
 }
 
 private object NameLayout {
-    val height = 68.dp
-    val ruleGap = 4.dp
-    val rule = 2.dp
+    val height = 72.dp
+    val padX = 20.dp
+    val rule = 1.5.dp
     val countGap = 12.dp
 }
 
@@ -153,6 +145,7 @@ fun BirthDateStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: 
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_birthday_title),
+        opening = StepOpening(brandString(R.string.onboarding_birthday_kicker, state.name.trim()), R.drawable.signup_birthday),
         error = stepErrorText(state.error),
         actions = {
             PrimaryButton(
@@ -213,86 +206,94 @@ fun formatDate(date: LocalDate, language: AppLanguage): String = if (language ==
 
 // MARK: - Gender
 
-/** Three plain rows with the radio at the start; the one line says the answer is kept for good. */
+/** Two answers, each with a face; the one line says the answer is kept for good. */
 @Composable
 fun GenderStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_gender_title),
+        opening = StepOpening(brandString(R.string.onboarding_gender_kicker), R.drawable.signup_gender),
         subtitle = brandString(R.string.onboarding_locked),
         error = stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), model::submitBasics, enabled = state.gender != null, loading = state.busy) },
     ) {
         Options {
-            GENDERS.forEach { gender ->
-                Choice(brandString(gender.label()), selected = state.gender == gender) { model.genderChanged(gender) }
+            GENDERS.forEach { (gender, label, face) ->
+                AnswerCard(brandString(label), about = null, selected = state.gender == gender, onClick = { model.genderChanged(gender) }) { AnswerFaces(face) }
             }
         }
     }
 }
 
-private val GENDERS = listOf(Gender.Woman, Gender.Man, Gender.Nonbinary)
-
-fun Gender.label(): Int = when (this) {
-    Gender.Woman -> R.string.gender_woman
-    Gender.Man -> R.string.gender_man
-    Gender.Nonbinary, Gender.Unknown -> R.string.gender_nonbinary
-}
-
-private fun Gender.peopleLabel(): Int = when (this) {
-    Gender.Woman -> R.string.interest_women
-    Gender.Man -> R.string.interest_men
-    Gender.Nonbinary, Gender.Unknown -> R.string.interest_nonbinary
-}
+private val GENDERS = listOf(
+    Triple(Gender.Woman, R.string.gender_woman, R.drawable.signup_face_woman),
+    Triple(Gender.Man, R.string.gender_man, R.drawable.signup_face_man),
+)
 
 // MARK: - Interested in
 
-/** Who to meet: the same rows with a checkbox, one or more. */
+/** Who to meet: women, men or everyone, one of the three. */
 @Composable
 fun InterestedInStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_interest_title),
-        subtitle = brandString(R.string.onboarding_interest_body),
+        opening = StepOpening(brandString(R.string.onboarding_interest_kicker), R.drawable.signup_interest),
         error = stepErrorText(state.error),
         actions = {
-            PrimaryButton(brandString(R.string.onboarding_continue), model::submitInterests, enabled = state.interestedIn.isNotEmpty(), loading = state.busy)
+            PrimaryButton(brandString(R.string.onboarding_continue), model::submitInterests, enabled = INTERESTS.any { it.genders == state.interestedIn }, loading = state.busy)
         },
     ) {
         Options {
-            GENDERS.forEach { gender ->
-                Choice(brandString(gender.peopleLabel()), selected = gender in state.interestedIn, multiple = true) { model.toggleInterest(gender) }
+            INTERESTS.forEach { who ->
+                AnswerCard(brandString(who.label), brandString(who.about), selected = state.interestedIn == who.genders, onClick = { model.interestChosen(who.genders) }) {
+                    AnswerFaces(who.face, who.second)
+                }
             }
         }
     }
 }
 
+private class Who(val genders: Set<Gender>, val label: Int, val about: Int, val face: Int, val second: Int? = null)
+
+private val INTERESTS = listOf(
+    Who(setOf(Gender.Woman), R.string.interest_women, R.string.interest_women_about, R.drawable.signup_face_woman),
+    Who(setOf(Gender.Man), R.string.interest_men, R.string.interest_men_about, R.drawable.signup_face_man),
+    Who(setOf(Gender.Woman, Gender.Man), R.string.interest_everyone, R.string.interest_everyone_about, R.drawable.signup_face_man, R.drawable.signup_face_woman),
+)
+
 // MARK: - Intention
 
-/** Four plain rows, no descriptions. The catalogue's labels when the server has them, the app's own otherwise. */
+/** Four answers, each with an icon and what it means. The catalogue's labels when the server has them, the app's own otherwise. */
 @Composable
 fun IntentionStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
     val catalog = state.config?.catalog?.intentions.orEmpty().associate { it.key to it.label }
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_goal_title),
+        opening = StepOpening(brandString(R.string.onboarding_goal_kicker), R.drawable.signup_goal),
+        subtitle = brandString(R.string.onboarding_goal_body),
         error = stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), model::submitIntention, enabled = state.intention != null, loading = state.busy) },
     ) {
         Options {
-            INTENTIONS.forEach { (intention, label) ->
-                val text = catalog[intention.wire]?.takeIf { it.isNotBlank() } ?: brandString(label)
-                Choice(text, selected = state.intention == intention) { model.intentionChanged(intention) }
+            INTENTIONS.forEach { goal ->
+                val text = catalog[goal.intention.wire]?.takeIf { it.isNotBlank() } ?: brandString(goal.label)
+                AnswerCard(text, brandString(goal.about), selected = state.intention == goal.intention, onClick = { model.intentionChanged(goal.intention) }) {
+                    AnswerIcon(goal.icon)
+                }
             }
         }
     }
 }
 
-private val INTENTIONS: List<Pair<Intention, Int>> = listOf(
-    Intention.Serious to R.string.intention_serious,
-    Intention.Marriage to R.string.intention_marriage,
-    Intention.Friendship to R.string.intention_friendship,
-    Intention.NotSure to R.string.intention_not_sure,
+private class Goal(val intention: Intention, val label: Int, val about: Int, val icon: ImageVector)
+
+private val INTENTIONS = listOf(
+    Goal(Intention.Serious, R.string.intention_serious, R.string.intention_serious_about, AppIcons.HeartLine),
+    Goal(Intention.Marriage, R.string.intention_marriage, R.string.intention_marriage_about, AppIcons.Rings),
+    Goal(Intention.Friendship, R.string.intention_friendship, R.string.intention_friendship_about, AppIcons.People),
+    Goal(Intention.NotSure, R.string.intention_not_sure, R.string.intention_not_sure_about, AppIcons.Compass),
 )
 
 // MARK: - The choice rows every choice step uses
@@ -304,12 +305,3 @@ private fun Options(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().semantics { selectableGroup() }, verticalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap)) { content() }
 }
 
-/** One [OptionRow], with the light tick a choice gives. */
-@Composable
-private fun Choice(label: String, selected: Boolean, multiple: Boolean = false, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    OptionRow(label, selected, onClick = {
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        onClick()
-    }, multiple = multiple)
-}

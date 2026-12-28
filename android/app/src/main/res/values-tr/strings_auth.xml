@@ -31,6 +31,7 @@
     <string name="auth_code_expired">Kodun süresi doldu.</string>
     <string name="auth_code_locked">Çok fazla yanlış kod.</string>
     <string name="privacy_title">Gizlilik</string>
+    <string name="privacy_kicker">İçin rahat olsun</string>
     <string name="privacy_photos_title">Fotoğraflar</string>
     <string name="privacy_photos_body">Gösterilmeden önce incelenir, konum bilgisi silinir.</string>
     <string name="privacy_accept">Kabul ediyorum</string>
@@ -66,6 +67,7 @@
         <item quantity="other">Kod yanlış. %d deneme hakkın kaldı.</item>
     </plurals>
     <string name="welcome_title">Selam ver.</string>
+    <string name="welcome_body">Yakınındaki insanlarla tanış.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">Kalbine dokunacak insanlar hemen yakınında</string>
     <string name="intro_near_body">Kartlara bak, içine sineni beğen.</string>
@@ -81,6 +83,9 @@
     <string name="intro_sample_their_line">Hafta sonu kahve?</string>
     <string name="intro_sample_my_line">Olur, çok isterim!</string>
     <string name="auth_phone_title">Telefon numaran ne?</string>
+    <string name="auth_phone_kicker">Hoş geldin</string>
+    <string name="auth_phone_body">Numaranı kimseye göstermeyiz.</string>
+    <string name="auth_code_kicker">Kodun yolda</string>
     <string name="auth_send_code">Kodu gönder</string>
     <string name="auth_or">ya da</string>
     <string name="auth_code_sent_to">%1$s numarasına gönderdik.</string>

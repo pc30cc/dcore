@@ -31,6 +31,7 @@
     <string name="auth_code_expired">That code expired.</string>
     <string name="auth_code_locked">Too many wrong codes.</string>
     <string name="privacy_title">Privacy</string>
+    <string name="privacy_kicker">Rest easy</string>
     <string name="privacy_photos_title">Photos</string>
     <string name="privacy_photos_body">Reviewed before anyone sees them, location data removed.</string>
     <string name="privacy_accept">I agree</string>
@@ -66,6 +67,7 @@
         <item quantity="other">That code didn’t work. %d tries left.</item>
     </plurals>
     <string name="welcome_title">Say hi.</string>
+    <string name="welcome_body">Meet people near you.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">People you’ll click with, right around you</string>
     <string name="intro_near_body">Look through the cards and like whoever catches your eye.</string>
@@ -81,6 +83,9 @@
     <string name="intro_sample_their_line">Coffee this weekend?</string>
     <string name="intro_sample_my_line">Yes, I’d love to!</string>
     <string name="auth_phone_title">What’s your number?</string>
+    <string name="auth_phone_kicker">Welcome</string>
+    <string name="auth_phone_body">We never show your number to anyone.</string>
+    <string name="auth_code_kicker">Your code is on its way</string>
     <string name="auth_send_code">Send code</string>
     <string name="auth_or">or</string>
     <string name="auth_code_sent_to">Sent to %1$s.</string>

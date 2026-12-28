@@ -36,6 +36,7 @@ import app.core.brand.AppBrand
 import app.core.feature.auth.AuthPage
 import app.core.feature.auth.Gap
 import app.core.feature.auth.PageLayout
+import app.core.feature.onboarding.StepOpening
 import app.core.i18n.brandString
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
@@ -65,6 +66,7 @@ fun PrivacyNoticeScreen(
     val termsUrl = config?.legal?.termsUrl?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.termsUrl
     AuthPage(
         title = brandString(R.string.privacy_title),
+        opening = StepOpening(brandString(R.string.privacy_kicker), R.drawable.signup_privacy),
         onBack = onBack,
         hero = false,
         titleTop = PageLayout.titleTopTight,

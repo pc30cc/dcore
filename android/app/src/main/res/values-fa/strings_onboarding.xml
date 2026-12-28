@@ -30,13 +30,11 @@
     <string name="onboarding_gender_title">جنسیتت چیه؟</string>
     <string name="gender_woman">زن</string>
     <string name="gender_man">مرد</string>
-    <string name="gender_nonbinary">نان‌باینری</string>
 
     <string name="onboarding_interest_title">می‌خوای با کیا آشنا بشی؟</string>
-    <string name="onboarding_interest_body">یکی یا چندتا.</string>
     <string name="interest_women">زن‌ها</string>
     <string name="interest_men">مردها</string>
-    <string name="interest_nonbinary">نان‌باینری‌ها</string>
+    <string name="interest_everyone">همه</string>
 
     <string name="onboarding_goal_title">دنبال چی هستی؟</string>
     <string name="intention_serious">رابطه‌ی جدی</string>
@@ -139,4 +137,26 @@
         <item quantity="one">تا %d عکس می‌تونی بذاری.</item>
         <item quantity="other">تا %d عکس می‌تونی بذاری.</item>
     </plurals>
+
+    <!-- The words over a step's title, and the lines about its answers. -->
+    <string name="onboarding_name_kicker">از خودت شروع کنیم</string>
+    <string name="onboarding_name_body">همین اسم رو بقیه می‌بینن.</string>
+    <string name="onboarding_birthday_kicker">خوشبختیم %1$s</string>
+    <string name="onboarding_gender_kicker">یه کم بیشتر بشناسیمت</string>
+    <string name="onboarding_interest_kicker">انتخاب با خودته</string>
+    <string name="onboarding_goal_kicker">نیتت رو روشن بگو</string>
+    <string name="onboarding_goal_body">روی پروفایلت نشون داده می‌شه.</string>
+    <string name="onboarding_photos_kicker">خودت رو نشون بده</string>
+    <string name="onboarding_prompts_kicker">سر حرف رو باز کن</string>
+    <string name="onboarding_fields_kicker">چند تا چیز کوچیک</string>
+    <string name="onboarding_location_kicker">آدم‌های نزدیکت</string>
+    <string name="onboarding_notifications_kicker">مچ‌هات رو از دست نده</string>
+    <string name="onboarding_rules_kicker">آخرین قدم</string>
+    <string name="interest_women_about">فقط خانم‌ها</string>
+    <string name="interest_men_about">فقط آقایون</string>
+    <string name="interest_everyone_about">فرقی نمی‌کنه</string>
+    <string name="intention_serious_about">یه نفر، برای موندن</string>
+    <string name="intention_marriage_about">با قصد زندگی مشترک</string>
+    <string name="intention_friendship_about">آشنایی و هم‌صحبتی</string>
+    <string name="intention_not_sure_about">ببینیم چی پیش میاد</string>
 </resources>

@@ -108,12 +108,14 @@ fun OnboardingRoute() {
 
     val done = state.done
     when {
-        done != null -> DoneStep(state, model, onLeave = { profile ->
-            model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
-        })
+        done != null -> SignUpTheme {
+            DoneStep(state, model, onLeave = { profile ->
+                model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
+            })
+        }
         state.loading || (state.finishing && state.step == null) -> OnboardingLoading()
         state.loadError != null -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
-        else -> OnboardingSteps(state, model, back)
+        else -> SignUpTheme { OnboardingSteps(state, model, back) }
     }
     if (leaving) {
         AppDialog(

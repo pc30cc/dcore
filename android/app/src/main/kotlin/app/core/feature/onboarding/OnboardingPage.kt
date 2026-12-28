@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -38,28 +39,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.core.R
 import app.core.feature.auth.AuthInsets
 import app.core.feature.auth.authDock
 import app.core.feature.auth.authSideInsets
 import app.core.feature.auth.authTopInsets
-import app.core.i18n.brandString
 import app.core.ui.components.HelperLine
-import app.core.ui.components.StepsHeader
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 
 /**
- * One sign-up step: back at the start of the top row (and «رد شو» at the
- * end on an optional step), the one 4 dp progress bar, the title
- * (`--type-h1`) and at most one short line under it, the step's [content]
+ * One sign-up step: its photograph, faint behind the top ([StepPhoto]), back
+ * and the steps' bars in the top row (and «رد شو» on an optional step), a few
+ * words over the title (`--type-h1`) and one short line under it, all pushed
+ * down as far as the step leaves room ([photoLead]), the step's [content]
  * scrolling inside the 20 dp gutter, and its [actions] docked 30 dp from the
  * bottom (above the keyboard when it is up, unless that would leave the
  * content too little room: a phone on its side keeps them at the bottom,
  * under the keyboard, whose own action goes on). When the content runs under
  * the docked actions it fades into the page above them. `--hero-bg` behind
- * it where the template has a glow. Nothing else: no step count, no menu, no
- * icon tile.
+ * it where the template has a glow.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -67,6 +65,7 @@ internal fun OnboardingPage(
     chrome: StepChrome,
     title: String,
     modifier: Modifier = Modifier,
+    opening: StepOpening? = null,
     subtitle: String? = null,
     onSkip: (() -> Unit)? = null,
     error: String? = null,
@@ -80,17 +79,13 @@ internal fun OnboardingPage(
     var headerHeight by remember { mutableIntStateOf(0) }
     var actionsHeight by remember { mutableIntStateOf(0) }
     var dockHeight by remember { mutableIntStateOf(0) }
+    var lead by remember { mutableIntStateOf(0) }
+    val leadMax = with(LocalDensity.current) { SignUpLook.photoRoom.toPx() }
     Box(modifier.fillMaxSize().background(t.colors.bg)) {
         if (t.switches.glow) Box(Modifier.fillMaxSize().background(t.paints.heroBg))
+        if (opening != null) StepPhoto(opening.photo, clear = { (lead / leadMax).coerceIn(0f, 1f) }, scrolled = { scroll.value })
         Column(Modifier.fillMaxSize().authTopInsets().authSideInsets().onSizeChanged { pageHeight = it.height }) {
-            StepsHeader(
-                step = chrome.position,
-                total = chrome.count,
-                onBack = chrome.onBack,
-                modifier = Modifier.onSizeChanged { headerHeight = it.height },
-                skip = if (onSkip != null) brandString(R.string.onboarding_skip) else null,
-                onSkip = onSkip,
-            )
+            SignUpHeader(chrome, onSkip, Modifier.onSizeChanged { headerHeight = it.height })
             val fades by remember(scroll) { derivedStateOf { scroll.maxValue > 0 && scroll.value < scroll.maxValue } }
             // Read through derivedStateOf: the page recomposes when the keyboard comes or goes, not on each frame of it.
             val ime = WindowInsets.ime
@@ -118,8 +113,13 @@ internal fun OnboardingPage(
                         .fillMaxSize()
                         .verticalScroll(scroll)
                         .padding(horizontal = Space.gutter)
-                        .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
+                        .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom)
+                        .then(if (opening != null) Modifier.photoLead(SignUpLook.photoRoom) { lead = it } else Modifier),
                 ) {
+                    if (opening != null) {
+                        Text(opening.kicker, style = t.type.link, color = t.colors.primary)
+                        Spacer(Modifier.height(OnboardingLayout.kickerGap))
+                    }
                     // Balanced lines (the design's `text-wrap: balance`): no word left alone on a second line.
                     Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, modifier = Modifier.semantics { heading() })
                     if (subtitle != null) {
@@ -161,6 +161,14 @@ internal fun OnboardingPage(
     }
 }
 
+/** Pushes a step's content down, at most [max], by the room it leaves in the page (the scrolling column is at least the page tall). */
+internal fun Modifier.photoLead(max: Dp, onLead: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+    val content = measurable.measure(constraints.copy(minHeight = 0))
+    val lead = (constraints.minHeight - content.height).coerceIn(0, max.roundToPx())
+    onLead(lead)
+    layout(content.width, maxOf(content.height + lead, constraints.minHeight)) { content.place(0, lead) }
+}
+
 /** A 1 dp `--line` hairline along the top of what follows it, drawn inside it (it takes no room, as the design's do). */
 @Composable
 internal fun Modifier.topHairline(draw: Boolean = true): Modifier {
@@ -177,6 +185,7 @@ internal fun Gap(height: Dp) = Spacer(Modifier.height(height))
 internal object OnboardingLayout {
     /** Title top under the 4 dp bar (88 + 4 + 26 = 118 dp from the top). */
     val titleTop = 26.dp
+    val kickerGap = 4.dp
     val subtitleTop = 6.dp
     val errorTop = 12.dp
     val contentBottom = 16.dp
