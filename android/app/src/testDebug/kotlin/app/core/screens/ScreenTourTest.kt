@@ -1218,7 +1218,7 @@ class ScreenTourTest {
         capture("m05-details-end", compose.onNode(isDialog()))
         // «بیشتر»: write to them, report, block.
         compose.onAllNodes(hasContentDescription(str(R.string.profile_view_more)) and hasAnyAncestor(isDialog()))[0].performClick()
-        waitFor(hasText(str(R.string.request_write_to)))
+        waitFor(hasText(str(R.string.profile_block)))
         captureWithSheet("m05-more")
         dismissSheet()
         val second = str(R.string.profile_view_photo, Numerals.format(2, ui()), Numerals.format(3, ui()))
