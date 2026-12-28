@@ -83,7 +83,12 @@ fun ApplySystemBars(activity: ComponentActivity, template: AppTemplate, bars: Sy
     DisposableEffect(activity, icons) {
         activity.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { icons.lightStatus },
-            navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { icons.lightNavigation },
+            navigationBarStyle = if (icons.lightNavigation && !template.dark) {
+                // A screen of a light template with a dark picture down to the edge: its own dark end is contrast enough.
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { icons.lightNavigation }
+            },
         )
         onDispose {}
     }
