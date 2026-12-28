@@ -155,8 +155,8 @@ class FirstChatTest {
     @Test
     fun whatIsOnItsWayIsNewestAndNeverTwice() {
         val out = listOf(
-            OutgoingFirst("a", NEGAR, "on its way", Instant.now()),
-            OutgoingFirst("b", NEGAR, "not sent", Instant.now(), RequestSendResult.OutOfQuota(null, canBuy = true)),
+            OutgoingFirst("a", NEGAR, "on its way", minutesAgo(2)),
+            OutgoingFirst("b", NEGAR, "not sent", minutesAgo(1), RequestSendResult.OutOfQuota(null, canBuy = true)),
         )
         val rows = firstRows(mine, out, emptyMap(), ME)
         assertEquals(listOf("b", "a", "r:3"), rows.map { it.localId })
