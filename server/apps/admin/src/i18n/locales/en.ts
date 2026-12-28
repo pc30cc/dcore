@@ -771,6 +771,7 @@ export const en = {
   'details.settings.hideAge': 'Age hidden',
   'details.settings.hideDistance': 'Distance hidden',
   'details.settings.showOnline': 'Online status shown',
+  'details.settings.showBirthday': 'Tells others on their birthday',
   'details.settings.acceptCalls': 'Calls accepted',
   'details.settings.modeRomance': 'Shown in discovery',
   'details.settings.template': 'App template',

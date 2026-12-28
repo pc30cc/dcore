@@ -235,6 +235,9 @@ function SettingsRows({ settings }: { settings: Details['settings'] }) {
       <Row label={t('details.settings.showOnline')}>
         <Switch on={settings.showOnline} />
       </Row>
+      <Row label={t('details.settings.showBirthday')}>
+        <Switch on={settings.showBirthday} />
+      </Row>
       <Row label={t('details.settings.acceptCalls')}>
         <Switch on={settings.acceptCalls} />
       </Row>

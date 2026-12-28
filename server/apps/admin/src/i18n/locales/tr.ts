@@ -768,6 +768,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'details.settings.hideAge': 'Yaşı gizle',
   'details.settings.hideDistance': 'Mesafeyi gizle',
   'details.settings.showOnline': 'Çevrimiçi durumunu göster',
+  'details.settings.showBirthday': 'Doğum gününü bildirir',
   'details.settings.acceptCalls': 'Aramaları kabul et',
   'details.settings.modeRomance': 'Keşifte görünür',
   'details.settings.template': 'Uygulama şablonu',

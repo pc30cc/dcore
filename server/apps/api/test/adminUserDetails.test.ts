@@ -166,6 +166,7 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
           hideAge: true,
           hideDistance: false,
           showOnline: true,
+          showBirthday: false,
           acceptCalls: false,
           modeRomance: true,
           snoozed: false,

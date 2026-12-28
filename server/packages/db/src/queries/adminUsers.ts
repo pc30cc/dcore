@@ -623,6 +623,7 @@ const detailsRow = z.object({
       hideAge: z.boolean(),
       hideDistance: z.boolean(),
       showOnline: z.boolean(),
+      showBirthday: z.boolean(),
       acceptCalls: z.boolean(),
       modeMatch: z.boolean(),
       uiTemplate: z.number().int().optional(),
@@ -652,7 +653,7 @@ export const adminUserDetails = defineQuery({ name: 'adminUsers.details', statem
                'profile', (
                  SELECT jsonb_build_object(
                           'incognito', p.incognito, 'hideAge', p.hide_age, 'hideDistance', p.hide_distance,
-                          'showOnline', p.show_online, 'acceptCalls', p.accept_calls, 'modeMatch', p.mode_match,
+                          'showOnline', p.show_online, 'showBirthday', p.show_birthday, 'acceptCalls', p.accept_calls, 'modeMatch', p.mode_match,
                           'uiTemplate', p.ui_template)
                    FROM profiles p WHERE p.user_id = u.id),
                'preferences', (
