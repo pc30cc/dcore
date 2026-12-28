@@ -202,7 +202,7 @@ private const val INTEGRITY_WAIT_MS = 3_000L
  * store listing's campaign tags). Nothing about its holder.
  */
 internal fun deviceInfo(language: String, installer: String? = null, campaign: InstallCampaign? = null) = DeviceInfo(
-    model = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.joinToString(" ").take(64),
+    model = thisPhone(),
     osVersion = Build.VERSION.RELEASE.orEmpty(),
     appVersion = BuildConfig.VERSION_NAME,
     locale = language,
@@ -336,3 +336,6 @@ private object Notes {
     val legalMaxWidth = 360.dp
     val snackbarTop = 8.dp
 }
+
+/** This phone's maker and model, as a sign-in tells the server («samsung SM-…»). */
+internal fun thisPhone(): String = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.joinToString(" ").take(64)

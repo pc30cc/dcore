@@ -288,4 +288,8 @@
     <string name="card_video_pause">Videoyu duraklat</string>
     <string name="card_video_sound_on">Sesi aç</string>
     <string name="card_video_sound_off">Sesi kapat</string>
+    <string name="birthday_today">Doğum günü</string>
+    <string name="birthday_today_long">Bugün onun doğum günü! 🎂</string>
+    <string name="birthday_congratulate">Kutla</string>
+    <string name="birthday_wish">Doğum günün kutlu olsun! 🎉</string>
 </resources>

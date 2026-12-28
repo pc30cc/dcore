@@ -114,7 +114,7 @@ describe('the wire', () => {
   });
 
   it('carries the choice in settings and validates it in a patch', () => {
-    const settings = { incognito: false, hideAge: false, hideDistance: false, showOnline: true, acceptCalls: true, modeRomance: true, snoozed: false };
+    const settings = { incognito: false, hideAge: false, hideDistance: false, showOnline: true, showBirthday: false, acceptCalls: true, modeRomance: true, snoozed: false };
     expect(settingsSchema.safeParse({ ...settings, template: 'default' }).success).toBe(true);
     expect(settingsSchema.safeParse(settings).success).toBe(false);
     expect(settingsPatchSchema.safeParse({ template: 'white' }).success).toBe(true);

@@ -244,6 +244,7 @@ data class SettingsPatch(
     val hideAge: Boolean? = null,
     val hideDistance: Boolean? = null,
     val showOnline: Boolean? = null,
+    val showBirthday: Boolean? = null,
     val acceptCalls: Boolean? = null,
     val modeRomance: Boolean? = null,
     val snoozed: Boolean? = null,

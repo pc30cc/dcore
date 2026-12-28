@@ -188,6 +188,14 @@ internal fun PrivacySheet(
             SettingsRow(brandString(R.string.settings_show_distance), end = RowEnd.Switch(!s.hideDistance) { onChange(SettingsPatch(hideDistance = !it)) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
             SettingsRow(brandString(R.string.settings_show_online), end = RowEnd.Switch(s.showOnline) { onChange(SettingsPatch(showOnline = it)) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
             SettingsRow(
+                brandString(R.string.settings_show_birthday),
+                subtitle = brandString(R.string.settings_show_birthday_about),
+                end = RowEnd.Switch(s.showBirthday) { onChange(SettingsPatch(showBirthday = it)) },
+                divider = true,
+                minHeight = SettingsLayout.row,
+                enabled = loaded,
+            )
+            SettingsRow(
                 brandString(R.string.settings_snooze),
                 subtitle = brandString(R.string.settings_snooze_about),
                 end = RowEnd.Switch(s.snoozed) { onChange(SettingsPatch(snoozed = it)) },
@@ -343,6 +351,8 @@ internal fun AccountSheet(
     onGoogle: (() -> Unit)? = null,
     /** What the last Google action came to; shown here because the sheet covers the screen's snackbar. */
     googleNote: String? = null,
+    /** The devices the account is signed in on; no row without it. */
+    onDevices: (() -> Unit)? = null,
 ) {
     val language = screenLanguage()
     val t = AppTheme.template
@@ -371,6 +381,7 @@ internal fun AccountSheet(
                 }
             }
             SettingsRow(brandString(R.string.settings_export), divider = onPhone != null || onGoogle != null, minHeight = SettingsLayout.row, onClick = if (exporting) null else onExport)
+            if (onDevices != null) SettingsRow(brandString(R.string.devices_title), divider = true, minHeight = SettingsLayout.row, onClick = onDevices)
             SettingsRow(brandString(R.string.settings_sign_out_all), end = RowEnd.None, divider = true, minHeight = SettingsLayout.row, onClick = onSignOutEverywhere)
         }
     }

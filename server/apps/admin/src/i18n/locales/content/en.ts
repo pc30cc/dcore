@@ -284,6 +284,7 @@ export const en = {
   'explore.kind.goal': 'Same goal',
   'explore.kind.visitors': 'Profile visitors',
   'explore.kind.collection': 'This week’s collection: people with the chosen answers',
+  'explore.kind.birthday': 'Birthdays: people whose birthday is today and who show it',
   'explore.goal': 'Goal',
   'explore.feature': 'Plan feature needed',
   'explore.feature.none': 'None: open to everyone',

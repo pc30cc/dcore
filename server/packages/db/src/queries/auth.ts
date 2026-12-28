@@ -162,6 +162,8 @@ export interface DeviceInput {
   store: number;
   appVersion: number;
   locale: string | null;
+  /** devices.model (0076): the phone as it names itself. */
+  model: string;
 }
 
 export interface SessionInput {
@@ -207,13 +209,14 @@ async function upsertDevice(tx: Queryable, userId: string, device: DeviceInput):
              FOR UPDATE
         ), changed AS (
           UPDATE devices d
-             SET app_version = ${device.appVersion}, locale = ${device.locale}, disabled_at = NULL, updated_at = now()
+             SET app_version = ${device.appVersion}, locale = ${device.locale}, model = ${device.model}, disabled_at = NULL, updated_at = now()
             FROM found
            WHERE d.id = found.id
-             AND (d.app_version, d.locale, d.disabled_at) IS DISTINCT FROM (${device.appVersion}::integer, ${device.locale}::text, NULL::timestamptz)
+             AND (d.app_version, d.locale, d.model, d.disabled_at)
+                 IS DISTINCT FROM (${device.appVersion}::integer, ${device.locale}::text, ${device.model}::text, NULL::timestamptz)
         ), created AS (
-          INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale)
-          SELECT ${device.newId}::bigint, ${userId}::bigint, ${device.appVersion}, 1, ${device.store}, ${device.fingerprint}, ${device.locale}
+          INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale, model)
+          SELECT ${device.newId}::bigint, ${userId}::bigint, ${device.appVersion}, 1, ${device.store}, ${device.fingerprint}, ${device.locale}, ${device.model}
            WHERE NOT EXISTS (SELECT 1 FROM found)
           RETURNING id
         )
@@ -382,6 +385,58 @@ export const revokeSessions = defineQuery(
                WHERE user_id = ${target.userId}::bigint AND revoked_at IS NULL RETURNING id::text`,
     );
     return rows.map((r) => r.id);
+  },
+);
+
+/** A live session of an account, with its device's name (devices.model). */
+export interface LiveSession {
+  id: string;
+  model: string | null;
+  signedInMs: number;
+  lastUsedMs: number;
+}
+
+/** The sessions an account can still use, the last used first (`sessions_user_idx`; at most 50). */
+export const liveSessions = defineQuery({ name: 'auth.liveSessions', statements: 1 }, async (db, userId: string): Promise<LiveSession[]> => {
+  const rows = await many<{ id: string; model: string | null; signed_in: string; last_used: string }>(
+    db,
+    sql`SELECT s.id::text AS id, d.model,
+               (extract(epoch FROM id_time(s.id)) * 1000)::bigint::text AS signed_in,
+               (extract(epoch FROM s.refreshed_at) * 1000)::bigint::text AS last_used
+          FROM sessions s LEFT JOIN devices d ON d.id = s.device_id
+         WHERE s.user_id = ${userId}::bigint AND s.revoked_at IS NULL AND s.expires_at > now()
+         ORDER BY s.refreshed_at DESC, s.id DESC
+         LIMIT 50`,
+  );
+  return rows.map((r) => ({ id: r.id, model: r.model, signedInMs: Number(r.signed_in), lastUsedMs: Number(r.last_used) }));
+});
+
+/**
+ * Ends one session of `userId` from another of theirs: whether it was live
+ * and theirs, and the device whose push token was dropped (none while
+ * another live session uses that device), so the phone left behind gets no
+ * more notifications.
+ */
+export const endOwnSession = defineQuery(
+  { name: 'auth.endOwnSession', statements: 1 },
+  async (db, userId: string, sessionId: string, reason: number): Promise<{ ended: boolean; deviceId: string | null }> => {
+    return one<{ ended: boolean; deviceId: string | null }>(
+      db,
+      sql`WITH ended AS (
+            UPDATE sessions SET revoked_at = now(), revoke_reason = ${reason}
+             WHERE id = ${sessionId}::bigint AND user_id = ${userId}::bigint AND revoked_at IS NULL
+            RETURNING id, device_id
+          ), quiet AS (
+            UPDATE devices d SET push_token = NULL, push_token_hash = NULL, updated_at = now()
+              FROM ended e
+             WHERE d.id = e.device_id AND d.user_id = ${userId}::bigint
+               AND NOT EXISTS (SELECT 1 FROM sessions o
+                                WHERE o.user_id = ${userId}::bigint AND o.device_id = e.device_id AND o.id <> e.id
+                                  AND o.revoked_at IS NULL AND o.expires_at > now())
+            RETURNING d.id
+          )
+          SELECT EXISTS (SELECT 1 FROM ended) AS ended, (SELECT id::text FROM quiet) AS "deviceId"`,
+    );
   },
 );
 

@@ -1,4 +1,4 @@
-import { PLATFORM_TIME_ZONE, explorePageSchema, exploreTabsSchema, profileCardSchema, zonedDate } from '@app/shared';
+import { PLATFORM_TIME_ZONE, explorePageSchema, exploreTabsSchema, isBirthday, profileCardSchema, zonedDate } from '@app/shared';
 import { DeckFlag, cellCentre, homeCell } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -77,15 +77,43 @@ describe.skipIf(!hasInfrastructure)('Explore', () => {
     const fa = await call(h, '/v1/explore', { token: me.token, headers: { 'accept-language': 'fa' } });
     expect(fa.statusCode, fa.body).toBe(200);
     const tabs = exploreTabsSchema.parse(fa.json()).tabs;
-    expect(tabs.map((t) => t.id)).toEqual(['top', 'online', 'nearby', 'new', 'visitors', 'marriage']);
+    expect(tabs.map((t) => t.id)).toEqual(['top', 'online', 'nearby', 'new', 'visitors', 'marriage', 'birthday']);
     expect(tabs[0]).toEqual({ id: 'top', kind: 'top', label: 'برترین‌ها' });
     expect(tabs[4]).toEqual({ id: 'visitors', kind: 'visitors', label: 'بازدیدکنندگان', locked: true, feature: 'profile_views' });
     expect(tabs[5]).toMatchObject({ kind: 'goal', label: 'ازدواج' });
+    expect(tabs[6]).toEqual({ id: 'birthday', kind: 'birthday', label: 'تولدشونه!' });
 
     await grantPlus(me.id);
     const en = exploreTabsSchema.parse((await call(h, '/v1/explore', { token: me.token, headers: { 'accept-language': 'en' } })).json()).tabs;
     expect(en[4]).toEqual({ id: 'visitors', kind: 'visitors', label: 'Visitors', feature: 'profile_views' });
     expect(en[0]!.label).toBe('Top picks');
+  });
+
+  it('says on a card that it is their birthday only on the day and only when they show it, and never sends the date', async () => {
+    const me = await viewer();
+    const now = Date.now();
+    const bornToday = [-2, -1, 0, 1, 2]
+      .map((n) => {
+        const day = new Date(now + n * 86_400_000);
+        day.setUTCFullYear(1996);
+        return day.toISOString().slice(0, 10);
+      })
+      .find((date) => isBirthday(date, now))!;
+    const other = new Date(Date.parse(bornToday) + 30 * 86_400_000).toISOString().slice(0, 10);
+    const born = async (name: string, date: string, shown: boolean) => {
+      const someone = await person({ name });
+      await db.sql.query(`UPDATE users SET birth_date = $2 WHERE id = $1`, [someone.id, date]);
+      await db.sql.query(`UPDATE profiles SET show_birthday = $2 WHERE user_id = $1`, [someone.id, shown]);
+      const { version } = await row<{ version: number }>(db, `SELECT version FROM profiles WHERE user_id = $1`, [someone.id]);
+      if (shown) expect(version).toBeGreaterThan(someone.version);
+      return [someone.id, version, 1.2, 0] as [string, number, number, number];
+    };
+    await prepare(me.id, [await born('Today', bornToday, true), await born('Quiet', bornToday, false), await born('Later', other, true)]);
+    const page = await call(h, '/v1/explore/top', { token: me.token });
+    const cards = explorePageSchema.parse(page.json()).cards;
+    expect(cards.map((card) => [card.name, card.birthday])).toEqual([['Today', true], ['Quiet', undefined], ['Later', undefined]]);
+    expect(page.body).not.toContain(bornToday);
+    expect(page.body).not.toContain('"bd"');
   });
 
   it('asks the worker for a list while there is none and says it is being built', async () => {

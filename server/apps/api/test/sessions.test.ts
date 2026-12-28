@@ -1,3 +1,4 @@
+import { signedInDevicesSchema } from '@app/shared';
 import { hashDomains } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Redis } from 'ioredis';
@@ -185,6 +186,46 @@ describe.skipIf(!hasInfrastructure)('sessions, Google sign-in and the under-18 r
       await redis.del(h.app.keys.otpResendWait(h.app.otp.phoneKeyHash(number)));
       const d = (await signInWithPhone(h, number)).json<Pair>();
       expect((await me(d.accessToken)).statusCode).toBe(400);
+    });
+
+    it('lists the devices of the account and signs one of them out, never another account\'s', async () => {
+      h = await authApp(db);
+      const number = phone('ir');
+      const a = (await signInWithPhone(h, number)).json<Pair & { user: { id: string } }>();
+      await redis.del(h.app.keys.otpResendWait(h.app.otp.phoneKeyHash(number)));
+      const b = (await signInWithPhone(h, number)).json<Pair>();
+      const stranger = (await signInWithPhone(h, phone('ir'))).json<Pair>();
+      const as = (token: string, method: 'GET' | 'DELETE', url: string) => h.app.inject({ method, url, headers: { authorization: `Bearer ${token}`, 'x-client': PLAY } });
+
+      const listed = await as(a.accessToken, 'GET', '/v1/me/sessions');
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(statements(listed)).toBe(1);
+      const { items } = signedInDevicesSchema.parse(listed.json());
+      expect(items).toHaveLength(2);
+      const here = items.find((item) => item.current)!;
+      const there = items.find((item) => !item.current)!;
+      expect(here.model).toBeTruthy();
+      await db.sql.query(`UPDATE devices SET push_token = 'tok-' || id, push_token_hash = sha256(id::text::bytea) WHERE user_id = $1`, [userIdOf(a.user.id)]);
+
+      expect((await as(stranger.accessToken, 'DELETE', `/v1/me/sessions/${there.id}`)).statusCode).toBe(404);
+      expect((await as(a.accessToken, 'DELETE', `/v1/me/sessions/${here.id}`)).statusCode).toBe(409);
+      expect((await me(b.accessToken)).statusCode).toBe(400);
+
+      const ended = await as(a.accessToken, 'DELETE', `/v1/me/sessions/${there.id}`);
+      expect(ended.statusCode, ended.body).toBe(204);
+      expect(statements(ended)).toBe(1);
+      expect((await me(b.accessToken)).statusCode).toBe(401);
+      expect((await refresh(b.refreshToken)).json()).toMatchObject({ code: 'refresh_invalid' });
+      expect((await as(a.accessToken, 'DELETE', `/v1/me/sessions/${there.id}`)).statusCode).toBe(404);
+      const left = signedInDevicesSchema.parse((await as(a.accessToken, 'GET', '/v1/me/sessions')).json());
+      expect(left.items.map((item) => item.id)).toEqual([here.id]);
+      // The phone left behind gets no more notifications, unless it is the one still signed in.
+      const tokens = await rows<{ id: string; quiet: boolean; live: boolean }>(
+        db,
+        `SELECT d.id, d.push_token IS NULL AS quiet, EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = d.id AND s.revoked_at IS NULL) AS live FROM devices d WHERE d.user_id = $1`,
+        [userIdOf(a.user.id)],
+      );
+      for (const token of tokens) expect(token.quiet).toBe(!token.live);
     });
 
     it('ends this session on a request with no body at all, or an empty JSON one, and refuses JSON that does not parse', async () => {

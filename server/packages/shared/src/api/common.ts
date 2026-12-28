@@ -180,6 +180,8 @@ export const profileCardSchema = z.object({
   city: citySchema.pick({ id: true, name: true }).optional(),
   traveling: onlyTrue,
   distance: distanceSchema.optional(),
+  /** It is their birthday today and they show it. The date itself is never sent. */
+  birthday: onlyTrue,
   activeRecently: onlyTrue,
   /** Only with the see-likes feature, or when it was a super like. */
   likesYou: onlyTrue,
@@ -256,6 +258,8 @@ export const settingsSchema = z.object({
   hideAge: z.boolean(),
   hideDistance: z.boolean(),
   showOnline: z.boolean(),
+  /** Others are told on the day that it is the person's birthday; off until turned on. */
+  showBirthday: z.boolean(),
   acceptCalls: z.boolean(),
   modeRomance: z.boolean(),
   snoozed: z.boolean(),

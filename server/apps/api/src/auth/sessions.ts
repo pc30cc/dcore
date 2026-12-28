@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   IdentityTakenError,
   createAccount,
+  endOwnSession,
+  liveSessions,
   refreshSession,
   revokeSessions,
   signInExisting,
@@ -11,7 +13,7 @@ import {
   type CreatedSession,
   type SignInIdentity,
 } from '@app/db';
-import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type InstallCampaign, type TokenPair } from '@app/shared';
+import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type InstallCampaign, type SignedInDevice, type TokenPair } from '@app/shared';
 import { IdGeneratorUnavailableError, announceTestAccount, hashDomains, type KeyedHash } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
@@ -202,7 +204,7 @@ export async function signIn(
       deviceHashes: deviceHashes.map((h) => h.hash),
       store: client.storeCode,
     });
-  const deviceInput = () => ({ newId: nextId(app), fingerprint: fingerprint.hash, store: client.storeCode, appVersion: client.versionCode, locale });
+  const deviceInput = () => ({ newId: nextId(app), fingerprint: fingerprint.hash, store: client.storeCode, appVersion: client.versionCode, locale, model: body.device.model });
   const sessionInput = (refresh: { hash: Buffer }, sessionId: string) => ({
     id: sessionId,
     refreshHash: refresh.hash,
@@ -447,4 +449,39 @@ export async function logout(app: FastifyInstance, request: FastifyRequest, all:
   }
   // The person's connections close (all of them: a connection names its user, not its session); never fails the sign-out.
   await endRealtime(app, request.log, userId).catch((error: unknown) => request.log.error({ err: error }, 'logout: realtime end not queued'));
+}
+
+/** Where the account is signed in, the last used first. */
+export async function signedInDevices(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<SignedInDevice[]> {
+  const rows = await liveSessions(app.pg, userId);
+  return rows.map((s) => ({
+    id: s.id,
+    ...(s.model !== null ? { model: s.model } : {}),
+    signedInAt: wireTime(s.signedInMs),
+    lastUsedAt: wireTime(s.lastUsedMs),
+    ...(s.id === request.principal?.sessionId ? { current: true as const } : {}),
+  }));
+}
+
+/**
+ * Ends another session of the account (this one signs out by {@link logout}):
+ * its refresh stops, its access token is refused at once, its phone gets no
+ * more notifications. One already ended, or not the account's, is
+ * `not_found`.
+ */
+export async function endDevice(app: FastifyInstance, request: FastifyRequest, userId: string, sessionId: string): Promise<void> {
+  if (sessionId === request.principal?.sessionId) throw new HttpProblem('conflict', { detail: 'Sign out here instead.' });
+  const { ended, deviceId } = await endOwnSession(app.pg, userId, sessionId, revokeReason.code('logout'));
+  if (!ended) throw new HttpProblem('not_found');
+  try {
+    await app.denyList.revokeSession(sessionId);
+    await app.refreshGrace.forget([sessionId]);
+    // Its next sign-in reports the push token again.
+    if (deviceId !== null) await app.redis.del(app.keys.device(deviceId));
+  } catch (error) {
+    request.log.error({ err: error }, 'end device: deny list not written');
+    throw new HttpProblem('service_unavailable', { detail: 'Signed out there; its access token may last a few minutes more.', cause: error });
+  }
+  // Every connection of the person closes; the ones still signed in come back with a new token.
+  await endRealtime(app, request.log, userId).catch((error: unknown) => request.log.error({ err: error }, 'end device: realtime end not queued'));
 }

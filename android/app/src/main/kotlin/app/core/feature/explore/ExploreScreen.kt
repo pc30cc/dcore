@@ -1,5 +1,6 @@
 package app.core.feature.explore
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -191,9 +192,11 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     var wanted by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = state.shown(wanted)
     val paywall = LocalPaywall.current
+    // Above the lists, which are made anew for each tab: the row stays where it was scrolled to.
+    val row = rememberScrollState()
     val chips: @Composable () -> Unit = {
         Column {
-            ExploreChips(state.tabs, selected?.id) { tab ->
+            ExploreChips(state.tabs, selected?.id, row) { tab ->
                 if (tab.locked) paywall.open(PaywallRequest.Plans(paywallEntryFor(tab.feature))) else wanted = tab.id
             }
             if (selected?.kind == ExploreKind.Collection) CollectionLine(selected.until)
@@ -263,13 +266,13 @@ internal const val COLLECTION_LINE_TAG = "explore.collection.line"
 
 /** The tabs as one row of chips that scrolls sideways; a locked one says so to TalkBack and opens the plans. */
 @Composable
-private fun ExploreChips(tabs: List<ExploreTab>, selected: String?, onTab: (ExploreTab) -> Unit) {
+private fun ExploreChips(tabs: List<ExploreTab>, selected: String?, row: ScrollState, onTab: (ExploreTab) -> Unit) {
     if (tabs.isEmpty()) return
     val locked = brandString(R.string.explore_locked)
     Row(
         Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(row)
             .padding(start = Space.gutter, end = Space.gutter, top = ExploreLayout.chipsTop)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

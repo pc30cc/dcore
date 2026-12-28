@@ -1,5 +1,7 @@
 package app.core.feature.likes
 
+import app.core.feature.card.birthdayWish
+import app.core.feature.card.CongratulateButton
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -639,6 +641,7 @@ private fun LikesGrid(
                     number = number,
                     onClick = { actions.open(item) },
                     onLike = { actions.likeBack(item) },
+                    onCongratulate = actions::openItemLike,
                     liking = item.liker?.id in state.liking,
                 )
                 if (caution != null && liker != null) {
@@ -715,10 +718,11 @@ private fun ListFade(modifier: Modifier) {
  * the note on its chip, «نام، سن» with the badge (and the online dot) at the
  * bottom start, and the 40 dp like button (48 dp target) at the bottom end;
  * a tap opens the profile. Hidden: the blurhash under `--photo-locked-filter`
- * and its tag; a tap opens the plans.
+ * and its tag; a tap opens the plans. Someone whose birthday it is has the
+ * tag «تولدشه» and [onCongratulate].
  */
 @Composable
-private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> String, onClick: () -> Unit, onLike: () -> Unit, liking: Boolean = false) {
+private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> String, onClick: () -> Unit, onLike: () -> Unit, liking: Boolean = false, onCongratulate: (LikeTarget) -> Unit = {}) {
     val t = AppTheme.template
     val card = item.liker
     val shape = RoundedCornerShape(t.radii.card)
@@ -757,6 +761,7 @@ private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> Stri
         val tag = when {
             item.kind == LikeKind.Superlike -> brandString(R.string.likes_superlike)
             dailyReveal -> brandString(R.string.likes_free_today)
+            card?.birthday == true -> brandString(R.string.birthday_today)
             else -> null
         }
         if (tag != null) Pill(tag, Modifier.align(Alignment.TopStart).padding(LikesLayout.tagInset), kind = PillKind.Tag)
@@ -777,6 +782,15 @@ private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> Stri
                     .padding(start = LikesLayout.noteInset, end = LikesLayout.noteInset, bottom = LikesLayout.noteBottom)
                     .background(t.colors.noteFill, RoundedCornerShape(t.sizes.noteR))
                     .padding(t.sizes.notePad),
+            )
+        }
+        // On their birthday the note's place holds «تبریک بگو», which opens a like with the wish already written.
+        val wish = birthdayWish(card)
+        if (wish != null && item.comment.isNullOrBlank()) {
+            CongratulateButton(
+                onClick = { onCongratulate(wish) },
+                enabled = !liking,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = LikesLayout.noteInset, end = LikesLayout.noteInset, bottom = LikesLayout.wishBottom),
             )
         }
         // «نام، سن», the badge and the online dot, centred on the like button's 40 dp
@@ -929,6 +943,9 @@ private object LikesLayout {
 
     /** The note's bottom 64 dp above the tile's (`.note{bottom:64px}`). */
     val noteBottom = 64.dp
+
+    /** «تبریک بگو» in the note's place: its 48 dp target is 6 dp taller than the pill on each side. */
+    val wishBottom = 52.dp
     val nameStart = 12.dp
 
     /**

@@ -93,6 +93,8 @@ data class ProfileCard(
     val city: City? = null,
     val traveling: Boolean = false,
     val distance: Distance? = null,
+    /** It is their birthday today and they let it be seen. */
+    val birthday: Boolean = false,
     val activeRecently: Boolean = false,
     /** Only with the see-likes feature, or when it was a super like. */
     val likesYou: Boolean = false,
@@ -140,6 +142,8 @@ data class Settings(
     val hideAge: Boolean = false,
     val hideDistance: Boolean = false,
     val showOnline: Boolean = true,
+    /** Others are told on the day that it is this person's birthday (never the date). */
+    val showBirthday: Boolean = false,
     val acceptCalls: Boolean = false,
     /** Shown to people looking for a partner; off keeps only the social side. */
     val modeRomance: Boolean = true,

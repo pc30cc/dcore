@@ -177,7 +177,7 @@ describe.skipIf(!hasDatabase)('admin user basics, details and the search by devi
       locale: 'en',
       country: 'IR',
       notifyFlags: expect.any(Number) as number,
-      profile: { incognito: false, hideAge: false, hideDistance: false, showOnline: true, acceptCalls: true, modeMatch: true, uiTemplate: expect.any(Number) as number },
+      profile: { incognito: false, hideAge: false, hideDistance: false, showBirthday: false, showOnline: true, acceptCalls: true, modeMatch: true, uiTemplate: expect.any(Number) as number },
       preferences: { interestedIn: 2, ageMin: 25, ageMax: 40, maxDistanceKm: expect.any(Number) as number, intents: 0, flags: 0, filters: { height: [160, 190] }, activeWithin: 7 },
       location: { cityId: 112931, country: 'IR', source: 2, travel: { cityId: 745044, country: 'TR', untilMs: expect.any(Number) as number } },
       fields: [{ fieldId: field, text: 'Carpe diem' }],

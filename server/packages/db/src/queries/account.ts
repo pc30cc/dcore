@@ -93,6 +93,8 @@ export const accountViewSchema = z.object({
       hideAge: z.boolean(),
       hideDistance: z.boolean(),
       showOnline: z.boolean(),
+      /** profiles.show_birthday (0076); absent in a view cached before it. */
+      showBirthday: z.boolean().optional(),
       acceptCalls: z.boolean(),
       /** profiles.ui_template (0025); absent in a view cached before it. */
       uiTemplate: z.number().int().optional(),

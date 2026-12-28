@@ -1,5 +1,6 @@
 package app.core.model
 
+import app.core.model.SignedInDevices
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.MapSerializer
@@ -72,6 +73,7 @@ class SharedFixturesTest {
         "deletion-preflight" to DeletionPreflight.serializer(),
         "google-nonce" to GoogleNonce.serializer(),
         "sign-in-methods" to SignInMethods.serializer(),
+        "signed-in-devices" to SignedInDevices.serializer(),
         "location" to LocationResult.serializer(),
         "me" to Me.serializer(),
         "me-deleted" to Me.serializer(),

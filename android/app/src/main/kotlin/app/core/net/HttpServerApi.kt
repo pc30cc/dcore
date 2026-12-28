@@ -1,5 +1,6 @@
 package app.core.net
 
+import app.core.model.SignedInDevices
 import app.core.common.Clock
 import app.core.model.AccountLocation
 import app.core.model.AnnouncementEventBody
@@ -287,6 +288,12 @@ class HttpServerApi(
 
     override suspend fun signInMethods(): SignInMethods =
         client.get("me.sign_in", "v1/me/sign-in", SignInMethods.serializer()).value
+
+    override suspend fun signedInDevices(): SignedInDevices =
+        client.get("me.sessions", "v1/me/sessions", SignedInDevices.serializer()).value
+
+    override suspend fun signOutDevice(id: Id) =
+        client.sendNoContent("me.sessions.end", HttpMethod.Delete, "v1/me/sessions/$id", null, null, Idempotency.IDEMPOTENT)
 
     override suspend fun linkGoogle(idToken: String, nonceId: String) =
         client.sendNoContent(

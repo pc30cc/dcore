@@ -147,7 +147,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const plus = body.items[1]!;
     expect(plus.names).toEqual({ en: 'Plus', fa: 'پلاس', tr: 'Plus' });
     expect(plus.features).toMatchObject({ see_likes: true, travel_mode: false, audio_calls: true, video_calls: true, chat_photos: true, chat_voice: true, chat_gifs: true });
-    expect(plus.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 5, daily_dm: 3, weekly_dm_gift: 0, monthly_boosts: 1 });
+    expect(plus.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 5, daily_dm: 10, weekly_dm_gift: 0, monthly_boosts: 1 });
     expect(body.catalog.flags.map((f) => f.key)).toContain('incognito');
     // The chat media switches are open unless a plan turns them off, as the calls are.
     expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_'))).toEqual([

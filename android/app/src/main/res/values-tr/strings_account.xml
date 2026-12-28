@@ -225,4 +225,17 @@
     <string name="edit_video_trim_start">Kısmın başlangıcı</string>
     <string name="edit_video_trim_range">%1$s - %2$s</string>
     <string name="edit_video_trim_use">Bu kısmı kullan</string>
+    <string name="settings_show_birthday">Doğum günümde haber ver</string>
+    <string name="settings_show_birthday_about">Yalnızca o gün gösterilir. Tarihi kimse görmez.</string>
+    <string name="devices_title">Cihazlar</string>
+    <string name="devices_body">Hesabın bu telefonlarda açık. Tanımadığın varsa çıkış yap.</string>
+    <string name="devices_this">Bu telefon</string>
+    <string name="devices_last_used">Son kullanım: %1$s</string>
+    <string name="devices_sign_out">Çıkış yap</string>
+    <string name="devices_unknown">Başka bir telefon</string>
+    <string name="devices_confirm_title">%1$s cihazından çıkılsın mı?</string>
+    <string name="devices_confirm_body">Hesabın o telefonda kapanır; yeniden girmek için kod gerekir.</string>
+    <string name="devices_keep">Kalsın</string>
+    <string name="devices_read_failed">Cihazların açılamadı.</string>
+    <string name="devices_end_failed">Çıkış yapılamadı. Tekrar dene.</string>
 </resources>

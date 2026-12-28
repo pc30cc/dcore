@@ -239,4 +239,17 @@
     <string name="edit_video_trim_start">Start of the part</string>
     <string name="edit_video_trim_range">%1$s to %2$s</string>
     <string name="edit_video_trim_use">Use this part</string>
+    <string name="settings_show_birthday">Tell people on my birthday</string>
+    <string name="settings_show_birthday_about">Shown on the day only. Nobody sees the date.</string>
+    <string name="devices_title">Devices</string>
+    <string name="devices_body">Your account is open on these phones. Sign out of any you don’t recognise.</string>
+    <string name="devices_this">This phone</string>
+    <string name="devices_last_used">Last used: %1$s</string>
+    <string name="devices_sign_out">Sign out</string>
+    <string name="devices_unknown">Another phone</string>
+    <string name="devices_confirm_title">Sign out of %1$s?</string>
+    <string name="devices_confirm_body">Your account closes on that phone, and signing in there again needs a code.</string>
+    <string name="devices_keep">Keep it</string>
+    <string name="devices_read_failed">Couldn’t open your devices.</string>
+    <string name="devices_end_failed">Couldn’t sign it out. Try again.</string>
 </resources>

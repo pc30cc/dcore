@@ -16,6 +16,8 @@ import {
   otpStartRequestSchema,
   problemSchema,
   signInMethodsSchema,
+  signedInDeviceParamsSchema,
+  signedInDevicesSchema,
   tokenPairSchema,
   type Problem,
 } from '@app/shared';
@@ -25,7 +27,7 @@ import { z } from 'zod';
 import { googleNonce, googleSignIn } from '../auth/google.js';
 import { linkGoogle, readSignInMethods, unlinkGoogle } from '../auth/googleLink.js';
 import { phoneHashes, startOtp, verifyOtp } from '../auth/otp.js';
-import { accountStateProblem, logout, nextId, refresh, signIn } from '../auth/sessions.js';
+import { accountStateProblem, endDevice, logout, nextId, refresh, signIn, signedInDevices } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import { requireScope } from '../services/session.js';
 import { afterSignUp } from '../services/spam.js';
@@ -39,7 +41,7 @@ import { afterSignUp } from '../services/spam.js';
  * 4 (new account), a new account then 1 read (the shared-device check) and
  * 1 insert when it files a report, declared with the rare path where two
  * first sign-ins of one account race (the loser's account is rolled back
- * after at most 4 and it signs in to the winner's: at most 9); the sign-in methods read 1;
+ * after at most 4 and it signs in to the winner's: at most 9); the sign-in methods read 1, the devices 1, ending one 1;
  * adding Google 1 read plus a transaction of 1 (2 over a purged account's
  * identity), and 1 read again only when something was written in between;
  * removing it 1.
@@ -216,6 +218,33 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       const answer = await readSignInMethods(app, request, userIdOf(app, request.principal?.subject));
       reply.header('cache-control', 'no-store');
       return answer;
+    },
+  );
+
+  app.get(
+    '/v1/me/sessions',
+    {
+      config: { pgBudget: 1 },
+      preHandler: requireScope(app, app.account, ['full', 'restricted']),
+      schema: { tags: ['auth'], summary: 'The devices this account is signed in on', response: { 200: signedInDevicesSchema } },
+    },
+    async (request, reply) => {
+      const items = await signedInDevices(app, request, userIdOf(app, request.principal?.subject));
+      reply.header('cache-control', 'no-store');
+      return { items };
+    },
+  );
+
+  app.delete(
+    '/v1/me/sessions/:sessionId',
+    {
+      config: { pgBudget: 1 },
+      preHandler: requireScope(app, app.account, ['full', 'restricted']),
+      schema: { tags: ['auth'], summary: 'Sign out another device', params: signedInDeviceParamsSchema },
+    },
+    async (request, reply) => {
+      await endDevice(app, request, userIdOf(app, request.principal?.subject), request.params.sessionId);
+      return reply.code(204).send();
     },
   );
 

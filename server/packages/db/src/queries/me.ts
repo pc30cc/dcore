@@ -343,6 +343,7 @@ export interface SettingsWrite {
   hideAge?: boolean | undefined;
   hideDistance?: boolean | undefined;
   showOnline?: boolean | undefined;
+  showBirthday?: boolean | undefined;
   acceptCalls?: boolean | undefined;
   modeMatch?: boolean | undefined;
   /** profiles.ui_template code (uiTemplateChoice). */
@@ -356,6 +357,7 @@ export const settingsRowSchema = z.object({
   hide_age: z.boolean(),
   hide_distance: z.boolean(),
   show_online: z.boolean(),
+  show_birthday: z.boolean(),
   accept_calls: z.boolean(),
   mode_match: z.boolean(),
   ui_template: z.number().int(),
@@ -380,13 +382,14 @@ export const writeSettings = defineQuery({ name: 'me.writeSettings', statements:
     db,
     sql`
 WITH cur AS (
-  SELECT p.incognito, p.hide_age, p.hide_distance, p.show_online, p.accept_calls, p.mode_match, p.ui_template, p.version
+  SELECT p.incognito, p.hide_age, p.hide_distance, p.show_online, p.show_birthday, p.accept_calls, p.mode_match, p.ui_template, p.version
     FROM profiles p WHERE p.user_id = ${userId}::bigint
 ), next AS (
   SELECT coalesce(${v(w.incognito)}::boolean, c.incognito) AS incognito,
          coalesce(${v(w.hideAge)}::boolean, c.hide_age) AS hide_age,
          coalesce(${v(w.hideDistance)}::boolean, c.hide_distance) AS hide_distance,
          coalesce(${v(w.showOnline)}::boolean, c.show_online) AS show_online,
+         coalesce(${v(w.showBirthday)}::boolean, c.show_birthday) AS show_birthday,
          coalesce(${v(w.acceptCalls)}::boolean, c.accept_calls) AS accept_calls,
          coalesce(${v(w.modeMatch)}::boolean, c.mode_match) AS mode_match,
          coalesce(${w.uiTemplate ?? null}::smallint, c.ui_template) AS ui_template,
@@ -394,12 +397,12 @@ WITH cur AS (
     FROM cur c
 ), p AS (
   UPDATE profiles x SET incognito = n.incognito, hide_age = n.hide_age, hide_distance = n.hide_distance,
-                        show_online = n.show_online, accept_calls = n.accept_calls, mode_match = n.mode_match,
+                        show_online = n.show_online, show_birthday = n.show_birthday, accept_calls = n.accept_calls, mode_match = n.mode_match,
                         ui_template = n.ui_template
     FROM next n
    WHERE x.user_id = ${userId}::bigint
-     AND (x.incognito, x.hide_age, x.hide_distance, x.show_online, x.accept_calls, x.mode_match, x.ui_template)
-         IS DISTINCT FROM (n.incognito, n.hide_age, n.hide_distance, n.show_online, n.accept_calls, n.mode_match, n.ui_template)
+     AND (x.incognito, x.hide_age, x.hide_distance, x.show_online, x.show_birthday, x.accept_calls, x.mode_match, x.ui_template)
+         IS DISTINCT FROM (n.incognito, n.hide_age, n.hide_distance, n.show_online, n.show_birthday, n.accept_calls, n.mode_match, n.ui_template)
   RETURNING x.version
 ), u AS (
   UPDATE users SET status = CASE WHEN ${v(w.snooze)}::boolean THEN 4 ELSE 3 END
@@ -416,7 +419,7 @@ WITH cur AS (
      AND (matches.user_lo = ${userId}::bigint OR matches.user_hi = ${userId}::bigint)
   RETURNING matches.id
 )
-SELECT n.incognito, n.hide_age, n.hide_distance, n.show_online, n.accept_calls, n.mode_match, n.ui_template,
+SELECT n.incognito, n.hide_age, n.hide_distance, n.show_online, n.show_birthday, n.accept_calls, n.mode_match, n.ui_template,
        coalesce((SELECT u.status FROM u), (SELECT s.status FROM users s WHERE s.id = ${userId}::bigint)) AS status,
        coalesce((SELECT array_agg(m.id::text) FROM m), '{}') AS matches,
        EXISTS (SELECT 1 FROM p) OR EXISTS (SELECT 1 FROM u) AS written,

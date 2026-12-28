@@ -9,7 +9,7 @@ import java.time.Instant
 /** What an Explore tab lists; `Visitors` is the profile views list (`GET /v1/views`). */
 @Serializable(with = ExploreKind.Serializer::class)
 enum class ExploreKind(override val wire: String) : WireEnum {
-    Top("top"), Online("online"), Nearby("nearby"), New("new"), Goal("goal"), Visitors("visitors"), Collection("collection"), Unknown("");
+    Top("top"), Online("online"), Nearby("nearby"), New("new"), Goal("goal"), Visitors("visitors"), Collection("collection"), Birthday("birthday"), Unknown("");
 
     internal object Serializer : WireEnumSerializer<ExploreKind>("ExploreKind", ExploreKind.entries.toTypedArray(), ExploreKind.Unknown)
 }

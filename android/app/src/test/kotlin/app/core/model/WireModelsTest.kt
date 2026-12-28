@@ -1,5 +1,6 @@
 package app.core.model
 
+import app.core.model.SignedInDevices
 import app.core.testing.Fixtures
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -107,6 +108,7 @@ class WireModelsTest {
         "views" to ViewsPage.serializer(),
         "quick-passes" to QuickPassesPage.serializer(),
         "sign-in-methods" to SignInMethods.serializer(),
+        "signed-in-devices" to SignedInDevices.serializer(),
     )
 
     @Test

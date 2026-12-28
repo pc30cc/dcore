@@ -67,7 +67,7 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                  'profile', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                 'displayName', p.display_name, 'about', p.about, 'jobTitle', p.job_title, 'intention', p.intention,
                                 'matching', p.mode_match, 'social', p.mode_social, 'incognito', p.incognito, 'hideAge', p.hide_age,
-                                'hideDistance', p.hide_distance, 'showOnline', p.show_online, 'acceptCalls', p.accept_calls,
+                                'hideDistance', p.hide_distance, 'showOnline', p.show_online, 'showBirthday', p.show_birthday, 'acceptCalls', p.accept_calls,
                                 'uiTemplate', p.ui_template, 'instagram', p.instagram, 'spotify', p.spotify,
                                 'updatedAt', p.updated_at))
                                FROM profiles p WHERE p.user_id = u.id),

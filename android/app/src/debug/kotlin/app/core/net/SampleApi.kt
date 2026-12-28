@@ -1,5 +1,7 @@
 package app.core.net
 
+import app.core.model.SignedInDevices
+import app.core.model.SignedInDevice
 import app.core.common.Clock
 import app.core.media.BlobTransport
 import app.core.store.ExternalSignIn
@@ -1178,6 +1180,24 @@ class SampleApi(
         SignInMethods(accountPhone?.let { SignInPhone(it.takeLast(2)) }, googleLinked)
     }
 
+    private var otherDevices = listOf(
+        SignedInDevice("130920253617455202", "samsung SM-A546E", Instant.now().minusSeconds(40L * 86_400), Instant.now().minusSeconds(3L * 86_400)),
+        SignedInDevice("130920253617455201", null, Instant.now().minusSeconds(90L * 86_400), Instant.now().minusSeconds(30L * 86_400)),
+    )
+
+    override suspend fun signedInDevices(): SignedInDevices = route("me.sessions") {
+        user()
+        val here = SignedInDevice("131020253617455201", "Google Pixel 9", Instant.now().minusSeconds(86_400), Instant.now(), current = true)
+        SignedInDevices(listOf(here) + otherDevices)
+    }
+
+    override suspend fun signOutDevice(id: Id) = route("me.sessions.end") {
+        user()
+        if (otherDevices.none { it.id == id }) fail(404, ProblemCodes.NOT_FOUND)
+        otherDevices = otherDevices.filterNot { it.id == id }
+        Unit
+    }
+
     override suspend fun linkGoogle(idToken: String, nonceId: String) = route("me.google.link") {
         user()
         if (store != "play") fail(403, ProblemCodes.STORE_NOT_SUPPORTED)
@@ -1491,6 +1511,7 @@ class SampleApi(
             hideAge = patch.hideAge ?: s.hideAge,
             hideDistance = patch.hideDistance ?: s.hideDistance,
             showOnline = patch.showOnline ?: s.showOnline,
+            showBirthday = patch.showBirthday ?: s.showBirthday,
             acceptCalls = patch.acceptCalls ?: s.acceptCalls,
             modeRomance = patch.modeRomance ?: s.modeRomance,
             snoozed = patch.snoozed ?: s.snoozed,
@@ -1973,6 +1994,7 @@ class SampleApi(
                 ExploreTab("new", ExploreKind.New, label("New here", "تازه‌واردها", "Yeni gelenler")),
                 ExploreTab("visitors", ExploreKind.Visitors, label("Visitors", "بازدیدکنندگان", "Ziyaretçiler"), locked = !views, feature = "profile_views"),
                 ExploreTab("marriage", ExploreKind.Goal, label("Marriage", "ازدواج", "Evlilik")),
+                ExploreTab("birthday", ExploreKind.Birthday, label("Birthdays today", "تولدشونه!", "Bugün doğanlar")),
                 // This week's collection ends at next Monday's midnight.
                 ExploreTab(
                     "this_week",
@@ -1995,6 +2017,7 @@ class SampleApi(
             "nearby" -> people.filter { it.distance != null }.sortedBy { it.distance?.km ?: Int.MAX_VALUE }
             "new" -> people.reversed().take(6)
             "marriage" -> people.filter { it.intention == Intention.Marriage }
+            "birthday" -> people.filter { it.birthday }
             "this_week" -> people.filterIndexed { index, _ -> index % 2 == 0 }
             else -> throw ApiError.Http(404, Problem.of(404, ProblemCodes.NOT_FOUND))
         }

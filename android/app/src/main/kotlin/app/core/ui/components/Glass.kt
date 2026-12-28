@@ -123,6 +123,8 @@ data class GlassStyle(
     val blur: Dp,
     val stroke: Color? = null,
     val shadow: List<ShadowLayer> = emptyList(),
+    /** Drawn under the blur where the source has clear parts (a list with no ground of its own): without it the sharp source would show through them. */
+    val ground: Color? = null,
 ) {
     companion object {
         /** Header buttons on photos (`--glass-*`). */
@@ -168,9 +170,11 @@ fun GlassBox(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     contentAlignment: Alignment = Alignment.Center,
+    /** Whether it may blur: the template's glass where the phone can, or for the white bar the phone alone ([LocalBlur]). */
+    allowed: Boolean = LocalGlass.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val blurs = LocalGlass.current && backdrop != null && style.blur > 0.dp &&
+    val blurs = allowed && backdrop != null && style.blur > 0.dp &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(
         modifier = modifier
@@ -342,6 +346,7 @@ internal class GlassBlurNode(
                 recorded = key
                 GlassStats.blurRecordings++
             }
+            style.ground?.let { drawOutline(outline, it) }
             clipPath(outlines.path()) {
                 translate(-margin, -margin) { drawLayer(blurLayer) }
             }

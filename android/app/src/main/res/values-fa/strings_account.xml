@@ -225,4 +225,17 @@
     <string name="edit_video_trim_start">شروع قسمت</string>
     <string name="edit_video_trim_range">از %1$s تا %2$s</string>
     <string name="edit_video_trim_use">همین قسمت</string>
+    <string name="settings_show_birthday">روز تولدم خبر بده</string>
+    <string name="settings_show_birthday_about">فقط همون روز نشون می‌ده تولدته؛ تاریخش رو کسی نمی‌بینه.</string>
+    <string name="devices_title">دستگاه‌ها</string>
+    <string name="devices_body">حسابت روی این گوشی‌ها بازه. هر کدوم رو نشناختی، خارجش کن.</string>
+    <string name="devices_this">همین گوشی</string>
+    <string name="devices_last_used">آخرین استفاده: %1$s</string>
+    <string name="devices_sign_out">خارج کن</string>
+    <string name="devices_unknown">یه گوشی دیگه</string>
+    <string name="devices_confirm_title">از %1$s خارج بشی؟</string>
+    <string name="devices_confirm_body">حسابت روی اون گوشی بسته می‌شه و برای ورود دوباره کد می‌خواد.</string>
+    <string name="devices_keep">بمونه</string>
+    <string name="devices_read_failed">فهرست دستگاه‌ها باز نشد.</string>
+    <string name="devices_end_failed">خارج نشد. یه بار دیگه امتحان کن.</string>
 </resources>

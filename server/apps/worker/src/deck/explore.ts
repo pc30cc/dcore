@@ -1,5 +1,5 @@
 import { deckViewer, exploreCandidates, profileCards, type ExploreCandidate, type ExploreListKind } from '@app/db';
-import { collectionFieldProblem, collectionOptionProblem, preferenceFlags, weekCollection } from '@app/shared';
+import { collectionFieldProblem, collectionOptionProblem, isBirthday, preferenceFlags, weekCollection } from '@app/shared';
 import { DeckFlag, ONLINE_WINDOW_MS, SeenFilter, likeWeeks, loadCards, utcDay } from '@app/shared/server';
 import type { JobContext } from '../queues/types.js';
 import { compileFilters, passesFilters } from './filters.js';
@@ -23,6 +23,8 @@ import { deckSettingsOf, planHas } from './settings.js';
  *    list or cursor of another week's collection is not served. A field no
  *    longer fit for a collection (private, sensitive, turned off) or no
  *    option left on gives an empty list, read from nowhere.
+ *    A birthday tab lists people who show their birthday; the statement gives
+ *    the days around today and step 3 keeps the ones whose day it is.
  * 3. In memory: people already swiped (the seen filter) and those the
  *    advanced filters leave out are dropped; the online tab keeps people
  *    whose app was in use in the last {@link ONLINE_WINDOW_MS} (`act:<uid>`,
@@ -160,7 +162,7 @@ export async function buildExplore(context: JobContext, data: ExploreData, optio
     newDays: NEW_ACCOUNT_DAYS,
     collection,
     maxIdleDays: kind === 'top' ? TOP_IDLE_DAYS : kind === 'online' ? 1 : kind === 'collection' ? COLLECTION_IDLE_DAYS : settings.refill.max_idle_days,
-    limit: kind === 'online' ? ONLINE_POOL_ROWS : POOL_ROWS,
+    limit: kind === 'online' || kind === 'birthday' ? ONLINE_POOL_ROWS : POOL_ROWS,
   });
 
   const filters = compileFilters(prefs.filters, settings.filterFields, { paid: planHas(settings, plans, 'advanced_filters') });
@@ -169,6 +171,7 @@ export async function buildExplore(context: JobContext, data: ExploreData, optio
   let listed: ExploreCandidate[] = [];
   for (const row of rows) {
     if (row.userId === userId) continue;
+    if (kind === 'birthday' && !isBirthday(row.birthDate, now)) continue;
     if (seen.has(row.userId)) {
       seenDropped += 1;
       continue;
