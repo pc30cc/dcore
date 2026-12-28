@@ -63,6 +63,6 @@ export const MESSAGE_PUSH_COLLAPSE_SECONDS = 600;
 /** A confirmed pattern is not asked about again in its conversation for this long. */
 export const CONFIRMED_PATTERN_TTL_SECONDS = 30 * 86_400;
 export const PRESENCE_TTL_SECONDS = 30;
-export const LAST_SEEN_TTL_SECONDS = 7 * 86_400;
+export const LAST_SEEN_TTL_SECONDS = 30 * 86_400;
 /** "Active recently": seen within this long (and not online now). */
 export const ACTIVE_RECENTLY_SECONDS = 24 * 3_600;

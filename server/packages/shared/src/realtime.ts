@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { messageRequestTextSchema } from './api/chat.js';
 import {
   callSchema,
   conversationSchema,
@@ -55,9 +56,9 @@ export const realtimePayloads = {
   message_opened: z.object({ conversationId: idSchema, messageId: idSchema }),
   /** `from` only with see_likes, or for a super like. */
   like: z.object({ total: z.number().int().nonnegative(), kind: likeKindSchema, from: peerSummarySchema.optional() }),
-  /** `from` and `caution` as the inbox shows them. */
+  /** `from`, `texts` and `caution` as the inbox shows them; sent again, whole, for each text added to the request. */
   request: z.object({
-    request: z.object({ id: idSchema, from: requestPeerSchema, body: z.string(), caution: messageCautionSchema.optional(), at: timeSchema }),
+    request: z.object({ id: idSchema, from: requestPeerSchema, body: z.string(), texts: z.array(messageRequestTextSchema).optional(), caution: messageCautionSchema.optional(), at: timeSchema }),
   }),
   /** Every state move of a call, to both. */
   call: callSchema,

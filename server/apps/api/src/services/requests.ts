@@ -1,8 +1,9 @@
-import { acceptMessageRequest, declineMessageRequest, requestBox, requestSender, sendMessageRequest, withdrawMessageRequest } from '@app/db';
+import { acceptMessageRequest, addRequestText, declineMessageRequest, requestBox, requestSender, sendMessageRequest, withdrawMessageRequest, type RequestText } from '@app/db';
 import {
   decodeCursor,
   encodeCursor,
   idTime,
+  REQUEST_TEXTS_MAX,
   requestStatus,
   userChannel,
   realtimeEnvelope,
@@ -10,6 +11,8 @@ import {
   type Conversation,
   type MessageCaution,
   type MessageRequestCreate,
+  type MessageRequestText,
+  type MessageRequestTextCreate,
   type MessageRequestsPage,
   type RequestPeer,
   type SentRequest,
@@ -47,7 +50,7 @@ import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
 import { cardAge, cardDistance } from './cards.js';
-import { ConversationService, type ListedPeer } from './conversations.js';
+import { ConversationService, type ListedPeer, type PeerPresence } from './conversations.js';
 import { gifOriginOf } from './gif/index.js';
 import { planLimit, sessionPlan } from './plans.js';
 import { SpamDetectors } from './spam.js';
@@ -70,6 +73,12 @@ import { SpamDetectors } from './spam.js';
  * link or a contact adds its target to the sender's early-links count in the
  * step that keeps the retry record (no statement).
  *
+ * While a request waits, its sender may add up to {@link REQUEST_TEXTS_MAX}
+ * texts to it (`message_request_add()`), each screened, counted and paid for
+ * as a request is, except that nothing is paid for one added to a declined
+ * request (which nobody is shown, and which the sender is not told). The
+ * recipient hears `request` again, whole. An accept makes each a message.
+ *
  * The body is screened as a message is, without a question: a banned term
  * of the messages scope of severity 3 refuses it, 1 or 2 stores it risky and
  * harsh, a risky pattern risky ({@link unaskedFlagsOf}); the flags are
@@ -79,7 +88,9 @@ import { SpamDetectors } from './spam.js';
  * The inbox shows each sender with what their card would show the
  * recipient: the age and the rounded distance by the card's own rules
  * ({@link cardAge}, {@link cardDistance}), and `superliked` for a pending
- * super like; the sent box and the send's answer show plain summaries.
+ * super like; the sent box and the send's answer show plain summaries. Both
+ * boxes carry the other side's presence as a conversation does (only while
+ * they show it).
  *
  * A decline is never revealed: the sender's box shows it as pending, then
  * as expired; a new request to the same person is answered as for a
@@ -119,6 +130,7 @@ function requestPeerOf(
   senderId: string,
   card: CardSource,
   extras: { distanceM: number | null; superliked: boolean },
+  presence?: PeerPresence,
 ): RequestPeer {
   const age = cardAge(card);
   const distance = cardDistance(card, extras.distanceM === null ? null : extras.distanceM / 1_000);
@@ -127,6 +139,25 @@ function requestPeerOf(
     ...(age !== undefined ? { age } : {}),
     ...(distance ? { distance } : {}),
     ...(extras.superliked ? { superliked: true as const } : {}),
+    ...presenceKeys(card, presence),
+  };
+}
+
+/** What a request's other side shows of when they are here: nothing unless their card shows it. */
+function presenceKeys(card: CardSource, presence: PeerPresence | undefined): Pick<RequestPeer, 'online' | 'lastSeenAt'> {
+  if (card.so !== true || !presence) return {};
+  if (presence.online) return { online: true };
+  return presence.lastSeenAt === undefined ? {} : { lastSeenAt: presence.lastSeenAt };
+}
+
+/** The texts added to a request, for the wire: `caution` for the recipient's side only. */
+function textsOf(texts: readonly RequestText[], recipient: boolean): { texts?: MessageRequestText[] } {
+  if (texts.length === 0) return {};
+  return {
+    texts: texts.map((t) => {
+      const caution = recipient ? requestCautionOf(t.flags, t.body) : undefined;
+      return { id: t.id, body: t.body, ...(caution ? { caution } : {}), at: wireTime(idTime(t.id)) };
+    }),
   };
 }
 
@@ -146,26 +177,92 @@ export class RequestService {
 
   async send(account: ActiveAccount, body: MessageRequestCreate): Promise<{ request: SentRequest; replayed: boolean }> {
     const { app } = this;
-    const cfg = app.cfg.get();
     const userId = account.session.userId;
     const targetId = app.publicIds.user.decodeId(body.to);
     if (targetId === null || targetId === userId) throw new HttpProblem('not_found');
-    const onceKey = chatKeys(app.keys).requestOnce(userId, body.clientId);
-    const prior = await app.redis.get(onceKey);
+    const prior = await this.prior(userId, body.clientId);
     if (prior) {
-      const request = JSON.parse(prior) as SentRequest;
       // A client id is one request for its whole life: reused for someone else, it is refused.
-      if (request.to.id !== body.to) throw new HttpProblem('conflict', { detail: 'This clientId belongs to a request to someone else; use a new one.' });
-      return { request, replayed: true };
+      if (prior.to.id !== body.to) throw new HttpProblem('conflict', { detail: 'This clientId belongs to a request to someone else; use a new one.' });
+      return { request: prior, replayed: true };
     }
-    if (body.body.length > cfg.app['chat.max_body_chars'] && [...body.body].length > cfg.app['chat.max_body_chars']) {
+    const { flags, patterns } = this.screen(body.body);
+    const requestId = nextId(app);
+    const { outcome, base } = await this.spend(account, (use) =>
+      sendMessageRequest(app.pg, { ...use, requestId, fromId: userId, toId: targetId, body: body.body, resendAfterDays: app.cfg.get().app['requests.resend_after_days'], flags }),
+    );
+    if (outcome.outcome !== 'sent') throw new HttpProblem('not_found');
+    if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
+    const toCard = parseCardSource(outcome.toCard);
+    if (!toCard) throw new HttpProblem('not_found');
+    const sent: SentRequest = {
+      id: requestId,
+      to: peerSummaryOf(this.render(), targetId, toCard),
+      body: body.body,
+      status: 'pending',
+      at: wireTime(idTime(requestId)),
+    };
+    await this.keep(account, targetId, body, patterns, sent, () => (outcome.told ? this.tell(userId, targetId, { id: requestId, body: body.body, flags, texts: [] }) : undefined));
+    return { request: sent, replayed: false };
+  }
+
+  /** One more text in a request of theirs that still waits; the whole request comes back. */
+  async add(account: ActiveAccount, requestId: string, body: MessageRequestTextCreate): Promise<{ request: SentRequest; replayed: boolean }> {
+    const { app } = this;
+    const userId = account.session.userId;
+    const prior = await this.prior(userId, body.clientId);
+    if (prior) {
+      if (prior.id !== requestId) throw new HttpProblem('conflict', { detail: 'This clientId belongs to another request; use a new one.' });
+      return { request: prior, replayed: true };
+    }
+    const { flags, patterns } = this.screen(body.body);
+    const textId = nextId(app);
+    const { outcome, base } = await this.spend(account, (use) => addRequestText(app.pg, { ...use, textId, requestId, fromId: userId, body: body.body, flags, max: REQUEST_TEXTS_MAX }));
+    if (outcome.outcome !== 'added') throw new HttpProblem('not_found');
+    if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
+    const toCard = parseCardSource(outcome.toCard);
+    if (!toCard) throw new HttpProblem('not_found');
+    const sent: SentRequest = {
+      id: requestId,
+      to: peerSummaryOf(this.render(), outcome.toId, toCard),
+      body: outcome.body,
+      ...textsOf(outcome.texts, false),
+      status: 'pending',
+      at: wireTime(idTime(requestId)),
+    };
+    await this.keep(account, outcome.toId, body, patterns, sent, () => (outcome.told ? this.tell(userId, outcome.toId, { ...outcome, id: requestId }) : undefined));
+    return { request: sent, replayed: false };
+  }
+
+  /** What a send with this client id was answered, while it is kept. */
+  private async prior(userId: string, clientId: string): Promise<SentRequest | null> {
+    const kept = await this.app.redis.get(chatKeys(this.app.keys).requestOnce(userId, clientId));
+    return kept ? (JSON.parse(kept) as SentRequest) : null;
+  }
+
+  /** The text's length and terms (a refusal throws), and the flags and patterns it goes on with. */
+  private screen(body: string) {
+    const cfg = this.app.cfg.get();
+    if (body.length > cfg.app['chat.max_body_chars'] && [...body].length > cfg.app['chat.max_body_chars']) {
       throw new HttpProblem('field_invalid', { detail: `At most ${cfg.app['chat.max_body_chars']} characters.` });
     }
-    const severity = cfg.bannedTerms.severity(body.body, 'messages', this.request.locale);
+    const severity = cfg.bannedTerms.severity(body, 'messages', this.request.locale);
     if (severity >= 3) throw new HttpProblem('message_refused');
-    const patterns = preparePatternText(body.body);
-    const flags = unaskedFlagsOf(severity, patterns);
+    const patterns = preparePatternText(body);
+    return { patterns, flags: unaskedFlagsOf(severity, patterns) };
+  }
 
+  /**
+   * Counts one text (the day's cap, then the free ones, the week's gift, or the wallet) and runs the write that
+   * uses it. A refusal gives the counted quota back, and throws what it stands for; `not_found` is left to the caller.
+   */
+  private async spend<T extends { outcome: string }>(
+    account: ActiveAccount,
+    write: (use: { pay: boolean; ledgerId: string; store: number; crossStore: boolean }) => Promise<T>,
+  ): Promise<{ outcome: T; base: EntitlementBase | null }> {
+    const { app } = this;
+    const cfg = app.cfg.get();
+    const userId = account.session.userId;
     const now = Date.now();
     const day = utcDay(now);
     const keys = {
@@ -173,7 +270,7 @@ export class RequestService {
       daily: app.keys.quota('dm', userId, day),
       gift: app.keys.quota('dmg', userId, isoWeek(now)),
     };
-    // The hard cap counts every request that goes through, paid or not.
+    // The hard cap counts every text that goes through, paid or not.
     const cap = await useCounter(app.redis, keys.cap, REQUESTS_DAILY_CAP, 2 * 86_400);
     if (!cap.allowed) {
       const retry = Math.ceil((nextUtcMidnight(now) - now) / 1_000);
@@ -196,59 +293,48 @@ export class RequestService {
     const giveBack = async () => {
       await Promise.all(counted.map((key) => useCounter(app.redis, key, -1, 1, -1).catch(() => undefined)));
     };
-
-    const requestId = nextId(app);
-    const ledgerId = nextId(app);
-    let outcome;
+    let outcome: T;
     try {
-      outcome = await sendMessageRequest(app.pg, {
-        requestId,
-        fromId: userId,
-        toId: targetId,
-        body: body.body,
-        resendAfterDays: cfg.app['requests.resend_after_days'],
-        pay,
-        ledgerId,
-        store: account.session.storeCode ?? 0,
-        crossStore: cfg.app['billing.cross_store_entitlements'],
-        flags,
-      });
+      outcome = await write({ pay, ledgerId: nextId(app), store: account.session.storeCode ?? 0, crossStore: cfg.app['billing.cross_store_entitlements'] });
     } catch (error) {
       await giveBack();
       throw error;
     }
-    if (outcome.outcome !== 'sent') {
+    if (outcome.outcome !== 'sent' && outcome.outcome !== 'added') {
       await giveBack();
       if (outcome.outcome === 'already_matched') throw new HttpProblem('already_matched');
       if (outcome.outcome === 'already_requested') throw new HttpProblem('already_requested');
+      if (outcome.outcome === 'full') throw new HttpProblem('limit_reached', { extensions: { limit: REQUEST_TEXTS_MAX + 1 } });
       if (outcome.outcome === 'no_balance') {
         throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(nextUtcMidnight(now)), canBuy: true } });
       }
-      throw new HttpProblem('not_found');
     }
-    if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
-    const toCard = parseCardSource(outcome.toCard);
-    if (!toCard) throw new HttpProblem('not_found');
-    const sent: SentRequest = {
-      id: requestId,
-      to: peerSummaryOf(this.render(), targetId, toCard),
-      body: body.body,
-      status: 'pending',
-      at: wireTime(idTime(requestId)),
-    };
-    // The record and, for a text with a link or a contact (never a test account's), the target joining the
-    // sender's early-links count: one step. A failure is logged; the request is sent.
+    return { outcome, base };
+  }
+
+  /**
+   * After a write: the retry record and, for a text with a link or a contact (never a test account's), the target
+   * joining the sender's early-links count, in one step (a failure is logged; the text is sent); then the recipient
+   * is told, and early links are looked at only when this text took the count to a new target at or past the threshold.
+   */
+  private async keep(
+    account: ActiveAccount,
+    targetId: string,
+    body: { body: string; clientId: string },
+    patterns: ReturnType<typeof preparePatternText>,
+    sent: SentRequest,
+    tell: () => Promise<void> | undefined,
+  ): Promise<void> {
+    const { app } = this;
+    const userId = account.session.userId;
     const early = !account.test && earlyLinkText(patterns);
-    const earlyCount = await keepSentRequest(app.redis, app.keys, { key: onceKey, value: JSON.stringify(sent), ttlSeconds: SEND_RECORD_TTL_SECONDS }, early ? { userId, targetId } : undefined).catch(
-      (error: unknown) => {
-        this.log.warn({ err: error }, 'request: record or early-links count not kept');
-        return 0;
-      },
-    );
-    if (outcome.told) await this.tell(userId, targetId, sent, flags, cfg.app['likes.window_days']);
-    // Early links are looked at only when this request took the count to a new target at or past the threshold.
+    const record = { key: chatKeys(app.keys).requestOnce(userId, body.clientId), value: JSON.stringify(sent), ttlSeconds: SEND_RECORD_TTL_SECONDS };
+    const earlyCount = await keepSentRequest(app.redis, app.keys, record, early ? { userId, targetId } : undefined).catch((error: unknown) => {
+      this.log.warn({ err: error }, 'request: record or early-links count not kept');
+      return 0;
+    });
+    await tell();
     if (earlyCount > 0) await new SpamDetectors(app, this.request).earlyLinks(userId, earlyCount, body.body);
-    return { request: sent, replayed: false };
   }
 
   /**
@@ -258,19 +344,28 @@ export class RequestService {
    * recipient may no longer see sends no event at all, as their inbox no
    * longer lists the request.
    */
-  private async tell(userId: string, targetId: string, sent: SentRequest, flags: number, likesWindowDays: number): Promise<void> {
+  private async tell(userId: string, targetId: string, sent: { id: string; body: string; flags: number; texts: readonly RequestText[] }): Promise<void> {
     const { app } = this;
+    // The newest text names the event and its push: each one is news.
+    const newest = sent.texts.at(-1)?.id ?? sent.id;
     if (app.realtime) {
       try {
         budget(this.request, 1);
-        const sender = await requestSender(app.pg, userId, targetId, likesWindowDays);
+        const sender = await requestSender(app.pg, userId, targetId, app.cfg.get().app['likes.window_days']);
         const card = sender.visible ? parseCardSource(sender.card) : null;
         if (card) {
-          const caution = requestCautionOf(flags, sent.body);
+          const caution = requestCautionOf(sent.flags, sent.body);
           await app.realtime.publish(
             userChannel(app.publicIds.user.encode(targetId)),
-            realtimeEnvelope('request', sent.id, Date.now(), {
-              request: { id: sent.id, from: requestPeerOf(this.render(), userId, card, sender), body: sent.body, ...(caution ? { caution } : {}), at: sent.at },
+            realtimeEnvelope('request', newest, Date.now(), {
+              request: {
+                id: sent.id,
+                from: requestPeerOf(this.render(), userId, card, sender),
+                body: sent.body,
+                ...textsOf(sent.texts, true),
+                ...(caution ? { caution } : {}),
+                at: wireTime(idTime(sent.id)),
+              },
             }),
           );
         }
@@ -279,7 +374,7 @@ export class RequestService {
       }
     }
     await app.jobs
-      .add('push', 'send', jobId('send', 'request', sent.id), { type: 'request', userId: targetId, requestId: sent.id }, { attempts: 3, backoffMs: 5_000 })
+      .add('push', 'send', jobId('send', 'request', newest), { type: 'request', userId: targetId, requestId: sent.id }, { attempts: 3, backoffMs: 5_000 })
       .catch((error: unknown) => this.log.warn({ err: error }, 'request: push not queued'));
   }
 
@@ -295,14 +390,17 @@ export class RequestService {
     // Paged on the rows scanned: a hidden sender (a block, a shadowban) shortens the page, never ends the box.
     const page = rows.slice(0, limit);
     const items: MessageRequestsPage['items'] = [];
+    const cards = new Map(page.map((row) => [row.id, row.visible ? parseCardSource(row.peerCard) : null]));
+    const presence = await new ConversationService(app, this.request).presenceOf([...new Set(page.filter((row) => cards.get(row.id)?.so === true).map((row) => row.peerId))]);
     for (const row of page) {
-      const card = row.visible ? parseCardSource(row.peerCard) : null;
+      const card = cards.get(row.id);
       if (!card) continue;
       const caution = box === 'inbox' ? requestCautionOf(row.flags, row.body) : undefined;
       items.push({
         id: row.id,
-        peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row) : peerSummaryOf(this.render(), row.peerId, card),
+        peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row, presence(row.peerId)) : { ...peerSummaryOf(this.render(), row.peerId, card), ...presenceKeys(card, presence(row.peerId)) },
         body: row.body,
+        ...textsOf(row.texts, box === 'inbox'),
         status: requestStatus.name(row.status),
         ...(caution ? { caution } : {}),
         at: wireTime(idTime(row.id)),
@@ -317,13 +415,15 @@ export class RequestService {
     const userId = account.session.userId;
     const matchId = nextId(app);
     const messageId = nextId(app);
-    // The first message is written directly, not through the stream: no sync cursor passes it before it is durable.
-    await holdDirectWrites(app.redis, app.keys, [messageId]).catch((error: unknown) => this.log.warn({ err: error }, 'request accept: first message not held'));
+    // An id for each text the request may hold besides its body.
+    const moreIds = Array.from({ length: REQUEST_TEXTS_MAX }, () => nextId(app));
+    // The messages are written directly, not through the stream: no sync cursor passes them before they are durable.
+    await holdDirectWrites(app.redis, app.keys, [messageId, ...moreIds]).catch((error: unknown) => this.log.warn({ err: error }, 'request accept: first message not held'));
     let outcome;
     try {
-      outcome = await acceptMessageRequest(app.pg, requestId, userId, matchId, messageId);
+      outcome = await acceptMessageRequest(app.pg, requestId, userId, matchId, messageId, moreIds);
     } finally {
-      await releaseDirectWrites(app.redis, app.keys, [messageId]).catch((error: unknown) => this.log.warn({ err: error }, 'request accept: hold not released (it runs out)'));
+      await releaseDirectWrites(app.redis, app.keys, [messageId, ...moreIds]).catch((error: unknown) => this.log.warn({ err: error }, 'request accept: hold not released (it runs out)'));
     }
     if (outcome.outcome !== 'accepted') throw new HttpProblem('not_found');
     const m = outcome.match;
@@ -331,17 +431,20 @@ export class RequestService {
     const fromId = outcome.fromId;
     // No first message to show: an accept repeated after it worked, whose message is not stored.
     const first = outcome.messageId ? { id: outcome.messageId, matchId: m.id, senderId: fromId, refId: null, kind: KIND.text, flags: outcome.flags, body: outcome.body } : null;
+    const more = outcome.more.map((t) => ({ id: t.id, matchId: m.id, senderId: fromId, refId: null, kind: KIND.text, flags: t.flags, body: t.body }));
+    const written = first ? [first, ...more] : [];
+    const newest = written.at(-1);
     let announced = true;
     try {
       announced = await announceMatch(app.redis, app.keys, state);
-      if (announced && first) {
-        await noteMessage(app.redis, app.keys, { message: first, lo: m.lo, hi: m.hi, unreadFor: null });
+      if (announced && newest) {
+        for (const message of written) await noteMessage(app.redis, app.keys, { message, lo: m.lo, hi: m.hi, unreadFor: null });
         // The person who accepted has read it.
         await moveReceipts(app.redis, app.keys, {
           matchId: m.id,
           readerId: userId,
           side: m.lo === userId ? 'lo' : 'hi',
-          readUpTo: first.id,
+          readUpTo: newest.id,
           maxId: largestIdAt(Date.now() + 5_000),
         });
       }
@@ -372,10 +475,10 @@ export class RequestService {
         if (theirs) {
           await app.realtime.publish(userChannel(app.publicIds.user.encode(fromId)), realtimeEnvelope('conversation', nextId(app), Date.now(), { conversation: theirs, reason: 'accepted' }));
         }
-        if (first) {
+        for (const message of written) {
           await app.realtime.broadcast(
             [userId, fromId].map((uid) => userChannel(app.publicIds.user.encode(uid))),
-            realtimeEnvelope('message', first.id, idTime(first.id), messageOf({ publicIds: app.publicIds, gifOrigin: gifOriginOf(app) }, first)),
+            realtimeEnvelope('message', message.id, idTime(message.id), messageOf({ publicIds: app.publicIds, gifOrigin: gifOriginOf(app) }, message)),
           );
         }
       } catch (error) {

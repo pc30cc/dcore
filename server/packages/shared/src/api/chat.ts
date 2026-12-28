@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requestStatus } from '../codes.js';
 import { cursorSchema } from '../pagination.js';
-import { conversationSchema, idSchema, messageCautionSchema, messageSchema, peerSummarySchema, publicUidSchema, requestPeerSchema, timeSchema } from './common.js';
+import { conversationSchema, idSchema, messageCautionSchema, messageSchema, publicUidSchema, requestPeerSchema, timeSchema } from './common.js';
 import { uploadTargetSchema } from './photos.js';
 import { CONTROL_CHARACTERS, conversationParamsSchema } from './social.js';
 
@@ -214,11 +214,29 @@ export const messageRequestCreateSchema = z.object({
 });
 export type MessageRequestCreate = z.infer<typeof messageRequestCreateSchema>;
 
+/** The most texts a sender may add to a request after its body, while it waits. */
+export const REQUEST_TEXTS_MAX = 9;
+
+/** One more text in a request that waits for its answer (`POST /v1/message-requests/:id/messages`): a request's body and quota. */
+export const messageRequestTextCreateSchema = messageRequestCreateSchema.omit({ to: true });
+export type MessageRequestTextCreate = z.infer<typeof messageRequestTextCreateSchema>;
+
+/** A text the sender added after the request's body; `caution` as the request's own (the recipient's side only). */
+export const messageRequestTextSchema = z.object({
+  id: idSchema,
+  body: z.string(),
+  caution: messageCautionSchema.optional(),
+  at: timeSchema,
+});
+export type MessageRequestText = z.infer<typeof messageRequestTextSchema>;
+
 /** A request as its sender sees it right after sending. */
 export const sentRequestSchema = z.object({
   id: idSchema,
-  to: peerSummarySchema,
+  to: requestPeerSchema,
   body: z.string(),
+  /** What was added after the body, oldest first; absent when nothing was. */
+  texts: z.array(messageRequestTextSchema).optional(),
   status: requestStatusSchema,
   at: timeSchema,
 });
@@ -229,8 +247,8 @@ export const sentRequestBodySchema = z.object({ request: sentRequestSchema });
 /**
  * A request in a box: `peer` is the other side (the sender in the inbox, the
  * recipient in sent). Only the inbox's sender carries the
- * {@link requestPeerSchema} keys; the sent box's recipient is a plain
- * summary. A decline is never shown to the sender: it reads as pending, and
+ * card's keys of {@link requestPeerSchema}; the sent box's recipient is a
+ * plain summary with their presence. A decline is never shown to the sender: it reads as pending, and
  * as expired once a pending request would have expired. `caution` (inbox
  * only) is the body's for its recipient, as a message's: `harsh` for a
  * banned term let through, else the first of money, link, contact the body
@@ -240,6 +258,8 @@ export const messageRequestItemSchema = z.object({
   id: idSchema,
   peer: requestPeerSchema,
   body: z.string(),
+  /** What the sender added after the body, oldest first; absent when nothing was. */
+  texts: z.array(messageRequestTextSchema).optional(),
   status: requestStatusSchema,
   caution: messageCautionSchema.optional(),
   at: timeSchema,

@@ -123,7 +123,8 @@ describe.skipIf(!hasInfrastructure)('message request details (PostgreSQL, Valkey
     const km = cellDistanceKm(HERE, EAST);
     expect(km).toBeGreaterThan(5);
     const expected = { id: sender.publicUid, name: 'Elnaz', verified: false, age: 26, distance: shownDistance(km), superliked: true };
-    expect(await inboxPeer(me, sender)).toEqual({ ...expected, photo: null });
+    // The inbox carries when they were last here too (they have just written).
+    expect(await inboxPeer(me, sender)).toEqual({ ...expected, photo: null, lastSeenAt: expect.any(String) as string });
     expect(eventFrom(me, sent.id)).toEqual({ ...expected, photo: null });
   });
 
@@ -214,10 +215,10 @@ describe.skipIf(!hasInfrastructure)('message request details (PostgreSQL, Valkey
     const box = messageRequestsPageSchema.parse((await call(h, '/v1/message-requests?box=sent', { token: sender.token })).json());
     const item = box.items.find((i) => i.id === sent.id);
     expect(item).toBeDefined();
-    expect(Object.keys(item!.peer).sort()).toEqual(SUMMARY_KEYS);
+    // The summary alone: they have not been here yet.
     expect(item!.peer).toEqual({ id: to.publicUid, name: 'Recipient', photo: null, verified: false });
     // The recipient's inbox, by contrast, carries the details.
-    expect(Object.keys(await inboxPeer(to, sender)).sort()).toEqual([...SUMMARY_KEYS, 'age', 'distance', 'superliked'].sort());
+    expect(Object.keys(await inboxPeer(to, sender)).sort()).toEqual([...SUMMARY_KEYS, 'age', 'distance', 'lastSeenAt', 'superliked'].sort());
   });
 
   it('reads the inbox in one statement, and the send’s event in one read after the send', async () => {

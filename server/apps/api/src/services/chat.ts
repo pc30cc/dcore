@@ -10,6 +10,7 @@ import {
   realtimeEnvelope,
   userChannel,
   type Conversation,
+  type PeerPresenceView,
   wireTime,
   type ChatMediaKind,
   type ChatMediaLink,
@@ -1175,6 +1176,17 @@ export class ChatService {
     if (!member.seenByPeer || !app.realtime) return;
     const envelope = realtimeEnvelope('typing', nextId(app), Date.now(), { conversationId: matchId, by: this.publicUid(userId) });
     await app.realtime.publish(userChannel(this.publicUid(member.peerId)), envelope).catch((error: unknown) => this.log.warn({ err: error }, 'typing: not published'));
+  }
+
+  /** The peer now, for the thread's header: online, or when they were last seen, and nothing while they hide it. */
+  async presence(session: AppSession, matchId: string): Promise<PeerPresenceView> {
+    const member = await this.member(session.userId, matchId);
+    const lists = new ConversationService(this.app, this.request);
+    const peer = (await lists.peerSummaries([member.peerId])).get(member.peerId);
+    if (!peer?.showOnline) return {};
+    const now = (await lists.presenceOf([member.peerId]))(member.peerId);
+    if (now.online) return { online: true };
+    return now.lastSeenAt === undefined ? {} : { lastSeenAt: now.lastSeenAt };
   }
 
   // ─── Settings ───────────────────────────────────────────────────────────

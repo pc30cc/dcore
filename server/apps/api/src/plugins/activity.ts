@@ -1,4 +1,4 @@
-import { ACTIVE_DAY_TTL_SECONDS, DailyMarks, RECENTLY_ACTIVE_SLOT_MS, RECENTLY_ACTIVE_TTL_SECONDS, utcDay } from '@app/shared/server';
+import { ACTIVE_DAY_TTL_SECONDS, DailyMarks, RECENTLY_ACTIVE_SLOT_MS, RECENTLY_ACTIVE_TTL_SECONDS, noteSeen, utcDay } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 
@@ -17,7 +17,8 @@ import fp from 'fastify-plugin';
  *
  * The same requests note when the person was last here, to the minute
  * (`act:<uid>`, kv-cache, 1 h), at most once per 5 minutes per person per
- * process: Explore's online tab keeps the people noted lately. Not awaited
+ * process: Explore's online tab keeps the people noted lately; and the "last
+ * seen" a chat shows (`ls:<uid>`, 30 days). Not awaited
  * either; a failed write is tried again by the next request.
  */
 
@@ -48,7 +49,10 @@ export const activityPlugin = fp<ActivityPluginOptions>(
       const at = now();
       const slot = String(Math.floor(at / RECENTLY_ACTIVE_SLOT_MS));
       if (recent.mark(slot, uid)) {
-        app.cache.set(app.keys.recentlyActive(uid), String(Math.floor(at / 60_000) * 60), 'EX', RECENTLY_ACTIVE_TTL_SECONDS).catch((error: unknown) => {
+        Promise.all([
+          app.cache.set(app.keys.recentlyActive(uid), String(Math.floor(at / 60_000) * 60), 'EX', RECENTLY_ACTIVE_TTL_SECONDS),
+          noteSeen(app.cache, app.keys, uid, at),
+        ]).catch((error: unknown) => {
           recent.forget(slot, uid);
           request.log.debug({ err: error }, 'recent activity not noted');
         });
