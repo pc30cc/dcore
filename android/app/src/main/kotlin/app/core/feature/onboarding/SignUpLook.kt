@@ -85,7 +85,7 @@ internal fun SignUpTheme(content: @Composable () -> Unit) {
     AppTheme(template, content)
 }
 
-/** What a step says over its title, the photograph behind its top, and the line under the title. */
+/** What a step says over its title, and the photograph behind its top. */
 internal class StepOpening(val kicker: String, @param:DrawableRes val photo: Int)
 
 /**
@@ -109,7 +109,7 @@ internal fun StepPhoto(@DrawableRes photo: Int, clear: () -> Float, scrolled: ()
             .clearAndSetSemantics {}
             .graphicsLayer {
                 translationY = -scrolled().toFloat()
-                alpha = settle.value * (0.35f + 0.65f * clear())
+                alpha = settle.value * (0.12f + 0.88f * clear())
             },
     ) {
         Image(
@@ -125,7 +125,7 @@ internal fun StepPhoto(@DrawableRes photo: Int, clear: () -> Float, scrolled: ()
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to bg.copy(alpha = 0.80f), 0.22f to bg.copy(alpha = 0.34f), 0.52f to bg.copy(alpha = 0.30f), 0.80f to bg.copy(alpha = 0.86f), 0.97f to bg),
+                Brush.verticalGradient(0f to bg.copy(alpha = 0.80f), 0.22f to bg.copy(alpha = 0.36f), 0.42f to bg.copy(alpha = 0.36f), 0.64f to bg.copy(alpha = 0.84f), 0.86f to bg),
             ),
         )
     }
@@ -198,7 +198,7 @@ internal fun AnswerCard(label: String, about: String?, selected: Boolean, onClic
 @Composable
 internal fun AnswerIcon(icon: ImageVector) {
     val c = AppTheme.template.colors
-    Box(Modifier.size(SignUpLook.lead).background(c.primaryTint, RoundedCornerShape(SignUpLook.tileRadius)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(SignUpLook.lead).background(c.primary.copy(alpha = 0.12f), RoundedCornerShape(SignUpLook.tileRadius)), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = c.primary, modifier = Modifier.size(SignUpLook.leadIcon))
     }
 }
