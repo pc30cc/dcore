@@ -304,7 +304,7 @@ fun NameLine(
                 Modifier
                     .padding(start = 10.dp)
                     .semantics { contentDescription = onlineLabel }
-                    .then(if (onPhoto) Modifier.drawBehind { drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier),
+                    .then(if (onPhoto) Modifier.drawBehind { drawCircle(ring, radius = this.size.minDimension / 2 + 3.dp.toPx()) } else Modifier),
             ) {
                 OnlineDot(size = dot)
             }
