@@ -1326,6 +1326,7 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   upsell_not_now: {"g":"paywall","main":{"en":"Not now","fa":"حالا نه","tr":"Şimdi değil"}},
   upsell_plans_generic: {"g":"deck","main":{"en":"Included with a paid plan.","fa":"تو اشتراک‌های پولی هست.","tr":"Ücretli bir planla birlikte gelir."}},
   upsell_see_plans: {"g":"paywall","main":{"en":"See plans","fa":"دیدن اشتراک‌ها","tr":"Planları gör"}},
+  welcome_body: {"g":"auth","main":{"en":"Meet people near you.","fa":"با آدم‌های نزدیک خودت آشنا شو.","tr":"Yakınındaki insanlarla tanış."}},
   welcome_sign_in: {"g":"auth","main":{"en":"Sign in","fa":"ورود","tr":"Giriş yap"}},
   welcome_sign_up: {"g":"auth","main":{"en":"Sign up","fa":"ثبت‌نام","tr":"Kaydol"}},
   welcome_title: {"g":"auth","main":{"en":"Say hi.","fa":"سلام کن.","tr":"Selam ver."}},

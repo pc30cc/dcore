@@ -66,6 +66,7 @@
         <item quantity="other">کد درست نبود. %d بار دیگه فرصت داری.</item>
     </plurals>
     <string name="welcome_title">سلام کن.</string>
+    <string name="welcome_body">با آدم‌های نزدیک خودت آشنا شو.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">آدم‌هایی که به دلت می‌شینن، همین دور و برن</string>
     <string name="intro_near_body">کارت‌ها رو ببین و هر کی به دلت نشست لایک کن.</string>

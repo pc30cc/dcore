@@ -66,6 +66,7 @@
         <item quantity="other">Kod yanlış. %d deneme hakkın kaldı.</item>
     </plurals>
     <string name="welcome_title">Selam ver.</string>
+    <string name="welcome_body">Yakınındaki insanlarla tanış.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">Kalbine dokunacak insanlar hemen yakınında</string>
     <string name="intro_near_body">Kartlara bak, içine sineni beğen.</string>

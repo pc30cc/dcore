@@ -66,6 +66,7 @@
         <item quantity="other">That code didn’t work. %d tries left.</item>
     </plurals>
     <string name="welcome_title">Say hi.</string>
+    <string name="welcome_body">Meet people near you.</string>
     <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
     <string name="intro_near_title">People you’ll click with, right around you</string>
     <string name="intro_near_body">Look through the cards and like whoever catches your eye.</string>

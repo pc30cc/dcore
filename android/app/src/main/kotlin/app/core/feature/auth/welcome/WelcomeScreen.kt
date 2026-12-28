@@ -35,11 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -68,8 +70,8 @@ import app.core.ui.theme.outerShadow
  * The hero follows the template: the face orbit with the mark above it
  * (`hero = bleed`), or one photo on a hard rounded edge with the mark beside
  * the title (`hero = framed`). Both draw only the brand's pictures; without
- * any, the orbit keeps its rings with the mark in the middle and the frame is
- * left out.
+ * any, the orbit keeps its rings with the mark in the middle and the framed
+ * hero shows the app's own photograph ([OwnPhoto]).
  *
  * Until the person has gone past it once ([intro] true) the three first-run
  * pages take the hero's and the title's place ([IntroPage]); null while that
@@ -92,6 +94,9 @@ fun WelcomeScreen(
     Box(Modifier.fillMaxSize().background(t.colors.bg).filmGrain()) {
         if (t.switches.glow) Box(Modifier.fillMaxSize().background(t.paints.heroBgStrong))
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The framed hero of a brand without pictures of its own: the app's photograph, over the whole top.
+            val ownPhoto = intro == false && t.switches.hero == HeroStyle.Framed && pictures.isEmpty
+            if (ownPhoto && maxHeight >= Layout.ownPhotoMinPage) OwnPhoto(Modifier.fillMaxWidth().height(maxHeight * Layout.OWN_PHOTO_SHARE))
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -117,6 +122,14 @@ fun WelcomeScreen(
                         Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalAlignment = Alignment.CenterVertically) {
                             Title(Modifier.weight(1f))
                             AppMark(Layout.markFramed)
+                        }
+                        if (ownPhoto) {
+                            Text(
+                                brandString(R.string.welcome_body),
+                                style = t.type.body,
+                                color = t.colors.text2,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter).padding(top = Layout.titleToBody),
+                            )
                         }
                         Spacer(Modifier.height(Layout.titleToFootFramed))
                     }
@@ -281,6 +294,31 @@ private fun FramedPhoto(pictures: WelcomeSources, modifier: Modifier) {
     }
 }
 
+/**
+ * The app's own welcome photograph: from the top edge, behind the status bar,
+ * melting into the page's colour before the title. Made for this app by a
+ * model (Z-Image Turbo, Apache 2.0): the person is nobody. Says nothing to a
+ * screen reader.
+ */
+@Composable
+private fun OwnPhoto(modifier: Modifier) {
+    val bg = AppTheme.template.colors.bg
+    Box(modifier.clearAndSetSemantics {}) {
+        Image(
+            painterResource(R.drawable.welcome_photo),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(0f to bg.copy(alpha = 0.55f), 0.14f to bg.copy(alpha = 0f), 0.55f to bg.copy(alpha = 0f), 0.82f to bg.copy(alpha = 0.82f), 0.95f to bg),
+            ),
+        )
+    }
+}
+
 /** The design's `background-position: 50% 28%`. */
 private val PhotoFocus = BiasAlignment(0f, 0.28f * 2 - 1)
 
@@ -294,6 +332,10 @@ private object Layout {
     val photoTop = 12.dp
     val photoToTitle = 26.dp
     val titleToFootFramed = 48.dp
+    val titleToBody = 6.dp
+    /** The app's own photograph: its share of the page, and the page too short for it (landscape, split screen). */
+    const val OWN_PHOTO_SHARE = 0.66f
+    val ownPhotoMinPage = 560.dp
     /** Shorter than this (landscape, split screen) the frame would be a strip: the photo is left out. */
     val photoMinHeight = 160.dp
     val buttonGap = 10.dp
