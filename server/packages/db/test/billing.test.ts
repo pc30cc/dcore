@@ -134,6 +134,16 @@ describe.skipIf(!hasDatabase)('store purchases (migration 0022)', () => {
     expect(await value<number>(`SELECT count(*)::int FROM store_products WHERE product_id LIKE '%.1w'`)).toBe(0);
   });
 
+  it('lists Bazaar in toman, still off, with message packs of 30 and 100, and ten messages a day on Plus', async () => {
+    const rows = (await client.query<{ product_id: string; toman: string }>(
+      `SELECT product_id, (list_price_minor / 1000)::text AS toman FROM store_products WHERE store = 2 AND list_currency = 'IRR' ORDER BY sort`,
+    )).rows;
+    expect(rows.map((r) => `${r.product_id}=${r.toman}`)).toEqual([
+      'sub.plus.1m=89000', 'sub.plus.3m=219000', 'sub.premium.1m=149000', 'sub.premium.3m=369000', 'sub.premium.6m=599000', 'cons.dm.30=39000', 'cons.dm.100=99000',
+    ]);
+    expect(await value<string>(`SELECT value::text FROM plan_features WHERE plan_id = 2 AND feature = 'daily_dm'`)).toBe('10');
+  });
+
   it('applies a subscription in one statement, idempotently, and ignores an older event', async () => {
     const user = await newUser();
     const token = `play-sub-${user}`;
