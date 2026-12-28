@@ -13,6 +13,7 @@ import app.core.feature.onboarding.StepError
 import app.core.media.PhotoImage
 import app.core.model.CardVideo
 import app.core.model.Catalog
+import app.core.model.Id
 import app.core.model.Me
 import app.core.model.OwnPhoto
 import app.core.model.OwnProfile
@@ -62,12 +63,14 @@ internal val OwnProfile.mainPhoto: OwnPhoto? get() = orderedPhotos.firstOrNull {
 
 /**
  * The profile as other people see it ([app.core.feature.card.ProfileDetails]
- * draws it for «پیش‌نمایش»): approved photos only, the answered prompts in
+ * draws it for «پیش‌نمایش»): the photos but refused ones (one the team has
+ * not looked at yet is on its way there: drawn from [waiting], the copy this
+ * phone uploaded, until the server has its own), the answered prompts in
  * their order but those to a question no longer offered (once a catalogue is
  * read: the server leaves them off the card), the fields that are not kept
  * private, and the video once approved.
  */
-internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
+internal fun OwnProfile.asSeenByOthers(catalog: Catalog, waiting: (Id) -> String? = { null }): ProfileCard {
     val private = catalog.fields.filter { it.isPrivate }.map { it.id }.toSet()
     val offered = catalog.prompts.map { it.id }.toSet()
     return ProfileCard(
@@ -83,8 +86,11 @@ internal fun OwnProfile.asSeenByOthers(catalog: Catalog): ProfileCard {
         city = city,
         traveling = traveling,
         photos = orderedPhotos
-            .filter { it.status == PhotoStatus.Approved && !it.url.isNullOrBlank() }
-            .map { Photo(it.id, it.w, it.h, it.blurhash, it.url.orEmpty()) },
+            .filter { it.status != PhotoStatus.Rejected }
+            .mapNotNull { photo ->
+                val link = photo.url?.takeIf { it.isNotBlank() } ?: waiting(photo.id)
+                link?.let { Photo(photo.id, photo.w, photo.h, photo.blurhash, it) }
+            },
         prompts = prompts
             .sortedBy { it.position ?: Int.MAX_VALUE }
             .filter { !it.answer.isNullOrBlank() || it.audioUrl != null }

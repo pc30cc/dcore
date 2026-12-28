@@ -67,6 +67,7 @@ import app.core.sync.DeckBlock
 import app.core.sync.DeckState
 import app.core.sync.DeckStatus
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,8 +81,9 @@ import java.time.Instant
 
 /**
  * Every state of the deck screen, drawn from a state alone (no server, no
- * network), on a phone-sized screen, in the white template (card) unless a
- * test asks for neon (bleed).
+ * network), on a phone-sized screen, in the white template with the card deck
+ * (a template may still ask for it) unless a test asks for neon (bleed, as
+ * white ships too).
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -151,9 +153,11 @@ class DeckScreenTest {
         compose.waitForIdle()
     }
 
+    private val cardDeck = Templates.White.run { copy(switches = switches.copy(deck = DeckStyle.Card)) }
+
     @Composable
     private fun Screen(state: DeckUiState, dark: Boolean) {
-        AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) {
+        AppTheme(template = if (dark) Templates.Neon else cardDeck) {
             CompositionLocalProvider(
                 LocalRemoteImages provides false,
                 LocalMatchMessages provides MatchMessages { id, text -> sent += id to text },

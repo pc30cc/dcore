@@ -1,11 +1,11 @@
 package app.core.feature.requests
 
+import androidx.annotation.DrawableRes
 import app.core.feature.chat.rememberToday
 import app.core.feature.chat.rememberMinuteNow
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +77,7 @@ import app.core.ui.components.AppMenuItem
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.Avatar
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
 import app.core.ui.components.PrimaryButton
@@ -176,7 +177,7 @@ fun RequestsScreen(
     }
     // Its own page: opaque while it slides over the chats, and clear of the navigation bar at the bottom.
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = actions::back, clear = true) { AppBarTitle(brandString(R.string.chat_requests)) }
             val number = rememberNumbers()
@@ -200,6 +201,7 @@ fun RequestsScreen(
                 )
                 box.items.isEmpty() && box.nextCursor == null -> Pane(
                     title = brandString(if (state.box == RequestBox.Inbox) R.string.requests_empty_inbox_title else R.string.requests_empty_sent_title),
+                    photo = R.drawable.empty_requests,
                 )
                 else -> PullToRefreshBox(isRefreshing = box.loading, onRefresh = actions::refresh, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
@@ -255,9 +257,9 @@ private data class RequestReport(val request: MessageRequest, val reason: Report
 
 /** A title and, when there is one, the one thing that helps, centred. */
 @Composable
-private fun Pane(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun Pane(title: String, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, action = action, onAction = onAction)
+        EmptyState(title = title, action = action, onAction = onAction, photo = photo)
     }
 }
 

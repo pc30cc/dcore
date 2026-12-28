@@ -123,6 +123,9 @@ class LocalPhotoCache(private val dir: File) {
 
     fun file(photoId: Id): File? = File(dir, name(photoId)).takeIf { it.isFile }
 
+    /** The picture's address on this phone, as an image loader takes it. */
+    fun link(photoId: Id): String? = file(photoId)?.let { "file://${it.path}" }
+
     fun remove(photoId: Id) {
         runCatching { File(dir, name(photoId)).delete() }
     }

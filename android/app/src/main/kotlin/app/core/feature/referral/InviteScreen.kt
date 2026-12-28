@@ -52,6 +52,7 @@ import app.core.model.WalletItem
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppTextField
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.RowEnd
@@ -149,20 +150,21 @@ fun InviteScreen(
     onCopy: () -> Unit,
     onClaim: (String) -> Unit,
 ) {
-    val t = AppTheme.template
-    Column(Modifier.fillMaxSize().background(t.colors.bg)) {
-        PushedAppBar(onBack = onBack) { AppBarTitle(brandString(R.string.invite_title)) }
-        val info = state.info
-        when {
-            info != null && info.enabled -> InviteBody(info, state, onShare, onCopy, onClaim)
-            info != null -> EmptyState(brandString(R.string.invite_closed), Modifier.weight(1f).fillMaxWidth())
-            state.failed -> EmptyState(
-                brandString(R.string.error_generic),
-                Modifier.weight(1f).fillMaxWidth(),
-                action = brandString(R.string.invite_retry),
-                onAction = onRetry,
-            )
-            else -> Spacer(Modifier.weight(1f))
+    PagePhotoBox(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            PushedAppBar(onBack = onBack) { AppBarTitle(brandString(R.string.invite_title)) }
+            val info = state.info
+            when {
+                info != null && info.enabled -> InviteBody(info, state, onShare, onCopy, onClaim)
+                info != null -> EmptyState(brandString(R.string.invite_closed), Modifier.weight(1f).fillMaxWidth(), photo = R.drawable.empty_requests)
+                state.failed -> EmptyState(
+                    brandString(R.string.error_generic),
+                    Modifier.weight(1f).fillMaxWidth(),
+                    action = brandString(R.string.invite_retry),
+                    onAction = onRetry,
+                )
+                else -> Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

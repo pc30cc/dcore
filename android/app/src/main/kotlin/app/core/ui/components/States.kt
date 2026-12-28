@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import androidx.annotation.DrawableRes
 import app.core.i18n.brandString
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,7 +50,9 @@ import app.core.ui.theme.Space
 /**
  * A screen with nothing to show yet: the title (`--type-h2`), at most one
  * short line, and the one thing that helps ([action], a secondary button),
- * centred. No illustration and no icon.
+ * centred. A page that is simply empty (not one that failed) may carry a
+ * [photo]: it lies faint behind the whole page ([PagePhotoBox]), the words
+ * under the face.
  */
 @Composable
 fun EmptyState(
@@ -58,14 +61,15 @@ fun EmptyState(
     body: String? = null,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    @DrawableRes photo: Int? = null,
 ) {
-    EmptyStateLayout(title, body, modifier) {
+    EmptyStateLayout(title, body, modifier, photo) {
         if (action != null && onAction != null) SecondaryButton(action, onAction, small = true)
     }
 }
 
 @Composable
-private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, actions: @Composable () -> Unit) {
+private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, @DrawableRes photo: Int?, actions: @Composable () -> Unit) {
     val t = AppTheme.template
     Box(modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.xxl), contentAlignment = Alignment.Center) {
         Column(
@@ -73,6 +77,10 @@ private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, a
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.widthIn(max = 420.dp),
         ) {
+            if (photo != null) {
+                PagePhoto(photo)
+                PagePhotoLead()
+            }
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             if (body != null) Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Space.lg))

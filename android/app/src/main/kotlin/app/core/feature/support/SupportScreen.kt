@@ -1,5 +1,6 @@
 package app.core.feature.support
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import app.core.model.Id
 import app.core.model.SupportTicket
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SettingsGroup
@@ -138,7 +140,7 @@ fun SupportScreen(
     today: LocalDate = rememberToday(now),
 ) {
     val t = AppTheme.template
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = actions::back, clear = true) { AppBarTitle(brandString(R.string.support_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -152,6 +154,7 @@ fun SupportScreen(
                     state.items.isEmpty() -> Pane(
                         title = brandString(R.string.support_empty_title),
                         body = brandString(R.string.support_empty_body),
+                        photo = R.drawable.empty_support,
                     )
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
@@ -226,9 +229,9 @@ private fun MoreTickets(state: SupportListState, actions: SupportListActions) {
 
 /** A title, at most one line under it and the one thing that helps, centred. */
 @Composable
-private fun Pane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun Pane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction)
+        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
     }
 }
 

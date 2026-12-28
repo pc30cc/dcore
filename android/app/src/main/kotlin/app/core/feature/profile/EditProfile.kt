@@ -193,7 +193,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
     if (profile != null) {
         EditSheets(sheet, model, profile, catalog, saving = state.saving, onSheet = { sheet = it })
         if (preview) {
-            val card = remember(profile, catalog) { profile.asSeenByOthers(catalog) }
+            val card = remember(profile, catalog) { profile.asSeenByOthers(catalog, graph.photoCache::link) }
             ProfileDetailsDialog(
                 card = card,
                 catalog = catalog,

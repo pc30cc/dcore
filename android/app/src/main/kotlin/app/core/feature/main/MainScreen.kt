@@ -3,7 +3,6 @@ package app.core.feature.main
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -39,6 +38,7 @@ import app.core.model.Id
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.TabBadge
 import app.core.ui.components.TabItem
@@ -71,7 +71,8 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  * A floating bar (neon) lies over the tab: the deck's photo runs under it
  * (the bar then blurs the photo), lists keep [app.core.ui.components.listBottomPadding]
  * free and the deck reads [LocalTabBarSpace]. A docked bar (white) takes
- * its own room under the tab. Every tab but the deck starts under the
+ * its own room under the tab, but for the deck's photo, which runs under it
+ * too. Every tab but the deck starts under the
  * status bar; the deck places its own header.
  *
  * Discover is the deck, Likes the likes list, Chats the conversations
@@ -110,6 +111,8 @@ fun MainRoute(
     var barHeight by remember { mutableStateOf(0.dp) }
     var deckPhoto by remember { mutableStateOf(false) }
     val backdrop = rememberGlassBackdrop()
+    // The tab in front runs to the bottom of the window, under the bar.
+    val under = floating || (tab == MainTab.DISCOVER && deckPhoto)
 
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
     val unread by remember(graph) {
@@ -138,12 +141,12 @@ fun MainRoute(
     LaunchedEffect(room, barHeight) { room.height = barHeight }
     DisposableEffect(room) { onDispose { room.height = 0.dp } }
 
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
-            LocalTabBarSpace provides if (floating) barHeight else 0.dp,
+            LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,
         ) {
-            Box(if (floating) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)) {
+            Box(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
                 if (tab != MainTab.DISCOVER) ReportDrawn()
                 when (tab) {

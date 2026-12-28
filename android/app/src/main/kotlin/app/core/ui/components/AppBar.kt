@@ -33,7 +33,7 @@ import app.core.ui.theme.AppTheme
  * start, then [content] (a title, or who the chat is with) and the
  * [actions] at the end, 8 dp from it. On `--surface-bar` with a `--line`
  * hairline under it, or [clear] (no fill, no line: a list under a plain
- * title).
+ * title), as it always is over a page's photograph ([PagePhotoBox]).
  */
 @Composable
 fun PushedAppBar(
@@ -48,7 +48,7 @@ fun PushedAppBar(
         modifier
             .fillMaxWidth()
             .then(
-                if (clear) {
+                if (clear || pageCarriesPhoto()) {
                     Modifier
                 } else {
                     Modifier.background(t.colors.surfaceBar).drawBehind {

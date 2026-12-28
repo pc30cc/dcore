@@ -24,6 +24,7 @@ import app.core.media.LocalRemoteImages
 import app.core.media.LocalUnmeteredNetwork
 import app.core.model.CardVideo
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,7 +55,7 @@ class DeckVideoTest {
 
     private fun show(neon: Boolean, unmetered: Boolean, covered: Boolean = false, storyTop: Dp = DeckLayout.storyInset, infoBottom: Dp = 0.dp) {
         compose.setContent {
-            AppTheme(template = Templates.of(if (neon) Templates.NEON else Templates.WHITE)) {
+            AppTheme(template = if (neon) Templates.Neon else Templates.White.run { copy(switches = switches.copy(deck = DeckStyle.Card)) }) {
                 CompositionLocalProvider(LocalRemoteImages provides false, LocalUnmeteredNetwork provides unmetered) {
                     Box(Modifier.fillMaxSize()) {
                         CardStack(

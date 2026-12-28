@@ -1,6 +1,6 @@
 package app.core.feature.safety
 
-import androidx.compose.foundation.background
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +46,7 @@ import app.core.net.ServerApi
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppDialog
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsGroup
@@ -152,7 +153,7 @@ fun BlockedScreen(
 ) {
     val t = AppTheme.template
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.blocked_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -166,6 +167,7 @@ fun BlockedScreen(
                     state.items.isEmpty() -> BlockedPane(
                         title = brandString(R.string.blocked_empty_title),
                         body = brandString(R.string.blocked_empty_body),
+                        photo = R.drawable.empty_calm,
                     )
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = BlockedLayout.listTop),
@@ -238,9 +240,9 @@ fun BlockedScreen(
 
 /** A title, at most one line under it and the one thing that helps, centred. */
 @Composable
-private fun BlockedPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun BlockedPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction)
+        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
     }
 }
 

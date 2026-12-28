@@ -130,7 +130,7 @@ internal fun PlansList(
                 EmptyState(brandString(R.string.error_generic), action = brandString(R.string.social_retry), onAction = onRetry)
             }
             plans.status == LoadStatus.Ready && plans.plans.isEmpty() -> item(key = "empty") {
-                EmptyState(brandString(R.string.social_plans_empty), body = brandString(R.string.social_plans_empty_body))
+                EmptyState(brandString(R.string.social_plans_empty), body = brandString(R.string.social_plans_empty_body), photo = R.drawable.empty_plans)
             }
             else -> items(plans.plans, key = { it.id }) { plan -> PlanRow(plan, labels, clock, today, onOpen = { onOpen(plan) }) }
         }
