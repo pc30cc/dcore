@@ -97,7 +97,7 @@ internal fun StepPicture(art: StepArt, room: Dp) {
             painterResource(art.picture),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxHeight().graphicsLayer {
+            modifier = Modifier.fillMaxHeight().padding(bottom = ArtLayout.gap).graphicsLayer {
                 val wave = sin(clock.value * 2 * PI).toFloat()
                 scaleX = 0.6f + 0.4f * entered.value
                 scaleY = scaleX
@@ -209,15 +209,17 @@ internal object ArtLayout {
     /** The location step has nothing but its picture. */
     val maxAlone = 300.dp
     val float = 4.dp
+    val gap = 14.dp
     val cardPad = 14.dp
     val labelTop = 6.dp
     val ring = 3.dp
     val tickInset = 10.dp
     val tick = 28.dp
     val tickIcon = 18.dp
-    /** The picture cards: the two people side by side, everyone under them, an object. */
-    val person = 260.dp
-    val people = 210.dp
-    val everyone = 170.dp
-    val goal = 184.dp
+    /** The picture cards on the design's phone ([designHeight] tall): the two people side by side, everyone under them, an object. */
+    val person = 380.dp
+    val people = 250.dp
+    val everyone = 200.dp
+    val goal = 220.dp
+    val designHeight = 900.dp
 }

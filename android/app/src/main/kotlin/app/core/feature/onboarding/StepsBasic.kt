@@ -27,6 +27,8 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selectableGroup
@@ -225,6 +227,7 @@ fun GenderStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_gender_title),
+        centred = true,
         subtitle = brandString(R.string.onboarding_locked),
         error = stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), model::submitBasics, enabled = state.gender != null, loading = state.busy) },
@@ -248,6 +251,7 @@ fun InterestedInStep(state: OnboardingUiState, model: OnboardingViewModel, chrom
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_interest_title),
+        centred = true,
         error = stepErrorText(state.error),
         actions = {
             PrimaryButton(brandString(R.string.onboarding_continue), model::submitInterests, enabled = women || men, loading = state.busy)
@@ -276,6 +280,7 @@ fun IntentionStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: 
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_goal_title),
+        centred = true,
         error = stepErrorText(state.error),
         actions = { PrimaryButton(brandString(R.string.onboarding_continue), model::submitIntention, enabled = state.intention != null, loading = state.busy) },
     ) {
@@ -310,12 +315,16 @@ private fun Options(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().semantics { selectableGroup() }, verticalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap)) { content() }
 }
 
-/** Cards side by side, sharing the width, [height] tall. */
+/** Cards side by side, sharing the width, [height] tall on the design's phone and in proportion on a shorter one (down to 60%). */
 @Composable
 private fun PictureRow(height: Dp, content: @Composable PictureRowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap)) {
+    val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val share = (screen / ArtLayout.designHeight).coerceIn(SHORTEST, 1f)
+    Row(Modifier.fillMaxWidth().height(height * share), horizontalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap)) {
         PictureRowScope(Modifier.weight(1f).fillMaxHeight()).content()
     }
 }
+
+private const val SHORTEST = 0.6f
 
 private class PictureRowScope(val card: Modifier)

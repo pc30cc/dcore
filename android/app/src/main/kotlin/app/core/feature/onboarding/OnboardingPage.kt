@@ -60,7 +60,8 @@ import app.core.ui.theme.Space
  * under the keyboard, whose own action goes on). When the content runs under
  * the docked actions it fades into the page above them. `--hero-bg` behind
  * it where the template has a glow. A step may open with a picture ([art])
- * over its title; the words are then centred under it. No step count, no menu.
+ * over its title; the words are then centred under it, as they are over
+ * picture cards ([centred]). No step count, no menu.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,6 +71,7 @@ internal fun OnboardingPage(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     art: StepArt? = null,
+    centred: Boolean = art != null,
     onSkip: (() -> Unit)? = null,
     error: String? = null,
     scroll: ScrollState = rememberScrollState(),
@@ -127,7 +129,7 @@ internal fun OnboardingPage(
                         .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
                 ) {
                     if (art != null) StepPicture(art, room)
-                    val align = if (art != null) TextAlign.Center else TextAlign.Start
+                    val align = if (centred) TextAlign.Center else TextAlign.Start
                     // Balanced lines (the design's `text-wrap: balance`): no word left alone on a second line.
                     Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, textAlign = align, modifier = Modifier.fillMaxWidth().semantics { heading() })
                     if (subtitle != null) {
