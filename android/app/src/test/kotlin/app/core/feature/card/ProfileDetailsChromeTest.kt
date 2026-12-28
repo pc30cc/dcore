@@ -232,8 +232,9 @@ class ProfileDetailsChromeTest {
         }
         draw()
         val taken = GlassStats.blurRecordings - rest
-        // Rested: the close and «بیشتر» take their blur once each from where the photo now is.
-        assertTrue("taken again once the page rests ($taken)", taken in 1..2)
+        // Rested: the close, «بیشتر» and the four round actions (glass over the photo too) take their blur at most
+        // once each from where the photo now is.
+        assertTrue("taken again once the page rests ($taken)", taken in 1..6)
         draw()
         assertEquals(rest + taken, GlassStats.blurRecordings)
         assertEquals(close.top, closeBounds().top)

@@ -2307,7 +2307,7 @@ class SampleApi(
 
     override suspend fun conversationPresence(conversationId: Id): PeerPresence = route("conversations.presence") {
         val peer = liveThread(conversationId).conversation.peer
-        if (peer.online) PeerPresence(online = true) else PeerPresence(lastSeenAt = at(35))
+        if (peer.online) PeerPresence(online = true) else PeerPresence(lastSeenAt = now().minusSeconds(35 * 60))
     }
 
     override suspend fun updateConversation(conversationId: Id, patch: ConversationPatch): Conversation = route("conversations.update") {
