@@ -17,10 +17,13 @@ import app.core.model.MessageKind
 import app.core.model.MessageMedia
 import app.core.model.MessagesPage
 import app.core.model.Problem
+import app.core.model.ProblemCodes
+import app.core.model.PublicUid
 import app.core.model.ReadCursors
 import app.core.model.ReceiptsRequest
 import app.core.model.SendMessageRequest
 import app.core.model.SentMessage
+import app.core.model.SentRequest
 import app.core.model.UploadTarget
 import app.core.net.ApiError
 import app.core.net.ApiEvent
@@ -212,6 +215,13 @@ class ChatApi(val me: String = ME) : ServerApi by unsupportedApi() {
      * one who accepted, and answers (201) with it.
      */
     val acceptInto = mutableMapOf<Id, Pair<Id, String>>()
+
+    /** Only to someone already in a conversation, which the server refuses. */
+    override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String): SentRequest {
+        log += "request:$to"
+        check(conversations.values.any { it.peer.id == to }) { "no conversation with $to" }
+        throw ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_MATCHED))
+    }
 
     override suspend fun acceptMessageRequest(requestId: Id): Conversation {
         log += "accept:$requestId"

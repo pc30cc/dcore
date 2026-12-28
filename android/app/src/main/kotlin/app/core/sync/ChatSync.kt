@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -638,19 +639,24 @@ class ChatSync(
      */
     fun writeFirst(peer: PublicUid, text: String) = retryFirst(requests.write(peer, text))
 
+    private val answering = Mutex()
+
     /** Sends again (or first) the text written as [localId]. */
     fun retryFirst(localId: String) {
         val who = _account.value ?: return
         scope.launch {
             val item = requests.outgoing.value.firstOrNull { it.localId == localId } ?: return@launch
-            if (requests.inbox.value.items.any { it.peer.id == item.peer }) {
+            // One at a time: a second answer written before the first accepted goes into what that one opened.
+            val answered = answering.withLock {
+                if (requests.inbox.value.items.none { it.peer.id == item.peer }) return@withLock false
                 requests.mark(localId, null)
                 acceptFirsts(item.peer).fold(
                     onSuccess = { move(item, it.id) },
                     onFailure = { requests.mark(localId, RequestSendResult.Failed(offline = it is ApiError.Network)) },
                 )
-                return@launch
+                true
             }
+            if (answered) return@launch
             if (requests.deliver(localId) == RequestSendResult.AlreadyMatched) {
                 // They answered meanwhile: it goes in the conversation.
                 if (conversations.byPeer(who, item.peer).isEmpty()) reconcile("first message answered")

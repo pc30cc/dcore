@@ -500,6 +500,23 @@ class ChatSyncTest {
     }
 
     @Test
+    fun twoQuickAnswersToAFirstMessageAcceptItOnceAndBothLand() = runTest(dispatcher) {
+        val h = harness()
+        api.conversation(c)
+        val theirs = IncomingRequest("1287390234923440001", PeerSummary(PEER, "Negar"), "Coffee?", Instant.parse("2026-11-06T09:14:03.120Z"))
+        h.sync.requests.onRealtime(theirs)
+        api.acceptInto[theirs.id] = c to theirs.body
+
+        h.sync.writeFirst(PEER, "Sure")
+        h.sync.writeFirst(PEER, "Friday?")
+        runCurrent()
+        assertEquals(1, api.log.count { it.startsWith("accept:") })
+        assertEquals(listOf("Sure", "Friday?"), api.sent.map { it.body })
+        assertTrue(h.sync.requests.outgoing.value.isEmpty())
+        assertTrue(h.sync.requests.inbox.value.items.isEmpty())
+    }
+
+    @Test
     fun acceptingARequestFromSomeoneAlreadyInAConversationPutsItsTextThereInTheSameRow() = runTest(dispatcher) {
         val h = harness()
         api.conversation(c)
