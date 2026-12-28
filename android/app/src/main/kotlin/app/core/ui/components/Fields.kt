@@ -79,7 +79,7 @@ fun Modifier.fieldFrame(radius: Dp, focused: Boolean, error: Boolean, clear: Boo
     val shape = RoundedCornerShape(radius)
     return this
         // [clear]: on a sheet of glass, glass itself.
-        .background(if (clear) t.colors.surfaceField.copy(alpha = 0.46f) else t.colors.surfaceField, shape)
+        .background(if (clear) t.colors.surfaceField.copy(alpha = 0.56f) else t.colors.surfaceField, shape)
         .then(
             when {
                 error -> Modifier.border(2.dp, t.colors.error, shape)
@@ -196,7 +196,7 @@ fun AppTextField(
                 ) {
                     Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                         if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = t.type.fieldPlaceholder, color = if (clear) t.colors.text2 else t.colors.text3, maxLines = 1)
+                            Text(placeholder, style = t.type.fieldPlaceholder, color = if (clear) t.colors.text.copy(alpha = 0.72f) else t.colors.text3, maxLines = 1)
                         }
                         inner()
                     }
