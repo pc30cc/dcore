@@ -102,10 +102,11 @@ class ContrastTest {
         val top = p.photoScrimTop.colors.first().compositeOver(Color.White)
         pair("$theme glass icon/photo chrome", c.onGlass, c.glassFill.compositeOver(top), Contrast.AA_LARGE)
         pair("$theme glass icon/photo chrome fallback", c.onGlass, c.glassSolid.compositeOver(Color.White), Contrast.AA_LARGE)
-        // The tab bar: labels on its fill, over a photo (neon's floating bar over the deck's bottom scrim; worst,
-        // a white photo under it) and over the page.
-        val underBar = if (t.switches.tabBar == TabBarStyle.Floating) p.photoScrimBottom.colors.last().compositeOver(Color.White) else c.bg
+        // The tab bar: labels on its fill, over a photo (the bar lies over the deck's bottom scrim; worst, a
+        // white photo under it) and over the page.
+        val underBar = p.photoScrimBottom.colors.last().compositeOver(Color.White)
         pair("$theme tab label/bar over photo", c.tabColorPhoto, c.tabbarFillPhoto.compositeOver(underBar))
+        pair("$theme tab label selected/bar over photo", c.tabActiveColorPhoto, c.tabbarFillPhoto.compositeOver(underBar))
         pair("$theme tab label/bar over the page", c.tabColor, c.tabbarFill.compositeOver(c.bg))
         pair("$theme tab label selected/bar over the page", c.tabActiveColor, c.tabbarFill.compositeOver(c.bg))
     }
