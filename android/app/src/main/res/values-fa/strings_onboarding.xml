@@ -18,6 +18,7 @@
     <string name="onboarding_name_invalid">فقط حروف، بدون عدد یا لینک.</string>
 
     <string name="onboarding_birthday_title">کی به دنیا اومدی؟</string>
+    <string name="onboarding_birthday_hello">خوشبختیم %1$s!</string>
     <string name="onboarding_birthday_day">روز</string>
     <string name="onboarding_birthday_month">ماه</string>
     <string name="onboarding_birthday_year">سال</string>
@@ -30,13 +31,11 @@
     <string name="onboarding_gender_title">جنسیتت چیه؟</string>
     <string name="gender_woman">زن</string>
     <string name="gender_man">مرد</string>
-    <string name="gender_nonbinary">نان‌باینری</string>
 
     <string name="onboarding_interest_title">می‌خوای با کیا آشنا بشی؟</string>
-    <string name="onboarding_interest_body">یکی یا چندتا.</string>
     <string name="interest_women">زن‌ها</string>
     <string name="interest_men">مردها</string>
-    <string name="interest_nonbinary">نان‌باینری‌ها</string>
+    <string name="interest_everyone">همه</string>
 
     <string name="onboarding_goal_title">دنبال چی هستی؟</string>
     <string name="intention_serious">رابطه‌ی جدی</string>

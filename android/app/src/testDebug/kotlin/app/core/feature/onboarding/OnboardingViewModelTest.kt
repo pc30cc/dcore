@@ -173,7 +173,7 @@ class OnboardingViewModelTest {
     /** From a new account to the location step: the basics, who to meet, the intention, two photos, prompts and fields skipped. */
     private fun TestScope.reachLocation(model: OnboardingViewModel) {
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Serious)
@@ -219,7 +219,7 @@ class OnboardingViewModelTest {
         // Back from here skips the basics, which are set for good.
         assertTrue(model.state.value.canGoBack)
 
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         assertEquals(listOf(Gender.Man), stored(s.api).preferences?.interestedIn)
@@ -355,14 +355,14 @@ class OnboardingViewModelTest {
         val s = newAccount()
         val first = model(s)
         basics(first)
-        first.toggleInterest(Gender.Nonbinary)
+        first.interestChosen(setOf(Gender.Woman))
         first.submitInterests()
         runCurrent()
 
         val again = model(s)
         assertEquals(OnboardingStep.Intention, again.state.value.step)
         assertEquals("Sara", again.state.value.name)
-        assertEquals(setOf(Gender.Nonbinary), again.state.value.interestedIn)
+        assertEquals(setOf(Gender.Woman), again.state.value.interestedIn)
     }
 
     @Test
@@ -381,7 +381,7 @@ class OnboardingViewModelTest {
         val s = newAccount()
         val model = model(s)
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Friendship)
@@ -405,7 +405,7 @@ class OnboardingViewModelTest {
         val s = newAccount()
         val model = model(s)
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Marriage)
@@ -426,7 +426,7 @@ class OnboardingViewModelTest {
         val s = newAccount(waitlist = true)
         val model = model(s)
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.NotSure)
@@ -497,7 +497,7 @@ class OnboardingViewModelTest {
         val s = newAccount()
         val model = model(s)
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Serious)
@@ -632,7 +632,7 @@ class OnboardingViewModelTest {
             val held = HeldMe(s.api)
             val model = model(s, api = held)
             basics(model)
-            model.toggleInterest(Gender.Man)
+            model.interestChosen(setOf(Gender.Man))
             model.submitInterests()
             runCurrent()
             model.intentionChanged(Intention.Serious)
@@ -663,7 +663,7 @@ class OnboardingViewModelTest {
         val held = HeldMe(s.api)
         val model = model(s, api = held)
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Serious)
@@ -721,7 +721,7 @@ class OnboardingViewModelTest {
     /** From a new account to the photos step, with nothing uploaded yet. */
     private fun TestScope.reachPhotos(model: OnboardingViewModel) {
         basics(model)
-        model.toggleInterest(Gender.Man)
+        model.interestChosen(setOf(Gender.Man))
         model.submitInterests()
         runCurrent()
         model.intentionChanged(Intention.Serious)

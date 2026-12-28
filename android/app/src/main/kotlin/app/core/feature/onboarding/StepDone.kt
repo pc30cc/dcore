@@ -132,6 +132,7 @@ internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLe
                 }
             }
         }
+        Confetti()
     }
 }
 

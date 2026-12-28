@@ -435,9 +435,7 @@ class OnboardingViewModel(
 
     // MARK: - Interested in
 
-    fun toggleInterest(gender: Gender) = _state.update {
-        it.copy(interestedIn = if (gender in it.interestedIn) it.interestedIn - gender else it.interestedIn + gender, error = null)
-    }
+    fun interestChosen(genders: Set<Gender>) = _state.update { it.copy(interestedIn = genders, error = null) }
 
     fun submitInterests() {
         val chosen = _state.value.interestedIn.toList()

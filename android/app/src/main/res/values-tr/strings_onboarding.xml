@@ -18,6 +18,7 @@
     <string name="onboarding_name_invalid">Sadece harf, rakam ya da bağlantı yok.</string>
 
     <string name="onboarding_birthday_title">Doğum günün ne zaman?</string>
+    <string name="onboarding_birthday_hello">Memnun olduk %1$s!</string>
     <string name="onboarding_birthday_day">Gün</string>
     <string name="onboarding_birthday_month">Ay</string>
     <string name="onboarding_birthday_year">Yıl</string>
@@ -30,13 +31,11 @@
     <string name="onboarding_gender_title">Cinsiyetin ne?</string>
     <string name="gender_woman">Kadın</string>
     <string name="gender_man">Erkek</string>
-    <string name="gender_nonbinary">Non-binary</string>
 
     <string name="onboarding_interest_title">Kimlerle tanışmak istersin?</string>
-    <string name="onboarding_interest_body">Bir ya da daha fazla.</string>
     <string name="interest_women">Kadınlar</string>
     <string name="interest_men">Erkekler</string>
-    <string name="interest_nonbinary">Non-binary kişiler</string>
+    <string name="interest_everyone">Herkes</string>
 
     <string name="onboarding_goal_title">Ne arıyorsun?</string>
     <string name="intention_serious">Ciddi ilişki</string>

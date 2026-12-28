@@ -18,6 +18,7 @@
     <string name="onboarding_name_invalid">Letters only, no numbers or links.</string>
 
     <string name="onboarding_birthday_title">When’s your birthday?</string>
+    <string name="onboarding_birthday_hello">Nice to meet you, %1$s!</string>
     <string name="onboarding_birthday_day">Day</string>
     <string name="onboarding_birthday_month">Month</string>
     <string name="onboarding_birthday_year">Year</string>
@@ -30,13 +31,11 @@
     <string name="onboarding_gender_title">What’s your gender?</string>
     <string name="gender_woman">Woman</string>
     <string name="gender_man">Man</string>
-    <string name="gender_nonbinary">Non-binary</string>
 
     <string name="onboarding_interest_title">Who do you want to meet?</string>
-    <string name="onboarding_interest_body">One or more.</string>
     <string name="interest_women">Women</string>
     <string name="interest_men">Men</string>
-    <string name="interest_nonbinary">Non-binary people</string>
+    <string name="interest_everyone">Everyone</string>
 
     <string name="onboarding_goal_title">What are you looking for?</string>
     <string name="intention_serious">Something serious</string>

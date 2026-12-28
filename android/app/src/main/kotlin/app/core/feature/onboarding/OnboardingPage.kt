@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
@@ -58,8 +59,8 @@ import app.core.ui.theme.Space
  * content too little room: a phone on its side keeps them at the bottom,
  * under the keyboard, whose own action goes on). When the content runs under
  * the docked actions it fades into the page above them. `--hero-bg` behind
- * it where the template has a glow. Nothing else: no step count, no menu, no
- * icon tile.
+ * it where the template has a glow. A step may open with a picture ([art])
+ * over its title; the words are then centred under it. No step count, no menu.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,6 +69,7 @@ internal fun OnboardingPage(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    art: StepArt? = null,
     onSkip: (() -> Unit)? = null,
     error: String? = null,
     scroll: ScrollState = rememberScrollState(),
@@ -112,6 +114,10 @@ internal fun OnboardingPage(
             // shrinks it and the focused field is kept in view above them. With the actions left under the
             // keyboard, it ends at the keyboard instead.
             val underKeyboard = if (docked) Modifier else Modifier.windowInsetsPadding(ime.exclude(WindowInsets(bottom = with(density) { dockHeight.toDp() })))
+            // What the picture may take from: where the page will be once the keyboard is in or out, so it resizes once.
+            val room by remember(ime, target, density) {
+                derivedStateOf { with(density) { (pageHeight - headerHeight - dockHeight - target.getBottom(density)).toDp() } }
+            }
             Box(Modifier.weight(1f).fillMaxWidth().then(underKeyboard)) {
                 Column(
                     Modifier
@@ -120,11 +126,13 @@ internal fun OnboardingPage(
                         .padding(horizontal = Space.gutter)
                         .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
                 ) {
+                    if (art != null) StepPicture(art, room)
+                    val align = if (art != null) TextAlign.Center else TextAlign.Start
                     // Balanced lines (the design's `text-wrap: balance`): no word left alone on a second line.
-                    Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, modifier = Modifier.semantics { heading() })
+                    Text(title, style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, textAlign = align, modifier = Modifier.fillMaxWidth().semantics { heading() })
                     if (subtitle != null) {
                         Spacer(Modifier.height(OnboardingLayout.subtitleTop))
-                        Text(subtitle, style = t.type.bodySm, color = t.colors.text2)
+                        Text(subtitle, style = t.type.bodySm, color = t.colors.text2, textAlign = align, modifier = Modifier.fillMaxWidth())
                     }
                     content()
                     if (error != null) {
