@@ -18,7 +18,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 
 /** The system bars' icons: light ([lightStatus], [lightNavigation]) on a dark backdrop, dark on a light one. */
 @Immutable
-data class BarIcons(val lightStatus: Boolean, val lightNavigation: Boolean) {
+data class BarIcons(
+    val lightStatus: Boolean,
+    val lightNavigation: Boolean,
+    /** The screen draws its own ground behind the navigation buttons (the tab bar's glass): no scrim of the system's. */
+    val ownNavigationGround: Boolean = false,
+) {
     companion object {
         /** What a template asks for: light icons on a dark template, dark on a light one. */
         fun of(template: AppTemplate): BarIcons = BarIcons(template.dark, template.dark)
@@ -86,6 +91,8 @@ fun ApplySystemBars(activity: ComponentActivity, template: AppTemplate, bars: Sy
             navigationBarStyle = if (icons.lightNavigation && !template.dark) {
                 // A screen of a light template with a dark picture down to the edge: its own dark end is contrast enough.
                 SystemBarStyle.dark(Color.TRANSPARENT)
+            } else if (icons.ownNavigationGround && !template.dark) {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
             } else {
                 SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { icons.lightNavigation }
             },

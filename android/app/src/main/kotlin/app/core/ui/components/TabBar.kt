@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.TabBarStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.drawBehind
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -75,7 +77,9 @@ data class TabItem(
  * - docked (white): full width at the bottom, `--tabbar-fill` with a
  *   hairline on top, 62 dp plus the gesture area inside it ([safeArea];
  *   null takes the system's navigation inset, at least `--tabbar-safe`,
- *   the gesture area's height on a phone with gesture navigation); over the
+ *   the gesture area's height on a phone with gesture navigation); the page
+ *   runs under it and shows through as frosted glass (blurred over
+ *   [backdrop] where the phone can, else a nearly solid fill); over the
  *   deck photo it is part of the picture: `--tabbar-fill-photo` (clear), no
  *   hairline, white tabs on the photo's dark end.
  * The first tab is at the start (the right in Persian). Lists under a
@@ -115,26 +119,39 @@ fun AppTabBar(
             GlassBox(shape, style, Modifier.fillMaxWidth(), if (overPhoto) backdrop else null) { row() }
         }
     } else {
-        Column(
-            modifier
-                .fillMaxWidth()
-                .background(if (overPhoto) t.colors.tabbarFillPhoto else t.colors.tabbarFill)
-                .drawBehind { if (!overPhoto) drawRect(t.colors.tabbarLine, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
-                .padding(bottom = safeArea ?: maxOf(navigation, t.sizes.tabbarSafe)),
-        ) { row() }
+        val style = if (overPhoto) {
+            GlassStyle(t.colors.tabbarFillPhoto, t.colors.tabbarFillPhoto, 0.dp)
+        } else {
+            GlassStyle(t.colors.tabbarFill.copy(alpha = FROST_FILL), t.colors.tabbarFill.copy(alpha = if (backdrop == null) 1f else FROST_FALLBACK), FrostBlur)
+        }
+        GlassBox(RectangleShape, style, modifier.fillMaxWidth(), backdrop, allowed = LocalBlur.current) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind { if (!overPhoto) drawRect(t.colors.tabbarLine.copy(alpha = FROST_LINE), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
+                    .padding(bottom = safeArea ?: maxOf(navigation, t.sizes.tabbarSafe)),
+            ) { row() }
+        }
     }
 }
 
+// The docked bar's frost: how much of its fill lies over the blurred page (dark photos under it keep the labels readable).
+private const val FROST_FILL = 0.76f
+private const val FROST_FALLBACK = 0.95f
+private const val FROST_LINE = 0.6f
+private val FrostBlur = 24.dp
+
 /**
- * What a list under the floating bar keeps free at its end: the bar, its gap
- * to the bottom and the navigation inset under it, plus 16 dp (66 + 20 + 16
- * on the design's phone); a docked bar takes its own room, so 16 dp.
+ * What a list under the tab bar keeps free at its end, plus 16 dp: under the
+ * floating bar the bar, its gap to the bottom and the navigation inset
+ * under it (66 + 20 + 16 on the design's phone); under a docked bar the
+ * room it takes ([LocalTabBarSpace]), as lists run under it.
  */
 val listBottomPadding: Dp
     @Composable get() {
         val t = AppTheme.template
         val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        return if (t.switches.tabBar == TabBarStyle.Floating) t.sizes.tabbarH + t.sizes.tabbarBottom + navigation + LIST_END else LIST_END
+        return if (t.switches.tabBar == TabBarStyle.Floating) t.sizes.tabbarH + t.sizes.tabbarBottom + navigation + LIST_END else (LocalTabBarSpace.current ?: 0.dp) + LIST_END
     }
 
 private val LIST_END = 16.dp
@@ -151,9 +168,8 @@ private val TAB_STATUS_MIN = 32.dp
 
 /**
  * What a tab screen's snackbar keeps free at the bottom of the window: the
- * floating bar ([LocalTabBarSpace], the measured bar with its gap and the
- * navigation inset) plus a small gap; nothing under a docked bar, which
- * takes its own room, or without a tab bar.
+ * bar ([LocalTabBarSpace], the measured bar with its gap and the
+ * navigation inset) plus a small gap; nothing without a tab bar.
  */
 val snackbarBottomPadding: Dp
     @Composable get() = LocalTabBarSpace.current?.takeIf { it > 0.dp }?.let { it + SNACKBAR_GAP } ?: 0.dp
@@ -162,10 +178,9 @@ private val SNACKBAR_GAP = 8.dp
 
 /**
  * How far from the bottom of the window a screen under the tab bar keeps
- * its own controls (the deck's actions sit 16 dp above it): a floating
- * bar's measured height with its gap and the navigation inset (a docked
- * bar's too while the deck's photo runs under it); otherwise 0 under a
- * docked bar, which takes its own room (navigation inset included); null
+ * its own controls (the deck's actions sit 16 dp above it): the bar's
+ * measured height with its gap and the navigation inset; 0 where a docked
+ * bar takes its own room (a deck that is not full-bleed); null
  * without a tab bar, where the screen keeps clear of the navigation bar
  * itself.
  */
@@ -196,6 +211,8 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
         selected && overPhoto -> c.tabActiveColorPhoto
         selected -> c.tabActiveColor
         overPhoto -> c.tabColorPhoto
+        // Darker on the frost than on a solid bar: a dark photo may be under it.
+        t.switches.tabBar == TabBarStyle.Docked -> c.text2
         else -> c.tabColor
     }
     val badgeText = when (val b = tab.badge) {

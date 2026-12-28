@@ -168,9 +168,11 @@ fun GlassBox(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     contentAlignment: Alignment = Alignment.Center,
+    /** Whether it may blur: the template's glass where the phone can, or for the white bar the phone alone ([LocalBlur]). */
+    allowed: Boolean = LocalGlass.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val blurs = LocalGlass.current && backdrop != null && style.blur > 0.dp &&
+    val blurs = allowed && backdrop != null && style.blur > 0.dp &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(
         modifier = modifier

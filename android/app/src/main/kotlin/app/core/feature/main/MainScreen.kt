@@ -38,6 +38,9 @@ import app.core.model.Id
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
+import app.core.ui.components.glassSource
+import app.core.ui.theme.BarIcons
+import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.TabBadge
@@ -71,9 +74,9 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  *
  * A floating bar (neon) lies over the tab: the deck's photo runs under it
  * (the bar then blurs the photo), lists keep [app.core.ui.components.listBottomPadding]
- * free and the deck reads [LocalTabBarSpace]. A docked bar (white) takes
- * its own room under the tab, but for the deck's photo, which runs under it
- * too. Every tab but the deck starts under the
+ * free and the deck reads [LocalTabBarSpace]. A docked bar (white) lies
+ * over the tab too: clear over the deck's photo, frosted glass over the
+ * other tabs. Every tab but the deck starts under the
  * status bar; the deck places its own header.
  *
  * Discover is the deck, Likes the likes list, Chats the conversations
@@ -114,7 +117,11 @@ fun MainRoute(
     val backdrop = rememberGlassBackdrop()
     // The tab in front runs to the bottom of the window, under the bar. The deck of a full-bleed template always
     // does, whatever it shows at the moment: its card must have its size from the first frame it is drawn in.
-    val under = floating || (tab == MainTab.DISCOVER && t.switches.deck == DeckStyle.Bleed)
+    val under = floating || tab != MainTab.DISCOVER || t.switches.deck == DeckStyle.Bleed
+    // What the docked bar's glass blurs on the other tabs: the page itself.
+    val pages = rememberGlassBackdrop()
+    val page = !floating && tab != MainTab.DISCOVER
+    if (!floating && !t.dark) SystemBarsOverride(BarIcons(lightStatus = false, lightNavigation = false, ownNavigationGround = true))
 
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
     val unread by remember(graph) {
@@ -148,7 +155,7 @@ fun MainRoute(
             LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,
         ) {
-            Box(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)) {
+            Box((if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
                 if (tab != MainTab.DISCOVER) ReportDrawn()
                 when (tab) {
@@ -189,7 +196,7 @@ fun MainRoute(
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
             overPhoto = tab == MainTab.DISCOVER && deckPhoto,
-            backdrop = backdrop,
+            backdrop = if (page) pages else backdrop,
         )
     }
 }

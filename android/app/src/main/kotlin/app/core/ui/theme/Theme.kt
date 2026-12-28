@@ -40,6 +40,9 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
  */
 val LocalGlass = compositionLocalOf { false }
 
+/** Whether this phone may blur at all, whatever the template's glass switch says: the white template's one glass, the tab bar. */
+val LocalBlur = compositionLocalOf { false }
+
 /** The template the app draws now: the effective one ([TemplateStore]), following every change at once. */
 @Composable
 fun currentTemplate(): AppTemplate {
@@ -75,11 +78,13 @@ fun AppTheme(
     val reducedMotion = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    val glass = rememberGlassAvailable(context) && template.switches.glass
+    val blur = rememberGlassAvailable(context)
+    val glass = blur && template.switches.glass
     CompositionLocalProvider(
         LocalAppTemplate provides scripted,
         LocalReducedMotion provides reducedMotion,
         LocalGlass provides glass,
+        LocalBlur provides blur,
     ) {
         MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
     }
