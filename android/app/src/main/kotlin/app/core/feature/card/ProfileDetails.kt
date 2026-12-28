@@ -199,8 +199,8 @@ fun ProfileDetailsDialog(
  * rounded, never fading), then report and block as text buttons. The close
  * and «بیشتر» of the first screen stay pinned at the top while it scrolls
  * away ([HeroChrome]); once it has gone, an app bar takes their place with
- * the close, the face, «{name}، {age}» with the badge and «بیشتر» («پیام
- * بده», report and block), so a close is on screen at every scroll position.
+ * the close, the face, «{name}، {age}» with the badge and «بیشتر» (report
+ * and block), so a close is on screen at every scroll position.
  *
  * Pass and like float at the bottom corners (not for a match: [source]
  * [DetailsSource.Match]); a super like goes from the like-a-photo sheet.
@@ -282,7 +282,7 @@ fun ProfileDetails(
     val barHeight = statusTop + DetailsLayout.appBar
     val density = LocalDensity.current
     val photoReport = onReportPhoto?.takeIf { card.photos.isNotEmpty() }
-    val hasMore = writeTo != null || onReport != null || onBlock != null || photoReport != null
+    val hasMore = onReport != null || onBlock != null || photoReport != null
     val onMoreClick: (() -> Unit)? = if (hasMore) {
         {
             morePhoto = null
@@ -456,6 +456,7 @@ fun ProfileDetails(
                 source = source,
                 onPass = onPass,
                 onLike = onLike,
+                onMessage = writeTo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     // The animated insets are read while measuring, so their frames re-measure the row, never recompose the page.
@@ -492,7 +493,6 @@ fun ProfileDetails(
         MoreSheet(
             card = card,
             onDismiss = { more = false },
-            onMessage = writeTo,
             onReport = onReport,
             onBlock = onBlock,
             onReportPhoto = photoReport?.let { report ->
@@ -947,12 +947,13 @@ private fun DetailsBar(card: ProfileCard, number: (Int) -> String, statusTop: Dp
     }
 }
 
-/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck. */
+/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck; writing to them between the two. */
 @Composable
-private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () -> Unit, modifier: Modifier) {
+private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, modifier: Modifier) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             DeckActionButton(DeckAction.Pass, onPass, description = brandString(R.string.deck_action_pass))
+            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage)
             DeckActionButton(
                 DeckAction.Like,
                 onLike,
@@ -962,13 +963,12 @@ private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () ->
     }
 }
 
-/** «بیشتر»: write to them (before a match), report, report the photo in view, block. */
+/** «بیشتر»: report, report the photo in view, block. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MoreSheet(
     card: ProfileCard,
     onDismiss: () -> Unit,
-    onMessage: (() -> Unit)?,
     onReport: (() -> Unit)?,
     onBlock: (() -> Unit)?,
     onReportPhoto: (() -> Unit)? = null,
@@ -977,9 +977,6 @@ private fun MoreSheet(
         Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = DetailsLayout.sheetBottom)) {
             var first = true
             fun divider(): Boolean = (!first).also { first = false }
-            if (onMessage != null) {
-                SettingsRow(brandString(R.string.request_write_to), end = RowEnd.None, divider = divider(), minHeight = DetailsLayout.sheetRow, onClick = { onDismiss(); onMessage() })
-            }
             if (onReport != null) {
                 SettingsRow(brandString(R.string.profile_report, isolate(card.name)), end = RowEnd.None, divider = divider(), minHeight = DetailsLayout.sheetRow, onClick = { onDismiss(); onReport() })
             }

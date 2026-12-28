@@ -54,6 +54,7 @@ object DeckActionTokens {
     val superLike: Dp = 56.dp
     val like: Dp = 68.dp
     val boost: Dp = 48.dp
+    val message: Dp = 56.dp
 }
 
 /**

@@ -94,6 +94,8 @@ import app.core.sync.DeckStatus
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
+import app.core.ui.components.DeckAction
+import app.core.ui.components.DeckActionButton
 import app.core.ui.components.DeckActions
 import app.core.ui.components.PagePhoto
 import app.core.ui.components.PagePhotoLead
@@ -110,6 +112,7 @@ import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.BarIcons
+import app.core.ui.theme.DeckActionTokens
 import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.theme.TabBarStyle
@@ -393,6 +396,17 @@ fun DeckScreen(
                     }
                 }
                 row(Modifier.align(Alignment.BottomCenter).padding(bottom = actionsBottom))
+                // Writing to the person, beside their name (the name block leaves it room).
+                cards.firstOrNull()?.let { top ->
+                    DeckActionButton(
+                        DeckAction.Message,
+                        { actions.writeTo(top) },
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = Space.gutter, bottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions),
+                        backdrop = glass,
+                    )
+                }
             } else {
                 StatusPane(state, number, actions, Modifier.fillMaxSize().padding(top = statusTop + DeckLayout.emptyTop, bottom = LocalTabBarSpace.current ?: navigation))
             }
@@ -445,7 +459,15 @@ fun DeckScreen(
                     // Larger text takes its room from the photo above, never from the lines.
                     Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).heightIn(min = cardInfoMin())) {
                         if (top != null) {
-                            CardInfo(top, number, onPhoto = false, job = true, onOpen = { actions.openDetails(top) })
+                            CardInfo(
+                                top,
+                                number,
+                                onPhoto = false,
+                                job = true,
+                                onOpen = { actions.openDetails(top) },
+                                modifier = Modifier.padding(end = DeckLayout.infoEnd - Space.gutter),
+                            )
+                            DeckActionButton(DeckAction.Message, { actions.writeTo(top) }, Modifier.align(Alignment.CenterEnd))
                         } else {
                             InfoSkeleton()
                         }
@@ -865,6 +887,8 @@ internal object DeckLayout {
     val actionRow = 68.dp
     val actionsGap = 16.dp
     val infoAboveActions = 18.dp
+    /** Beside the name block: the message button, its gap and the gutter. */
+    val infoEnd = Space.gutter + DeckActionTokens.message + 12.dp
     val metaGapOnPhoto = 2.dp
     val cardScrim = 84.dp
     const val CARD_SCRIM_ALPHA = 0.7f

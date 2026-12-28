@@ -279,6 +279,24 @@ class LikesScreenTest {
     }
 
     @Test
+    fun theOpenProfileOffersAMessageExceptToSomeoneWhoLikedTheAccount() {
+        val write = "Message them"
+        val open = LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true, details = ScreenTestData.negar)
+        val source = androidx.compose.runtime.mutableStateOf(LikesSource.Explore)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    LikesScreen(open.copy(source = source.value), ScreenTestData.catalog, 300, actions)
+                }
+            }
+        }
+        compose.onNode(hasContentDescription(write) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        source.value = LikesSource.Likes
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription(write) and hasAnyAncestor(isDialog())).assertDoesNotExist()
+    }
+
+    @Test
     fun theOpenProfileCanBeBlockedAfterAConfirmation() {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true, details = ScreenTestData.negar))
         compose.onNodeWithContentDescription("More").performClick()
