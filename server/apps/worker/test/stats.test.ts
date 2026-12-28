@@ -427,7 +427,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
   });
 
   it('nets an LTV window of the payments and refunds before its last day only, and marks a window computed without a payment (0064)', async () => {
-    const K = statsAddDays(today, -260);
+    // Older than any cohort the rollups above reach (up to 178 + 90 days back): a window is written once.
+    const K = statsAddDays(today, -280);
     const { at, account, purchase, event } = await depthSeed(K);
     const payer = await account(1);
     await account(3);
