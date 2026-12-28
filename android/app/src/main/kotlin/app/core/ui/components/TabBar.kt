@@ -122,7 +122,7 @@ fun AppTabBar(
         val style = if (overPhoto) {
             GlassStyle(t.colors.tabbarFillPhoto, t.colors.tabbarFillPhoto, 0.dp)
         } else {
-            GlassStyle(t.colors.tabbarFill.copy(alpha = FROST_FILL), t.colors.tabbarFill.copy(alpha = if (backdrop == null) 1f else FROST_FALLBACK), FrostBlur)
+            GlassStyle(t.colors.tabbarFill.copy(alpha = FROST_FILL), t.colors.tabbarFill.copy(alpha = if (backdrop == null) 1f else FROST_FALLBACK), FrostBlur, ground = t.colors.bg)
         }
         GlassBox(RectangleShape, style, modifier.fillMaxWidth(), backdrop, allowed = LocalBlur.current) {
             Column(
@@ -136,9 +136,10 @@ fun AppTabBar(
 }
 
 // The docked bar's frost: how much of its fill lies over the blurred page (dark photos under it keep the labels readable).
-private const val FROST_FILL = 0.76f
+private const val FROST_FILL = 0.64f
 private const val FROST_FALLBACK = 0.95f
 private const val FROST_LINE = 0.6f
+private const val FROST_LABEL = 0.76f
 private val FrostBlur = 24.dp
 
 /**
@@ -212,7 +213,7 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
         selected -> c.tabActiveColor
         overPhoto -> c.tabColorPhoto
         // Darker on the frost than on a solid bar: a dark photo may be under it.
-        t.switches.tabBar == TabBarStyle.Docked -> c.text2
+        t.switches.tabBar == TabBarStyle.Docked -> c.text.copy(alpha = FROST_LABEL)
         else -> c.tabColor
     }
     val badgeText = when (val b = tab.badge) {

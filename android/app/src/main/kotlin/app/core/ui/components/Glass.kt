@@ -123,6 +123,8 @@ data class GlassStyle(
     val blur: Dp,
     val stroke: Color? = null,
     val shadow: List<ShadowLayer> = emptyList(),
+    /** Drawn under the blur where the source has clear parts (a list with no ground of its own): without it the sharp source would show through them. */
+    val ground: Color? = null,
 ) {
     companion object {
         /** Header buttons on photos (`--glass-*`). */
@@ -344,6 +346,7 @@ internal class GlassBlurNode(
                 recorded = key
                 GlassStats.blurRecordings++
             }
+            style.ground?.let { drawOutline(outline, it) }
             clipPath(outlines.path()) {
                 translate(-margin, -margin) { drawLayer(blurLayer) }
             }
