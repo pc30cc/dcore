@@ -1824,11 +1824,8 @@ class ScreenTourTest {
         waitFor(card, timeoutMs = 20_000)
         compose.onAllNodes(card)[0].performCustomAccessibilityActionWithLabel(details)
         waitFor(isDialog())
-        // "Write to them" is in the profile's overflow sheet.
-        val more = hasContentDescription(str(R.string.profile_view_more)) and hasClickAction() and hasAnyAncestor(isDialog())
-        waitFor(more)
-        compose.onAllNodes(more)[0].performClick()
-        val write = hasLabel(str(R.string.request_write_to)) and hasClickAction()
+        // "Write to them" is between pass and like on the profile.
+        val write = hasLabel(str(R.string.request_write_to)) and hasClickAction() and hasAnyAncestor(isDialog())
         waitFor(write, unmerged = false)
         compose.onNode(write).performClick()
         waitFor(hasText(str(R.string.request_send_hint)), timeoutMs = 10_000)
