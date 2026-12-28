@@ -1,8 +1,8 @@
 package app.core.ui.components
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.Image
 import androidx.annotation.DrawableRes
 import app.core.i18n.brandString
@@ -89,25 +89,27 @@ private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, @
     }
 }
 
-/** The photograph over an empty page's words: upright, rounded, no more than the page is wide. Nothing to read out. */
+/** The photograph over an empty page's words: upright, rounded, smaller on a short screen so the words stay in view. Nothing to read out. */
 @Composable
 fun EmptyPhoto(@DrawableRes photo: Int, modifier: Modifier = Modifier) {
+    val height = minOf(EMPTY_PHOTO_HEIGHT, LocalConfiguration.current.screenHeightDp.dp * EMPTY_PHOTO_SHARE)
     Image(
         painterResource(photo),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier
             .padding(bottom = Space.lg)
-            .widthIn(max = EMPTY_PHOTO_WIDTH)
-            .fillMaxWidth()
-            .aspectRatio(EMPTY_PHOTO_ASPECT)
+            .size(height * EMPTY_PHOTO_ASPECT, height)
             .clip(RoundedCornerShape(EMPTY_PHOTO_CORNER)),
     )
 }
 
-private val EMPTY_PHOTO_WIDTH = 232.dp
+private val EMPTY_PHOTO_HEIGHT = 300.dp
 private val EMPTY_PHOTO_CORNER = 32.dp
 private const val EMPTY_PHOTO_ASPECT = 4f / 5f
+
+/** The most of the screen's height the photo takes. */
+private const val EMPTY_PHOTO_SHARE = 0.34f
 
 /**
  * The shape of what is loading (`--skeleton`), swept by `--skeleton-hi`
