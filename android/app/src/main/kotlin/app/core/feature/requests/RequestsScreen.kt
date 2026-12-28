@@ -261,6 +261,7 @@ fun RequestsScreen(
  * It closes once the message has left its box.
  */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun RequestSheet(request: MessageRequest, mine: Boolean, onDismiss: () -> Unit, onOpenChat: (Id) -> Unit) {
     val graph = LocalAppGraph.current
     val vm: RequestsViewModel = viewModel(key = "sheet") { RequestsViewModel(graph.chat.sync) }

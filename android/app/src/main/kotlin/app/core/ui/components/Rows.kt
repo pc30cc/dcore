@@ -313,5 +313,5 @@ fun ConversationRow(
 private val ROW_TICKS = 17.dp
 
 /** The list's avatar and its gap to the text: the divider starts after them. */
-private val CONVERSATION_AVATAR = 48dp
-private val CONVERSATION_GAP = 12dp
+private val CONVERSATION_AVATAR = 48.dp
+private val CONVERSATION_GAP = 12.dp
