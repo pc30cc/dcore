@@ -108,7 +108,9 @@ import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.BarIcons
 import app.core.ui.theme.DeckStyle
+import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.theme.Space
 import java.time.Instant
 import java.io.File
@@ -365,6 +367,8 @@ fun DeckScreen(
     Box(modifier.fillMaxSize().background(t.colors.bg)) {
         if (bleed) {
             if (deckUp) {
+                // The clock and the battery sit on the photo's dark top: light, on a light template too.
+                if (cards.isNotEmpty()) SystemBarsOverride(BarIcons(lightStatus = true, lightNavigation = t.dark))
                 if (cards.isEmpty()) {
                     // Not a glass source: each frame of the sweep would re-render every blur drawn over it.
                     CardSkeleton(Modifier.fillMaxSize())

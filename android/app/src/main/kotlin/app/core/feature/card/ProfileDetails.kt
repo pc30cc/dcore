@@ -178,7 +178,6 @@ fun ProfileDetailsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        DialogBarIcons()
         ProfileDetails(
             card, catalog, source, onDismiss, onPass, onLike, onSuperlike, onLikeItem,
             onMessage = onMessage, onReport = onReport, onBlock = onBlock, notice = notice, onNoticeShown = onNoticeShown,
@@ -331,6 +330,8 @@ fun ProfileDetails(
                     list.firstVisibleItemScrollOffset > with(density) { (viewport - handover).toPx() }
             }
         }
+        // On the photo the clock and the battery are light; on the page under it they follow the template again.
+        DialogBarIcons(onDarkTop = bleed && !heroGone)
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),

@@ -301,7 +301,7 @@ object Templates {
             template = "white",
             scheme = Scheme.Light,
             tabBar = TabBarStyle.Docked,
-            deck = DeckStyle.Card,
+            deck = DeckStyle.Bleed,
             hero = HeroStyle.Framed,
             glass = false,
             glow = false,

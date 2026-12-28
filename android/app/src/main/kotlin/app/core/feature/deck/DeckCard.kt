@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -128,7 +129,8 @@ fun DeckCardFace(
     }
 
     val currentPage = rememberUpdatedState(::page)
-    val shape = RoundedCornerShape(t.radii.photo)
+    // Edge to edge the photo has no corners to round.
+    val shape = if (bleed) RectangleShape else RoundedCornerShape(t.radii.photo)
     val item = media.getOrNull(index)
     val clip = (item as? CardMedia.Clip)?.let { video?.takeIf { state -> state.video == it.video } ?: rememberCardVideoState(card.id, it.video) }
     val playing = if (clip != null) {
