@@ -147,6 +147,7 @@ import app.core.model.PlanStatus
 import app.core.model.ReportContext
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
+import app.core.model.RequestBox
 import app.core.model.ReviewState
 import app.core.model.SettingsPatch
 import app.core.model.TicketStatus
@@ -156,7 +157,6 @@ import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.net.SampleSocial
 import app.core.push.CallNotifications
-import app.core.model.RequestBox
 import app.core.push.OpenTarget
 import app.core.store.BillingUnavailableReason
 import app.core.store.SampleBilling

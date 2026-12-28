@@ -466,9 +466,9 @@ class ChatScreenTest {
     }
 
     @Test
-    fun typingShowsAsABubbleAndNotInTheHeader() {
+    fun typingShowsAsABubbleAndInTheHeader() {
         show(thread(listOf(row(1, mine = false, body = "Hey"))).copy(typing = true))
-        compose.onNodeWithText("typing…").assertDoesNotExist()
+        compose.onNodeWithText("typing…").assertIsDisplayed()
         compose.onNodeWithContentDescription("\u2068Negar\u2069 is typing").assertIsDisplayed()
     }
 
