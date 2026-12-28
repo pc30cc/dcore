@@ -154,6 +154,18 @@ fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? 
 
 private val JUST_NOW: java.time.Duration = java.time.Duration.ofMinutes(1)
 
+/** A chat's time in the list, as messengers write it: the time today, «دیروز», the weekday within the week, else a short date. */
+@Composable
+internal fun chatTime(clock: ChatClockText, at: Instant, today: LocalDate): String {
+    val date = clock.date(at)
+    return when {
+        !date.isBefore(today) -> clock.time(at)
+        date == today.minusDays(1) -> brandString(R.string.chat_day_yesterday)
+        date.isAfter(today.minusDays(7)) -> clock.weekday(date)
+        else -> clock.shortDay(date)
+    }
+}
+
 /**
  * «نوبت توئه»: the other person wrote last (words, a photo, a voice message,
  * a GIF or a like with a note; not a call line, a reaction or an unsend), the

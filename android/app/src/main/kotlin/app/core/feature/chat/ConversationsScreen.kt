@@ -174,7 +174,7 @@ fun ConversationsScreen(
                 val search = query.takeIf { searching }?.trim().orEmpty()
                 val rows = remember(state, search, unreadOnly, searching) { chatRows(state, search, unreadOnly && !searching) }
                 if (rows.isNotEmpty() || search.isBlank()) {
-                    ConversationList(rows, state, actions, today, now, unreadOnly = unreadOnly && !searching)
+                    ConversationList(rows, state, actions, today, unreadOnly = unreadOnly && !searching)
                 } else {
                     // The name may be on a page not read yet: read on (each page asks for the next) until it shows or none is left.
                     LaunchedEffect(search, state.conversations.size) { actions.nearEnd() }
@@ -365,7 +365,7 @@ internal fun searchFold(text: String): String =
     Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(MARKS, "").replace('ı', 'i')
 
 @Composable
-private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, now: Instant, unreadOnly: Boolean) {
+private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, unreadOnly: Boolean) {
     val list = rememberLazyListState()
     LaunchedEffect(list, rows.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -388,10 +388,10 @@ private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, a
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
             when (row) {
-                is ChatRow.Talk -> ConversationItem(row.conversation, state.me, state.own, typing = row.conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
+                is ChatRow.Talk -> ConversationItem(row.conversation, state.me, state.own, typing = row.conversation.id in state.typing, clock = clock, today = today, divider = index > 0) {
                     actions.open(row.conversation.id)
                 }
-                is ChatRow.First -> FirstMessageItem(row.talk, row.talk.unread(state.seenFirsts), clock, today, now, divider = index > 0) { actions.openFirst(row.talk.peer.id) }
+                is ChatRow.First -> FirstMessageItem(row.talk, row.talk.unread(state.seenFirsts), clock, today, divider = index > 0) { actions.openFirst(row.talk.peer.id) }
             }
         }
     }
@@ -399,12 +399,12 @@ private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, a
 
 /** First messages as a chat like any other: theirs count as unread until looked at, the account's own has one check. */
 @Composable
-private fun FirstMessageItem(talk: FirstTalk, unread: Int, clock: ChatClockText, today: LocalDate, now: Instant, divider: Boolean, onClick: () -> Unit) {
+private fun FirstMessageItem(talk: FirstTalk, unread: Int, clock: ChatClockText, today: LocalDate, divider: Boolean, onClick: () -> Unit) {
     val number = rememberNumbers()
     val peer = talk.peer
     val mine = talk.lastIsMine
     val text = isolate(talk.last.body.lineSequence().firstOrNull().orEmpty())
-    val time = listTime(clock, talk.last.at, today, now)
+    val time = chatTime(clock, talk.last.at, today)
     val description = buildList {
         add(peer.name)
         if (peer.verified) add(brandString(R.string.deck_verified))
@@ -438,7 +438,6 @@ private fun ConversationItem(
     typing: Boolean,
     clock: ChatClockText,
     today: LocalDate,
-    now: Instant,
     divider: Boolean,
     onClick: () -> Unit,
 ) {
@@ -448,7 +447,7 @@ private fun ConversationItem(
     val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked, named = false) ?: brandString(R.string.chats_new_match)
     // What TalkBack reads: a call's length in words ("12 minutes, 34 seconds"), not the short units shown.
     val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true, liked = liked) ?: preview
-    val time = listTime(clock, conversation.lastMessage?.at ?: conversation.createdAt, today, now)
+    val time = chatTime(clock, conversation.lastMessage?.at ?: conversation.createdAt, today)
     val separator = brandString(R.string.chat_list_separator)
     val turn = if (!typing && isMyTurn(conversation)) brandString(R.string.chat_your_turn) else null
     val description = buildList {

@@ -175,6 +175,24 @@ class FirstChatTest {
     }
 
     @Test
+    fun theListsTimeIsTheHourThenTheDay() {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        var texts = emptyList<String>()
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val clock = rememberChatClock()
+                texts = listOf(0L, 1L, 3L).map { chatTime(clock, today.minusDays(it).atTime(12, 5).atZone(zone).toInstant(), today) } +
+                    clock.weekday(today.minusDays(3))
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(true, texts[0].startsWith("12:05"))
+        assertEquals("Yesterday", texts[1])
+        assertEquals(texts[3], texts[2])
+    }
+
+    @Test
     fun lastSeenNamesTheDay() {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
