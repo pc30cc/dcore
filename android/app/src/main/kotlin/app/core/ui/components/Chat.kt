@@ -6,23 +6,36 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import kotlin.math.ceil
 
 /**
  * A chat bubble (`--type-body`, `--r-bubble`, at most 286 dp) on a row of its
@@ -122,6 +135,68 @@ object BubbleSide {
 fun ChatBubbleMeta(text: String, mine: Boolean, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     Text(text, style = t.type.caption, color = if (mine) t.colors.onBubbleOut2 else t.colors.text3, modifier = modifier)
+}
+
+/** How far an own message got: on its way, sent (one check), on their phone (two), read (two, coloured). */
+enum class BubbleTicks { Waiting, Sent, Delivered, Read }
+
+/** A message's time in the bubble's end corner, with its [ticks] when it is the account's own, as messengers draw it. */
+@Composable
+fun BubbleTime(time: String, mine: Boolean, ticks: BubbleTicks?, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val quiet = if (mine) t.colors.onBubbleOut2 else t.colors.text3
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(time, style = t.type.caption, color = quiet, maxLines = 1)
+        if (ticks != null) {
+            Icon(
+                when (ticks) {
+                    BubbleTicks.Waiting -> AppIcons.Clock
+                    BubbleTicks.Sent -> AppIcons.Check
+                    else -> AppIcons.CheckDouble
+                },
+                contentDescription = null,
+                tint = if (ticks == BubbleTicks.Read) READ_TICKS else quiet,
+                modifier = Modifier.size(if (ticks == BubbleTicks.Waiting) 12.dp else 16.dp).testTag(ticksTag(ticks)),
+            )
+        }
+    }
+}
+
+/** A bubble's ticks, for tests. */
+fun ticksTag(ticks: BubbleTicks): String = "chat.ticks.${ticks.name.lowercase()}"
+
+/** The two checks of a read message, on `--bubble-out`. */
+private val READ_TICKS = Color(0xFF8BE4FF)
+
+/**
+ * A bubble's words with [end] (its time) on the last line while it fits there,
+ * under them otherwise. It fits only beside words that read the way the
+ * screen does: English in a Persian thread ends where the time stands.
+ */
+@Composable
+fun BubbleWords(text: String, style: TextStyle, color: Color, end: @Composable () -> Unit) {
+    val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Layout(content = {
+        Text(text, style = style, color = color, onTextLayout = { laidOut[0] = it })
+        Box { end() }
+    }) { (wordsOf, endOf), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val words = wordsOf.measure(loose)
+        val time = endOf.measure(loose)
+        val lines = laidOut[0]
+        val beside = lines?.let {
+            val last = it.lineCount - 1
+            val rtl = it.getParagraphDirection(it.getLineStart(last)) == ResolvedTextDirection.Rtl
+            val needs = ceil(it.getLineRight(last) - it.getLineLeft(last)).toInt() + 10.dp.roundToPx() + time.width
+            needs.takeIf { n -> rtl == (layoutDirection == LayoutDirection.Rtl) && n <= constraints.maxWidth }
+        }
+        val width = maxOf(words.width, beside ?: time.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = if (beside != null) maxOf(words.height, time.height) + 2.dp.roundToPx() else words.height + time.height
+        layout(width, height) {
+            words.placeRelative(0, 0)
+            time.placeRelative(width - time.width, height - time.height)
+        }
+    }
 }
 
 /** A system line in a chat («۳ روز پیش مچ شدین», «امروز»): centred, `--type-caption`, `--text-3`; no chip, no icon. */

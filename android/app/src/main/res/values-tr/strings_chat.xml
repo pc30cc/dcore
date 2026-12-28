@@ -94,9 +94,6 @@
     <string name="chat_status_sent">Gönderildi</string>
     <string name="chat_status_delivered">İletildi</string>
     <string name="chat_status_read">Görüldü</string>
-    <string name="chat_meta_sent">%1$s, gönderildi</string>
-    <string name="chat_meta_delivered">%1$s, iletildi</string>
-    <string name="chat_meta_seen">%1$s, görüldü</string>
     <string name="chat_not_sent">Gönderilemedi. Seçenekler için dokun.</string>
     <string name="chat_not_sent_refused">Gönderilemedi: bu mesaj topluluk kurallarına aykırı.</string>
     <string name="chat_not_sent_expired">Gönderilemedi. Tekrar denemek için dokun.</string>

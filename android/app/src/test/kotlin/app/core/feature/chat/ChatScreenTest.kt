@@ -64,6 +64,8 @@ import app.core.model.MessageKind
 import app.core.model.ReportReason
 import app.core.realtime.RealtimeHealth
 import app.core.sync.ChatMessage
+import app.core.ui.components.BubbleTicks
+import app.core.ui.components.ticksTag
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
@@ -327,9 +329,8 @@ class ChatScreenTest {
     }
 
     @Test
-    fun onlyTheNewestOwnMessageSaysWhenItWentAndHowFarItGot() {
-        // First was read, Second (the newest of yours) only delivered: the meta under Second says so,
-        // and First carries none (TalkBack still reads each one's state).
+    fun everyOwnMessageCarriesItsTimeAndHowFarItGotInTicks() {
+        // First was read, Second (the newest of yours) only delivered; TalkBack reads each one's state.
         val rows = listOf(row(102, mine = true, body = "Second", at = minutesAgo(3)), row(101, mine = true, body = "First", at = minutesAgo(4)))
         var state by mutableStateOf(thread(rows, conversation = conversation(peerReadId = "101", peerDeliveredId = "102")))
         compose.setContent {
@@ -339,18 +340,18 @@ class ChatScreenTest {
                 }
             }
         }
-        val delivered = compose.onNodeWithTag(metaTag(Delivery.Delivered), useUnmergedTree = true).fetchSemanticsNode()
-        val text = delivered.config[SemanticsProperties.Text].joinToString { it.text }
-        // The visible line is the spec's "{time}, delivered" (lower case after the comma).
-        assertTrue(text, text.endsWith(", delivered"))
-        compose.onAllNodesWithTag(metaTag(Delivery.Read), useUnmergedTree = true).assertCountEquals(0)
+        fun ticks(which: BubbleTicks, count: Int) =
+            compose.onAllNodesWithTag(ticksTag(which), useUnmergedTree = true).assertCountEquals(count)
+        ticks(BubbleTicks.Read, 1)
+        ticks(BubbleTicks.Delivered, 1)
+        compose.onNodeWithTag(metaTag(Delivery.Delivered), useUnmergedTree = true).assertIsDisplayed()
         compose.onNode(bubble("You, First", ", Seen")).assertIsDisplayed()
 
-        // Once the newest is read, its line says «seen».
+        // Once the newest is read, both are.
         state = thread(rows, conversation = conversation(peerReadId = "102", peerDeliveredId = "102"))
         compose.waitForIdle()
-        val seen = compose.onNodeWithTag(metaTag(Delivery.Read), useUnmergedTree = true).fetchSemanticsNode()
-        assertTrue(seen.config[SemanticsProperties.Text].joinToString { it.text }.endsWith(", seen"))
+        ticks(BubbleTicks.Read, 2)
+        ticks(BubbleTicks.Delivered, 0)
     }
 
     @Test
@@ -750,7 +751,7 @@ class ChatScreenTest {
                 }
             }
         }
-        // No line in the thread offers the plans; your newest message's «delivered» does.
+        // No line in the thread offers the plans; your newest message's ticks do.
         compose.onNodeWithText("See when it's read").assertDoesNotExist()
         compose.onNodeWithTag(metaTag(Delivery.Delivered), useUnmergedTree = true).performClick()
         assertEquals(listOf(app.core.feature.paywall.PaywallRequest.Plans(app.core.feature.paywall.PaywallEntry.READ_RECEIPTS)), opened)
@@ -776,7 +777,7 @@ class ChatScreenTest {
                 }
             }
         }
-        // The other phone is off: the newest says «sent», and that line is the way to the plans.
+        // The other phone is off: the newest has one check, and that is the way to the plans.
         compose.onNodeWithTag(metaTag(Delivery.Sent), useUnmergedTree = true).performClick()
         assertEquals(listOf(app.core.feature.paywall.PaywallRequest.Plans(app.core.feature.paywall.PaywallEntry.READ_RECEIPTS)), opened)
     }

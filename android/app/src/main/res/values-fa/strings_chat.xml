@@ -94,9 +94,6 @@
     <string name="chat_status_sent">فرستاده شد</string>
     <string name="chat_status_delivered">رسید</string>
     <string name="chat_status_read">دیده شد</string>
-    <string name="chat_meta_sent">%1$s، فرستاده شد</string>
-    <string name="chat_meta_delivered">%1$s، رسید</string>
-    <string name="chat_meta_seen">%1$s، دیده شد</string>
     <string name="chat_not_sent">فرستاده نشد. برای گزینه‌ها بزن.</string>
     <string name="chat_not_sent_refused">فرستاده نشد: این پیام با قوانین جور نیست.</string>
     <string name="chat_not_sent_expired">فرستاده نشد. دوباره امتحان کن.</string>

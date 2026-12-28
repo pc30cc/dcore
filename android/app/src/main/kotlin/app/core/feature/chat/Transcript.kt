@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -86,8 +87,10 @@ import app.core.sync.ChatErrors
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.BUBBLE_MAX
 import app.core.ui.components.BubbleSide
+import app.core.ui.components.BubbleTicks
+import app.core.ui.components.BubbleTime
+import app.core.ui.components.BubbleWords
 import app.core.ui.components.ChatBubbleFrame
-import app.core.ui.components.ChatBubbleMeta
 import app.core.ui.components.ChatSystemLine
 import app.core.ui.components.IconButtonKind
 import app.core.ui.components.TextAction
@@ -271,13 +274,7 @@ private fun BubbleRow(
         else -> null
     }
     val actionsLabel = brandString(R.string.chat_message_actions)
-    val metaText = when {
-        unsent || failed || item.delivery == Delivery.Confirm -> null
-        item.delivery == Delivery.Pending -> brandString(R.string.chat_status_sending)
-        meta -> metaLine(time, item.delivery)
-        else -> null
-    }
-    // Read receipts are the plan's: the newest message's «رسید» opens the plans, nothing in the thread says so.
+    // Read receipts are the plan's: the newest message's ticks open the plans, nothing in the thread says so.
     val paywall = app.core.feature.paywall.LocalPaywall.current
     val seeRead = brandString(R.string.chat_read_receipts_upsell)
     val metaClick = if (meta && state.readReceiptsLocked && (item.delivery == Delivery.Delivered || item.delivery == Delivery.Sent)) {
@@ -314,8 +311,15 @@ private fun BubbleRow(
                         customActions = listOf(CustomAccessibilityAction(actionsLabel) { onSheet(ChatSheet.Message(item)); true })
                     },
             ) {
-                BubbleContent(item, content, mine, playback, photoAttempt) { actions.togglePlay(message) }
-                if (metaText != null) ChatBubbleMeta(metaText, mine, metaClick.testTag(metaTag(item.delivery)))
+                val timed = !unsent && !failed && item.delivery != Delivery.Confirm
+                val ends: (@Composable () -> Unit)? = if (timed) {
+                    { BubbleTime(time, mine, ticks(item.delivery), if (meta) metaClick.testTag(metaTag(item.delivery)) else Modifier) }
+                } else {
+                    null
+                }
+                val words = bubbleWords(item)
+                BubbleContent(item, content, mine, playback, photoAttempt, ends) { actions.togglePlay(message) }
+                if (ends != null && !words) Box(Modifier.align(Alignment.End)) { ends() }
             }
             if (item.reactions.isNotEmpty() && !unsent) {
                 Text(
@@ -360,17 +364,23 @@ private fun BubbleRow(
     }
 }
 
-/** Your newest message's line: «۱۸:۲۵، دیده شد» / "6:25 PM, seen" (the time alone for any other state). */
-@Composable
-private fun metaLine(time: String, delivery: Delivery?): String = when (delivery) {
-    Delivery.Sent -> brandString(R.string.chat_meta_sent, time)
-    Delivery.Delivered -> brandString(R.string.chat_meta_delivered, time)
-    Delivery.Read -> brandString(R.string.chat_meta_seen, time)
-    else -> time
+private fun ticks(delivery: Delivery?): BubbleTicks? = when (delivery) {
+    Delivery.Pending -> BubbleTicks.Waiting
+    Delivery.Sent -> BubbleTicks.Sent
+    Delivery.Delivered -> BubbleTicks.Delivered
+    Delivery.Read -> BubbleTicks.Read
+    else -> null
+}
+
+/** Whether the bubble ends in words, whose last line carries the time ([BubbleWords]). */
+private fun bubbleWords(item: ChatItem.Bubble): Boolean = item.unsent == null && when (item.message.kind) {
+    MessageKind.Text -> true
+    MessageKind.LikeNote -> !item.message.body.isNullOrBlank()
+    else -> false
 }
 
 @Composable
-private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, playback: VoicePlayback?, photoAttempt: Int, onPlay: () -> Unit) {
+private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, playback: VoicePlayback?, photoAttempt: Int, ends: (@Composable () -> Unit)?, onPlay: () -> Unit) {
     val t = AppTheme.template
     val message = item.message
     // What people write takes its own direction: English in a Persian thread reads left to right, and the other way round.
@@ -379,14 +389,14 @@ private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, 
         item.unsent == Unsent.Removed -> Placeholder(brandString(R.string.chat_removed), content)
         item.unsent == Unsent.BySender -> Placeholder(brandString(if (mine) R.string.chat_unsent_mine else R.string.chat_unsent_theirs), content)
         else -> when (message.kind) {
-            MessageKind.Text -> Text(message.body.orEmpty(), style = body, color = content)
+            MessageKind.Text -> Words(message.body.orEmpty(), body, content, ends)
             // The note, under the quote of what was liked when it is the reader's own answer or photo
             // (`.qbox`; [ChatItem.Bubble.liked]). TalkBack hears that it was a like's note.
             MessageKind.LikeNote -> Column {
                 item.liked?.let { LikedQuoteBox(it, content) }
                 val note = message.body?.takeIf { it.isNotBlank() }
                 if (note != null) {
-                    Text(note, style = body, color = content)
+                    Words(note, body, content, ends)
                 } else {
                     Text(brandString(likeNoteLabel(mine, item.liked)), style = body, color = content)
                 }
@@ -419,6 +429,11 @@ private fun BubbleContent(item: ChatItem.Bubble, content: Color, mine: Boolean, 
             else -> Placeholder(brandString(R.string.chat_unknown), content)
         }
     }
+}
+
+@Composable
+private fun Words(text: String, style: TextStyle, color: Color, ends: (@Composable () -> Unit)?) {
+    if (ends == null) Text(text, style = style, color = color) else BubbleWords(text, style, color, ends)
 }
 
 /**
@@ -536,7 +551,7 @@ private fun Placeholder(text: String, content: Color) {
     Text(text, style = AppTheme.template.type.bodySm, fontStyle = FontStyle.Italic, color = content)
 }
 
-/** A bubble's meta line, for tests: by its delivery state. */
+/** The newest own bubble's time and ticks, for tests: by its delivery state. */
 internal fun metaTag(delivery: Delivery?): String = "chat.meta.${delivery?.name?.lowercase() ?: "none"}"
 
 @Composable

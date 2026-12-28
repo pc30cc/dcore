@@ -99,9 +99,6 @@
     <string name="chat_status_sent">Sent</string>
     <string name="chat_status_delivered">Delivered</string>
     <string name="chat_status_read">Seen</string>
-    <string name="chat_meta_sent">%1$s, sent</string>
-    <string name="chat_meta_delivered">%1$s, delivered</string>
-    <string name="chat_meta_seen">%1$s, seen</string>
     <string name="chat_not_sent">Not sent. Tap for options.</string>
     <string name="chat_not_sent_refused">Not sent: this message goes against the community guidelines.</string>
     <string name="chat_not_sent_expired">Not sent. Tap to try again.</string>
