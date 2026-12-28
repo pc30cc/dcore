@@ -1,9 +1,5 @@
 package app.core.feature.profile
 
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import app.core.model.RealtimeEvent
-import kotlinx.coroutines.flow.filterIsInstance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -67,6 +65,7 @@ import app.core.model.Entitlements
 import app.core.model.FieldDef
 import app.core.model.Me
 import app.core.model.PlanKey
+import app.core.model.RealtimeEvent
 import app.core.model.WalletItem
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.Avatar
@@ -88,6 +87,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.HeroStyle
 import app.core.ui.theme.Space
+import kotlinx.coroutines.flow.filterIsInstance
 
 /**
  * The Profile tab (m16): the account as its holder sees it, by the

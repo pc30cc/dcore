@@ -1,8 +1,7 @@
 package app.core.feature.deck
 
-import app.core.ui.components.EmptyPhoto
-import androidx.annotation.DrawableRes
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +96,7 @@ import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.DeckActions
+import app.core.ui.components.EmptyPhoto
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.IconButtonKind
 import app.core.ui.components.LocalTabBarSpace
