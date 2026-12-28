@@ -174,16 +174,18 @@ fun AuthRoute() {
             label = "authStage",
         ) { stage ->
             when (stage) {
-                AuthStage.Welcome -> WelcomeScreen(
-                    pictures = pictures,
-                    onSignUp = model::continueWithPhone,
-                    onSignIn = model::continueWithPhone,
-                    enabled = !state.googleBusy,
-                    intro = intro,
-                ) {
-                    LegalLine()
+                AuthStage.Welcome -> SignUpTheme {
+                    WelcomeScreen(
+                        pictures = pictures,
+                        onSignUp = model::continueWithPhone,
+                        onSignIn = model::continueWithPhone,
+                        enabled = !state.googleBusy,
+                        intro = intro,
+                    ) {
+                        LegalLine()
+                    }
                 }
-                AuthStage.Privacy -> PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy)
+                AuthStage.Privacy -> SignUpTheme { PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy) }
                 AuthStage.Phone -> SignUpTheme { PhoneStep(state, model, language, support) }
                 AuthStage.Code -> SignUpTheme { CodeStep(state, model, language, onHelp = { help = true }, support = support) }
             }

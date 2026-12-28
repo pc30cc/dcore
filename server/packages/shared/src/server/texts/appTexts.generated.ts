@@ -876,6 +876,7 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   privacy_deletion_body: {"g":"auth","main":{"en":"Your profile goes at once, the rest within 30 days.","fa":"پروفایل همون لحظه می‌ره؛ بقیه تا ۳۰ روز پاک می‌شه.","tr":"Profilin hemen kalkar, gerisi 30 gün içinde silinir."}},
   privacy_deletion_title: {"g":"auth","main":{"en":"Deleting your account","fa":"حذف حساب","tr":"Hesabı silme"}},
   privacy_full: {"g":"auth","main":{"en":"Full privacy policy","fa":"متن کامل حریم خصوصی","tr":"Gizlilik politikasının tamamı"}},
+  privacy_kicker: {"g":"auth","main":{"en":"Rest easy","fa":"خیالت راحت","tr":"İçin rahat olsun"}},
   privacy_only_us: {"g":"auth","main":{"en":"Only with us","fa":"فقط پیش ما","tr":"Sadece bizde"}},
   privacy_only_us_1: {"g":"auth","main":{"en":"Phone number","fa":"شماره موبایل","tr":"Telefon numarası"},"play":{"en":"Phone number or Google account","fa":"شماره موبایل یا حساب گوگل","tr":"Telefon numarası veya Google hesabı"}},
   privacy_only_us_2: {"g":"auth","main":{"en":"Birthday","fa":"تاریخ تولد","tr":"Doğum tarihi"}},

@@ -31,6 +31,7 @@
     <string name="auth_code_expired">کد منقضی شد.</string>
     <string name="auth_code_locked">کد اشتباه زیاد زدی.</string>
     <string name="privacy_title">حریم خصوصی</string>
+    <string name="privacy_kicker">خیالت راحت</string>
     <string name="privacy_photos_title">عکس‌ها</string>
     <string name="privacy_photos_body">قبل از نمایش بررسی می‌شن و اطلاعات مکانشون پاک می‌شه.</string>
     <string name="privacy_accept">قبول دارم</string>

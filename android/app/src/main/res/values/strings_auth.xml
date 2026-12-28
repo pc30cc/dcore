@@ -31,6 +31,7 @@
     <string name="auth_code_expired">That code expired.</string>
     <string name="auth_code_locked">Too many wrong codes.</string>
     <string name="privacy_title">Privacy</string>
+    <string name="privacy_kicker">Rest easy</string>
     <string name="privacy_photos_title">Photos</string>
     <string name="privacy_photos_body">Reviewed before anyone sees them, location data removed.</string>
     <string name="privacy_accept">I agree</string>

@@ -31,6 +31,7 @@
     <string name="auth_code_expired">Kodun süresi doldu.</string>
     <string name="auth_code_locked">Çok fazla yanlış kod.</string>
     <string name="privacy_title">Gizlilik</string>
+    <string name="privacy_kicker">İçin rahat olsun</string>
     <string name="privacy_photos_title">Fotoğraflar</string>
     <string name="privacy_photos_body">Gösterilmeden önce incelenir, konum bilgisi silinir.</string>
     <string name="privacy_accept">Kabul ediyorum</string>
