@@ -45,6 +45,7 @@ import app.core.ui.components.TabItem
 import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.TabBarStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -111,8 +112,9 @@ fun MainRoute(
     var barHeight by remember { mutableStateOf(0.dp) }
     var deckPhoto by remember { mutableStateOf(false) }
     val backdrop = rememberGlassBackdrop()
-    // The tab in front runs to the bottom of the window, under the bar.
-    val under = floating || (tab == MainTab.DISCOVER && deckPhoto)
+    // The tab in front runs to the bottom of the window, under the bar. The deck of a full-bleed template always
+    // does, whatever it shows at the moment: its card must have its size from the first frame it is drawn in.
+    val under = floating || (tab == MainTab.DISCOVER && t.switches.deck == DeckStyle.Bleed)
 
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
     val unread by remember(graph) {

@@ -183,7 +183,8 @@ class ServerDeckServices(private val api: ServerApi, private val photos: LocalPh
  * The Discover tab. [onOpenChat] is "send a message" after a match (the
  * chat itself is another feature); [onOpenProfile] leads to the profile when
  * it is not finished. [backdrop] is what the tab bar's glass blurs (the
- * card's photo); [onPhotoBehindBar] says whether a photo runs under the bar.
+ * card's photo); [onPhotoBehindBar] says whether a photo runs under the bar,
+ * and its last answer holds while another tab is in front.
  */
 @Composable
 fun DeckRoute(
@@ -329,7 +330,6 @@ fun DeckScreen(
     val behind = bleed && deckUp && (t.switches.tabBar == TabBarStyle.Floating || cards.isNotEmpty())
     val report by rememberUpdatedState(onPhotoBehindBar)
     LaunchedEffect(behind) { report(behind) }
-    DisposableEffect(Unit) { onDispose { report(false) } }
 
     // A notice while the full profile is up is drawn over it (its window covers this screen's).
     val overDetails = state.details != null
