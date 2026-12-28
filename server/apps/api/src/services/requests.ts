@@ -64,7 +64,8 @@ import { SpamDetectors } from './spam.js';
  * in Valkey counters; never more than 100 a day whatever is paid. One
  * statement (`message_request_send()`) checks and writes, the wallet's use
  * included; a refusal gives the counted quota back. A request sent again
- * with the same client id within 15 minutes gets the same answer. The
+ * with the same client id within 15 minutes gets the same answer; a further
+ * text is known by its client id in the database, however late. The
  * recipient hears `request` and gets a push, unless they may not see the
  * sender (it then waits unseen, as in the inbox). The event's sender is the
  * inbox's: one read once the send has committed (`requestSender()`), never
@@ -90,7 +91,8 @@ import { SpamDetectors } from './spam.js';
  * ({@link cardAge}, {@link cardDistance}), and `superliked` for a pending
  * super like; the sent box and the send's answer show plain summaries. Both
  * boxes carry the other side's presence as a conversation does (only while
- * they show it).
+ * they show it), and only on a request that still waits: once it is over, so
+ * is what it lets one see.
  *
  * A decline is never revealed: the sender's box shows it as pending, then
  * as expired; a new request to the same person is answered as for a
@@ -189,7 +191,7 @@ export class RequestService {
     const { flags, patterns } = this.screen(body.body);
     const requestId = nextId(app);
     const { outcome, base } = await this.spend(account, (use) =>
-      sendMessageRequest(app.pg, { ...use, requestId, fromId: userId, toId: targetId, body: body.body, resendAfterDays: app.cfg.get().app['requests.resend_after_days'], flags }),
+      sendMessageRequest(app.pg, { ...use, requestId, fromId: userId, toId: targetId, body: body.body, resendAfterDays: app.cfg.get().app['requests.resend_after_days'], flags, clientId: body.clientId }),
     );
     if (outcome.outcome !== 'sent') throw new HttpProblem('not_found');
     if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
@@ -217,7 +219,7 @@ export class RequestService {
     }
     const { flags, patterns } = this.screen(body.body);
     const textId = nextId(app);
-    const { outcome, base } = await this.spend(account, (use) => addRequestText(app.pg, { ...use, textId, requestId, fromId: userId, body: body.body, flags, max: REQUEST_TEXTS_MAX }));
+    const { outcome, base } = await this.spend(account, (use) => addRequestText(app.pg, { ...use, textId, requestId, fromId: userId, body: body.body, flags, max: REQUEST_TEXTS_MAX, clientId: body.clientId }));
     if (outcome.outcome !== 'added') throw new HttpProblem('not_found');
     if (outcome.paid) await app.store.entitlements.walletMoved(this.request, userId, base, 'dm', -1);
     const toCard = parseCardSource(outcome.toCard);
@@ -227,11 +229,12 @@ export class RequestService {
       to: peerSummaryOf(this.render(), outcome.toId, toCard),
       body: outcome.body,
       ...textsOf(outcome.texts, false),
-      status: 'pending',
+      // Accepted already: only for a text that was written before. A decline still reads as pending.
+      status: outcome.status === 2 ? 'accepted' : 'pending',
       at: wireTime(idTime(requestId)),
     };
     await this.keep(account, outcome.toId, body, patterns, sent, () => (outcome.told ? this.tell(userId, outcome.toId, { ...outcome, id: requestId }) : undefined));
-    return { request: sent, replayed: false };
+    return { request: sent, replayed: outcome.replayed };
   }
 
   /** What a send with this client id was answered, while it is kept. */
@@ -254,9 +257,9 @@ export class RequestService {
 
   /**
    * Counts one text (the day's cap, then the free ones, the week's gift, or the wallet) and runs the write that
-   * uses it. A refusal gives the counted quota back, and throws what it stands for; `not_found` is left to the caller.
+   * uses it. A refusal, or a text written before, gives the counted quota back; a refusal throws what it stands for; `not_found` is left to the caller.
    */
-  private async spend<T extends { outcome: string }>(
+  private async spend<T extends { outcome: string; replayed?: boolean }>(
     account: ActiveAccount,
     write: (use: { pay: boolean; ledgerId: string; store: number; crossStore: boolean }) => Promise<T>,
   ): Promise<{ outcome: T; base: EntitlementBase | null }> {
@@ -300,7 +303,8 @@ export class RequestService {
       await giveBack();
       throw error;
     }
-    if (outcome.outcome !== 'sent' && outcome.outcome !== 'added') {
+    if (outcome.replayed === true) await giveBack();
+    else if (outcome.outcome !== 'sent' && outcome.outcome !== 'added') {
       await giveBack();
       if (outcome.outcome === 'already_matched') throw new HttpProblem('already_matched');
       if (outcome.outcome === 'already_requested') throw new HttpProblem('already_requested');
@@ -391,14 +395,16 @@ export class RequestService {
     const page = rows.slice(0, limit);
     const items: MessageRequestsPage['items'] = [];
     const cards = new Map(page.map((row) => [row.id, row.visible ? parseCardSource(row.peerCard) : null]));
-    const presence = await new ConversationService(app, this.request).presenceOf([...new Set(page.filter((row) => cards.get(row.id)?.so === true).map((row) => row.peerId))]);
+    const waits = (row: { status: number }) => requestStatus.name(row.status) === 'pending';
+    const presence = await new ConversationService(app, this.request).presenceOf([...new Set(page.filter((row) => waits(row) && cards.get(row.id)?.so === true).map((row) => row.peerId))]);
     for (const row of page) {
       const card = cards.get(row.id);
       if (!card) continue;
+      const here = waits(row) ? presence(row.peerId) : undefined;
       const caution = box === 'inbox' ? requestCautionOf(row.flags, row.body) : undefined;
       items.push({
         id: row.id,
-        peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row, presence(row.peerId)) : { ...peerSummaryOf(this.render(), row.peerId, card), ...presenceKeys(card, presence(row.peerId)) },
+        peer: box === 'inbox' ? requestPeerOf(this.render(), row.peerId, card, row, here) : { ...peerSummaryOf(this.render(), row.peerId, card), ...presenceKeys(card, here) },
         body: row.body,
         ...textsOf(row.texts, box === 'inbox'),
         status: requestStatus.name(row.status),

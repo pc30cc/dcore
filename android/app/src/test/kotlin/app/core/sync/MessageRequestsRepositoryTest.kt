@@ -319,6 +319,39 @@ class MessageRequestsRepositoryTest {
         assertEquals(listOf("3", "1", "2"), repo.inbox.value.items.map { it.id })
     }
 
+    @Test
+    fun aRefreshKeepsWhatWasReadFurtherDownAndASearchReadsOn() = runTest {
+        val api = PagedApi(mapOf(null to page("30", "29", next = "c1"), "c1" to page("20", next = "c2"), "c2" to page("10", next = null)))
+        val repo = repository(api)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals("10", repo.seek(RequestBox.Inbox) { it.id == "10" }?.id)
+        assertEquals(listOf(null, "c1", "c2"), api.asked)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals(listOf("30", "29", "20", "10"), repo.inbox.value.items.map { it.id })
+        assertNull(repo.seek(RequestBox.Inbox) { it.id == "5" })
+    }
+
+    @Test
+    fun whatComesWhileABoxIsReadIsNotUndoneByTheOlderAnswer() = runTest {
+        lateinit var repo: MessageRequestsRepository
+        val seen = at.plusSeconds(30)
+        val known = request("1", "aaaaaaaaaaaab", RequestStatus.Pending).let { it.copy(peer = it.peer.copy(lastSeenAt = seen)) }
+        var during: () -> Unit = {}
+        val api = object : ServerApi by unsupportedApi() {
+            override suspend fun messageRequests(box: RequestBox, cursor: String?): MessageRequestsPage {
+                during()
+                return MessageRequestsPage(listOf(known), null)
+            }
+        }
+        repo = repository(api)
+        repo.refresh(RequestBox.Inbox)
+        during = { repo.onRealtime(IncomingRequest("1", peer("aaaaaaaaaaaab"), "hi", at, texts = listOf(RequestText("9", "more", at = at)))) }
+        repo.refresh(RequestBox.Inbox)
+        val item = repo.inbox.value.items.single()
+        assertEquals(listOf("hi", "more"), item.lines.map { it.body })
+        assertEquals("when they were last here is still known", seen, item.peer.lastSeenAt)
+    }
+
     private companion object {
         const val ME = "aaaaaaaaaaaaa"
     }

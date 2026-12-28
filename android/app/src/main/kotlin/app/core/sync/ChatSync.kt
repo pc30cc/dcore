@@ -314,6 +314,7 @@ class ChatSync(
                 // An accepted request is a conversation now, on whichever side or phone it was accepted; its
                 // first message (the request's text) says which of the two directions it was.
                 if (change.reason == ConversationChange.Accepted) requests.onAccepted(change.conversation.peer.id, change.conversation.lastMessage)
+                handOver(who)
             }
             is RealtimeEvent.ConversationEnded -> {
                 val id = event.conversationId
@@ -365,6 +366,7 @@ class ChatSync(
                 }
             }
             diag.info(AREA, "reconcile ($reason): ${result.javaClass.simpleName}")
+            handOver(who)
             visible.value?.let { open -> openThread(open) }
             return result
         } finally {
@@ -659,16 +661,39 @@ class ChatSync(
             if (answered) return@launch
             if (requests.deliver(localId) == RequestSendResult.AlreadyMatched) {
                 // They answered meanwhile: it goes in the conversation.
-                if (conversations.byPeer(who, item.peer).isEmpty()) reconcile("first message answered")
-                conversations.byPeer(who, item.peer).firstOrNull()?.let { move(item, it) }
+                if (conversations.byPeer(who, item.peer).isEmpty() && reconcile("first message answered") == null) {
+                    // Another read was running, maybe from before they answered.
+                    readListSoon("first message answered")
+                }
+                handOver(who)
             }
         }
     }
 
     private suspend fun move(item: OutgoingFirst, conversationId: Id) {
-        requests.discard(item.localId)
-        send(conversationId, item.body)
+        if (requests.take(item.localId)) send(conversationId, item.body)
     }
+
+    /**
+     * First messages that were not sent, to people there is a conversation
+     * with by now, go into it: the thread they were written in is gone.
+     */
+    private suspend fun handOver(who: PublicUid) {
+        for (item in requests.outgoing.value.filter { it.failed != null }) {
+            // Theirs still waits: their thread is still the one of first messages.
+            if (requests.inbox.value.items.any { it.peer.id == item.peer }) continue
+            conversations.byPeer(who, item.peer).firstOrNull()?.let { move(item, it) }
+        }
+    }
+
+    private val firstsOnScreen = MutableStateFlow<Set<Id>>(emptySet())
+
+    /** The requests whose thread is on screen; [shown] false when it left. */
+    fun setFirstsVisible(requestIds: Set<Id>, shown: Boolean) =
+        firstsOnScreen.update { if (shown) requestIds else if (it == requestIds) emptySet() else it }
+
+    /** Whether the person is looking at the thread of [requestId] right now (a push for it is not shown). */
+    fun isViewingFirst(requestId: Id): Boolean = foreground.value && requestId in firstsOnScreen.value
 
     /** Accepts everything [peer] wrote: one conversation, handed back. In the app's scope. */
     suspend fun acceptFirsts(peer: PublicUid): Result<Conversation> = scope.async {
@@ -694,6 +719,7 @@ class ChatSync(
     suspend fun adopt(conversation: Conversation) {
         val who = _account.value ?: return
         conversations.upsert(who, conversation)
+        handOver(who)
     }
 
     suspend fun setMuted(conversationId: Id, muted: Boolean): Result<Conversation> = conversationCall {

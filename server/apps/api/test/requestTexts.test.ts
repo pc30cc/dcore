@@ -105,6 +105,67 @@ describe.skipIf(!hasInfrastructure)('the texts of a message request (PostgreSQL,
     expect((await box(a, 'sent'))[0]).toMatchObject({ status: 'pending', texts: [{ body: 'Still there?' }] });
   });
 
+  it('writes and charges a text once, however late or twice at once it is sent again', async () => {
+    const a = await seedUser(h, { name: 'Ava' });
+    const b = await seedUser(h, { name: 'Ben' });
+    await fund(a, 50);
+    const first = randomUUID();
+    const sent = await call(h, '/v1/message-requests', { method: 'POST', token: a.token, body: { to: b.publicUid, body: 'Hi', clientId: first } });
+    const { request } = sentRequestBodySchema.parse(sent.json());
+    // Past the free ones, so every new text is paid for.
+    for (let i = 0; i < 5; i += 1) expect((await add(a, request.id, `text ${i}`)).statusCode).toBe(201);
+    const before = await balance(a);
+    const clientId = randomUUID();
+    const twice = await Promise.all([add(a, request.id, 'again', clientId), add(a, request.id, 'again', clientId)]);
+    expect(twice.every((r) => r.statusCode === 200 || r.statusCode === 201)).toBe(true);
+    expect(await balance(a)).toBe(before - 1);
+    // The retry records ran out: the text is still known, and so is the request's own.
+    const records = (await h.app.redis.keys('*')).filter((k) => k.includes(clientId) || k.includes(first));
+    expect(records.length).toBeGreaterThan(0);
+    await h.app.redis.del(...records);
+    const told = eventsOf(realtime, b.publicUid, 'request').length;
+    expect((await add(a, request.id, 'again', clientId)).statusCode).toBe(200);
+    expect((await add(a, request.id, 'Hi', first)).statusCode).toBe(200);
+    expect(await balance(a)).toBe(before - 1);
+    expect(eventsOf(realtime, b.publicUid, 'request')).toHaveLength(told);
+    const [mine] = await box(a, 'sent');
+    expect(mine!.texts!.map((t) => t.body)).toEqual(['text 0', 'text 1', 'text 2', 'text 3', 'text 4', 'again']);
+    // Accepted meanwhile: the same text is answered as written, not turned away to be sent again.
+    expect((await call(h, `/v1/message-requests/${request.id}/accept`, { method: 'POST', token: b.token })).statusCode).toBe(201);
+    await h.app.redis.del(...(await h.app.redis.keys('*')).filter((k) => k.includes(clientId)));
+    const late = await add(a, request.id, 'again', clientId);
+    expect(late.statusCode).toBe(200);
+    expect(sentRequestBodySchema.parse(late.json()).request.status).toBe('accepted');
+  });
+
+  it('takes no more texts once the two matched another way, or that match ended', async () => {
+    const a = await seedUser(h, { name: 'Ava' });
+    const b = await seedUser(h, { name: 'Ben' });
+    await fund(a, 5);
+    const request = await start(a, b, 'Hi');
+    const [lo, hi] = BigInt(a.id) < BigInt(b.id) ? [a.id, b.id] : [b.id, a.id];
+    await h.db.sql.query(`INSERT INTO matches (id, user_lo, user_hi, state, source) VALUES ($1, $2, $3, 1, 1)`, [request.id, lo, hi]);
+    const left = await balance(a);
+    expect(json(await add(a, request.id, 'here?'))['code']).toBe('already_matched');
+    await h.db.sql.query(`UPDATE matches SET state = 2, ended_at = now(), ended_by = 2 WHERE id = $1`, [request.id]);
+    expect((await add(a, request.id, 'here?')).statusCode).toBe(404);
+    expect(await balance(a)).toBe(left);
+    expect((await box(b, 'inbox'))[0]!.texts).toBeUndefined();
+  });
+
+  it('shows no presence on a request that is over', async () => {
+    const a = await seedUser(h, { name: 'Ava' });
+    const b = await seedUser(h, { name: 'Ben' });
+    const request = await start(a, b, 'Hi');
+    await box(b, 'inbox');
+    expect((await box(a, 'sent'))[0]!.peer.lastSeenAt).toBeDefined();
+    expect((await call(h, `/v1/message-requests/${request.id}/accept`, { method: 'POST', token: b.token })).statusCode).toBe(201);
+    const [over] = await box(a, 'sent');
+    expect(over).toMatchObject({ status: 'accepted' });
+    expect(over!.peer.lastSeenAt).toBeUndefined();
+    expect(over!.peer.online).toBeUndefined();
+  });
+
   it('tells an open thread whether the other is here', async () => {
     const a = await seedUser(h, { name: 'Ava' });
     const b = await seedUser(h, { name: 'Ben' });

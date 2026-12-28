@@ -517,6 +517,22 @@ class ChatSyncTest {
     }
 
     @Test
+    fun aFirstMessageThatWasNotSentGoesIntoTheConversationTheyOpened() = runTest(dispatcher) {
+        val h = harness()
+        val id = h.sync.requests.write(PEER, "Still there?")
+        h.sync.requests.mark(id, RequestSendResult.Failed(offline = true))
+        val conversation = api.conversation(c)
+        h.sync.onEvent(RealtimeEvent.ConversationChanged("e1", null, ConversationEvent(conversation, ConversationChange.Accepted)))
+        runCurrent()
+        assertEquals(listOf("Still there?"), api.sent.map { it.body })
+        assertTrue(h.sync.requests.outgoing.value.isEmpty())
+        // Once, whatever else reads the list.
+        h.sync.reconcile("test")
+        runCurrent()
+        assertEquals(1, api.sent.size)
+    }
+
+    @Test
     fun acceptingARequestFromSomeoneAlreadyInAConversationPutsItsTextThereInTheSameRow() = runTest(dispatcher) {
         val h = harness()
         api.conversation(c)

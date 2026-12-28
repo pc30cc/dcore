@@ -25,6 +25,7 @@ class PushRouterTest {
         var inboxReads = 0
         override suspend fun signedInAccount(): PublicUid? = account
         override fun isViewing(conversationId: Id): Boolean = viewing == conversationId
+        override fun isViewingFirst(requestId: Id): Boolean = viewing == requestId
         override suspend fun messageArrived(conversationId: Id) { arrived += conversationId }
         override suspend fun listChanged() { listReads++ }
         override suspend fun requestArrived() { inboxReads++ }
@@ -50,6 +51,16 @@ class PushRouterTest {
         assertEquals(PushHandled.OnScreen, router.onMessage(message, "Negar", "Hello!", 0))
         assertTrue(shade.shown.isEmpty())
         assertEquals("still read on the screen's next step", 1, chat.arrived.size)
+    }
+
+    @Test
+    fun aFirstMessageForTheThreadOnScreenIsNotShown() = runTest {
+        val first = mapOf("type" to "request", "requestId" to "1287390234923440001")
+        assertEquals(PushHandled.Shown, router.onMessage(first, "Negar", "Hello!", 0))
+        chat.viewing = "1287390234923440001"
+        assertEquals(PushHandled.OnScreen, router.onMessage(first, "Negar", "Hello!", 0))
+        assertEquals(1, shade.shown.size)
+        assertEquals(2, chat.inboxReads)
     }
 
     @Test

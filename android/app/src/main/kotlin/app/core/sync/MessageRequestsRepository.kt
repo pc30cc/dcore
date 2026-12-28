@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -166,12 +167,18 @@ class MessageRequestsRepository(
         if (!box(which).value.loaded && !box(which).value.loading) refresh(which)
     }
 
+    /**
+     * Reads [which] from its top again. What was read further down stays (an
+     * open thread may be one of those), and so does what was sent or heard
+     * while the answer was on its way: the answer may be older than that.
+     */
     suspend fun refresh(which: RequestBox) = lock.withLock {
         val flow = box(which)
+        val before = flow.value.items.associateBy { it.id }
         flow.update { it.copy(loading = true, failed = false, offline = false) }
         try {
             val read = pages(which, from = null)
-            flow.value = RequestsBox(items = read.items, loaded = true, nextCursor = read.next, moreHidden = read.hidden)
+            flow.update { RequestsBox(items = merged(it.items, before, read), loaded = true, nextCursor = read.next, moreHidden = read.hidden) }
         } catch (e: CancellationException) {
             flow.update { it.copy(loading = false) }
             throw e
@@ -179,6 +186,31 @@ class MessageRequestsRepository(
             diag.info(AREA, "requests (${which.wire}) not read: ${e.code ?: e.javaClass.simpleName}")
             flow.update { it.copy(loading = false, failed = true, offline = e is ApiError.Network) }
         }
+    }
+
+    private fun merged(now: List<MessageRequest>, before: Map<Id, MessageRequest>, read: PagesRead): List<MessageRequest> {
+        val gone = before.keys - now.mapTo(HashSet()) { it.id }
+        val answered = read.items.associateBy { it.id }
+        val meanwhile = now.filter { it !== before[it.id] && it.texts.size >= (answered[it.id]?.texts?.size ?: 0) }
+        val top = read.items.filter { r -> r.id !in gone && meanwhile.none { it.id == r.id } }
+        val end = read.items.lastOrNull()?.id?.toLongOrNull()
+        val further = if (read.next == null || end == null) emptyList()
+        else now.filter { r -> r.id !in answered && r !in meanwhile && (r.id.toLongOrNull() ?: end) < end }
+        return meanwhile + top + further
+    }
+
+    /**
+     * The first request of [which] that [match]es, reading on down the box
+     * while it is not there, up to [SEEK_READS] times.
+     */
+    suspend fun seek(which: RequestBox, match: (MessageRequest) -> Boolean): MessageRequest? {
+        repeat(SEEK_READS) {
+            box(which).value.items.firstOrNull(match)?.let { return it }
+            if (box(which).value.nextCursor == null) return null
+            loadMore(which)
+            if (box(which).value.moreFailed) return null
+        }
+        return box(which).value.items.firstOrNull(match)
     }
 
     /**
@@ -277,8 +309,15 @@ class MessageRequestsRepository(
         _inbox.update { box ->
             // Two events out of order: the one with more texts stands.
             if (box.items.any { it.id == item.id && it.texts.size > item.texts.size }) box
-            else box.copy(items = listOf(item) + box.items.filterNot { it.id == item.id })
+            else box.copy(items = listOf(item.seenAs(box.items)) + box.items.filterNot { it.id == item.id })
         }
+    }
+
+    /** Only the boxes carry when they were last here: an answer or an event without it leaves what was known. */
+    private fun MessageRequest.seenAs(known: List<MessageRequest>): MessageRequest {
+        if (peer.online || peer.lastSeenAt != null) return this
+        val was = known.firstOrNull { it.id == id }?.peer ?: return this
+        return copy(peer = peer.copy(online = was.online, lastSeenAt = was.lastSeenAt))
     }
 
     /** Nothing more of [peer] here (a block). */
@@ -306,7 +345,11 @@ class MessageRequestsRepository(
         }
     }
 
-    fun discard(localId: String) = _outgoing.update { list -> list.filterNot { it.localId == localId } }
+    fun discard(localId: String) { take(localId) }
+
+    /** Takes the text written as [localId] out of here; false when something else had already. */
+    fun take(localId: String): Boolean =
+        _outgoing.getAndUpdate { list -> list.filterNot { it.localId == localId } }.any { it.localId == localId }
 
     fun mark(localId: String, failed: RequestSendResult?) =
         _outgoing.update { list -> list.map { if (it.localId == localId) it.copy(failed = failed) else it } }
@@ -367,7 +410,7 @@ class MessageRequestsRepository(
         if (first != RequestSendResult.AlreadySent) return first
         // One waits that this phone has not read (written on another phone, or before this start).
         refresh(RequestBox.Sent)
-        val known = waiting(to) ?: return first
+        val known = seek(RequestBox.Sent) { it.peer.id == to && it.status == RequestStatus.Pending } ?: return first
         return post(bubble) { api.addRequestText(known.id, body.trim(), clientId) }
     }
 
@@ -376,9 +419,9 @@ class MessageRequestsRepository(
             val sent = call()
             if (bubble != null) _localIds.update { it + ((sent.texts.lastOrNull()?.id ?: sent.id) to bubble) }
             _sent.update { box ->
-                box.copy(
-                    items = listOf(MessageRequest(sent.id, sent.to, sent.body, sent.status, sent.at, texts = sent.texts)) + box.items.filterNot { it.id == sent.id },
-                )
+                // Over already (a text sent again after they accepted): it is in the conversation, not here.
+                val item = listOf(MessageRequest(sent.id, sent.to, sent.body, sent.status, sent.at, texts = sent.texts).seenAs(box.items))
+                box.copy(items = item.filter { it.status in shown(RequestBox.Sent) } + box.items.filterNot { it.id == sent.id })
             }
             RequestSendResult.Sent(sent)
         } catch (e: CancellationException) {
@@ -424,5 +467,8 @@ class MessageRequestsRepository(
 
         /** Pages one read follows past empty ones before it waits to be asked. */
         const val MAX_PAGES = 5
+
+        /** Reads one search down a box makes at most. */
+        const val SEEK_READS = 10
     }
 }

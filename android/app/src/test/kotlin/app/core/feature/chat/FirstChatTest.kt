@@ -166,6 +166,18 @@ class FirstChatTest {
     }
 
     @Test
+    fun aTextThatWasNotSentStaysInItsDay() {
+        val out = listOf(OutgoingFirst("a", NEGAR, "yesterday's", minutesAgo(26 * 60), RequestSendResult.Failed(offline = true)))
+        val talk = firstTalks(emptyList(), listOf(request("3", "yesterday", 27 * 60, RequestText("4", "today", at = minutesAgo(1))))).single()
+        val rows = firstRows(talk, out, emptyMap(), ME)
+        assertEquals(listOf("r:4", "a", "r:3"), rows.map { it.localId })
+        val keys = buildTranscript(rows, emptyList(), null, readReceipts = false, atTop = false, me = ME).map { it.key }
+        assertEquals("no key twice", keys.distinct(), keys)
+        // On its way with a clock behind the server's: still the newest.
+        assertEquals("a", firstRows(talk, listOf(out.single().copy(failed = null)), emptyMap(), ME).first().localId)
+    }
+
+    @Test
     fun whatIsLeftIsTodaysAndThePacks() {
         fun of(limit: Int, used: Int, pack: Int) = messagesLeft(Entitlements(quotas = Quotas(dm = Quota(limit = limit, used = used)), wallet = Wallet(dm = pack)))
         assertEquals(12, of(3, 1, 10))

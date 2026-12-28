@@ -654,7 +654,6 @@ class ChatViewModel(
 
     private companion object {
         const val RECORDING_TICK_MS = 100L
-        const val PRESENCE_MS = 60_000L
         const val WINDOW = 60
         const val WINDOW_STEP = 50
         const val MAX_EVIDENCE = 20
@@ -763,3 +762,6 @@ private fun joins(newer: ChatMessage, older: ChatMessage, zone: ZoneId): Boolean
         older.at.atZone(zone).toLocalDate() == newer.at.atZone(zone).toLocalDate()
 
 private const val RUN_MINUTES = 5L
+
+/** How often an open thread asks when they were last here. */
+internal const val PRESENCE_MS = 60_000L

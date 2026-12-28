@@ -30,7 +30,9 @@ import app.core.sync.OutgoingFirst
 import app.core.sync.RequestSendResult
 import app.core.sync.firstTalks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -155,13 +158,21 @@ class FirstChatViewModel(
         open()
     }
 
+    private var opening: Job? = null
+    private var watching: Job? = null
+    private var onScreen = emptySet<Id>()
+
     /** Reads both boxes again: who they are now, when they were last here, and what they wrote. */
     fun open() {
-        viewModelScope.launch {
+        opening = viewModelScope.launch {
             ui.update { it.copy(loadFailed = false, offline = false, loading = true) }
             sync.requests.refresh(RequestBox.Inbox)
-            if (peer.value == null) peer.value = sync.requests.inbox.value.items.firstOrNull { it.id == requestId }?.peer?.id
+            if (peer.value == null) peer.value = sync.requests.seek(RequestBox.Inbox) { it.id == requestId }?.peer?.id
             sync.requests.refresh(RequestBox.Sent)
+            // Further down than the first page of either box.
+            peer.value?.let { who ->
+                if (talk.first() == null) sync.requests.seek(RequestBox.Inbox) { it.peer.id == who } ?: sync.requests.seek(RequestBox.Sent) { it.peer.id == who }
+            }
             val inbox = sync.requests.inbox.value
             val failed = inbox.failed || sync.requests.sent.value.failed
             ui.update { it.copy(loading = false, loadFailed = failed, offline = inbox.offline, gone = !failed && talk.first() == null) }
@@ -170,11 +181,29 @@ class FirstChatViewModel(
 
     fun visible(value: Boolean) {
         shown = value
-        if (value) seenTalk.value?.let(::markSeen)
+        watching?.cancel()
+        if (!value) {
+            sync.setFirstsVisible(onScreen, shown = false)
+            return
+        }
+        seenTalk.value?.let(::markSeen)
+        watching = viewModelScope.launch {
+            // What came while nobody listened; then, as in any thread, when they were last here.
+            if (opening?.isActive != true) {
+                sync.requests.refresh(RequestBox.Inbox)
+                sync.requests.refresh(RequestBox.Sent)
+            }
+            while (isActive) {
+                delay(PRESENCE_MS)
+                sync.requests.refresh(if (seenTalk.value?.received.isNullOrEmpty()) RequestBox.Sent else RequestBox.Inbox)
+            }
+        }
     }
 
     private fun markSeen(talk: FirstTalk) {
         if (!shown || talk.received.isEmpty()) return
+        onScreen = talk.received.mapTo(HashSet()) { it.id }
+        sync.setFirstsVisible(onScreen, shown = true)
         sync.firstsSeen(talk.received.flatMap { r -> r.lines.map { it.id } })
         _seenRequests.trySend(talk.received.map { it.id })
     }
@@ -309,7 +338,11 @@ private fun asConversation(talk: FirstTalk) = Conversation(
     createdAt = (talk.received + talk.written).minOf { it.at },
 )
 
-/** Every text both ways and what is on its way, newest first. */
+/**
+ * Every text both ways and what was written here, newest first. What is on
+ * its way is never older than what was sent (the phone's clock may be behind
+ * the server's); what was not sent stays where it was written, in its day.
+ */
 internal fun firstRows(talk: FirstTalk, outgoing: List<OutgoingFirst>, localIds: Map<Id, String>, me: PublicUid): List<ChatMessage> {
     fun row(text: RequestText, mine: Boolean) = ChatMessage(
         localId = localIds[text.id] ?: "r:${text.id}", serverId = text.id.toLongOrNull(), clientId = null, conversationId = talk.peer.id,
@@ -319,14 +352,16 @@ internal fun firstRows(talk: FirstTalk, outgoing: List<OutgoingFirst>, localIds:
     val sent = talk.received.flatMap { r -> r.lines.map { row(it, mine = false) } } + talk.written.flatMap { r -> r.lines.map { row(it, mine = true) } }
     // Sent already, and still leaving the list of what is on its way: once, as the sent one.
     val known = sent.mapTo(HashSet()) { it.localId }
+    val newest = sent.maxOfOrNull { it.at }
     val waiting = outgoing.filter { it.localId !in known }.map { item ->
         ChatMessage(
             localId = item.localId, serverId = null, clientId = item.localId, conversationId = talk.peer.id, senderId = me, mine = true,
-            kind = MessageKind.Text, body = item.body, refId = null, media = null, call = null, at = item.at,
+            kind = MessageKind.Text, body = item.body, refId = null, media = null, call = null,
+            at = if (item.failed == null && newest != null && item.at < newest) newest else item.at,
             state = if (item.failed == null) SendState.PENDING else SendState.FAILED, errorCode = item.failed?.let(::failureCode),
         )
     }
-    return waiting.reversed() + sent.sortedByDescending { it.at }
+    return (waiting.reversed() + sent).sortedByDescending { it.at }
 }
 
 private fun failureCode(result: RequestSendResult): String = when (result) {

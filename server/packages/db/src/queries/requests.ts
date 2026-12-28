@@ -5,7 +5,7 @@ import { defineQuery } from './define.js';
 
 /**
  * Message requests: a first message to someone not matched yet. One
- * statement per action (the functions of migrations 0018, 0074 and 0078
+ * statement per action (the functions of migrations 0018, 0074, 0078 and 0079
  * for the send, a further text and the accept); the boxes read the requests and the other side's visibility
  * in one statement; a daily sweep expires pending requests after 14 days
  * and deletes decided ones once their retention is over.
@@ -27,6 +27,8 @@ export interface RequestSend {
   crossStore: boolean;
   /** messages.flags bits the body was screened with (0074); the first message of an accept gets them. */
   flags: number;
+  /** The sender's id for the text (0079): the same one again writes and pays nothing. */
+  clientId?: string | undefined;
 }
 
 export type RequestSendOutcome =
@@ -45,7 +47,7 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
       db,
       sql`SELECT message_request_send(${r.requestId}::bigint, ${r.fromId}::bigint, ${r.toId}::bigint, ${r.body}::text,
                                       ${r.resendAfterDays}::integer, ${r.pay}::boolean, ${r.ledgerId}::bigint,
-                                      ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint) AS out`,
+                                      ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint, ${r.clientId ?? null}::uuid) AS out`,
     );
     const parsed = sendSchema.parse(row.out);
     return parsed.outcome === 'sent'
@@ -75,12 +77,14 @@ export interface RequestAdd extends Omit<RequestSend, 'toId' | 'resendAfterDays'
 }
 
 export type RequestAddOutcome =
-  | { outcome: 'added'; paid: boolean; told: boolean; toId: string; body: string; flags: number; texts: RequestText[]; toCard: unknown }
+  | { outcome: 'added'; /** Written before under the same client id. */ replayed: boolean; status: number; paid: boolean; told: boolean; toId: string; body: string; flags: number; texts: RequestText[]; toCard: unknown }
   | { outcome: 'not_found' | 'already_matched' | 'full' | 'no_balance' };
 
 const addSchema = z.union([
   z.object({
     outcome: z.literal('added'),
+    replayed: z.boolean(),
+    status: z.number().int(),
     paid: z.boolean(),
     told: z.boolean(),
     toId: id,
@@ -97,7 +101,8 @@ export const addRequestText = defineQuery({ name: 'requests.add', statements: 1 
   const row = await one<{ out: unknown }>(
     db,
     sql`SELECT message_request_add(${r.textId}::bigint, ${r.requestId}::bigint, ${r.fromId}::bigint, ${r.body}::text, ${r.max}::integer,
-                                   ${r.pay}::boolean, ${r.ledgerId}::bigint, ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint) AS out`,
+                                   ${r.pay}::boolean, ${r.ledgerId}::bigint, ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint,
+                                   ${r.clientId ?? null}::uuid) AS out`,
   );
   const parsed = addSchema.parse(row.out);
   return parsed.outcome === 'added' ? { ...parsed, toCard: parsed.toCard ?? null } : parsed;
