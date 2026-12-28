@@ -104,16 +104,14 @@ private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 fun DialogBarIcons(
     /** The dialog is drawn dark whatever the template (a photo on black): light icons. */
     onDark: Boolean = false,
-    /** Only the top is dark (a photo up to the screen's edge): light icons there. */
-    onDarkTop: Boolean = onDark,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
-    val light = AppTheme.template.switches.scheme == Scheme.Light
+    val light = !onDark && AppTheme.template.switches.scheme == Scheme.Light
     SideEffect {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
         androidx.core.view.WindowCompat.getInsetsController(window, view).run {
-            isAppearanceLightStatusBars = light && !onDarkTop
-            isAppearanceLightNavigationBars = light && !onDark
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
         }
     }
 }

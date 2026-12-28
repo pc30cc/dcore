@@ -299,11 +299,12 @@ fun NameLine(
         if (verified) VerifiedBadge(if (onPhoto) 28.dp else 24.dp, Modifier.padding(start = if (onPhoto) 10.dp else 8.dp))
         if (online) {
             val dot = if (onPhoto) 12.dp else 10.dp
+            val ring = t.colors.photoChipFill
             Box(
                 Modifier
                     .padding(start = 10.dp)
                     .semantics { contentDescription = onlineLabel }
-                    .then(if (onPhoto) Modifier.outerShadow(CircleShape, listOf(ShadowLayer(0.dp, 0.dp, 0.dp, 3.dp, t.colors.photoChipFill))) else Modifier),
+                    .then(if (onPhoto) Modifier.drawBehind { drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier),
             ) {
                 OnlineDot(size = dot)
             }

@@ -330,8 +330,8 @@ fun ProfileDetails(
                     list.firstVisibleItemScrollOffset > with(density) { (viewport - handover).toPx() }
             }
         }
-        // On the photo the clock and the battery are light; on the page under it they follow the template again.
-        DialogBarIcons(onDarkTop = bleed && !heroGone)
+        // On the photo the clock and the navigation bar are light; on the page under it they follow the template again.
+        DialogBarIcons(onDark = bleed && !heroGone)
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
