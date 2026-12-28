@@ -156,6 +156,7 @@ import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.net.SampleSocial
 import app.core.push.CallNotifications
+import app.core.model.RequestBox
 import app.core.push.OpenTarget
 import app.core.store.BillingUnavailableReason
 import app.core.store.SampleBilling
@@ -918,7 +919,7 @@ class ScreenTourTest {
     /** Scrolls Settings to the row titled [title] and opens its sheet. */
     /** The thread of the newest first message waiting in the sample's inbox. */
     private fun openFirstMessage() {
-        val waiting = runBlocking { app.graph.api.messageRequests(app.core.model.RequestBox.Inbox) }.items.first()
+        val waiting = runBlocking { app.graph.api.messageRequests(RequestBox.Inbox) }.items.first()
         compose.runOnUiThread { app.graph.push.links.open(OpenTarget.FirstMessage(waiting.id)) }
     }
 
