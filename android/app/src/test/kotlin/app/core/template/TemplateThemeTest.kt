@@ -67,22 +67,22 @@ class TemplateThemeTest {
         }
         val activity = compose.activity
         compose.waitForIdle()
-        assertEquals("neon", drawn.last())
-        assertEquals(Color(0xFF0A090E), page)
-
-        compose.runOnUiThread { controller.setChoice("white") }
-        compose.waitForIdle()
         assertEquals("white", drawn.last())
         assertEquals(Color.White, page)
-        assertEquals(Color.White, materialBackground)
 
-        // Back to the default, then the admin makes white the default: a person on default follows.
-        compose.runOnUiThread { controller.setChoice("default") }
+        compose.runOnUiThread { controller.setChoice("neon") }
         compose.waitForIdle()
         assertEquals("neon", drawn.last())
-        compose.runOnUiThread { controller.onConfig(Config(v = 2, ui = UiConfig("white", listOf("neon", "white")))) }
+        assertEquals(Color(0xFF0A090E), page)
+        assertEquals(Color(0xFF0A090E), materialBackground)
+
+        // Back to the default, then the admin makes neon the default: a person on default follows.
+        compose.runOnUiThread { controller.setChoice("default") }
         compose.waitForIdle()
         assertEquals("white", drawn.last())
+        compose.runOnUiThread { controller.onConfig(Config(v = 2, ui = UiConfig("neon", listOf("neon", "white")))) }
+        compose.waitForIdle()
+        assertEquals("neon", drawn.last())
         assertSame("no restart", activity, compose.activity)
     }
 }

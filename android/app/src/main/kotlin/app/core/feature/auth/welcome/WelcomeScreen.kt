@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +71,10 @@ import app.core.ui.theme.outerShadow
  * any, the orbit keeps its rings with the mark in the middle and the frame is
  * left out.
  *
+ * Until the person has gone past it once ([intro] true) the three first-run
+ * pages take the hero's and the title's place ([IntroPage]); null while that
+ * is being read: the page and its buttons, nothing in the hero yet.
+ *
  * The hero takes the height the rest leaves and gives it up first: on a short
  * window (landscape, split screen, very large text) it shrinks, then goes,
  * and the page scrolls before the buttons or the terms are cut.
@@ -79,6 +85,7 @@ fun WelcomeScreen(
     onSignUp: () -> Unit,
     onSignIn: () -> Unit,
     enabled: Boolean,
+    intro: Boolean? = false,
     footer: @Composable ColumnScope.() -> Unit,
 ) {
     val t = AppTheme.template
@@ -93,7 +100,11 @@ fun WelcomeScreen(
                     .authTopInsets()
                     .authSideInsets(),
             ) {
-                when (t.switches.hero) {
+                if (intro == null) {
+                    Spacer(Modifier.weight(1f))
+                } else if (intro) {
+                    IntroHero(Modifier.weight(1f))
+                } else when (t.switches.hero) {
                     HeroStyle.Bleed -> {
                         BleedHero(pictures, Modifier.weight(1f).fillMaxWidth())
                         Title(Modifier.fillMaxWidth().padding(horizontal = Space.gutter))
@@ -121,6 +132,20 @@ fun WelcomeScreen(
             }
         }
     }
+}
+
+/** The first-run pages: the mark, the scene, its words and the dots. */
+@Composable
+private fun ColumnScope.IntroHero(scene: Modifier) {
+    val pager = rememberPagerState { IntroPage.entries.size }
+    Spacer(Modifier.height(IntroLayout.markTop))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AppMark(IntroLayout.mark) }
+    IntroScenes(pager, scene.fillMaxWidth())
+    Spacer(Modifier.height(IntroLayout.sceneGap))
+    IntroTexts(pager, Modifier.align(Alignment.CenterHorizontally).widthIn(max = IntroLayout.textMaxWidth).fillMaxWidth().padding(horizontal = Space.gutter))
+    Spacer(Modifier.height(IntroLayout.textToDots))
+    IntroDots(pager, Modifier.align(Alignment.CenterHorizontally))
+    Spacer(Modifier.height(IntroLayout.dotsToFoot))
 }
 
 /** «سلام کن.»: `--type-display`, one colour, at the start. */

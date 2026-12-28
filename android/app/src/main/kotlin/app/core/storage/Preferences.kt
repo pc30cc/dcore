@@ -16,6 +16,7 @@ class Preferences(private val store: SecretStore) {
         const val SIGNED_IN_AS = "session.signedInAs"
         const val PHONE = "session.phone"
         const val UNITS = "prefs.units"
+        const val INTRO_SEEN = "prefs.introSeen"
     }
 
     /** The person's units choice (`auto`, `metric`, `imperial`); null until one was made here. */
@@ -23,6 +24,13 @@ class Preferences(private val store: SecretStore) {
 
     suspend fun setUnits(key: String) {
         store.write(UNITS, key)
+    }
+
+    /** Whether someone on this phone has gone past the welcome's first-run pages. */
+    suspend fun introSeen(): Boolean = store.read(INTRO_SEEN) == "1"
+
+    suspend fun setIntroSeen() {
+        store.write(INTRO_SEEN, "1")
     }
 
     /**

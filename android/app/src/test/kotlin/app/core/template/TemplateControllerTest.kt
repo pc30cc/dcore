@@ -146,7 +146,7 @@ class TemplateControllerTest {
         // A template this build does not ship stays stored; the default is drawn.
         h.meLands(h.meLeaves(), "sepia")
         assertEquals("sepia", h.store.state.value.choice)
-        assertEquals("neon", h.controller.effective.value)
+        assertEquals("white", h.controller.effective.value)
     }
 
     @Test
@@ -283,23 +283,23 @@ class TemplateControllerTest {
         val configs = MutableStateFlow<Config?>(null)
         h.controller.start(configs)
         advanceUntilIdle()
-        assertEquals("neon", h.controller.effective.value)
-        configs.value = Config(v = 1, ui = UiConfig("white", listOf("neon", "white")))
-        advanceUntilIdle()
         assertEquals("white", h.controller.effective.value)
+        configs.value = Config(v = 1, ui = UiConfig("neon", listOf("neon", "white")))
+        advanceUntilIdle()
+        assertEquals("neon", h.controller.effective.value)
         // A config without ui (an older server) keeps the last one.
         configs.value = Config(v = 2)
         advanceUntilIdle()
-        assertEquals(UiConfig("white", listOf("neon", "white")), h.store.state.value.ui)
-        // A person who chose neon keeps it while it is offered...
-        h.controller.setChoice("neon")
-        advanceUntilIdle()
-        assertEquals("neon", h.controller.effective.value)
-        // ...and gets the default when the admin stops offering it, the choice still stored.
-        configs.value = Config(v = 3, ui = UiConfig("white", listOf("white")))
+        assertEquals(UiConfig("neon", listOf("neon", "white")), h.store.state.value.ui)
+        // A person who chose white keeps it while it is offered...
+        h.controller.setChoice("white")
         advanceUntilIdle()
         assertEquals("white", h.controller.effective.value)
-        assertEquals("neon", h.store.state.value.choice)
+        // ...and gets the default when the admin stops offering it, the choice still stored.
+        configs.value = Config(v = 3, ui = UiConfig("neon", listOf("neon")))
+        advanceUntilIdle()
+        assertEquals("neon", h.controller.effective.value)
+        assertEquals("white", h.store.state.value.choice)
     }
 
     @Test

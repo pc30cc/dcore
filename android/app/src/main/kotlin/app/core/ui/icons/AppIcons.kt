@@ -264,6 +264,8 @@ object AppIcons {
     val Book: ImageVector by lazy { icon("book", line("M12,6.5C10.5,5 8,4.5 4,4.5v14c4,0 6.5,0.5 8,2c1.5,-1.5 4,-2 8,-2v-14c-4,0 -6.5,0.5 -8,2z"), line("M12,6.5v14")) }
     val Film: ImageVector by lazy { icon("film", line("M5,4h14a1,1 0 0,1 1,1v14a1,1 0 0,1 -1,1H5a1,1 0 0,1 -1,-1V5a1,1 0 0,1 1,-1z"), line("M8,4v16"), line("M16,4v16"), line("M4,9h4"), line("M4,15h4"), line("M16,9h4"), line("M16,15h4")) }
     val Compass: ImageVector by lazy { icon("compass", line(circle(12f, 12f, 8.5f)), line("M15.5,8.5l-2,5l-5,2l2,-5z")) }
+    /** Two rings: marriage. */
+    val Rings: ImageVector by lazy { icon("rings", line(circle(8.8f, 14.2f, 5.6f)), line(circle(15.2f, 14.2f, 5.6f)), line("M7,5.2l1.8,-1.7l1.8,1.7l-1.8,2z")) }
     val Crown: ImageVector by lazy { icon("crown", line("M4,8l4,4l4,-6l4,6l4,-4l-1.5,10h-13z")) }
     val Quote: ImageVector by lazy {
         icon(

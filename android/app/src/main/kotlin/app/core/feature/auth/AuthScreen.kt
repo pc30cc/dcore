@@ -141,6 +141,11 @@ fun AuthRoute() {
     // Signed in (or gone for another reason): the welcome's decoded pictures are not kept. An activity being made
     // again (rotation, dark mode, font size, split screen) keeps them, so they do not decode and fade in again.
     DisposableEffect(activity) { onDispose { if (activity?.isChangingConfigurations != true) WelcomeFaces.release() } }
+    // The first-run pages: decided once per visit (going back to the welcome keeps them), gone for good
+    // from the next launch once the person has gone past the welcome.
+    var intro by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { if (intro == null) intro = !graph.preferences.introSeen() }
+    LaunchedEffect(state.stage) { if (state.stage != AuthStage.Welcome) graph.preferences.setIntroSeen() }
     val reduced = LocalReducedMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
@@ -173,6 +178,7 @@ fun AuthRoute() {
                     onSignUp = model::continueWithPhone,
                     onSignIn = model::continueWithPhone,
                     enabled = !state.googleBusy,
+                    intro = intro,
                 ) {
                     LegalLine()
                 }

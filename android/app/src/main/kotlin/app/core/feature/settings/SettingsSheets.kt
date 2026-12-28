@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.auth.brandPlural
 import app.core.i18n.AppLanguage
+import app.core.i18n.AppLocales
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -68,7 +69,7 @@ import java.time.Instant
 internal fun LanguageSheet(chosen: AppLanguage?, onDismiss: () -> Unit, onChoose: (AppLanguage?) -> Unit) {
     val options: List<Pair<AppLanguage?, String>> =
         listOf<Pair<AppLanguage?, String>>(null to brandString(R.string.language_phone)) +
-            AppLanguage.entries.map { it to brandString(it.nameRes()) }
+            AppLocales.offered.map { it to brandString(it.nameRes()) }
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.settings_language)) {
             Column(Modifier.fillMaxWidth().selectableGroup()) {

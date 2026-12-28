@@ -66,6 +66,20 @@
         <item quantity="other">Kod yanlış. %d deneme hakkın kaldı.</item>
     </plurals>
     <string name="welcome_title">Selam ver.</string>
+    <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
+    <string name="intro_near_title">Kalbine dokunacak insanlar hemen yakınında</string>
+    <string name="intro_near_body">Kartlara bak, içine sineni beğen.</string>
+    <string name="intro_intentions_title">Kim ne arıyor, baştan belli</string>
+    <string name="intro_intentions_body">Ciddi ilişki, evlilik ya da arkadaşlık: sen seç.</string>
+    <string name="intro_safe_title">Gönül rahatlığıyla konuş</string>
+    <string name="intro_safe_body">Eşleşince sohbet edin. Numaranı kimseye göstermeyiz.</string>
+    <string name="intro_next">Sonraki sayfa</string>
+    <string name="intro_previous">Önceki sayfa</string>
+    <string name="intro_sample_person">Nora, 26</string>
+    <string name="intro_sample_distance">3 km</string>
+    <string name="intro_sample_match">Nora</string>
+    <string name="intro_sample_their_line">Hafta sonu kahve?</string>
+    <string name="intro_sample_my_line">Olur, çok isterim!</string>
     <string name="auth_phone_title">Telefon numaran ne?</string>
     <string name="auth_send_code">Kodu gönder</string>
     <string name="auth_or">ya da</string>

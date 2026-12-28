@@ -2,9 +2,9 @@
 <resources>
     <!-- Compose draws everything; the window theme only gives the window its
          background and transparent bars before the first frame. Theme.App is
-         the dark template's (the default, in every configuration);
-         MainActivity switches to Theme.App.Light before its first frame when
-         the last effective template is a light one. Android 12+ adds the
+         the dark template's and Theme.App.Light the light one's (the
+         default, so what the manifest names); MainActivity sets the last
+         effective template's before its first frame. Android 12+ adds the
          splash colour in values-v31. -->
     <style name="Theme.App.Base" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/launch_background</item>

@@ -192,16 +192,20 @@ fun SettingsRoute(
                     onChoose = graph.templates::setChoice,
                 )
                 SettingsGroup {
-                    SettingsRow(
-                        brandString(R.string.settings_language),
-                        value = brandString(AppLocales.current(context).nameRes()),
-                        minHeight = SettingsLayout.row,
-                        onClick = { sheet = SettingsSheet.Language },
-                    )
+                    // Nothing to choose in a brand with one language.
+                    val languages = AppLocales.offered.size > 1
+                    if (languages) {
+                        SettingsRow(
+                            brandString(R.string.settings_language),
+                            value = brandString(AppLocales.current(context).nameRes()),
+                            minHeight = SettingsLayout.row,
+                            onClick = { sheet = SettingsSheet.Language },
+                        )
+                    }
                     SettingsRow(
                         brandString(R.string.settings_location),
                         value = placeValue(place.location),
-                        divider = true,
+                        divider = languages,
                         minHeight = SettingsLayout.row,
                         onClick = {
                             model.ensureLoaded()

@@ -29,8 +29,13 @@ object AppLocales {
     private const val PREFS = "app.locale"
     private const val KEY_LANGUAGE = "language"
 
-    /** The language the person picked, or null for "the default". */
-    fun chosen(context: Context): AppLanguage? =
+    /** The languages this build offers: the brand's `locales`, all three when it names none. */
+    val offered: List<AppLanguage> = BuildConfig.LOCALES.split(',').mapNotNull(AppLanguage::fromTag).ifEmpty { AppLanguage.entries }
+
+    /** The language the person picked, or null for "the default" (also when the build no longer offers it). */
+    fun chosen(context: Context): AppLanguage? = picked(context)?.takeIf { it in offered }
+
+    private fun picked(context: Context): AppLanguage? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales
             if (locales == null || locales.isEmpty) null else AppLanguage.fromTag(locales[0].toLanguageTag())
@@ -45,6 +50,7 @@ object AppLocales {
             deviceTags = deviceTags(),
             defaultTag = BuildConfig.DEFAULT_LOCALE,
             followsDevice = BuildConfig.LOCALE_FOLLOWS_DEVICE,
+            offered = offered,
         )
 
     /**

@@ -33,18 +33,23 @@ enum class AppLanguage(val tag: String, val rightToLeft: Boolean) {
          * 3. Otherwise the store's default ([defaultTag]: Persian for Cafe
          *    Bazaar, English for Google Play), and English if that is not
          *    shipped either.
+         *
+         * Only [offered] languages count (the brand's `locales`): a brand in
+         * one language is in it whatever was picked or the phone speaks.
          */
         fun resolve(
             chosenTag: String?,
             deviceTags: List<String>,
             defaultTag: String,
             followsDevice: Boolean,
+            offered: List<AppLanguage> = entries,
         ): AppLanguage {
-            fromTag(chosenTag)?.let { return it }
+            fun shown(tag: String?) = fromTag(tag)?.takeIf { it in offered }
+            shown(chosenTag)?.let { return it }
             if (followsDevice) {
-                deviceTags.firstNotNullOfOrNull(::fromTag)?.let { return it }
+                deviceTags.firstNotNullOfOrNull(::shown)?.let { return it }
             }
-            return fromTag(defaultTag) ?: EN
+            return shown(defaultTag) ?: offered.firstOrNull() ?: EN
         }
     }
 }

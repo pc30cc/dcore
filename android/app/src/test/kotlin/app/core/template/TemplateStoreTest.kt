@@ -40,10 +40,10 @@ class TemplateStoreTest {
     }
 
     @Test
-    fun `a new install follows the default and draws neon`() {
+    fun `a new install follows the default and draws white`() {
         val state = TemplateStore.get(context).state.value
         assertEquals(TemplateState(choice = "default", ui = null, pending = false), state)
-        assertEquals("neon", TemplateStore.get(context).effective.value)
+        assertEquals("white", TemplateStore.get(context).effective.value)
     }
 
     @Test
@@ -207,6 +207,6 @@ class TemplateStoreTest {
         TemplateStore.get(context).update { it.copy(choice = "sepia") }
         val store = restart()
         assertEquals("sepia", store.state.value.choice)
-        assertEquals("neon", store.effective.value)
+        assertEquals("white", store.effective.value)
     }
 }

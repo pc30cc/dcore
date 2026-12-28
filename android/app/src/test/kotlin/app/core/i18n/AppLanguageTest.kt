@@ -47,6 +47,13 @@ class AppLanguageTest {
     }
 
     @Test
+    fun `a brand in one language is in it whatever was picked or the phone speaks`() {
+        val only = listOf(AppLanguage.FA)
+        assertEquals(AppLanguage.FA, AppLanguage.resolve(chosenTag = "en", deviceTags = listOf("tr-TR", "en-US"), defaultTag = "en", followsDevice = true, offered = only))
+        assertEquals(AppLanguage.FA, AppLanguage.resolve(chosenTag = null, deviceTags = emptyList(), defaultTag = "en", followsDevice = false, offered = only))
+    }
+
+    @Test
     fun `only Persian is right to left`() {
         assertEquals(listOf(AppLanguage.FA), AppLanguage.entries.filter { it.rightToLeft })
     }

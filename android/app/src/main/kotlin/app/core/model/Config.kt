@@ -112,10 +112,11 @@ data class UiConfig(
     val templates: List<String> = DEFAULT_OFFERED,
 ) {
     companion object {
-        const val DEFAULT_TEMPLATE: String = "neon"
+        /** Before the first configuration arrives: the light one (owner, 2026-12-28). */
+        const val DEFAULT_TEMPLATE: String = "white"
         val DEFAULT_OFFERED: List<String> = listOf("neon", "white")
 
-        /** What the server sends when the admin never set anything (and what a server without `ui` means). */
+        /** What applies while no `ui` was received; the server's own setting wins once it is. */
         val Default: UiConfig = UiConfig()
     }
 }
