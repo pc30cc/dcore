@@ -127,7 +127,13 @@ private fun AppTemplate.onPhoto(): AppTemplate {
             primaryTint = white.copy(alpha = 0.20f),
             caret = white,
         ),
-        paints = paints.copy(primaryFill = SolidColor(white), primaryRing = SolidColor(white), accentText = SolidColor(white)),
+        paints = paints.copy(
+            primaryFill = SolidColor(white),
+            primaryRing = SolidColor(white),
+            accentText = SolidColor(white),
+            progressFill = SolidColor(white),
+            sliderFill = SolidColor(white),
+        ),
     )
 }
 
