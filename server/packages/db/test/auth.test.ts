@@ -143,7 +143,7 @@ describe.skipIf(!hasDatabase)('sign-in queries', () => {
   });
   it('writes a phone sign-in\'s integrity tier in the INSERT that makes its session, keeps it through a refresh, and holds NULL without one', async () => {
     const next = async () => (await client.query<{ id: string }>('SELECT id_next()::text AS id')).rows[0]!.id;
-    const device = async () => ({ newId: await next(), fingerprint: hash32(), store: 1, appVersion: 120, locale: 'fa' });
+    const device = async () => ({ newId: await next(), fingerprint: hash32(), store: 1, appVersion: 120, locale: 'fa', model: 'Pixel 9' });
     const session = async (token: string, integrity?: number | null) => ({ id: await next(), refreshHash: sha(token), idleDays: 90, store: 1, appVersion: 120, ...(integrity === undefined ? {} : { integrity }) });
     const userId = await next();
     const identityId = await next();

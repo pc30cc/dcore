@@ -219,7 +219,7 @@ fun ItemLikeSheet(
     onSuperlike: ((String) -> Unit)? = null,
 ) {
     val t = AppTheme.template
-    var comment by rememberSaveable(target.card.id, target.item.ref) { mutableStateOf("") }
+    var comment by rememberSaveable(target.card.id, target.item.ref) { mutableStateOf(target.note.take(commentMax)) }
     val number = rememberNumbers()
     Sheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {

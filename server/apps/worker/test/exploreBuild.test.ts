@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
 import { DeckFlag, IdGenerator, addSeen, cellCentre, createKeys, createPublicIds, homeCell, likeWeek } from '@app/shared/server';
+import { isBirthday } from '@app/shared';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -265,6 +266,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('Explore lists (PostgreSQL, Valkey)',
       await setConfig('explore.collections', []);
       await db.admin.query(`DELETE FROM blocks WHERE user_lo = $1 AND user_hi = $2`, [lo, hi]);
       await db.admin.query(`DELETE FROM profile_field_values WHERE field_id = $1`, [travel!.id]);
+    }
+  });
+
+  it('lists for the birthday tab only people whose birthday it is and who show it', async () => {
+    const { result } = await statementCounter.measure(() => build(viewer, 'birthday'));
+    expect(result).toMatchObject({ outcome: 'built', listed: 0 });
+    // The same Persian day of an earlier year: one to two days around the Gregorian anniversary.
+    const now = Date.now();
+    const bornToday = [-2, -1, 0, 1, 2]
+      .map((n) => {
+        const day = new Date(now + n * 86_400_000);
+        day.setUTCFullYear(1996);
+        return day.toISOString().slice(0, 10);
+      })
+      .find((date) => isBirthday(date, now))!;
+    const dayAfter = new Date(Date.parse(bornToday) + 86_400_000).toISOString().slice(0, 10);
+    const born = (id: string, date: string, shown: boolean) =>
+      Promise.all([
+        db.admin.query(`UPDATE users SET birth_date = $2 WHERE id = $1`, [id, date]),
+        db.admin.query(`UPDATE profiles SET show_birthday = $2 WHERE user_id = $1`, [id, shown]),
+      ]);
+    await born(best, bornToday, true);
+    await born(good, bornToday, false);
+    await born(near, dayAfter, true);
+    try {
+      expect(await listed(viewer, 'birthday')).toEqual([best]);
+    } finally {
+      for (const id of [best, good, near]) await born(id, '1996-03-01', false);
     }
   });
 

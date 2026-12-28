@@ -1,5 +1,6 @@
 package app.core.net
 
+import app.core.model.SignedInDevices
 import app.core.model.AccountLocation
 import app.core.model.AppEvent
 import app.core.model.Appeal
@@ -189,6 +190,12 @@ interface ServerApi {
 
     /** `GET /v1/me/sign-in`: the account's ways in. */
     suspend fun signInMethods(): SignInMethods
+
+    /** `GET /v1/me/sessions`: the devices the account is signed in on. */
+    suspend fun signedInDevices(): SignedInDevices
+
+    /** `DELETE /v1/me/sessions/{id}`: signs another device out (this one signs out with [logout]). */
+    suspend fun signOutDevice(id: Id)
 
     /** `POST /v1/me/google`: adds the Google account of [idToken] (bound to [nonceId]) as a way in. Play builds only. */
     suspend fun linkGoogle(idToken: String, nonceId: String)

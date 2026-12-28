@@ -191,7 +191,7 @@ function candidateOf(r: CandidateRow): ExploreCandidate {
 }
 
 /** Explore kinds as `explore_candidates()` numbers them (`visitors` is not a candidate list). */
-export const EXPLORE_KIND_CODES = { top: 1, online: 2, nearby: 3, new: 4, goal: 5, collection: 6 } as const;
+export const EXPLORE_KIND_CODES = { top: 1, online: 2, nearby: 3, new: 4, goal: 5, collection: 6, birthday: 7 } as const;
 export type ExploreListKind = keyof typeof EXPLORE_KIND_CODES;
 
 export interface ExploreSearch extends Omit<DeckSearch, 'center'> {
@@ -208,7 +208,7 @@ export interface ExploreSearch extends Omit<DeckSearch, 'center'> {
   limit: number;
 }
 
-/** One Explore tab's candidates (`explore_candidates()`, migrations 0046 and 0054): the deck's rules, the tab's order. */
+/** One Explore tab's candidates (`explore_candidates()`, migrations 0046, 0054 and 0076): the deck's rules, the tab's order. */
 export const exploreCandidates = defineQuery({ name: 'deck.exploreCandidates', statements: 1 }, async (db, search: ExploreSearch): Promise<ExploreCandidate[]> => {
   const center = search.center ? sql`ST_SetSRID(ST_MakePoint(${search.center.lng}::float8, ${search.center.lat}::float8), 4326)::geography` : sql`NULL::geography`;
   const rows = await many<CandidateRow>(

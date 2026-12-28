@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { localeSchema } from '../locale.js';
-import { accountStatusSchema, deviceInfoSchema, publicUidSchema, timeSchema } from './common.js';
+import { accountStatusSchema, deviceInfoSchema, idSchema, publicUidSchema, timeSchema } from './common.js';
 
 /**
  * Sign-in, refresh and sign-out (`/v1/auth/*`), adding or changing the
@@ -102,6 +102,24 @@ export const logoutRequestSchema = z.object({
   /** Every session of the account, not only this one. */
   all: z.boolean().optional(),
 });
+
+/**
+ * `GET /v1/me/sessions`: where the account is signed in, the last used
+ * first. `model` is the phone as it named itself (absent on a session older
+ * than that); `current` marks the one asking.
+ */
+export const signedInDeviceSchema = z.object({
+  id: idSchema,
+  model: z.string().optional(),
+  signedInAt: timeSchema,
+  /** The last time its app renewed the session: at most a quarter of an hour behind while it is in use. */
+  lastUsedAt: timeSchema,
+  current: z.literal(true).optional(),
+});
+export type SignedInDevice = z.infer<typeof signedInDeviceSchema>;
+export const signedInDevicesSchema = z.object({ items: z.array(signedInDeviceSchema) });
+export type SignedInDevices = z.infer<typeof signedInDevicesSchema>;
+export const signedInDeviceParamsSchema = z.object({ sessionId: idSchema });
 
 export const phoneStartRequestSchema = otpStartRequestSchema.pick({ phone: true, channel: true, locale: true, smsAppHash: true });
 export const phoneVerifyRequestSchema = z.object({ challengeId: challengeIdSchema, code: otpCodeSchema });

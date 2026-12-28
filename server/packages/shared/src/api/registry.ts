@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { announcementEventBodySchema, campaignOpenedBodySchema } from '../growth.js';
-import { authResultSchema, googleLinkRequestSchema, googleNonceSchema, otpChallengeSchema, signInMethodsSchema, tokenPairSchema } from './auth.js';
+import { authResultSchema, googleLinkRequestSchema, googleNonceSchema, otpChallengeSchema, signInMethodsSchema, signedInDevicesSchema, tokenPairSchema } from './auth.js';
 import { callAcceptanceSchema, callBodySchema } from './calls.js';
 import {
   chatMediaLinkSchema,
@@ -83,6 +83,8 @@ export const responseSchemas = {
   'token-pair': tokenPairSchema,
   'google-nonce': googleNonceSchema,
   'sign-in-methods': signInMethodsSchema,
+  /** `GET /v1/me/sessions`: the devices the account is signed in on. */
+  'signed-in-devices': signedInDevicesSchema,
   me: meSchema,
   'me-onboarding': meSchema,
   'me-deleted': meSchema,

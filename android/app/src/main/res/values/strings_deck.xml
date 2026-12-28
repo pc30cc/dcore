@@ -291,4 +291,8 @@
     <string name="card_video_pause">Pause video</string>
     <string name="card_video_sound_on">Turn sound on</string>
     <string name="card_video_sound_off">Turn sound off</string>
+    <string name="birthday_today">Birthday</string>
+    <string name="birthday_today_long">It’s their birthday today! 🎂</string>
+    <string name="birthday_congratulate">Say happy birthday</string>
+    <string name="birthday_wish">Happy birthday! 🎉</string>
 </resources>

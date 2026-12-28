@@ -286,6 +286,7 @@ export const fa = {
   'explore.kind.goal': 'هم‌هدف',
   'explore.kind.visitors': 'بازدیدکنندگان پروفایل',
   'explore.kind.collection': 'مجموعه‌ی این هفته: کسانی که پاسخ‌های انتخاب‌شده را دارند',
+  'explore.kind.birthday': 'تولدشونه: امروز تولدشان است و خودشان خواسته‌اند دیده شود',
   'explore.goal': 'هدف',
   'explore.feature': 'ویژگی اشتراکِ لازم',
   'explore.feature.none': 'هیچ: برای همه باز است',

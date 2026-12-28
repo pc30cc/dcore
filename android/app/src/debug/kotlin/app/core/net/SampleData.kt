@@ -138,6 +138,7 @@ internal object SampleData {
         fields: List<ProfileFieldValue> = emptyList(),
         likesYou: Boolean = false,
         activeRecently: Boolean = false,
+        birthday: Boolean = false,
     ) = ProfileCard(
         id = id,
         v = 3,
@@ -150,6 +151,7 @@ internal object SampleData {
         about = about,
         city = city(cityId),
         distance = if (km < 2) Distance(2, lessThan = true) else Distance(km),
+        birthday = birthday,
         activeRecently = activeRecently,
         likesYou = likesYou,
         photos = (0 until photos).map { photo(firstPhoto + it, it) },
@@ -168,7 +170,7 @@ internal object SampleData {
         ),
         card(
             "celif5ztr3wa2", "Elif", 25, Gender.Woman, 745044, 7, 9011, 3,
-            intention = Intention.NotSure, job = "UX designer", likesYou = true,
+            intention = Intention.NotSure, job = "UX designer", likesYou = true, birthday = true,
             about = "Kadıköy'de yaşıyorum. Vapur, simit ve uzun yürüyüşler.",
             prompts = listOf(ProfilePrompt(2, "Bir pazar sabahı Moda sahilinde kahve")),
         ),

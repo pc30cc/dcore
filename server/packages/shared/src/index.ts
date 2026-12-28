@@ -4,6 +4,7 @@ export * from './appConfig.js';
 export * from './brand.js';
 export * from './codes.js';
 export * from './deckFilters.js';
+export * from './birthday.js';
 export * from './exploreCollections.js';
 export * from './health.js';
 export * from './ids.js';

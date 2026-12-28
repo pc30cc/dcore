@@ -1,4 +1,4 @@
-import { deckFilterOf, filterApplies, gender, intention, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
+import { deckFilterOf, filterApplies, gender, intention, isBirthday, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
 import { photoVariantUrl, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
@@ -6,7 +6,8 @@ import type { CityIndex } from './cities.js';
  * Someone else's profile card as a viewer receives it, from the cached
  * `profile_card()` JSON (`card:<uid>:<ver>:<catv>`): the public id instead
  * of the raw one, the viewer's rounded distance between cell centres (none
- * when the person hides it), the city's name in the viewer's language, and
+ * when the person hides it), "it is their birthday" on the day (`bd`, set
+ * only for people who show it; the date is never sent), the city's name in the viewer's language, and
  * signed CDN links of the approved photos. The internal `hd` and `so` are
  * read and never sent: no distance with `hd`, no "active recently" without
  * `so`. A photo without a link (no CDN configured) is left out rather than
@@ -108,6 +109,7 @@ export function renderCard(
     ...(city ? { city: { id: city.id, name: deps.cities.nameOf(city, locale) } } : {}),
     ...(card.traveling ? { traveling: true as const } : {}),
     ...(distance ? { distance } : {}),
+    ...(card.bd !== undefined && isBirthday(card.bd, Date.now()) ? { birthday: true as const } : {}),
     ...(extras.activeRecently && card.so === true ? { activeRecently: true as const } : {}),
     ...(extras.likesYou || extras.superliked ? { likesYou: true as const } : {}),
     ...(extras.superliked ? { superliked: true as const } : {}),

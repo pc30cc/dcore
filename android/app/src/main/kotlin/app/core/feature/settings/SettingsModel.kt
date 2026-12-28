@@ -217,6 +217,7 @@ class SettingsModel(
                     hideAge = patch.hideAge ?: before.hideAge,
                     hideDistance = patch.hideDistance ?: before.hideDistance,
                     showOnline = patch.showOnline ?: before.showOnline,
+                    showBirthday = patch.showBirthday ?: before.showBirthday,
                     snoozed = patch.snoozed ?: before.snoozed,
                 ),
             )

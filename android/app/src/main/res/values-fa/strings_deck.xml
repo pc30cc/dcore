@@ -286,4 +286,8 @@
     <string name="card_video_pause">توقف ویدیو</string>
     <string name="card_video_sound_on">روشن کردن صدا</string>
     <string name="card_video_sound_off">خاموش کردن صدا</string>
+    <string name="birthday_today">تولدشه</string>
+    <string name="birthday_today_long">امروز تولدشه! 🎂</string>
+    <string name="birthday_congratulate">تبریک بگو</string>
+    <string name="birthday_wish">تولدت مبارک! 🎉</string>
 </resources>

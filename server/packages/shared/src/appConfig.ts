@@ -67,9 +67,10 @@ const e164Prefix = z.string().regex(/^\+[1-9][0-9]{0,5}$/, 'must be + and a coun
 
 /**
  * What an Explore tab lists (`explore.tabs`); `visitors` is the profile
- * views list, `collection` this week's collection (`explore.collections`).
+ * views list, `collection` this week's collection (`explore.collections`),
+ * `birthday` people whose birthday it is today and who show it.
  */
-export const exploreKinds = ['top', 'online', 'nearby', 'new', 'goal', 'visitors', 'collection'] as const;
+export const exploreKinds = ['top', 'online', 'nearby', 'new', 'goal', 'visitors', 'collection', 'birthday'] as const;
 export type ExploreKind = (typeof exploreKinds)[number];
 /** Explore tabs the panel may define. */
 export const EXPLORE_TABS_MAX = 8;

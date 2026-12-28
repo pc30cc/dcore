@@ -152,7 +152,7 @@ export function textRejectText(cfg: ConfigSnapshot, code: number | undefined, lo
 
 /** What {@link settingsOf} reads: the status and the profile's switches (the account view, or the admin details row). */
 type SettingsSource = Pick<AccountView, 'status'> & {
-  profile?: Pick<NonNullable<AccountView['profile']>, 'incognito' | 'hideAge' | 'hideDistance' | 'showOnline' | 'acceptCalls' | 'modeMatch' | 'uiTemplate'> | undefined;
+  profile?: Pick<NonNullable<AccountView['profile']>, 'incognito' | 'hideAge' | 'hideDistance' | 'showOnline' | 'acceptCalls' | 'modeMatch' | 'uiTemplate'> & { showBirthday?: boolean | undefined } | undefined;
 };
 
 export function settingsOf(view: SettingsSource): Settings {
@@ -162,6 +162,7 @@ export function settingsOf(view: SettingsSource): Settings {
     hideAge: p?.hideAge ?? false,
     hideDistance: p?.hideDistance ?? false,
     showOnline: p?.showOnline ?? true,
+    showBirthday: p?.showBirthday ?? false,
     acceptCalls: p?.acceptCalls ?? true,
     modeRomance: p?.modeMatch ?? true,
     snoozed: view.status === accountStatus.code('snoozed'),

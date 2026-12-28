@@ -53,7 +53,11 @@ class LikesScreenTest {
         override fun likeBack() { calls += "likeBack" }
         override fun likeBack(item: LikeItem) { calls += "likeBack:${item.liker?.id}" }
         override fun pass() { calls += "pass" }
-        override fun openItemLike(target: LikeTarget) { calls += "itemLike" }
+        var wished: LikeTarget? = null
+        override fun openItemLike(target: LikeTarget) {
+            wished = target
+            calls += "itemLike"
+        }
         override fun sendItemLike(target: LikeTarget, comment: String) { calls += "send" }
         override fun dismissItemLike() { calls += "dismissItemLike" }
         override fun dismissUpsell() { calls += "dismissUpsell" }
@@ -94,6 +98,14 @@ class LikesScreenTest {
         comment = "Your map collection is great!",
     )
     private val reveal = LikeItem(liker = ScreenTestData.negar, kind = LikeKind.Like)
+
+    @Test
+    fun onABirthdayTheTileSaysSoAndOpensALikeWithTheWishWritten() {
+        show(LikesUiState(status = LikesStatus.Ready, items = listOf(LikeItem(liker = ScreenTestData.negar.copy(birthday = true), kind = LikeKind.Like)), total = 1))
+        compose.onNodeWithText("Say happy birthday").performClick()
+        assertEquals("Happy birthday! 🎉", actions.wished?.note)
+        assertEquals(ScreenTestData.negar.photos.first().id, actions.wished?.item?.ref)
+    }
 
     @Test
     fun loadingIsASkeletonGrid() {

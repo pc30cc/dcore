@@ -140,6 +140,8 @@ class HttpServerApiTest {
         Case("startPhoneChange", HttpMethod.Post, "/v1/me/phone/start", "otp-start") { startPhoneChange(PhoneStartRequest("+905321234567", "tr")) },
         Case("verifyPhoneChange", HttpMethod.Post, "/v1/me/phone/verify", null, HttpStatusCode.NoContent) { verifyPhoneChange("ch_1", "123456") },
         Case("signInMethods", HttpMethod.Get, "/v1/me/sign-in", "sign-in-methods") { signInMethods() },
+        Case("signedInDevices", HttpMethod.Get, "/v1/me/sessions", "signed-in-devices") { signedInDevices() },
+        Case("signOutDevice", HttpMethod.Delete, "/v1/me/sessions/131020253617455201", null, HttpStatusCode.NoContent) { signOutDevice("131020253617455201") },
         Case("linkGoogle", HttpMethod.Post, "/v1/me/google", null, HttpStatusCode.NoContent) { linkGoogle("id-token", "gn_1") },
         Case("unlinkGoogle", HttpMethod.Delete, "/v1/me/google", null, HttpStatusCode.NoContent) { unlinkGoogle() },
         Case("me", HttpMethod.Get, "/v1/me", "me") { me() },

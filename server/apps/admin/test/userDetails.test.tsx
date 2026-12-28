@@ -48,6 +48,7 @@ function details(overrides: Partial<AdminUserDetails> = {}): AdminUserDetails {
       hideAge: true,
       hideDistance: false,
       showOnline: true,
+      showBirthday: false,
       acceptCalls: true,
       modeRomance: true,
       snoozed: false,

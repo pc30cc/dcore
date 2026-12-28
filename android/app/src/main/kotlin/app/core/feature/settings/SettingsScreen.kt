@@ -1,5 +1,6 @@
 package app.core.feature.settings
 
+import app.core.feature.chat.listTime
 import app.core.feature.card.UnitChoice
 import android.Manifest
 import android.content.Intent
@@ -88,7 +89,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /** The sheet open over Settings, kept across a configuration change. */
-private enum class SettingsSheet { Language, Location, Units, HomeCity, TravelCity, Notifications, Privacy, Account, Help, Legal, Licences }
+private enum class SettingsSheet { Language, Location, Units, HomeCity, TravelCity, Notifications, Privacy, Account, Devices, Help, Legal, Licences }
 
 /**
  * Settings (m18), a screen of its own over the tabs: the template picker as
@@ -136,6 +137,8 @@ fun SettingsRoute(
     // Each time the screen comes back (from the number change too).
     LaunchedEffect(model) { model.readIdentity() }
     val googleModel: GoogleLinkModel = viewModel { GoogleLinkModel(graph.api, if (AppBrand.supportsGoogleSignIn) graph.auth.externalSignIn else ExternalSignIn.None) }
+    val devicesModel: DevicesModel = viewModel { DevicesModel(graph.api) }
+    val devices by devicesModel.state.collectAsStateWithLifecycle()
     val google by googleModel.state.collectAsStateWithLifecycle()
     val googleText = google.message?.let { brandString(it.text) }
     val place by model.place.state.collectAsStateWithLifecycle()
@@ -394,11 +397,25 @@ fun SettingsRoute(
                 close()
             },
             onExport = model::export,
+            onDevices = {
+                googleModel.messageShown()
+                sheet = SettingsSheet.Devices
+            },
             onSignOutEverywhere = {
                 sheet = null
                 confirmSignOut = true
             },
         )
+        SettingsSheet.Devices -> {
+            val now = graph.clock.now()
+            DevicesSheet(
+                devices,
+                lastUsed = { at -> listTime(clock, at, clock.date(now), now) },
+                onDismiss = close,
+                onRetry = devicesModel::read,
+                onSignOut = devicesModel::ask,
+            )
+        }
         SettingsSheet.Help -> HelpSheet(
             supportEmail = config?.legal?.supportEmail?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.supportEmail,
             supportUnread = supportUnread,
@@ -471,6 +488,7 @@ fun SettingsRoute(
     }
 
     LaunchedEffect(sheet) { if (sheet == SettingsSheet.Account) googleModel.read() }
+    LaunchedEffect(sheet) { if (sheet == SettingsSheet.Devices) devicesModel.read() }
     // With the Account sheet open the note is drawn in the sheet (it covers
     // the snackbar) and cleared when the sheet closes; otherwise it is
     // cleared at once and shown from the screen's scope: clearing it ends
@@ -489,6 +507,18 @@ fun SettingsRoute(
             onConfirm = googleModel::unlink,
             dismiss = brandString(R.string.google_unlink_keep),
             onDismiss = googleModel::cancelUnlink,
+        )
+    }
+
+    devices.asking?.let { device ->
+        AppDialog(
+            title = brandString(R.string.devices_confirm_title, deviceName(device)),
+            body = brandString(R.string.devices_confirm_body),
+            confirm = brandString(R.string.devices_sign_out),
+            onConfirm = devicesModel::signOut,
+            dismiss = brandString(R.string.devices_keep),
+            onDismiss = devicesModel::keep,
+            destructive = false,
         )
     }
 

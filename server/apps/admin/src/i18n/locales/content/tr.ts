@@ -286,6 +286,7 @@ export const tr = {
   'explore.kind.goal': 'Aynı hedef',
   'explore.kind.visitors': 'Profil ziyaretçileri',
   'explore.kind.collection': 'Bu haftanın koleksiyonu: seçilen yanıtları verenler',
+  'explore.kind.birthday': 'Doğum günleri: bugün doğum günü olan ve bunu gösterenler',
   'explore.goal': 'Hedef',
   'explore.feature': 'Gereken abonelik özelliği',
   'explore.feature.none': 'Yok: herkese açık',

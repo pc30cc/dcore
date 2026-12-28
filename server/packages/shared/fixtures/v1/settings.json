@@ -3,6 +3,7 @@
   "hideAge": true,
   "hideDistance": false,
   "showOnline": true,
+  "showBirthday": true,
   "acceptCalls": true,
   "modeRomance": true,
   "snoozed": false,

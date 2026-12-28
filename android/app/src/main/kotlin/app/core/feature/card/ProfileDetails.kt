@@ -147,8 +147,8 @@ enum class DetailsSource { Deck, Likes, Match }
 /** A notice to show over the open profile ([id] marks it shown once it was). */
 data class DetailsNotice(val id: Long, val text: String)
 
-/** A photo or a prompt someone wants to like on its own. */
-data class LikeTarget(val card: ProfileCard, val item: LikedItem, val photoIndex: Int? = null, val promptText: String? = null, val question: String? = null)
+/** A photo or a prompt someone wants to like on its own; [note] is what the note starts with. */
+data class LikeTarget(val card: ProfileCard, val item: LikedItem, val photoIndex: Int? = null, val promptText: String? = null, val question: String? = null, val note: String = "")
 
 /**
  * The full profile, opened by swiping up or from a like, above everything
@@ -250,6 +250,7 @@ fun ProfileDetails(
     val enter = remember(card.id) { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(card.id) { if (!reduced) enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
     val pane = nameAndAge(card, number)
+    val birthday = birthdayWish(card)
     val list = rememberLazyListState()
     // The page of the first screen: an index into [media] (the photos, and the video second).
     var photoIndex by rememberSaveable(card.id) { mutableIntStateOf(0) }
@@ -353,9 +354,17 @@ fun ProfileDetails(
                     video = video,
                 )
             }
+            val wish = birthday
+            if (wish != null) {
+                item(key = "birthday", contentType = "birthday") {
+                    Column(Modifier.padding(top = barHeight)) {
+                        Block(DetailsLayout.firstGap) { BirthdayRow(onCongratulate = if (match) null else ({ likeItem(wish) })) }
+                    }
+                }
+            }
             itemsIndexed(sections, key = { _, it -> it.key }, contentType = { _, it -> it.contentType }) { index, section ->
                 // The first section starts under the app bar that replaces the first screen's chrome.
-                Column(Modifier.padding(top = if (index == 0) barHeight else 0.dp)) {
+                Column(Modifier.padding(top = if (index == 0 && birthday == null) barHeight else 0.dp)) {
                 when (section) {
                     is ProfileSection.About -> Block(DetailsLayout.firstGap) {
                         SectionLabel(brandString(R.string.profile_view_about), Modifier.padding(bottom = DetailsLayout.labelGap))

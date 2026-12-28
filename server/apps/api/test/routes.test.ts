@@ -30,6 +30,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/phone/start', '200', true],
   ['POST', '/v1/me/phone/verify', '204', false],
   ['GET', '/v1/me/sign-in', '200', true],
+  ['GET', '/v1/me/sessions', '200', true],
+  ['DELETE', '/v1/me/sessions/{sessionId}', '204', false],
   ['POST', '/v1/me/google', '204', false],
   ['DELETE', '/v1/me/google', '204', false],
   // §3.4

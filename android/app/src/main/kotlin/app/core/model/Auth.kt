@@ -73,6 +73,20 @@ data class SignInMethods(
 @Serializable
 data class SignInPhone(val last2: String)
 
+/** `GET /v1/me/sessions`: where the account is signed in, the last used first. */
+@Serializable
+data class SignedInDevices(val items: List<SignedInDevice> = emptyList())
+
+/** One of them; [model] is null on a sign-in older than the server's keeping it, [current] this phone. */
+@Serializable
+data class SignedInDevice(
+    val id: Id,
+    val model: String? = null,
+    val signedInAt: Instant,
+    val lastUsedAt: Instant,
+    val current: Boolean = false,
+)
+
 /** `POST /v1/me/google`: a Google account added as one more way in. */
 @Serializable
 data class GoogleLinkRequest(val idToken: String, val nonceId: String)
