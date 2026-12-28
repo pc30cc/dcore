@@ -15,8 +15,8 @@ import app.core.ui.theme.Templates
  * A choice stays stored when it stops being offered (rule 2 skips it until
  * it is offered again), and a person on [DEFAULT] follows every later
  * change of the default without an update. Without a `ui` (nothing received
- * yet, or a server older than templates) the server's own default applies
- * ([UiConfig.Default]).
+ * yet, or a server older than templates) the app's own default applies
+ * ([UiConfig.Default], the white one).
  */
 object TemplateRule {
     /** The stored choice that means "the admin's default". */

@@ -52,9 +52,9 @@ class TemplateRuleTest {
     }
 
     @Test
-    fun `without a ui the server's own default applies`() {
-        assertEquals(UiConfig("neon", listOf("neon", "white")), UiConfig.Default)
-        assertEquals("neon", TemplateRule.effective("default", null, both))
+    fun `without a ui the app's own default, white, applies`() {
+        assertEquals(UiConfig("white", listOf("neon", "white")), UiConfig.Default)
+        assertEquals("white", TemplateRule.effective("default", null, both))
         assertEquals("white", TemplateRule.effective("white", null, both))
         assertEquals("neon", TemplateRule.effective("neon", null, both))
     }
