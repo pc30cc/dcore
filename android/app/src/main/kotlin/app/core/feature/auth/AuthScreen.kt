@@ -63,6 +63,7 @@ import app.core.feature.auth.welcome.WelcomeContent
 import app.core.feature.auth.welcome.WelcomeFaces
 import app.core.feature.auth.welcome.WelcomeScreen
 import app.core.feature.legal.PrivacyNoticeScreen
+import app.core.feature.onboarding.SignUpTheme
 import app.core.feature.support.HelpRoute
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
@@ -183,8 +184,8 @@ fun AuthRoute() {
                     LegalLine()
                 }
                 AuthStage.Privacy -> PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy)
-                AuthStage.Phone -> PhoneStep(state, model, language, support)
-                AuthStage.Code -> CodeStep(state, model, language, onHelp = { help = true }, support = support)
+                AuthStage.Phone -> SignUpTheme { PhoneStep(state, model, language, support) }
+                AuthStage.Code -> SignUpTheme { CodeStep(state, model, language, onHelp = { help = true }, support = support) }
             }
         }
         Notices()

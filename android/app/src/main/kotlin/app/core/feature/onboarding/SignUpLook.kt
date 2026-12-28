@@ -142,7 +142,7 @@ internal fun SignUpHeader(chrome: StepChrome, onSkip: (() -> Unit)?, modifier: M
         modifier.fillMaxWidth().height(SignUpLook.header).padding(start = Space.gutter, end = if (onSkip != null) SignUpLook.skipEnd else Space.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.background(c.bg.copy(alpha = 0.76f), CircleShape)) { AppIconButton(AppIcons.Back, brandString(R.string.ui_back), chrome.onBack) }
+        SignUpHeaderBack(chrome.onBack)
         Row(
             Modifier.weight(1f).padding(start = SignUpLook.barsStart).semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(if (chrome.count > 0) (chrome.position.toFloat() / chrome.count).coerceIn(0f, 1f) else 0f, 0f..1f)
@@ -156,6 +156,12 @@ internal fun SignUpHeader(chrome: StepChrome, onSkip: (() -> Unit)?, modifier: M
         }
         if (onSkip != null) TextAction(brandString(R.string.onboarding_skip), onSkip, kind = TextActionKind.Neutral)
     }
+}
+
+/** Back, on a round of the page's colour: it stays readable over the photograph. */
+@Composable
+internal fun SignUpHeaderBack(onBack: () -> Unit) {
+    Box(Modifier.background(AppTheme.template.colors.bg.copy(alpha = 0.76f), CircleShape)) { AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack) }
 }
 
 /** One answer: a face or an icon, the answer, a line about it, and the radio at the end. Chosen, it takes the accent. */

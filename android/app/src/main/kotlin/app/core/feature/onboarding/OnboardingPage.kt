@@ -162,7 +162,7 @@ internal fun OnboardingPage(
 }
 
 /** Pushes a step's content down, at most [max], by the room it leaves in the page (the scrolling column is at least the page tall). */
-private fun Modifier.photoLead(max: Dp, onLead: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+internal fun Modifier.photoLead(max: Dp, onLead: (Int) -> Unit): Modifier = layout { measurable, constraints ->
     val content = measurable.measure(constraints.copy(minHeight = 0))
     val lead = (constraints.minHeight - content.height).coerceIn(0, max.roundToPx())
     onLead(lead)

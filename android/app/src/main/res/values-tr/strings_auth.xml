@@ -82,6 +82,9 @@
     <string name="intro_sample_their_line">Hafta sonu kahve?</string>
     <string name="intro_sample_my_line">Olur, çok isterim!</string>
     <string name="auth_phone_title">Telefon numaran ne?</string>
+    <string name="auth_phone_kicker">Hoş geldin</string>
+    <string name="auth_phone_body">Numaranı kimseye göstermeyiz.</string>
+    <string name="auth_code_kicker">Kodun yolda</string>
     <string name="auth_send_code">Kodu gönder</string>
     <string name="auth_or">ya da</string>
     <string name="auth_code_sent_to">%1$s numarasına gönderdik.</string>

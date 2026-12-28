@@ -82,6 +82,9 @@
     <string name="intro_sample_their_line">آخر هفته بریم کافه؟</string>
     <string name="intro_sample_my_line">آره، خیلی دوست دارم!</string>
     <string name="auth_phone_title">شماره موبایلت چنده؟</string>
+    <string name="auth_phone_kicker">خوش اومدی</string>
+    <string name="auth_phone_body">شماره‌ت رو به کسی نشون نمی‌دیم.</string>
+    <string name="auth_code_kicker">کدت تو راهه</string>
     <string name="auth_send_code">کد رو بفرست</string>
     <string name="auth_or">یا</string>
     <string name="auth_code_sent_to">به %1$s فرستادیم.</string>

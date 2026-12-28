@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.brandString
@@ -90,6 +91,8 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
         steps = model,
         language = language,
         title = brandString(R.string.auth_phone_title),
+        lead = brandString(R.string.auth_phone_body),
+        opening = StepOpening(brandString(R.string.auth_phone_kicker), R.drawable.signup_phone),
         onBack = { model.back() },
         support = support,
         alternative = if (!state.googleOffered) {
@@ -135,6 +138,7 @@ internal fun NumberPage(
     onBack: () -> Unit,
     lead: String? = null,
     hero: Boolean = true,
+    opening: StepOpening? = null,
     alternative: (@Composable ColumnScope.() -> Unit)? = null,
     /** «تماس با پشتیبانی» under a banned number's refusal ([SendError.Banned]); none when null. */
     support: SupportLink? = null,
@@ -177,6 +181,7 @@ internal fun NumberPage(
         title = title,
         onBack = onBack,
         hero = hero,
+        opening = opening,
         actions = if (docked) ({ send() }) else null,
     ) {
         if (lead != null) {
@@ -268,7 +273,7 @@ private object PhoneLayout {
  */
 @Composable
 internal fun CodeStep(state: AuthUiState, model: AuthViewModel, language: AppLanguage, onHelp: (() -> Unit)? = null, support: SupportLink? = null) =
-    CodePage(state.otp, model, language, success = state.success, onHelp = onHelp, support = support)
+    CodePage(state.otp, model, language, success = state.success, opening = StepOpening(brandString(R.string.auth_code_kicker), R.drawable.signup_code), onHelp = onHelp, support = support)
 
 /**
  * The code page of [CodeStep], for any [OtpSteps]; [success] turns the cells
@@ -282,6 +287,7 @@ internal fun CodePage(
     language: AppLanguage,
     success: Boolean,
     hero: Boolean = true,
+    opening: StepOpening? = null,
     onHelp: (() -> Unit)? = null,
     /** «تماس با پشتیبانی» in place of a new code when the number or phone is banned ([OtpState.banned]). */
     support: SupportLink? = null,
@@ -307,7 +313,7 @@ internal fun CodePage(
     val number = Digits.localize(PhoneNumbers.displayNational(challenge.e164), language)
     val codeError = otp.codeError ?: if (otp.expired) CodeError.Expired else null
     val taken = otp.codeError == CodeError.Taken
-    AuthPage(title = brandString(R.string.auth_code_title), onBack = { steps.back() }, hero = hero) {
+    AuthPage(title = brandString(R.string.auth_code_title), onBack = { steps.back() }, hero = hero, opening = opening) {
         Gap(CodeLayout.subTop)
         SentTo(
             text = brandString(

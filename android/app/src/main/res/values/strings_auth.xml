@@ -82,6 +82,9 @@
     <string name="intro_sample_their_line">Coffee this weekend?</string>
     <string name="intro_sample_my_line">Yes, I’d love to!</string>
     <string name="auth_phone_title">What’s your number?</string>
+    <string name="auth_phone_kicker">Welcome</string>
+    <string name="auth_phone_body">We never show your number to anyone.</string>
+    <string name="auth_code_kicker">Your code is on its way</string>
     <string name="auth_send_code">Send code</string>
     <string name="auth_or">or</string>
     <string name="auth_code_sent_to">Sent to %1$s.</string>
