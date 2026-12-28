@@ -2,6 +2,7 @@
 
 package app.core.feature.safety
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,6 +196,7 @@ fun StandingScreen(
                     state.items.isEmpty() -> StandingPane(
                         title = brandString(R.string.standing_good_title),
                         body = brandString(R.string.standing_good_body),
+                        photo = R.drawable.empty_views,
                     )
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = StandingLayout.listTop, bottom = StandingLayout.listBottom),
@@ -297,9 +299,9 @@ private fun AppealSheet(sending: Boolean, failure: AppealFailure?, onDismiss: ()
 }
 
 @Composable
-private fun StandingPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun StandingPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction)
+        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
     }
 }
 

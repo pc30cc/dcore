@@ -179,7 +179,7 @@ fun SocialScreen(
                 },
             ) { AppBarTitle(brandString(R.string.social_title)) }
             when {
-                state.closed || !social.enabled -> EmptyState(brandString(R.string.social_closed), Modifier.weight(1f).fillMaxWidth())
+                state.closed || !social.enabled -> EmptyState(brandString(R.string.social_closed), Modifier.weight(1f).fillMaxWidth(), photo = R.drawable.empty_social)
                 profile == null && state.profileFailed -> EmptyState(
                     brandString(R.string.error_generic),
                     Modifier.weight(1f).fillMaxWidth(),
@@ -486,6 +486,7 @@ internal fun PeopleList(people: PeopleState, onMore: () -> Unit, onRetry: () -> 
             brandString(empty),
             Modifier.fillMaxSize(),
             body = if (empty == R.string.social_empty) brandString(R.string.social_empty_body) else null,
+            photo = R.drawable.empty_social,
         )
         else -> {
             val list = rememberLazyListState()

@@ -1,5 +1,6 @@
 package app.core.feature.requests
 
+import androidx.annotation.DrawableRes
 import app.core.feature.chat.rememberToday
 import app.core.feature.chat.rememberMinuteNow
 import androidx.compose.foundation.layout.asPaddingValues
@@ -200,6 +201,7 @@ fun RequestsScreen(
                 )
                 box.items.isEmpty() && box.nextCursor == null -> Pane(
                     title = brandString(if (state.box == RequestBox.Inbox) R.string.requests_empty_inbox_title else R.string.requests_empty_sent_title),
+                    photo = R.drawable.empty_requests,
                 )
                 else -> PullToRefreshBox(isRefreshing = box.loading, onRefresh = actions::refresh, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
@@ -255,9 +257,9 @@ private data class RequestReport(val request: MessageRequest, val reason: Report
 
 /** A title and, when there is one, the one thing that helps, centred. */
 @Composable
-private fun Pane(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun Pane(title: String, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, action = action, onAction = onAction)
+        EmptyState(title = title, action = action, onAction = onAction, photo = photo)
     }
 }
 

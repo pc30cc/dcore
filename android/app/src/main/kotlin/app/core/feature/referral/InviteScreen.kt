@@ -155,7 +155,7 @@ fun InviteScreen(
         val info = state.info
         when {
             info != null && info.enabled -> InviteBody(info, state, onShare, onCopy, onClaim)
-            info != null -> EmptyState(brandString(R.string.invite_closed), Modifier.weight(1f).fillMaxWidth())
+            info != null -> EmptyState(brandString(R.string.invite_closed), Modifier.weight(1f).fillMaxWidth(), photo = R.drawable.empty_requests)
             state.failed -> EmptyState(
                 brandString(R.string.error_generic),
                 Modifier.weight(1f).fillMaxWidth(),

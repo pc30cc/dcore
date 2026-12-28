@@ -1,5 +1,7 @@
 package app.core.feature.deck
 
+import app.core.ui.components.EmptyPhoto
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -713,11 +715,11 @@ private fun StatusPane(state: DeckUiState, number: (Int) -> String, actions: Dec
         status == DeckStatus.Offline -> Pane(brandString(R.string.error_offline), null, brandString(R.string.action_try_again), actions::retry, modifier)
         status is DeckStatus.Blocked -> when (status.reason) {
             DeckBlock.OnboardingIncomplete ->
-                Pane(brandString(R.string.deck_onboarding_title), null, brandString(R.string.deck_onboarding_action), actions::openProfile, modifier)
+                Pane(brandString(R.string.deck_onboarding_title), null, brandString(R.string.deck_onboarding_action), actions::openProfile, modifier, photo = R.drawable.empty_deck)
             DeckBlock.Snoozed ->
-                Pane(brandString(R.string.deck_snoozed_title), brandString(R.string.deck_snoozed_body), brandString(R.string.deck_snoozed_action), actions::wakeUp, modifier)
+                Pane(brandString(R.string.deck_snoozed_title), brandString(R.string.deck_snoozed_body), brandString(R.string.deck_snoozed_action), actions::wakeUp, modifier, photo = R.drawable.empty_calm)
             DeckBlock.LocationRequired ->
-                Pane(brandString(R.string.deck_location_title), brandString(R.string.deck_location_body), brandString(R.string.action_try_again), actions::retry, modifier)
+                Pane(brandString(R.string.deck_location_title), brandString(R.string.deck_location_body), brandString(R.string.action_try_again), actions::retry, modifier, photo = R.drawable.empty_social)
         }
         else -> Pane(brandString(R.string.deck_failed), null, brandString(R.string.action_try_again), actions::retry, modifier)
     }
@@ -757,7 +759,7 @@ private fun OutOfCards(state: DeckUiState, number: (Int) -> String, actions: Dec
         OutOfCardsFix.CheckAgain -> brandString(R.string.deck_check_again) to actions::retry
     }
     val boostSuggested = DeckSuggestion.Boost in state.deck.suggestions
-    Pane(brandString(R.string.deck_exhausted_title), null, label, onClick, modifier, enabled = !state.saving) {
+    Pane(brandString(R.string.deck_exhausted_title), null, label, onClick, modifier, enabled = !state.saving, photo = R.drawable.empty_deck) {
         Spacer(Modifier.height(DeckLayout.paneMoreGap))
         if (fix != OutOfCardsFix.CheckAgain) TextAction(brandString(R.string.deck_check_again), actions::retry, enabled = !state.saving)
         if (boostSuggested && fix != OutOfCardsFix.Boost) TextAction(boostLabel, actions::boost)
@@ -810,11 +812,13 @@ private fun Pane(
     onAction: () -> Unit,
     modifier: Modifier,
     enabled: Boolean = true,
+    @DrawableRes photo: Int? = null,
     more: @Composable ColumnScope.() -> Unit = {},
 ) {
     val t = AppTheme.template
     Box(modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = DeckLayout.paneMax).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (photo != null) EmptyPhoto(photo)
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             if (body != null) {
                 Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = DeckLayout.paneBodyGap))

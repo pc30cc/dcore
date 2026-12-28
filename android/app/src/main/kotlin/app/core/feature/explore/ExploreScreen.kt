@@ -316,7 +316,7 @@ internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit,
                 when (state.status) {
                     ExploreStatus.Offline -> EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = retry)
                     ExploreStatus.Failed -> EmptyState(brandString(R.string.error_generic), action = brandString(R.string.action_try_again), onAction = retry)
-                    ExploreStatus.Ready, ExploreStatus.Loading -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.action_try_again), onAction = retry)
+                    ExploreStatus.Ready, ExploreStatus.Loading -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.action_try_again), onAction = retry, photo = R.drawable.empty_explore)
                 }
             }
         }

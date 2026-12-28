@@ -1,5 +1,10 @@
 package app.core.ui.components
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.Image
+import androidx.annotation.DrawableRes
 import app.core.i18n.brandString
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,7 +54,8 @@ import app.core.ui.theme.Space
 /**
  * A screen with nothing to show yet: the title (`--type-h2`), at most one
  * short line, and the one thing that helps ([action], a secondary button),
- * centred. No illustration and no icon.
+ * centred. A page that is simply empty (not one that failed) may carry a
+ * [photo] over the words.
  */
 @Composable
 fun EmptyState(
@@ -58,14 +64,15 @@ fun EmptyState(
     body: String? = null,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    @DrawableRes photo: Int? = null,
 ) {
-    EmptyStateLayout(title, body, modifier) {
+    EmptyStateLayout(title, body, modifier, photo) {
         if (action != null && onAction != null) SecondaryButton(action, onAction, small = true)
     }
 }
 
 @Composable
-private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, actions: @Composable () -> Unit) {
+private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, @DrawableRes photo: Int?, actions: @Composable () -> Unit) {
     val t = AppTheme.template
     Box(modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.xxl), contentAlignment = Alignment.Center) {
         Column(
@@ -73,6 +80,7 @@ private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, a
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.widthIn(max = 420.dp),
         ) {
+            if (photo != null) EmptyPhoto(photo)
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             if (body != null) Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Space.lg))
@@ -80,6 +88,26 @@ private fun EmptyStateLayout(title: String, body: String?, modifier: Modifier, a
         }
     }
 }
+
+/** The photograph over an empty page's words: upright, rounded, no more than the page is wide. Nothing to read out. */
+@Composable
+fun EmptyPhoto(@DrawableRes photo: Int, modifier: Modifier = Modifier) {
+    Image(
+        painterResource(photo),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .padding(bottom = Space.lg)
+            .widthIn(max = EMPTY_PHOTO_WIDTH)
+            .fillMaxWidth()
+            .aspectRatio(EMPTY_PHOTO_ASPECT)
+            .clip(RoundedCornerShape(EMPTY_PHOTO_CORNER)),
+    )
+}
+
+private val EMPTY_PHOTO_WIDTH = 232.dp
+private val EMPTY_PHOTO_CORNER = 32.dp
+private const val EMPTY_PHOTO_ASPECT = 4f / 5f
 
 /**
  * The shape of what is loading (`--skeleton`), swept by `--skeleton-hi`

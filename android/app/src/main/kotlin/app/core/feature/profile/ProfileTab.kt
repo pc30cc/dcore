@@ -1,5 +1,9 @@
 package app.core.feature.profile
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.core.model.RealtimeEvent
+import kotlinx.coroutines.flow.filterIsInstance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +117,9 @@ fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}, onO
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
     // Each time the tab comes into view (back from editing, too): the read is revalidated, so it is cheap.
     LaunchedEffect(Unit) { model.refresh() }
+    // A photo or a text the team decided on shows its new state at once; so does what changed while the app was away.
+    LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
     LaunchedEffect(graph) { graph.entitlements.ensure() }
     var preview by rememberSaveable { mutableStateOf(false) }
 
@@ -135,7 +142,7 @@ fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}, onO
 
     val profile = me?.profile
     if (preview && profile != null) {
-        val card = remember(profile, config) { profile.asSeenByOthers(config?.catalog ?: Catalog()) }
+        val card = remember(profile, config) { profile.asSeenByOthers(config?.catalog ?: Catalog(), graph.photoCache::link) }
         ProfileDetailsDialog(
             card = card,
             catalog = config?.catalog ?: Catalog(),

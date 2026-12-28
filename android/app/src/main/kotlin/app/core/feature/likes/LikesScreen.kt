@@ -1,5 +1,6 @@
 package app.core.feature.likes
 
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -442,14 +443,14 @@ fun LikesScreen(
                         state.status == LikesStatus.Failed -> Pane(brandString(R.string.error_generic), brandString(R.string.action_try_again), actions::refresh)
                         // Back to the likes from a list opened over them; to the deck where the list is a tab of its own.
                         state.items.isEmpty() && state.source == LikesSource.SecondLook ->
-                            Pane(brandString(R.string.likes_second_look_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                            Pane(brandString(R.string.likes_second_look_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_views)
                         state.items.isEmpty() && state.source == LikesSource.QuickPasses ->
-                            Pane(brandString(R.string.likes_quick_passes_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                            Pane(brandString(R.string.likes_quick_passes_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_deck)
                         state.items.isEmpty() && state.source == LikesSource.Views ->
-                            Pane(brandString(R.string.likes_views_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse)
+                            Pane(brandString(R.string.likes_views_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_views)
                         state.items.isEmpty() && state.source == LikesSource.Explore ->
-                            Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse)
-                        state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse)
+                            Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_explore)
+                        state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_likes)
                         else -> {
                             LikesGrid(
                                 state,
@@ -891,9 +892,9 @@ internal fun SkeletonGrid() {
 
 /** The title and one action, centred (empty, offline, failed). */
 @Composable
-private fun Pane(title: String, action: String, onAction: () -> Unit) {
+private fun Pane(title: String, action: String, onAction: () -> Unit, @DrawableRes photo: Int? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, action = action, onAction = onAction)
+        EmptyState(title = title, action = action, onAction = onAction, photo = photo)
     }
 }
 

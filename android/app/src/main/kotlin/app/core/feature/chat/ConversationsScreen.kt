@@ -161,7 +161,7 @@ fun ConversationsScreen(
         when {
             state.loading -> SkeletonList()
             state.empty -> Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
-                EmptyState(title = brandString(R.string.chats_empty_title), action = brandString(R.string.chat_list_browse), onAction = actions::browse)
+                EmptyState(title = brandString(R.string.chats_empty_title), action = brandString(R.string.chat_list_browse), onAction = actions::browse, photo = R.drawable.empty_chats)
             }
             else -> PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions::refresh, modifier = Modifier.fillMaxSize()) {
                 val search = query.takeIf { searching }?.trim().orEmpty()
@@ -172,7 +172,7 @@ fun ConversationsScreen(
                     // The name may be on a page not read yet: read on (each page asks for the next) until it shows or none is left.
                     LaunchedEffect(search, state.conversations.size) { actions.nearEnd() }
                     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
-                        EmptyState(title = brandString(R.string.chats_search_none))
+                        EmptyState(title = brandString(R.string.chats_search_none), photo = R.drawable.empty_views)
                     }
                 }
             }
