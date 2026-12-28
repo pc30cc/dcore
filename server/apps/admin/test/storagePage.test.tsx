@@ -1,14 +1,14 @@
 import { expandGrants, type AdminStorageMember } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toneChip } from '../src/components/ui/icon-chip';
 import { messages } from '../src/i18n/messages';
 import { translate } from '../src/i18n/translate';
 import { formatDateTime, unbreakable } from '../src/lib/format';
 import { poolBusy } from '../src/lib/storagePool';
 import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
-import { at, ftpBackup, member, pool, primary } from './storageFixtures';
+import { at, FIXED_NOW, ftpBackup, member, pool, primary } from './storageFixtures';
 
 /**
  * `/app/providers/storage` (the owner only): a card per store, the primary
@@ -28,12 +28,15 @@ function screenWidth(wide: boolean) {
 }
 
 beforeEach(() => {
+  // The fixtures' ages count from their own day.
+  vi.useFakeTimers({ toFake: ['Date'], now: FIXED_NOW });
   resetPanel();
   signInAs(theOwner);
   screenWidth(true);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   window.matchMedia = realMatchMedia;
 });
 
