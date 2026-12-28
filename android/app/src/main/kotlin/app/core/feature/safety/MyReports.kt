@@ -1,7 +1,6 @@
 package app.core.feature.safety
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +47,7 @@ import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsGroup
@@ -136,7 +136,7 @@ fun MyReportsScreen(
     today: LocalDate = rememberToday(now),
 ) {
     val t = AppTheme.template
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.my_reports_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {

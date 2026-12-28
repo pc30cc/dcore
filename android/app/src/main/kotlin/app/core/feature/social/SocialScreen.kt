@@ -87,6 +87,7 @@ import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.EmptyState
 import app.core.ui.components.IconButtonKind
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.RowEnd
@@ -168,7 +169,7 @@ fun SocialScreen(
     var editing by rememberSaveable { mutableStateOf(false) }
     val profile = state.profile
     val on = profile?.on == true
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(
                 onBack = { if (editing && on) editing = false else onBack() },

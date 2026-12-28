@@ -3,7 +3,6 @@
 package app.core.feature.safety
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,7 @@ import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.EmptyState
 import app.core.ui.components.HelperLine
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SheetBody
 import app.core.ui.components.TextAction
@@ -182,7 +182,7 @@ fun StandingScreen(
             onSentShown()
         }
     }
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.standing_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {

@@ -48,6 +48,7 @@ import app.core.model.Id
 import app.core.model.SupportTicket
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SettingsGroup
@@ -139,7 +140,7 @@ fun SupportScreen(
     today: LocalDate = rememberToday(now),
 ) {
     val t = AppTheme.template
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = actions::back, clear = true) { AppBarTitle(brandString(R.string.support_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {

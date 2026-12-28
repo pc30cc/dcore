@@ -3,7 +3,6 @@ package app.core.feature.main
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -39,6 +38,7 @@ import app.core.model.Id
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.TabBadge
 import app.core.ui.components.TabItem
@@ -141,7 +141,7 @@ fun MainRoute(
     LaunchedEffect(room, barHeight) { room.height = barHeight }
     DisposableEffect(room) { onDispose { room.height = 0.dp } }
 
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,

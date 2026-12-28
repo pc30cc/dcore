@@ -2,7 +2,6 @@ package app.core.feature.deck
 
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,11 +95,13 @@ import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.DeckActions
-import app.core.ui.components.EmptyPhoto
+import app.core.ui.components.PagePhoto
+import app.core.ui.components.PagePhotoLead
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.IconButtonKind
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.LogoMark
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.glassSource
@@ -366,7 +367,7 @@ fun DeckScreen(
         ActionRow(state, controller, number, actions, if (bleed) glass else null, m)
     }
 
-    Box(modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(modifier.fillMaxSize()) {
         if (bleed) {
             if (deckUp) {
                 // The clock and the battery sit on the photo's dark top: light, on a light template too.
@@ -824,7 +825,10 @@ private fun Pane(
     val t = AppTheme.template
     Box(modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = DeckLayout.paneMax).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (photo != null) EmptyPhoto(photo)
+            if (photo != null) {
+                PagePhoto(photo)
+                PagePhotoLead()
+            }
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             if (body != null) {
                 Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = DeckLayout.paneBodyGap))

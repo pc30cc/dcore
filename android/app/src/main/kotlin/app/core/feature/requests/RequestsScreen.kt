@@ -6,7 +6,6 @@ import app.core.feature.chat.rememberMinuteNow
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +77,7 @@ import app.core.ui.components.AppMenuItem
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.Avatar
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
 import app.core.ui.components.PrimaryButton
@@ -177,7 +177,7 @@ fun RequestsScreen(
     }
     // Its own page: opaque while it slides over the chats, and clear of the navigation bar at the bottom.
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = actions::back, clear = true) { AppBarTitle(brandString(R.string.chat_requests)) }
             val number = rememberNumbers()

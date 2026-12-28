@@ -1,7 +1,6 @@
 package app.core.feature.safety
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,6 +46,7 @@ import app.core.net.ServerApi
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppDialog
 import app.core.ui.components.EmptyState
+import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsGroup
@@ -153,7 +153,7 @@ fun BlockedScreen(
 ) {
     val t = AppTheme.template
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
-    Box(Modifier.fillMaxSize().background(t.colors.bg)) {
+    PagePhotoBox(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.blocked_title)) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
