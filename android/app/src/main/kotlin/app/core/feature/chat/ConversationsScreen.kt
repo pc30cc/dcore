@@ -61,15 +61,15 @@ import app.core.R
 import app.core.cache.ChatMapping
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
-import app.core.feature.requests.RequestSheet
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Conversation
 import app.core.model.Id
 import app.core.model.MessageKind
-import app.core.model.MessageRequest
 import app.core.model.OwnProfile
+import app.core.model.PublicUid
 import app.core.realtime.RealtimeHealth
+import app.core.sync.FirstTalk
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppTextField
@@ -93,8 +93,8 @@ import java.util.Locale
 /** What the chat list can be asked to do. */
 interface ConversationsActions {
     fun open(conversationId: Id)
-    /** A first message, theirs or the account's own ([mine]): read, answered or taken back in its sheet. */
-    fun openRequest(request: MessageRequest, mine: Boolean)
+    /** The thread of first messages with someone not matched yet. */
+    fun openFirst(peer: PublicUid)
     fun browse()
     fun refresh()
     fun nearEnd()
@@ -103,7 +103,7 @@ interface ConversationsActions {
 
 /** The Chats tab. */
 @Composable
-fun ConversationsRoute(onOpen: (Id) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
+fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenFirst: (PublicUid) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
     val graph = LocalAppGraph.current
     val vm: ConversationsViewModel = viewModel { ConversationsViewModel(graph.chat.sync, graph.push.availability, ownProfile = { graph.api.cachedMe()?.profile }) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -111,13 +111,10 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onBrowse: () -> Unit, modifier: Mod
         vm.shown()
         onStopOrDispose { }
     }
-    var openedRequest by remember { mutableStateOf<OpenedRequest?>(null) }
-    val actions = remember(vm, onOpen, onBrowse) {
+    val actions = remember(vm, onOpen, onOpenFirst, onBrowse) {
         object : ConversationsActions {
             override fun open(conversationId: Id) = onOpen(conversationId)
-            override fun openRequest(request: MessageRequest, mine: Boolean) {
-                openedRequest = OpenedRequest(request, mine)
-            }
+            override fun openFirst(peer: PublicUid) = onOpenFirst(peer)
             override fun browse() = onBrowse()
             override fun refresh() = vm.refresh()
             override fun nearEnd() = vm.nearEnd()
@@ -125,12 +122,7 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onBrowse: () -> Unit, modifier: Mod
         }
     }
     ConversationsScreen(state, actions, modifier)
-    openedRequest?.let { (request, mine) ->
-        RequestSheet(request, mine, onDismiss = { openedRequest = null }, onOpenChat = onOpen)
-    }
 }
-
-private data class OpenedRequest(val request: MessageRequest, val mine: Boolean)
 
 /**
  * The Chats tab, laid out as people know a messenger: the title, the search
@@ -169,7 +161,7 @@ fun ConversationsScreen(
             searchable = !state.loading && !state.empty,
         )
         if (!searching && !state.loading && !state.empty) {
-            ListFilters(unreadOnly, state.conversations.count { it.unread > 0 } + state.received.size) { unreadOnly = it }
+            ListFilters(unreadOnly, state.conversations.count { it.unread > 0 } + state.firsts.count { it.unread(state.seenFirsts) > 0 }) { unreadOnly = it }
         }
         ConnectionLine(state.connection, state.offline)
         AnimatedVisibility(state.pushUnavailable) { PushNotice(actions::dismissPushNotice) }
@@ -341,20 +333,19 @@ internal sealed interface ChatRow {
         override val at: Instant get() = conversation.lastMessage?.at ?: conversation.createdAt
     }
 
-    /** A first message to someone not matched yet: theirs, or the account's own ([mine]). */
-    data class First(val request: MessageRequest, val mine: Boolean) : ChatRow {
-        override val key get() = "first:${request.id}"
-        override val at: Instant get() = request.at
+    /** The first messages with someone not matched yet, whichever way. */
+    data class First(val talk: FirstTalk) : ChatRow {
+        override val key get() = "first:${talk.peer.id}"
+        override val at: Instant get() = talk.last.at
     }
 }
 
 /** Everything the list shows, newest first: by name for a [query], or only what waits to be read. */
 internal fun chatRows(state: ConversationsUiState, query: String, unreadOnly: Boolean): List<ChatRow> = buildList {
     for (c in state.newMatches + state.conversations) if (!unreadOnly || c.unread > 0) add(ChatRow.Talk(c))
-    for (r in state.received) add(ChatRow.First(r, mine = false))
-    if (!unreadOnly) for (r in state.written) add(ChatRow.First(r, mine = true))
+    for (f in state.firsts) if (!unreadOnly || f.unread(state.seenFirsts) > 0) add(ChatRow.First(f))
 }.filter { row ->
-    nameMatches(if (row is ChatRow.First) row.request.peer.name else (row as ChatRow.Talk).conversation.peer.name, query)
+    nameMatches(if (row is ChatRow.First) row.talk.peer.name else (row as ChatRow.Talk).conversation.peer.name, query)
 }.sortedByDescending { it.at }
 
 /**
@@ -400,23 +391,25 @@ private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, a
                 is ChatRow.Talk -> ConversationItem(row.conversation, state.me, state.own, typing = row.conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
                     actions.open(row.conversation.id)
                 }
-                is ChatRow.First -> FirstMessageItem(row.request, row.mine, clock, today, now, divider = index > 0) { actions.openRequest(row.request, row.mine) }
+                is ChatRow.First -> FirstMessageItem(row.talk, row.talk.unread(state.seenFirsts), clock, today, now, divider = index > 0) { actions.openFirst(row.talk.peer.id) }
             }
         }
     }
 }
 
-/** A first message as a chat like any other: theirs counts as one unread, the account's own has one check. */
+/** First messages as a chat like any other: theirs count as unread until looked at, the account's own has one check. */
 @Composable
-private fun FirstMessageItem(request: MessageRequest, mine: Boolean, clock: ChatClockText, today: LocalDate, now: Instant, divider: Boolean, onClick: () -> Unit) {
+private fun FirstMessageItem(talk: FirstTalk, unread: Int, clock: ChatClockText, today: LocalDate, now: Instant, divider: Boolean, onClick: () -> Unit) {
     val number = rememberNumbers()
-    val peer = request.peer
-    val text = isolate(request.body.lineSequence().firstOrNull().orEmpty())
-    val time = listTime(clock, request.at, today, now)
+    val peer = talk.peer
+    val mine = talk.lastIsMine
+    val text = isolate(talk.last.body.lineSequence().firstOrNull().orEmpty())
+    val time = listTime(clock, talk.last.at, today, now)
     val description = buildList {
         add(peer.name)
         if (peer.verified) add(brandString(R.string.deck_verified))
-        if (!mine) add(brandString(R.string.chat_unread_count, number(1)))
+        if (peer.online) add(brandString(R.string.chat_online))
+        if (unread > 0) add(brandString(R.string.chat_unread_count, number(unread)))
         add(if (mine) brandString(R.string.chat_preview_you, text) else text)
         add(time)
     }.joinToString(brandString(R.string.chat_list_separator))
@@ -428,7 +421,9 @@ private fun FirstMessageItem(request: MessageRequest, mine: Boolean, clock: Chat
         inset = Space.gutter,
         ticks = if (mine) RowTicks.Sent else null,
         verified = peer.verified,
-        unread = if (mine) 0 else 1,
+        online = peer.online,
+        unread = unread,
+        unreadText = badgeCount(unread, MAX_BADGE, number),
         divider = divider,
         description = description,
         photo = peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } },

@@ -3,6 +3,7 @@ package app.core.sync
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.model.Message
+import app.core.model.IncomingRequest
 import app.core.model.MessageRequest
 import app.core.model.MessageRequestsPage
 import app.core.model.PeerSummary
@@ -11,6 +12,7 @@ import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.model.RequestStatus
+import app.core.model.RequestText
 import app.core.model.SentRequest
 import app.core.model.Wire
 import app.core.net.ApiError
@@ -124,6 +126,60 @@ class MessageRequestsRepositoryTest {
 
         api.sendError = ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_REQUESTED))
         assertEquals(RequestSendResult.AlreadySent, repo.send("aaaaaaaaaaaab", "hi"))
+    }
+
+    @Test
+    fun aSecondTextGoesIntoTheRequestThatWaits() = runTest {
+        val them = "aaaaaaaaaaaab"
+        val added = mutableListOf<Pair<String, String>>()
+        val api = object : ServerApi by unsupportedApi() {
+            var error: ApiError? = null
+            override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String) =
+                SentRequest("50", PeerSummary(to, "N"), body, RequestStatus.Pending, at)
+
+            override suspend fun addRequestText(requestId: String, body: String, clientId: String): SentRequest {
+                error?.let { throw it }
+                added += requestId to body
+                val texts = added.mapIndexed { i, (_, b) -> RequestText("6$i", b, at = at.plusSeconds(i + 1L)) }
+                return SentRequest("50", PeerSummary(them, "N"), "hi", RequestStatus.Pending, at, texts)
+            }
+        }
+        val repo = repository(api)
+        val one = repo.write(them, "hi")
+        val two = repo.write(them, "are you there?")
+        assertTrue(repo.deliver(one) is RequestSendResult.Sent)
+        assertTrue(repo.deliver(two) is RequestSendResult.Sent)
+        assertEquals(listOf("50" to "are you there?"), added)
+        assertEquals(listOf("hi", "are you there?"), repo.sent.value.items.single().lines.map { it.body })
+        assertTrue(repo.outgoing.value.isEmpty())
+        // Each bubble stays the bubble it was.
+        assertEquals(mapOf("50" to one, "60" to two), repo.localIds.value)
+
+        // Full: it stays here, not sent, and can be sent again or put away.
+        api.error = ApiError.Http(429, Problem.of(429, ProblemCodes.LIMIT_REACHED))
+        val three = repo.write(them, "hello?")
+        assertEquals(RequestSendResult.Full, repo.deliver(three))
+        assertEquals(RequestSendResult.Full, repo.outgoing.value.single().failed)
+        repo.discard(three)
+        assertTrue(repo.outgoing.value.isEmpty())
+    }
+
+    @Test
+    fun aRequestHeardAgainWithOneMoreTextIsTheNewest() = runTest {
+        val repo = repository(Api(emptyMap()))
+        fun heard(id: String, peer: PublicUid, texts: List<RequestText> = emptyList()) =
+            IncomingRequest(id, PeerSummary(peer, "N"), "hi", at, texts = texts)
+        val more = RequestText("9", "more", at = at.plusSeconds(60))
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab"))
+        repo.onRealtime(heard("2", "aaaaaaaaaaaac"))
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab", listOf(more)))
+        assertEquals(listOf("1", "2"), repo.inbox.value.items.map { it.id })
+        // The first event, late: the text already here stays.
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab"))
+        assertEquals(listOf("hi", "more"), repo.inbox.value.items.first().lines.map { it.body })
+        val talk = firstTalks(repo.inbox.value.items, emptyList()).first()
+        assertEquals("more", talk.last.body)
+        assertEquals(1, talk.unread(setOf(firstSeenKey("1"))))
     }
 
     @Test

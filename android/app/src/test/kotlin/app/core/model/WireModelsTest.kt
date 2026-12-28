@@ -40,6 +40,7 @@ class WireModelsTest {
         "consents" to ConsentList.serializer(),
         "conversation" to Conversation.serializer(),
         "conversation-body" to ConversationBody.serializer(),
+        "conversation-presence" to PeerPresence.serializer(),
         "conversations" to ConversationsPage.serializer(),
         "deck" to DeckPage.serializer(),
         "deletion" to DeletionScheduled.serializer(),

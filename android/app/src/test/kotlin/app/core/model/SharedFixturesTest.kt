@@ -57,6 +57,7 @@ class SharedFixturesTest {
         "consents" to ConsentList.serializer(),
         "conversation" to Conversation.serializer(),
         "conversation-body" to ConversationBody.serializer(),
+        "conversation-presence" to PeerPresence.serializer(),
         "conversations-page" to ConversationsPage.serializer(),
         "message-request-sent" to SentRequestBody.serializer(),
         "message-requests-page" to MessageRequestsPage.serializer(),

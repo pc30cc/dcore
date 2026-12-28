@@ -22,6 +22,10 @@
     <string name="chat_typing">typing…</string>
     <string name="chat_typing_a11y">%1$s is typing</string>
     <string name="chat_online">Online</string>
+    <string name="chat_seen_today">last seen today at %1$s</string>
+    <string name="chat_seen_yesterday">last seen yesterday at %1$s</string>
+    <string name="chat_seen_day_time">last seen %1$s at %2$s</string>
+    <string name="chat_seen_day">last seen %1$s</string>
     <string name="chat_unread_count">%1$s unread</string>
     <string name="chat_muted">Muted</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -166,24 +170,13 @@
     <string name="report_sent_blocked">Report sent. You won’t see each other again.</string>
 
     <!-- Message requests -->
-    <string name="requests_inbox">Received</string>
-    <string name="requests_inbox_count">Received, %1$s</string>
-    <string name="requests_sent">Sent</string>
     <string name="requests_accept">Accept</string>
     <string name="requests_decline">Decline</string>
-    <string name="requests_withdraw">Withdraw</string>
-    <string name="requests_report">Report</string>
-    <string name="requests_pending">Waiting for an answer</string>
-    <string name="requests_expired">No answer in time</string>
-    <string name="requests_declined">Declined. They won’t be told.</string>
-    <string name="requests_withdrawn">Withdrawn.</string>
-    <string name="requests_load_failed">Requests didn’t load.</string>
-    <string name="requests_loading">Loading requests</string>
-    <string name="requests_more_failed">More requests didn’t load.</string>
-    <string name="requests_show_more">Show more</string>
-    <string name="requests_report_note">Their message goes with the report, and the request is declined.</string>
-    <string name="requests_empty_inbox_title">No requests</string>
-    <string name="requests_empty_sent_title">Nothing sent</string>
+    <string name="first_left">%1$s messages left</string>
+    <string name="first_none_left">No messages left</string>
+    <string name="first_withdraw">Take back</string>
+    <string name="first_not_sent_quota">Not sent. You have no messages left.</string>
+    <string name="request_full">Wait for their answer to write more.</string>
     <string name="request_write_to">Message them</string>
     <string name="request_send_title">Write to %1$s</string>
     <string name="request_send_hint">Write your message</string>

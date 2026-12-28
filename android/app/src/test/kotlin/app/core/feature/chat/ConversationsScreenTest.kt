@@ -47,7 +47,7 @@ class ConversationsScreenTest {
     private class Recorder : ConversationsActions {
         val calls = mutableListOf<String>()
         override fun open(conversationId: String) { calls += "open:$conversationId" }
-        override fun openRequest(request: app.core.model.MessageRequest, mine: Boolean) { calls += "first:${request.id}:$mine" }
+        override fun openFirst(peer: String) { calls += "first:$peer" }
         override fun browse() { calls += "browse" }
         override fun refresh() { calls += "refresh" }
         override fun nearEnd() { calls += "end" }
@@ -80,14 +80,14 @@ class ConversationsScreenTest {
         muted = true,
     )
 
-    private fun ready(vararg list: app.core.model.Conversation, typing: Set<String> = emptySet(), received: List<app.core.model.MessageRequest> = emptyList(), written: List<app.core.model.MessageRequest> = emptyList()) =
+    private fun ready(vararg list: app.core.model.Conversation, typing: Set<String> = emptySet(), received: List<app.core.model.MessageRequest> = emptyList(), written: List<app.core.model.MessageRequest> = emptyList(), seen: Set<String> = emptySet()) =
         ConversationsUiState(
             me = ME,
             newMatches = list.filter { it.lastMessage == null },
             conversations = list.filter { it.lastMessage != null },
             typing = typing,
-            received = received,
-            written = written,
+            firsts = app.core.sync.firstTalks(received, written),
+            seenFirsts = seen,
             loading = false,
             connection = RealtimeHealth.CONNECTED,
         )
@@ -273,15 +273,26 @@ class ConversationsScreenTest {
     @Test
     fun firstMessagesAreRowsAmongTheChatsNewestFirst() {
         val state = ready(newMatch, talking, mineLast, received = listOf(first("1", "Lena", 1)), written = listOf(first("2", "Dana", 10)))
-        assertEquals(listOf("first:1", "2002", "first:2"), chatRows(state, "", unreadOnly = false).map { it.key }.filter { it != "2001" && it != "2003" })
-        assertEquals(listOf("first:1", "2002"), chatRows(state, "", unreadOnly = true).map { it.key })
-        assertEquals(listOf("first:2"), chatRows(state, "dan", unreadOnly = false).map { it.key })
+        assertEquals(listOf("first:p1", "2002", "first:p2"), chatRows(state, "", unreadOnly = false).map { it.key }.filter { it != "2001" && it != "2003" })
+        assertEquals(listOf("first:p1", "2002"), chatRows(state, "", unreadOnly = true).map { it.key })
+        assertEquals(listOf("first:p2"), chatRows(state, "dan", unreadOnly = false).map { it.key })
         show(state)
         // Theirs is unread; the account's own reads "You:".
         compose.onNode(hasContentDescription("Lena, 1 unread, \u2068Hello from Lena\u2069", substring = true)).assertIsDisplayed().performClick()
-        assertEquals("first:1:false", actions.calls.last())
+        assertEquals("first:p1", actions.calls.last())
         compose.onNode(hasContentDescription("Dana, You: \u2068Hello from Dana\u2069", substring = true)).assertIsDisplayed().performClick()
-        assertEquals("first:2:true", actions.calls.last())
+        assertEquals("first:p2", actions.calls.last())
+    }
+
+    @Test
+    fun aPersonsFirstMessagesAreOneRowThatStopsCountingOnceSeen() {
+        val lena = first("1", "Lena", 9).let { it.copy(texts = listOf(app.core.model.RequestText("11", "Are you there?", at = minutesAgo(2)))) }
+        val one = ready(received = listOf(lena))
+        assertEquals(listOf("first:p1"), chatRows(one, "", unreadOnly = true).map { it.key })
+        val seen = setOf(app.core.sync.firstSeenKey("1"), app.core.sync.firstSeenKey("11"))
+        assertTrue(chatRows(ready(received = listOf(lena), seen = seen), "", unreadOnly = true).isEmpty())
+        show(one)
+        compose.onNode(hasContentDescription("Lena, 2 unread, \u2068Are you there?\u2069", substring = true)).assertIsDisplayed()
     }
 
     @Test

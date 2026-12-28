@@ -1,5 +1,6 @@
 package app.core.net
 
+import app.core.model.PeerPresence
 import app.core.model.SignedInDevices
 import app.core.model.AccountLocation
 import app.core.model.AppEvent
@@ -377,6 +378,9 @@ interface ServerApi {
     /** `POST /v1/conversations/:id/typing`. At most once every 3 s. */
     suspend fun sendTyping(conversationId: Id)
 
+    /** `GET /v1/conversations/:id/presence`: here now, or when they were last here, while they show it. */
+    suspend fun conversationPresence(conversationId: Id): PeerPresence
+
     /** `PATCH /v1/conversations/:id`: call consent, mute. */
     suspend fun updateConversation(conversationId: Id, patch: ConversationPatch): Conversation
 
@@ -387,6 +391,9 @@ interface ServerApi {
 
     /** `POST /v1/message-requests`. */
     suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String): SentRequest
+
+    /** `POST /v1/message-requests/:id/messages`: one more text in a request that waits; the whole request back. */
+    suspend fun addRequestText(requestId: Id, body: String, clientId: String): SentRequest
 
     /** `GET /v1/message-requests?box=&cursor=`. */
     suspend fun messageRequests(box: RequestBox, cursor: String? = null): MessageRequestsPage

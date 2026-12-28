@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.feature.auth.AuthRoute
 import app.core.feature.chat.ChatRoute
+import app.core.feature.chat.FirstChatRoute
 import app.core.feature.main.MainRoute
 import app.core.feature.main.MainTab
 import app.core.feature.paywall.PaywallHost
@@ -52,7 +53,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.core.feature.requests.RequestsRoute
 import app.core.feature.auth.DeleteAccountRoute
 import app.core.feature.profile.EditProfileRoute
 import app.core.feature.settings.PhoneChangeRoute
@@ -100,8 +100,8 @@ import kotlinx.serialization.Serializable
 /** One conversation's thread, over the tabs. */
 @Serializable data class ChatKey(val conversationId: String) : NavKey
 
-/** The message requests, over the tabs. */
-@Serializable data object RequestsKey : NavKey
+/** The thread with someone not matched yet, over the tabs: by who they are, or (a notification's) by what they sent. */
+@Serializable data class FirstChatKey(val peerId: String? = null, val requestId: String? = null) : NavKey
 
 /** Settings, over the tabs. */
 @Serializable data object SettingsKey : NavKey
@@ -228,7 +228,7 @@ fun AppNavHost(config: Config?) {
             }
             when (target) {
                 is OpenTarget.Thread -> backStack.openOver(ChatKey(target.conversationId))
-                OpenTarget.Requests -> backStack.openOver(RequestsKey)
+                is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
                 OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
@@ -301,6 +301,7 @@ fun AppNavHost(config: Config?) {
                         entry<MainKey> {
                             MainRoute(
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
+                                onOpenFirst = { peer -> backStack.push(FirstChatKey(peerId = peer)) },
                                 tabRequests = tabRequests,
                                 onOpenSettings = { backStack.push(SettingsKey) },
                                 onOpenEditProfile = { backStack.push(EditProfileKey) },
@@ -333,12 +334,14 @@ fun AppNavHost(config: Config?) {
                         entry<EditProfileKey> { EditProfileRoute(onBack = { backStack.pop(EditProfileKey) }) }
                         entry<DeleteAccountKey> { DeleteAccountRoute(onBack = { backStack.pop(DeleteAccountKey) }) }
                         entry<ChatKey> { key -> ChatRoute(key.conversationId, onBack = { backStack.pop(key) }, onOpenSafety = { backStack.push(SafetyKey) }) }
-                        entry<RequestsKey> {
-                            RequestsRoute(
-                                onBack = { backStack.pop(RequestsKey) },
+                        entry<FirstChatKey> { key ->
+                            FirstChatRoute(
+                                peerId = key.peerId,
+                                requestId = key.requestId,
+                                onBack = { backStack.pop(key) },
                                 onOpenChat = { id ->
                                     Snapshot.withMutableSnapshot {
-                                        if (backStack.lastOrNull() == RequestsKey) backStack.removeLastOrNull()
+                                        if (backStack.lastOrNull() == key) backStack.removeLastOrNull()
                                         backStack.push(ChatKey(id))
                                     }
                                 },
@@ -424,7 +427,7 @@ private fun NavBackStack<NavKey>.backToMain() {
 
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
-    this is ChatKey || this is RequestsKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
+    this is ChatKey || this is FirstChatKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
         this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */

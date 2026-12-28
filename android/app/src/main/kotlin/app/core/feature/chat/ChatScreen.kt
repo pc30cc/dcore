@@ -181,6 +181,11 @@ interface ChatActions {
 
     /** «نه، مشکلی نیست»: the word of care under [message] goes away for good. */
     fun hideCaution(message: ChatMessage) {}
+
+    /** First messages: accepts theirs, declines them, or takes the account's own back ([ChatUiState.first]). */
+    fun acceptFirst() {}
+    fun declineFirst() {}
+    fun withdrawFirst() {}
 }
 
 /** A thread, by its conversation (match) id. */
@@ -202,6 +207,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             diag = graph.diag,
             photos = ChatPhotos { uri -> graph.chatPhotoPrep.prepare(Uri.parse(uri)) },
             ownProfile = { graph.api.cachedMe()?.profile },
+            presence = graph.api::conversationPresence,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -277,7 +283,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
     )
 }
 
-private const val DEFAULT_MESSAGE_MAX = 2_000
+internal const val DEFAULT_MESSAGE_MAX = 2_000
 
 /**
  * The thread (m10): the bar with back, who it is (face, name, badge and
@@ -376,8 +382,10 @@ fun ChatScreen(
                 when {
                     state.gone -> Unit
                     state.ended -> EndedBar()
+                    state.first?.full == true -> FirstFullBar()
                     recording != null -> RecordingBar(recording, onCancel = actions::cancelRecording, onSend = actions::finishRecording)
                     else -> Column {
+                        state.first?.let { FirstBar(it, state.busy, actions) }
                         Composer(
                             text = draft,
                             max = messageMax,
@@ -531,10 +539,28 @@ private fun noticeText(notice: ChatNotice): String =
         )
     }
 
+/** The line under the name; [live]: they are here now. */
+private class PeerStatus(val text: String, val live: Boolean)
+
+/** «داره می‌نویسه…», «آنلاین» or «آخرین بازدید …»; null while they hide it or it is not known. */
+@Composable
+private fun peerStatus(state: ChatUiState): PeerStatus? {
+    val clock = rememberChatClock()
+    val now = rememberMinuteNow()
+    val presence = state.presence
+    val seen = presence?.lastSeenAt
+    return when {
+        state.typing -> PeerStatus(brandString(R.string.chat_typing), live = true)
+        presence?.online ?: (state.conversation?.peer?.online == true) -> PeerStatus(brandString(R.string.chat_online), live = true)
+        seen != null -> PeerStatus(lastSeenText(clock, seen, rememberToday(now)), live = false)
+        else -> null
+    }
+}
+
 /**
  * The thread's bar (`.appbar`): back; the face (40 dp), the name
- * (`--type-h3`) with the badge and, while they are online, «آنلاین» in
- * `--online-text` (the only place the word is shown); then the call buttons
+ * (`--type-h3`) with the badge and under it «آنلاین» in `--online-text`, or
+ * when they were last here, as far as they show it ([peerStatus]); then the call buttons
  * and the overflow. The face and the name open the profile.
  */
 @Composable
@@ -547,26 +573,28 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
             // An ended conversation keeps report and block only: its messages are still the report's evidence.
             if (conversation != null && !state.gone) {
                 val live = !state.ended
-                if (live) LocalChatHeaderActions.current.invoke(this, conversation)
+                val first = state.first
+                if (live && first == null) LocalChatHeaderActions.current.invoke(this, conversation)
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     AppIconButton(AppIcons.More, brandString(R.string.action_more), { menu = true })
                     AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (live) {
-                            AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
+                        if (live) AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
+                        if (live && first == null) {
                             AppMenuItem(brandString(if (conversation.muted) R.string.chat_unmute else R.string.chat_mute)) { menu = false; actions.setMuted(!conversation.muted) }
                             AppMenuItem(brandString(R.string.chat_date_safety)) { menu = false; onSheet(ChatSheet.DateSafety) }
                         }
+                        if (first != null && !first.theirs) AppMenuItem(brandString(R.string.first_withdraw)) { menu = false; actions.withdrawFirst() }
                         AppMenuItem(brandString(R.string.chat_report)) { menu = false; onSheet(ChatSheet.Report(null)) }
                         AppMenuItem(brandString(R.string.chat_block), danger = true) { menu = false; onSheet(ChatSheet.Block) }
-                        if (live) AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
+                        if (live && first == null) AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
                     }
                 }
             }
         },
     ) {
         if (conversation != null) {
-            val online = conversation.peer.online && !state.ended
+            val status = if (state.ended) null else peerStatus(state)
             val openProfile = brandString(R.string.chat_view_profile)
             Row(
                 Modifier
@@ -590,8 +618,14 @@ private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatS
                         )
                         if (conversation.peer.verified) VerifiedBadge(ChatLayout.badge)
                     }
-                    AnimatedVisibility(online) {
-                        Text(brandString(R.string.chat_online), style = t.type.caption, color = t.colors.onlineText)
+                    AnimatedVisibility(status != null) {
+                        Text(
+                            status?.text.orEmpty(),
+                            style = t.type.caption,
+                            color = if (status?.live == true) t.colors.onlineText else t.colors.text2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

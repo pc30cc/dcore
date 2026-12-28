@@ -340,6 +340,7 @@ private fun LetterForm(
                 RequestSendResult.AlreadyMatched -> brandString(R.string.request_matched)
                 is RequestSendResult.OutOfQuota -> result.resetsAt?.let { brandString(R.string.request_quota_at, time(it)) } ?: brandString(R.string.request_quota)
                 is RequestSendResult.TooMany -> brandString(R.string.request_daily_cap)
+                RequestSendResult.Full -> brandString(R.string.request_full)
                 RequestSendResult.Refused -> brandString(R.string.request_refused)
                 RequestSendResult.Unavailable -> brandString(R.string.request_unavailable)
                 is RequestSendResult.Failed -> brandString(if (result.offline) R.string.chat_action_offline else R.string.request_failed)
@@ -356,7 +357,7 @@ private fun LetterForm(
                 )
             }
             when {
-                result == RequestSendResult.AlreadySent || result == RequestSendResult.Unavailable ->
+                result == RequestSendResult.AlreadySent || result == RequestSendResult.Full || result == RequestSendResult.Unavailable ->
                     PrimaryButton(brandString(R.string.action_close), onClick = onClose)
                 result == RequestSendResult.AlreadyMatched && onOpenChat != null -> OpenChatButton(card, onClose, onOpenChat)
                 else -> PrimaryButton(

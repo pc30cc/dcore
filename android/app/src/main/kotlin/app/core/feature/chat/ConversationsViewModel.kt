@@ -5,13 +5,14 @@ import androidx.lifecycle.viewModelScope
 import app.core.model.Conversation
 import app.core.common.runCatchingUnlessCancelled
 import app.core.model.Id
-import app.core.model.MessageRequest
 import app.core.model.OwnProfile
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.push.PushAvailability
 import app.core.realtime.RealtimeHealth
 import app.core.sync.ChatSync
+import app.core.sync.FirstTalk
+import app.core.sync.firstTalks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,10 +32,10 @@ data class ConversationsUiState(
     /** Conversations with a last message, newest activity first. */
     val conversations: List<Conversation> = emptyList(),
     val typing: Set<Id> = emptySet(),
-    /** First messages from people not matched yet, waiting for an answer. */
-    val received: List<MessageRequest> = emptyList(),
-    /** First messages this account wrote, not answered yet. */
-    val written: List<MessageRequest> = emptyList(),
+    /** First messages with people not matched yet, whichever way, by person. */
+    val firsts: List<FirstTalk> = emptyList(),
+    /** Which of theirs were looked at ([ChatSync.seenFirsts]). */
+    val seenFirsts: Set<String> = emptySet(),
     /** Nothing stored yet, and the first read is on its way. */
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -47,7 +48,7 @@ data class ConversationsUiState(
     /** The account's own profile as stored on the phone: which of its items a like note points at. */
     val own: OwnProfile? = null,
 ) {
-    val empty: Boolean get() = newMatches.isEmpty() && conversations.isEmpty() && received.isEmpty() && written.isEmpty()
+    val empty: Boolean get() = newMatches.isEmpty() && conversations.isEmpty() && firsts.isEmpty()
 }
 
 /**
@@ -77,10 +78,10 @@ class ConversationsViewModel(
         availability == PushAvailability.NO_PLAY_SERVICES && !dismissed
     }
 
-    private val firsts = combine(sync.requests.inbox, sync.requests.sent) { inbox, sent -> inbox to sent }
+    private val firsts = combine(sync.requests.inbox, sync.requests.sent, sync.seenFirsts) { inbox, sent, seen -> firstTalks(inbox.items, sent.items) to seen }
 
     val state: StateFlow<ConversationsUiState> =
-        combine(sync.account, rows, sync.typing, firsts, combine(status, push, own) { s, p, o -> Triple(s, p, o) }) { me, all, typing, (inbox, sent), rest ->
+        combine(sync.account, rows, sync.typing, firsts, combine(status, push, own) { s, p, o -> Triple(s, p, o) }) { me, all, typing, (firsts, seen), rest ->
             val (st, pushUnavailable, ownProfile) = rest
             val (list, health, pull) = st
             ConversationsUiState(
@@ -88,9 +89,10 @@ class ConversationsViewModel(
                 newMatches = all.filter { it.lastMessage == null },
                 conversations = all.filter { it.lastMessage != null },
                 typing = typing.keys,
-                received = inbox.items,
-                written = sent.items,
-                loading = all.isEmpty() && !list.readOnce && !list.failed && inbox.items.isEmpty() && sent.items.isEmpty(),
+                // One's own to someone who is a conversation by now is that conversation.
+                firsts = firsts.filter { f -> f.received.isNotEmpty() || all.none { it.peer.id == f.peer.id } },
+                seenFirsts = seen,
+                loading = all.isEmpty() && !list.readOnce && !list.failed && firsts.isEmpty(),
                 refreshing = pull,
                 offline = list.offline || health == RealtimeHealth.DEGRADED && list.failed,
                 failed = list.failed,

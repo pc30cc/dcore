@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -623,6 +624,56 @@ class ChatSync(
         }
     }
 
+    // MARK: - First messages
+
+    /** Keys ([firstSeenKey]) of the first messages of theirs that were on screen: they are not unread any more. */
+    val seenFirsts: Flow<Set<String>> get() = hiddenCautionKeys
+
+    fun firstsSeen(texts: List<Id>) = texts.forEach { hideCaution(firstSeenKey(it)) }
+
+    /**
+     * Writes [text] to [peer], who is not matched yet: a first message, one
+     * more while the last waits, or the answer that accepts theirs. In the
+     * app's scope, so leaving the screen never strands it.
+     */
+    fun writeFirst(peer: PublicUid, text: String) = retryFirst(requests.write(peer, text))
+
+    /** Sends again (or first) the text written as [localId]. */
+    fun retryFirst(localId: String) {
+        val who = _account.value ?: return
+        scope.launch {
+            val item = requests.outgoing.value.firstOrNull { it.localId == localId } ?: return@launch
+            if (requests.inbox.value.items.any { it.peer.id == item.peer }) {
+                requests.mark(localId, null)
+                acceptFirsts(item.peer).fold(
+                    onSuccess = { move(item, it.id) },
+                    onFailure = { requests.mark(localId, RequestSendResult.Failed(offline = it is ApiError.Network)) },
+                )
+                return@launch
+            }
+            if (requests.deliver(localId) == RequestSendResult.AlreadyMatched) {
+                // They answered meanwhile: it goes in the conversation.
+                if (conversations.byPeer(who, item.peer).isEmpty()) reconcile("first message answered")
+                conversations.byPeer(who, item.peer).firstOrNull()?.let { move(item, it) }
+            }
+        }
+    }
+
+    private suspend fun move(item: OutgoingFirst, conversationId: Id) {
+        requests.discard(item.localId)
+        send(conversationId, item.body)
+    }
+
+    /** Accepts everything [peer] wrote: one conversation, handed back. In the app's scope. */
+    suspend fun acceptFirsts(peer: PublicUid): Result<Conversation> = scope.async {
+        var last: Result<Conversation> = Result.failure(IllegalStateException("nothing to accept"))
+        for (request in requests.inbox.value.items.filter { it.peer.id == peer }) {
+            last = requests.accept(request.id)
+            last.onSuccess { adopt(it) }.onFailure { return@async last }
+        }
+        last
+    }.await()
+
     // MARK: - Conversations
 
     /** A match a swipe answer carried: it is in the list (and its thread can open) before any read. */
@@ -753,6 +804,7 @@ class ChatSync(
     private suspend fun removePeer(peer: PublicUid) {
         val who = _account.value ?: return
         conversations.byPeer(who, peer).forEach { conversations.remove(who, it) }
+        requests.forget(peer)
     }
 
     private suspend fun <T> conversationCall(block: suspend () -> T): Result<T> =

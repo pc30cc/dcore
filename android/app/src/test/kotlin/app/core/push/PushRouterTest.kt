@@ -107,7 +107,7 @@ class PushRouterTest {
         assertEquals(OpenTarget.Thread("12"), OpenTargets.of(PushData.NewMessage("12", "13")))
         assertEquals(OpenTarget.Thread("12"), OpenTargets.of(PushData.NewMatch("12")))
         assertEquals(OpenTarget.Thread("12"), OpenTargets.of(PushData.CallMissed("9", "12")))
-        assertEquals(OpenTarget.Requests, OpenTargets.of(PushData.NewRequest("5")))
+        assertEquals(OpenTarget.FirstMessage("5"), OpenTargets.of(PushData.NewRequest("5")))
         assertEquals(OpenTarget.Likes, OpenTargets.of(PushData.NewLike(3)))
         assertEquals(null, OpenTargets.of(PushData.CallCancel("9", "ended")))
         // A campaign push carries the id its open is reported under, its in-app path and its open proof (a test push has none).

@@ -17,6 +17,10 @@
     <string name="chat_typing">داره می‌نویسه…</string>
     <string name="chat_typing_a11y">%1$s داره می‌نویسه</string>
     <string name="chat_online">آنلاین</string>
+    <string name="chat_seen_today">آخرین بازدید امروز ساعت %1$s</string>
+    <string name="chat_seen_yesterday">آخرین بازدید دیروز ساعت %1$s</string>
+    <string name="chat_seen_day_time">آخرین بازدید %1$s ساعت %2$s</string>
+    <string name="chat_seen_day">آخرین بازدید %1$s</string>
     <string name="chat_unread_count">%1$s پیام نخونده</string>
     <string name="chat_muted">بی‌صدا</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -161,24 +165,13 @@
     <string name="report_sent_blocked">گزارشت رسید. دیگه همدیگه رو نمی‌بینین.</string>
 
     <!-- Message requests -->
-    <string name="requests_inbox">دریافتی</string>
-    <string name="requests_inbox_count">دریافتی، %1$s</string>
-    <string name="requests_sent">فرستاده</string>
     <string name="requests_accept">قبول</string>
     <string name="requests_decline">رد</string>
-    <string name="requests_withdraw">پس بگیر</string>
-    <string name="requests_report">گزارش</string>
-    <string name="requests_pending">منتظر جوابه</string>
-    <string name="requests_expired">بی‌جواب موند</string>
-    <string name="requests_declined">رد شد. بهش خبر داده نمی‌شه.</string>
-    <string name="requests_withdrawn">پس گرفته شد.</string>
-    <string name="requests_load_failed">درخواست‌ها باز نشد.</string>
-    <string name="requests_loading">در حال باز شدن درخواست‌ها</string>
-    <string name="requests_more_failed">درخواست‌های بیشتر باز نشد.</string>
-    <string name="requests_show_more">بیشتر ببین</string>
-    <string name="requests_report_note">پیامش همراه گزارش می‌ره و درخواست رد می‌شه.</string>
-    <string name="requests_empty_inbox_title">درخواستی نداری</string>
-    <string name="requests_empty_sent_title">چیزی نفرستادی</string>
+    <string name="first_left">%1$s پیام دیگه داری</string>
+    <string name="first_none_left">پیام‌هات تموم شد</string>
+    <string name="first_withdraw">پس گرفتن پیام</string>
+    <string name="first_not_sent_quota">فرستاده نشد. پیام‌هات تموم شده.</string>
+    <string name="request_full">برای پیام بیشتر، منتظر جوابش باش.</string>
     <string name="request_write_to">بهش پیام بده</string>
     <string name="request_send_title">به %1$s بنویس</string>
     <string name="request_send_hint">پیغام خودتان را بنویسید</string>

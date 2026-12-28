@@ -22,7 +22,6 @@ import app.core.i18n.brandString
 import app.core.model.Id
 import app.core.model.LikeItem
 import app.core.model.MessageCaution
-import app.core.model.MessageRequest
 import app.core.model.ReportReason
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
@@ -97,10 +96,6 @@ internal object CautionKeys {
         return "like:$liker:${comment.hashCode()}"
     }
 }
-
-/** The caution drawn under a received request's text, unless it was put away. */
-internal fun MessageRequest.shownCaution(hidden: Set<String>): MessageCaution? =
-    caution.drawable()?.takeIf { CautionKeys.request(id) !in hidden }
 
 /** The caution drawn under an open like's comment, unless it was put away. */
 internal fun LikeItem.shownCaution(hidden: Set<String>): MessageCaution? {

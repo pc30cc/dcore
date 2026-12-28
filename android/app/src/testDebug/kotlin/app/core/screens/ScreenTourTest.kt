@@ -916,6 +916,12 @@ class ScreenTourTest {
     }
 
     /** Scrolls Settings to the row titled [title] and opens its sheet. */
+    /** The thread of the newest first message waiting in the sample's inbox. */
+    private fun openFirstMessage() {
+        val waiting = runBlocking { app.graph.api.messageRequests(app.core.model.RequestBox.Inbox) }.items.first()
+        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.FirstMessage(waiting.id)) }
+    }
+
     private fun openSheet(list: SemanticsMatcher, title: String) {
         compose.onNode(list).performScrollToNode(hasText(title))
         // As TalkBack would (a touch leaves its ripple's last frame in Robolectric's drawing).
@@ -1710,8 +1716,8 @@ class ScreenTourTest {
         capture("chats")
 
         // The sample has a request waiting in the inbox.
-        // It is a row of the list like any chat; its notification opens the page of them.
-        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
+        // It is a row of the list like any chat, and opens as one.
+        openFirstMessage()
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("requests")
@@ -1794,8 +1800,8 @@ class ScreenTourTest {
 
         // A message request in the inbox.
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-        // It is a row of the list like any chat; its notification opens the page of them.
-        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
+        // It is a row of the list like any chat, and opens as one.
+        openFirstMessage()
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("requests")
@@ -1945,8 +1951,8 @@ class ScreenTourTest {
         pump(10_000) { graph.calls.controller.session.value == null }
 
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-        // It is a row of the list like any chat; its notification opens the page of them.
-        compose.runOnUiThread { app.graph.push.links.open(OpenTarget.Requests) }
+        // It is a row of the list like any chat, and opens as one.
+        openFirstMessage()
         waitFor(hasText(str(R.string.requests_accept)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m11-requests")

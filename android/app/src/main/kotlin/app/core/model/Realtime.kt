@@ -92,6 +92,8 @@ data class IncomingRequest(
     val body: String,
     val at: Instant,
     val caution: MessageCaution? = null,
+    /** What was added after [body]: the whole request comes again with each added text. */
+    val texts: List<RequestText> = emptyList(),
 )
 
 @Serializable

@@ -117,6 +117,18 @@ fun dayHeader(clock: ChatClockText, date: LocalDate, today: LocalDate): String =
     else -> clock.day(date, today)
 }
 
+/** «آخرین بازدید امروز ساعت ۱۸:۴۰», «… دیروز ساعت ۹:۱۲», «… ۱۵ آبان». */
+@Composable
+fun lastSeenText(clock: ChatClockText, at: Instant, today: LocalDate): String {
+    val date = clock.date(at)
+    return when {
+        !date.isBefore(today) -> brandString(R.string.chat_seen_today, clock.time(at))
+        date == today.minusDays(1) -> brandString(R.string.chat_seen_yesterday, clock.time(at))
+        date.isAfter(today.minusDays(7)) -> brandString(R.string.chat_seen_day_time, clock.weekday(date), clock.time(at))
+        else -> brandString(R.string.chat_seen_day, clock.day(date, today))
+    }
+}
+
 /**
  * A list row's time (`time.now`, `time.yesterday`, `time.daysAgo`): «الان»
  * within the minute before [now], the time today (or, with [hoursToday],

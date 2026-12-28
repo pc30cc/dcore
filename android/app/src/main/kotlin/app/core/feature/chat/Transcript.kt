@@ -549,6 +549,9 @@ private fun FailedLine(code: String?, onClick: () -> Unit) {
         ChatErrors.PHOTO_LOST -> brandString(R.string.chat_not_sent_photo_lost)
         ProblemCodes.UNSUPPORTED_MEDIA_TYPE -> brandString(R.string.chat_not_sent_photo_unreadable)
         ProblemCodes.CONVERSATION_ENDED -> brandString(R.string.chat_ended_title)
+        ProblemCodes.QUOTA_EXCEEDED -> brandString(R.string.first_not_sent_quota)
+        ProblemCodes.LIMIT_REACHED -> brandString(R.string.request_full)
+        ProblemCodes.RATE_LIMITED -> brandString(R.string.request_daily_cap)
         else -> brandString(R.string.chat_not_sent)
     }
     Text(

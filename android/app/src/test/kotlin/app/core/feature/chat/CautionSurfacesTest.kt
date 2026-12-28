@@ -29,7 +29,6 @@ class CautionSurfacesTest {
     fun everyValueIsReadOnARequestALikeAndARealtimeRequest() {
         for (caution in listOf(MessageCaution.Harsh, MessageCaution.Money, MessageCaution.Link, MessageCaution.Contact)) {
             assertEquals(caution, request(caution.wire).caution)
-            assertEquals(caution, request(caution.wire).shownCaution(emptySet()))
             assertEquals(caution, like(caution.wire).caution)
             assertEquals(caution, like(caution.wire).shownCaution(emptySet()))
             val incoming = Wire.json.decodeFromString(
@@ -43,19 +42,14 @@ class CautionSurfacesTest {
     @Test
     fun noneOrAValueThisBuildCannotNameDrawsNothing() {
         assertNull(request(null).caution)
-        assertNull(request(null).shownCaution(emptySet()))
         assertEquals(MessageCaution.Unknown, request("shouting").caution)
-        assertNull(request("shouting").shownCaution(emptySet()))
         assertNull(like(null).shownCaution(emptySet()))
         assertNull(like("shouting").shownCaution(emptySet()))
     }
 
     @Test
     fun aPutAwayKeyHidesOnlyItsOwnCard() {
-        val money = request("money")
-        assertEquals("request:r1", CautionKeys.request(money.id))
-        assertNull(money.shownCaution(setOf("request:r1")))
-        assertEquals(MessageCaution.Money, money.copy(id = "r9").shownCaution(setOf("request:r1")))
+        assertEquals("request:r1", CautionKeys.request("r1"))
 
         val harsh = like("harsh")
         val key = CautionKeys.like(harsh)!!

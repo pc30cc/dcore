@@ -199,9 +199,13 @@ class HttpServerApiTest {
         Case("openViewOnce", HttpMethod.Post, "/v1/conversations/$conv/media/1287390234923417942/open", "chat-media-link") { openViewOnce(conv, "1287390234923417942") },
         Case("sendReceipts", HttpMethod.Post, "/v1/conversations/$conv/receipts", null, HttpStatusCode.NoContent) { sendReceipts(conv, ReceiptsRequest(readUpTo = "1")) },
         Case("sendTyping", HttpMethod.Post, "/v1/conversations/$conv/typing", null, HttpStatusCode.NoContent) { sendTyping(conv) },
+        Case("conversationPresence", HttpMethod.Get, "/v1/conversations/$conv/presence", "conversation-presence") { conversationPresence(conv) },
         Case("updateConversation", HttpMethod.Patch, "/v1/conversations/$conv", "conversation") { updateConversation(conv, ConversationPatch(muted = true)) },
         Case("unmatch", HttpMethod.Delete, "/v1/conversations/$conv", null, HttpStatusCode.NoContent) { unmatch(conv) },
         Case("sendMessageRequest", HttpMethod.Post, "/v1/message-requests", "request-sent", HttpStatusCode.Created) { sendMessageRequest(uid, "Hello", "c-1") },
+        Case("addRequestText", HttpMethod.Post, "/v1/message-requests/1287390234923433001/messages", "request-sent", HttpStatusCode.Created) {
+            addRequestText("1287390234923433001", "One more", "c-2")
+        },
         Case("messageRequests", HttpMethod.Get, "/v1/message-requests", "requests", query = mapOf("box" to "sent")) { messageRequests(RequestBox.Sent) },
         Case("acceptMessageRequest", HttpMethod.Post, "/v1/message-requests/1287390234923433002/accept", "conversation-body", HttpStatusCode.Created) {
             acceptMessageRequest("1287390234923433002")

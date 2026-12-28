@@ -1,5 +1,7 @@
 package app.core.net
 
+import app.core.model.PeerPresence
+import app.core.model.RequestTextCreate
 import app.core.model.SignedInDevices
 import app.core.common.Clock
 import app.core.model.AccountLocation
@@ -564,6 +566,9 @@ class HttpServerApi(
             "conversations.typing", HttpMethod.Post, "v1/conversations/${seg(conversationId)}/typing", null, null, Idempotency.NONE,
         )
 
+    override suspend fun conversationPresence(conversationId: Id): PeerPresence =
+        client.get("conversations.presence", "v1/conversations/${seg(conversationId)}/presence", PeerPresence.serializer()).value
+
     override suspend fun updateConversation(conversationId: Id, patch: ConversationPatch): Conversation =
         client.send(
             "conversations.update", HttpMethod.Patch, "v1/conversations/${seg(conversationId)}",
@@ -581,6 +586,13 @@ class HttpServerApi(
         client.send(
             "requests.send", HttpMethod.Post, "v1/message-requests",
             MessageRequestCreate(to, body, clientId), MessageRequestCreate.serializer(), SentRequestBody.serializer(),
+            Idempotency.KEYED,
+        ).value.request
+
+    override suspend fun addRequestText(requestId: Id, body: String, clientId: String): SentRequest =
+        client.send(
+            "requests.add", HttpMethod.Post, "v1/message-requests/${seg(requestId)}/messages",
+            RequestTextCreate(body, clientId), RequestTextCreate.serializer(), SentRequestBody.serializer(),
             Idempotency.KEYED,
         ).value.request
 

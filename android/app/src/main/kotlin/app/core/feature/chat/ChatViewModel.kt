@@ -23,6 +23,7 @@ import app.core.model.MessageCaution
 import app.core.model.MessageKind
 import app.core.model.MessageMedia
 import app.core.model.OwnProfile
+import app.core.model.PeerPresence
 import app.core.model.ProblemCodes
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
@@ -162,6 +163,10 @@ class ChatPhotos(val prepare: suspend (String) -> PickedPhoto?)
 data class ChatUiState(
     val me: PublicUid? = null,
     val conversation: Conversation? = null,
+    /** The other person now, as last asked: here, or when they were last (nothing while they hide it); null until known. */
+    val presence: PeerPresence? = null,
+    /** Set in the thread of first messages with someone not matched yet ([FirstChatViewModel]). */
+    val first: FirstContact? = null,
     val items: List<ChatItem> = emptyList(),
     /** The first read is on its way and nothing is stored. */
     val loading: Boolean = true,
@@ -214,6 +219,8 @@ class ChatViewModel(
     private val photos: ChatPhotos? = null,
     /** The account's own profile as stored on the phone (no request); null when none is. */
     private val ownProfile: suspend () -> OwnProfile? = { null },
+    /** Whether the other person is here, or when they last were; null where it cannot be asked (previews, tests). */
+    private val presence: (suspend (Id) -> PeerPresence)? = null,
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -284,6 +291,9 @@ class ChatViewModel(
     /** The read of [ownProfile] under way (declared before `init`, which starts the first). */
     private var ownRead: Job? = null
 
+    /** Asks for [presence] while the screen is in front. */
+    private var presenceJob: Job? = null
+
     init {
         viewModelScope.launch { entitlements.ensure() }
         viewModelScope.launch {
@@ -335,6 +345,17 @@ class ChatViewModel(
     fun visible(shown: Boolean) {
         sync.setVisible(conversationId, shown)
         if (shown) readOwn()
+        presenceJob?.cancel()
+        presenceJob = null
+        val ask = presence ?: return
+        if (!shown) return
+        presenceJob = viewModelScope.launch {
+            while (isActive) {
+                // Not answered: what was known stays.
+                runCatchingUnlessCancelled { ask(conversationId) }.onSuccess { now -> ui.update { it.copy(presence = now) } }
+                delay(PRESENCE_MS)
+            }
+        }
     }
 
     /**
@@ -633,6 +654,7 @@ class ChatViewModel(
 
     private companion object {
         const val RECORDING_TICK_MS = 100L
+        const val PRESENCE_MS = 60_000L
         const val WINDOW = 60
         const val WINDOW_STEP = 50
         const val MAX_EVIDENCE = 20

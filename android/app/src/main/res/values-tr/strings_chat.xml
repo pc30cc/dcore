@@ -17,6 +17,10 @@
     <string name="chat_typing">yazıyor…</string>
     <string name="chat_typing_a11y">%1$s yazıyor</string>
     <string name="chat_online">Çevrimiçi</string>
+    <string name="chat_seen_today">son görülme bugün %1$s</string>
+    <string name="chat_seen_yesterday">son görülme dün %1$s</string>
+    <string name="chat_seen_day_time">son görülme %1$s %2$s</string>
+    <string name="chat_seen_day">son görülme %1$s</string>
     <string name="chat_unread_count">%1$s okunmamış</string>
     <string name="chat_muted">Sessiz</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -161,24 +165,13 @@
     <string name="report_sent_blocked">Raporun alındı. Birbirinizi bir daha görmezsiniz.</string>
 
     <!-- Message requests -->
-    <string name="requests_inbox">Gelen</string>
-    <string name="requests_inbox_count">Gelen, %1$s</string>
-    <string name="requests_sent">Gönderilen</string>
     <string name="requests_accept">Kabul et</string>
     <string name="requests_decline">Reddet</string>
-    <string name="requests_withdraw">Geri çek</string>
-    <string name="requests_report">Bildir</string>
-    <string name="requests_pending">Yanıt bekleniyor</string>
-    <string name="requests_expired">Zamanında yanıt gelmedi</string>
-    <string name="requests_declined">Reddedildi. Kendisine haber verilmez.</string>
-    <string name="requests_withdrawn">Geri çekildi.</string>
-    <string name="requests_load_failed">İstekler yüklenemedi.</string>
-    <string name="requests_loading">İstekler yükleniyor</string>
-    <string name="requests_more_failed">Daha fazla istek yüklenemedi.</string>
-    <string name="requests_show_more">Daha fazla göster</string>
-    <string name="requests_report_note">Mesajı bildirimle birlikte gönderilir ve istek reddedilir.</string>
-    <string name="requests_empty_inbox_title">İstek yok</string>
-    <string name="requests_empty_sent_title">Gönderilen yok</string>
+    <string name="first_left">%1$s mesajın kaldı</string>
+    <string name="first_none_left">Mesajın kalmadı</string>
+    <string name="first_withdraw">Geri al</string>
+    <string name="first_not_sent_quota">Gönderilmedi. Mesajın kalmadı.</string>
+    <string name="request_full">Daha fazlası için yanıtını bekle.</string>
     <string name="request_write_to">Mesaj gönder</string>
     <string name="request_send_title">%1$s kişisine yaz</string>
     <string name="request_send_hint">Mesajını yaz</string>
