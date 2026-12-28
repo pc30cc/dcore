@@ -108,14 +108,14 @@ fun OnboardingRoute() {
 
     val done = state.done
     when {
-        done != null -> OnPhoto {
+        done != null -> SignUpTheme {
             DoneStep(state, model, onLeave = { profile ->
                 model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
             })
         }
         state.loading || (state.finishing && state.step == null) -> OnboardingLoading()
         state.loadError != null -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
-        else -> OnboardingSteps(state, model, back)
+        else -> SignUpTheme { OnboardingSteps(state, model, back) }
     }
     if (leaving) {
         AppDialog(
@@ -141,22 +141,6 @@ internal fun notificationsAskable(context: Context): Boolean =
 @Composable
 private fun OnboardingSteps(state: OnboardingUiState, model: OnboardingViewModel, back: () -> Unit) {
     val step = state.step ?: return
-    val backdrop = Backdrop.of(step)
-    if (backdrop == null) {
-        PrivacyNoticeScreen(onBack = back, onAccept = model::acceptPrivacy, busy = state.busy)
-        return
-    }
-    OnPhoto {
-        Box(Modifier.fillMaxSize()) {
-            StepBackdrop(backdrop)
-            StepContent(step, state, model, back)
-        }
-    }
-}
-
-/** The step itself, over its photograph: the next one slides in while the photos dissolve behind them. */
-@Composable
-private fun StepContent(step: OnboardingStep, state: OnboardingUiState, model: OnboardingViewModel, back: () -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reduced = LocalReducedMotion.current
     AnimatedContent(
@@ -175,7 +159,7 @@ private fun StepContent(step: OnboardingStep, state: OnboardingUiState, model: O
     ) { current ->
         val chrome = StepChrome(position = state.position, count = state.count, onBack = back)
         when (current) {
-            OnboardingStep.Privacy -> Unit
+            OnboardingStep.Privacy -> PrivacyNoticeScreen(onBack = back, onAccept = model::acceptPrivacy, busy = state.busy)
             OnboardingStep.Name -> NameStep(state, model, chrome)
             OnboardingStep.BirthDate -> BirthDateStep(state, model, chrome)
             OnboardingStep.Gender -> GenderStep(state, model, chrome)

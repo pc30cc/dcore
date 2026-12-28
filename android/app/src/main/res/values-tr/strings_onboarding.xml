@@ -18,7 +18,6 @@
     <string name="onboarding_name_invalid">Sadece harf, rakam ya da bağlantı yok.</string>
 
     <string name="onboarding_birthday_title">Doğum günün ne zaman?</string>
-    <string name="onboarding_birthday_hello">Memnun olduk %1$s!</string>
     <string name="onboarding_birthday_day">Gün</string>
     <string name="onboarding_birthday_month">Ay</string>
     <string name="onboarding_birthday_year">Yıl</string>
@@ -138,4 +137,26 @@
         <item quantity="one">En fazla %d fotoğraf ekleyebilirsin.</item>
         <item quantity="other">En fazla %d fotoğraf ekleyebilirsin.</item>
     </plurals>
+
+    <!-- The words over a step's title, and the lines about its answers. -->
+    <string name="onboarding_name_kicker">Senden başlayalım</string>
+    <string name="onboarding_name_body">Diğerleri bu adı görür.</string>
+    <string name="onboarding_birthday_kicker">Memnun olduk %1$s</string>
+    <string name="onboarding_gender_kicker">Seni biraz daha tanıyalım</string>
+    <string name="onboarding_interest_kicker">Seçim senin</string>
+    <string name="onboarding_goal_kicker">Niyetini açıkça söyle</string>
+    <string name="onboarding_goal_body">Profilinde görünür.</string>
+    <string name="onboarding_photos_kicker">Kendini göster</string>
+    <string name="onboarding_prompts_kicker">Sohbeti sen başlat</string>
+    <string name="onboarding_fields_kicker">Birkaç küçük şey</string>
+    <string name="onboarding_location_kicker">Yakınındaki insanlar</string>
+    <string name="onboarding_notifications_kicker">Eşleşmeleri kaçırma</string>
+    <string name="onboarding_rules_kicker">Son adım</string>
+    <string name="interest_women_about">Yalnızca kadınlar</string>
+    <string name="interest_men_about">Yalnızca erkekler</string>
+    <string name="interest_everyone_about">Fark etmez</string>
+    <string name="intention_serious_about">Tek kişi, kalıcı</string>
+    <string name="intention_marriage_about">Birlikte bir hayat için</string>
+    <string name="intention_friendship_about">Tanışma ve sohbet</string>
+    <string name="intention_not_sure_about">Bakalım ne olur</string>
 </resources>
