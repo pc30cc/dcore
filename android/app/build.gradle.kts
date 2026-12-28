@@ -66,6 +66,10 @@ fun brand(path: String): Any? = path.split('.').fold(brandJson as Any?) { node, 
 
 fun brandString(path: String): String? = (brand(path) as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
+/** The languages this brand's app offers (`locales`), of the three the app is written in; the first is the fallback. */
+val brandLocales: List<String> = (brand("locales") as? List<*>)?.map { it.toString() }?.ifEmpty { null } ?: listOf("en", "fa", "tr")
+require(brandLocales.all { it in setOf("en", "fa", "tr") }) { "brands/$brandId/brand.json: 'locales' may name en, fa and tr only" }
+
 fun requireBrandString(path: String): String =
     brandString(path) ?: throw GradleException("brands/$brandId/brand.json: '$path' is required")
 
@@ -236,6 +240,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
+        // The languages the app offers, comma-separated (brand.json `locales`).
+        buildConfigField("String", "LOCALES", literal(brandLocales.joinToString(",")))
         // Android 7.0: many users keep older devices far longer than Play's
         // own charts suggest.
         minSdk = 24
@@ -411,14 +417,16 @@ android {
     }
 
     androidResources {
-        // The three shipped languages, and nothing a dependency brings: the
+        // The brand's languages, and nothing a dependency brings: the
         // resource shrinker must keep exactly the translations the language
         // picker offers.
-        localeFilters += setOf("en", "fa", "tr")
+        localeFilters += brandLocales
         // Android 13+ lists the app's languages in system settings (per-app
         // language). Generated from the res folders; the default language is
         // named in res/resources.properties.
-        generateLocaleConfig = true
+        // A brand with one language offers no choice there either (the unqualified
+        // English texts would be listed beside it).
+        generateLocaleConfig = brandLocales.size > 1
     }
 
     /**

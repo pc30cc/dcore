@@ -31,6 +31,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -163,6 +166,50 @@ class WelcomeTourTest {
         compose.onNode(terms).performScrollTo()
         val line = compose.onNode(terms).fetchSemanticsNode().boundsInRoot
         assertTrue("the terms line is cut: $line in $root", line.top >= root.top && line.bottom <= root.bottom)
+    }
+
+    // MARK: - The first-run pages
+
+    @Test @Config(qualifiers = "+en") fun introEnglish() = intro()
+    @Test @Config(qualifiers = "+fa") fun introPersian() = intro()
+    @Test @Config(qualifiers = "+tr") fun introTurkish() = intro()
+    @Test @Config(qualifiers = "fa-w360dp-h640dp-xhdpi", fontScale = 1.3f) fun introPersianSmallPhoneLargeText() = intro("intro-small")
+
+    /**
+     * Three pages over the same two buttons: a drag turns them, one page's
+     * words are read at a time, the pictures say nothing, the buttons never
+     * move; past the welcome once, they are gone at the next launch.
+     */
+    private fun intro(name: String = "intro") {
+        start(firstRun = true)
+        val pages = listOf(R.string.intro_near_title, R.string.intro_intentions_title, R.string.intro_safe_title).map { str(it) }
+        val signUp = str(R.string.welcome_sign_up)
+        val places = mutableSetOf<Float>()
+        pages.forEachIndexed { index, title ->
+            waitFor(hasText(title))
+            compose.mainClock.advanceTimeBy(2_500)
+            compose.waitForIdle()
+            capture("$name-${index + 1}")
+            for (other in pages - title) assertEquals("$other is read with $title", 0, compose.onAllNodes(hasText(other)).fetchSemanticsNodes().size)
+            assertEquals(0, compose.onAllNodes(hasText(str(R.string.intro_sample_distance))).fetchSemanticsNodes().size)
+            places += compose.onNodeWithText(signUp).fetchSemanticsNode().positionInRoot.y
+            if (index < pages.lastIndex) {
+                compose.onNode(hasText(title)).performTouchInput { if (language == "fa") swipeRight() else swipeLeft() }
+            }
+        }
+        assertEquals("the buttons moved: $places", 1, places.size)
+        compose.onNodeWithText(signUp).performScrollTo().performClick()
+        waitFor(hasText(str(R.string.privacy_title)))
+        compose.waitUntil(5_000) { runBlocking { app.graph.preferences.introSeen() } }
+    }
+
+    @Test @Config(qualifiers = "fa-w891dp-h411dp-land-xhdpi") fun introPersianLandscape() {
+        start(firstRun = true)
+        waitFor(hasText(str(R.string.intro_near_title)))
+        compose.mainClock.advanceTimeBy(2_500)
+        capture("intro-land")
+        compose.onNodeWithText(str(R.string.welcome_sign_in)).performScrollTo().performClick()
+        waitFor(hasText(str(R.string.privacy_title)))
     }
 
     // MARK: - The privacy summary's links
@@ -320,7 +367,7 @@ class WelcomeTourTest {
 
     private var composeView: View? = null
 
-    private fun start(pictures: List<String>? = null) {
+    private fun start(pictures: List<String>? = null, firstRun: Boolean = false) {
         System.setProperty(Backend.SAMPLE_PROPERTY, "true")
         app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(language)
         if (BuildConfig.STORE == "play" && language == "en") {
@@ -330,6 +377,8 @@ class WelcomeTourTest {
         check(graph.api is SampleApi) { "the tour runs on the sample backend" }
         runBlocking {
             graph.secureStore.remove("legal.accepted")
+            // The first-run pages are over for every test but the ones that ask for them.
+            if (firstRun) graph.secureStore.remove("prefs.introSeen") else graph.preferences.setIntroSeen()
             graph.api.logout(false)
         }
         val template = TourPhotos.template ?: Templates.White

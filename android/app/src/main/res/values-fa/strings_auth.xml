@@ -66,6 +66,20 @@
         <item quantity="other">کد درست نبود. %d بار دیگه فرصت داری.</item>
     </plurals>
     <string name="welcome_title">سلام کن.</string>
+    <!-- The welcome's three first-run pages; sample_*: words inside their pictures. -->
+    <string name="intro_near_title">آدم‌هایی که به دلت می‌شینن، همین دور و برن</string>
+    <string name="intro_near_body">کارت‌ها رو ببین و هر کی به دلت نشست لایک کن.</string>
+    <string name="intro_intentions_title">از اول معلومه کی دنبال چیه</string>
+    <string name="intro_intentions_body">رابطه‌ی جدی، ازدواج یا دوستی؛ خودت انتخاب کن.</string>
+    <string name="intro_safe_title">با خیال راحت حرف بزن</string>
+    <string name="intro_safe_body">مچ که شدین چت کنین. شماره‌ت رو به کسی نشون نمی‌دیم.</string>
+    <string name="intro_next">صفحه‌ی بعد</string>
+    <string name="intro_previous">صفحه‌ی قبل</string>
+    <string name="intro_sample_person">نورا، ۲۶</string>
+    <string name="intro_sample_distance">۳ کیلومتر</string>
+    <string name="intro_sample_match">نورا</string>
+    <string name="intro_sample_their_line">آخر هفته بریم کافه؟</string>
+    <string name="intro_sample_my_line">آره، خیلی دوست دارم!</string>
     <string name="auth_phone_title">شماره موبایلت چنده؟</string>
     <string name="auth_send_code">کد رو بفرست</string>
     <string name="auth_or">یا</string>
