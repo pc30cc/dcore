@@ -99,6 +99,8 @@ object AppIcons {
 
     /** The check on a filled radio or checkbox (15-16 dp): 3 units. */
     val CheckHeavy: ImageVector by lazy { weighted("checkHeavy", LINE_HEAVY, line(CHECK)) }
+    /** Delivered, and read in colour: two checks, one behind the other. */
+    val CheckDouble: ImageVector by lazy { icon("checkDouble", line("M1.8,12.8l4.2,4.2L15.2,7.5"), line("M11.2,16.4l0.8,0.6L21.6,7.5")) }
     val Plus: ImageVector by lazy { icon("plus", line("M12,5v14"), line("M5,12h14")) }
     val Search: ImageVector by lazy { icon("search", line(circle(11f, 11f, 7f)), line("M20,20l-3.8,-3.8")) }
     val Pencil: ImageVector by lazy { icon("pencil", line("M14.5,5.5l4,4L8,20H4v-4z"), line("M12.5,7.5l4,4")) }

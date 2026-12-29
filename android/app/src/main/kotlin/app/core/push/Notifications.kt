@@ -236,6 +236,11 @@ class Notifications(private val context: Context) : NotificationSink {
         runCatching { manager.cancel("likes", ID) }
     }
 
+    /** The first messages of a request are on screen: their notification goes. */
+    fun clearRequest(requestId: String) {
+        runCatching { manager.cancel("r:$requestId", ID) }
+    }
+
     /** A support request's thread is on screen: the notification of its answer goes. */
     fun clearSupport(ticketId: String) {
         runCatching { manager.cancel("support:$ticketId", ID) }

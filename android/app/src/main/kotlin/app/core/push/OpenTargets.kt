@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /** A place in the app a notification (or a link) opens. */
 sealed interface OpenTarget {
     data class Thread(val conversationId: Id) : OpenTarget
-    data object Requests : OpenTarget
+    /** A first message that came: the thread with who wrote it. */
+    data class FirstMessage(val requestId: String) : OpenTarget
     data object Chats : OpenTarget
     data object Likes : OpenTarget
     data object Account : OpenTarget
@@ -111,7 +112,7 @@ object OpenTargets {
         is PushData.NewMatch -> OpenTarget.Thread(push.conversationId)
         is PushData.Nudge -> OpenTarget.Thread(push.conversationId)
         is PushData.CallMissed -> OpenTarget.Thread(push.conversationId)
-        is PushData.NewRequest -> OpenTarget.Requests
+        is PushData.NewRequest -> OpenTarget.FirstMessage(push.requestId)
         is PushData.NewLike -> OpenTarget.Likes
         is PushData.AccountNotice -> OpenTarget.Account
         is PushData.SupportReply -> OpenTarget.Support(push.ticketId)

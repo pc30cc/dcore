@@ -37,6 +37,9 @@ import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.animation.core.animateFloatAsState
+import app.core.ui.theme.LocalBlur
 
 /** The deck's five actions, and writing to the person (above the row, and between pass and like on their profile). */
 enum class DeckAction { Rewind, Pass, SuperLike, Like, Boost, Message }
@@ -68,6 +71,8 @@ fun DeckActions(
     boostActive: Boolean = false,
     superLikeDescription: String? = null,
     boostDescription: String? = null,
+    /** The row rests on a photo ([DeckActionButton]'s `clear`). */
+    clear: Boolean = false,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
@@ -75,12 +80,12 @@ fun DeckActions(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Slot(DeckActionTokens.rewind) { onRewind?.let { DeckActionButton(DeckAction.Rewind, it, backdrop = backdrop, enabled = enabled) } }
-            DeckActionButton(DeckAction.Pass, onPass, backdrop = backdrop, enabled = enabled, highlight = { (-progress()).coerceAtLeast(0f) })
-            DeckActionButton(DeckAction.SuperLike, onSuperLike, backdrop = backdrop, enabled = enabled, description = superLikeDescription)
-            DeckActionButton(DeckAction.Like, onLike, backdrop = backdrop, enabled = enabled, highlight = { progress().coerceAtLeast(0f) })
+            Slot(DeckActionTokens.rewind) { onRewind?.let { DeckActionButton(DeckAction.Rewind, it, backdrop = backdrop, clear = clear, enabled = enabled) } }
+            DeckActionButton(DeckAction.Pass, onPass, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { (-progress()).coerceAtLeast(0f) })
+            DeckActionButton(DeckAction.SuperLike, onSuperLike, backdrop = backdrop, clear = clear, enabled = enabled, description = superLikeDescription)
+            DeckActionButton(DeckAction.Like, onLike, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { progress().coerceAtLeast(0f) })
             Slot(DeckActionTokens.boost) {
-                onBoost?.let { DeckActionButton(DeckAction.Boost, it, backdrop = backdrop, enabled = enabled, active = boostActive, description = boostDescription) }
+                onBoost?.let { DeckActionButton(DeckAction.Boost, it, backdrop = backdrop, clear = clear, enabled = enabled, active = boostActive, description = boostDescription) }
             }
         }
     }
@@ -115,13 +120,17 @@ fun DeckActionButton(
     active: Boolean = false,
     highlight: () -> Float = { 0f },
     description: String? = null,
+    /** Another size than the action's own. */
+    size: Dp? = null,
+    /** It rests on a photo: clear glass with white icons, whatever the template. */
+    clear: Boolean = false,
 ) {
     val t = AppTheme.template
     val c = t.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed && enabled, if (action == DeckAction.Like) 0.90f else 0.94f)
-    val (size, icon, label) = when (action) {
+    val (own, icon, label) = when (action) {
         DeckAction.Rewind -> Triple(DeckActionTokens.rewind, AppIcons.Rewind, R.string.ui_rewind)
         DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.Close, R.string.ui_pass)
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
@@ -130,17 +139,22 @@ fun DeckActionButton(
         DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
-    val iconSize = if (size >= 68.dp) 30.dp else 24.dp
-    val tint: Color = when (action) {
+    val side = size ?: own
+    val iconSize = if (side >= 80.dp) 36.dp else if (side >= 68.dp) 30.dp else 24.dp
+    // Neon's own actions are glass already.
+    val glassy = clear && c.actFill.alpha == 1f
+    val solid by animateFloatAsState(if (glassy) 0f else 1f, label = "glass")
+    val painted: Color = when (action) {
         DeckAction.Like -> c.onLike
         DeckAction.SuperLike -> c.superIcon
         DeckAction.Boost -> if (active) c.primary else c.boostIcon
         DeckAction.Message -> c.primary
         DeckAction.Rewind, DeckAction.Pass -> c.actIcon
     }
+    val tint = lerp(c.onPhoto, painted, solid)
     Box(
         modifier = modifier
-            .size(size)
+            .size(side)
             .graphicsLayer {
                 val grow = 1f + HIGHLIGHT_GROWTH * highlight().coerceIn(0f, 1f)
                 scaleX = scale * grow
@@ -153,22 +167,23 @@ fun DeckActionButton(
             .clearAndSetSemantics { contentDescription = spoken },
         contentAlignment = Alignment.Center,
     ) {
-        when (action) {
-            DeckAction.Like -> Box(
+        when {
+            solid < 1f -> GlassBox(CircleShape, GlassStyle.photoAction(if (action == DeckAction.Like) c.primary else null, solid), Modifier.size(side), backdrop, allowed = LocalBlur.current) {}
+            action == DeckAction.Like -> Box(
                 Modifier
-                    .size(size)
+                    .size(side)
                     .likeGlow(CircleShape)
                     .background(t.paints.likeFill, CircleShape)
                     .insetShadow(CircleShape, t.shadows.btnHighlight),
             )
-            DeckAction.SuperLike -> Box(
+            action == DeckAction.SuperLike -> Box(
                 Modifier
-                    .size(size)
+                    .size(side)
                     .outerShadow(CircleShape, t.shadows.actShadow)
                     .background(c.superFill, CircleShape)
                     .border(1.5.dp, c.superLine, CircleShape),
             )
-            else -> GlassBox(CircleShape, GlassStyle.deckAction(), Modifier.size(size), backdrop) {}
+            else -> GlassBox(CircleShape, GlassStyle.deckAction(), Modifier.size(side), backdrop) {}
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
     }

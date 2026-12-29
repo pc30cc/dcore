@@ -10,11 +10,10 @@
     <string name="chat_list_loading">Loading conversations</string>
     <string name="chats_search">Search</string>
     <string name="chats_search_none">No one by that name</string>
-    <string name="chat_new_matches">New matches</string>
-    <string name="chat_messages">Messages</string>
-    <string name="chat_new_match_open">%1$s, new match. Open the conversation.</string>
+    <string name="chats_filter_unread">Unread</string>
+    <string name="chats_new_match">You matched</string>
+    <string name="chats_unread_none">No unread messages</string>
     <string name="chat_requests">Requests</string>
-    <string name="chat_requests_count">Requests: %1$s</string>
     <string name="chat_status_offline">You’re offline.</string>
     <string name="chat_status_reconnecting">Reconnecting…</string>
     <string name="chat_status_connecting">Connecting…</string>
@@ -23,6 +22,10 @@
     <string name="chat_typing">typing…</string>
     <string name="chat_typing_a11y">%1$s is typing</string>
     <string name="chat_online">Online</string>
+    <string name="chat_seen_today">last seen today at %1$s</string>
+    <string name="chat_seen_yesterday">last seen yesterday at %1$s</string>
+    <string name="chat_seen_day_time">last seen %1$s at %2$s</string>
+    <string name="chat_seen_day">last seen %1$s</string>
     <string name="chat_unread_count">%1$s unread</string>
     <string name="chat_muted">Muted</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -96,9 +99,6 @@
     <string name="chat_status_sent">Sent</string>
     <string name="chat_status_delivered">Delivered</string>
     <string name="chat_status_read">Seen</string>
-    <string name="chat_meta_sent">%1$s, sent</string>
-    <string name="chat_meta_delivered">%1$s, delivered</string>
-    <string name="chat_meta_seen">%1$s, seen</string>
     <string name="chat_not_sent">Not sent. Tap for options.</string>
     <string name="chat_not_sent_refused">Not sent: this message goes against the community guidelines.</string>
     <string name="chat_not_sent_expired">Not sent. Tap to try again.</string>
@@ -167,29 +167,18 @@
     <string name="report_sent_blocked">Report sent. You won’t see each other again.</string>
 
     <!-- Message requests -->
-    <string name="requests_inbox">Received</string>
-    <string name="requests_inbox_count">Received, %1$s</string>
-    <string name="requests_sent">Sent</string>
     <string name="requests_accept">Accept</string>
     <string name="requests_decline">Decline</string>
-    <string name="requests_withdraw">Withdraw</string>
-    <string name="requests_report">Report</string>
-    <string name="requests_pending">Waiting for an answer</string>
-    <string name="requests_expired">No answer in time</string>
-    <string name="requests_declined">Declined. They won’t be told.</string>
-    <string name="requests_withdrawn">Withdrawn.</string>
-    <string name="requests_load_failed">Requests didn’t load.</string>
-    <string name="requests_loading">Loading requests</string>
-    <string name="requests_more_failed">More requests didn’t load.</string>
-    <string name="requests_show_more">Show more</string>
-    <string name="requests_report_note">Their message goes with the report, and the request is declined.</string>
-    <string name="requests_empty_inbox_title">No requests</string>
-    <string name="requests_empty_sent_title">Nothing sent</string>
+    <string name="first_left">%1$s messages left</string>
+    <string name="first_none_left">No messages left</string>
+    <string name="first_withdraw">Take back</string>
+    <string name="first_not_sent_quota">Not sent. You have no messages left.</string>
+    <string name="request_full">Wait for their answer to write more.</string>
     <string name="request_write_to">Message them</string>
     <string name="request_send_title">Write to %1$s</string>
-    <string name="request_send_hint">Say something about their profile…</string>
+    <string name="request_send_hint">Write your message</string>
     <string name="request_send">Send</string>
-    <string name="request_sent">Sent.</string>
+    <string name="request_sent">Your message was sent</string>
     <string name="request_already">You’ve already written to %1$s.</string>
     <string name="request_matched">You’ve matched. Write in your chat.</string>
     <string name="request_open_chat">Open chat</string>

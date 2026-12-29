@@ -112,10 +112,15 @@ fun DeckCardFace(
     val nudge = remember(card.id) { Animatable(0f) }
     val nudgePx = with(LocalDensity.current) { DeckLayout.nudge.toPx() }
 
+    // The tap outlives a recomposition: it reads where the card stands now. A reference to a local function is equal
+    // to the one before it whatever it captured, so holding `page` itself kept the first photo's index: forward worked, back never did.
+    val at by rememberUpdatedState(index)
+    val turnTo by rememberUpdatedState(onPhotoIndex)
     fun page(forward: Boolean) {
-        val next = if (forward) index + 1 else index - 1
+        // After the last one the first comes round again.
+        val next = if (!forward) at - 1 else if (media.size > 1) (at + 1) % media.size else at + 1
         if (next in media.indices) {
-            onPhotoIndex(next)
+            turnTo(next)
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         } else if (!reduced) {
             // At either end: a small bump instead of nothing.
@@ -128,7 +133,6 @@ fun DeckCardFace(
         }
     }
 
-    val currentPage = rememberUpdatedState(::page)
     // Edge to edge the photo has no corners to round.
     val shape = if (bleed) RectangleShape else RoundedCornerShape(t.radii.photo)
     val item = media.getOrNull(index)
@@ -155,7 +159,7 @@ fun DeckCardFace(
                         detectTapGestures { offset ->
                             // The end side of the reading direction is "next".
                             val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
-                            currentPage.value(endSide)
+                            page(endSide)
                         }
                     }
                 } else {

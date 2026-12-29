@@ -233,6 +233,8 @@ fun DeckRoute(
     val explore by rememberUpdatedState(onOpenExplore)
     // Whom the request is for survives the activity being made again (the sheet keeps its own text); looked up by id.
     var writingToId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Written from the card: the profile opened under the message, and closes with it.
+    var writingFromCard by rememberSaveable { mutableStateOf(false) }
     val actions = remember(vm) {
         object : DeckActions {
             override fun swiped(card: ProfileCard, action: SwipeAction) = vm.swiped(card, action)
@@ -260,6 +262,8 @@ fun DeckRoute(
             override fun openExplore() = explore()
             override fun widenActive() = vm.widenActive()
             override fun writeTo(card: ProfileCard) {
+                writingFromCard = vm.state.value.details == null
+                if (writingFromCard) vm.openDetails(card)
                 writingToId = card.id
             }
             override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
@@ -279,11 +283,12 @@ fun DeckRoute(
         banner = { m, overPhoto -> AnnouncementBannerSlot(m, overPhoto) },
         onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
         verification = config?.verification?.enabled == true,
+        writingTo = writingToId,
+        onWriteEnd = {
+            writingToId = null
+            if (writingFromCard) vm.closeDetails()
+        },
     )
-    val writingTo = writingToId?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: state.deck.cards.firstOrNull { it.id == wanted } }
-    writingTo?.let { card ->
-        app.core.feature.requests.MessageRequestSheet(card, onDismiss = { writingToId = null }, onOpenChat = { id -> open(id) })
-    }
 }
 
 private const val DEFAULT_COMMENT_MAX = 300
@@ -314,6 +319,9 @@ fun DeckScreen(
     onSocial: (() -> Unit)? = null,
     /** Face verification is offered: the filters show the verified-only switch. */
     verification: Boolean = false,
+    /** Whose open profile has the message sheet over it; [onWriteEnd] once that is gone. */
+    writingTo: String? = null,
+    onWriteEnd: () -> Unit = {},
 ) {
     val t = AppTheme.template
     val bleed = t.switches.deck == DeckStyle.Bleed
@@ -405,6 +413,7 @@ fun DeckScreen(
                             .align(Alignment.BottomEnd)
                             .padding(end = Space.gutter, bottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions),
                         backdrop = glass,
+                        clear = true,
                     )
                 }
             } else {
@@ -517,6 +526,11 @@ fun DeckScreen(
             onBlock = { blockingId = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
+            startPhoto = controller.photoIndexes[card.id] ?: 0,
+            onPhoto = { controller.photoIndexes[card.id] = it },
+            writing = writingTo == card.id,
+            onWriteEnd = onWriteEnd,
+            onOpenChat = actions::openChat,
         )
     }
     reporting?.let { card ->
@@ -670,6 +684,7 @@ private fun ActionRow(
         enabled = enabled,
         progress = { controller.progress },
         boostActive = left != null,
+        clear = backdrop != null,
         superLikeDescription = superDescription,
         boostDescription = left?.let { brandString(if (spotlight) R.string.deck_spotlight_active else R.string.deck_boost_active, number(it)) },
     )

@@ -44,7 +44,7 @@ object Space {
     val listRowMin: Dp = 56.dp
 
     /** A conversation row. */
-    val conversationRow: Dp = 76.dp
+    val conversationRow: Dp = 64.dp
 }
 
 /** The deck's action row (physical left to right, in every language). */

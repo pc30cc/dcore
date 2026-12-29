@@ -510,10 +510,10 @@ fun LikesScreen(
             onBlock = { blockingId = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
+            writing = writingToId == card.id,
+            onWriteEnd = { writingToId = null },
+            onOpenChat = actions::openChat,
         )
-    }
-    state.details?.takeIf { it.id == writingToId }?.let { card ->
-        app.core.feature.requests.MessageRequestSheet(card, onDismiss = { writingToId = null }, onOpenChat = actions::openChat)
     }
     reporting?.let { card ->
         val photoId = reportingPhoto

@@ -16,6 +16,7 @@ import {
 import {
   callTokenSchema,
   conversationSchema,
+  peerPresenceSchema,
   entitlementsSchema,
   notificationPrefsSchema,
   openedProfileCardSchema,
@@ -135,6 +136,7 @@ export const responseSchemas = {
   'chat-media-link': chatMediaLinkSchema,
   conversation: conversationSchema,
   'conversation-body': conversationBodySchema,
+  'conversation-presence': peerPresenceSchema,
   'message-request-sent': sentRequestBodySchema,
   'message-requests-page': messageRequestsPageSchema,
   'call-body': callBodySchema,

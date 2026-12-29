@@ -36,6 +36,17 @@ data class PeerSummary(
     val distance: Distance? = null,
     /** A request's sender only: they super liked the account too. */
     val superliked: Boolean = false,
+    /** In a request's lists only: here now, while they show it. */
+    val online: Boolean = false,
+    /** In a request's lists only: when they were last here, while they show it. */
+    val lastSeenAt: Instant? = null,
+)
+
+/** `GET /v1/conversations/:id/presence`: here now, or when they were last here; neither while they hide it. */
+@Serializable
+data class PeerPresence(
+    val online: Boolean = false,
+    val lastSeenAt: Instant? = null,
 )
 
 /** A city by its id in the server's bundled table. */

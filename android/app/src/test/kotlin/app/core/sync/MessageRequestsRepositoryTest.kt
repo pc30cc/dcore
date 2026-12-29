@@ -3,6 +3,7 @@ package app.core.sync
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.model.Message
+import app.core.model.IncomingRequest
 import app.core.model.MessageRequest
 import app.core.model.MessageRequestsPage
 import app.core.model.PeerSummary
@@ -11,6 +12,7 @@ import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.model.RequestStatus
+import app.core.model.RequestText
 import app.core.model.SentRequest
 import app.core.model.Wire
 import app.core.net.ApiError
@@ -106,7 +108,7 @@ class MessageRequestsRepositoryTest {
 
     @Test
     fun theDaysCapAndTheQuotaAreTwoDifferentAnswers() = runTest {
-        val api = Api(emptyMap())
+        val api = Api(mapOf(RequestBox.Sent to MessageRequestsPage(emptyList(), null)))
         val repo = repository(api)
 
         api.sendError = ApiError.Http(429, serverProblem("problem-quota"))
@@ -123,7 +125,62 @@ class MessageRequestsRepositoryTest {
         assertEquals(listOf("c-1", "c-2", "c-3", "c-4"), api.clientIds)
 
         api.sendError = ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_REQUESTED))
-        assertEquals(RequestSendResult.AlreadySent, repo.send("aaaaaaaaaaaab", "hi"))
+        // One waits, says the server, and its box shows none: nothing to add to.
+        assertEquals(RequestSendResult.AlreadySent, repo.send("aaaaaaaaaaaac", "hi"))
+    }
+
+    @Test
+    fun aSecondTextGoesIntoTheRequestThatWaits() = runTest {
+        val them = "aaaaaaaaaaaab"
+        val added = mutableListOf<Pair<String, String>>()
+        val api = object : ServerApi by unsupportedApi() {
+            var error: ApiError? = null
+            override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String) =
+                SentRequest("50", PeerSummary(to, "N"), body, RequestStatus.Pending, at)
+
+            override suspend fun addRequestText(requestId: String, body: String, clientId: String): SentRequest {
+                error?.let { throw it }
+                added += requestId to body
+                val texts = added.mapIndexed { i, (_, b) -> RequestText("6$i", b, at = at.plusSeconds(i + 1L)) }
+                return SentRequest("50", PeerSummary(them, "N"), "hi", RequestStatus.Pending, at, texts)
+            }
+        }
+        val repo = repository(api)
+        val one = repo.write(them, "hi")
+        val two = repo.write(them, "are you there?")
+        assertTrue(repo.deliver(one) is RequestSendResult.Sent)
+        assertTrue(repo.deliver(two) is RequestSendResult.Sent)
+        assertEquals(listOf("50" to "are you there?"), added)
+        assertEquals(listOf("hi", "are you there?"), repo.sent.value.items.single().lines.map { it.body })
+        assertTrue(repo.outgoing.value.isEmpty())
+        // Each bubble stays the bubble it was.
+        assertEquals(mapOf("50" to one, "60" to two), repo.localIds.value)
+
+        // Full: it stays here, not sent, and can be sent again or put away.
+        api.error = ApiError.Http(429, Problem.of(429, ProblemCodes.LIMIT_REACHED))
+        val three = repo.write(them, "hello?")
+        assertEquals(RequestSendResult.Full, repo.deliver(three))
+        assertEquals(RequestSendResult.Full, repo.outgoing.value.single().failed)
+        repo.discard(three)
+        assertTrue(repo.outgoing.value.isEmpty())
+    }
+
+    @Test
+    fun aRequestHeardAgainWithOneMoreTextIsTheNewest() = runTest {
+        val repo = repository(Api(emptyMap()))
+        fun heard(id: String, peer: PublicUid, texts: List<RequestText> = emptyList()) =
+            IncomingRequest(id, PeerSummary(peer, "N"), "hi", at, texts = texts)
+        val more = RequestText("9", "more", at = at.plusSeconds(60))
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab"))
+        repo.onRealtime(heard("2", "aaaaaaaaaaaac"))
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab", listOf(more)))
+        assertEquals(listOf("1", "2"), repo.inbox.value.items.map { it.id })
+        // The first event, late: the text already here stays.
+        repo.onRealtime(heard("1", "aaaaaaaaaaaab"))
+        assertEquals(listOf("hi", "more"), repo.inbox.value.items.first().lines.map { it.body })
+        val talk = firstTalks(repo.inbox.value.items, emptyList()).first()
+        assertEquals("more", talk.last.body)
+        assertEquals(1, talk.unread(setOf(firstSeenKey("1"))))
     }
 
     @Test
@@ -260,6 +317,83 @@ class MessageRequestsRepositoryTest {
         repo.onRealtime(app.core.model.IncomingRequest("3", peer("aaaaaaaaaaaab"), "hi", at))
         repo.loadMore(RequestBox.Inbox)
         assertEquals(listOf("3", "1", "2"), repo.inbox.value.items.map { it.id })
+    }
+
+    @Test
+    fun aRefreshKeepsWhatWasReadFurtherDownAndASearchReadsOn() = runTest {
+        val api = PagedApi(mapOf(null to page("30", "29", next = "c1"), "c1" to page("20", next = "c2"), "c2" to page("10", next = null)))
+        val repo = repository(api)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals("10", repo.seek(RequestBox.Inbox) { it.id == "10" }?.id)
+        assertEquals(listOf(null, "c1", "c2"), api.asked)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals(listOf("30", "29", "20", "10"), repo.inbox.value.items.map { it.id })
+        assertNull(repo.seek(RequestBox.Inbox) { it.id == "5" })
+    }
+
+    @Test
+    fun whatWasReadFurtherDownIsReadAgainOrDroppedOnTheWayDown() = runTest {
+        val pages = mutableMapOf(null to page("30", next = "c1"), "c1" to page("20", "10", next = null))
+        val repo = repository(PagedApi(pages))
+        repo.refresh(RequestBox.Inbox)
+        repo.loadMore(RequestBox.Inbox)
+        // Meanwhile, unheard: one more text in 20, and 10 answered on another phone.
+        val more = page("20", next = null).items.single().copy(texts = listOf(RequestText("21", "more", at = at)))
+        pages["c1"] = MessageRequestsPage(listOf(more), null)
+        repo.refresh(RequestBox.Inbox)
+        assertEquals(setOf("20", "10"), repo.inbox.value.stale)
+        assertEquals(1, repo.seek(RequestBox.Inbox) { it.id == "20" }?.texts?.size)
+        assertEquals(listOf("30", "20"), repo.inbox.value.items.map { it.id })
+        assertTrue(repo.inbox.value.stale.isEmpty())
+    }
+
+    @Test
+    fun aTextWhoseAnswerWasLostIsAskedAgainOfTheSameRequest() = runTest {
+        val them = "aaaaaaaaaaaab"
+        val asked = mutableListOf<Pair<String, String>>()
+        var error: ApiError? = ApiError.Network(java.io.IOException("lost"))
+        val api = object : ServerApi by unsupportedApi() {
+            override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String) =
+                SentRequest("50", PeerSummary(to, "N"), body, RequestStatus.Pending, at)
+
+            override suspend fun addRequestText(requestId: String, body: String, clientId: String): SentRequest {
+                asked += requestId to clientId
+                error?.let { throw it }
+                return SentRequest("50", PeerSummary(them, "N"), "hi", RequestStatus.Accepted, at, listOf(RequestText("60", body, at = at)))
+            }
+        }
+        val repo = repository(api)
+        repo.deliver(repo.write(them, "hi"))
+        val two = repo.write(them, "there?")
+        assertEquals(RequestSendResult.Failed(offline = true), repo.deliver(two))
+        // They accepted: the request has left the box, and the retry still knows where it went.
+        repo.onAccepted(them)
+        error = null
+        assertTrue(repo.deliver(two) is RequestSendResult.Sent)
+        assertEquals(listOf("50" to two, "50" to two), asked)
+        assertTrue("an accepted request is not in the box", repo.sent.value.items.isEmpty())
+        assertTrue(repo.outgoing.value.isEmpty())
+    }
+
+    @Test
+    fun whatComesWhileABoxIsReadIsNotUndoneByTheOlderAnswer() = runTest {
+        lateinit var repo: MessageRequestsRepository
+        val seen = at.plusSeconds(30)
+        val known = request("1", "aaaaaaaaaaaab", RequestStatus.Pending).let { it.copy(peer = it.peer.copy(lastSeenAt = seen)) }
+        var during: () -> Unit = {}
+        val api = object : ServerApi by unsupportedApi() {
+            override suspend fun messageRequests(box: RequestBox, cursor: String?): MessageRequestsPage {
+                during()
+                return MessageRequestsPage(listOf(known), null)
+            }
+        }
+        repo = repository(api)
+        repo.refresh(RequestBox.Inbox)
+        during = { repo.onRealtime(IncomingRequest("1", peer("aaaaaaaaaaaab"), "hi", at, texts = listOf(RequestText("9", "more", at = at)))) }
+        repo.refresh(RequestBox.Inbox)
+        val item = repo.inbox.value.items.single()
+        assertEquals(listOf("hi", "more"), item.lines.map { it.body })
+        assertEquals("when they were last here is still known", seen, item.peer.lastSeenAt)
     }
 
     private companion object {

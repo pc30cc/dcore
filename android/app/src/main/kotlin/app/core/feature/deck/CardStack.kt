@@ -126,6 +126,9 @@ class DeckController {
     internal var top: SwipeCardState? by mutableStateOf(null)
     internal var commit: ((SwipeAction) -> Unit)? = null
 
+    /** Which photo each card shows, shared with its open profile. */
+    internal val photoIndexes = mutableStateMapOf<String, Int>()
+
     /** -1 (pass) to 1 (like), for the buttons' highlight. */
     val progress: Float get() = top?.progress ?: 0f
 
@@ -179,7 +182,7 @@ fun CardStack(
                 SwipeCardState(start)
             }
         }
-        val photoIndexes = remember { mutableStateMapOf<String, Int>() }
+        val photoIndexes = controller.photoIndexes
         val lastNext = remember { NextCardScale() }
 
         fun commit(card: ProfileCard, state: SwipeCardState, action: SwipeAction, velocity: Velocity) {

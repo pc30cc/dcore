@@ -159,7 +159,7 @@ private fun MessageSheet(
     val text = message.body?.takeIf { it.isNotBlank() && item.unsent == null && (message.kind == MessageKind.Text || message.kind == MessageKind.LikeNote) }
     AppBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = SheetLayout.bottom)) {
-            if (message.sent && item.unsent == null && live) {
+            if (message.sent && item.unsent == null && live && state.first == null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = SheetLayout.reactionsBottom), horizontalArrangement = Arrangement.SpaceBetween) {
                     QUICK_REACTIONS.forEach { emoji ->
                         val selected = emoji == item.mine
@@ -204,7 +204,7 @@ private fun MessageSheet(
                     app.core.cache.SendState.SENT -> Unit
                 }
                 if (text != null) add(SheetAction(brandString(R.string.chat_action_copy)) { copy(text); onDismiss() })
-                if (message.mine && message.sent && item.unsent == null && live) add(SheetAction(brandString(R.string.chat_action_unsend)) { onSheet(ChatSheet.Unsend(message)) })
+                if (message.mine && message.sent && item.unsent == null && live && state.first == null) add(SheetAction(brandString(R.string.chat_action_unsend)) { onSheet(ChatSheet.Unsend(message)) })
                 // A message stays reportable after the conversation ended (its evidence is kept for that).
                 if (!message.mine && message.sent && !state.gone) add(SheetAction(brandString(R.string.chat_action_report), danger = true) { onSheet(ChatSheet.Report(message)) })
             }

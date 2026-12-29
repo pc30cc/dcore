@@ -4,6 +4,7 @@ import {
   messageRequestParamsSchema,
   messageRequestsPageSchema,
   messageRequestsQuerySchema,
+  messageRequestTextCreateSchema,
   sentRequestBodySchema,
 } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -21,6 +22,8 @@ import { requireScope, sessionOf } from '../services/session.js';
  * - `GET /v1/message-requests?box=inbox|sent`: one statement (the requests
  *   and the other side's visibility and card; in the inbox also the
  *   distance between the two cells and a pending super like).
+ * - `POST /:id/messages`: one more text in the sender's request while it
+ *   waits, counted and paid for as a request is; nine at most.
  * - `POST /:id/accept`: one statement; 201 with the new conversation.
  * - `POST /:id/decline` (the sender is never told), `DELETE /:id` (the
  *   sender takes it back): one statement each, 204 whatever the state.
@@ -55,6 +58,26 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       const account = await activeAccount(app, request);
       const sent = await new RequestService(app, request).send(account, request.body);
+      return reply.code(sent.replayed ? 200 : 201).send({ request: sent.request });
+    },
+  );
+
+  app.post(
+    '/v1/message-requests/:id/messages',
+    {
+      preHandler: fullOnly,
+      config: { pgBudget: 1, rateLimit: { max: 60, timeWindow: 3_600_000 } },
+      schema: {
+        tags: ['requests'],
+        summary: 'Write once more while the request waits',
+        params: messageRequestParamsSchema,
+        body: messageRequestTextCreateSchema,
+        response: { 200: sentRequestBodySchema, 201: sentRequestBodySchema },
+      },
+    },
+    async (request, reply) => {
+      const account = await activeAccount(app, request);
+      const sent = await new RequestService(app, request).add(account, request.params.id, request.body);
       return reply.code(sent.replayed ? 200 : 201).send({ request: sent.request });
     },
   );

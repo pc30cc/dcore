@@ -243,7 +243,7 @@ export function adminUserChatRequestsStatement(userId: string, options: AdminUse
                                 'status', r.status,
                                 'decidedAtMs', ${msOf(sql`r.decided_at`)},
                                 'matchId', r.match_id::text,
-                                'body', r.body) ORDER BY r.id DESC)
+                                'body', message_request_text(r.id, r.body)) ORDER BY r.id DESC)
                                 FROM (SELECT * FROM (
                                         (SELECT ${columns}, 1 AS direction, x.to_id AS other_id
                                            FROM message_requests x WHERE x.from_id = ${userId}::bigint${before}

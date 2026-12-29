@@ -13,13 +13,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -201,14 +198,20 @@ private val OVERLINE_GAP = 1.dp
 private val CHEVRON = 20.dp
 private val ROW_DOT = 9.dp
 
+/** How far the account's own last message got: sent, delivered (two checks), read (two in the accent). */
+enum class RowTicks { Sent, Delivered, Read }
+
 /**
- * A conversation in the list (76 dp): the 54 dp avatar with the online dot,
- * the name (`--type-h3`) with the verified badge, the last message
+ * A conversation in the list (64 dp), edge to edge as a messenger's: the
+ * 48 dp avatar with the online dot, the name (`--type-body-strong`) with the verified
+ * badge and the time at its end, and under them the last message
  * (`--type-body-sm`: `--text-3`, `--text` while unread, «داره می‌نویسه…» in
- * `--primary`), and at the end the time over the unread count. [divider]
- * draws the `--line` hairline above the row from the text's start (between
- * rows, never above the first). [muted] puts a quiet `--text-3` count in
- * place of the coloured one. TalkBack reads the row as [description] when
+ * `--primary`), after its [ticks] when it is the account's own, with the
+ * mute mark and the unread count at the end. Unread puts the time in
+ * `--primary` too. [inset] is the row's room at both sides, inside the
+ * touch. [divider] draws the `--line` hairline above the row from the
+ * text's start (between rows, never above the first). [muted] makes the
+ * count and the time quiet. TalkBack reads the row as [description] when
  * given (one sentence), else its texts.
  */
 @Composable
@@ -227,8 +230,8 @@ fun ConversationRow(
     divider: Boolean = false,
     description: String? = null,
     photo: (@Composable BoxScope.() -> Unit)? = null,
-    /** «نوبت توئه», under the time when it is the viewer's turn to answer and nothing is unread. */
-    turn: String? = null,
+    ticks: RowTicks? = null,
+    inset: Dp = 0.dp,
 ) {
     val t = AppTheme.template
     val language = screenLanguage()
@@ -239,7 +242,7 @@ fun ConversationRow(
             .heightIn(min = Space.conversationRow)
             .drawBehind {
                 if (divider) {
-                    val start = (CONVERSATION_AVATAR + CONVERSATION_GAP).toPx()
+                    val start = (inset + CONVERSATION_AVATAR + CONVERSATION_GAP).toPx()
                     val x0 = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 0f else start
                     drawRect(t.colors.line, topLeft = androidx.compose.ui.geometry.Offset(x0, 0f), size = androidx.compose.ui.geometry.Size(size.width - start, 1.dp.toPx()))
                 }
@@ -255,49 +258,60 @@ fun ConversationRow(
                 } else {
                     Modifier.semantics(mergeDescendants = true) {}
                 },
-            ),
+            )
+            .padding(horizontal = inset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CONVERSATION_GAP),
     ) {
         Avatar(CONVERSATION_AVATAR, online = online, photo = photo)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, style = t.type.h3, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (verified) VerifiedBadge(16.dp)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(name, style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (verified) VerifiedBadge(15.dp)
+                }
+                Text(time, style = t.type.caption, color = if (unread > 0 && !muted) t.colors.primary else t.colors.text3, maxLines = 1)
             }
-            Text(
-                preview,
-                style = t.type.bodySm,
-                color = when {
-                    typing -> t.colors.primary
-                    unread > 0 -> t.colors.text
-                    else -> t.colors.text3
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(time, style = t.type.caption, color = t.colors.text3, maxLines = 1)
-            when {
-                // Muted: a quiet grey count that still reads.
-                unread > 0 && muted -> CountBadge(
-                    unreadText ?: Numerals.format(unread, language),
-                    Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() },
-                    fill = androidx.compose.ui.graphics.SolidColor(t.colors.surface3),
-                    contentColor = t.colors.text2,
-                )
-                unread > 0 -> UnreadCount(unreadText ?: Numerals.format(unread, language), Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() })
-                turn != null -> Pill(turn, Modifier.widthIn(max = TURN_MAX), kind = PillKind.Tint)
-                else -> Spacer(Modifier.height(22.dp))
+            Row(Modifier.heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ticks != null && !typing) {
+                        Icon(
+                            if (ticks == RowTicks.Sent) AppIcons.Check else AppIcons.CheckDouble,
+                            contentDescription = null,
+                            tint = if (ticks == RowTicks.Read) t.colors.primary else t.colors.text3,
+                            modifier = Modifier.size(ROW_TICKS),
+                        )
+                    }
+                    Text(
+                        preview,
+                        style = t.type.bodySm,
+                        color = when {
+                            typing -> t.colors.primary
+                            unread > 0 -> t.colors.text
+                            else -> t.colors.text3
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (muted) Icon(AppIcons.SpeakerOff, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(ROW_TICKS))
+                when {
+                    // Muted: a quiet grey count that still reads.
+                    unread > 0 && muted -> CountBadge(
+                        unreadText ?: Numerals.format(unread, language),
+                        Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() },
+                        fill = androidx.compose.ui.graphics.SolidColor(t.colors.surface3),
+                        contentColor = t.colors.text2,
+                    )
+                    unread > 0 -> UnreadCount(unreadText ?: Numerals.format(unread, language), Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() })
+                }
             }
         }
     }
 }
 
-/** The turn pill's widest: a long translation is cut short before it squeezes the preview out. */
-private val TURN_MAX = 112.dp
+private val ROW_TICKS = 17.dp
 
 /** The list's avatar and its gap to the text: the divider starts after them. */
-private val CONVERSATION_AVATAR = 54.dp
-private val CONVERSATION_GAP = 14.dp
+private val CONVERSATION_AVATAR = 48.dp
+private val CONVERSATION_GAP = 12.dp

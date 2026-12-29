@@ -1,5 +1,5 @@
 import { conversationList, conversationTails, matchesByIds, profileCards, unmatch, visiblePeers, type MatchRecordRow } from '@app/db';
-import { decodeCursor, encodeCursor, idTime, realtimeEnvelope, userChannel, type Conversation, type Message, type PeerSummary } from '@app/shared';
+import { decodeCursor, encodeCursor, idTime, realtimeEnvelope, userChannel, wireTime, type Conversation, type Message, type PeerSummary } from '@app/shared';
 import {
   ACTIVE_RECENTLY_SECONDS,
   cacheMatchState,
@@ -57,7 +57,7 @@ import { sessionOf } from './session.js';
  *   (a kv-cache hash that lives a minute from its first check), so a peer
  *   found hidden stays hidden on the next pages and reads; a change of a
  *   peer's visibility deletes the hash of each of their peers.
- * - What the viewer may see of the peer: `online` and `activeRecently` only
+ * - What the viewer may see of the peer: `online`, `activeRecently` and `lastSeenAt` only
  *   while the peer shows online (presence from Centrifugo, 30 s); the peer's
  *   read pointer only with the viewer's read receipts; the peer's delivered
  *   pointer only while the peer shows online.
@@ -137,10 +137,15 @@ export function lastMessageOf(
 }
 
 /** What a conversation shows besides its match: the chat state and the peer's presence, as the viewer may see them. */
-export interface ConversationExtras {
+export interface ConversationExtras extends PeerPresence {
   readReceipts: boolean;
+}
+
+export interface PeerPresence {
   online: boolean;
   activeRecently: boolean;
+  /** When they were last seen, to the minute; absent while online or when not known. */
+  lastSeenAt?: string | undefined;
 }
 
 export class ConversationService {
@@ -340,7 +345,13 @@ export class ConversationService {
     const cfg = app.cfg.get();
     const plan = peerIds.length > 0 ? await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: this.log }, this.request, cfg, userId, session.storeCode) : null;
     const readReceipts = planFeature(plan?.plan, 'read_receipts');
-    const shows = peerIds.filter((id) => peers.get(id)?.showOnline === true);
+    const of = await this.presenceOf(peerIds.filter((id) => peers.get(id)?.showOnline === true));
+    return (peerId) => ({ readReceipts, ...of(peerId) });
+  }
+
+  /** Online now, or when last seen, for people who show it (the caller asks for nobody else). */
+  async presenceOf(shows: readonly string[]): Promise<(peerId: string) => PeerPresence> {
+    const { app } = this;
     const online = await onlineOf(
       { cache: app.cache, keys: app.keys, reader: app.presence, publicUidOf: (id) => app.publicIds.user.encode(id), log: this.log },
       shows,
@@ -351,9 +362,9 @@ export class ConversationService {
       const isOnline = online.get(peerId) === true;
       const lastSeen = seen.get(peerId) ?? null;
       return {
-        readReceipts,
         online: isOnline,
         activeRecently: !isOnline && lastSeen !== null && now - lastSeen <= ACTIVE_RECENTLY_SECONDS,
+        ...(!isOnline && lastSeen !== null ? { lastSeenAt: wireTime(lastSeen * 1_000) } : {}),
       };
     };
   }
@@ -364,7 +375,10 @@ export class ConversationService {
     const peerSide = side === 'lo' ? 'hi' : 'lo';
     const summary: Conversation['peer'] = { ...peer.summary };
     if (peer.showOnline && extras.online) summary.online = true;
-    else if (peer.showOnline && extras.activeRecently) summary.activeRecently = true;
+    else if (peer.showOnline) {
+      if (extras.activeRecently) summary.activeRecently = true;
+      if (extras.lastSeenAt !== undefined) summary.lastSeenAt = extras.lastSeenAt;
+    }
     const conversation = conversationOf({
       match: m,
       viewerId: userId,

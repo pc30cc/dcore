@@ -74,11 +74,12 @@ import androidx.compose.runtime.getValue
  * error a 2 dp `--error` border.
  */
 @Composable
-fun Modifier.fieldFrame(radius: Dp, focused: Boolean, error: Boolean): Modifier {
+fun Modifier.fieldFrame(radius: Dp, focused: Boolean, error: Boolean, clear: Boolean = false): Modifier {
     val t = AppTheme.template
     val shape = RoundedCornerShape(radius)
     return this
-        .background(t.colors.surfaceField, shape)
+        // [clear]: on a sheet of glass, glass itself.
+        .background(if (clear) t.colors.surfaceField.copy(alpha = 0.56f) else t.colors.surfaceField, shape)
         .then(
             when {
                 error -> Modifier.border(2.dp, t.colors.error, shape)
@@ -139,6 +140,8 @@ fun AppTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    /** On a sheet of glass: the field lets it through. */
+    clear: Boolean = false,
 ) {
     val t = AppTheme.template
     val language = screenLanguage()
@@ -187,13 +190,13 @@ fun AppTextField(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp)
-                        .fieldFrame(t.radii.field, focused, isError)
+                        .fieldFrame(t.radii.field, focused, isError, clear)
                         .padding(start = 18.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                         if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = t.type.fieldPlaceholder, color = t.colors.text3, maxLines = 1)
+                            Text(placeholder, style = t.type.fieldPlaceholder, color = if (clear) t.colors.text.copy(alpha = 0.72f) else t.colors.text3, maxLines = 1)
                         }
                         inner()
                     }

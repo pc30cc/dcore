@@ -11,6 +11,8 @@ import app.core.model.RequestBox
 import app.core.push.PushAvailability
 import app.core.realtime.RealtimeHealth
 import app.core.sync.ChatSync
+import app.core.sync.FirstTalk
+import app.core.sync.firstTalks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +32,10 @@ data class ConversationsUiState(
     /** Conversations with a last message, newest activity first. */
     val conversations: List<Conversation> = emptyList(),
     val typing: Set<Id> = emptySet(),
-    val requests: Int = 0,
+    /** First messages with people not matched yet, whichever way, by person. */
+    val firsts: List<FirstTalk> = emptyList(),
+    /** Which of theirs were looked at ([ChatSync.seenFirsts]). */
+    val seenFirsts: Set<String> = emptySet(),
     /** Nothing stored yet, and the first read is on its way. */
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -43,7 +48,7 @@ data class ConversationsUiState(
     /** The account's own profile as stored on the phone: which of its items a like note points at. */
     val own: OwnProfile? = null,
 ) {
-    val empty: Boolean get() = newMatches.isEmpty() && conversations.isEmpty() && requests == 0
+    val empty: Boolean get() = newMatches.isEmpty() && conversations.isEmpty() && firsts.isEmpty()
 }
 
 /**
@@ -73,8 +78,10 @@ class ConversationsViewModel(
         availability == PushAvailability.NO_PLAY_SERVICES && !dismissed
     }
 
+    private val firsts = combine(sync.requests.inbox, sync.requests.sent, sync.seenFirsts) { inbox, sent, seen -> firstTalks(inbox.items, sent.items) to seen }
+
     val state: StateFlow<ConversationsUiState> =
-        combine(sync.account, rows, sync.typing, sync.requests.inbox, combine(status, push, own) { s, p, o -> Triple(s, p, o) }) { me, all, typing, inbox, rest ->
+        combine(sync.account, rows, sync.typing, firsts, combine(status, push, own) { s, p, o -> Triple(s, p, o) }) { me, all, typing, (firsts, seen), rest ->
             val (st, pushUnavailable, ownProfile) = rest
             val (list, health, pull) = st
             ConversationsUiState(
@@ -82,8 +89,10 @@ class ConversationsViewModel(
                 newMatches = all.filter { it.lastMessage == null },
                 conversations = all.filter { it.lastMessage != null },
                 typing = typing.keys,
-                requests = inbox.items.size,
-                loading = all.isEmpty() && !list.readOnce && !list.failed && inbox.items.isEmpty(),
+                // One's own to someone who is a conversation by now is that conversation.
+                firsts = firsts.filter { f -> f.received.isNotEmpty() || all.none { it.peer.id == f.peer.id } },
+                seenFirsts = seen,
+                loading = all.isEmpty() && !list.readOnce && !list.failed && firsts.isEmpty(),
                 refreshing = pull,
                 offline = list.offline || health == RealtimeHealth.DEGRADED && list.failed,
                 failed = list.failed,
@@ -93,9 +102,10 @@ class ConversationsViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), ConversationsUiState())
 
-    /** The screen is shown: the inbox of requests is read once per process, the stored own profile each time. */
+    /** The screen is shown: the first messages both ways are read once per process, the stored own profile each time. */
     fun shown() {
         viewModelScope.launch { sync.requests.ensure(RequestBox.Inbox) }
+        viewModelScope.launch { sync.requests.ensure(RequestBox.Sent) }
         viewModelScope.launch { runCatchingUnlessCancelled { ownProfile() }.getOrNull()?.let { own.value = it } }
     }
 
@@ -106,6 +116,7 @@ class ConversationsViewModel(
             try {
                 sync.refreshList()
                 sync.requests.refresh(RequestBox.Inbox)
+                sync.requests.refresh(RequestBox.Sent)
             } finally {
                 pulling.value = false
             }
@@ -117,6 +128,11 @@ class ConversationsViewModel(
         val who = sync.account.value ?: return
         viewModelScope.launch {
             if (sync.conversations.hasMore(who)) sync.conversations.loadMore(who)
+        }
+        for ((which, box) in listOf(RequestBox.Inbox to sync.requests.inbox.value, RequestBox.Sent to sync.requests.sent.value)) {
+            val from = box.nextCursor ?: continue
+            if (box.loading || box.loadingMore || box.moreFailed || box.moreHidden) continue
+            viewModelScope.launch { sync.requests.loadMore(which, seen = from) }
         }
     }
 

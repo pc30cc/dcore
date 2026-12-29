@@ -35,6 +35,7 @@ import app.core.feature.match.MatchMessages
 import app.core.feature.profile.ProfileTab
 import app.core.i18n.brandString
 import app.core.model.Id
+import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
@@ -52,10 +53,10 @@ import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.TabBarStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The five main tabs. The order is the bar's, start to end in the reading direction. */
@@ -80,8 +81,8 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  * status bar; the deck places its own header.
  *
  * Discover is the deck, Likes the likes list, Chats the conversations
- * (feature/deck, feature/likes, feature/chat). A thread and the message
- * requests open over the tabs ([onOpenChat], [onOpenRequests]); a match's
+ * (feature/deck, feature/likes, feature/chat). A thread opens over the
+ * tabs ([onOpenChat]; [onOpenFirst] with someone not matched yet); a match's
  * first message goes out through [LocalMatchMessages] and then opens its
  * thread. A notification that names a tab selects it ([tabRequests]).
  * Settings and the profile editor open over the tabs too ([onOpenSettings],
@@ -91,7 +92,7 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
 @Composable
 fun MainRoute(
     onOpenChat: (Id) -> Unit = {},
-    onOpenRequests: () -> Unit = {},
+    onOpenFirst: (Id) -> Unit = {},
     tabRequests: Flow<MainTab> = emptyFlow(),
     onOpenSettings: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
@@ -126,7 +127,10 @@ fun MainRoute(
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
     val unread by remember(graph) {
         graph.chat.sync.account.flatMapLatest { who ->
-            if (who == null) flowOf(0) else graph.chat.conversations.observeList(who).map { list -> list.sumOf { it.unread } }
+            if (who == null) flowOf(0)
+            else combine(graph.chat.conversations.observeList(who), graph.chat.sync.requests.inbox, graph.chat.sync.seenFirsts) { list, inbox, seen ->
+                list.sumOf { it.unread } + firstTalks(inbox.items, emptyList()).sumOf { it.unread(seen) }
+            }
         }
     }.collectAsStateWithLifecycle(0)
     // The likes count on Likes: the total of the last likes page, or of a like since (app-wide, so one that came
@@ -180,7 +184,7 @@ fun MainRoute(
                     )
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
-                        onOpenRequests = onOpenRequests,
+                        onOpenFirst = onOpenFirst,
                         onBrowse = { tab = MainTab.DISCOVER },
                         modifier = Modifier.tabTopInsets(),
                     )

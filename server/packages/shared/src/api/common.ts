@@ -140,6 +140,9 @@ export const distanceSchema = z.object({
  * recipient inside the likes window, never for a plain like.
  */
 export const requestPeerSchema = peerSummarySchema.extend({
+  /** `online` and `lastSeenAt` as in a conversation: only while the person shows them. */
+  online: onlyTrue,
+  lastSeenAt: timeSchema.optional(),
   age: z.number().int().min(18).optional(),
   distance: distanceSchema.optional(),
   superliked: onlyTrue,
@@ -409,7 +412,11 @@ export type Message = z.infer<typeof messageSchema>;
 export const conversationSchema = z.object({
   /** The match id. */
   id: idSchema,
-  peer: peerSummarySchema.extend({ online: onlyTrue, activeRecently: onlyTrue }),
+  /**
+   * While the peer shows when they are online: `online` now, else `lastSeenAt` (to the minute; absent when it is
+   * not known) and `activeRecently` within a day of it.
+   */
+  peer: peerSummarySchema.extend({ online: onlyTrue, activeRecently: onlyTrue, lastSeenAt: timeSchema.optional() }),
   state: z.enum(['active', 'ended']),
   source: conversationSourceSchema,
   createdAt: timeSchema,
@@ -424,6 +431,10 @@ export const conversationSchema = z.object({
   muted: z.boolean(),
 });
 export type Conversation = z.infer<typeof conversationSchema>;
+
+/** `GET /v1/conversations/:id/presence`: the peer now, for an open thread. Both absent: not shown, or not known. */
+export const peerPresenceSchema = z.object({ online: onlyTrue, lastSeenAt: timeSchema.optional() });
+export type PeerPresenceView = z.infer<typeof peerPresenceSchema>;
 
 export const callSchema = z.object({
   id: idSchema,

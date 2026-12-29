@@ -341,6 +341,9 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
     const execute = (role: string) => value<boolean>(`SELECT has_function_privilege($1, 'account_purge(bigint, timestamptz)', 'EXECUTE')`, [role]);
     expect(await execute('app_rw')).toBe(true);
     expect(await execute('app_ro')).toBe(false);
+    // A function dropped and made anew (0078 to 0080) loses its grants with the old one: the API still calls every one of them.
+    const { rows: closed } = await client.query(`SELECT oid::regprocedure::text AS fn FROM pg_proc WHERE proname LIKE 'message\\_request\\_%' AND NOT has_function_privilege('app_rw', oid, 'EXECUTE')`);
+    expect(closed).toEqual([]);
 
     const count = (table: string, where: string) => value<string>(`SELECT count(*)::text FROM ${table} WHERE ${where}`, [a.id]);
     // Gone.

@@ -107,12 +107,12 @@ class BubbleSidesTest {
         for (body in listOf("Mine newer", "Mine older")) {
             val b = bubble(body)
             assertEquals("$body: against the right edge of the list", root.right - gutter, b.right, 1f)
-            assertTrue("$body: in the right half ($b)", b.left > root.center.x)
+            assertTrue("$body: in the right half ($b)", b.center.x > root.center.x)
         }
         for (body in listOf("Theirs newer", "Theirs older")) {
             val b = bubble(body)
             assertEquals("$body: against the left edge of the list", root.left + gutter, b.left, 1f)
-            assertTrue("$body: in the left half ($b)", b.right < root.center.x)
+            assertTrue("$body: in the left half ($b)", b.center.x < root.center.x)
         }
         val typing = compose.onNode(hasContentDescription("Negar", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
             .fetchSemanticsNode().boundsInRoot

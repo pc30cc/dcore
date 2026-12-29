@@ -5,13 +5,22 @@ import { defineQuery } from './define.js';
 
 /**
  * Message requests: a first message to someone not matched yet. One
- * statement per action (the functions of migrations 0018 and 0074 for the
- * send and the accept); the boxes read the requests and the other side's visibility
+ * statement per action (the functions of migrations 0018, 0074 and 0078 to 0080
+ * for the send, a further text and the accept); the boxes read the requests and the other side's visibility
  * in one statement; a daily sweep expires pending requests after 14 days
  * and deletes decided ones once their retention is over.
  */
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
+
+/** A text added to a request after its body. */
+export interface RequestText {
+  id: string;
+  body: string;
+  flags: number;
+}
+
+const requestTextSchema = z.object({ id, body: z.string(), flags: z.number().int().min(0).max(255) });
 
 export interface RequestSend {
   requestId: string;
@@ -27,14 +36,34 @@ export interface RequestSend {
   crossStore: boolean;
   /** messages.flags bits the body was screened with (0074); the first message of an accept gets them. */
   flags: number;
+  /** The sender's id for the text (0079): the same one again writes and pays nothing. */
+  clientId?: string | undefined;
 }
 
 export type RequestSendOutcome =
-  | { outcome: 'sent'; paid: boolean; balance?: number | undefined; told: boolean; toCard: unknown }
+  | {
+      outcome: 'sent';
+      paid: boolean;
+      balance?: number | undefined;
+      told: boolean;
+      toCard: unknown;
+      /** Set when it was written before under the same client id: that request as it is now. */
+      prior?: { id: string; status: number; texts: RequestText[] } | undefined;
+    }
   | { outcome: 'not_found' | 'already_matched' | 'already_requested' | 'no_balance' };
 
 const sendSchema = z.union([
-  z.object({ outcome: z.literal('sent'), paid: z.boolean(), balance: z.number().int().optional(), told: z.boolean(), toCard: z.unknown().optional() }),
+  z.object({
+    outcome: z.literal('sent'),
+    paid: z.boolean(),
+    balance: z.number().int().optional(),
+    told: z.boolean(),
+    toCard: z.unknown().optional(),
+    replayed: z.boolean().default(false),
+    id: id.optional(),
+    status: z.number().int().default(1),
+    texts: z.array(requestTextSchema).default([]),
+  }),
   z.object({ outcome: z.enum(['not_found', 'already_matched', 'already_requested', 'no_balance']) }),
 ]);
 
@@ -45,11 +74,11 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
       db,
       sql`SELECT message_request_send(${r.requestId}::bigint, ${r.fromId}::bigint, ${r.toId}::bigint, ${r.body}::text,
                                       ${r.resendAfterDays}::integer, ${r.pay}::boolean, ${r.ledgerId}::bigint,
-                                      ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint) AS out`,
+                                      ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint, ${r.clientId ?? null}::uuid) AS out`,
     );
     const parsed = sendSchema.parse(row.out);
     return parsed.outcome === 'sent'
-      ? { outcome: 'sent', paid: parsed.paid, balance: parsed.balance, told: parsed.told, toCard: parsed.toCard ?? null }
+      ? { outcome: 'sent', paid: parsed.paid, balance: parsed.balance, told: parsed.told, toCard: parsed.toCard ?? null, prior: parsed.replayed && parsed.id ? { id: parsed.id, status: parsed.status, texts: parsed.texts } : undefined }
       : parsed;
   } catch (error) {
     // Two requests of the pair at the same moment: the second finds the first's pending row.
@@ -57,6 +86,44 @@ export const sendMessageRequest = defineQuery({ name: 'requests.send', statement
     if (hasSqlState(error, SqlState.uniqueViolation)) return { outcome: 'already_requested' };
     throw error;
   }
+});
+
+export interface RequestAdd extends Omit<RequestSend, 'toId' | 'resendAfterDays'> {
+  textId: string;
+  /** At most this many texts after the request's body. */
+  max: number;
+}
+
+export type RequestAddOutcome =
+  | { outcome: 'added'; /** Written before under the same client id. */ replayed: boolean; status: number; paid: boolean; told: boolean; toId: string; body: string; flags: number; texts: RequestText[]; toCard: unknown }
+  | { outcome: 'not_found' | 'already_matched' | 'full' | 'no_balance' };
+
+const addSchema = z.union([
+  z.object({
+    outcome: z.literal('added'),
+    replayed: z.boolean(),
+    status: z.number().int(),
+    paid: z.boolean(),
+    told: z.boolean(),
+    toId: id,
+    body: z.string(),
+    flags: z.number().int(),
+    texts: z.array(requestTextSchema),
+    toCard: z.unknown().optional(),
+  }),
+  z.object({ outcome: z.enum(['not_found', 'already_matched', 'full', 'no_balance']) }),
+]);
+
+/** `message_request_add()`: one more text in the sender's waiting request. */
+export const addRequestText = defineQuery({ name: 'requests.add', statements: 1 }, async (db, r: RequestAdd): Promise<RequestAddOutcome> => {
+  const row = await one<{ out: unknown }>(
+    db,
+    sql`SELECT message_request_add(${r.textId}::bigint, ${r.requestId}::bigint, ${r.fromId}::bigint, ${r.body}::text, ${r.max}::integer,
+                                   ${r.pay}::boolean, ${r.ledgerId}::bigint, ${r.store}::smallint, ${r.crossStore}::boolean, ${r.flags}::smallint,
+                                   ${r.clientId ?? null}::uuid) AS out`,
+  );
+  const parsed = addSchema.parse(row.out);
+  return parsed.outcome === 'added' ? { ...parsed, toCard: parsed.toCard ?? null } : parsed;
 });
 
 export interface RequestAccepted {
@@ -70,6 +137,8 @@ export interface RequestAccepted {
   messageId: string | null;
   /** The first message's flags: the request's, or the stored message's on a repeated accept. */
   flags: number;
+  /** The messages the texts added to the request became, oldest first (none on a repeated accept). */
+  more: RequestText[];
   loCard: unknown;
   hiCard: unknown;
 }
@@ -84,6 +153,7 @@ const acceptSchema = z.union([
     body: z.string(),
     messageId: id.nullable(),
     flags: z.number().int().min(0).max(255).default(0),
+    more: z.array(requestTextSchema).default([]),
     loCard: z.unknown().optional(),
     hiCard: z.unknown().optional(),
   }),
@@ -93,10 +163,10 @@ const acceptSchema = z.union([
 /** `message_request_accept()`: the conversation, the request accepted, its body as the first message. */
 export const acceptMessageRequest = defineQuery(
   { name: 'requests.accept', statements: 1 },
-  async (db, requestId: string, userId: string, matchId: string, messageId: string): Promise<RequestAccepted | { outcome: 'not_found' }> => {
+  async (db, requestId: string, userId: string, matchId: string, messageId: string, moreIds: readonly string[] = []): Promise<RequestAccepted | { outcome: 'not_found' }> => {
     const row = await one<{ out: unknown }>(
       db,
-      sql`SELECT message_request_accept(${requestId}::bigint, ${userId}::bigint, ${matchId}::bigint, ${messageId}::bigint) AS out`,
+      sql`SELECT message_request_accept(${requestId}::bigint, ${userId}::bigint, ${matchId}::bigint, ${messageId}::bigint, ${[...moreIds]}::bigint[]) AS out`,
     );
     const parsed = acceptSchema.parse(row.out);
     if (parsed.outcome === 'not_found') return parsed;
@@ -132,6 +202,8 @@ export interface RequestBoxRow {
   body: string;
   /** message_requests.flags: the bits the body was screened with. */
   flags: number;
+  /** What the sender added after the body, oldest first; empty for a hidden row. */
+  texts: RequestText[];
   /** message_requests.status as it may be shown to this side. */
   status: number;
   /** The other side may be listed (context 1); a hidden row is scanned, never shown. */
@@ -155,11 +227,17 @@ interface BoxRow {
   status: number;
   visible: boolean;
   card: unknown;
+  texts: unknown;
   /** Inbox only. */
   distance_m?: number | null;
   /** Inbox only. */
   superliked?: boolean;
 }
+
+/** The texts added to a request, as a jsonb array (null: none). */
+const textsOf = (request: SqlFragment) =>
+  sql`(SELECT jsonb_agg(jsonb_build_object('id', t.id::text, 'body', t.body, 'flags', t.flags) ORDER BY t.id)
+         FROM message_request_texts t WHERE t.request_id = ${request})`;
 
 /** The centre of a person's effective cell (travel while it lasts, else home), over user_locations `alias`. */
 const effectiveGeo = (alias: string) => {
@@ -213,6 +291,7 @@ export const requestBox = defineQuery(
                 )
                 SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.flags, p.status, (s.id IS NOT NULL) AS visible,
                        CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card,
+                       CASE WHEN s.id IS NOT NULL THEN ${textsOf(sql`p.id`)} END AS texts,
                        CASE WHEN s.id IS NOT NULL THEN ST_Distance(here.geo, ${effectiveGeo('ol')}, false)::integer END AS distance_m,
                        CASE WHEN s.id IS NOT NULL THEN ${pendingSuperLike(sql`${userId}::bigint`, sql`p.peer`, likesWindowDays)} ELSE false END AS superliked
                   FROM page p
@@ -236,7 +315,8 @@ export const requestBox = defineQuery(
                   SELECT v.id FROM visible_subset(${userId}::bigint, ARRAY(SELECT peer FROM page), 1) AS v(id)
                 )
                 SELECT p.id::text AS id, p.peer::text AS peer, p.body, p.flags, p.status, (s.id IS NOT NULL) AS visible,
-                       CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card
+                       CASE WHEN s.id IS NOT NULL THEN profile_card(p.peer) END AS card,
+                       CASE WHEN s.id IS NOT NULL THEN ${textsOf(sql`p.id`)} END AS texts
                   FROM page p LEFT JOIN seen s ON s.id = p.peer
                  ORDER BY p.id DESC`,
           );
@@ -245,6 +325,7 @@ export const requestBox = defineQuery(
       peerId: r.peer,
       body: r.body,
       flags: Number(r.flags ?? 0),
+      texts: r.texts === null || r.texts === undefined ? [] : z.array(requestTextSchema).parse(r.texts),
       status: Number(r.status),
       visible: r.visible === true,
       peerCard: r.card ?? null,

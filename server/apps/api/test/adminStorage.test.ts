@@ -116,7 +116,9 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     const ftp = ftpMember({ settings: { tls: 'pin', certSha256: 'AB:'.repeat(31) + 'AB' } });
     const created = await post('/v1/admin/storage/members', ftp);
     expect(created.statusCode, created.body).toBe(201);
-    expect(created.body).not.toContain('abab');
+    // Neither as pasted nor as hex, whole or cut to the twelve digits a fingerprint shows; fewer could be another's by chance.
+    const pinned = /AB:AB|(?:ab){6}/i;
+    expect(created.body).not.toMatch(pinned);
     const ftpView = adminStorageWriteSchema.parse(created.json()).member;
     expect(ftpView).toMatchObject({ type: 'ftp', encrypt: true, copies: 'largest', pinned: true, role: 'off' });
     expect(ftpView.settings['certSha256']).toBeUndefined();
@@ -124,7 +126,7 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
     expect(ftpView.secrets['password']?.keyed).toBe(true);
     const page = await storagePage(h, owner.accessToken);
     expect(page.res.body).not.toContain((ftp['secrets'] as { password: string }).password);
-    expect(page.res.body).not.toContain('abab');
+    expect(page.res.body).not.toMatch(pinned);
   });
 
   it('refuses addresses the server never connects to, insecure transport and bad folders; nothing is saved', async () => {

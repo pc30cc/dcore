@@ -30,6 +30,9 @@ interface PushChatHooks {
     /** Whether that conversation is on screen right now (its message pushes are not shown). */
     fun isViewing(conversationId: Id): Boolean
 
+    /** Whether the thread of that first message is on screen right now. */
+    fun isViewingFirst(requestId: Id): Boolean
+
     /** A message the phone may not have yet: its thread is read when next opened. */
     suspend fun messageArrived(conversationId: Id)
 
@@ -111,8 +114,12 @@ class PushRouter(
             }
             is PushData.NewRequest -> {
                 chat.requestArrived()
-                notifications.show(push, title, body)
-                PushHandled.Shown
+                if (chat.isViewingFirst(push.requestId)) {
+                    PushHandled.OnScreen
+                } else {
+                    notifications.show(push, title, body)
+                    PushHandled.Shown
+                }
             }
             is PushData.CallMissed -> {
                 chat.messageArrived(push.conversationId)

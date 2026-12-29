@@ -71,6 +71,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // §3.8 (the list and the unmatch; messages are W4)
   ['GET', '/v1/conversations', '200', true],
   ['DELETE', '/v1/conversations/{id}', '204', false],
+  ['GET', '/v1/conversations/{id}/presence', '200', true],
   ['GET', '/v1/conversations/{id}/messages', '200', true],
   ['POST', '/v1/conversations/{id}/messages', '201', true],
   ['POST', '/v1/conversations/{id}/receipts', '204', false],
@@ -85,6 +86,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // §3.9
   ['POST', '/v1/message-requests', '201', true],
   ['GET', '/v1/message-requests', '200', true],
+  ['POST', '/v1/message-requests/{id}/messages', '201', true],
   ['POST', '/v1/message-requests/{id}/accept', '201', true],
   ['POST', '/v1/message-requests/{id}/decline', '204', false],
   ['DELETE', '/v1/message-requests/{id}', '204', false],

@@ -66,6 +66,7 @@ class PushGraph(
         chat = object : PushChatHooks {
             override suspend fun signedInAccount(): PublicUid? = runCatchingUnlessCancelled { api.sessionUser()?.id }.getOrNull()
             override fun isViewing(conversationId: Id): Boolean = chat.isViewing(conversationId)
+            override fun isViewingFirst(requestId: Id): Boolean = chat.isViewingFirst(requestId)
             override suspend fun messageArrived(conversationId: Id) {
                 val who = chat.account.value ?: return
                 chat.messages.markStale(who, conversationId)

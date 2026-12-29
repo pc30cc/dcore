@@ -7,6 +7,7 @@ import {
   conversationPatchSchema,
   conversationSchema,
   messagesPageSchema,
+  peerPresenceSchema,
   messagesQuerySchema,
   receiptsSchema,
   sendMessageSchema,
@@ -239,6 +240,26 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
       const link = await new ChatService(app, request).openViewOnce(session, request.params.id, request.params.mediaId);
       reply.header('cache-control', 'private, no-store');
       return link;
+    },
+  );
+
+  app.get(
+    '/v1/conversations/:id/presence',
+    {
+      preHandler: fullOnly,
+      config: { pgBudget: 1 },
+      schema: {
+        tags: ['conversations'],
+        summary: 'Whether the other person is online, or when they were last here',
+        params: conversationParamsSchema,
+        response: { 200: peerPresenceSchema },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(app, request);
+      const presence = await new ChatService(app, request).presence(session, request.params.id);
+      reply.header('cache-control', 'private, no-store');
+      return presence;
     },
   );
 

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,6 +92,7 @@ import app.core.R
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.deck.CardInfo
 import app.core.i18n.Countries
+import app.core.feature.requests.MessageLetter
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.media.LocalProfileVoice
@@ -98,6 +100,7 @@ import app.core.media.PhotoImage
 import app.core.media.ProfileVoice
 import app.core.media.VoicePlayback
 import app.core.model.Catalog
+import app.core.model.Id
 import app.core.model.ItemKind
 import app.core.model.LikedItem
 import app.core.model.OwnProfile
@@ -173,6 +176,13 @@ fun ProfileDetailsDialog(
     onNoticeShown: (Long) -> Unit = {},
     /** A report on the photo in view; see [ProfileDetails]. */
     onReportPhoto: ((Photo) -> Unit)? = null,
+    /** The message sheet is up over the profile ([app.core.feature.requests.MessageLetter]); [onWriteEnd] once it is gone. */
+    writing: Boolean = false,
+    onWriteEnd: () -> Unit = {},
+    /** The photo it opens at (the one the card showed), and each it turns to. */
+    startPhoto: Int = 0,
+    onPhoto: (Int) -> Unit = {},
+    onOpenChat: ((Id) -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -181,7 +191,7 @@ fun ProfileDetailsDialog(
         ProfileDetails(
             card, catalog, source, onDismiss, onPass, onLike, onSuperlike, onLikeItem,
             onMessage = onMessage, onReport = onReport, onBlock = onBlock, notice = notice, onNoticeShown = onNoticeShown,
-            onReportPhoto = onReportPhoto,
+            onReportPhoto = onReportPhoto, writing = writing, onWriteEnd = onWriteEnd, startPhoto = startPhoto, onPhoto = onPhoto, onOpenChat = onOpenChat,
         )
     }
 }
@@ -227,6 +237,13 @@ fun ProfileDetails(
     notice: DetailsNotice? = null,
     onNoticeShown: (Long) -> Unit = {},
     onReportPhoto: ((Photo) -> Unit)? = null,
+    /** The message sheet is up over the profile ([app.core.feature.requests.MessageLetter]); [onWriteEnd] once it is gone. */
+    writing: Boolean = false,
+    onWriteEnd: () -> Unit = {},
+    /** The photo it opens at (the one the card showed), and each it turns to. */
+    startPhoto: Int = 0,
+    onPhoto: (Int) -> Unit = {},
+    onOpenChat: ((Id) -> Unit)? = null,
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -253,7 +270,7 @@ fun ProfileDetails(
     val birthday = birthdayWish(card)
     val list = rememberLazyListState()
     // The page of the first screen: an index into [media] (the photos, and the video second).
-    var photoIndex by rememberSaveable(card.id) { mutableIntStateOf(0) }
+    var photoIndex by rememberSaveable(card.id) { mutableIntStateOf(startPhoto) }
     val media = remember(card.photos, card.video) { card.media() }
     val video = card.video?.takeIf { it.url.isNotBlank() }?.let { rememberCardVideoState(card.id, it) }
     var more by rememberSaveable(card.id) { mutableStateOf(false) }
@@ -302,6 +319,7 @@ fun ProfileDetails(
     val bleed = t.switches.deck == DeckStyle.Bleed
     // Outside the lazy hero item: the item is disposed once it scrolls away, while the pinned glass may still draw.
     val backdrop = rememberGlassBackdrop()
+    val page = rememberGlassBackdrop()
     // The photo scrolls under the pinned glass: it keeps the blur it has while the list moves and takes it
     // again once the list rests, so no scroll frame records a blur.
     LaunchedEffect(list, backdrop) {
@@ -331,11 +349,19 @@ fun ProfileDetails(
                     list.firstVisibleItemScrollOffset > with(density) { (viewport - handover).toPx() }
             }
         }
+        // The three buttons are clear glass while the photo is still behind all of them.
+        val overPhoto by remember(bleed) {
+            derivedStateOf {
+                bleed && list.firstVisibleItemIndex == 0 &&
+                    list.firstVisibleItemScrollOffset <= with(density) { (DetailsLayout.actionsBottomHero + navigation).toPx() }
+            }
+        }
         // On the photo the clock and the navigation bar are light; on the page under it they follow the template again.
         DialogBarIcons(onDark = bleed && !heroGone)
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize(),
+            // The whole page is what the message sheet's glass blurs, only while that is up.
+            modifier = Modifier.fillMaxSize().then(if (writing) Modifier.glassSource(page) else Modifier),
             contentPadding = PaddingValues(bottom = if (match) navigation + DetailsLayout.endPadding else navigation + DetailsLayout.actionsRoom),
         ) {
             item(key = "hero", contentType = "hero") {
@@ -346,7 +372,10 @@ fun ProfileDetails(
                     navigation = navigation,
                     number = number,
                     photoIndex = photoIndex,
-                    onPhotoIndex = { photoIndex = it },
+                    onPhotoIndex = {
+                        photoIndex = it
+                        onPhoto(it)
+                    },
                     onLikePhoto = if (match) null else likePhoto,
                     backdrop = backdrop,
                     withActions = !match,
@@ -454,6 +483,8 @@ fun ProfileDetails(
             )
             PassAndLike(
                 source = source,
+                clear = overPhoto,
+                backdrop = backdrop,
                 onPass = onPass,
                 onLike = onLike,
                 onMessage = writeTo,
@@ -487,6 +518,17 @@ fun ProfileDetails(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = navigation + DetailsLayout.actionsRoom),
         ) { data -> AppSnackbar(data.visuals.message) }
+
+        if (writing) {
+            MessageLetter(
+                card,
+                page,
+                onClosed = onWriteEnd,
+                // The envelope lands on their photo: the page comes back to it.
+                onSent = { scope.launch { list.animateScrollToItem(0) } },
+                onOpenChat = onOpenChat,
+            )
+        }
     }
 
     if (more) {
@@ -600,7 +642,8 @@ private fun Stories(count: Int, index: Int, modifier: Modifier) {
 /**
  * The photos one at a time, the video second ([media]): tapping the end
  * side of the reading direction shows the next, the start side the one
- * before; a long press likes the photo shown. TalkBack hears the position
+ * before, a sideways drag either; the last leads round to the first. A long
+ * press likes the photo shown. TalkBack hears the position
  * (on the video, "Video, N seconds") and has the same as actions, with play
  * and sound on the video.
  */
@@ -643,13 +686,30 @@ private fun PhotoPager(
     val count by rememberUpdatedState(media.size)
     val show by rememberUpdatedState(onIndex)
     val like by rememberUpdatedState(onLike)
+    // A step either way, round from the last to the first and back.
+    fun turn(step: Int) {
+        if (count > 1) show((now + step + count) % count)
+    }
     val surface = modifier
+        .pointerInput(card.id, rtl) {
+            // A sideways drag pages too, the way pages turn in the reading direction.
+            var dragged = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dragged = 0f },
+                onDragEnd = {
+                    if (kotlin.math.abs(dragged) >= DetailsLayout.swipe.toPx()) turn(if ((dragged > 0f) == rtl) 1 else -1)
+                },
+            ) { change, amount ->
+                change.consume()
+                dragged += amount
+            }
+        }
         .pointerInput(card.id, rtl) {
             detectTapGestures(
                 onTap = { offset ->
                     val endSide = if (rtl) offset.x < size.width / 2f else offset.x > size.width / 2f
-                    val next = if (endSide) now + 1 else now - 1
-                    if (next in 0 until count) show(next)
+                    // After the last one the first comes round again; before the first there is nothing.
+                    if (endSide) turn(1) else if (now > 0) show(now - 1)
                 },
                 onLongPress = { nowLiked?.let { photo -> like?.invoke(photo) } },
             )
@@ -949,15 +1009,17 @@ private fun DetailsBar(card: ProfileCard, number: (Int) -> String, statusTop: Dp
 
 /** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck; writing to them between the two. */
 @Composable
-private fun PassAndLike(source: DetailsSource, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, modifier: Modifier) {
+private fun PassAndLike(source: DetailsSource, clear: Boolean, backdrop: GlassBackdrop, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, modifier: Modifier) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            DeckActionButton(DeckAction.Pass, onPass, description = brandString(R.string.deck_action_pass))
-            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage)
+            DeckActionButton(DeckAction.Pass, onPass, description = brandString(R.string.deck_action_pass), clear = clear, backdrop = backdrop)
+            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage, size = DetailsLayout.message, clear = clear, backdrop = backdrop)
             DeckActionButton(
                 DeckAction.Like,
                 onLike,
                 description = brandString(if (source == DetailsSource.Likes) R.string.profile_view_like_back else R.string.deck_action_like),
+                clear = clear,
+                backdrop = backdrop,
             )
         }
     }
@@ -1001,6 +1063,10 @@ private object DetailsLayout {
     val chromeSide = 12.dp
     /** An [AppIconButton]'s touch target: the pinned close's height. */
     val chromeButton = 48.dp
+    /** How far a finger goes sideways to turn the photo. */
+    val swipe = 36.dp
+    /** Writing to them: the largest of the three buttons. */
+    val message = 74.dp
     val headerBelowStatus = 8.dp
     val headerSide = 8.dp
     val photoBelowHeader = 4.dp

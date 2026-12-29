@@ -18,11 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,22 +58,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.cache.ChatMapping
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Conversation
 import app.core.model.Id
+import app.core.model.MessageKind
 import app.core.model.OwnProfile
+import app.core.model.PublicUid
 import app.core.realtime.RealtimeHealth
+import app.core.sync.FirstTalk
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppTextField
+import app.core.ui.components.ChoiceChip
+import app.core.ui.components.ChoiceKind
 import app.core.ui.components.ConversationRow
 import app.core.ui.components.EmptyState
-import app.core.ui.components.MatchTile
-import app.core.ui.components.SectionLabel
-import app.core.ui.components.UnreadCount
+import app.core.ui.components.RowTicks
 import app.core.ui.components.badgeCount
 import app.core.ui.components.listBottomPadding
 import app.core.ui.components.skeleton
@@ -82,7 +86,6 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import java.text.Normalizer
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -90,7 +93,8 @@ import java.util.Locale
 /** What the chat list can be asked to do. */
 interface ConversationsActions {
     fun open(conversationId: Id)
-    fun openRequests()
+    /** The thread of first messages with someone not matched yet. */
+    fun openFirst(peer: PublicUid)
     fun browse()
     fun refresh()
     fun nearEnd()
@@ -99,7 +103,7 @@ interface ConversationsActions {
 
 /** The Chats tab. */
 @Composable
-fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenRequests: () -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
+fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenFirst: (PublicUid) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
     val graph = LocalAppGraph.current
     val vm: ConversationsViewModel = viewModel { ConversationsViewModel(graph.chat.sync, graph.push.availability, ownProfile = { graph.api.cachedMe()?.profile }) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -107,10 +111,10 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenRequests: () -> Unit, onBrows
         vm.shown()
         onStopOrDispose { }
     }
-    val actions = remember(vm, onOpen, onOpenRequests, onBrowse) {
+    val actions = remember(vm, onOpen, onOpenFirst, onBrowse) {
         object : ConversationsActions {
             override fun open(conversationId: Id) = onOpen(conversationId)
-            override fun openRequests() = onOpenRequests()
+            override fun openFirst(peer: PublicUid) = onOpenFirst(peer)
             override fun browse() = onBrowse()
             override fun refresh() = vm.refresh()
             override fun nearEnd() = vm.nearEnd()
@@ -121,11 +125,11 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenRequests: () -> Unit, onBrows
 }
 
 /**
- * The Chats tab (m09): the title with search, «مچ‌های تازه» and the strip
- * of new matches (fresh ones ringed), the requests as one row with their
- * count, then «پیام‌ها» and the conversations. Search narrows the strip and
- * the list to the names that match what is typed. Nothing else: no
- * subtitles, no icon tiles, no «نوبت توئه».
+ * The Chats tab, laid out as people know a messenger: the title, the search
+ * field, the filters (all, unread), then one list, newest first: the
+ * conversations, the new matches, and the first messages written to or by
+ * people not matched yet. Search narrows it to the names that match what is
+ * typed; «خوانده‌نشده» to the rows with something unread.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +142,7 @@ fun ConversationsScreen(
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
     // Back closes the search first (this handler comes after the tabs' own, so it is asked first).
     BackHandler(enabled = searching) {
         searching = false
@@ -154,8 +159,10 @@ fun ConversationsScreen(
                 query = ""
             },
             searchable = !state.loading && !state.empty,
-            onRequests = actions::openRequests,
         )
+        if (!searching && !state.loading && !state.empty) {
+            ListFilters(unreadOnly, state.conversations.count { it.unread > 0 } + state.firsts.count { it.unread(state.seenFirsts) > 0 }) { unreadOnly = it }
+        }
         ConnectionLine(state.connection, state.offline)
         AnimatedVisibility(state.pushUnavailable) { PushNotice(actions::dismissPushNotice) }
         when {
@@ -165,9 +172,9 @@ fun ConversationsScreen(
             }
             else -> PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions::refresh, modifier = Modifier.fillMaxSize()) {
                 val search = query.takeIf { searching }?.trim().orEmpty()
-                val found = search.isBlank() || state.newMatches.any { matchesSearch(it, search) } || state.conversations.any { matchesSearch(it, search) }
-                if (found) {
-                    ConversationList(state, actions, today, now, search)
+                val rows = remember(state, search, unreadOnly, searching) { chatRows(state, search, unreadOnly && !searching) }
+                if (rows.isNotEmpty() || search.isBlank()) {
+                    ConversationList(rows, state, actions, today, unreadOnly = unreadOnly && !searching)
                 } else {
                     // The name may be on a page not read yet: read on (each page asks for the next) until it shows or none is left.
                     LaunchedEffect(search, state.conversations.size) { actions.nearEnd() }
@@ -181,10 +188,8 @@ fun ConversationsScreen(
 }
 
 /**
- * The title (`--type-h1`), the requests button (always there, so the sent
- * box can be reached with nothing received; the row under it carries the
- * count) and the search button at its end; while searching, the field and
- * a close button.
+ * The title (`--type-h1`) with the search field under it; while searching,
+ * the real field and a close button in the title's place.
  */
 @Composable
 private fun ListHeader(
@@ -194,7 +199,6 @@ private fun ListHeader(
     onSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     searchable: Boolean,
-    onRequests: () -> Unit,
 ) {
     val t = AppTheme.template
     Row(
@@ -224,9 +228,53 @@ private fun ListHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            AppIconButton(AppIcons.Mail, brandString(R.string.chat_requests), onRequests)
-            if (searchable) AppIconButton(AppIcons.Search, brandString(R.string.chats_search), onSearch)
         }
+    }
+    if (!searching && searchable) SearchField(onSearch)
+}
+
+/** The search as a field under the title: a tap puts the real one in the title's place. */
+@Composable
+private fun SearchField(onClick: () -> Unit) {
+    val t = AppTheme.template
+    val label = brandString(R.string.chats_search)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.searchTop)
+            .clip(CircleShape)
+            .background(t.colors.surface2)
+            .clickable(onClick = onClick)
+            .heightIn(min = ChatsLayout.searchHeight)
+            .padding(horizontal = ChatsLayout.cardPad)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.searchGap),
+    ) {
+        Icon(AppIcons.Search, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(ChatsLayout.searchIcon))
+        Text(label, style = t.type.body, color = t.colors.text3, maxLines = 1)
+    }
+}
+
+/** «همه» and «خوانده‌نشده» (with how many conversations have something unread). */
+@Composable
+private fun ListFilters(unreadOnly: Boolean, unread: Int, onChange: (Boolean) -> Unit) {
+    val number = rememberNumbers()
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.filtersTop).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.filterGap),
+    ) {
+        ChoiceChip(brandString(R.string.likes_filter_all), selected = !unreadOnly, onClick = { onChange(false) }, kind = ChoiceKind.Tab)
+        ChoiceChip(
+            brandString(R.string.chats_filter_unread),
+            selected = unreadOnly,
+            onClick = { onChange(true) },
+            count = if (unread > 0) badgeCount(unread, MAX_BADGE, number) else null,
+            kind = ChoiceKind.Tab,
+        )
     }
 }
 
@@ -275,11 +323,30 @@ private fun PushNotice(onDismiss: () -> Unit) {
     }
 }
 
-/** A match made in the last day: ringed in the strip. */
-internal fun isFreshMatch(conversation: Conversation, now: Instant): Boolean =
-    Duration.between(conversation.createdAt, now) < FRESH_MATCH
+/** One row of the list. */
+internal sealed interface ChatRow {
+    val key: String
+    val at: Instant
 
-private val FRESH_MATCH: Duration = Duration.ofDays(1)
+    data class Talk(val conversation: Conversation) : ChatRow {
+        override val key get() = conversation.id
+        override val at: Instant get() = conversation.lastMessage?.at ?: conversation.createdAt
+    }
+
+    /** The first messages with someone not matched yet, whichever way. */
+    data class First(val talk: FirstTalk) : ChatRow {
+        override val key get() = "first:${talk.peer.id}"
+        override val at: Instant get() = talk.last.at
+    }
+}
+
+/** Everything the list shows, newest first: by name for a [query], or only what waits to be read. */
+internal fun chatRows(state: ConversationsUiState, query: String, unreadOnly: Boolean): List<ChatRow> = buildList {
+    for (c in state.newMatches + state.conversations) if (!unreadOnly || c.unread > 0) add(ChatRow.Talk(c))
+    for (f in state.firsts) if (!unreadOnly || f.unread(state.seenFirsts) > 0) add(ChatRow.First(f))
+}.filter { row ->
+    nameMatches(if (row is ChatRow.First) row.talk.peer.name else (row as ChatRow.Talk).conversation.peer.name, query)
+}.sortedByDescending { it.at }
 
 /**
  * Whether [conversation] is one the search for [query] keeps: its name, in
@@ -287,7 +354,9 @@ private val FRESH_MATCH: Duration = Duration.ofDays(1)
  * («İrem» for "irem", «Işıl» for "ışıl").
  */
 internal fun matchesSearch(conversation: Conversation, query: String): Boolean =
-    query.isBlank() || searchFold(conversation.peer.name).contains(searchFold(query))
+    nameMatches(conversation.peer.name, query)
+
+private fun nameMatches(name: String, query: String): Boolean = query.isBlank() || searchFold(name).contains(searchFold(query))
 
 private val MARKS = Regex("\\p{M}+")
 
@@ -296,105 +365,69 @@ internal fun searchFold(text: String): String =
     Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(MARKS, "").replace('ı', 'i')
 
 @Composable
-private fun ConversationList(state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, now: Instant, query: String) {
+private fun ConversationList(rows: List<ChatRow>, state: ConversationsUiState, actions: ConversationsActions, today: LocalDate, unreadOnly: Boolean) {
     val list = rememberLazyListState()
-    LaunchedEffect(list, state.conversations.size) {
+    LaunchedEffect(list, rows.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (last >= list.layoutInfo.totalItemsCount - 3) actions.nearEnd() }
     }
     val clock = rememberChatClock()
-    val matches = state.newMatches.filter { matchesSearch(it, query) }
-    val conversations = state.conversations.filter { matchesSearch(it, query) }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottomPadding)) {
-        if (matches.isNotEmpty()) {
-            item(key = "matches-title") { Label(brandString(R.string.chat_new_matches), ChatsLayout.firstLabelTop) }
-            item(key = "matches") {
-                LazyRow(
-                    contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = ChatsLayout.ringRoom),
-                    horizontalArrangement = Arrangement.spacedBy(ChatsLayout.railGap),
-                ) {
-                    items(matches, key = { it.id }) { match -> NewMatch(match, fresh = isFreshMatch(match, now)) { actions.open(match.id) } }
-                }
-            }
-        }
-        if (state.requests > 0 && query.isBlank()) {
-            item(key = "requests") {
-                RequestsRow(
-                    state.requests,
-                    actions::openRequests,
-                    Modifier.padding(top = if (matches.isNotEmpty()) ChatsLayout.requestsTop else ChatsLayout.firstLabelTop),
+    // The unread may be on a page not read yet.
+    if (unreadOnly) LaunchedEffect(state.conversations.size) { actions.nearEnd() }
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = ChatsLayout.listTop, bottom = listBottomPadding)) {
+        if (unreadOnly && rows.isEmpty()) {
+            item(key = "unread-none") {
+                Text(
+                    brandString(R.string.chats_unread_none),
+                    style = AppTheme.template.type.body,
+                    color = AppTheme.template.colors.text2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = ChatsLayout.noneTop),
                 )
             }
         }
-        if (conversations.isNotEmpty()) {
-            val first = matches.isEmpty() && (state.requests == 0 || query.isNotBlank())
-            item(key = "messages-title") {
-                Label(brandString(R.string.chat_messages), if (first) ChatsLayout.firstLabelTop else ChatsLayout.messagesTop, bottom = ChatsLayout.messagesLabelBottom)
-            }
-            itemsIndexed(conversations, key = { _, it -> it.id }) { index, conversation ->
-                ConversationItem(conversation, state.me, state.own, typing = conversation.id in state.typing, clock = clock, today = today, now = now, divider = index > 0) {
-                    actions.open(conversation.id)
+        itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+            when (row) {
+                is ChatRow.Talk -> ConversationItem(row.conversation, state.me, state.own, typing = row.conversation.id in state.typing, clock = clock, today = today, divider = index > 0) {
+                    actions.open(row.conversation.id)
                 }
+                is ChatRow.First -> FirstMessageItem(row.talk, row.talk.unread(state.seenFirsts), clock, today, divider = index > 0) { actions.openFirst(row.talk.peer.id) }
             }
         }
     }
 }
 
-/** A plain section label (`--type-section`, `--text-3`) [top] under what is above it. */
+/** First messages as a chat like any other: theirs count as unread until looked at, the account's own has one check. */
 @Composable
-private fun Label(text: String, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp = ChatsLayout.labelBottom) {
-    SectionLabel(text, Modifier.padding(start = Space.gutter, end = Space.gutter, top = top, bottom = bottom))
-}
-
-/** A new match in the strip: [MatchTile] (fresh ones ringed, the online dot) and the first name under it. */
-@Composable
-private fun NewMatch(match: Conversation, fresh: Boolean, onClick: () -> Unit) {
-    val t = AppTheme.template
-    val description = brandString(R.string.chat_new_match_open, isolate(match.peer.name))
-    Column(
-        Modifier
-            .width(ChatsLayout.tileWidth)
-            .clickable(onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = description
-                role = Role.Button
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MatchTile(isNew = fresh, online = match.peer.online) {
-            PhotoImage(match.peer.photo, null, Modifier.fillMaxSize(), alignment = ChatsLayout.tileAlignment)
-        }
-        Spacer(Modifier.height(ChatsLayout.nameGap))
-        Text(match.peer.name, style = t.type.caption, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** «درخواست‌ها» as one row in a group: the count and a chevron. */
-@Composable
-private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier) {
-    val t = AppTheme.template
+private fun FirstMessageItem(talk: FirstTalk, unread: Int, clock: ChatClockText, today: LocalDate, divider: Boolean, onClick: () -> Unit) {
     val number = rememberNumbers()
-    val text = brandString(R.string.chat_requests_count, number(count))
-    val shape = RoundedCornerShape(t.radii.card)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.gutter)
-            .templateCard(shape)
-            .clickable(onClick = onClick)
-            .heightIn(min = ChatsLayout.requestsRow)
-            .padding(horizontal = ChatsLayout.cardPad)
-            .clearAndSetSemantics {
-                contentDescription = text
-                role = Role.Button
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ChatsLayout.rowGap),
-    ) {
-        Text(brandString(R.string.chat_requests), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
-        UnreadCount(requestsBadgeText(count, number))
-        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(ChatsLayout.chevron))
-    }
+    val peer = talk.peer
+    val mine = talk.lastIsMine
+    val text = isolate(talk.last.body.lineSequence().firstOrNull().orEmpty())
+    val time = chatTime(clock, talk.last.at, today)
+    val description = buildList {
+        add(peer.name)
+        if (peer.verified) add(brandString(R.string.deck_verified))
+        if (peer.online) add(brandString(R.string.chat_online))
+        if (unread > 0) add(brandString(R.string.chat_unread_count, number(unread)))
+        add(if (mine) brandString(R.string.chat_preview_you, text) else text)
+        add(time)
+    }.joinToString(brandString(R.string.chat_list_separator))
+    ConversationRow(
+        name = peer.name,
+        preview = text,
+        time = time,
+        onClick = onClick,
+        inset = Space.gutter,
+        ticks = if (mine) RowTicks.Sent else null,
+        verified = peer.verified,
+        online = peer.online,
+        unread = unread,
+        unreadText = badgeCount(unread, MAX_BADGE, number),
+        divider = divider,
+        description = description,
+        photo = peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } },
+    )
 }
 
 @Composable
@@ -405,17 +438,16 @@ private fun ConversationItem(
     typing: Boolean,
     clock: ChatClockText,
     today: LocalDate,
-    now: Instant,
     divider: Boolean,
     onClick: () -> Unit,
 ) {
     val number = rememberNumbers()
     val unread = conversation.unread
     val liked = likedKindOf(conversation.lastMessage, me, own)
-    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked).orEmpty()
+    val preview = if (typing) brandString(R.string.chat_typing) else previewText(conversation.lastMessage, me, liked = liked, named = false) ?: brandString(R.string.chats_new_match)
     // What TalkBack reads: a call's length in words ("12 minutes, 34 seconds"), not the short units shown.
-    val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true, liked = liked).orEmpty()
-    val time = conversation.lastMessage?.at?.let { listTime(clock, it, today, now) }.orEmpty()
+    val spokenPreview = if (typing) preview else previewText(conversation.lastMessage, me, spoken = true, liked = liked) ?: preview
+    val time = chatTime(clock, conversation.lastMessage?.at ?: conversation.createdAt, today)
     val separator = brandString(R.string.chat_list_separator)
     val turn = if (!typing && isMyTurn(conversation)) brandString(R.string.chat_your_turn) else null
     val description = buildList {
@@ -433,7 +465,8 @@ private fun ConversationItem(
         preview = preview,
         time = time,
         onClick = onClick,
-        modifier = Modifier.padding(horizontal = Space.gutter),
+        inset = Space.gutter,
+        ticks = ticksOf(conversation, me),
         verified = conversation.peer.verified,
         online = conversation.peer.online,
         typing = typing,
@@ -443,14 +476,25 @@ private fun ConversationItem(
         divider = divider,
         description = description,
         photo = conversation.peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } },
-        turn = turn,
     )
+}
+
+/** The checks before the account's own last message; none for theirs, a call's line, a like's note or an unsent one. */
+internal fun ticksOf(conversation: Conversation, me: String?): RowTicks? {
+    val last = conversation.lastMessage?.takeIf { it.senderId == me } ?: return null
+    if (last.kind == MessageKind.Call || last.kind == MessageKind.Unsend || last.kind == MessageKind.LikeNote) return null
+    val id = ChatMapping.idOf(last.id) ?: return null
+    return when {
+        id <= (ChatMapping.idOf(conversation.peerReadId) ?: 0) -> RowTicks.Read
+        id <= (ChatMapping.idOf(conversation.peerDeliveredId) ?: 0) -> RowTicks.Delivered
+        else -> RowTicks.Sent
+    }
 }
 
 @Composable
 private fun SkeletonList() {
     val loading = brandString(R.string.chat_list_loading)
-    Column(Modifier.fillMaxSize().padding(top = ChatsLayout.firstLabelTop).clearAndSetSemantics { contentDescription = loading }) {
+    Column(Modifier.fillMaxSize().padding(top = ChatsLayout.skeletonTop).clearAndSetSemantics { contentDescription = loading }) {
         repeat(SKELETON_ROWS) {
             Row(Modifier.fillMaxWidth().height(ChatsLayout.skeletonRow).padding(horizontal = Space.gutter), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(ChatsLayout.skeletonAvatar).skeleton(CircleShape))
@@ -467,9 +511,6 @@ private fun SkeletonList() {
 private const val SKELETON_ROWS = 6
 private const val MAX_BADGE = 99
 
-/** The requests count: up to "99+". */
-internal fun requestsBadgeText(count: Int, number: (Int) -> String): String = badgeCount(count, MAX_BADGE, number)
-
 /** The Chats tab's layout, from the design's 412 × 892 board (status bar 32 dp). */
 private object ChatsLayout {
     /** The title row (`.thead`): 12 dp under the status bar, 52 dp tall; the search button 2 dp from the end. */
@@ -478,35 +519,24 @@ private object ChatsLayout {
     val headerEnd = 2.dp
     val connectionPad = 6.dp
 
-    /** «مچ‌های تازه» 14 dp under the title row (at 110). */
-    val firstLabelTop = 14.dp
-    val labelBottom = 10.dp
-
-    /** The ring's room above the tiles (`.rail{padding-top:4px}`). */
-    val ringRoom = 4.dp
-    val railGap = 12.dp
-    val tileWidth = 76.dp
-    val nameGap = 8.dp
-    val tileAlignment = androidx.compose.ui.BiasAlignment(0f, -0.64f)
-
-    /** The requests group 16 dp under the strip's names, the messages label 24 dp under it. */
-    val requestsTop = 16.dp
-
-    /** The rows start 22 dp under the top of «پیام‌ها» (`.sl2` at 366, `.convs` at 388): its 20 dp line, then 2. */
-    val messagesLabelBottom = 2.dp
-    val requestsRow = 56.dp
-    val messagesTop = 24.dp
+    val skeletonTop = 14.dp
+    val searchTop = 8.dp
+    val searchHeight = 44.dp
+    val searchGap = 10.dp
+    val searchIcon = 20.dp
+    val filtersTop = 8.dp
+    val filterGap = 8.dp
+    val listTop = 8.dp
+    val noneTop = 48.dp
     val cardPad = 16.dp
-    val rowGap = 12.dp
-    val chevron = 20.dp
-    val rowTextGap = 14.dp
+    val rowTextGap = 12.dp
     val noticeGap = 8.dp
     val noticePad = 4.dp
     val noticeTextTop = 10.dp
     val noticeLineGap = 2.dp
     val closeIcon = 20.dp
-    val skeletonRow = 76.dp
-    val skeletonAvatar = 54.dp
+    val skeletonRow = 64.dp
+    val skeletonAvatar = 48.dp
     val skeletonBar = 12.dp
     val skeletonBarGap = 8.dp
     val skeletonName = 120.dp

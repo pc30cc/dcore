@@ -17,10 +17,15 @@ import app.core.model.MessageKind
 import app.core.model.MessageMedia
 import app.core.model.MessagesPage
 import app.core.model.Problem
+import app.core.model.ProblemCodes
+import app.core.model.PublicUid
 import app.core.model.ReadCursors
 import app.core.model.ReceiptsRequest
+import app.core.model.PeerSummary
+import app.core.model.RequestStatus
 import app.core.model.SendMessageRequest
 import app.core.model.SentMessage
+import app.core.model.SentRequest
 import app.core.model.UploadTarget
 import app.core.net.ApiError
 import app.core.net.ApiEvent
@@ -212,6 +217,17 @@ class ChatApi(val me: String = ME) : ServerApi by unsupportedApi() {
      * one who accepted, and answers (201) with it.
      */
     val acceptInto = mutableMapOf<Id, Pair<Id, String>>()
+
+    /** Client ids of first messages the server wrote though its answer was lost: it knows them again. */
+    val writtenFirsts = mutableSetOf<String>()
+
+    /** Only to someone already in a conversation, which the server refuses unless it wrote that very one before. */
+    override suspend fun sendMessageRequest(to: PublicUid, body: String, clientId: String): SentRequest {
+        log += "request:$to"
+        check(conversations.values.any { it.peer.id == to }) { "no conversation with $to" }
+        if (clientId in writtenFirsts) return SentRequest("1287390234923440077", PeerSummary(to, "Negar"), body, RequestStatus.Accepted, now())
+        throw ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_MATCHED))
+    }
 
     override suspend fun acceptMessageRequest(requestId: Id): Conversation {
         log += "accept:$requestId"

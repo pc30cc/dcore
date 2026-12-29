@@ -238,7 +238,21 @@ data class SentRequest(
     val body: String,
     val status: RequestStatus = RequestStatus.Unknown,
     val at: Instant,
+    /** What was added after [body], oldest first. */
+    val texts: List<RequestText> = emptyList(),
 )
+
+/** One text added to a request that still waits (`POST /v1/message-requests/:id/messages`). */
+@Serializable
+data class RequestText(
+    val id: Id,
+    val body: String,
+    val caution: MessageCaution? = null,
+    val at: Instant,
+)
+
+@Serializable
+data class RequestTextCreate(val body: String, val clientId: String)
 
 @Serializable
 data class SentRequestBody(val request: SentRequest)
@@ -253,7 +267,12 @@ data class MessageRequest(
     val at: Instant,
     /** The [body]'s word of care for the recipient, as on a message ([Message.caution]). */
     val caution: MessageCaution? = null,
-)
+    /** What was added after [body], oldest first. */
+    val texts: List<RequestText> = emptyList(),
+) {
+    /** Every text of it, oldest first: its own under its own id, then the added ones. */
+    val lines: List<RequestText> get() = listOf(RequestText(id, body, caution, at)) + texts
+}
 
 @Serializable
 data class MessageRequestsPage(

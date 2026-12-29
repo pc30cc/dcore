@@ -2,7 +2,7 @@ import type { Redis } from 'ioredis';
 import { userChannel } from '../../api/realtime.js';
 import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, ProviderError, type Fetch } from '../clients/http.js';
 import type { KeyBuilder } from '../kv/keys.js';
-import { chatKeys, PRESENCE_TTL_SECONDS } from './keys.js';
+import { chatKeys, LAST_SEEN_TTL_SECONDS, PRESENCE_TTL_SECONDS } from './keys.js';
 
 /**
  * Who is online, as Centrifugo knows it: a person is online while one of
@@ -134,7 +134,7 @@ export async function onlineOf(lookup: PresenceLookup, userIds: readonly string[
 /** Notes that a person was active now (minute precision, kv-cache). */
 export async function noteSeen(cache: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<void> {
   const minute = Math.floor(now / 60_000) * 60;
-  await cache.set(chatKeys(keys).lastSeen(userId), String(minute), 'EX', 7 * 86_400);
+  await cache.set(chatKeys(keys).lastSeen(userId), String(minute), 'EX', LAST_SEEN_TTL_SECONDS);
 }
 
 /** When each person was last seen (unix seconds), or null. */

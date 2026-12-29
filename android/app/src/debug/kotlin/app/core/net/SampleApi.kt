@@ -1,5 +1,7 @@
 package app.core.net
 
+import app.core.model.PeerPresence
+import app.core.model.RequestText
 import app.core.model.SignedInDevices
 import app.core.model.SignedInDevice
 import app.core.common.Clock
@@ -792,7 +794,11 @@ class SampleApi(
         swiped += names.keys
         bumpConversations()
 
-        requests += RequestBox.Inbox to MessageRequest(nextId(), sender(who("gelnaz7kq7abf"), superliked = true), "سلام! دیدم تو هم ماسوله رفتی. اون مسیر جنگلی پشت روستا رو هم رفتی؟", RequestStatus.Pending, at(120))
+        requests += RequestBox.Inbox to MessageRequest(
+            nextId(), sender(who("gelnaz7kq7abf"), superliked = true).copy(lastSeenAt = at(25)),
+            "سلام! دیدم تو هم ماسوله رفتی. اون مسیر جنگلی پشت روستا رو هم رفتی؟", RequestStatus.Pending, at(120),
+            texts = listOf(RequestText(nextId(), "عکس مه صبحش خیلی قشنگ بود", at = at(118))),
+        )
         requests += RequestBox.Inbox to MessageRequest(nextId(), sender(who("enegar5kq7abd")), "جواب «بهترین سفر»ت خیلی خوب بود. منم دفترچه‌ی طراحی دارم!", RequestStatus.Pending, at(day + 60))
 
         if (premium) {
@@ -2299,6 +2305,11 @@ class SampleApi(
         Unit
     }
 
+    override suspend fun conversationPresence(conversationId: Id): PeerPresence = route("conversations.presence") {
+        val peer = liveThread(conversationId).conversation.peer
+        if (peer.online) PeerPresence(online = true) else PeerPresence(lastSeenAt = now().minusSeconds(35 * 60))
+    }
+
     override suspend fun updateConversation(conversationId: Id, patch: ConversationPatch): Conversation = route("conversations.update") {
         active(snoozedOk = true)
         val thread = liveThread(conversationId)
@@ -2334,6 +2345,27 @@ class SampleApi(
             fail(409, ProblemCodes.ALREADY_REQUESTED)
         }
         if (refused(body)) fail(422, ProblemCodes.TEXT_REFUSED)
+        spendDm()
+        val sent = SentRequest(nextId(), summary(card), body, RequestStatus.Pending, now())
+        requests += RequestBox.Sent to MessageRequest(sent.id, sent.to, body, RequestStatus.Pending, sent.at)
+        requestByClientId[clientId] = sent
+        sent
+    }
+
+    override suspend fun addRequestText(requestId: Id, body: String, clientId: String): SentRequest = route("requests.add") {
+        active(snoozedOk = true)
+        requestByClientId[clientId]?.let { return@route it }
+        val index = requests.indexOfFirst { (b, r) -> b == RequestBox.Sent && r.id == requestId && r.status == RequestStatus.Pending }
+        if (index < 0) fail(404, ProblemCodes.NOT_FOUND)
+        if (refused(body)) fail(422, ProblemCodes.TEXT_REFUSED)
+        spendDm()
+        val request = requests[index].second.let { it.copy(texts = it.texts + RequestText(nextId(), body, at = now())) }
+        requests[index] = RequestBox.Sent to request
+        SentRequest(request.id, request.peer, request.body, request.status, request.at, request.texts).also { requestByClientId[clientId] = it }
+    }
+
+    /** One first message from today's free ones, else from the wallet. */
+    private fun spendDm() {
         val dm = entitlements.quotas.dm
         when {
             dm != null && (dm.unlimited || dm.left > 0) -> entitlements = entitlements.copy(quotas = entitlements.quotas.copy(dm = dm.copy(used = dm.used + 1)))
@@ -2341,10 +2373,6 @@ class SampleApi(
             else -> fail(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "dm", "resetsAt" to nextMidnight(), "canBuy" to true)
         }
         bumpEntitlements()
-        val sent = SentRequest(nextId(), summary(card), body, RequestStatus.Pending, now())
-        requests += RequestBox.Sent to MessageRequest(sent.id, sent.to, body, RequestStatus.Pending, sent.at)
-        requestByClientId[clientId] = sent
-        sent
     }
 
     override suspend fun messageRequests(box: RequestBox, cursor: String?): MessageRequestsPage = route("requests") {
@@ -2370,17 +2398,17 @@ class SampleApi(
         val request = requests[index].second
         requests[index] = RequestBox.Inbox to request.copy(status = RequestStatus.Accepted)
         val id = nextId()
-        val first = Message(nextId(), id, request.peer.id, kind = MessageKind.Text, body = request.body, at = request.at)
+        val lines = request.lines.map { Message(nextId(), id, request.peer.id, kind = MessageKind.Text, body = it.body, at = it.at) }
         val conversation = Conversation(
             id = id,
             peer = ConversationPeer(request.peer.id, request.peer.name, request.peer.photo, request.peer.verified),
             state = ConversationState.Active,
             source = ConversationSource.Request,
             createdAt = now(),
-            lastMessage = first,
-            unread = 1,
+            lastMessage = lines.last(),
+            unread = lines.size,
         )
-        threads[id] = Thread(conversation, mutableListOf(first))
+        threads[id] = Thread(conversation, lines.toMutableList())
         swiped += request.peer.id
         bumpConversations()
         channel.publish(RealtimeTypes.CONVERSATION, nextId(), ConversationEvent.serializer(), ConversationEvent(conversation, ConversationChange.Accepted))

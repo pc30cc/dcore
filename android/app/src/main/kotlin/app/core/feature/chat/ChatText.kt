@@ -117,6 +117,18 @@ fun dayHeader(clock: ChatClockText, date: LocalDate, today: LocalDate): String =
     else -> clock.day(date, today)
 }
 
+/** «آخرین بازدید امروز ساعت ۱۸:۴۰», «… دیروز ساعت ۹:۱۲», «… ۱۵ آبان». */
+@Composable
+fun lastSeenText(clock: ChatClockText, at: Instant, today: LocalDate): String {
+    val date = clock.date(at)
+    return when {
+        !date.isBefore(today) -> brandString(R.string.chat_seen_today, clock.time(at))
+        date == today.minusDays(1) -> brandString(R.string.chat_seen_yesterday, clock.time(at))
+        date.isAfter(today.minusDays(7)) -> brandString(R.string.chat_seen_day_time, clock.weekday(date), clock.time(at))
+        else -> brandString(R.string.chat_seen_day, clock.day(date, today))
+    }
+}
+
 /**
  * A list row's time (`time.now`, `time.yesterday`, `time.daysAgo`): «الان»
  * within the minute before [now], the time today (or, with [hoursToday],
@@ -141,6 +153,18 @@ fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? 
 }
 
 private val JUST_NOW: java.time.Duration = java.time.Duration.ofMinutes(1)
+
+/** A chat's time in the list, as messengers write it: the time today, «دیروز», the weekday within the week, else a short date. */
+@Composable
+internal fun chatTime(clock: ChatClockText, at: Instant, today: LocalDate): String {
+    val date = clock.date(at)
+    return when {
+        !date.isBefore(today) -> clock.time(at)
+        date == today.minusDays(1) -> brandString(R.string.chat_day_yesterday)
+        date.isAfter(today.minusDays(7)) -> clock.weekday(date)
+        else -> clock.shortDay(date)
+    }
+}
 
 /**
  * «نوبت توئه»: the other person wrote last (words, a photo, a voice message,
@@ -181,9 +205,10 @@ private val TURN_KINDS = setOf(MessageKind.Text, MessageKind.Image, MessageKind.
  * side ("You: …"), with unsent messages, calls and media named rather than
  * shown. [spoken] for TalkBack: a call's length with its units spelt out
  * ("Video call, 12 minutes, 34 seconds"); the rest reads as it is shown.
+ * Without [named] there is no "You:" (the list draws ticks instead).
  */
 @Composable
-fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: ItemKind? = null): String? {
+fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: ItemKind? = null, named: Boolean = true): String? {
     message ?: return null
     val mine = message.senderId == me
     val core = when (message.kind) {
@@ -201,6 +226,6 @@ fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: 
         MessageKind.Reaction -> brandString(R.string.chat_preview_reaction, message.body.orEmpty())
         MessageKind.Unknown -> brandString(R.string.chat_preview_message)
     }
-    return if (mine && message.kind != MessageKind.Call) brandString(R.string.chat_preview_you, core) else core
+    return if (mine && named && message.kind != MessageKind.Call) brandString(R.string.chat_preview_you, core) else core
 }
 
