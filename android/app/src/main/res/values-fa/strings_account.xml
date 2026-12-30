@@ -194,28 +194,6 @@
     <string name="edit_voice_elapsed">%1$s از %2$s</string>
     <string name="edit_voice_too_short">خیلی کوتاه بود. دست‌کم یه ثانیه ضبط کن.</string>
     <string name="edit_voice_mic_refused">برای ضبط، از تنظیمات گوشی اجازه‌ی میکروفون رو بده.</string>
-    <!-- Invite friends (Profile → Invite friends) -->
-    <string name="invite_row">دعوت از دوستان</string>
-    <string name="invite_title">دعوت از دوستان</string>
-    <string name="invite_reward_both">هر دوتون %1$s می‌گیرین</string>
-    <string name="invite_reward_each">تو %1$s می‌گیری، دوستت %2$s</string>
-    <string name="invite_reward_you">برای هر دوستی که بیاد %1$s می‌گیری</string>
-    <!-- In place of the number when the reward is a single one: «یه بوست». -->
-    <string name="invite_reward_single">یه</string>
-    <string name="invite_share">دعوتت رو بفرست</string>
-    <string name="invite_copy">کپی لینک</string>
-    <string name="invite_copied">کپی شد</string>
-    <string name="invite_share_title">دعوت از یه دوست</string>
-    <string name="invite_share_text">یه اپ خوب برای آشنایی پیدا کردم. تو هم بیا: %1$s\nکد دعوتم: %2$s</string>
-    <string name="invite_joined">دوستانی که اومدن</string>
-    <string name="invite_rewarded">جایزه‌های گرفته‌شده</string>
-    <string name="invite_code_label">کد دعوت داری؟</string>
-    <string name="invite_code_placeholder">مثلاً K7M2Q9TX</string>
-    <string name="invite_code_apply">ثبت کد</string>
-    <string name="invite_code_unknown">این کد درست نیست.</string>
-    <string name="invite_code_self">این کد خودته.</string>
-    <string name="invite_claimed">کد ثبت شد. جایزه‌ت بعد از تأیید پروفایلت میاد.</string>
-    <string name="invite_closed">دعوت فعلاً بسته‌ست</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">ویدیو</string>
     <string name="edit_video_add">یه ویدیوی کوتاه بذار</string>
@@ -288,9 +266,4 @@
         <item quantity="one">%1$s روز مونده</item>
         <item quantity="other">%1$s روز مونده</item>
     </plurals>
-    <string name="invite_when">وقتی یه دوست با دعوت تو بیاد و پروفایلش تأیید بشه.</string>
-    <string name="invite_your_code">کد تو</string>
-    <string name="invite_copy_code">کپی کردن کد</string>
-    <string name="invite_code_until">تا %1$s وقت داری ثبتش کنی.</string>
-    <string name="invite_closed_line">هر وقت دوباره باز بشه، کارت دعوتت همین‌جاست.</string>
 </resources>
