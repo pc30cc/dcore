@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -60,6 +61,7 @@ import app.core.model.MessageMedia
 import app.core.sync.ChatMessage
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppIconButton
+import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsRow
@@ -232,8 +234,9 @@ private fun ViewerNote(text: String) {
 }
 
 /**
- * The picked picture before it goes: the picture, the "view once" switch
- * (with what it means), and Send.
+ * The picked picture before it goes: the picture in its own shape, the "view
+ * once" switch (with what it means), and Send, which sends it at once while
+ * the sheet slides away.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -242,14 +245,16 @@ internal fun PhotoSendSheet(uri: String, onSend: (viewOnce: Boolean) -> Unit, on
     val context = LocalContext.current
     val preview = LocalInspectionMode.current
     var viewOnce by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag(PHOTO_SEND_TAG)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        val leave = LocalSheetClose.current
+        Column(
+            Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = ViewOnceLayout.bottom),
+            verticalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
             Text(brandString(R.string.chat_photo_preview_title), style = t.type.h3, color = t.colors.text)
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = ViewOnceLayout.previewMin, max = ViewOnceLayout.previewMax)
-                    .clip(RoundedCornerShape(t.radii.md)).background(t.colors.surface2),
-                contentAlignment = Alignment.Center,
-            ) {
+            // As tall as what stands under it lets it be: on a small phone, or with large letters, the picture gives way.
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false).height(ViewOnceLayout.preview), contentAlignment = Alignment.Center) {
                 if (!preview) {
                     val request = remember(uri) { ImageRequest.Builder(context).data(Uri.parse(uri)).diskCachePolicy(CachePolicy.DISABLED).build() }
                     AsyncImage(
@@ -257,7 +262,7 @@ internal fun PhotoSendSheet(uri: String, onSend: (viewOnce: Boolean) -> Unit, on
                         contentDescription = brandString(R.string.chat_photo),
                         imageLoader = ImageLoading.loader(context),
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = ViewOnceLayout.previewMax),
+                        modifier = Modifier.clip(RoundedCornerShape(t.radii.lg)),
                     )
                 }
             }
@@ -267,14 +272,26 @@ internal fun PhotoSendSheet(uri: String, onSend: (viewOnce: Boolean) -> Unit, on
                 end = RowEnd.Switch(viewOnce) { viewOnce = it },
                 modifier = Modifier.testTag(PHOTO_VIEW_ONCE_TAG),
             )
-            PrimaryButton(brandString(R.string.chat_photo_preview_send), { onSend(viewOnce) }, modifier = Modifier.testTag(PHOTO_SEND_BUTTON_TAG))
+            PrimaryButton(
+                brandString(R.string.chat_photo_preview_send),
+                onClick = {
+                    if (!sent) {
+                        sent = true
+                        onSend(viewOnce)
+                        leave { }
+                    }
+                },
+                modifier = Modifier.testTag(PHOTO_SEND_BUTTON_TAG),
+            )
         }
     }
 }
 
 private object ViewOnceLayout {
-    val previewMin = 160.dp
-    val previewMax = 320.dp
+    val preview = 320.dp
+
+    /** Under the last button of the sheet, over the system's own bar. */
+    val bottom = 30.dp
     val target = 48.dp
 
     /** The close button's sign, and the ring round it. */

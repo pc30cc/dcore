@@ -420,7 +420,7 @@ fun ChatScreen(
     if (gifSheet && gifs != null && media.gifs && live) {
         GifSheet(
             attribution = gifs.attribution,
-            onPick = { item -> gifSheet = false; actions.sendGif(item) },
+            onPick = actions::sendGif,
             onDismiss = { gifSheet = false },
             onNotInPlan = {
                 gifSheet = false
@@ -432,10 +432,7 @@ fun ChatScreen(
         if (live) {
             PhotoSendSheet(
                 uri = uri,
-                onSend = { viewOnce ->
-                    pickedPhoto = null
-                    actions.sendPhoto(uri, viewOnce)
-                },
+                onSend = { viewOnce -> actions.sendPhoto(uri, viewOnce) },
                 onDismiss = { pickedPhoto = null },
             )
         }
