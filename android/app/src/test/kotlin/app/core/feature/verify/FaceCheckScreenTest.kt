@@ -6,11 +6,15 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -22,8 +26,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.R
+import app.core.common.FakeClock
 import app.core.model.Verification
 import app.core.model.VerificationPrompt
+import app.core.model.VerificationRefusal
 import app.core.model.VerificationStatus
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
@@ -37,6 +43,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * The page itself with a test's camera: one film for each take and none by
@@ -54,6 +62,15 @@ class FaceCheckScreenTest {
     private var ui by mutableStateOf(FaceCheckUi())
     private var sight by mutableStateOf(FaceSight.Ready)
     private var bell by mutableStateOf(false)
+    private var now by mutableStateOf(NOW)
+
+    /** What the hand felt. */
+    private val felt = mutableListOf<HapticFeedbackType>()
+    private val hand = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
 
     /** How often a player was asked for: each one starts black. */
     private var players = 0
@@ -73,38 +90,39 @@ class FaceCheckScreenTest {
         // The faces over the oval and the rings go on for ever.
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            AppTheme(template = Templates.White) {
-                FaceCheckScreen(
-                    ui = ui,
-                    now = NOW,
-                    tools = StageTools(camera = { camera }, film = { film, _ ->
-                        DisposableEffect(film) {
-                            players++
-                            onDispose { }
-                        }
-                    }),
-                    actions = FaceActions(
-                        onLeave = { calls += "leave" },
-                        onStart = { calls += "start" },
-                        onLater = { calls += "later" },
-                        onRead = { calls += "read" },
-                        onPhotos = { calls += "photos" },
-                        onUpdate = { calls += "update" },
-                        onSettings = { calls += "settings" },
-                        onNotifications = { calls += "notifications" },
-                        onStepBack = { calls += "step back" },
-                        onReady = { calls += "ready" },
-                        onAgain = { calls += "again" },
-                        onSend = { calls += "send" },
-                    ),
-                    onFilm = { calls += if (it === camera) "film" else "another camera" },
-                    modifier = Modifier.fillMaxSize(),
-                    muted = bell,
-                )
-            }
+            AppTheme(template = Templates.White) { CompositionLocalProvider(LocalHapticFeedback provides hand) { Page(camera) } }
         }
         settle()
     }
+
+    @Composable
+    private fun Page(camera: FaceCamera) = FaceCheckScreen(
+        ui = ui,
+        now = now,
+        tools = StageTools(camera = { camera }, film = { film, _ ->
+            DisposableEffect(film) {
+                players++
+                onDispose { }
+            }
+        }),
+        actions = FaceActions(
+            onLeave = { calls += "leave" },
+            onStart = { calls += "start" },
+            onLater = { calls += "later" },
+            onRead = { calls += "read" },
+            onPhotos = { calls += "photos" },
+            onUpdate = { calls += "update" },
+            onSettings = { calls += "settings" },
+            onNotifications = { calls += "notifications" },
+            onStepBack = { calls += "step back" },
+            onReady = { calls += "ready" },
+            onAgain = { calls += "again" },
+            onSend = { calls += "send" },
+        ),
+        onFilm = { calls += if (it === camera) "film" else "another camera" },
+        modifier = Modifier.fillMaxSize(),
+        muted = bell,
+    )
 
     /** What was changed is seen first, and then has its time to move. */
     private fun settle() {
@@ -302,6 +320,57 @@ class FaceCheckScreenTest {
         compose.onNodeWithText(str(R.string.settings_notify_blocked), substring = true).performScrollTo().performClick()
         settle()
         assertEquals(listOf("notifications"), calls)
+    }
+
+    @Test
+    fun aClosedPageSaysWhenItOpensAndHasNoWayToTheCamera() {
+        now = LocalDate.of(2027, 1, 5).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        fun opensIn(hours: Long) = FaceCheckUi(said = Verification(VerificationStatus.None, nextStartAt = now.plusSeconds(hours * 3_600)), mainPhoto = MainPhoto.Approved)
+        fun says(@StringRes day: Int) = compose.onNodeWithText(str(day).substringBefore('%'), substring = true)
+        show(opensIn(hours = 3))
+        says(R.string.verify_opens_today).assertExists()
+        says(R.string.verify_opens_tomorrow).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.verify_start)).assertDoesNotExist()
+        turn(opensIn(hours = 20))
+        says(R.string.verify_opens_tomorrow).assertExists()
+        says(R.string.verify_opens_today).assertDoesNotExist()
+    }
+
+    @Test
+    fun theHourItOpensComesWithoutATouch() {
+        val clock = FakeClock(NOW.toEpochMilli())
+        val opens = NOW.plusSeconds(60)
+        var seen = Instant.EPOCH
+        compose.mainClock.autoAdvance = false
+        compose.setContent { seen = rememberNow(clock, opens) }
+        settle()
+        assertEquals(NOW, seen)
+        clock.advance(60_001)
+        compose.mainClock.advanceTimeBy(61_000)
+        compose.waitForIdle()
+        assertTrue("the page looks at the clock again when its hour comes", seen.isAfter(opens))
+    }
+
+    @Test
+    fun aNoBecauseOfThePhotoLeadsToThePhotos() {
+        show(FaceCheckUi(said = Verification(VerificationStatus.Refused, reason = VerificationRefusal.NotSamePerson, reasonText = "It does not look like your photo."), mainPhoto = MainPhoto.Approved))
+        compose.onNodeWithText("It does not look like your photo.").assertExists()
+        compose.onNodeWithText(str(R.string.verify_help_photo)).performScrollTo().performClick()
+        settle()
+        assertEquals(listOf("photos"), calls)
+    }
+
+    @Test
+    fun theHandFeelsThatTheFilmArrivedAndTheYesButNotAPageThatIsOnlyOpenedAgain() {
+        show(said(VerificationStatus.Pending))
+        turn(said(VerificationStatus.Verified))
+        assertEquals("nothing is new", emptyList<HapticFeedbackType>(), felt)
+        turn(said(VerificationStatus.Pending).copy(justSent = true))
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
+        turn(said(VerificationStatus.Verified).copy(joy = OwnFaceCheck.Joy(superLike = true)))
+        settle()
+        assertEquals(listOf(HapticFeedbackType.Confirm, HapticFeedbackType.Confirm), felt)
+        compose.onNodeWithText(str(R.string.verify_yes_gift)).assertExists()
     }
 
     private companion object {

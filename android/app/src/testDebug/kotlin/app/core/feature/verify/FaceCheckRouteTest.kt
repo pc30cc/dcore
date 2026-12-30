@@ -26,7 +26,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,10 +42,14 @@ import app.core.appGraph
 import app.core.brand.AppBrand
 import app.core.controls.ControlsHere
 import app.core.controls.LocalControls
+import app.core.feature.auth.Root
 import app.core.i18n.LocalAppName
 import app.core.model.Config as AppConfig
 import app.core.model.Controls
 import app.core.model.PushData
+import app.core.model.Verification
+import app.core.model.VerificationRefusal
+import app.core.model.VerificationStatus
 import app.core.net.Backend
 import app.core.net.SampleApi
 import app.core.push.OpenTarget
@@ -53,6 +59,7 @@ import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.nav.AppNavHost
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -137,6 +144,12 @@ class FaceCheckRouteTest {
 
     private fun waitFor(@StringRes id: Int) = compose.waitUntil(20_000) { there(id) }
 
+    /** Waits for something that is not on the screen; the main thread goes on meanwhile. */
+    private fun until(done: () -> Boolean) = compose.waitUntil(20_000) {
+        compose.waitForIdle()
+        done()
+    }
+
     private fun press(@StringRes id: Int) {
         compose.onNode(hasText(str(id)) and hasClickAction()).performClick()
         compose.waitForIdle()
@@ -192,10 +205,7 @@ class FaceCheckRouteTest {
         val camera = FakeCamera()
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
         open { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> camera }) }
-        waitFor(R.string.verify_start)
-        press(R.string.verify_start)
-        press(R.string.verify_ready)
-        watch(R.string.verify_look_title)
+        film()
         assertEquals(1, camera.films.size)
         assertEquals("it was there already", emptyList<Any?>(), question.asked)
 
@@ -216,6 +226,64 @@ class FaceCheckRouteTest {
         assertEquals("both films show the movements of the one start", 1, api.requestLog.count { it == "me.verification.start" })
     }
 
+    /** To the camera, and through the first film. */
+    private fun film() {
+        waitFor(R.string.verify_start)
+        press(R.string.verify_start)
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+    }
+
+    private fun films() = File(app.cacheDir, FaceClips.FOLDER).list().orEmpty().toList()
+
+    @Test
+    fun theSuperLikeThatCameWithTheYesCountsAtOnce() {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open(before = { this@FaceCheckRouteTest.api.faceCheck.decideAfter = Duration.ZERO }) { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> FakeCamera() }) }
+        film()
+        press(R.string.verify_send)
+        waitFor(R.string.verify_sent_title)
+        assertFalse("nothing to count yet", "me.entitlements" in api.requestLog)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor(R.string.verify_yes_gift)
+        until { "me.entitlements" in api.requestLog }
+    }
+
+    @Test
+    fun aSignOutLeavesNothingOfItOnThePhone() {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open(before = { runBlocking { FaceMarks(secureStore).setLaterAt(clock.nowMillis()) } }) { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> FakeCamera() }) }
+        film()
+        assertEquals(1, films().size)
+        val graph = app.appGraph
+        graph.appScope.launch { graph.auth.signOut() }
+        until { graph.auth.root.value == Root.SignIn }
+        until { films().isEmpty() }
+        assertNull(runBlocking { FaceMarks(graph.secureStore).laterAt() })
+        assertNull(graph.faceCheck.said.value)
+    }
+
+    @Test
+    fun leavingTheAppCutsTheFilmAndThePageSaysSo() {
+        val camera = FakeCamera()
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> camera }) }
+        waitFor(R.string.verify_start)
+        press(R.string.verify_start)
+        press(R.string.verify_ready)
+        compose.waitUntil(20_000) { camera.films.isNotEmpty().also { if (!it) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500)) } }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor(R.string.verify_trouble_cut)
+        assertEquals("nothing of it is kept", emptyList<String>(), films())
+
+        // The movements are still theirs: another film costs nothing.
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+        assertEquals(1, api.requestLog.count { it == "me.verification.start" })
+    }
+
     @Test
     fun switchedOffInTheMiddleThePageSaysSoAtOnce() {
         var inUse by mutableStateOf(true)
@@ -223,14 +291,11 @@ class FaceCheckRouteTest {
         open {
             CompositionLocalProvider(LocalVerifiedBadges provides inUse) { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> FakeCamera() }) }
         }
-        waitFor(R.string.verify_start)
-        press(R.string.verify_start)
-        press(R.string.verify_ready)
-        watch(R.string.verify_look_title)
+        film()
         inUse = false
         waitFor(R.string.verify_other_line)
         compose.waitUntil(5_000) { !there(R.string.verify_send) }
-        assertEquals("nobody would look at the film", emptyList<String>(), File(app.cacheDir, FaceClips.FOLDER).list().orEmpty().toList())
+        assertEquals("nobody would look at the film", emptyList<String>(), films())
     }
 
     @Test
@@ -268,10 +333,7 @@ class FaceCheckRouteTest {
                 FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> camera })
             }
         }
-        waitFor(R.string.verify_start)
-        press(R.string.verify_start)
-        press(R.string.verify_ready)
-        watch(R.string.verify_look_title)
+        film()
         assertEquals("two movements and the end", listOf(10_000 + FaceCheckModel.TAIL_MS), camera.films)
     }
 
@@ -324,10 +386,38 @@ class FaceCheckRouteTest {
         press(R.string.verify_later)
         assertEquals(listOf("back"), left)
         val own = app.appGraph.faceCheck
-        compose.waitUntil(10_000) {
-            compose.waitForIdle()
-            own.kept.value?.putOff(app.appGraph.clock.nowMillis(), days = 1) == true
-        }
+        until { own.kept.value?.putOff(app.appGraph.clock.nowMillis(), days = 1) == true }
+    }
+
+    @Test
+    fun theBadgesEmptyPlaceOnHomeLeadsToIt() {
+        open { AppNavHost(it) }
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { app.appGraph.push.links.open(OpenTarget.Profile) }
+        waitFor(R.string.verify_badge_get)
+        compose.onNodeWithContentDescription(str(R.string.verify_badge_get)).performClick()
+        waitFor(R.string.verify_start)
+    }
+
+    @Test
+    fun theEditorAndThePageLeadToEachOtherWithoutPilingUp() {
+        val words = "این عکس شبیه خودت نیست."
+        open(before = { this@FaceCheckRouteTest.api.faceCheck.put(Verification(VerificationStatus.Refused, reason = VerificationRefusal.NotSamePerson, reasonText = words)) }) { AppNavHost(it) }
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { app.appGraph.push.links.open(OpenTarget.FaceCheck) }
+        waitFor(R.string.verify_help_photo)
+        press(R.string.verify_help_photo)
+        waitFor(R.string.edit_photos)
+        // The card under the photos says the same no, and leads back.
+        val card = hasText(words) and hasClickAction() and hasText(str(R.string.verify_retake))
+        compose.waitUntil(20_000) { !there(R.string.verify_help_photo) && compose.onAllNodes(card).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(card).performScrollTo().performClick()
+        waitFor(R.string.verify_help_photo)
+        compose.waitUntil(10_000) { !there(R.string.edit_photos) }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { !there(R.string.verify_help_photo) }
+        assertFalse("one step back is the app, not the editor again", there(R.string.edit_photos))
+        assertTrue(there(R.string.tab_home))
     }
 
     @Test

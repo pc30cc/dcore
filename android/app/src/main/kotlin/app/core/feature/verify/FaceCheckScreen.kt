@@ -266,7 +266,7 @@ private class Scene(val ui: FaceCheckUi, val page: FacePage) {
 
 /** Now; once more when the page is come back to, and when [until] is over and the next film may be made. */
 @Composable
-private fun rememberNow(clock: Clock, until: Instant?): Instant {
+internal fun rememberNow(clock: Clock, until: Instant?): Instant {
     var now by remember { mutableStateOf(clock.now()) }
     val scope = rememberCoroutineScope()
     LifecycleResumeEffect(clock, until) {
