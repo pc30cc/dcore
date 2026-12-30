@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BROADCAST_CHANNEL } from '@app/shared';
+import { BROADCAST_CHANNEL, newsChannel } from '@app/shared';
 import { REALTIME_EXPIRED_CLOSE_DELAY_SECONDS } from '@app/shared/server';
 import { afterAll, describe, expect, it } from 'vitest';
 import { SUBSCRIBE_PROXY_PATH } from '../src/realtime/subscribeProxy.js';
@@ -9,12 +9,13 @@ import { CENTRIFUGO_SAMPLE, centrifugoRenderer } from './deploySupport.js';
 
 /**
  * The realtime server's subscribe check as deploy/centrifugo/config.json
- * turns it on: every subscription to the personal namespace goes to the
- * API's internal listener with the connection meta and the shared key, no
- * channel is user-limited (that would pass the check by), nothing but the
- * shared namespace (no presence, no history, no publishing: nothing a
- * person's own) lets a client subscribe without it, and an expired
- * connection closes after the delay the deny list's lifetime covers.
+ * turns it on: every subscription to the personal namespace and to the
+ * quiet connections' goes to the API's internal listener with the connection
+ * meta and the shared key, no channel is user-limited (that would pass the
+ * check by), nothing but the shared namespace (no presence, no history, no
+ * publishing: nothing a person's own) lets a client subscribe without it,
+ * and an expired connection closes after the delay the deny list's lifetime
+ * covers.
  *
  * This file and config.json's subscribe check ship together, after the API
  * that puts `meta` in connection tokens has run for at least
@@ -23,6 +24,7 @@ import { CENTRIFUGO_SAMPLE, centrifugoRenderer } from './deploySupport.js';
  */
 
 const BROADCAST_NAMESPACE = BROADCAST_CHANNEL.split(':')[0]!;
+const NEWS_NAMESPACE = newsChannel('abcdefghijklm').split(':')[0]!;
 const work = mkdtempSync(join(tmpdir(), 'realtime-proxy-config-'));
 const render = centrifugoRenderer(work);
 
@@ -43,6 +45,7 @@ describe('the realtime server configuration: the subscribe check', () => {
     expect(config!.channel.namespaces.map((n) => [n['name'], n['allow_user_limited_channels'], n['subscribe_proxy_enabled']])).toEqual([
       ['user', false, true],
       [BROADCAST_NAMESPACE, false, false],
+      [NEWS_NAMESPACE, false, true],
     ]);
   });
 

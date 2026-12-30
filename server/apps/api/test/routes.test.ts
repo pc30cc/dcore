@@ -59,6 +59,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['DELETE', '/v1/me/video', '204', false],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],
+  ['GET', '/v1/devices/current/news', '200', true],
+  ['POST', '/v1/devices/current/news/token', '200', true],
   // §3.6
   ['GET', '/v1/deck', '200', true],
   ['GET', '/v1/explore', '200', true],

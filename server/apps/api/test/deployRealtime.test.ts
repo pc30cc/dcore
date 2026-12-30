@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BROADCAST_CHANNEL, userChannel } from '@app/shared';
+import { BROADCAST_CHANNEL, newsChannel, userChannel } from '@app/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CENTRIFUGO_SAMPLE, centrifugoRenderer, composeEnv, composeServices } from './deploySupport.js';
 
@@ -13,7 +13,8 @@ import { CENTRIFUGO_SAMPLE, centrifugoRenderer, composeEnv, composeServices } fr
  * channel kept to them by exactly one check (Centrifugo's user-limited
  * channel or the API's subscribe check, which deployRealtimeProxy.test.ts
  * holds to its details), one shared namespace any connected client may
- * subscribe to and do nothing else in, no anonymous access, the Redis engine
+ * subscribe to and do nothing else in, one for the quiet connections of
+ * phones that nobody sees as online, no anonymous access, the Redis engine
  * on the realtime Valkey, browser origins from the environment, the
  * subscribe-check inputs start.sh validates, and the compose wiring the API
  * and Centrifugo share.
@@ -29,6 +30,8 @@ const CLIENT_SIDE = /^allow_(subscribe|publish|presence|history)_for_(client|sub
 /** The shared namespace, and the one client-side permission it grants. */
 const BROADCAST_NAMESPACE = BROADCAST_CHANNEL.split(':')[0]!;
 const BROADCAST_GRANT = 'allow_subscribe_for_client';
+/** The quiet connections' namespace. */
+const NEWS_NAMESPACE = newsChannel('abcdefghijklm').split(':')[0]!;
 
 describe('the realtime server configuration (criterion 4)', () => {
   const { config, status, stderr, path } = render({ CENTRIFUGO_ALLOWED_ORIGINS: 'https://admin.example.com, https://example.com' });
@@ -71,7 +74,7 @@ describe('the realtime server configuration (criterion 4)', () => {
 
   it('has one personal namespace: the channel kept to its person by exactly one check, history 100 for 900 s with forced recovery, presence for the server only, no join/leave', () => {
     const namespaces = config!.channel.namespaces;
-    expect(namespaces.map((n) => n['name'])).toEqual(['user', BROADCAST_NAMESPACE]);
+    expect(namespaces.map((n) => n['name'])).toEqual(['user', BROADCAST_NAMESPACE, NEWS_NAMESPACE]);
     // Centrifugo refuses to start on a namespace name outside ^[-a-zA-Z0-9_.]{2,}$ (v6.10 checks it).
     for (const n of namespaces) expect(String(n['name'])).toMatch(/^[-a-zA-Z0-9_.]{2,}$/);
     expect(namespaces[0]).toMatchObject({
@@ -134,12 +137,41 @@ describe('the realtime server configuration (criterion 4)', () => {
     expect(config!.client.allow_anonymous_connect_without_token).toBe(false);
   });
 
+  it('has one namespace for the quiet connections: checked like the personal one, and with no presence, so nobody on it is online', () => {
+    const quiet = config!.channel.namespaces.find((n) => n['name'] === NEWS_NAMESPACE);
+    expect(quiet).toEqual({
+      name: NEWS_NAMESPACE,
+      allow_user_limited_channels: false,
+      // The API lets only a quiet connection in, and only to its own person's channel.
+      subscribe_proxy_enabled: true,
+      presence: false,
+      join_leave: false,
+      force_push_join_leave: false,
+      // A word that something waits is of no use later: the phone asks whenever it connects.
+      history_size: 0,
+      force_recovery: false,
+      allow_subscribe_for_client: false,
+      allow_subscribe_for_anonymous: false,
+      allow_publish_for_client: false,
+      allow_publish_for_subscriber: false,
+      allow_publish_for_anonymous: false,
+      allow_presence_for_client: false,
+      allow_presence_for_subscriber: false,
+      allow_presence_for_anonymous: false,
+      allow_history_for_client: false,
+      allow_history_for_subscriber: false,
+      allow_history_for_anonymous: false,
+    });
+    expect(newsChannel('abcdefghijklm')).toBe('news:#abcdefghijklm');
+    expect(NEWS_NAMESPACE).not.toBe('user');
+  });
+
   it('runs the Redis engine on the realtime Valkey, and keeps the server API on the internal port', () => {
     expect(config!.engine).toEqual({ type: 'redis', redis: { address: 'redis://:kv-rt-password_1@kv-rt:6379/0' } });
     expect(render({ KV_RT_ADDRESS: 'kv-rt.internal:6380', KV_RT_DB: '2' }).config!.engine.redis.address).toBe('redis://:kv-rt-password_1@kv-rt.internal:6380/2');
     expect(config!.http_server).toEqual({ port: 8000, internal_port: '9000' });
     expect(config!.health.enabled).toBe(true);
-    expect(config!.client).toMatchObject({ ping_interval: '25s', channel_limit: 8, user_connection_limit: 4 });
+    expect(config!.client).toMatchObject({ ping_interval: '25s', channel_limit: 8, user_connection_limit: 6 });
   });
 
   it('refuses a missing, short, reused or unsafe proxy key and a proxy URL with a path, without echoing a key', () => {
