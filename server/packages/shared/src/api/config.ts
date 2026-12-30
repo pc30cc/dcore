@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CRASH_REPORTS_DEFAULT } from '../crash.js';
+import { NEWS_SETTINGS_DEFAULT } from '../news.js';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { localeSchema } from '../locale.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
@@ -236,5 +237,14 @@ export const configSchema = z.object({
    * the document predates them.
    */
   crashReports: z.object({ enabled: z.boolean(), perDay: z.number().int().positive() }).default({ enabled: false, perDay: CRASH_REPORTS_DEFAULT.per_day }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`): while on, a phone
+   * may ask for its news every `checkMinutes`; `live`: it may also keep a
+   * quiet connection to be told at once (false whenever `enabled` is). Off
+   * when the document predates them.
+   */
+  news: z
+    .object({ enabled: z.boolean(), checkMinutes: z.number().int().positive(), live: z.boolean() })
+    .default({ enabled: false, checkMinutes: NEWS_SETTINGS_DEFAULT.check_minutes, live: false }),
 });
 export type Config = z.infer<typeof configSchema>;

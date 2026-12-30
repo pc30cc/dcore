@@ -317,5 +317,10 @@
   "crashReports": {
     "enabled": true,
     "perDay": 5
+  },
+  "news": {
+    "enabled": true,
+    "checkMinutes": 15,
+    "live": true
   }
 }

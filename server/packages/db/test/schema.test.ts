@@ -256,6 +256,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
 
       // system
       ['app_faults', 'reports'], ['app_fault_builds', 'build'], ['app_fault_days', 'day'], ['app_fault_facets', 'value'], ['app_fault_samples', 'stack'],
+      ['devices', 'news'],
     ];
     for (const [table, name] of allowed) expect(await column(table, name), `${table}.${name}`).toBe(true);
   });

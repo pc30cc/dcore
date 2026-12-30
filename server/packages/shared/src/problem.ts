@@ -53,6 +53,10 @@ const catalogue = {
   store_not_supported: [403, 'Not available in this store'],
   /** Crash reports are switched off (app_config `crash.reports`): the app throws away what it kept. */
   crash_reports_off: [403, 'Crash reports are off'],
+  /** News without Google is switched off (app_config `news.settings`): nothing is put by, and the app stops asking. */
+  news_off: [403, 'News checks are off'],
+  /** The quiet connection is switched off (`news.settings` `live`): the app asks now and then instead. */
+  news_live_off: [403, 'Live news is off'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
   /** The profile video is switched off (app_config `profile.video`): no new upload; deleting one stays open. */

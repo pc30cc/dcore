@@ -43,6 +43,7 @@ import {
   placeCall,
   readCall,
   relayServes,
+  ringAskers,
   ringPushStep,
   rtcSettingsOf,
   sideOfIdentity,
@@ -488,6 +489,26 @@ describe.skipIf(!hasRedis)('live calls in Valkey (prefixed keys)', () => {
     await placeCall(redis, keys, third);
     await declineCall(ctx(), await read(third.id), T0 + 1);
     expect(await ringPushStep(redis, keys, third.id, 'begin', T0 + 2)).toEqual({ step: 'skip', reason: 'ended' });
+  });
+
+  it('keeps the phones that ask for their news with the ring, for a stop that comes while FCM is still busy', async () => {
+    const [a, b] = [person(), person()];
+    const input = placeInput(a, b);
+    await placeCall(redis, keys, input);
+    expect(await ringAskers(redis, keys, input.id)).toEqual({ devices: [], answeredDevice: undefined });
+    const asking = [{ d: '3', n: 2 }];
+    expect(await ringPushStep(redis, keys, input.id, 'begin', T0 + 10, asking)).toEqual({ step: 'go' });
+    expect(await ringPushStep(redis, keys, input.id, 'stop', T0 + 20)).toEqual({ step: 'wait', sinceMs: T0 + 10 });
+    expect(await ringAskers(redis, keys, input.id)).toEqual({ devices: asking, answeredDevice: undefined });
+    await acceptCall(ctx(), await read(input.id), '3', T0 + 30);
+    expect(await ringAskers(redis, keys, input.id)).toEqual({ devices: asking, answeredDevice: '3' });
+    // A ring with none of them writes nothing, and a call that is gone names nobody.
+    const [c, d] = [person(), person()];
+    const other = placeInput(c, d);
+    await placeCall(redis, keys, other);
+    await ringPushStep(redis, keys, other.id, 'begin', T0 + 1);
+    expect(await redis.hexists(callKeys(keys).call(other.id), 'nr')).toBe(0);
+    expect(await ringAskers(redis, keys, '999999')).toEqual({ devices: [], answeredDevice: undefined });
   });
 
   it('limits the caller to 10 placements a minute and the callee to 6 rings, with the give-back', async () => {

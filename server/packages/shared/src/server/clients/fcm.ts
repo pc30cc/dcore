@@ -12,6 +12,11 @@ import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, type Fe
  * A send never throws: push is best effort and must not fail the work that
  * caused it. The outcome says whether the token is dead (disable the device)
  * or the failure is worth a retry.
+ *
+ * While Google cannot be reached at all (the way abroad is cut), a send
+ * would hold its job until the timeout: after FCM_REST_AFTER in a row found
+ * nobody, the next ones answer at once that it is unreachable, and every
+ * FCM_REST_MS one of them looks again.
  */
 
 export interface FcmServiceAccount {
@@ -84,6 +89,11 @@ export interface FcmOptions {
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
+/** Requests in a row that reached nobody before sends stop waiting for it. */
+export const FCM_REST_AFTER = 5;
+/** How long they do not wait then, before one looks again. */
+export const FCM_REST_MS = 30_000;
+
 /** The FCM v1 `message` for one device. Exported for tests. */
 export function fcmMessage(deviceToken: string, payload: PushPayload): Record<string, unknown> {
   const android: Record<string, unknown> = {
@@ -115,6 +125,9 @@ export class FcmSender implements PushSender {
   private signingKey: Promise<CryptoKey> | undefined;
   private accessToken: { value: string; expiresAtMs: number } | undefined;
   private pendingToken: Promise<string> | undefined;
+  /** Requests in a row that got no answer of any kind, and until when none waits for one. */
+  private unanswered = 0;
+  private restUntilMs = 0;
 
   constructor(options: FcmOptions) {
     this.account = options.account;
@@ -123,6 +136,28 @@ export class FcmSender implements PushSender {
     this.apiBase = (options.apiBase ?? 'https://fcm.googleapis.com').replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? 5_000;
     this.now = options.now ?? Date.now;
+  }
+
+  /** One request; whether anybody answered it is what {@link resting} goes by. */
+  private async request(url: string, init: RequestInit): Promise<Response> {
+    try {
+      const response = await fetchWithTimeout(this.fetch, url, init, this.timeoutMs);
+      this.unanswered = 0;
+      return response;
+    } catch (error) {
+      this.unanswered += 1;
+      if (this.unanswered >= FCM_REST_AFTER) this.restUntilMs = this.now() + FCM_REST_MS;
+      throw error;
+    }
+  }
+
+  /** Whether a send should not wait for an answer now; when the rest is over, the one that asks first is the one that looks. */
+  private resting(): boolean {
+    if (this.unanswered < FCM_REST_AFTER) return false;
+    const now = this.now();
+    if (now < this.restUntilMs) return true;
+    this.restUntilMs = now + FCM_REST_MS;
+    return false;
   }
 
   private async token(): Promise<string> {
@@ -146,16 +181,11 @@ export class FcmSender implements PushSender {
       .setIssuedAt(nowSeconds)
       .setExpirationTime(nowSeconds + 3_600)
       .sign(key);
-    const response = await fetchWithTimeout(
-      this.fetch,
-      this.tokenUrl,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
-      },
-      this.timeoutMs,
-    );
+    const response = await this.request(this.tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
+    });
     // The error body may echo the assertion: only the status goes into the message.
     if (!response.ok) throw new Error(`token exchange answered ${response.status}`);
     const body = (await response.json()) as { access_token?: unknown; expires_in?: unknown };
@@ -166,6 +196,7 @@ export class FcmSender implements PushSender {
   }
 
   async send(deviceToken: string, payload: PushPayload): Promise<PushOutcome> {
+    if (this.resting()) return { ok: false, unregistered: false, retryable: true, status: 0, error: 'nobody answered the last sends' };
     let access: string;
     try {
       access = await this.token();
@@ -174,16 +205,11 @@ export class FcmSender implements PushSender {
     }
     let response: Response;
     try {
-      response = await fetchWithTimeout(
-        this.fetch,
-        `${this.apiBase}/v1/projects/${encodeURIComponent(this.account.projectId)}/messages:send`,
-        {
-          method: 'POST',
-          headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
-          body: JSON.stringify(fcmMessage(deviceToken, payload)),
-        },
-        this.timeoutMs,
-      );
+      response = await this.request(`${this.apiBase}/v1/projects/${encodeURIComponent(this.account.projectId)}/messages:send`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
+        body: JSON.stringify(fcmMessage(deviceToken, payload)),
+      });
     } catch (error) {
       return { ok: false, unregistered: false, retryable: true, status: 0, error: errorText(error) };
     }

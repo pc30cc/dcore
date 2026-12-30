@@ -1057,6 +1057,17 @@ export const crashFacet = codes('app_fault_facets', 'facet', {
 });
 export type CrashFacet = (typeof crashFacet.names)[number];
 
+/**
+ * devices.news: how a phone asks for its news besides FCM: not at all, now and then from a background job (`checks`),
+ * or over one quiet connection it keeps (`live`).
+ */
+export const deviceNews = codes('devices', 'news', {
+  none: [0, 'none'],
+  checks: [1, 'checks'],
+  live: [2, 'live'],
+});
+export type DeviceNews = (typeof deviceNews.names)[number];
+
 /** Every table, for the test that holds them against the SQL comments. */
 export const codeTables: readonly CodeTable<string>[] = [
   accountStatus,
@@ -1165,4 +1176,5 @@ export const codeTables: readonly CodeTable<string>[] = [
   restoreDrillOutcome,
   crashKind,
   crashFacet,
+  deviceNews,
 ];

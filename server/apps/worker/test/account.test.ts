@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, deleteAccount, instrumentPool, statementCounter, type Pool } from '@app/db';
-import { userChannel } from '@app/shared';
+import { pushPayload, userChannel } from '@app/shared';
 import {
   FakeObjectStorage,
   FakeRealtimePublisher,
@@ -12,6 +12,8 @@ import {
   adminExportStoredValue,
   createKeys,
   createPublicIds,
+  newsPush,
+  openNews,
   photoUploadKey,
   photoVariantKeys,
   profileVideoKey,
@@ -20,6 +22,7 @@ import {
   voicePromptKey,
   voicePromptUploadKey,
   placeCall,
+  putNews,
   queuePrefix,
   readCall,
   readVersion,
@@ -339,6 +342,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
       await redis.set(keys.location(a), 'cell');
       await redis.set(keys.device(device), 'fingerprint');
       await redis.set(keys.entitlements(a, 2), '{}');
+      // What waits for a phone that asks for its pushes itself.
+      await openNews(redis, keys, device);
+      await putNews(redis, keys, device, 1, newsPush(pushPayload('account', {}, { text: { title: 'Ava', body: 'hello' } }), '7', Date.now()), Date.now());
+      expect(await redis.exists(keys.news(device), keys.newsAsk(device))).toBe(2);
       // The lists that name other people: Second Look, the quick passes, priority likes, profile views.
       await redis.zadd(keys.likesPassed(a), Date.now(), '123');
       await redis.zadd(keys.quickPasses(a), Date.now(), '124');
@@ -401,6 +408,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account jobs (PostgreSQL, Valkey
         expect(await stored('uploads', photoUploadKey(id))).toBe(false);
       }
       expect(await redis.exists(keys.location(a), keys.device(device), keys.entitlements(a, 2))).toBe(0);
+      expect(await redis.exists(keys.news(device), keys.newsAsk(device))).toBe(0);
       expect(await redis.exists(keys.likesPassed(a), keys.quickPasses(a), keys.likesPriority(a), keys.profileViews(a))).toBe(0);
       expect(await redis.exists(keys.decisions(a))).toBe(0);
       expect(await redis.smembers(keys.shadowbanned())).toEqual(['127']);

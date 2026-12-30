@@ -8,6 +8,17 @@ export function userChannel(publicUid: string): string {
 }
 
 /**
+ * The one channel of a phone's quiet connection, kept while the app is not
+ * open: `news:#<publicUid>`. It says only that a push waits. A connection
+ * that may subscribe to it may not subscribe to `user:#`, whose subscribers
+ * are the people shown as online.
+ */
+export function newsChannel(publicUid: string): string {
+  if (!PUBLIC_UID_PATTERN.test(publicUid)) throw new TypeError('not a public user id');
+  return `news:#${publicUid}`;
+}
+
+/**
  * The one channel every connected app shares (Centrifugo namespace `cfg`:
  * any connected client may subscribe, no subscribe check, no presence, no
  * history). It carries `config` events only, published by the worker.
@@ -18,12 +29,14 @@ export const BROADCAST_CHANNEL = 'cfg:all';
  * The `meta` claim of a connection token, which Centrifugo hands the
  * subscribe check of every subscription on that connection: the session
  * (`sid`) and the issue time of the access token it was minted with (`ati`,
- * unix seconds), checked against the access-token deny list. Not strict:
- * keys added later do not refuse a connection.
+ * unix seconds), checked against the access-token deny list. `bg`: a phone's
+ * quiet connection ({@link newsChannel}), which nobody sees as "online".
+ * Not strict: keys added later do not refuse a connection.
  */
 export const realtimeConnectionMetaSchema = z.object({
   sid: z.string().regex(/^[1-9][0-9]{0,18}$/),
   ati: z.number().int().positive(),
+  bg: z.literal(true).optional(),
 });
 export type RealtimeConnectionMeta = z.infer<typeof realtimeConnectionMetaSchema>;
 

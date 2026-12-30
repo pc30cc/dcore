@@ -1,9 +1,9 @@
 import { pushTargetsOf } from '@app/db';
 import { idTime, notifyFlags, pushPayload, type PushPayload } from '@app/shared';
-import { chatKeys, countPendingLikes } from '@app/shared/server';
+import { chatKeys, countPendingLikes, pushId } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
-import { deliverPush, type PushDevice } from '../push/deliver.js';
+import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
 import { deckSettingsOf } from '../deck/settings.js';
 import { likeText, matchText, messageText, nudgeText, pushLocale, pushOverridesOf, referralRewardText, reportOutcomeText, requestText, socialText, supportText } from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
@@ -24,19 +24,23 @@ import type { JobContext, QueueDefinition } from './types.js';
  * names the other person only with previews. The job reads where the push goes (one
  * statement: the person's push switches, language and devices with a live
  * session), builds the text in each device's language and sends it through
- * FCM. Nothing is stored about the push itself.
+ * FCM, and into the list of a phone that asks for its news itself, under
+ * one id made from the job (`deliverPush`). Nothing else is stored about the
+ * push itself.
  *
  * - A message push waits until its message is MESSAGE_PUSH_SETTLE_MS old,
  *   then looks again: no push while the person has that conversation on
  *   screen (`view:<uid>`, set by the app's read receipts), once they read
- *   past it on another device, or once the conversation ended. A push left
- *   out that way gives its `push:m:` window back, so the next message after
- *   the person looked away is pushed.
- * - Retries go only to the devices FCM did not take yet (the job records
- *   the ones it did), so a retry never alerts a phone twice. Whatever makes
- *   the last attempt fail (FCM, PostgreSQL or Valkey away), the text a push
- *   would have shown and the names in it are dropped from the job before it
- *   is kept as failed.
+ *   past it on another device, once its sender took it back, or once the
+ *   conversation ended. A push left out that way gives its `push:m:` window
+ *   back, so the next message after the person looked away is pushed.
+ * - Retries go only where the push did not go yet (the job records the
+ *   devices FCM took it for and the ones whose list holds it), so a retry
+ *   never alerts a phone twice. Whatever makes the last attempt fail (FCM,
+ *   PostgreSQL or Valkey away), the text a push would have shown and the
+ *   names in it are dropped from the job before it is kept as failed. A
+ *   phone that has the push in its list needs no FCM in the end: the job is
+ *   done, however long Google was away.
  * - A dead token is cleared on its device row (`deliverPush`).
  */
 
@@ -85,17 +89,17 @@ export const pushJobSchema = z.discriminatedUnion('type', [
 ]);
 export type PushJob = z.infer<typeof pushJobSchema>;
 
-/** What a job keeps of its own progress: the devices FCM already took. */
-const progressSchema = z.object({ sent: z.array(ID).max(256).optional() });
+/** What a job keeps of its own progress: the devices FCM already took, and the ones whose own list holds the push. */
+const progressSchema = z.object({ sent: z.array(ID).max(256).optional(), put: z.array(ID).max(256).optional() });
 
-export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'ended';
+export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'unsent' | 'ended';
 
 export type PushResult =
   | { outcome: 'sent'; devices: number; failed: number; cleared: number }
   | { outcome: 'skipped'; reason: PushSkipReason };
 
 /** What the processor needs of BullMQ's job (tests pass a stand-in). */
-export type PushJobRun = Pick<Job, 'name' | 'data'> & Partial<Pick<Job, 'attemptsMade' | 'opts' | 'moveToDelayed' | 'updateData'>>;
+export type PushJobRun = Pick<Job, 'name' | 'data'> & Partial<Pick<Job, 'id' | 'timestamp' | 'attemptsMade' | 'opts' | 'moveToDelayed' | 'updateData'>>;
 
 export interface PushJobOptions {
   /** The clock of the settle wait (tests move it). */
@@ -134,11 +138,11 @@ function newer(a: string, b: string): boolean {
 
 /**
  * Whether a message push is still due, from Valkey only: the conversation
- * has not ended, the person does not have it on screen and has not read
- * past the message. When it is not due, the person's `push:m:` window of
- * the conversation is given back.
+ * has not ended, the message was not taken back, the person does not have
+ * the conversation on screen and has not read past the message. When it is
+ * not due, the person's `push:m:` window of the conversation is given back.
  */
-async function messageStillDue(context: JobContext, data: Extract<PushJob, { type: 'message' }>): Promise<'due' | 'viewing' | 'read' | 'ended'> {
+async function messageStillDue(context: JobContext, data: Extract<PushJob, { type: 'message' }>): Promise<'due' | 'viewing' | 'read' | 'unsent' | 'ended'> {
   const { redis, services } = context;
   const c = chatKeys(services.keys);
   const replies = await redis
@@ -147,6 +151,7 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
     .get(c.viewing(data.userId))
     .hmget(services.keys.matchState(data.conversationId), 'lo', 'hi')
     .hmget(c.readPointers(data.conversationId), 'lo', 'hi')
+    .exists(services.keys.newsUnsent(data.messageId))
     .exec();
   const failed = replies?.find(([error]) => error !== null)?.[0];
   if (!replies || failed) throw failed ?? new Error('the push re-check got no answer');
@@ -154,14 +159,15 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
   const viewing = replies[1]![1] as string | null;
   const [lo, hi] = replies[2]![1] as (string | null)[];
   const [readLo, readHi] = replies[3]![1] as (string | null)[];
-  let verdict: 'due' | 'viewing' | 'read' | 'ended' = 'due';
+  let verdict: 'due' | 'viewing' | 'read' | 'unsent' | 'ended' = 'due';
   if (ended) verdict = 'ended';
+  else if (replies[4]![1] === 1) verdict = 'unsent';
   else if (viewing === data.conversationId) verdict = 'viewing';
   else {
     const read = data.userId === lo ? readLo : data.userId === hi ? readHi : null;
     if (read && !newer(data.messageId, read)) verdict = 'read';
   }
-  if (verdict === 'viewing' || verdict === 'read') {
+  if (verdict === 'viewing' || verdict === 'read' || verdict === 'unsent') {
     await redis.del(c.messagePush(data.conversationId, data.userId)).catch((error: unknown) => context.log.warn({ err: error }, 'push: collapse window not given back'));
   }
   return verdict;
@@ -203,8 +209,9 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   const data = pushJobSchema.parse(job.data);
   const progress = progressSchema.safeParse(job.data);
   const sentBefore = new Set(progress.success ? (progress.data.sent ?? []) : []);
-  const sender = services.push;
-  if (!sender) return { outcome: 'skipped', reason: 'no_sender' };
+  const putBefore = new Set(progress.success ? (progress.data.put ?? []) : []);
+  const ways = await pushWaysOf(context);
+  if (noWay(ways)) return { outcome: 'skipped', reason: 'no_sender' };
 
   let total = 0;
   if (data.type === 'like') {
@@ -228,7 +235,8 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   if (!target) return { outcome: 'skipped', reason: 'no_account' };
   const flag = data.type === 'nudge' ? NUDGE_FLAG[data.kind] : FLAG[data.type];
   if (flag !== null && (target.notifyFlags & flag) === 0) return { outcome: 'skipped', reason: 'switched_off' };
-  if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
+  const devices = target.devices.filter((device) => reachable(ways, device));
+  if (devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
   const previews = (target.notifyFlags & PREVIEWS) !== 0;
   const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
 
@@ -261,16 +269,25 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
     }
   };
 
-  const considered = target.devices.filter((device) => !sentBefore.has(device.id)).length;
-  const delivery = await deliverPush(context, sender, target.devices, payloadOf, sentBefore);
-  if (delivery.retry.length > 0) {
-    const sent = [...sentBefore, ...delivery.sent];
-    const next: Record<string, unknown> = { ...(job.data as Record<string, unknown>), sent };
+  const delivery = await deliverPush(context, ways, {
+    userId: data.userId,
+    id: pushId(job.id ?? data.type, job.timestamp ?? Date.now()),
+    devices,
+    payloadOf,
+    sent: sentBefore,
+    put: putBefore,
+  });
+  const sent = [...sentBefore, ...delivery.sent];
+  const put = [...putBefore, ...delivery.put];
+  const has = new Set([...sent, ...put]);
+  const lastAttempt = (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
+  if (delivery.retry.length > 0 && !(lastAttempt && delivery.retry.every((id) => has.has(id)))) {
+    const next: Record<string, unknown> = { ...(job.data as Record<string, unknown>), sent, ...(put.length > 0 ? { put } : {}) };
     // On the last attempt the words go too, as the failure is thrown (dropTextOnLastFailure).
     if (job.updateData) await job.updateData(next).catch((error: unknown) => log.warn({ err: error }, 'push: progress not recorded'));
     throw new PushRetryError(delivery.retry.length);
   }
-  return { outcome: 'sent', devices: target.devices.length, failed: considered - delivery.sent.length, cleared: delivery.cleared };
+  return { outcome: 'sent', devices: devices.length, failed: devices.filter((device) => !has.has(device.id)).length, cleared: delivery.cleared };
 }
 
 export const pushQueue: QueueDefinition<unknown, PushResult> = {

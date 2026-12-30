@@ -55,3 +55,4 @@ export * from './support.js';
 export * from './adminCrashes.js';
 export * from './adminSystem.js';
 export * from './crash.js';
+export * from './news.js';

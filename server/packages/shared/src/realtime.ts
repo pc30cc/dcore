@@ -99,6 +99,11 @@ export const realtimePayloads = {
   support: z.object({ ticketId: idSchema, at: timeSchema, reply: z.boolean() }),
   /** Broadcast by the worker after a config change. */
   config: z.object({ v: z.number().int().nonnegative() }),
+  /**
+   * On `news:#<publicUid>` alone, to a phone's quiet connection: a push waits
+   * for it (`id` is the push's own); it asks `GET /v1/devices/current/news`.
+   */
+  news: z.object({}),
 } as const;
 
 export type RealtimeEventType = keyof typeof realtimePayloads;
@@ -106,7 +111,7 @@ export const realtimeEventTypes = Object.keys(realtimePayloads) as RealtimeEvent
 export type RealtimePayload<T extends RealtimeEventType> = z.infer<(typeof realtimePayloads)[T]>;
 
 /** Events that are not kept in the channel history (Centrifugo `skip_history`). */
-export const ephemeralEventTypes: ReadonlySet<RealtimeEventType> = new Set(['typing']);
+export const ephemeralEventTypes: ReadonlySet<RealtimeEventType> = new Set(['typing', 'news']);
 
 export interface RealtimeEnvelope<T extends RealtimeEventType = RealtimeEventType> {
   t: T;

@@ -10,6 +10,8 @@ import {
   FakePushSender,
   FakeRealtimePublisher,
   FakeSmsSender,
+  FCM_REST_AFTER,
+  FCM_REST_MS,
   FcmSender,
   GoogleIdTokenError,
   JoseGoogleIdTokenVerifier,
@@ -163,6 +165,59 @@ describe('FCM sender', () => {
       tag: 'c:12',
       visibility: 'PRIVATE',
     });
+  });
+
+  it('stops waiting for a Google nobody can reach, and looks again now and then', async () => {
+    let now = Date.parse('2026-11-06T09:00:00Z');
+    let up = false;
+    let asked = 0;
+    const sender = new FcmSender({
+      account: parseServiceAccount(serviceAccount)!,
+      now: () => now,
+      tokenUrl: 'https://oauth.test/token',
+      apiBase: 'https://fcm.test',
+      fetch: async (url) => {
+        asked += 1;
+        if (!up) throw new TypeError('fetch failed');
+        return String(url).endsWith('/token') ? Response.json({ access_token: 'ya29.test', expires_in: 3_600 }) : Response.json({ name: 'projects/p/messages/1' });
+      },
+    });
+    const payload = pushPayload('like', { total: '1' }, { text: { title: 'a', body: 'b' } });
+    const send = () => sender.send('t', payload);
+    const unreachable = { ok: false, unregistered: false, retryable: true, status: 0 };
+    for (let i = 0; i < FCM_REST_AFTER; i += 1) expect(await send()).toMatchObject(unreachable);
+    expect(asked).toBe(FCM_REST_AFTER);
+    // The next ones answer the same at once, without asking anybody.
+    for (let i = 0; i < 10; i += 1) expect(await send()).toMatchObject(unreachable);
+    expect(asked).toBe(FCM_REST_AFTER);
+    // After the rest exactly one of them looks.
+    now += FCM_REST_MS;
+    await Promise.all([send(), send(), send()]);
+    expect(asked).toBe(FCM_REST_AFTER + 1);
+    now += FCM_REST_MS - 1;
+    await send();
+    expect(asked).toBe(FCM_REST_AFTER + 1);
+    // It is back: the one that looks finds it, and every send after it goes.
+    up = true;
+    now += 1;
+    expect(await send()).toMatchObject({ ok: true });
+    expect(await Promise.all([send(), send()])).toMatchObject([{ ok: true }, { ok: true }]);
+  });
+
+  it('goes on asking a Google that answers, however it answers', async () => {
+    let asked = 0;
+    const sender = new FcmSender({
+      account: parseServiceAccount(serviceAccount)!,
+      tokenUrl: 'https://oauth.test/token',
+      apiBase: 'https://fcm.test',
+      fetch: async (url) => {
+        if (String(url).endsWith('/token')) return Response.json({ access_token: 'ya29.test', expires_in: 3_600 });
+        asked += 1;
+        return new Response('{"error":{"status":"UNAVAILABLE"}}', { status: 503 });
+      },
+    });
+    for (let i = 0; i < 2 * FCM_REST_AFTER; i += 1) await sender.send('t', pushPayload('like', { total: '1' }, { text: { title: 'a', body: 'b' } }));
+    expect(asked).toBe(2 * FCM_REST_AFTER);
   });
 
   it('never throws, and the fake marks dead tokens', async () => {

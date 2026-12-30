@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
 import { campaignSegmentArgs } from '@app/shared';
-import { FakePushSender, FakeRealtimePublisher, IdGenerator, campaignOpenKey, campaignOpenSig, countersOf, createKeys, createPublicIds, jobId, utcDay } from '@app/shared/server';
+import { FakePushSender, FakeRealtimePublisher, IdGenerator, campaignOpenKey, campaignOpenSig, countersOf, createKeys, createPublicIds, jobId, openNews, takeNews, utcDay } from '@app/shared/server';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
@@ -21,7 +21,8 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * withdrawn consents, offers off, other stores, inactive accounts and
  * countries or home cities out of the segment are not; who moved home city
  * after the walk is skipped at send time), sends go once per person per
- * device in their language with the destination and TTL, the per-person
+ * device in their language with the destination and TTL (to a phone that
+ * asks for its pushes itself by that way too), the per-person
  * daily cap holds across campaigns, a cancel stops the next batch, results
  * count who came back from a sample, a lost set of counters ends the
  * campaign as failed without sending again, and no row per recipient is
@@ -126,9 +127,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
   interface Person {
     id: string;
     token: string | null;
+    deviceId: string;
   }
 
-  async function person(options: { status?: number; test?: boolean; consent?: boolean; offers?: boolean; store?: number; country?: string; token?: boolean; locale?: string; withdrawn?: boolean } = {}): Promise<Person> {
+  async function person(options: { status?: number; test?: boolean; consent?: boolean; offers?: boolean; store?: number; country?: string; token?: boolean; news?: number; locale?: string; withdrawn?: boolean } = {}): Promise<Person> {
     const id = ids.nextId();
     const deviceId = ids.nextId();
     seq += 1;
@@ -140,10 +142,11 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     fingerprint.writeUInt32BE(seq, 0);
     const token = options.token === false ? null : `tok-${id}`;
     await db.admin.query(
-      `INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale, push_token, push_token_hash)
-       VALUES ($1, $2, 100, 1, $3, $4, $5, $6, CASE WHEN $6::text IS NULL THEN NULL ELSE sha256(convert_to($6::text, 'UTF8')) END)`,
-      [deviceId, id, options.store ?? 2, fingerprint, options.locale ?? 'en', token],
+      `INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale, push_token, push_token_hash, news)
+       VALUES ($1, $2, 100, 1, $3, $4, $5, $6, CASE WHEN $6::text IS NULL THEN NULL ELSE sha256(convert_to($6::text, 'UTF8')) END, $7)`,
+      [deviceId, id, options.store ?? 2, fingerprint, options.locale ?? 'en', token, options.news ?? 0],
     );
+    if (options.news) await openNews(redis, keys, deviceId);
     await db.admin.query(`INSERT INTO sessions (id, user_id, device_id, expires_at, store, refresh_hash) VALUES ($1, $2, $3, now() + interval '30 days', $4, $5)`, [
       ids.nextId(),
       id,
@@ -154,7 +157,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     if (options.consent !== false) {
       await db.admin.query(`INSERT INTO user_consents (user_id, kind, version, withdrawn_at) VALUES ($1, 6, 1, CASE WHEN $2 THEN now() END)`, [id, options.withdrawn === true]);
     }
-    return { id, token };
+    return { id, token, deviceId };
   }
 
   /** The person's home city (the cell and point are any valid ones). */
@@ -297,6 +300,27 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     // The campaign and one check of the batch, as without cities.
     expect(checked.statements).toBe(2);
     expect(pushesOf(id).map((p) => p.token)).toEqual([stays.token]);
+  });
+
+  it('reaches the phones that ask for their pushes themselves: one without a token too, and one with both by both, as one push', async () => {
+    await fresh();
+    const only = await person({ country: 'SE', token: false, news: 1 });
+    const both = await person({ country: 'SE', news: 1 });
+    await person({ country: 'SE', token: false });
+    const id = await campaign({ store: 2, countries: ['SE'] });
+    expect((await tick()).started).toBe(1);
+    expect(await campaignPrepare(context, { campaignId: id, n: 0 })).toEqual({ outcome: 'prepared', chunks: 1 });
+    expect(await redis.hgetall(keys.campaignCounters(id))).toMatchObject({ targeted: '3', noDevice: '1' });
+    const { result, tally } = await statementCounter.measure(() => campaignSend(context, { campaignId: id }));
+    expect(result).toMatchObject({ outcome: 'sent', popped: 2, sent: 2, devices: 2 });
+    // The campaign and the one check of the batch, as for any campaign.
+    expect(tally.statements).toBe(2);
+    const [alone] = (await takeNews(redis, keys, only.deviceId, undefined, Date.now())).items;
+    expect(alone!.data).toMatchObject({ type: 'offer', campaignId: id, title: 'Hi', body: 'Come back', channel: 'offers' });
+    const [listed] = (await takeNews(redis, keys, both.deviceId, undefined, Date.now())).items;
+    const [byToken, ...more] = pushesOf(id);
+    expect(more).toEqual([]);
+    expect(byToken).toMatchObject({ token: both.token, payload: { kind: 'data', data: listed!.data } });
   });
 
   it('stops at the next batch once cancelled, and never sends again when Valkey lost a campaign', async () => {

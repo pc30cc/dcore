@@ -7,6 +7,7 @@ import { supportCategory } from './codes.js';
 import { CRASH_REPORTS_BOUNDS, CRASH_REPORTS_DEFAULT } from './crash.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
+import { NEWS_BOUNDS, NEWS_SETTINGS_DEFAULT } from './news.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
 import { uiTemplatesConfigSchema } from './templates.js';
@@ -473,6 +474,18 @@ export const appConfigSchemas = {
     per_day: z.number().int().min(CRASH_REPORTS_BOUNDS.perDay.min).max(CRASH_REPORTS_BOUNDS.perDay.max),
     keep_days: z.number().int().min(CRASH_REPORTS_BOUNDS.keepDays.min).max(CRASH_REPORTS_BOUNDS.keepDays.max),
   }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`, `GET /v1/config`
+   * `news`): off puts nothing by and refuses the asking, and pushes go by
+   * FCM alone. `check_minutes`: how often a phone asks; `live`: whether a
+   * phone may keep a quiet connection to be told at once (off: it asks now
+   * and then like the others).
+   */
+  'news.settings': z.strictObject({
+    enabled: z.boolean(),
+    check_minutes: z.number().int().min(NEWS_BOUNDS.checkMinutes.min).max(NEWS_BOUNDS.checkMinutes.max),
+    live: z.boolean(),
+  }),
 } as const;
 
 export type AppConfigKey = keyof typeof appConfigSchemas;
@@ -510,6 +523,7 @@ export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue
   'deck.quality_prior': DECK_QUALITY_PRIOR_DEFAULT,
   // system
   'crash.reports': CRASH_REPORTS_DEFAULT,
+  'news.settings': NEWS_SETTINGS_DEFAULT,
 };
 
 export function isAppConfigKey(key: string): key is AppConfigKey {

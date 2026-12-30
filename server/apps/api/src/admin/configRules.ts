@@ -96,6 +96,8 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
         [['per_day'], ADMIN_CONFIG_BOUNDS.crashReports.perDay],
         [['keep_days'], ADMIN_CONFIG_BOUNDS.crashReports.keepDays],
       ];
+    case 'news.settings':
+      return [[['check_minutes'], ADMIN_CONFIG_BOUNDS.news.checkMinutes]];
     default:
       return [];
   }

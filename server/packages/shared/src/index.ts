@@ -41,3 +41,4 @@ export * from './support.js';
 
 // system
 export * from './crash.js';
+export * from './news.js';

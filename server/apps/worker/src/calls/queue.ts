@@ -1,5 +1,19 @@
 import { isTransientDatabaseError, pushTargetsOf, withTransaction, writeFinishedCall, type FinishedCallRow } from '@app/db';
-import { callEndReason, callEndedBy, callKind, callOutcome, idTime, messageKind, notifyFlags, pushPayload, userChannel, wireTime, realtimeEnvelope } from '@app/shared';
+import {
+  appDrawnPush,
+  callEndReason,
+  callEndedBy,
+  callKind,
+  callOutcome,
+  idTime,
+  messageKind,
+  notifyFlags,
+  pushPayload,
+  userChannel,
+  wireTime,
+  realtimeEnvelope,
+  type PushPayload,
+} from '@app/shared';
 import {
   CALL_RING_MS,
   CONNECT_MAX_MS,
@@ -20,10 +34,14 @@ import {
   missCall,
   noteMessage,
   parseLiveCall,
+  pushId,
   queueFinalize,
   readCall,
   releaseDirectWrites,
+  ringAskers,
+  ringPushIds,
   ringPushStep,
+  ringSlot,
   roomName,
   sideOfIdentity,
   talkSeconds,
@@ -32,12 +50,12 @@ import {
   type CallJobQueue,
   type LifecycleContext,
   type LiveCall,
-  type PushSender,
   type RungDevice,
 } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
-import { countPushes, pushTally, releaseDeadToken } from '../push/deliver.js';
+import { countPushes, deliverPush, noWay, pushTally, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
+import { asks, newsSettingsOf, stopAll, tellQuiet } from '../push/news.js';
 import { firstName, pushLocale, pushOverridesOf } from '../push/texts.js';
 import { dropTextOnLastFailure } from '../queues/push.js';
 import { queueJob } from '../social/jobs.js';
@@ -80,7 +98,9 @@ import { missedCallText } from './texts.js';
  *   and its stop, in that order whatever FCM does (ringPush.lua): a ring is
  *   never sent for a call that already stopped ringing, a stop waits for its
  *   ring in flight, and goes only to the phones that were rung, never to the
- *   one that answered.
+ *   one that answered. A phone that asks for its news itself has the ring in
+ *   its list before FCM is asked, and loses it (or gets the stop in its
+ *   place, when it rings already) at once, whatever FCM is still doing.
  */
 
 export const CALLS_QUEUE = 'calls';
@@ -331,9 +351,9 @@ export async function finalizeJob(job: CallJob, context: JobContext, runtime: Ca
     await job.updateData({ ...data, done });
   }
   if (!done.pushed) {
-    if (call.fake !== 'shadow' && callLineUnreadFor({ outcome: call.outcome }, 'callee') && services.push) {
+    if (call.fake !== 'shadow' && callLineUnreadFor({ outcome: call.outcome }, 'callee')) {
       try {
-        await sendMissedCall(context, services.push, call);
+        await sendMissedCall(context, call);
       } catch (error) {
         if (isTransientDatabaseError(error)) return await databaseLater(job, context, call.id, error);
         throw error;
@@ -385,29 +405,28 @@ async function publishLine(context: JobContext, call: LiveCall): Promise<void> {
 }
 
 /** The missed-call notification to the callee's devices, in each device's language. */
-async function sendMissedCall(context: JobContext, sender: PushSender, call: LiveCall): Promise<void> {
+async function sendMissedCall(context: JobContext, call: LiveCall): Promise<void> {
   const { services, log } = context;
+  const ways = await pushWaysOf(context);
+  if (noWay(ways)) return;
   const target = await pushTargetsOf(services.pg, call.calleeId);
   if (!target || (target.notifyFlags & notifyFlags.code('calls')) === 0) return;
   const previews = (target.notifyFlags & notifyFlags.code('previews')) !== 0;
   const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
-  const tally = pushTally();
-  try {
-    for (const device of target.devices) {
+  const delivery = await deliverPush(context, ways, {
+    userId: call.calleeId,
+    id: pushId(`missed.${call.id}`, call.endedMs ?? call.placedMs + call.ringMs),
+    devices: target.devices,
+    payloadOf: (device) => {
       const locale = pushLocale(device.locale ?? target.locale);
-      const payload = pushPayload(
+      return pushPayload(
         'call_missed',
         { callId: call.id, conversationId: call.matchId },
         { text: missedCallText(locale, call.kind, previews, call.callerName, texts.get(locale)) },
       );
-      const outcome = await sender.send(device.token, payload);
-      tally.add(outcome);
-      if (!outcome.ok && outcome.unregistered) await releaseDeadToken(context, device.id, device.token);
-      else if (!outcome.ok) log.warn({ status: outcome.status, callId: call.id }, 'missed-call push not delivered');
-    }
-  } finally {
-    countPushes(context, tally.ok, tally.failed);
-  }
+    },
+  });
+  if (delivery.retry.length > 0) log.warn({ devices: delivery.retry.length, callId: call.id }, 'missed-call push not delivered');
 }
 
 // ─── The ring and its stop ──────────────────────────────────────────────
@@ -418,17 +437,18 @@ export async function ringPushJob(job: CallJob, context: JobContext, runtime: Ca
   // The reads come before the ring is marked as sending: one that fails (PostgreSQL away a moment) leaves the
   // ring untouched, so the retry still rings; after the mark, nothing left can fail before the stop may go.
   const call = await readCall(redis, services.keys, data.callId);
-  const sender = services.push;
-  const target = call && sender ? await pushTargetsOf(services.pg, call.calleeId) : null;
+  const ways = await pushWaysOf(context);
+  const target = call && !noWay(ways) ? await pushTargetsOf(services.pg, call.calleeId) : null;
+  const devices: PushDevice[] = (target?.devices ?? []).filter((device) => reachable(ways, device));
   const now = runtime.now();
-  const step = await ringPushStep(redis, services.keys, data.callId, 'begin', now);
+  const asking = ways.news.enabled ? devices.filter(asks).map((device) => ({ d: device.id, n: device.news ?? 0 })) : [];
+  const step = await ringPushStep(redis, services.keys, data.callId, 'begin', now, asking);
   if (step.step !== 'go') return { outcome: 'skipped', reason: step.step === 'skip' ? step.reason : step.step };
-  const rung: RungDevice[] = [];
-  const tally = pushTally();
+  const rung: RungDevice[] = devices.flatMap((device) => (ways.sender && device.token !== null ? [{ d: device.id, t: device.token }] : []));
   try {
     // Whatever the callee's `calls` switch says: it silences only the missed-call notification; a match's
     // call consent is what stops calls.
-    if (call && sender && target) {
+    if (call && devices.length > 0) {
       const payload = pushPayload('call_incoming', {
         callId: call.id,
         conversationId: call.matchId,
@@ -438,54 +458,87 @@ export async function ringPushJob(job: CallJob, context: JobContext, runtime: Ca
         ...(data.peerPhotoUrl ? { peerPhotoUrl: data.peerPhotoUrl } : {}),
         expiresAt: wireTime(call.placedMs + CALL_RING_MS),
       });
-      for (const device of target.devices) {
-        rung.push({ d: device.id, t: device.token });
-        const outcome = await sender.send(device.token, payload);
-        tally.add(outcome);
-        if (!outcome.ok && outcome.unregistered) await releaseDeadToken(context, device.id, device.token);
-        else if (!outcome.ok) log.warn({ status: outcome.status, callId: call.id }, 'ring not delivered');
-      }
+      const delivery = await deliverPush(context, ways, {
+        userId: call.calleeId,
+        id: ringPushIds(call.id).ring,
+        devices,
+        payloadOf: () => payload,
+        slot: ringSlot(call.id),
+        expiresMs: call.placedMs + CALL_RING_MS,
+      });
+      if (delivery.retry.length > 0) log.warn({ devices: delivery.retry.length, callId: call.id }, 'ring not delivered');
     }
   } finally {
-    countPushes(context, tally.ok, tally.failed);
     // Whatever happened, the stop may go now: to exactly the devices this ring went to.
     await ringPushStep(redis, services.keys, data.callId, 'done', runtime.now(), rung);
   }
-  return { outcome: 'rung', devices: rung.length };
+  return { outcome: 'rung', devices: devices.length };
 }
 
 export async function ringStopJob(job: CallJob, context: JobContext, runtime: CallRuntime): Promise<CallJobResult> {
   const data = ringStopSchema.parse(job.data);
   const { services, redis, log } = context;
   const now = runtime.now();
+  const payload = pushPayload('call_cancel', { callId: data.callId, reason: data.reason });
   let step = await ringPushStep(redis, services.keys, data.callId, 'stop', now);
+  // The phones that ask for their news hear it now, also while FCM is still busy with the ring.
+  const { askers, put } = await stopInLists(context, data.callId, payload);
   if (step.step === 'wait') {
     if (now - step.sinceMs < RING_SENDING_STALE_MS) return later(job, context, Date.now() + STOP_RECHECK_MS);
     step = await ringPushStep(redis, services.keys, data.callId, 'force', now);
   }
-  if (step.step !== 'send') return { outcome: 'stopped', devices: 0 };
+  if (step.step !== 'send') return { outcome: 'stopped', devices: put.length };
   const sender = services.push;
-  if (!sender) return { outcome: 'stopped', devices: 0 };
+  if (!sender) return { outcome: 'stopped', devices: put.length };
   let devices = step.rung;
   if (!step.known) {
     // The ring's sender went quiet: every device of the callee hears the stop.
     const call = await readCall(redis, services.keys, data.callId);
     const target = call ? await pushTargetsOf(services.pg, call.calleeId) : null;
-    devices = (target?.devices ?? []).map((d) => ({ d: d.id, t: d.token }));
+    devices = (target?.devices ?? []).flatMap((d) => (d.token === null ? [] : [{ d: d.id, t: d.token }]));
   }
-  const payload = pushPayload('call_cancel', { callId: data.callId, reason: data.reason });
+  // To a phone that asks, the stop its list holds: under the same id.
+  const drawn = appDrawnPush(payload, ringPushIds(data.callId).stop);
+  const told = new Set(put);
   const tally = pushTally();
   try {
     for (const device of devices) {
       if (step.answeredDevice && device.d === step.answeredDevice) continue;
-      const outcome = await sender.send(device.t, payload);
+      const outcome = await sender.send(device.t, askers.has(device.d) ? drawn : payload);
       tally.add(outcome);
-      if (!outcome.ok && !outcome.unregistered) log.warn({ status: outcome.status, callId: data.callId }, 'ring stop not delivered');
+      if (outcome.ok) told.add(device.d);
+      else if (!outcome.unregistered) log.warn({ status: outcome.status, callId: data.callId }, 'ring stop not delivered');
     }
   } finally {
     countPushes(context, tally.ok, tally.failed);
   }
-  return { outcome: 'stopped', devices: tally.ok };
+  return { outcome: 'stopped', devices: told.size };
+}
+
+/**
+ * The stop to the phones that ask for their news themselves: the ones the
+ * ring went to that way, and those whose list holds the stop now. Never
+ * throws, so FCM's stop goes out whatever happens here: a ring that is over
+ * is not handed out any more either way (the phone's request looks at the
+ * call), and one that rings ends by its own time.
+ */
+async function stopInLists(context: JobContext, callId: string, payload: PushPayload): Promise<{ askers: Set<string>; put: string[] }> {
+  const { services, redis, log } = context;
+  try {
+    const { devices, answeredDevice } = await ringAskers(redis, services.keys, callId);
+    const askers = new Set(devices.map((device) => device.d));
+    if (devices.length === 0) return { askers, put: [] };
+    const { stop } = ringPushIds(callId);
+    const { put, tell } = await stopAll(context, devices, ringSlot(callId), stop, payload, answeredDevice);
+    if (tell && (await newsSettingsOf(context)).live) {
+      const call = await readCall(redis, services.keys, callId);
+      if (call) await tellQuiet(context, call.calleeId, stop);
+    }
+    return { askers, put };
+  } catch (error) {
+    log.warn({ err: error, callId }, 'ring stop: the phones that ask for their news were not told');
+    return { askers: new Set(), put: [] };
+  }
 }
 
 // ─── The queue ──────────────────────────────────────────────────────────
