@@ -31,43 +31,64 @@ export function WaitingWords({ uid, pieces, seen, faded = false, large = false, 
             })}
           />
         );
-        const read = (key: string) =>
-          readKey(
-            key,
-            group.map((it) => it.mark),
-          );
         return (
-          <Read
-            key={read(String(of))}
-            look={wordKey(uid, of)}
-            onRead={() => seen.add(read(wordKey(uid, of)))}
-            className={cn('grid', large ? 'gap-5 py-6 first:pt-0 last:pb-0' : 'gap-3 rounded-xl bg-muted ps-4 pe-2 pt-2 pb-3', faded && 'opacity-60')}
-          >
-            {group.map((piece, index) => (
-              <WordText
-                key={piece.key}
-                piece={piece}
-                large={large}
-                look={typeof of === 'number' ? voiceKey(uid, of) : undefined}
-                onHeard={typeof of === 'number' ? () => seen.add(read(voiceKey(uid, of))) : undefined}
-                end={index === 0 && refuse}
-              />
-            ))}
-          </Read>
+          <WaitingText
+            key={readKey(
+              String(of),
+              group.map((it) => it.mark),
+            )}
+            uid={uid}
+            of={of}
+            pieces={group}
+            seen={seen}
+            large={large}
+            end={refuse}
+            className={cn(large ? 'gap-5 py-6 first:pt-0 last:pb-0' : 'gap-3 rounded-xl bg-muted ps-4 pe-2 pt-2 pb-3', faded && 'opacity-60')}
+          />
         );
       })}
     </ul>
   );
 }
 
-/** One text, read once its end stood in view: one longer than the screen is scrolled through. */
-function Read({ look, onRead, className, children }: { look: string; onRead: () => void; className?: string; children: ReactNode }) {
-  const end = useRef<HTMLSpanElement>(null);
-  useLookedAt(end, true, onRead);
+/** One of them (its `pieces` are judged together), read once its end stood in view: one longer than the screen is scrolled through. */
+export function WaitingText({
+  as: Tag = 'li',
+  uid,
+  of,
+  pieces,
+  seen,
+  large = false,
+  bare = false,
+  end,
+  className,
+}: {
+  as?: 'li' | 'div';
+  uid: string;
+  of: WordPart;
+  pieces: readonly WordPiece[];
+  seen: Seen;
+  large?: boolean;
+  bare?: boolean;
+  end?: ReactNode;
+  className?: string;
+}) {
+  const foot = useRef<HTMLSpanElement>(null);
+  const voice = typeof of === 'number' ? voiceKey(uid, of) : undefined;
+  const read = (key: string) =>
+    seen.add(
+      readKey(
+        key,
+        pieces.map((it) => it.mark),
+      ),
+    );
+  useLookedAt(foot, true, () => read(wordKey(uid, of)));
   return (
-    <li data-look={look} tabIndex={-1} className={cn('relative scroll-mt-16 scroll-mb-28', className)}>
-      {children}
-      <span ref={end} data-slot="text-end" aria-hidden="true" className="absolute inset-x-0 bottom-0 h-px" />
-    </li>
+    <Tag data-look={wordKey(uid, of)} tabIndex={-1} className={cn('relative grid scroll-mt-16 scroll-mb-28', className)}>
+      {pieces.map((piece, index) => (
+        <WordText key={piece.key} piece={piece} large={large} bare={bare} look={voice} onHeard={voice === undefined ? undefined : () => read(voice)} end={index === 0 && end} />
+      ))}
+      <span ref={foot} data-slot="text-end" aria-hidden="true" className="absolute inset-x-0 bottom-0 h-px" />
+    </Tag>
   );
 }

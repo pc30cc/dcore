@@ -11,8 +11,8 @@ import type { ReasonOption } from './ReasonPicker';
  * Why something is refused: one press on a reason refuses it, since the
  * press can be taken back for ten seconds. The keys 1 to 9 press the first
  * nine (by the key's place, so any keyboard layout works). `children` stand
- * over the reasons: what is refused, or the choice of its parts; until that
- * choice names something (`ready` false) no reason can be pressed.
+ * over the reasons: what is refused, or the choice of its parts; while that
+ * is not made (`ready` false) no reason can be pressed.
  */
 export function ReasonSheet({
   title,
@@ -74,7 +74,7 @@ export function ReasonSheet({
                 type="button"
                 disabled={!ready}
                 onClick={() => onChoose(reason.value)}
-                className="group flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[0.9375rem] leading-6 font-medium transition-colors duration-160 ease-standard hover:bg-destructive-soft hover:text-destructive disabled:pointer-events-none disabled:opacity-45"
+                className="group flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[0.9375rem] leading-6 font-medium transition-[color,background-color,opacity] duration-160 ease-standard hover:bg-destructive-soft hover:text-destructive disabled:pointer-events-none disabled:opacity-45"
               >
                 <span className="min-w-0 flex-1">{reason.label}</span>
                 {keys && index < 9 && <Kbd className="hidden lg:inline-grid">{formatNumber(index + 1, locale)}</Kbd>}

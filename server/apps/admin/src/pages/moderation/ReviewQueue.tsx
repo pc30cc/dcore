@@ -126,7 +126,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
   /** A wide card no taller than what it holds (words that are weighed, not looked through). */
   snug?: boolean;
   bar: (view: UnderReview<T>, ask: (what: W) => void) => { approve?: BarAction | undefined; reject?: BarAction | undefined; note?: ReactNode };
-  sheet?: (item: T, what: W, act: { decide: (press: Press) => void; close: () => void }) => ReactNode;
+  sheet?: (item: T, what: W, act: { seen: Seen; decide: (press: Press) => void; close: () => void }) => ReactNode;
   /** The thing itself, and what is known of it. */
   children: (view: UnderReview<T>, ask: (what: W) => void) => ReactNode;
 }) {
@@ -268,7 +268,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
           )}
         </div>
       )}
-      {asked && sheet?.(asked.item, asked.what, { decide: (it) => decide(asked.item, it), close: () => setAsked(null) })}
+      {asked && sheet?.(asked.item, asked.what, { seen, decide: (it) => decide(asked.item, it), close: () => setAsked(null) })}
     </>
   );
 }

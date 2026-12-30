@@ -149,6 +149,10 @@ describe('the text queue', () => {
     ]);
     expect(within(dialog).getByText('Texts without a tick are approved with the same press.')).toBeTruthy();
     await userEvent.setup().click(ticks[0]!);
+    // It would be accepted now, and nobody has read it yet: it stands in the sheet first.
+    key('Digit1', '1');
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    await look(endOf(within(dialog).getByText('Rain').closest('[data-look]')!));
     key('Digit1', '1');
     expect(await screen.findByText('Text of Person 1 rejected: Contact details or links Person 1 of 1', LIVE)).toBeTruthy();
     expect(posts(api)).toEqual([]);
@@ -160,6 +164,7 @@ describe('the text queue', () => {
     const api = queueApi();
     renderPanel('/moderation/texts', api);
     await screen.findByText('Person 1 of 2', LIVE);
+    await read();
     await userEvent.setup().click(within(texts()[1]!).getByRole('button', { name: 'Reject: A good day' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getAllByRole<HTMLInputElement>('checkbox').map((tick) => tick.checked)).toEqual([false, true]);

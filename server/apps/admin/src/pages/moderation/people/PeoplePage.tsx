@@ -245,7 +245,7 @@ export function PeoplePage() {
         </article>
       )}
       <UndoStrip />
-      {refusing && current && <RefuseSheet user={current.user} what={refusing} rules={rules} onClose={() => setRefusing(null)} onRefuse={(refusal) => press(current, refusing.part, refusal)} />}
+      {refusing && current && <RefuseSheet user={current.user} what={refusing} seen={seen} rules={rules} onClose={() => setRefusing(null)} onRefuse={(refusal) => press(current, refusing.part, refusal)} />}
     </div>
   );
 }

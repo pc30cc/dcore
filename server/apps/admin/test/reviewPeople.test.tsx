@@ -191,9 +191,12 @@ describe('a person judged once', () => {
     const item = reviewed(1, [wordsPart('41')]);
     const { api } = open([item]);
     await card();
+    await look(...words());
     await userEvent.click(screen.getByRole('button', { name: 'Reject: About and Job' }));
     const sheet = within(screen.getByRole('dialog'));
     expect(sheet.getAllByRole<HTMLInputElement>('checkbox').map((it) => it.checked)).toEqual([true, false]);
+    // They were read on the card: the sheet does not say them again.
+    expect(sheet.queryByText('Rain and tea')).toBeNull();
     expect(sheet.getByText(/without a tick are approved/)).toBeTruthy();
     // With nothing ticked no reason can be pressed.
     await userEvent.click(sheet.getAllByRole('checkbox')[0]!);
@@ -202,6 +205,48 @@ describe('a person judged once', () => {
     await userEvent.click(sheet.getByRole('button', { name: /Contact details/ }));
     await leave();
     expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'reject', reason: 'contact_details', pieces: { profile: true } }]]);
+  });
+
+  it('accepts no text unread with a refusal: what has no tick stands in the sheet, to be read and heard there first', async () => {
+    const spoken = { position: 1, promptId: 7, question: { en: 'My voice', fa: 'صدایم' }, answer: null, voice: { durationMs: 10_000, url: 'https://cdn.test/v/1.m4a?exp=1' }, status: 'checking' as const };
+    const item = reviewed(1, [wordsPart('41', { prompts: [...wordsPart('41').prompts, spoken] })]);
+    const { api } = open([item]);
+    await card();
+    await look(words()[0]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Reject: About and Job' }));
+    const dialog = screen.getByRole('dialog');
+    const sheet = within(dialog);
+    const reason = () => sheet.getByRole<HTMLButtonElement>('button', { name: /Contact details/ });
+    // What was read already is not said again; what was not stands there.
+    expect(sheet.queryByText('Tailor')).toBeNull();
+    expect(sheet.getByText('Rain and tea')).toBeTruthy();
+    expect(sheet.getByRole('button', { name: '2 texts not seen yet, 1 voice answer not heard yet' })).toBeTruthy();
+    expect(reason().disabled).toBe(true);
+    key('Digit1');
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    await look(...[...dialog.querySelectorAll('[data-look^="word:"]')].map(endOf));
+    expect(reason().disabled).toBe(true);
+    await userEvent.click(sheet.getByRole('button', { name: '1 voice answer not heard yet' }));
+    expect(document.activeElement).toBe(dialog.querySelector('audio'));
+    endClip(dialog.querySelector('audio')!);
+    expect(sheet.getByText('You have seen it all')).toBeTruthy();
+    expect(reason().disabled).toBe(false);
+    await userEvent.click(reason());
+    await leave();
+    expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'reject', reason: 'contact_details', pieces: { profile: true } }]]);
+  });
+
+  it('asks for no reading of a text that is refused too', async () => {
+    const item = reviewed(1, [wordsPart('41')]);
+    const { api } = open([item]);
+    await card();
+    await userEvent.click(screen.getByRole('button', { name: 'Reject: About and Job' }));
+    const sheet = within(screen.getByRole('dialog'));
+    await userEvent.click(sheet.getByRole('checkbox', { name: 'A good day' }));
+    expect(sheet.queryByText('Rain and tea')).toBeNull();
+    await userEvent.click(sheet.getByRole('button', { name: /Contact details/ }));
+    await leave();
+    expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'reject', reason: 'contact_details', pieces: { profile: true, prompts: [0] } }]]);
   });
 
   it('asks for words written anew to be read, though the former ones were', async () => {

@@ -2,9 +2,10 @@ import type { AdminTextQueueItem } from '@app/shared';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { useRef } from 'react';
 import { LookNote } from '@/components/moderation/LookNote';
+import { RefuseWords } from '@/components/moderation/RefuseWords';
 import { UndoStrip } from '@/components/moderation/UndoStrip';
 import { WaitingWords } from '@/components/moderation/WaitingWords';
-import { RefuseWords, WordText } from '@/components/moderation/Words';
+import { WordText } from '@/components/moderation/Words';
 import { Badge } from '@/components/ui/badge';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -68,10 +69,12 @@ export function TextQueuePage() {
             },
           };
         }}
-        sheet={(item, from, { decide, close }) => (
+        sheet={(item, from, { seen, decide, close }) => (
           <RefuseWords
+            uid={item.user.id}
             name={nameOf(t, item.user)}
-            pieces={wordPieces(item, t, locale)}
+            words={item}
+            seen={seen}
             from={from}
             onClose={close}
             onRefuse={(parts, reason) =>

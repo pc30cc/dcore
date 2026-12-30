@@ -52,18 +52,18 @@ export interface Unseen {
   first: string | null;
 }
 
-type Words = Pick<AdminTextItem, 'about' | 'job' | 'prompts' | 'opener'>;
+export type Words = Pick<AdminTextItem, 'about' | 'job' | 'prompts' | 'opener'>;
 
 /** Of somebody's waiting texts: those not read yet, and the recorded answers not played yet. */
-function unreadOf(uid: string, { about, job, prompts, opener }: Words, seen: (key: string) => boolean): Pick<Unseen, 'words' | 'voices'> {
-  const answers = prompts.filter((prompt) => prompt.status === 'checking');
+function unreadOf(uid: string, { about, job, prompts, opener }: Words, seen: (key: string) => boolean, among: (part: WordPart) => boolean = () => true): Pick<Unseen, 'words' | 'voices'> {
+  const answers = prompts.filter((prompt) => prompt.status === 'checking' && among(prompt.position));
   const parts: { part: WordPart; marks: string[] }[] = [
     { part: 'profile', marks: [about, job].flatMap((it) => (it?.state === 'checking' ? [it.text] : [])) },
     ...answers.map((prompt) => ({ part: prompt.position, marks: [answerMark(prompt)] })),
     { part: 'opener', marks: opener?.status === 'checking' ? [opener.text] : [] },
   ];
   return {
-    words: parts.filter(({ part, marks }) => marks.length > 0 && !seen(readKey(wordKey(uid, part), marks))).map(({ part }) => wordKey(uid, part)),
+    words: parts.filter(({ part, marks }) => marks.length > 0 && among(part) && !seen(readKey(wordKey(uid, part), marks))).map(({ part }) => wordKey(uid, part)),
     voices: answers.filter((prompt) => prompt.voice?.url && !seen(readKey(voiceKey(uid, prompt.position), [answerMark(prompt)]))).map((prompt) => voiceKey(uid, prompt.position)),
   };
 }
@@ -82,9 +82,9 @@ export function unseenOf(uid: string, parts: readonly AdminReviewPart[], seen: (
   return { photos, clip, ...unread, first: photos[0] ?? clip ?? unread.words[0] ?? unread.voices[0] ?? null };
 }
 
-/** The same of the texts alone. */
-export function unseenWords(uid: string, words: Words, seen: (key: string) => boolean): Unseen {
-  const unread = unreadOf(uid, words, seen);
+/** The same of the texts alone (`among`: of some of them). */
+export function unseenWords(uid: string, words: Words, seen: (key: string) => boolean, among?: (part: WordPart) => boolean): Unseen {
+  const unread = unreadOf(uid, words, seen, among);
   return { photos: [], clip: null, ...unread, first: unread.words[0] ?? unread.voices[0] ?? null };
 }
 

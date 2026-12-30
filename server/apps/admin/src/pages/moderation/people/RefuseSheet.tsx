@@ -1,14 +1,15 @@
 import type { AdminReasons, AdminReviewDecision, AdminReviewPerson } from '@app/shared';
 import type { ReactNode } from 'react';
 import { ReasonSheet } from '@/components/moderation/ReasonSheet';
+import { RefuseWords } from '@/components/moderation/RefuseWords';
 import { SendBack, type SendBackDecision } from '@/components/moderation/SendBack';
-import { RefuseWords } from '@/components/moderation/Words';
 import type { MessageKey } from '@/i18n/messages';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber } from '@/lib/format';
 import { faceReasons, photoReasons, videoReasons } from '@/lib/moderation';
-import { refusedPieces, wordPieces } from '@/lib/words';
+import type { Seen } from '@/lib/useSeen';
+import { refusedPieces } from '@/lib/words';
 import type { Pressed, Refusing } from './PersonCard';
 
 /** What a refusal sends, how its part reads on the card, and what the strip of the ten seconds says. */
@@ -25,7 +26,7 @@ const DOOR: readonly SendBackDecision[] = ['needs-changes', 'reject'];
 const reasonKey = (kind: 'photo' | 'face', reason: string) => `reason.${kind}.${reason}` as MessageKey;
 
 /** Over the card: what is refused, and why. Each part asks in its queue's own way. */
-export function RefuseSheet({ user, what, rules, onRefuse, onClose }: { user: AdminReviewPerson; what: Refusing; rules: AdminReasons['photoRules'] | undefined; onRefuse: (refusal: Refusal) => void; onClose: () => void }) {
+export function RefuseSheet({ user, what, seen, rules, onRefuse, onClose }: { user: AdminReviewPerson; what: Refusing; seen: Seen; rules: AdminReasons['photoRules'] | undefined; onRefuse: (refusal: Refusal) => void; onClose: () => void }) {
   const { t, locale } = useI18n();
   const nameOf = (words: typeof t) => user.name ?? words('users.noName');
   const name = nameOf(t);
@@ -33,8 +34,10 @@ export function RefuseSheet({ user, what, rules, onRefuse, onClose }: { user: Ad
   if (what.kind === 'text') {
     return (
       <RefuseWords
+        uid={user.id}
         name={name}
-        pieces={wordPieces(what.part, t, locale)}
+        words={what.part}
+        seen={seen}
         from={what.from}
         onClose={onClose}
         onRefuse={(parts, reason) =>
