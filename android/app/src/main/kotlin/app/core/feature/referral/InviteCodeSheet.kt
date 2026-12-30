@@ -44,6 +44,7 @@ import app.core.ui.components.HelperLine
 import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
+import app.core.ui.components.Unfolding
 import app.core.ui.components.evenLines
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -59,13 +60,13 @@ import java.time.Instant
 fun InviteCodeRow() {
     val graph = LocalAppGraph.current
     val config by graph.config.config.collectAsStateWithLifecycle()
-    if (config?.referral?.enabled != true) return
+    val open = config?.referral?.enabled == true
     val referrals = graph.referrals
     val info by referrals.known.collectAsStateWithLifecycle()
-    LaunchedEffect(referrals) { referrals.mayClaim() }
+    LaunchedEffect(referrals, open) { if (open) referrals.mayClaim() }
     var asking by rememberSaveable { mutableStateOf(false) }
-    // It stays under its own sheet, which still has the good news to show.
-    if (info?.claimUntil?.isAfter(rememberMinuteNow()) == true || asking) {
+    // It stays under its own sheet, which still has something to say: the good news, or that invites were closed meanwhile.
+    Unfolding(open && info?.claimUntil?.isAfter(rememberMinuteNow()) == true || asking) {
         SettingsRow(
             brandString(R.string.invite_code_label),
             icon = InviteIcons.Ticket,

@@ -159,7 +159,6 @@ private fun Coupon(state: CodeState, focused: Boolean, modifier: Modifier) {
     val lit = animateFloatAsState(if (state.saved) 1f else 0f, tween(if (still) Motion.REDUCED_MS else FILL_MS, easing = Motion.Standard), label = "saved")
     val edge = animateColorAsState(if (red) t.colors.error else t.colors.lineStrong, tween(if (still) 0 else Motion.SHORT_MS), label = "edge")
     val words = animateColorAsState(if (red) t.colors.error else t.colors.text, tween(if (still) 0 else Motion.INSTANT_MS), label = "words")
-    val beat = slowDrift(BEAT_MS)
     val before = lettersBefore(state.code)
     BoxWithConstraints(
         modifier.fillMaxWidth().height(CouponLayout.height * LocalDensity.current.fontScale.coerceIn(1f, CouponLayout.TALLER)).drawWithCache {
@@ -194,6 +193,7 @@ private fun Coupon(state: CodeState, focused: Boolean, modifier: Modifier) {
                 if (i == ReferralCodes.LENGTH / 2) Spacer(Modifier.width(CouponLayout.middle))
                 val letter = state.code.getOrNull(i)
                 val next = i == state.code.length && focused && !state.saved
+                val beat = if (next) slowDrift(BEAT_MS) else null
                 Box(
                     Modifier.width(place).fillMaxHeight().drawBehind {
                         if (letter != null) return@drawBehind
@@ -201,7 +201,7 @@ private fun Coupon(state: CodeState, focused: Boolean, modifier: Modifier) {
                         val line = CouponLayout.line.toPx()
                         val y = this.size.height / 2f + CouponLayout.lineLow.toPx()
                         val inset = CouponLayout.lineInset.toPx()
-                        drawLine(if (next) t.colors.primary else t.colors.lineStrong, Offset(inset, y), Offset(this.size.width - inset, y), line, StrokeCap.Round, alpha = if (next) 1f - 0.6f * beat.value else 1f)
+                        drawLine(if (next) t.colors.primary else t.colors.lineStrong, Offset(inset, y), Offset(this.size.width - inset, y), line, StrokeCap.Round, alpha = if (next) 1f - 0.6f * (beat?.value ?: 0f) else 1f)
                     },
                     contentAlignment = Alignment.Center,
                 ) {
