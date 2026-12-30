@@ -24,5 +24,7 @@ export const onlyStore: StoreId | null = stores.length === 1 ? stores[0]! : null
 
 /** The one country the app is for, or null: with one a country is never named, and a place is a province or a city of it. */
 export const onlyCountry: string | null = onlyCountryOf(brand);
+/** How that country's numbers begin, where the panel knows it: every number that signs in is one of them. */
+export const homePrefix: string | null = onlyCountry === 'IR' ? '+98' : null;
 /** Whether the app is for Iran, alone or among others: its provinces and cities are what a place is chosen from. */
 export const inIran: boolean = brand.countries === undefined || brand.countries.includes('IR');

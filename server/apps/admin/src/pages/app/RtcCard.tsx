@@ -8,6 +8,7 @@ import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -16,6 +17,7 @@ import { inDigitsOf, numberInput, typedNumber, useDigitsFollowLocale, wordedProb
 import { appKeys, useRtcSettings } from '@/lib/appSettings';
 import { formatPlain, listOf, regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { onlyCountry } from '@/lib/market';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { isOwner } from '@/lib/session';
@@ -27,7 +29,9 @@ import { SettingsCard } from './SettingsCard';
  * The calls network: the signalling address apps are given (empty: the
  * Hosts page's), the TURN relays with their countries and shared secret
  * (write-only, shown as its fingerprint), the credentials' lifetime and a
- * cap on calls at once. A save names the version it was read at.
+ * cap on calls at once. A save names the version it was read at. Where the
+ * app is for one country no country is named: the relay carries every call,
+ * or those from inside it.
  */
 
 interface RtcBody {
@@ -64,6 +68,10 @@ const codes = (text: string) =>
     .split(/[\s,،]+/)
     .map((code) => code.trim().toUpperCase())
     .filter(Boolean);
+
+/** Whom the relay carries: everybody (no country, or a star), or callers in the countries named. */
+type Relayed = 'all' | 'home';
+const relayedOf = (countries: readonly string[]): Relayed => (countries.length === 0 || countries.includes('*') ? 'all' : 'home');
 
 /** The number fields in `locale`'s digits (after a change of the panel's language). */
 const rtcInDigitsOf = (form: RtcForm, locale: Locale): RtcForm => ({ ...form, ttl: inDigitsOf(form.ttl, locale), maxLive: inDigitsOf(form.maxLive, locale) });
@@ -177,7 +185,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
   }
 
   const served = view.countries.filter((code) => code !== '*');
-  const everyone = view.countries.length === 0 || view.countries.includes('*');
+  const everyone = relayedOf(view.countries) === 'all';
 
   return (
     <SettingsCard
@@ -229,19 +237,34 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
             />
           )}
         </Field>
-        <Field id={`${id}-countries`} label={t('providers.rtc.countries')} hint={t('providers.rtc.countries.all')} error={errors['countries']}>
-          {(control) => (
-            <Input
-              {...control}
-              dir="ltr"
-              autoComplete="off"
-              spellCheck={false}
-              className="font-mono uppercase"
-              value={form.countries}
-              onChange={(event) => update({ ...form, countries: event.target.value })}
+        {onlyCountry !== null ? (
+          <div className="grid content-start gap-2">
+            <span className="text-sm leading-none font-medium" aria-hidden="true">
+              {t('providers.rtc.relayed')}
+            </span>
+            <Segmented<Relayed>
+              label={t('providers.rtc.relayed')}
+              value={relayedOf(codes(form.countries))}
+              options={['all', 'home']}
+              text={(option) => t(option === 'all' ? 'providers.rtc.relayed.all' : 'providers.rtc.relayed.home')}
+              onChange={(relayed) => update({ ...form, countries: relayed === 'all' ? '*' : onlyCountry })}
             />
-          )}
-        </Field>
+          </div>
+        ) : (
+          <Field id={`${id}-countries`} label={t('providers.rtc.countries')} hint={t('providers.rtc.countries.all')} error={errors['countries']}>
+            {(control) => (
+              <Input
+                {...control}
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                className="font-mono uppercase"
+                value={form.countries}
+                onChange={(event) => update({ ...form, countries: event.target.value })}
+              />
+            )}
+          </Field>
+        )}
         <Field id={`${id}-turn`} label={t('providers.rtc.turnUrls')} error={errors['turnUrls']} className="md:col-span-2">
           {(control) => (
             <Textarea {...control} dir="ltr" rows={3} spellCheck={false} className="font-mono text-xs" value={form.turnUrls} onChange={(event) => update({ ...form, turnUrls: event.target.value })} />
@@ -317,7 +340,9 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
         description={
           everyone || served.length === 0
             ? t('providers.rtc.secret.confirm.all')
-            : t('providers.rtc.secret.confirm', { countries: listOf(served.map((code) => regionName(code, locale)), locale) })
+            : onlyCountry !== null
+              ? t('providers.rtc.secret.confirm.home')
+              : t('providers.rtc.secret.confirm', { countries: listOf(served.map((code) => regionName(code, locale)), locale) })
         }
         confirmLabel={t('providers.rtc.secret.remove')}
         destructive

@@ -3,10 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BrandModule from '@/lib/brand';
-import { configList, configSaved, STORED, v } from './appFixtures';
+import { configList, configSaved, providersView, rtcView, STORED, v } from './appFixtures';
 import { announcementOf, announcementSummaryOf, marketer, settingsOf } from './growthFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { statsHandlers } from './statsFixtures';
+import { member, pool, primary } from './storageFixtures';
 
 /**
  * A brand of one language, one store and one country (src/lib/market.ts): a
@@ -97,6 +98,106 @@ describe('a market of one language, one store and one country', () => {
     const numbers = [...STORED['safety.emergency'].numbers['IR']!, { kind: 'helpline', number: '123' }];
     // The country's own, and what somebody the app could not place is offered; another country's stay as they are.
     expect(puts[0]!.body).toEqual({ value: { numbers: { ...STORED['safety.emergency'].numbers, IR: numbers }, fallback: numbers }, baseVersion: v('safety.emergency') });
+  });
+
+  it('asks no country for the sign-in codes and the calls', async () => {
+    const codes: Call[] = [];
+    const calls: Call[] = [];
+    const user = userEvent.setup();
+    signInAs(OWNER);
+    renderPanel(
+      '/app/providers',
+      fakeApi({
+        'GET /v1/admin/providers': () => providersView(),
+        'GET /v1/admin/providers/rtc': () => rtcView(),
+        'GET /v1/admin/config': configList(),
+        'GET /v1/admin/storage': () => pool([primary(), member()]),
+        'PUT /v1/admin/config/auth.sms_routing': configSaved(codes),
+        'PUT /v1/admin/providers/rtc': (call) => {
+          calls.push(call);
+          return rtcView({ version: v('rtc-2'), countries: ['*'] });
+        },
+      }),
+      { locale: 'fa' },
+    );
+    const card = async (title: string) => within((await screen.findByText(title, { selector: '[data-slot="card-title"]' })).closest<HTMLElement>('[data-slot="card"]')!);
+
+    // The services for one kind of number, in their order; what is stored for other numbers stays.
+    const sms = await card('پیامک کد ورود');
+    expect(sms.queryByRole('textbox', { name: 'پیش‌شماره' })).toBeNull();
+    expect(sms.queryByRole('group', { name: 'شماره‌های دیگر' })).toBeNull();
+    const services = within(sms.getByRole('group', { name: 'پیامک کد ورود' }));
+    await user.click(services.getByRole('button', { name: /زودتر امتحان شود/ }));
+    await user.click(sms.getByRole('button', { name: 'ذخیره' }));
+    await waitFor(() => expect(codes).toHaveLength(1));
+    expect(codes[0]!.body).toEqual({
+      value: { routes: [{ prefix: '+98', providers: ['smsir', 'kavenegar'] }], default: STORED['auth.sms_routing'].default },
+      baseVersion: v('auth.sms_routing'),
+    });
+
+    // The relay carries everybody, or those inside the country.
+    const network = await card('شبکه‌ی تماس');
+    expect(network.queryByRole('textbox', { name: 'کشورهای رله' })).toBeNull();
+    expect(network.getByRole('radio', { name: 'تماس‌های داخل ایران' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(network.getByRole('radio', { name: 'همه‌ی تماس‌ها' }));
+    await user.click(network.getByRole('button', { name: 'ذخیره' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).toMatchObject({ countries: ['*'] });
+    expect(screen.queryByText(/کشور/)).toBeNull();
+  });
+
+  it('never leaves the sign-in codes without a service', async () => {
+    const codes: Call[] = [];
+    const user = userEvent.setup();
+    signInAs(OWNER);
+    renderPanel(
+      '/app/providers',
+      fakeApi({
+        'GET /v1/admin/providers': () => providersView(),
+        'GET /v1/admin/providers/rtc': () => rtcView(),
+        'GET /v1/admin/config': configList({ 'auth.sms_routing': { routes: [], default: ['smsir'] } }),
+        'GET /v1/admin/storage': () => pool([primary(), member()]),
+        'PUT /v1/admin/config/auth.sms_routing': configSaved(codes),
+      }),
+      { locale: 'fa' },
+    );
+    const sms = within((await screen.findByText('پیامک کد ورود', { selector: '[data-slot="card-title"]' })).closest<HTMLElement>('[data-slot="card"]')!);
+    await user.click(within(sms.getByRole('group', { name: 'پیامک کد ورود' })).getByRole('button', { name: /^حذف/ }));
+    expect(sms.getByText('هیچ سرویسی انتخاب نشده')).toBeTruthy();
+    await user.click(sms.getByRole('button', { name: 'ذخیره' }));
+    expect(sms.getByText('دست‌کم یک سرویس‌دهنده اضافه کنید.')).toBeTruthy();
+    expect(codes).toHaveLength(0);
+  });
+
+  it('takes a review number the way it is said', async () => {
+    const added: Call[] = [];
+    const user = userEvent.setup();
+    signInAs(OWNER);
+    renderPanel(
+      '/app/config',
+      fakeApi({
+        'GET /v1/admin/config': configList(),
+        'GET /v1/admin/review-accounts': () => ({ items: [], max: 50, codeLength: 6 }),
+        'GET /v1/admin/moderation/profiles': () => ({ items: [], nextCursor: null }),
+        'POST /v1/admin/review-accounts': (call) => {
+          added.push(call);
+          return [201, { items: [{ id: 'a1b2c3d4e5f6', label: 'بازبینی بازار', tail: '89', addedAt: null }], max: 50, codeLength: 6 }];
+        },
+      }),
+      { locale: 'fa' },
+    );
+    const number = await screen.findByRole('textbox', { name: 'شماره‌ی موبایل' });
+    const form = within(number.closest('form')!);
+    await user.type(form.getByRole('textbox', { name: 'برچسب' }), 'بازبینی بازار');
+    await user.type(number, '+۱ ۴۱۵ ۵۵۵ ۰۱۰۰');
+    await user.click(form.getByRole('button', { name: 'افزودن' }));
+    expect(form.getByText('شماره را کامل بنویسید، مثل ۰۹۱۲۳۴۵۶۷۸۹.')).toBeTruthy();
+    expect(added).toHaveLength(0);
+    await user.clear(number);
+    await user.type(number, '۰۹۱۲ ۳۴۵ ۶۷۸۹');
+    await user.click(form.getByRole('button', { name: 'افزودن' }));
+    await waitFor(() => expect(added).toHaveLength(1));
+    expect(added[0]!.body).toMatchObject({ phone: '۰۹۱۲ ۳۴۵ ۶۷۸۹' });
   });
 
   it('counts people by city beside a map of the provinces', async () => {
