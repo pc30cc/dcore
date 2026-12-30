@@ -408,7 +408,12 @@ class LikesViewModel(
         }
     }
 
-    private val LikeOutcome.went: Boolean get() = this is LikeOutcome.Sent || this is LikeOutcome.Matched
+    /** Whether the like is on its way for good. Whatever brings the heart back to its tile is named here, so any other end counts as gone. */
+    private val LikeOutcome.went: Boolean
+        get() = when (this) {
+            is LikeOutcome.OutOfQuota, LikeOutcome.Offline, LikeOutcome.RateLimited, LikeOutcome.CommentRefused, LikeOutcome.Failed -> false
+            else -> true
+        }
 
     /** Pass from the open profile: the like leaves the list. False when no profile was open. */
     fun pass(): Boolean {
