@@ -30,6 +30,10 @@ interface PushState {
     suspend fun tokenlessSince(): Long?
     suspend fun setTokenlessSince(at: Long?)
 
+    /** Whether the server still has to hear what this phone last had to tell it. */
+    suspend fun owed(): Boolean
+    suspend fun setOwed(owed: Boolean)
+
     /** Who the phone is registered for, so a background token rotation can register again without the UI. */
     suspend fun account(): PublicUid?
     suspend fun setAccount(account: PublicUid?)
@@ -55,6 +59,12 @@ class StoredPushState(private val store: SecretStore) : PushState {
         if (at == null) store.remove(TOKENLESS) else store.write(TOKENLESS, at.toString())
     }
 
+    override suspend fun owed(): Boolean = store.read(OWED) != null
+
+    override suspend fun setOwed(owed: Boolean) {
+        if (owed) store.write(OWED, "1") else store.remove(OWED)
+    }
+
     override suspend fun account(): PublicUid? = store.read(ACCOUNT)?.takeIf { it.isNotBlank() }
 
     override suspend fun setAccount(account: PublicUid?) {
@@ -64,6 +74,7 @@ class StoredPushState(private val store: SecretStore) : PushState {
     private companion object {
         const val LAST = "push.lastRegistration"
         const val TOKENLESS = "push.tokenlessSince"
+        const val OWED = "push.owed"
         const val ACCOUNT = "push.account"
     }
 }
@@ -139,7 +150,7 @@ class PushRegistrar(
                 if (state.tokenlessSince() == null) state.setTokenlessSince(clock.nowMillis())
                 scheduleRetry()
                 // Google was the only way, or the server knows this phone by an earlier token and by how it asks: that stands.
-                if (asks == NewsMode.None || last?.asksBesideToken == asks) return@withLock PushResult.RETRY_LATER
+                if (asks == NewsMode.None || last?.asksBesideToken == asks) return@withLock settled(PushResult.RETRY_LATER)
                 tokenless = true
                 null
             }
@@ -154,14 +165,16 @@ class PushRegistrar(
             news = asks,
         )
         val fingerprint = fingerprint(account, update)
-        if (last?.fingerprint == fingerprint) return@withLock if (tokenless) PushResult.RETRY_LATER else PushResult.UNCHANGED
+        if (last?.fingerprint == fingerprint) return@withLock settled(if (tokenless) PushResult.RETRY_LATER else PushResult.UNCHANGED)
+        // Until the server has said that it got it, whatever ends this on the way.
+        state.setOwed(true)
         try {
             api.updateDevice(update)
             state.setLastRegistration(LastRegistration(fingerprint, clock.nowMillis(), asks.takeIf { token != null }))
             // The token is never logged; its digest's first characters tell
             // two registrations apart in a field report.
             diag.info(AREA, "registered ($reason, ${availability.name.lowercase()}, news ${asks.wire}), #${fingerprint.take(6)}")
-            if (tokenless) PushResult.RETRY_LATER else PushResult.REGISTERED
+            settled(if (tokenless) PushResult.RETRY_LATER else PushResult.REGISTERED)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiError.Unauthorized) {
@@ -169,8 +182,26 @@ class PushRegistrar(
         } catch (e: ApiError) {
             diag.warn(AREA, "registration failed ($reason): ${e.code ?: e.javaClass.simpleName}")
             scheduleRetry()
-            PushResult.RETRY_LATER
+            // A refusal is an answer: the same again with every question would only hear it again.
+            if (e is ApiError.Http && e.status < 500) settled(PushResult.RETRY_LATER) else PushResult.RETRY_LATER
         }
+    }
+
+    private suspend fun settled(result: PushResult): PushResult {
+        if (state.owed()) state.setOwed(false)
+        return result
+    }
+
+    /**
+     * Tells the server what it did not get before; free while there is no
+     * such thing. For whoever is about to ask it something: the worker that
+     * repeats a failed registration waits for a network over which Google has
+     * answered. Where none is, nobody else would ever tell the server that
+     * this phone asks for its news, and it puts nothing by for one that did
+     * not say so.
+     */
+    suspend fun tellOwed() {
+        if (state.owed()) sync("owed")
     }
 
     /** FCM handed out a new token: the next sync registers it. */
@@ -204,6 +235,7 @@ class PushRegistrar(
         lock.withLock {
             state.setAccount(null)
             state.setLastRegistration(null)
+            state.setOwed(false)
         }
         try {
             google { transport.deleteToken() }

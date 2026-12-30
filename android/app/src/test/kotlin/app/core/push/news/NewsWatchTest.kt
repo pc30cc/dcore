@@ -9,9 +9,12 @@ import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.testing.MemoryPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +26,7 @@ import java.io.IOException
 import java.time.Instant
 
 /** Which of the two ways runs, how often it asks, and when nothing of it does: for every state of the panel, the person and the phone. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NewsWatchTest {
 
     /** What the phone was told, as it stands. */
@@ -55,7 +59,7 @@ class NewsWatchTest {
 
     /** How long the server takes to hear of a change. */
     private var hearsAfter = 0L
-    private val uptime = Uptime(3, 1_000_000)
+    private var uptime = Uptime(3, 1_000_000)
 
     private val watch = watch(canStayConnected = true)
 
@@ -307,9 +311,70 @@ class NewsWatchTest {
         assertEquals(3, asked)
     }
 
+    /** Opened in a lift: what the person sees in the app once it is connected must not be told to them again after they have left it. */
+    @Test
+    fun whatTheOpeningCouldNotAskIsAskedOnceTheAppIsConnected() = runTest {
+        signedInWith(on)
+        inFront = true
+        answer = { throw ApiError.Network(IOException("offline")) }
+        watch.cameToFront()
+        assertEquals(1, asked)
+        answer = { NewsPage(Instant.EPOCH) }
+        watch.connected()
+        assertEquals(2, asked)
+        watch.leftFront()
+        assertNotNull(memory.awayMillis(uptime))
+
+        // The usual opening: the answer was there before the connection.
+        watch.cameToFront()
+        watch.connected()
+        assertEquals(3, asked)
+        // A line that comes and goes while somebody looks at the app is no reason to ask again.
+        watch.connected()
+        assertEquals(3, asked)
+    }
+
+    /** Busy, or closed for a while: the server says how long, and a connection that is up meanwhile is no reason to come sooner. */
+    @Test
+    fun aServerThatWantsToBeLeftAloneIsNotAskedSoonerForThat() = runTest {
+        signedInWith(on)
+        inFront = true
+        answer = { throw ApiError.Http(503, Problem(503, ProblemCodes.MAINTENANCE, retryAfterSeconds = 120)) }
+        watch.cameToFront()
+        answer = { NewsPage(Instant.EPOCH) }
+        watch.connected()
+        watch.catchUp()
+        assertEquals(1, asked)
+        uptime = uptime.copy(millis = uptime.millis + 120_000)
+        watch.connected()
+        assertEquals(2, asked)
+    }
+
+    /** The question still hangs on a network that led nowhere while the connection stands already. */
+    @Test
+    fun aConnectionThatIsQuickerThanAQuestionWithoutAnAnswerIsNotMissed() = runTest {
+        signedInWith(on)
+        inFront = true
+        val hangs = CompletableDeferred<Unit>()
+        answer = {
+            if (asked == 1) hangs.await()
+            NewsPage(Instant.EPOCH)
+        }
+        launch { watch.cameToFront() }
+        launch { watch.connected() }
+        runCurrent()
+        assertEquals(1, asked)
+        hangs.completeExceptionally(ApiError.Network(IOException("timeout")))
+        runCurrent()
+        assertEquals(2, asked)
+        watch.leftFront()
+        assertNotNull(memory.awayMillis(uptime))
+    }
+
     @Test
     fun nobodyIsAskedForWhileNobodyLooksAtTheApp() = runTest {
         signedInWith(on)
+        watch.connected()
         watch.configured(on.copy(checkMinutes = 30))
         watch.allowedNow()
         watch.catchUp()

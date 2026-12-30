@@ -2,13 +2,20 @@ package app.core.push
 
 import app.core.common.Diag
 import app.core.common.FakeClock
+import app.core.model.DeviceUpdate
 import app.core.model.NewsMode
+import app.core.model.Problem
+import app.core.model.ProblemCodes
 import app.core.net.ApiError
+import app.core.net.ServerApi
 import app.core.storage.MemorySecretStore
 import app.core.testing.ChatApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -107,12 +114,69 @@ class PushRegistrarTest {
         assertEquals(PushResult.RETRY_LATER, registrar.bind("aaaaaaaaaaaaa", "signed in"))
         assertEquals(1, retries)
         transport.fail = false
-        val failing = object : app.core.net.ServerApi by api {
-            override suspend fun updateDevice(update: app.core.model.DeviceUpdate) = throw ApiError.Network(IOException("offline"))
+        val failing = object : ServerApi by api {
+            override suspend fun updateDevice(update: DeviceUpdate) = throw ApiError.Network(IOException("offline"))
         }
         val second = PushRegistrar(failing, transport, StoredPushState(MemorySecretStore()), { true }, "1.0.0", { "fa" }, clock, Diag.Silent) { retries++ }
         second.bind("aaaaaaaaaaaaa", "signed in")
         assertEquals(2, retries)
+    }
+
+    /** The app over a server that may be out of reach or refuse; what the phone keeps ([state]) is the same, so another one is the app started anew. */
+    private fun over(failure: suspend () -> ApiError?): PushRegistrar {
+        val flaky = object : ServerApi by api {
+            override suspend fun updateDevice(update: DeviceUpdate) {
+                failure()?.let { throw it }
+                api.updateDevice(update)
+            }
+        }
+        return PushRegistrar(flaky, transport, state, { enabled }, "1.0.0", { locale }, clock, Diag.Silent, { news }) { retries++ }
+    }
+
+    /** Whoever reaches the server next tells it, once; what it refused or what was taken back meanwhile is not told again. */
+    @Test
+    fun whatTheServerDidNotGetIsOwedUntilItDoes() = runTest {
+        var failure: ApiError? = ApiError.Network(IOException("offline"))
+        news = NewsMode.Checks
+        over { failure }.bind("aaaaaaaaaaaaa", "signed in")
+        assertEquals(0, api.devices.size)
+        failure = null
+        val later = over { failure }
+        later.tellOwed()
+        assertEquals(NewsMode.Checks, api.devices.single().news)
+        later.tellOwed()
+        assertEquals(1, api.devices.size)
+
+        // Chosen while the server was away, and taken back before it was there again.
+        failure = ApiError.Http(503, Problem(503, ProblemCodes.SERVICE_UNAVAILABLE))
+        news = NewsMode.Live
+        later.sync("chosen")
+        news = NewsMode.Checks
+        later.sync("off again")
+        failure = null
+        news = NewsMode.Live
+        later.tellOwed()
+        assertEquals(1, api.devices.size)
+
+        failure = ApiError.Http(429, Problem(429, ProblemCodes.RATE_LIMITED))
+        assertEquals(PushResult.RETRY_LATER, later.sync("chosen"))
+        failure = null
+        later.tellOwed()
+        assertEquals("a refusal is an answer", 1, api.devices.size)
+        assertEquals(PushResult.REGISTERED, later.sync("foreground"))
+        assertEquals(NewsMode.Live, api.devices.last().news)
+    }
+
+    /** The process ends while the server is being told: the next one begins with it. */
+    @Test
+    fun whatWasCutShortIsOwedToo() = runTest {
+        news = NewsMode.Live
+        val process = launch { over { awaitCancellation() }.bind("aaaaaaaaaaaaa", "signed in") }
+        runCurrent()
+        process.cancelAndJoin()
+        assertEquals(0, api.devices.size)
+        over { null }.tellOwed()
+        assertEquals(NewsMode.Live, api.devices.single().news)
     }
 
     @Test

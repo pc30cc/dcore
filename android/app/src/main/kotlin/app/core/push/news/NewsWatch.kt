@@ -64,6 +64,8 @@ class NewsWatch(
     private val readConfig: suspend () -> NewsConfig?,
     /** Tells the server how this phone wants its news from now on. */
     private val register: suspend (reason: String) -> Unit,
+    /** Tells the server once more what it did not hear. */
+    private val tellOwed: suspend () -> Unit = {},
     private val diag: Diag = Diag.Android,
 ) {
     private val settling = Mutex()
@@ -74,6 +76,9 @@ class NewsWatch(
     /** The app, in front since it was last opened, has had an answer: it has everything that was sent until then. */
     @Volatile private var upToDate = false
     private val catchingUp = Mutex()
+
+    /** By the phone's own uptime: until then the server wants to be left alone, as it said when it refused. */
+    @Volatile private var notBefore = 0L
 
     /** From the first moment what the phone knew last: a sheet that comes back after the process was gone finds it as it was. */
     private val _state = MutableStateFlow(now())
@@ -142,12 +147,31 @@ class NewsWatch(
      * is no news once they have left it. Free when it was asked already.
      */
     suspend fun catchUp() {
-        if (upToDate || !inFront() || mode() == NewsMode.None || !catchingUp.tryLock()) return
+        if (!behind() || !catchingUp.tryLock()) return
         try {
-            upToDate = ask() is NewsAnswer.Asked
+            askHere()
         } finally {
             catchingUp.unlock()
         }
+    }
+
+    /**
+     * The app's own connection is up: from here on it hears everything itself.
+     * A question that got no answer before (opened without a network, or on
+     * one that led nowhere) is asked now, or what the person goes on to see in
+     * the app would be told to them again once they have left it.
+     */
+    suspend fun connected() {
+        if (behind()) catchingUp.withLock { if (behind()) askHere() }
+    }
+
+    /** Somebody looks at the app, what waited for this phone has not been answered for yet, and the server may be asked for it. */
+    private fun behind(): Boolean = !upToDate && inFront() && mode() != NewsMode.None && uptime().millis >= notBefore
+
+    private suspend fun askHere() {
+        val answer = ask()
+        upToDate = answer is NewsAnswer.Asked
+        notBefore = if (answer is NewsAnswer.Later) uptime().millis + (answer.seconds ?: 0) * 1_000 else 0
     }
 
     suspend fun leftFront() {
@@ -167,6 +191,8 @@ class NewsWatch(
 
     /** One question, and what its answer means for the ones after it. */
     suspend fun ask(): NewsAnswer {
+        // First, so that what comes from now on is put by for this phone, and told to it at once if it listens.
+        tellOwed()
         val answer = reader.read()
         when (answer) {
             is NewsAnswer.Asked -> if (answer.nextSeconds != memory.pace) {

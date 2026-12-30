@@ -147,6 +147,7 @@ class PushGraph(
             uptime = { Uptime.now(context) },
             readConfig = readNewsConfig,
             register = { reason -> registrar.sync(reason) },
+            tellOwed = registrar::tellOwed,
             diag = diag,
         )
     }
@@ -223,6 +224,10 @@ class PushGraph(
                 scope.launch { news.catchUp() }
                 lookAtGoogle()
             }
+        }
+        // The opening's question may have met no network: with the connection there is one.
+        scope.launch {
+            chat.health.collect { if (it == RealtimeHealth.CONNECTED) news.connected() }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
