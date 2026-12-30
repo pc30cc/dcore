@@ -10,6 +10,7 @@ import {
   type ErrorCode,
 } from '@app/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { scopeOf } from '../src/auth/sessions.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { drawReferralCodes, normalizeReferralCode, REFERRAL_ALPHABET } from '../src/services/referrals.js';
 import { call, migratedDatabase, row, rows, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -172,6 +173,20 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     await setAppConfig(h, 'referral.settings', { ...SETTINGS, enabled: false });
     expect((await claim(await seedUser(h), code)).statusCode).toBe(404);
     await setAppConfig(h, 'referral.settings', SETTINGS);
+  });
+
+  it('takes a code from someone who has not finished signing up: the app asks for it as the last question', async () => {
+    await setAppConfig(h, 'referral.settings', SETTINGS);
+    const inviter = await seedUser(h);
+    const code = await codeOf(inviter);
+    // With the session such an account gets when it signs in.
+    const newcomer = await seedUser(h, { status: 1, scope: scopeOf(1)! });
+    const info = referralInfoSchema.parse((await readInvite(newcomer)).json());
+    expect(info).toMatchObject({ enabled: true, rewards: { invitee: { item: 'boost', quantity: 1 } } });
+    expect(info.claimUntil).toBeDefined();
+    expect((await claim(newcomer, code)).statusCode).toBe(204);
+    expect(await row(db, `SELECT status, refuse_reason FROM referrals WHERE invitee_id = $1`, [newcomer.id])).toEqual({ status: 1, refuse_reason: null });
+    expect(referralInfoSchema.parse((await readInvite(inviter)).json())).toMatchObject({ invited: 1, rewarded: 0, waiting: 1 });
   });
 
   it('accepts a claim from the inviter’s own device and stores it refused (same device), queueing nothing', async () => {
