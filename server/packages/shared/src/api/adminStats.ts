@@ -120,7 +120,7 @@ export const adminStatsLiveSchema = z.object({
       photoWait: z.object({ since: timeSchema.nullable(), alertMinutes: int }).nullable(),
       /** Profile videos waiting for a human; null in a snapshot an older service wrote. */
       videos: statsCappedSchema.nullable(),
-      /** Face checks waiting for a human; absent while the face check is off, and in a snapshot an older service wrote. */
+      /** Face checks waiting for a human; absent while the face check is off and none waits, and in a snapshot an older service wrote. */
       faces: statsCappedSchema.optional(),
       texts: statsCappedSchema,
       reports: statsCappedSchema,
