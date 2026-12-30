@@ -666,9 +666,12 @@ describe('a complaint: the answers', () => {
   });
 
   it('asks for the words first where somebody was threatened', async () => {
-    const { api, user } = await open({ reason: 'threat' });
+    // There are ready words for it, too: a threat is never answered with one press.
+    const texts = { fa: 'کسی را تهدید کردید.', en: 'You threatened somebody.', tr: 'Birini tehdit ettiniz.' };
+    const { api, user } = await open({ reason: 'threat' }, { 'GET /v1/admin/moderation/reasons': () => ({ ...reasons, moderation: [...reasons.moderation.filter((it) => it.reason !== 'threat'), { reason: 'threat', texts }] }) });
     await user.click(await answer('Give a warning'));
-    expect(await screen.findByRole('dialog', { name: 'Give a warning' })).toBeTruthy();
+    const sheet = within(await screen.findByRole('dialog', { name: 'Give a warning' }));
+    expect(sheet.getByLabelText<HTMLTextAreaElement>(/Message to Reported One/).value).toBe(texts.en);
     expect(screen.queryByRole('button', { name: 'Write another message' })).toBeNull();
     await leave();
     expect(posts(api)).toEqual([]);
@@ -686,6 +689,22 @@ describe('a complaint: the answers', () => {
     again();
     await open({ reason: 'threat', otherOpen: [reportSummary('303', { reason: 'threat' })] });
     expect((await decision()).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('has one of the others back that was not closed with it after all', async () => {
+    const { user } = await open(
+      { otherOpen: [reportSummary('303')] },
+      {
+        'GET /v1/admin/reports': () => page([reportSummary(ID), reportSummary('303'), reportSummary('309', { reported: { id: 'p9', name: 'Somebody Else', status: 'active' } })]),
+        [`POST /v1/admin/reports/${ID}/dismiss`]: () => ({ items: [reportSummary(ID, { status: 'dismissed', resolvedAt: AT })] }),
+      },
+    );
+    await user.click((await decision()).getByRole('checkbox', { name: /^Close 1 other report/ }));
+    await user.click(await answer('Do nothing'));
+    await screen.findByText(/Somebody Else/);
+    expect(screen.queryByText(whole(SENTENCE))).toBeNull();
+    await leave();
+    expect(await screen.findByText(whole(SENTENCE))).toBeTruthy();
   });
 
   it('tells the second of two helpers that it was closed already, and does nothing twice', async () => {
