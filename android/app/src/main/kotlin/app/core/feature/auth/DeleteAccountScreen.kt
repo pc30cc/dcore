@@ -1,20 +1,13 @@
 package app.core.feature.auth
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
@@ -28,14 +21,15 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.billing.wireName
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.StepError
 import app.core.feature.onboarding.formatDate
 import app.core.feature.settings.DataExport
+import app.core.feature.settings.PageIcons
 import app.core.feature.settings.SettingsEvent
 import app.core.i18n.brandString
-import app.core.billing.wireName
 import app.core.model.DeletionPreflight
 import app.core.model.StoreSubscriptionNotice
 import app.core.net.ApiError
@@ -43,10 +37,17 @@ import app.core.net.ServerApi
 import app.core.store.Store
 import app.core.ui.components.HelperLine
 import app.core.ui.components.PrimaryButton
+import app.core.ui.components.RowEnd
 import app.core.ui.components.SecondaryButton
-import app.core.ui.components.TextAction
+import app.core.ui.components.SettingsGroup
+import app.core.ui.components.SettingsRow
+import app.core.ui.components.SpotArt
 import app.core.ui.components.overhangingTarget
+import app.core.ui.components.spotHeight
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,8 +56,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** What the delete screen shows and does. */
 data class DeleteAccountUi(
@@ -121,12 +120,12 @@ class DeleteAccountModel(private val api: ServerApi, private val gate: AuthGate,
 }
 
 /**
- * «حسابت رو پاک می‌کنی؟» (m20): what happens, one consequence a row (no one
- * sees the profile from now on; everything comes back by signing in until the
- * date; then it is gone for good; and, while a store subscription renews, that
- * deleting does not cancel it, with «مدیریت اشتراک»), «اول یه نسخه از
- * اطلاعاتم رو بگیر», then «نه، می‌مونم» as the primary button and «حسابم رو
- * پاک کن» as the red outline under it.
+ * «حسابت رو پاک می‌کنی؟» (m20): what happens, in the order it happens (no
+ * one sees the profile from now on; everything comes back by signing in
+ * until the date; then it is gone for good), «اول یه نسخه از اطلاعاتم رو
+ * بگیر» and, while a store subscription renews, that deleting does not
+ * cancel it, with «مدیریت اشتراک»; then «نه، می‌مونم» as the primary button
+ * and «حسابم رو پاک کن» as the red outline under it.
  */
 @Composable
 fun DeleteAccountRoute(onBack: () -> Unit) {
@@ -182,7 +181,6 @@ internal fun managedHere(notice: StoreSubscriptionNotice?, store: Store): Boolea
  * [subscription] says one keeps renewing; [manage] adds its store page
  * when this build's store holds it.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeletePage(
     restoreDate: String,
@@ -199,13 +197,15 @@ fun DeletePage(
     manage: Boolean = true,
 ) {
     val t = AppTheme.template
-    AuthPage(
+    val tints = t.tints
+    StatePage(
         title = brandString(R.string.delete_title),
+        body = brandString(R.string.delete_line),
+        wash = tints.rose,
         onBack = onBack,
-        hero = false,
-        titleTop = PageLayout.titleTopTight,
         snackbar = snackbar,
-        actions = {
+        picture = { SpotArt(AppIcons.Wave, tints.rose, near = AppIcons.Heart, nearTint = tints.violet, far = AppIcons.MessageSolid, farTint = tints.sky, height = spotHeight() * DeleteLayout.PICTURE) },
+        action = {
             PrimaryButton(brandString(R.string.delete_stay), onStay, enabled = !deleting)
             SecondaryButton(
                 brandString(R.string.delete_confirm),
@@ -216,51 +216,56 @@ fun DeletePage(
             )
         },
     ) {
-        Column(Modifier.padding(top = DeleteLayout.rowsTop)) {
-            Consequence(brandString(R.string.delete_now), divider = false)
-            Consequence(brandString(R.string.delete_restore, restoreDate), divider = true)
-            Consequence(brandString(R.string.delete_after), divider = true)
+        StepsCard(
+            listOf(
+                StateStep(PageIcons.EyeOff, brandString(R.string.delete_now_when), brandString(R.string.delete_now), tint = tints.sand),
+                StateStep(AppIcons.Rotate, brandString(R.string.delete_restore_when, restoreDate), brandString(R.string.delete_restore), tint = tints.mint),
+                StateStep(AppIcons.Trash, brandString(R.string.delete_after_when), brandString(R.string.delete_after), tint = tints.rose),
+            ),
+            Modifier.padding(top = StatePageLayout.overCard),
+        )
+        SettingsGroup(Modifier.padding(top = StatePageLayout.betweenCards)) {
+            SettingsRow(
+                brandString(R.string.delete_export),
+                icon = PageIcons.Download,
+                tint = tints.sky,
+                end = RowEnd.None,
+                enabled = !exporting,
+                onClick = onExport,
+            )
             if (subscription) {
-                Column(Modifier.fillMaxWidth()) {
-                    HorizontalDivider(thickness = 1.dp, color = t.colors.line)
-                    FlowRow(
-                        Modifier.padding(vertical = DeleteLayout.rowPad),
-                        horizontalArrangement = Arrangement.spacedBy(DeleteLayout.manageGap),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(brandString(R.string.delete_sub), style = t.type.body, color = t.colors.text)
-                        if (manage) {
-                            Text(brandString(R.string.manage_subscription), style = t.type.link, color = t.colors.primary, modifier = Modifier.overhangingTarget(onManage))
+                SettingsRow(
+                    brandString(R.string.delete_sub),
+                    icon = AppIcons.Crown,
+                    tint = tints.sand,
+                    end = RowEnd.None,
+                    divider = true,
+                    below = if (manage) {
+                        {
+                            Text(
+                                brandString(R.string.manage_subscription),
+                                style = t.type.link,
+                                color = t.colors.primary,
+                                modifier = Modifier.padding(top = DeleteLayout.linkTop, bottom = DeleteLayout.linkBottom).overhangingTarget(onManage),
+                            )
                         }
-                    }
-                }
+                    } else {
+                        null
+                    },
+                )
             }
         }
-        TextAction(
-            brandString(R.string.delete_export),
-            onExport,
-            Modifier.padding(top = DeleteLayout.exportTop).fillMaxWidth(),
-            enabled = !exporting,
-        )
         if (error != null) HelperLine(error, Modifier.padding(top = DeleteLayout.errorTop), error = true)
     }
 }
 
-/** One consequence: `--type-body` in `--text`, 13 dp above and below, a `--line` between rows. */
-@Composable
-private fun Consequence(text: String, divider: Boolean) {
-    val t = AppTheme.template
-    Column(Modifier.fillMaxWidth()) {
-        if (divider) HorizontalDivider(thickness = 1.dp, color = t.colors.line)
-        Text(text, style = t.type.body, color = t.colors.text, modifier = Modifier.padding(vertical = DeleteLayout.rowPad))
-    }
-}
-
 private object DeleteLayout {
-    val rowsTop: Dp = 20.dp
-    val rowPad: Dp = 13.dp
-    val exportTop: Dp = 10.dp
-    val buttonGap: Dp = 10.dp
-    val errorTop: Dp = 10.dp
-    val manageGap: Dp = 6.dp
+    /** The picture is small here: what happens next is what the page is for. */
+    const val PICTURE = 0.66f
+    val buttonGap: Dp = 8.dp
+    val errorTop: Dp = 12.dp
+
+    /** The link under the subscription's line (its 48 dp target overhangs these). */
+    val linkTop: Dp = 4.dp
+    val linkBottom: Dp = 4.dp
 }

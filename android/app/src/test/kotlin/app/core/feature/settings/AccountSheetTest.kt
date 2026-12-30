@@ -52,6 +52,8 @@ class AccountSheetTest {
         show("+989121234567")
         compose.onAllNodes(hasText(signInLabel("+989121234567", AppLanguage.EN))).assertCountEquals(1)
         compose.onNode(hasText("Phone number")).performSemanticsAction(SemanticsActions.OnClick)
+        // The sheet slides away first, then the page opens.
+        compose.waitForIdle()
         assertEquals(listOf("phone"), calls)
     }
 

@@ -2,32 +2,33 @@
 
 package app.core.feature.safety
 
-import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,34 +46,42 @@ import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.chat.rememberMinuteNow
 import app.core.feature.chat.rememberToday
+import app.core.feature.support.ListPage
+import app.core.feature.support.Look
+import app.core.feature.support.PageMiddle
+import app.core.feature.support.StandTints
+import app.core.feature.support.SupportLayout
 import app.core.i18n.brandString
 import app.core.model.AppealStatus
 import app.core.model.Id
 import app.core.model.ModerationAction
 import app.core.model.ModerationKind
-import app.core.net.ApiError
 import app.core.model.ProblemCodes
+import app.core.net.ApiError
 import app.core.net.ServerApi
-import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.EmptyState
 import app.core.ui.components.HelperLine
-import app.core.ui.components.PagePhotoBox
-import app.core.ui.components.PushedAppBar
+import app.core.ui.components.IconTile
+import app.core.ui.components.LocalSheetClose
+import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SheetBody
-import app.core.ui.components.TextAction
+import app.core.ui.components.SkeletonLine
+import app.core.ui.components.SkeletonTile
+import app.core.ui.components.evenLines
 import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import java.time.Instant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 /** The account's warnings, suspensions and bans, as the page shows them. */
 data class StandingState(
@@ -160,9 +169,9 @@ fun StandingRoute(onBack: () -> Unit) {
 
 /**
  * The page: each action as a card (what it is, from when and until when,
- * the reason written for the person, where its appeal stands), the newest
- * first, with «اعتراض» while it can take one; nothing at all reads as an
- * account in good standing.
+ * the reason written for the person as a quote, where its appeal stands),
+ * the newest first, with «اعتراض» while it can take one; nothing at all
+ * reads as an account in good standing.
  */
 @Composable
 fun StandingScreen(
@@ -173,41 +182,33 @@ fun StandingScreen(
     onSentShown: () -> Unit = {},
     now: Instant = rememberMinuteNow(),
 ) {
-    val t = AppTheme.template
     var appealing by rememberSaveable { mutableStateOf<String?>(null) }
-    // The appeal went (or there is nothing left to appeal): its sheet closes.
-    LaunchedEffect(state.sent) {
-        if (state.sent != null) {
-            if (state.sent == appealing) appealing = null
-            onSentShown()
-        }
-    }
-    PagePhotoBox(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.standing_title)) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.loaded && !state.failed -> SkeletonStanding()
-                    !state.loaded -> StandingPane(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.support_load_failed),
-                        action = brandString(R.string.action_try_again),
-                        onAction = onRetry,
-                    )
-                    state.items.isEmpty() -> StandingPane(
-                        title = brandString(R.string.standing_good_title),
-                        body = brandString(R.string.standing_good_body),
-                        photo = R.drawable.empty_views,
-                    )
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = StandingLayout.listTop, bottom = StandingLayout.listBottom),
-                        verticalArrangement = Arrangement.spacedBy(StandingLayout.gap),
-                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                    ) {
-                        items(state.items, key = { it.id }) { action ->
-                            ActionCard(action, now, onAppeal = { appealing = action.id })
-                        }
-                    }
-                }
+    val scroll = rememberScrollState()
+    ListPage(
+        title = brandString(R.string.standing_title),
+        loaded = state.loaded,
+        failed = state.failed,
+        offline = state.offline,
+        onBack = onBack,
+        onRetry = onRetry,
+        waiting = { WaitingAction() },
+        under = { scroll.value > 0 },
+    ) {
+        if (state.items.isEmpty()) {
+            PageMiddle {
+                EmptyState(title = brandString(R.string.standing_good_title), body = brandString(R.string.standing_good_body), photo = R.drawable.empty_views)
+            }
+        } else {
+            // A few at the most: no need for a lazy list.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .navigationBarsPadding()
+                    .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
+                verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
+            ) {
+                for (action in state.items) key(action.id) { ActionCard(action, now, onAppeal = { appealing = action.id }) }
             }
         }
     }
@@ -218,12 +219,14 @@ fun StandingScreen(
         var tried by remember(appealing) { mutableStateOf(false) }
         AppealSheet(
             sending = state.sending,
+            sent = state.sent == action.id,
             failure = state.appealFailed?.takeIf { tried },
             onDismiss = { if (!state.sending) appealing = null },
             onSend = { body ->
                 tried = true
                 onAppeal(action.id, body)
             },
+            onSent = onSentShown,
         )
     }
 }
@@ -243,42 +246,92 @@ private fun ActionCard(action: ModerationAction, now: Instant, onAppeal: () -> U
         },
     )
     val ended = action.endsAt?.let { !it.isAfter(now) } == true
+    val over = ended || action.revokedAt != null
     val dates = buildList {
         add(brandString(R.string.standing_since, day(action.startsAt)))
-        action.endsAt?.let { add(brandString(if (ended) R.string.standing_ended else R.string.standing_until, day(it))) }
+        // One that was taken back runs until no day.
+        action.endsAt?.takeIf { action.revokedAt == null }?.let { add(brandString(if (ended) R.string.standing_ended else R.string.standing_until, day(it))) }
     }.joinToString(" · ")
-    val status = when {
-        action.revokedAt != null -> brandString(R.string.standing_lifted)
-        action.appeal?.status == AppealStatus.Open -> brandString(R.string.standing_appeal_open)
-        action.appeal?.status == AppealStatus.Upheld -> brandString(R.string.standing_appeal_upheld)
-        action.appeal?.status == AppealStatus.Overturned -> brandString(R.string.standing_appeal_overturned)
-        else -> null
+    val tint = when {
+        over -> StandTints.over
+        action.kind == ModerationKind.Warning -> t.tints.sand
+        else -> t.tints.rose
     }
     Column(
         Modifier
             .fillMaxWidth()
             .templateCard(RoundedCornerShape(t.radii.card))
             .padding(StandingLayout.cardPad),
-        verticalArrangement = Arrangement.spacedBy(StandingLayout.lineGap),
+        verticalArrangement = Arrangement.spacedBy(StandingLayout.gap),
     ) {
-        Text(kind, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.semantics { heading() })
-        Text(dates, style = t.type.bodySm, color = t.colors.text3)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            IconTile(if (action.kind == ModerationKind.Warning) AppIcons.ShieldAlert else AppIcons.Lock, tint, size = SupportLayout.tile)
+            Column(Modifier.weight(1f)) {
+                Text(kind, style = t.type.h3, color = t.colors.text, modifier = Modifier.semantics { heading() })
+                Text(dates, style = t.type.bodySm, color = t.colors.text3)
+            }
+        }
         if (action.reasonText.isNotBlank()) {
-            Text(action.reasonText, style = t.type.body.copy(textDirection = TextDirection.Content), color = t.colors.text)
+            Text(
+                action.reasonText,
+                style = t.type.body.copy(textDirection = TextDirection.Content).evenLines(),
+                color = t.colors.text,
+                modifier = Modifier.fillMaxWidth().background(t.colors.surface2, RoundedCornerShape(t.radii.tile)).padding(StandingLayout.quotePad),
+            )
         }
-        status?.let { Text(it, style = t.type.bodySm, color = t.colors.text2) }
+        appealNews(action)?.let { (words, look) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StandingLayout.newsGap)) {
+                Icon(look.icon, contentDescription = null, tint = look.tint.ink, modifier = Modifier.size(StandingLayout.newsIcon))
+                Text(words, style = t.type.bodySm.evenLines(), color = t.colors.text2)
+            }
+        }
         action.appeal?.decisionText?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = t.type.bodySm.copy(textDirection = TextDirection.Content), color = t.colors.text2)
+            Text(it, style = t.type.bodySm.copy(textDirection = TextDirection.Content).evenLines(), color = t.colors.text2)
         }
-        if (action.appealable(now)) TextAction(brandString(R.string.standing_appeal), onAppeal)
+        if (action.appealable(now)) SecondaryButton(brandString(R.string.standing_appeal), onAppeal, medium = true)
     }
 }
 
-/** «اعتراض»: a text up to the server's 2000 characters, sent once; the sheet stays while it is on its way. */
+/** One of them before it is read, as shapes. */
 @Composable
-private fun AppealSheet(sending: Boolean, failure: AppealFailure?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+private fun WaitingAction() {
+    val t = AppTheme.template
+    Column(
+        Modifier.fillMaxWidth().templateCard(RoundedCornerShape(t.radii.card)).padding(StandingLayout.cardPad),
+        verticalArrangement = Arrangement.spacedBy(StandingLayout.gap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            SkeletonTile(SupportLayout.tile)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SkeletonLine(StandingLayout.waitKind)
+                SkeletonLine(StandingLayout.waitDates, height = SupportLayout.waitSmall)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(StandingLayout.waitReason).skeleton(RoundedCornerShape(t.radii.tile)))
+        SkeletonLine(StandingLayout.waitNews, height = SupportLayout.waitSmall)
+    }
+}
+
+/** Where the action's appeal stands, or that the team took the action back; null while there is nothing to say. */
+@Composable
+private fun appealNews(action: ModerationAction): Pair<String, Look>? {
+    val tints = AppTheme.template.tints
+    return when {
+        action.revokedAt != null -> brandString(R.string.standing_lifted) to Look(AppIcons.CheckBold, tints.mint)
+        action.appeal?.status == AppealStatus.Open -> brandString(R.string.standing_appeal_open) to Look(AppIcons.Clock, tints.sand)
+        action.appeal?.status == AppealStatus.Upheld -> brandString(R.string.standing_appeal_upheld) to Look(AppIcons.Lock, tints.rose)
+        action.appeal?.status == AppealStatus.Overturned -> brandString(R.string.standing_appeal_overturned) to Look(AppIcons.CheckBold, tints.mint)
+        else -> null
+    }
+}
+
+/** «اعتراض»: a text up to the server's 2000 characters, sent once; the sheet stays while it is on its way and leaves once it is [sent] (or there is nothing left to appeal). */
+@Composable
+private fun AppealSheet(sending: Boolean, sent: Boolean, failure: AppealFailure?, onDismiss: () -> Unit, onSend: (String) -> Unit, onSent: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !sending) {
+        val close = LocalSheetClose.current
+        LaunchedEffect(sent) { if (sent) close(onSent) }
         SheetBody(
             title = brandString(R.string.standing_appeal_title),
             action = brandString(R.string.restricted_appeal_send),
@@ -298,36 +351,20 @@ private fun AppealSheet(sending: Boolean, failure: AppealFailure?, onDismiss: ()
     }
 }
 
-@Composable
-private fun StandingPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
-    }
-}
-
-@Composable
-private fun SkeletonStanding() {
-    val t = AppTheme.template
-    val loading = brandString(R.string.standing_title)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Space.gutter, end = Space.gutter, top = StandingLayout.listTop)
-            .clearAndSetSemantics { contentDescription = loading },
-    ) {
-        Box(Modifier.fillMaxWidth().height(StandingLayout.skeleton).skeleton(RoundedCornerShape(t.radii.card)))
-    }
-}
-
 private const val APPEAL_MAX = 2000
 
 /** The page's layout on the design's phone (dp). */
-internal object StandingLayout {
-    val listTop = 8.dp
-    val listBottom = 16.dp
-    val gap = 12.dp
+private object StandingLayout {
     val cardPad = 16.dp
-    val lineGap = 4.dp
-    val skeleton = 160.dp
+    val gap = 12.dp
+    val quotePad = 12.dp
+    val newsGap = 8.dp
+    val newsIcon = 16.dp
     val errorTop = 8.dp
+
+    /** The shapes on a card that is not here yet. */
+    val waitKind = 76.dp
+    val waitDates = 108.dp
+    val waitReason = 50.dp
+    val waitNews = 148.dp
 }

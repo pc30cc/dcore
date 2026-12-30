@@ -52,4 +52,6 @@
     <string name="settings_version">نسخه‌ی %1$s</string>
     <string name="a11y_range_from">%1$s، از %2$s</string>
     <string name="a11y_range_to">%1$s، تا %2$s</string>
+    <string name="licences_show">دیدن متن مجوز</string>
+    <string name="licences_hide">بستن متن مجوز</string>
 </resources>

@@ -9,7 +9,6 @@
     <string name="support_status_open">Yanıt bekleniyor</string>
     <string name="support_status_answered">Yanıtlandı</string>
     <string name="support_status_closed">Kapandı</string>
-    <string name="support_row_meta">%1$s, %2$s</string>
     <string name="support_unread">Yeni yanıt</string>
     <string name="support_topic">Konu</string>
     <string name="support_subject">Başlık (isteğe bağlı)</string>
@@ -103,4 +102,51 @@
     <string name="help_topic_privacy">Gizlilik</string>
     <string name="help_topic_sign_in">Giriş</string>
     <string name="help_topic_other">Diğer</string>
+    <!-- The help page: what is asked at its top, the questions to start with, and the team at its end. -->
+    <string name="help_ask">Nasıl yardımcı olalım?</string>
+    <string name="help_start">Buradan başla</string>
+    <string name="help_write">Buradan yaz. Ekibimiz yanıtlar.</string>
+    <string name="support_received">Mesajın bize ulaştı. Cevabı buraya gelir.</string>
+    <!-- The safety page (its older words are with the chat's) -->
+    <string name="safety_hero">Sen her buluşmadan önemlisin</string>
+    <string name="safety_danger">Tehlikede misin? Hemen ara</string>
+    <string name="safety_danger_line">Bir numaraya dokun, telefonun arama ekranı açılsın.</string>
+    <string name="safety_call">Ara</string>
+    <string name="safety_kind_social">Sosyal acil hat</string>
+    <string name="safety_tip_public_title">Kalabalık bir yer</string>
+    <string name="safety_tip_friend_title">Biri bilsin</string>
+    <string name="safety_tip_money_title">Para gönderme</string>
+    <string name="safety_tip_rush_title">Acele etme</string>
+    <string name="safety_tip_rush">Niyeti ciddi olan fotoğraf için baskı yapmaz, bir haftada evlilik sözü vermez.</string>
+    <string name="safety_tip_photo_title">Özel fotoğraf gönderme</string>
+    <string name="safety_tip_photo">Yalnızca başka yerde görsen de üzülmeyeceğin şeyi gönder.</string>
+    <string name="safety_tip_leave_title">İstediğin an kalk git</string>
+    <string name="safety_adults">Yalnızca 18 yaş üstü için. Biri daha küçük görünüyorsa bildir.</string>
+    <string name="safety_team_title">Biz buradayız</string>
+    <string name="safety_team_line">Seni endişelendiren her şeyi bize yaz.</string>
+    <string name="safety_plan_preview">Ona bu gider</string>
+    <!-- «اگه کسی تهدیدت کرد»: for someone being blackmailed -->
+    <string name="threat_title">Biri seni tehdit ederse</string>
+    <string name="threat_teaser">Fotoğrafla, parayla ya da itibarınla mı? Adım adım ne yapacağın burada.</string>
+    <string name="threat_hero">Yalnız değilsin</string>
+    <string name="threat_hero_line">Bu senin suçun değil ve bir çıkış yolu var.</string>
+    <string name="threat_team_title">Önce bize söyle</string>
+    <string name="threat_team_line">Ne olduğunu yaz. Birlikte ilerleyelim.</string>
+    <string name="threat_pay_title">Ne para ne yeni fotoğraf</string>
+    <string name="threat_pay_line">Bir kez alan daha fazlasını ister. Cevap vermek zorunda da değilsin.</string>
+    <string name="threat_keep_title">Her şeyi sakla</string>
+    <string name="threat_keep_line">Mesajların, numaranın ve verdiği hesabın ekran görüntüsünü al. Hiçbir şeyi silme.</string>
+    <string name="threat_report_title">Bildir, sonra engelle</string>
+    <string name="threat_report_line">Sohbet menüsünden. Mesajların bir kopyası ekibimizde kalır ve kimin bildirdiğini asla öğrenmez.</string>
+    <string name="threat_hide_title">Profilini gizle</string>
+    <string name="threat_hide_line">Sen istemedikçe kimseye gösterilmez. Sohbetlerin sürer.</string>
+    <string name="threat_hide">Şimdi gizle</string>
+    <string name="threat_hidden">Profilin gizli</string>
+    <string name="threat_show_again">Yeniden göster</string>
+    <string name="threat_police_title">Siber polise haber ver</string>
+    <string name="threat_police_line">Böyle tehdit etmek suçtur. Her gün bununla uğraşırlar.</string>
+    <string name="threat_police_call">%1$s ara</string>
+    <string name="threat_police_site">Siber polis sitesi</string>
+    <string name="threat_promise">Sözümüz</string>
+    <string name="threat_promise_line">Ailene asla ulaşmayız ve seni tehdit eden kişiye bize yazdığını söylemeyiz.</string>
 </resources>

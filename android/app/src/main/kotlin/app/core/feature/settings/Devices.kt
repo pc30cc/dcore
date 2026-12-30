@@ -1,21 +1,23 @@
 package app.core.feature.settings
 
-import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -23,32 +25,38 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.R
+import app.core.feature.auth.thisPhone
 import app.core.feature.card.isolate
 import app.core.i18n.brandString
-import app.core.feature.auth.thisPhone
 import app.core.model.Id
 import app.core.model.ProblemCodes
 import app.core.model.SignedInDevice
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBottomSheet
+import app.core.ui.components.FailedState
+import app.core.ui.components.FoldingRows
+import app.core.ui.components.IconTile
+import app.core.ui.components.QuietAction
 import app.core.ui.components.SheetBody
-import app.core.ui.components.TextAction
+import app.core.ui.components.SkeletonLine
+import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.SkeletonTile
+import app.core.ui.components.evenLines
+import app.core.ui.components.rowLine
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Space
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 /** What went wrong with the list or a sign-out. */
-enum class DevicesProblem(@StringRes val text: Int) {
-    Offline(R.string.error_offline),
-    ReadFailed(R.string.devices_read_failed),
-    EndFailed(R.string.devices_end_failed),
-}
+enum class DevicesProblem { Offline, ReadFailed, EndFailed }
 
 data class DevicesUi(
     /** The devices, this one first; null until read. */
@@ -128,46 +136,93 @@ internal fun DevicesSheet(
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.devices_title), body = brandString(R.string.devices_body)) {
             val devices = state.devices
-            devices?.forEachIndexed { index, device ->
-                if (index > 0) HorizontalDivider(color = t.colors.line)
-                DeviceRow(device, lastUsed, busy = state.ending == device.id, enabled = state.ending == null, onSignOut = { onSignOut(device) })
-            }
-            if (devices == null && state.loading) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            SkeletonSwap(loading = devices == null && state.problem == null, skeleton = { WaitingDevices() }) {
+                if (devices == null) {
+                    FailedState(offline = state.problem == DevicesProblem.Offline, onRetry = onRetry)
+                } else {
+                    Column {
+                        FoldingRows(devices, id = { it.id }) { device, first, going ->
+                            DeviceRow(device, lastUsed, busy = going || state.ending == device.id, enabled = state.ending == null, divider = !first, onSignOut = { onSignOut(device) })
+                        }
+                        if (state.problem != null) {
+                            Text(
+                                brandString(if (state.problem == DevicesProblem.Offline) R.string.error_offline else R.string.devices_end_failed),
+                                style = t.type.bodySm,
+                                color = t.colors.error,
+                                modifier = Modifier.padding(vertical = Space.sm).semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
                 }
-            }
-            state.problem?.let { problem ->
-                Text(
-                    brandString(problem.text),
-                    style = t.type.bodySm,
-                    color = t.colors.text2,
-                    modifier = Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                if (devices == null) TextAction(brandString(R.string.action_try_again), onRetry)
             }
         }
     }
 }
 
+/** A phone: this one in the app's colour, with a word that it is; any other with when it was last used, and the way out of it. */
 @Composable
-private fun DeviceRow(device: SignedInDevice, lastUsed: @Composable (Instant) -> String, busy: Boolean, enabled: Boolean, onSignOut: () -> Unit) {
+private fun DeviceRow(
+    device: SignedInDevice,
+    lastUsed: @Composable (Instant) -> String,
+    busy: Boolean,
+    enabled: Boolean,
+    divider: Boolean,
+    onSignOut: () -> Unit,
+) {
     val t = AppTheme.template
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (divider) Modifier.rowLine(t.colors.line, DevicesLayout.tile + Space.md) else Modifier)
+            .heightIn(min = DevicesLayout.row)
+            .padding(vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        IconTile(PageIcons.Phone, if (device.current) t.tints.violet else t.tints.sky, size = DevicesLayout.tile)
         Column(Modifier.weight(1f)) {
-            Text(deviceName(device), style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Its whole name, on two lines where the letters are large: it is what a phone is known by.
+            Text(deviceName(device), style = t.type.bodyStrong.evenLines(), color = t.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 if (device.current) brandString(R.string.devices_this) else brandString(R.string.devices_last_used, lastUsed(device.lastUsedAt)),
-                style = t.type.bodySm,
-                color = if (device.current) t.colors.primary else t.colors.text2,
+                style = t.type.bodySm.evenLines(),
+                color = if (device.current) t.colors.primary else t.colors.text3,
             )
         }
         when {
-            device.current -> Unit
-            busy -> CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.padding(horizontal = 12.dp).size(20.dp))
-            else -> TextAction(brandString(R.string.devices_sign_out), onSignOut, enabled = enabled)
+            device.current -> Icon(AppIcons.CheckBold, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(DevicesLayout.mark))
+            busy -> CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.padding(horizontal = Space.md).size(DevicesLayout.mark))
+            else -> QuietAction(brandString(R.string.devices_sign_out), onSignOut, enabled = enabled)
         }
     }
+}
+
+/** The list before it is read: two phones. */
+@Composable
+private fun WaitingDevices() {
+    val waiting = brandString(R.string.devices_title)
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = waiting }) {
+        repeat(2) {
+            Row(
+                Modifier.fillMaxWidth().height(DevicesLayout.row),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                SkeletonTile(DevicesLayout.tile)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    SkeletonLine(140.dp)
+                    SkeletonLine(96.dp, height = 12.dp)
+                }
+            }
+        }
+    }
+}
+
+/** The sheet on the design's phone (dp). */
+private object DevicesLayout {
+    val row = 72.dp
+    val tile = 44.dp
+    val mark = 20.dp
 }
 
 /** The phone as it names itself, its first letter upper case ("samsung SM-S921B"), or «یه گوشی دیگه». */

@@ -9,7 +9,6 @@
     <string name="support_status_open">منتظر جواب</string>
     <string name="support_status_answered">جواب داده شد</string>
     <string name="support_status_closed">بسته شد</string>
-    <string name="support_row_meta">%1$s، %2$s</string>
     <string name="support_unread">جواب تازه</string>
     <string name="support_topic">موضوع</string>
     <string name="support_subject">عنوان (اختیاری)</string>
@@ -42,10 +41,10 @@
     <string name="support_category_bug">مشکل در اپ</string>
     <string name="support_category_privacy">حریم خصوصی و اطلاعاتم</string>
     <string name="support_category_feedback">پیشنهاد و نظر</string>
-    <string name="support_category_other">موضوعی دیگر</string>
+    <string name="support_category_other">یه موضوع دیگه</string>
 
     <!-- The reports this account filed (Settings → Help): they name nobody. -->
-    <string name="my_reports_title">گزارش‌هایم</string>
+    <string name="my_reports_title">گزارش‌هام</string>
     <string name="my_reports_state_open">در حال بررسی</string>
     <string name="my_reports_state_actioned">اقدام شد</string>
     <string name="my_reports_state_reviewed">بررسی شد</string>
@@ -56,18 +55,18 @@
     <string name="my_reports_empty_title">هنوز کسی رو گزارش نکردی</string>
     <string name="my_reports_empty_body">اگه کسی اذیتت کرد، از پروفایلش یا گفتگوتون گزارشش کن.</string>
     <string name="my_reports_private">به کسی که گزارشش کردی هیچ‌وقت گفته نمی‌شه کی گزارشش داده.</string>
-    <string name="my_reports_reviewed_note">«بررسی شد» یعنی این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی بلاکش کنی.</string>
+    <string name="my_reports_reviewed_note">«بررسی شد» یعنی این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی مسدودش کنی.</string>
 
     <!-- The people this account blocked (Settings → Privacy) -->
-    <string name="blocked_title">بلاک‌شده‌ها</string>
-    <string name="blocked_row_meta">بلاک شده %1$s</string>
-    <string name="blocked_unblock">آنبلاک</string>
-    <string name="blocked_confirm_title">%1$s رو آنبلاک کنی؟</string>
+    <string name="blocked_title">مسدودشده‌ها</string>
+    <string name="blocked_row_meta">از %1$s</string>
+    <string name="blocked_unblock">رفع مسدودی</string>
+    <string name="blocked_confirm_title">مسدودی %1$s رو برمی‌داری؟</string>
     <string name="blocked_confirm_body">اگه مچ نشده بودید، ممکنه دوباره همدیگه رو ببینید. گفتگوی تموم‌شده برنمی‌گرده.</string>
-    <string name="blocked_empty_title">کسی رو بلاک نکردی</string>
-    <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی بلاکش کنی.</string>
-    <string name="blocked_note">وقتی کسی رو بلاک یا آنبلاک می‌کنی، بهش خبر داده نمی‌شه.</string>
-    <string name="blocked_unblock_failed">آنبلاک نشد. دوباره امتحان کن.</string>
+    <string name="blocked_empty_title">کسی رو مسدود نکردی</string>
+    <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی مسدودش کنی.</string>
+    <string name="blocked_note">از مسدود شدن یا رفعش خبردار نمی‌شن.</string>
+    <string name="blocked_unblock_failed">مسدودیش برداشته نشد. دوباره امتحان کن.</string>
     <string name="standing_title">وضعیت حساب</string>
     <string name="standing_good_title">حسابت مشکلی نداره</string>
     <string name="standing_good_body">اگه تیم ما هشدار یا محدودیتی بده، با دلیلش اینجا نشون داده می‌شه.</string>
@@ -98,9 +97,56 @@
     <string name="help_topic_profile">پروفایل</string>
     <string name="help_topic_matching">آشنایی</string>
     <string name="help_topic_chat_calls">گفتگو و تماس</string>
-    <string name="help_topic_safety">امنیت</string>
+    <string name="help_topic_safety">ایمنی</string>
     <string name="help_topic_subscriptions">اشتراک</string>
     <string name="help_topic_privacy">حریم خصوصی</string>
     <string name="help_topic_sign_in">ورود</string>
-    <string name="help_topic_other">سایر</string>
+    <string name="help_topic_other">بقیه‌ی سؤال‌ها</string>
+    <!-- The help page: what is asked at its top, the questions to start with, and the team at its end. -->
+    <string name="help_ask">چطور کمکت کنیم؟</string>
+    <string name="help_start">از این‌ها شروع کن</string>
+    <string name="help_write">همین‌جا برامون بنویس. تیم ما جوابت رو می‌ده.</string>
+    <string name="support_received">پیامت به دستمون رسید. جوابش همین‌جا میاد.</string>
+    <!-- The safety page (its older words are with the chat's) -->
+    <string name="safety_hero">تو از هر قراری مهم‌تری</string>
+    <string name="safety_danger">در خطری؟ همین حالا زنگ بزن</string>
+    <string name="safety_danger_line">روی هر شماره بزن تا شماره‌گیر گوشیت باز بشه.</string>
+    <string name="safety_call">زنگ بزن</string>
+    <string name="safety_kind_social">اورژانس اجتماعی</string>
+    <string name="safety_tip_public_title">جای شلوغ، نه خلوت</string>
+    <string name="safety_tip_friend_title">یه نفر بدونه</string>
+    <string name="safety_tip_money_title">پول نفرست</string>
+    <string name="safety_tip_rush_title">عجله نکن</string>
+    <string name="safety_tip_rush">کسی که قصدش جدیه برای عکس فشار نمیاره و یه‌هفته‌ای قول ازدواج نمی‌ده.</string>
+    <string name="safety_tip_photo_title">عکس خصوصی نفرست</string>
+    <string name="safety_tip_photo">فقط چیزی رو بفرست که اگه جای دیگه‌ای هم دیدیش، ناراحت نشی.</string>
+    <string name="safety_tip_leave_title">هر وقت خواستی برو</string>
+    <string name="safety_adults">اینجا فقط برای بالای ۱۸ ساله‌هاست. اگه کسی کم‌سن‌تر بود، گزارشش کن.</string>
+    <string name="safety_team_title">ما هستیم</string>
+    <string name="safety_team_line">هر چیزی نگرانت کرده برامون بنویس.</string>
+    <string name="safety_plan_preview">این براش فرستاده می‌شه</string>
+    <!-- «اگه کسی تهدیدت کرد»: for someone being blackmailed -->
+    <string name="threat_title">اگه کسی تهدیدت کرد</string>
+    <string name="threat_teaser">با عکس، پول یا آبرو؟ قدم‌به‌قدم بگیم چی کار کنی.</string>
+    <string name="threat_hero">تنها نیستی</string>
+    <string name="threat_hero_line">تقصیر تو نیست و این ماجرا راه داره.</string>
+    <string name="threat_team_title">اول به خودمون بگو</string>
+    <string name="threat_team_line">بنویس چی شده. با هم جلو می‌ریم.</string>
+    <string name="threat_pay_title">نه پول بده، نه عکس تازه</string>
+    <string name="threat_pay_line">کسی که یه بار بگیره، بیشتر می‌خواد. لازم هم نیست جوابش رو بدی.</string>
+    <string name="threat_keep_title">همه‌چی رو نگه دار</string>
+    <string name="threat_keep_line">از پیام‌ها و شماره و حسابی که داده عکس بگیر. هیچی رو پاک نکن.</string>
+    <string name="threat_report_title">گزارشش کن، بعد مسدودش کن</string>
+    <string name="threat_report_line">از منوی گفتگوتون. یه نسخه از پیام‌ها پیش تیم ما می‌مونه و هیچ‌وقت نمی‌فهمه کی گزارشش کرده.</string>
+    <string name="threat_hide_title">پروفایلت رو پنهان کن</string>
+    <string name="threat_hide_line">تا خودت نخوای به کسی نشون داده نمی‌شه. گفتگوهات سر جاشونن.</string>
+    <string name="threat_hide">همین حالا پنهانش کن</string>
+    <string name="threat_hidden">پروفایلت پنهانه</string>
+    <string name="threat_show_again">دوباره نشونش بده</string>
+    <string name="threat_police_title">به پلیس فتا خبر بده</string>
+    <string name="threat_police_line">تهدید و باج‌گیری جرمه و کار هر روزشون همینه.</string>
+    <string name="threat_police_call">زنگ به %1$s</string>
+    <string name="threat_police_site">سایت پلیس فتا</string>
+    <string name="threat_promise">قول ما</string>
+    <string name="threat_promise_line">هیچ‌وقت با خونواده‌ت تماس نمی‌گیریم و به کسی که تهدیدت کرده نمی‌گیم به ما نوشتی.</string>
 </resources>

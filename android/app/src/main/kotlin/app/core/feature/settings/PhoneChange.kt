@@ -34,6 +34,7 @@ import app.core.feature.auth.OtpState
 import app.core.feature.auth.OtpSteps
 import app.core.feature.auth.PhoneNumbers
 import app.core.feature.auth.defaultCountry
+import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLocales
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -216,8 +217,9 @@ class PhoneChangeModel(
 /**
  * «شماره‌ی موبایل», over Settings: the number page (its title and one line
  * saying the new number replaces the old one for signing in, or is added),
- * then the code page; back from the code goes to the number, back from the
- * number closes. Closes by itself once the number is kept.
+ * then the code page, both as sign-in shows them, photograph and all; back
+ * from the code goes to the number, back from the number closes. Closes by
+ * itself once the number is kept.
  */
 @Composable
 fun PhoneChangeRoute(onBack: () -> Unit) {
@@ -263,7 +265,7 @@ fun PhoneChangeRoute(onBack: () -> Unit) {
         label = "phoneChange",
     ) { onCode ->
         if (onCode) {
-            CodePage(state.otp, model, language, success = state.success, hero = false)
+            CodePage(state.otp, model, language, success = state.success, hero = false, opening = StepOpening(brandString(R.string.auth_code_kicker), R.drawable.signup_code))
         } else {
             NumberPage(
                 otp = state.otp,
@@ -273,6 +275,7 @@ fun PhoneChangeRoute(onBack: () -> Unit) {
                 lead = brandString(if (state.current != null) R.string.phone_change_lead else R.string.phone_add_lead),
                 onBack = onBack,
                 hero = false,
+                opening = StepOpening(brandString(if (state.current != null) R.string.phone_change_kicker else R.string.phone_add_kicker), R.drawable.signup_phone),
             )
         }
     }

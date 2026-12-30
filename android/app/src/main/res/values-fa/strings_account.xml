@@ -51,13 +51,15 @@
     <string name="settings_notify_previews">نمایش اسم و متن پیام</string>
     <string name="settings_notify_previews_about">خاموش باشه، اعلان فقط می‌گه یه چیز تازه داری؛ روی صفحه‌ی قفل هم.</string>
     <string name="settings_notifications_offers">پیشنهادها</string>
+    <string name="settings_notify_blocked">اعلان‌ها توی گوشیت خاموشه</string>
+    <string name="settings_notify_blocked_line">هیچ‌کدوم از این‌ها بهت نمی‌رسه. بزن تا روشنشون کنی.</string>
     <string name="settings_privacy">حریم خصوصی و ایمنی</string>
     <string name="settings_account">حساب</string>
     <string name="settings_help">کمک و پشتیبانی</string>
     <string name="settings_legal">قوانین و حریم خصوصی</string>
     <string name="settings_restore_purchases">بازیابی خریدها</string>
     <string name="settings_delete">حذف حساب</string>
-    <string name="settings_incognito">حالت ناشناس</string>
+    <string name="settings_incognito">حالت نامرئی</string>
     <string name="settings_show_online">آنلاین بودنم دیده بشه</string>
     <string name="settings_snooze">توقف موقت پروفایل</string>
     <string name="settings_snooze_about">تا روشنه پروفایلت به کسی نشون داده نمی‌شه؛ گفتگوهات ادامه دارن.</string>
@@ -78,6 +80,8 @@
     <string name="google_unlink_needs_phone">اول یه شماره‌ی موبایل اضافه کن تا بتونی وارد بشی.</string>
     <string name="google_link_no_account">روی این گوشی حساب گوگلی نیست.</string>
     <string name="google_link_failed">نشد. دوباره امتحان کن.</string>
+    <string name="phone_change_kicker">شماره‌ی تازه، همون حساب</string>
+    <string name="phone_add_kicker">یه راه دیگه برای ورود</string>
     <string name="phone_change_title">شماره‌ی جدیدت چنده؟</string>
     <string name="phone_change_lead">یه کد براش می‌فرستیم. وقتی تأییدش کنی، از این به بعد با این شماره وارد می‌شی، نه شماره‌ی قبلی.</string>
     <string name="phone_add_lead">یه کد براش می‌فرستیم. وقتی تأییدش کنی، با این شماره هم می‌تونی وارد شی.</string>
@@ -92,9 +96,9 @@
     <string name="manage_subscription">مدیریت اشتراک</string>
 
     <string name="delete_title">حسابت رو پاک می‌کنی؟</string>
-    <string name="delete_now">از همین الان کسی پروفایلت رو نمی‌بینه و مچ‌ها و گفتگوهات بسته می‌شن.</string>
-    <string name="delete_restore">تا %1$s با یه ورود ساده همه‌چی برمی‌گرده.</string>
-    <string name="delete_after">بعدش عکس‌ها، پیام‌ها و اطلاعاتت برای همیشه پاک می‌شن.</string>
+    <string name="delete_now">کسی پروفایلت رو نمی‌بینه و مچ‌ها و گفتگوهات بسته می‌شن.</string>
+    <string name="delete_restore">با یه ورود ساده همه‌چی برمی‌گرده.</string>
+    <string name="delete_after">عکس‌ها، پیام‌ها و اطلاعاتت برای همیشه پاک می‌شن.</string>
     <string name="delete_sub">اشتراکت خودکار لغو نمی‌شه.</string>
     <string name="delete_export">اول یه نسخه از اطلاعاتم رو بگیر</string>
     <string name="delete_stay">نه، می‌مونم</string>
@@ -137,10 +141,10 @@
     <string name="units_imperial">مایل و فوت</string>
     <string name="settings_location_home">شهر من</string>
     <string name="settings_location_none">انتخاب نشده</string>
-    <string name="settings_location_finding">در حال پیدا کردن جات…</string>
+    <string name="settings_location_finding">داریم جات رو پیدا می‌کنیم…</string>
     <string name="settings_location_pick">انتخاب شهر</string>
-    <string name="settings_location_pick_hint">شهری که خودت انتخاب می‌کنی، هفته‌ای یک بار عوض می‌شه.</string>
-    <string name="settings_location_weekly">شهرت رو هفته‌ای یک بار می‌تونی خودت عوض کنی. به‌جاش از جای خودت استفاده کن.</string>
+    <string name="settings_location_pick_hint">شهرت رو هفته‌ای یه بار می‌تونی خودت عوض کنی.</string>
+    <string name="settings_location_weekly">شهرت رو هفته‌ای یه بار می‌تونی خودت عوض کنی. فعلاً از جای خودت استفاده کن.</string>
     <string name="settings_location_wait">یه دقیقه صبر کن و دوباره امتحان کن.</string>
     <string name="settings_location_travel_value">در سفر: %1$s</string>
     <string name="settings_travel_start">سفر به یه شهر دیگه</string>
@@ -185,12 +189,13 @@
     <string name="invite_reward_both">هر دوتون %1$s می‌گیرید</string>
     <string name="invite_reward_each">تو %1$s می‌گیری، دوستت %2$s</string>
     <string name="invite_reward_you">برای هر دوستی که بیاد %1$s می‌گیری</string>
-    <string name="invite_how">لینکت رو بفرست. وقتی دوستت با این لینک عضو بشه و پروفایلش تأیید بشه، جایزه برای هر دوتون اضافه می‌شه.</string>
-    <string name="invite_share">فرستادن لینک</string>
+    <!-- In place of the number when the reward is a single one: «یه بوست». -->
+    <string name="invite_reward_single">یه</string>
+    <string name="invite_share">دعوتت رو بفرست</string>
     <string name="invite_copy">کپی لینک</string>
     <string name="invite_copied">کپی شد</string>
     <string name="invite_share_title">دعوت از یه دوست</string>
-    <string name="invite_share_text">تو هم بیا: %1$s</string>
+    <string name="invite_share_text">یه اپ خوب برای آشنایی پیدا کردم. تو هم بیا: %1$s\nکد دعوتم: %2$s</string>
     <string name="invite_joined">دوستانی که اومدن</string>
     <string name="invite_rewarded">جایزه‌های گرفته‌شده</string>
     <string name="invite_code_label">کد دعوت داری؟</string>
@@ -199,8 +204,7 @@
     <string name="invite_code_unknown">این کد درست نیست.</string>
     <string name="invite_code_self">این کد خودته.</string>
     <string name="invite_claimed">کد ثبت شد. جایزه‌ت بعد از تأیید پروفایلت میاد.</string>
-    <string name="invite_closed">الان دعوت باز نیست.</string>
-    <string name="invite_retry">دوباره امتحان کن</string>
+    <string name="invite_closed">دعوت فعلاً بسته‌ست</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">ویدیو</string>
     <string name="edit_video_add">یه ویدیوی کوتاه بذار</string>
@@ -246,9 +250,36 @@
     <string name="devices_last_used">آخرین استفاده: %1$s</string>
     <string name="devices_sign_out">خارج کن</string>
     <string name="devices_unknown">یه گوشی دیگه</string>
-    <string name="devices_confirm_title">از %1$s خارج بشی؟</string>
+    <string name="devices_confirm_title">از %1$s خارج می‌شی؟</string>
     <string name="devices_confirm_body">حسابت روی اون گوشی بسته می‌شه و برای ورود دوباره کد می‌خواد.</string>
     <string name="devices_keep">بمونه</string>
-    <string name="devices_read_failed">فهرست دستگاه‌ها باز نشد.</string>
     <string name="devices_end_failed">خارج نشد. یه بار دیگه امتحان کن.</string>
+    <string name="settings_incognito_about">فقط کسایی که لایکشون کردی می‌بیننت.</string>
+    <!-- The template row's value while it follows the phone's dark mode. -->
+    <string name="settings_template_phone">مثل گوشی</string>
+    <string name="delete_line">هنوز می‌تونی نظرت رو عوض کنی.</string>
+    <string name="delete_now_when">از همین الان</string>
+    <string name="delete_restore_when">تا %1$s</string>
+    <string name="delete_after_when">بعدش</string>
+    <!-- The pages of an account that is not in: a review, a restriction, a deletion. -->
+    <string name="review_step_sent">پروفایلت به دستمون رسید</string>
+    <string name="review_step_look">داریم نگاهش می‌کنیم</string>
+    <string name="review_step_look_line">یه نفر از تیم ما عکس‌ها و نوشته‌هات رو می‌بینه.</string>
+    <string name="review_step_open">تأیید که شد، کشف برات باز می‌شه</string>
+    <string name="review_step_open_line">جوابش همین‌جا میاد.</string>
+    <string name="review_fuller">پروفایلت رو کامل‌تر کن</string>
+    <string name="review_still">هنوز داریم نگاهش می‌کنیم. یه کم دیگه سر بزن.</string>
+    <string name="state_step_done">انجام شد</string>
+    <string name="state_step_now">الان</string>
+    <string name="state_step_next">بعدش</string>
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
+    <plurals name="restore_days_left">
+        <item quantity="one">%1$s روز مونده</item>
+        <item quantity="other">%1$s روز مونده</item>
+    </plurals>
+    <string name="invite_when">وقتی یه دوست با دعوت تو بیاد و پروفایلش تأیید بشه.</string>
+    <string name="invite_your_code">کد تو</string>
+    <string name="invite_copy_code">کپی کردن کد</string>
+    <string name="invite_code_until">تا %1$s وقت داری ثبتش کنی.</string>
+    <string name="invite_closed_line">هر وقت دوباره باز بشه، کارت دعوتت همین‌جاست.</string>
 </resources>

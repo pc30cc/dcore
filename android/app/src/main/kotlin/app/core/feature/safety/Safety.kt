@@ -31,12 +31,16 @@ import java.util.Locale
  * reminder is a local notification.
  */
 object EmergencyNumbers {
+    /** Iran's social emergency line («اورژانس اجتماعی»): someone hurt or threatened by a person they know. */
+    const val SOCIAL_EMERGENCY_IR = "123"
+
     /** The app's own list, used where the panel's has nothing for the country. */
     val builtIn = SafetyConfig(
         numbers = mapOf(
             "IR" to listOf(
                 EmergencyNumber(EmergencyKind.Police, "110"),
                 EmergencyNumber(EmergencyKind.Ambulance, "115"),
+                EmergencyNumber(EmergencyKind.Helpline, SOCIAL_EMERGENCY_IR),
                 EmergencyNumber(EmergencyKind.Fire, "125"),
             ),
             "TR" to listOf(EmergencyNumber(EmergencyKind.Emergency, "112")),

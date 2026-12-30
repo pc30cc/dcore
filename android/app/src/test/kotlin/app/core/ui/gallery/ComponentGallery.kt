@@ -658,7 +658,7 @@ object ComponentGallery {
         val account = p("حساب", "Account")
         val languageRow = p("زبان", "Language")
         val persian = p("فارسی", "Persian")
-        val incognito = p("حالت ناشناس", "Incognito")
+        val incognito = p("حالت نامرئی", "Incognito")
         val mahsa = p("مهسا", "Mahsa")
         val typing = p("داره می‌نویسه…", "typing…")
         val now = p("الان", "now")

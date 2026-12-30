@@ -1,8 +1,10 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,15 +32,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -46,47 +55,58 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.offset
 import app.core.R
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
+import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.insetShadow
-import androidx.compose.runtime.getValue
 
 /**
- * A field's frame: `--surface-field`, the 1 dp `--field-line` at rest; when
- * focused a 2 dp `--primary-ring` border and nothing else (no halo); in
- * error a 2 dp `--error` border.
+ * A field's frame: calm at rest, a soft fill (`--surface-2`) with nothing
+ * around it. As it takes the focus a 2 dp `--primary-ring` comes in over its
+ * edge, in error a 2 dp `--error` one.
  */
 @Composable
 fun Modifier.fieldFrame(radius: Dp, focused: Boolean, error: Boolean, clear: Boolean = false): Modifier {
     val t = AppTheme.template
-    val shape = RoundedCornerShape(radius)
-    return this
-        // [clear]: on a sheet of glass, glass itself.
-        .background(if (clear) t.colors.surfaceField.copy(alpha = 0.56f) else t.colors.surfaceField, shape)
-        .then(
-            when {
-                error -> Modifier.border(2.dp, t.colors.error, shape)
-                focused -> Modifier.border(2.dp, t.paints.primaryRing, shape)
-                else -> Modifier.insetShadow(shape, t.shadows.fieldLine)
-            },
-        )
+    val ring = animateFloatAsState(
+        if (focused || error) 1f else 0f,
+        tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard),
+        label = "field ring",
+    )
+    // [clear]: on a sheet of glass, glass itself.
+    val fill = if (clear) t.colors.surfaceField.copy(alpha = 0.56f) else t.colors.surface2
+    val edge = if (error) SolidColor(t.colors.error) else t.paints.primaryRing
+    return drawBehind {
+        drawRoundRect(fill, cornerRadius = CornerRadius(radius.toPx()))
+        val shown = ring.value
+        if (shown > 0f) {
+            val line = 2.dp.toPx()
+            drawRoundRect(
+                edge,
+                topLeft = Offset(line / 2f, line / 2f),
+                size = Size(size.width - line, size.height - line),
+                cornerRadius = CornerRadius((radius.toPx() - line / 2f).coerceAtLeast(0f)),
+                alpha = shown,
+                style = Stroke(line),
+            )
+        }
+    }
 }
 
 /** A helper or error line under a field: `--type-body-sm`, `--text-3` (or `--error`); never an icon. */
@@ -95,10 +115,10 @@ fun HelperLine(text: String, modifier: Modifier = Modifier, error: Boolean = fal
     val t = AppTheme.template
     // An error is announced as it appears (a live region); a hint is read with its field.
     val live = if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
-    Text(text, style = t.type.bodySm, color = if (error) t.colors.error else t.colors.text3, modifier = modifier.then(live))
+    Text(text, style = t.type.bodySm.evenLines(), color = if (error) t.colors.error else t.colors.text3, modifier = modifier.then(live))
 }
 
-/** The clear button inside a field: a 36 dp `--surface-2` disc with a 16 dp ✕, 48 dp to touch. */
+/** The clear button inside a field: a 28 dp `--surface-3` disc with a 14 dp ✕, 48 dp to touch. */
 @Composable
 private fun ClearButton(onClick: () -> Unit) {
     val t = AppTheme.template
@@ -111,17 +131,36 @@ private fun ClearButton(onClick: () -> Unit) {
             .semantics { contentDescription = clear },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(36.dp).background(t.colors.surface2, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.Close, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(16.dp))
+        Box(Modifier.size(28.dp).background(t.colors.surface3, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Close, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(14.dp))
         }
+    }
+}
+
+/** From this share of its limit on, a field says how much is written. */
+private const val NEAR_LIMIT = 0.8f
+
+/**
+ * How much of a field's [limit] is written («۱۸ / ۲۰»), once it is worth
+ * knowing: near the limit, or over it (a text kept from an older, longer
+ * limit), where it turns to `--error`.
+ */
+@Composable
+private fun LimitCounter(written: Int, limit: Int, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val language = screenLanguage()
+    val ms = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.SHORT_MS
+    AnimatedVisibility(written >= limit * NEAR_LIMIT, modifier, enter = fadeIn(tween(ms)), exit = fadeOut(tween(ms))) {
+        Text(Numerals.digits("$written / $limit", language), style = t.type.bodySm, color = if (written > limit) t.colors.error else t.colors.text3)
     }
 }
 
 /**
  * A text field: 60 dp, `--r-field`; its label above (`--type-section`,
  * `--text-2`); the value in `--type-field`, the placeholder in `--text-3`;
- * the counter («۴ / ۲۰») or, when [clearable], the clear button at the
- * end; a helper or the error under it. The caret is `--caret`.
+ * when [clearable], the clear button at the end; a helper or the error under
+ * it, and near [maxLength] the count at their end (never where it is not
+ * [counted]: a search). The caret is `--caret`.
  */
 @Composable
 fun AppTextField(
@@ -142,9 +181,11 @@ fun AppTextField(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     /** On a sheet of glass: the field lets it through. */
     clear: Boolean = false,
+    counted: Boolean = true,
+    /** What the field is for, drawn at its start (a search's glass). */
+    icon: ImageVector? = null,
 ) {
     val t = AppTheme.template
-    val language = screenLanguage()
     val focused by interactionSource.collectIsFocusedAsState()
     val isError = error != null
     val textStyle = t.type.field.copy(color = t.colors.text).let { style ->
@@ -194,37 +235,49 @@ fun AppTextField(
                         .padding(start = 18.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (icon != null) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (focused) t.colors.primary else t.colors.text3,
+                            modifier = Modifier.padding(end = 12.dp).size(20.dp),
+                        )
+                    }
                     Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                         if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = t.type.fieldPlaceholder, color = if (clear) t.colors.text.copy(alpha = 0.72f) else t.colors.text3, maxLines = 1)
+                            Text(
+                                placeholder,
+                                style = t.type.fieldPlaceholder,
+                                color = if (clear) t.colors.text.copy(alpha = 0.72f) else t.colors.text3,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         inner()
                     }
-                    if (maxLength != null) {
-                        Text(
-                            Numerals.digits("${value.length} / $maxLength", language),
-                            style = t.type.bodySm,
-                            color = t.colors.text3,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                    } else if (clearable && value.isNotEmpty() && enabled) {
-                        ClearButton { onValueChange("") }
-                    }
+                    if (clearable && value.isNotEmpty() && enabled) ClearButton { onValueChange("") } else Spacer(Modifier.width(FIELD_END))
                 }
             },
         )
-        when {
-            error != null -> HelperLine(error, error = true)
-            helper != null -> HelperLine(helper)
+        val under = error ?: helper
+        val limit = maxLength.takeIf { counted }
+        if (under != null || (limit != null && value.length >= limit * NEAR_LIMIT)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (under != null) HelperLine(under, Modifier.weight(1f), error = isError) else Spacer(Modifier.weight(1f))
+                if (limit != null) LimitCounter(value.length, limit)
+            }
         }
     }
 }
 
+/** The room at the end of a field's row where no button is. */
+private val FIELD_END = 12.dp
+
 /**
  * A text area (`.field.area`): at least [minHeight], the field's frame, the
- * text in `--type-body` from the top, the placeholder in `--text-3`, and the
- * count («۰ / ۵۰۰») under the text at the end. TalkBack reads it by its
- * placeholder.
+ * text in `--type-body` from the top, the placeholder in `--text-3`, and near
+ * [maxLength] the count («۴۲۰ / ۵۰۰») under the text at the end. TalkBack
+ * reads it by its placeholder.
  */
 @Composable
 fun AppTextArea(
@@ -238,7 +291,6 @@ fun AppTextArea(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = AppTheme.template
-    val language = screenLanguage()
     val focused by interactionSource.collectIsFocusedAsState()
     BasicTextField(
         value = value,
@@ -263,13 +315,8 @@ fun AppTextArea(
                     if (value.isEmpty() && placeholder != null) Text(placeholder, style = t.type.body, color = t.colors.text3)
                     inner()
                 }
-                Text(
-                    Numerals.digits("${value.length} / $maxLength", language),
-                    style = t.type.bodySm,
-                    // Text written under an older, longer limit is kept whole; the count says it is over.
-                    color = if (value.length > maxLength) t.colors.error else t.colors.text3,
-                    modifier = Modifier.align(Alignment.End),
-                )
+                // Text written under an older, longer limit is kept whole; the count says it is over.
+                LimitCounter(value.length, maxLength, Modifier.align(Alignment.End))
             }
         },
     )
@@ -293,7 +340,7 @@ private val DigitKeyboards = setOf(KeyboardType.Phone, KeyboardType.Number, Keyb
 
 /**
  * The phone number field: left to right inside a Persian page, the country
- * pill first (44 dp, `--r-sm`, `--surface-2`; a 48 dp target that opens the
+ * pill first (44 dp, `--r-sm`, `--surface-1`; a 48 dp target that opens the
  * country list), the digits in the reader's numerals («۹۱۲ ۳۴۵ ۶۷۸۹»
  * through [visualTransformation]), the clear button at the far right.
  * [errorFrame] draws the error border (by default whenever there is an
@@ -346,8 +393,7 @@ fun PhoneField(
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
                             .fieldFrame(t.radii.field, focused, errorFrame)
-                            // The pill 10 dp in, plus the 2 dp focus border it sits inside.
-                            .padding(start = if (focused && !errorFrame) 12.dp else 10.dp, end = 6.dp),
+                            .padding(start = 8.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -362,7 +408,7 @@ fun PhoneField(
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.height(44.dp).background(t.colors.surface2, pill).padding(start = 12.dp, end = 10.dp),
+                                modifier = Modifier.height(44.dp).background(t.colors.surface1, pill).padding(start = 12.dp, end = 10.dp),
                             ) {
                                 flag()
                                 Text(dialCode, style = t.type.labelSm, color = t.colors.text)
@@ -399,6 +445,19 @@ fun BandFlag(top: Color, middle: Color, bottom: Color, modifier: Modifier = Modi
 
 /** How the code cells look. */
 enum class OtpState { Normal, Error }
+
+/** An empty code cell: `--surface-field` in a 1 dp `--field-line`, or the 2 dp ring of the one that is next, or of a wrong code. */
+@Composable
+private fun Modifier.cellFrame(shape: RoundedCornerShape, active: Boolean, error: Boolean): Modifier {
+    val t = AppTheme.template
+    return background(t.colors.surfaceField, shape).then(
+        when {
+            error -> Modifier.border(2.dp, t.colors.error, shape)
+            active -> Modifier.border(2.dp, t.paints.primaryRing, shape)
+            else -> Modifier.insetShadow(shape, t.shadows.fieldLine)
+        },
+    )
+}
 
 /**
  * The code's cells (50 × 62, `--r-md`, left to right in every language):
@@ -437,7 +496,7 @@ fun OtpCells(
                                     // `--field-line` over `--otp-filled`: the hairline is drawn on top of the band.
                                     Modifier.background(t.colors.surfaceField, shape).insetShadow(shape, t.shadows.fieldLine + t.shadows.otpFilled)
                                 } else {
-                                    Modifier.fieldFrame(t.radii.md, active, error)
+                                    Modifier.cellFrame(shape, active, error)
                                 },
                             ),
                         contentAlignment = Alignment.Center,

@@ -122,7 +122,7 @@
     </plurals>
     <string name="paywall_benefit_priority">لایک‌هات زودتر دیده می‌شن</string>
     <string name="paywall_benefit_read_receipts">ببین پیامت خونده شد</string>
-    <string name="paywall_benefit_incognito">حالت ناشناس</string>
+    <string name="paywall_benefit_incognito">حالت نامرئی</string>
     <string name="paywall_benefit_filters">فیلترهای بیشتر</string>
     <string name="paywall_benefit_travel">حالت سفر</string>
     <string name="paywall_benefit_profile_views">ببین کی پروفایلت رو دیده</string>

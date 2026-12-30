@@ -51,6 +51,8 @@
     <string name="settings_notify_previews">İsimleri ve mesajları göster</string>
     <string name="settings_notify_previews_about">Kapalıyken bildirim yalnızca yeni bir şey olduğunu söyler, kilit ekranında da.</string>
     <string name="settings_notifications_offers">Teklifler</string>
+    <string name="settings_notify_blocked">Bildirimler telefonunda kapalı</string>
+    <string name="settings_notify_blocked_line">Bunların hiçbiri sana ulaşmaz. Açmak için dokun.</string>
     <string name="settings_privacy">Gizlilik ve güvenlik</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_help">Yardım</string>
@@ -78,6 +80,8 @@
     <string name="google_unlink_needs_phone">Giriş yapabilmen için önce bir telefon numarası ekle.</string>
     <string name="google_link_no_account">Bu telefonda Google hesabı yok.</string>
     <string name="google_link_failed">Olmadı. Tekrar dene.</string>
+    <string name="phone_change_kicker">Yeni numara, aynı hesap</string>
+    <string name="phone_add_kicker">Giriş için bir yol daha</string>
     <string name="phone_change_title">Yeni numaran ne?</string>
     <string name="phone_change_lead">Ona bir kod göndereceğiz. Onayladığında eskisi yerine bununla giriş yaparsın.</string>
     <string name="phone_add_lead">Ona bir kod göndereceğiz. Onayladığında bununla da giriş yapabilirsin.</string>
@@ -92,9 +96,9 @@
     <string name="manage_subscription">Aboneliği yönet</string>
 
     <string name="delete_title">Hesabın silinsin mi?</string>
-    <string name="delete_now">Şu andan itibaren profilini kimse görmez; eşleşmelerin ve sohbetlerin kapanır.</string>
-    <string name="delete_restore">%1$s tarihine kadar giriş yapman her şeyi geri getirir.</string>
-    <string name="delete_after">Sonra fotoğrafların, mesajların ve bilgilerin kalıcı olarak silinir.</string>
+    <string name="delete_now">Profilini kimse görmez; eşleşmelerin ve sohbetlerin kapanır.</string>
+    <string name="delete_restore">Giriş yapman yeterli, her şey geri gelir.</string>
+    <string name="delete_after">Fotoğrafların, mesajların ve bilgilerin tamamen silinir.</string>
     <string name="delete_sub">Aboneliğin otomatik iptal edilmez.</string>
     <string name="delete_export">Önce verilerimi indir</string>
     <string name="delete_stay">Hayır, kalıyorum</string>
@@ -185,12 +189,13 @@
     <string name="invite_reward_both">İkiniz de %1$s kazanırsınız</string>
     <string name="invite_reward_each">Sen %1$s, arkadaşın %2$s kazanır</string>
     <string name="invite_reward_you">Katılan her arkadaşın için %1$s kazanırsın</string>
-    <string name="invite_how">Bağlantını paylaş. Bir arkadaşın bununla katılıp profili onaylandığında ödül ikinize de eklenir.</string>
-    <string name="invite_share">Bağlantıyı paylaş</string>
+    <!-- In place of the number when the reward is a single one: "bir boost". -->
+    <string name="invite_reward_single">bir</string>
+    <string name="invite_share">Davetini gönder</string>
     <string name="invite_copy">Bağlantıyı kopyala</string>
     <string name="invite_copied">Kopyalandı</string>
     <string name="invite_share_title">Bir arkadaşını davet et</string>
-    <string name="invite_share_text">Sen de gel: %1$s</string>
+    <string name="invite_share_text">Tanışmak için iyi bir uygulama buldum. Sen de gel: %1$s\nDavet kodum: %2$s</string>
     <string name="invite_joined">Katılan arkadaşlar</string>
     <string name="invite_rewarded">Alınan ödüller</string>
     <string name="invite_code_label">Davet kodun var mı?</string>
@@ -199,8 +204,7 @@
     <string name="invite_code_unknown">Bu kod geçerli değil.</string>
     <string name="invite_code_self">Bu senin kendi kodun.</string>
     <string name="invite_claimed">Kod kaydedildi. Ödülün, profilin onaylanınca gelir.</string>
-    <string name="invite_closed">Davetler şu anda kapalı.</string>
-    <string name="invite_retry">Tekrar dene</string>
+    <string name="invite_closed">Davetler şu anda kapalı</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Kısa video ekle</string>
@@ -249,6 +253,33 @@
     <string name="devices_confirm_title">%1$s cihazından çıkılsın mı?</string>
     <string name="devices_confirm_body">Hesabın o telefonda kapanır; yeniden girmek için kod gerekir.</string>
     <string name="devices_keep">Kalsın</string>
-    <string name="devices_read_failed">Cihazların açılamadı.</string>
     <string name="devices_end_failed">Çıkış yapılamadı. Tekrar dene.</string>
+    <string name="settings_incognito_about">Seni yalnızca beğendiğin kişiler görür.</string>
+    <!-- The template row's value while it follows the phone's dark mode. -->
+    <string name="settings_template_phone">Telefon gibi</string>
+    <string name="delete_line">Hâlâ fikrini değiştirebilirsin.</string>
+    <string name="delete_now_when">Şu andan itibaren</string>
+    <string name="delete_restore_when">%1$s tarihine kadar</string>
+    <string name="delete_after_when">Ondan sonra</string>
+    <!-- The pages of an account that is not in: a review, a restriction, a deletion. -->
+    <string name="review_step_sent">Profilin bize ulaştı</string>
+    <string name="review_step_look">Şimdi bakıyoruz</string>
+    <string name="review_step_look_line">Ekibimizden biri fotoğraflarına ve yazdıklarına bakıyor.</string>
+    <string name="review_step_open">Onaylanınca Keşfet senin için açılır</string>
+    <string name="review_step_open_line">Cevap buraya gelir.</string>
+    <string name="review_fuller">Profilini tamamla</string>
+    <string name="review_still">Hâlâ inceliyoruz. Biraz sonra yine bak.</string>
+    <string name="state_step_done">Bitti</string>
+    <string name="state_step_now">Şimdi</string>
+    <string name="state_step_next">Sırada</string>
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
+    <plurals name="restore_days_left">
+        <item quantity="one">%1$s gün kaldı</item>
+        <item quantity="other">%1$s gün kaldı</item>
+    </plurals>
+    <string name="invite_when">Bir arkadaşın davetinle katılıp profili onaylandığında.</string>
+    <string name="invite_your_code">Kodun</string>
+    <string name="invite_copy_code">Kodunu kopyala</string>
+    <string name="invite_code_until">%1$s tarihine kadar girebilirsin.</string>
+    <string name="invite_closed_line">Yeniden açıldığında davet kartın burada olacak.</string>
 </resources>

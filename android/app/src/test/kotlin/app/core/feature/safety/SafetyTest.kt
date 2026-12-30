@@ -29,7 +29,7 @@ class SafetyTest {
     fun theNumbersAreThePanelsForTheCountryThenTheAppsThenAFallback() {
         assertEquals(listOf("112", "110"), EmergencyNumbers.forCountry(panel, "de").map { it.number })
         // The panel lists nothing for Iran: the app's own list, police first.
-        assertEquals(listOf("110", "115", "125"), EmergencyNumbers.forCountry(panel, "IR").map { it.number })
+        assertEquals(listOf("110", "115", "123", "125"), EmergencyNumbers.forCountry(panel, "IR").map { it.number })
         assertEquals(EmergencyKind.Police, EmergencyNumbers.forCountry(panel, "IR").first().kind)
         // Anywhere else: the panel's fallback, else 112.
         assertEquals(listOf("911"), EmergencyNumbers.forCountry(panel, "BR").map { it.number })
@@ -44,7 +44,7 @@ class SafetyTest {
             numbers = mapOf("IR" to listOf(EmergencyNumber(EmergencyKind.Police, "call 110"))),
             fallback = listOf(EmergencyNumber(EmergencyKind.Emergency, "")),
         )
-        assertEquals(listOf("110", "115", "125"), EmergencyNumbers.forCountry(odd, "IR").map { it.number })
+        assertEquals(listOf("110", "115", "123", "125"), EmergencyNumbers.forCountry(odd, "IR").map { it.number })
         assertEquals(listOf("112"), EmergencyNumbers.forCountry(odd, "XX").map { it.number })
     }
 

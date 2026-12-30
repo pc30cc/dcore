@@ -61,9 +61,9 @@ internal fun SampleData.help(locale: String): List<HelpTopic> {
                 ),
                 article(
                     5,
-                    Triple("چطور کسی رو بلاک کنم؟", "How do I block someone?", "Birini nasıl engellerim?"),
+                    Triple("چطور کسی رو مسدود کنم؟", "How do I block someone?", "Birini nasıl engellerim?"),
                     Triple(
-                        "پروفایلش یا گفتگوتون رو باز کن و «بلاک» رو بزن. دیگه همدیگه رو هیچ‌جا نمی‌بینید. از تنظیمات ← حریم خصوصی و امنیت ← بلاک‌شده‌ها می‌تونی آنبلاک کنی.",
+                        "پروفایلش یا گفتگوتون رو باز کن و «مسدودش کن» رو بزن. دیگه همدیگه رو هیچ‌جا نمی‌بینید. از تنظیمات ← حریم خصوصی و ایمنی ← مسدودشده‌ها می‌تونی برش گردونی.",
                         "Open their profile or your chat and choose Block. You won’t see each other anywhere. You can unblock in Settings → Privacy and safety → Blocked.",
                         "Profilini veya sohbetinizi aç ve Engelle’yi seç. Birbirinizi hiçbir yerde görmezsiniz. Engeli Ayarlar → Gizlilik ve güvenlik → Engellenenler’den kaldırabilirsin.",
                     ),

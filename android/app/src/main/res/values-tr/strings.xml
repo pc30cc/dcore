@@ -52,4 +52,6 @@
     <string name="settings_version">Sürüm %1$s</string>
     <string name="a11y_range_from">%1$s, en az %2$s</string>
     <string name="a11y_range_to">%1$s, en çok %2$s</string>
+    <string name="licences_show">Lisansı göster</string>
+    <string name="licences_hide">Lisansı gizle</string>
 </resources>

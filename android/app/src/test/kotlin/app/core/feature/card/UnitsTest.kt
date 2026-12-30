@@ -94,6 +94,8 @@ class UnitsTest {
         compose.waitForIdle()
         compose.onAllNodes(hasText("خودکار، بر اساس کشورت")).assertCountEquals(1)
         compose.onNode(hasText("مایل و فوت")).performSemanticsAction(SemanticsActions.OnClick)
+        // The sheet leaves with its own motion, then the choice is made.
+        compose.waitForIdle()
         assertEquals(listOf(UnitChoice.Imperial), chosen)
     }
 }

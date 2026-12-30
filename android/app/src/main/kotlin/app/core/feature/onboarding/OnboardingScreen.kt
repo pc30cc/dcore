@@ -252,9 +252,3 @@ fun stepErrorText(error: StepError?): String? = when (error) {
     StepError.CountryClosed -> brandString(R.string.onboarding_error_country)
     StepError.Failed -> brandString(R.string.error_generic)
 }
-
-/** A loading shape in the template (`--skeleton`), for the account-state screens too. */
-@Composable
-fun Skeleton(modifier: Modifier) {
-    Box(modifier.skeleton())
-}

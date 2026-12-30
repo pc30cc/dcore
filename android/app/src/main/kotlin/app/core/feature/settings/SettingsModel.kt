@@ -8,6 +8,7 @@ import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.billing.RestoreOutcome
 import app.core.feature.auth.AuthGate
+import app.core.feature.onboarding.StepError
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.RestoreNotice
 import app.core.feature.paywall.notice
@@ -32,7 +33,10 @@ import kotlinx.coroutines.launch
 
 /** What Settings draws: the account's switches as the server last said, while a write is out the value it asks for. */
 data class SettingsUi(
+    /** The account as last read: this phone's copy until the server answers. */
     val me: Me? = null,
+    /** Why there is no [me] at all: it could not be read, and this phone holds no copy. */
+    val unread: StepError? = null,
     val notifications: NotificationPrefs? = null,
     val settings: Settings? = null,
     /** The switches are the account's own (the first read answered): until then they are drawn but cannot be moved. */
@@ -73,8 +77,9 @@ sealed interface SettingsEvent {
  * `entitlement_required` otherwise), the data export (`GET`/`POST
  * /v1/me/export`, once a week) and signing out here or everywhere. A switch
  * moves at once and goes back if the server refuses it. The switches wait
- * for the account's own values ([SettingsUi.loaded]); a read that failed is
- * tried again when a sheet with switches opens ([ensureLoaded]). The
+ * for the account's own values ([SettingsUi.loaded]), drawn as this phone
+ * last read them meanwhile; a read that failed is tried again when a sheet
+ * with switches opens ([ensureLoaded]), and says why if it fails again. The
  * place (home city and trips) is [place]'s. Restore purchases runs the
  * paywall's restore ([restore]) and keeps its answer as the paywall says it
  * ([RestoreNotice]).
@@ -100,6 +105,9 @@ class SettingsModel(
     val events: Flow<SettingsEvent> = _events.receiveAsFlow()
 
     private var reading: Job? = null
+
+    /** An open sheet waits for the account: when it cannot be read, the person is told why the switches stand still. */
+    private var awaited = false
 
     /** «موقعیت»: see [PlaceSettings]. Declared before `init`, which reads the account. */
     val place = PlaceSettings(api, viewModelScope, emit = { _events.trySend(it) }, onChanged = onPlaceChanged)
@@ -141,11 +149,14 @@ class SettingsModel(
     fun load() {
         if (reading?.isActive == true) return
         val asked = writes
+        _state.update { it.copy(unread = null) }
         reading = viewModelScope.launch {
+            if (_state.value.me == null) runCatchingUnlessCancelled { api.cachedMe() }.getOrNull()?.let(::remembered)
             runCatchingUnlessCancelled { api.me().value }.onSuccess { me ->
                 val current = asked == writes && writing == 0
                 if (current) me.notifications?.let { offersSaved = it.offers }
                 place.read(me.location)
+                awaited = false
                 _state.update {
                     it.copy(
                         me = me,
@@ -154,8 +165,21 @@ class SettingsModel(
                         loaded = true,
                     )
                 }
+            }.onFailure { e ->
+                val offline = e is ApiError.Network
+                if (_state.value.me == null) _state.update { it.copy(unread = if (offline) StepError.Offline else StepError.Failed) }
+                if (awaited) {
+                    awaited = false
+                    _events.send(SettingsEvent.Notice(if (offline) R.string.error_offline else R.string.error_generic))
+                }
             }
         }
+    }
+
+    /** This phone's own copy of the account, shown until the server answers; the switches still wait for the answer. */
+    private fun remembered(me: Me) {
+        me.location?.let(place::read)
+        _state.update { it.copy(me = me, notifications = it.notifications ?: me.notifications, settings = it.settings ?: me.profile?.settings) }
     }
 
     private suspend fun <T> written(write: suspend () -> T): Result<T> {
@@ -168,9 +192,11 @@ class SettingsModel(
         }
     }
 
-    /** A sheet with switches is opening: read the account again if the first read never answered. */
+    /** A sheet with switches is opening: read the account again if the first read never answered, and say why if it cannot be. */
     fun ensureLoaded() {
-        if (!_state.value.loaded) load()
+        if (_state.value.loaded) return
+        awaited = true
+        load()
     }
 
     /**

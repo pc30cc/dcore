@@ -7,6 +7,7 @@ import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
 import app.core.feature.auth.Root
+import app.core.feature.onboarding.StepError
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.RestoreNotice
 import app.core.model.ConsentKind
@@ -31,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -258,6 +260,57 @@ class SettingsModelTest {
         runCurrent()
         assertTrue(model.state.value.loaded)
         assertEquals(sample.me().value.notifications, model.state.value.notifications)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun whatThisPhoneKnowsStandsUntilTheServerAnswers() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val known = sample.me().value
+        var down = true
+        val api = object : ServerApi by sample {
+            override suspend fun cachedMe(): Me? = known
+            override suspend fun me(): Fetched<Me> = if (down) throw ApiError.Network(java.io.IOException("down")) else sample.me()
+        }
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
+        runCurrent()
+        val offline = model.state.value
+        assertEquals(known, offline.me)
+        assertEquals(known.notifications, offline.notifications)
+        assertEquals(known.profile?.settings, offline.settings)
+        // Someone is there to see, so nothing is wrong with the card; the switches still wait for the account itself.
+        assertNull(offline.unread)
+        assertFalse(offline.loaded)
+        down = false
+        model.load()
+        runCurrent()
+        assertTrue(model.state.value.loaded)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aReadAnOpenSheetWaitsForSaysWhyItFailedAndOnlyThatOne() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val api = object : ServerApi by sample {
+            override suspend fun cachedMe(): Me? = null
+            override suspend fun me(): Fetched<Me> = throw ApiError.Network(java.io.IOException("down"))
+        }
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent)
+        val model = SettingsModel(api, gate, clock, restore = NO_RESTORE)
+        val said = mutableListOf<SettingsEvent>()
+        backgroundScope.launch { model.events.collect { said += it } }
+        runCurrent()
+        // The page's own read: the person's card says it, nothing else does.
+        assertEquals(StepError.Offline, model.state.value.unread)
+        assertEquals(emptyList<SettingsEvent>(), said)
+        // A sheet with switches opens over it: they stand still, and this is why.
+        model.ensureLoaded()
+        runCurrent()
+        assertEquals(listOf<SettingsEvent>(SettingsEvent.Notice(R.string.error_offline)), said)
+        model.load()
+        runCurrent()
+        assertEquals(1, said.size)
         model.viewModelScope.cancel()
     }
 

@@ -1,29 +1,58 @@
 package app.core.feature.announce
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.LocalAppGraph
 import app.core.R
@@ -31,14 +60,28 @@ import app.core.i18n.brandString
 import app.core.model.Announcement
 import app.core.model.PlanKey
 import app.core.push.OpenTarget
-import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
+import app.core.ui.components.DialogMotion
+import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
+import app.core.ui.components.aurora
+import app.core.ui.components.evenLines
+import app.core.ui.components.passingLight
 import app.core.ui.components.raised
+import app.core.ui.components.softEdges
+import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
+import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The banner the panel published for the top of Discover, or nothing. Shown
@@ -72,11 +115,11 @@ fun AnnouncementBannerSlot(modifier: Modifier = Modifier, overPhoto: Boolean = f
 }
 
 /**
- * A banner: the title (`--type-body-strong`), the text under it
- * (`--type-body-sm`, `--text-2`, at most three lines), the action as a text
- * button when there is one, and a close at the end when it may be closed.
- * On the page it is a `--surface-1` card with a hairline; over a photo it is
- * raised on `--surface-dialog`. A tap anywhere opens the link.
+ * A banner: what it opens as an icon, the title, the text under it (at most
+ * three lines) and the action's words when it has some; a close at the end
+ * when it may be closed, which a sweep to either side does as well. On the
+ * page it is a card; over a photo a dark pane with white words, as the
+ * chips there are. A tap anywhere opens the link.
  */
 @Composable
 fun AnnouncementBanner(
@@ -88,34 +131,52 @@ fun AnnouncementBanner(
 ) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.card)
-    val surface = if (overPhoto) {
-        Modifier.raised(shape).background(t.colors.surfaceDialog, shape)
-    } else {
-        Modifier.background(t.colors.surface1, shape).border(1.dp, t.colors.line, shape)
-    }
+    val words = if (overPhoto) Color.White else t.colors.text
+    val under = if (overPhoto) PANE_WORDS else t.colors.text2
     val openLabel = item.action ?: brandString(R.string.announce_open)
+    val away = remember(item.id) { Animatable(0f) }
     Row(
         modifier
             .fillMaxWidth()
-            .then(surface)
+            .sweptAway(away, onClose)
+            .then(if (overPhoto) Modifier.background(PANE, shape).border(1.dp, PANE_EDGE, shape) else Modifier.templateCard(shape))
+            .clip(shape)
             .then(if (onOpen != null) Modifier.clickable(onClickLabel = openLabel, onClick = onOpen) else Modifier)
-            .padding(start = BannerLayout.padding, top = BannerLayout.padding, bottom = BannerLayout.padding, end = if (onClose != null) 0.dp else BannerLayout.padding)
+            .heightIn(min = BannerLayout.least)
+            .padding(start = BannerLayout.pad, end = if (onClose != null) Space.xs else BannerLayout.pad, top = BannerLayout.pad, bottom = BannerLayout.pad)
             .testTag(BANNER_TAG),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier
+                .size(BannerLayout.tile)
+                .background(if (overPhoto) SolidColor(PANE_TILE) else t.paints.moneyFill, RoundedCornerShape(t.radii.md)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(announcementIcon(item), contentDescription = null, tint = Color.White, modifier = Modifier.size(BannerLayout.icon))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(
                 item.title,
-                style = t.type.bodyStrong,
-                color = t.colors.text,
+                style = t.type.bodyStrong.evenLines(),
+                color = words,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(item.body, style = t.type.bodySm, color = t.colors.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(item.body, style = t.type.bodySm, color = under, maxLines = 3, overflow = TextOverflow.Ellipsis)
             val action = item.action
             if (action != null && onOpen != null) {
-                TextAction(action, onOpen, modifier = Modifier.padding(top = 2.dp))
+                Row(
+                    Modifier.padding(top = Space.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    val ink = if (overPhoto) Color.White else t.colors.primary
+                    Text(action, style = t.type.labelSm, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(AppIcons.ChevronEnd, contentDescription = null, tint = ink, modifier = Modifier.size(BannerLayout.arrow))
+                }
             }
         }
         if (onClose != null) {
@@ -125,11 +186,57 @@ fun AnnouncementBanner(
                 onClose,
                 size = BannerLayout.close,
                 iconSize = BannerLayout.closeIcon,
-                tint = t.colors.text2,
-                modifier = Modifier.testTag(CLOSE_TAG),
+                tint = under,
+                modifier = Modifier.align(Alignment.Top).testTag(CLOSE_TAG),
             )
         }
     }
+}
+
+/** What the announcement is about, by where it leads. */
+private fun announcementIcon(item: Announcement): ImageVector = when (item.link?.to) {
+    "plans" -> AppIcons.Crown
+    "profile_edit", "profile" -> AppIcons.Person
+    "likes" -> AppIcons.Heart
+    "chats" -> AppIcons.Message
+    "discover" -> AppIcons.Compass
+    else -> AppIcons.Bell
+}
+
+/**
+ * The element follows a finger to either side, paling as it goes, and is
+ * closed once it was swept past a third of its width or thrown; short of
+ * that it springs back. One that stays (no [onClose]) gives a little and
+ * comes back: a pull at it is never taken for a tap.
+ */
+@Composable
+private fun Modifier.sweptAway(away: Animatable<Float, AnimationVector1D>, onClose: (() -> Unit)?): Modifier {
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val closing by rememberUpdatedState(onClose)
+    val thrown = with(LocalDensity.current) { SWEEP_THROW.toPx() }
+    val width = remember { mutableIntStateOf(1) }
+    return this
+        .onSizeChanged { width.intValue = it.width.coerceAtLeast(1) }
+        .graphicsLayer {
+            translationX = away.value
+            alpha = 1f - (abs(away.value) / width.intValue).coerceIn(0f, 1f)
+        }
+        .draggable(
+            state = rememberDraggableState { by -> scope.launch { away.snapTo(away.value + if (closing != null) by else by * SWEEP_GIVE) } },
+            orientation = Orientation.Horizontal,
+            onDragStopped = { velocity ->
+                val close = closing
+                val along = velocity * away.value > 0f && abs(velocity) > thrown
+                if (close != null && (along || abs(away.value) > width.intValue * SWEEP_PAST)) {
+                    haptics(Touch.Threshold)
+                    away.animateTo(width.intValue * sign(away.value), tween(Motion.SHORT_MS, easing = Motion.EmphasizedAccelerate))
+                    close()
+                } else {
+                    away.animateTo(0f, Motion.snapBack())
+                }
+            },
+        )
 }
 
 /**
@@ -171,29 +278,120 @@ fun AnnouncementPrompt(active: Boolean) {
 }
 
 /**
- * The dialog of [item]: its action first (none: «باز کن» when it opens
- * something, else «باشه»), and «الان نه» only when the action opens
- * something; without a link the action only closes.
+ * The dialog of [item]: what it is about, drawn on the app's festive
+ * ground; the title and the text (it scrolls when it is long, the buttons
+ * stay); its action (none: «باز کن» when it opens something, else «باشه»),
+ * and «الان نه» only when the action opens something; without a link the
+ * action only closes.
  */
 @Composable
 fun AnnouncementDialog(item: Announcement, hasLink: Boolean, onAction: () -> Unit, onDismiss: () -> Unit) {
+    val t = AppTheme.template
     val confirm = item.action ?: brandString(if (hasLink) R.string.announce_open else R.string.announce_ok)
-    AppDialog(
-        title = item.title,
-        body = item.body,
-        confirm = confirm,
-        onConfirm = onAction,
-        dismiss = if (hasLink) brandString(R.string.announce_later) else null,
-        onDismiss = onDismiss,
-        destructive = false,
-    )
+    val shape = RoundedCornerShape(t.radii.dialog)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogMotion()
+        Box(Modifier.fillMaxWidth().padding(NewsLayout.margin), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier
+                    .widthIn(max = NewsLayout.most)
+                    .fillMaxWidth()
+                    .raised(shape)
+                    .background(t.colors.surfaceDialog, shape)
+                    .clip(shape),
+            ) {
+                NewsHead(announcementIcon(item))
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .softEdges(scroll, t.colors.surfaceDialog)
+                        .verticalScroll(scroll)
+                        .padding(start = Space.xl, end = Space.xl, top = Space.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    Text(
+                        item.title,
+                        style = t.type.h1.evenLines(),
+                        color = t.colors.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(item.body, style = t.type.body.evenLines(), color = t.colors.text2, textAlign = TextAlign.Center)
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(start = Space.xl, end = Space.xl, top = Space.xl, bottom = if (hasLink) Space.sm else Space.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PrimaryButton(confirm, onAction)
+                    if (hasLink) TextAction(brandString(R.string.announce_later), onDismiss)
+                }
+            }
+        }
+    }
+}
+
+/** The dialog's head: the icon in a ring of light, springing in, two sparks beside it. */
+@Composable
+private fun NewsHead(icon: ImageVector) {
+    val still = LocalReducedMotion.current
+    val shown = remember { Animatable(if (still) 1f else 0.4f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, Motion.badgePop()) }
+    Box(Modifier.fillMaxWidth().height(NewsLayout.head).aurora().passingLight(strength = 0.18f), contentAlignment = Alignment.Center) {
+        Icon(AppIcons.Sparkle, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.offset(NewsLayout.sparkX, -NewsLayout.sparkY).size(NewsLayout.spark))
+        Icon(AppIcons.Sparkle, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.offset(-NewsLayout.sparkX, NewsLayout.sparkY).size(NewsLayout.farSpark))
+        Box(
+            Modifier
+                .size(NewsLayout.seal)
+                .graphicsLayer {
+                    scaleX = shown.value
+                    scaleY = shown.value
+                }
+                .background(Color.White.copy(alpha = 0.18f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(NewsLayout.sealIcon))
+        }
+    }
 }
 
 const val BANNER_TAG = "announce.banner"
 const val CLOSE_TAG = "announce.close"
 
+/** The dark pane a banner is over a photo, in both templates: its words keep their contrast on a bright one. */
+private val PANE = Color(0xC7131019)
+private val PANE_EDGE = Color.White.copy(alpha = 0.16f)
+private val PANE_TILE = Color.White.copy(alpha = 0.18f)
+private val PANE_WORDS = Color.White.copy(alpha = 0.84f)
+
+/** How far a banner is swept to close, of its width, or how fast it is thrown. */
+private const val SWEEP_PAST = 0.34f
+
+/** How much of a pull a banner that stays gives in to. */
+private const val SWEEP_GIVE = 0.12f
+private val SWEEP_THROW = 700.dp
+
 private object BannerLayout {
-    val padding = 14.dp
+    val least = 64.dp
+    val pad = 12.dp
+    val tile = 40.dp
+    val icon = 22.dp
+    val arrow = 14.dp
     val close = 40.dp
-    val closeIcon = 20.dp
+    val closeIcon = 18.dp
+}
+
+private object NewsLayout {
+    val margin = 28.dp
+    val most = 360.dp
+    val head = 148.dp
+    val seal = 76.dp
+    val sealIcon = 38.dp
+    val spark = 20.dp
+    val farSpark = 14.dp
+    val sparkX = 64.dp
+    val sparkY = 30.dp
 }

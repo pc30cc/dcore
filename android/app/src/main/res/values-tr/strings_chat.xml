@@ -267,7 +267,6 @@
     <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
     <string name="chat_date_safety">Buluşma güvenliği</string>
     <string name="safety_title">Güvenlik</string>
-    <string name="safety_emergency_intro">Tehlikedeysen hemen ara. Bir numaraya dokununca telefonunun arama ekranı açılır.</string>
     <string name="safety_emergency">Acil durum numaraları</string>
     <string name="safety_kind_emergency">Acil çağrı</string>
     <string name="safety_kind_police">Polis</string>

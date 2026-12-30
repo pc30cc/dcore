@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.model.EntitlementSource
@@ -119,7 +120,11 @@ class RestrictedPageTest {
         compose.waitForIdle()
         compose.onNodeWithText("Send appeal").performClick()
         assertEquals(listOf("send:It was a misunderstanding."), calls)
-        compose.onNodeWithText("26 / 2000", substring = true).assertIsDisplayed()
+        // The count speaks up only near the end of the room there is.
+        absent("26 / 2000")
+        text = "It was a misunderstanding. ".repeat(70).take(1_800)
+        compose.waitForIdle()
+        compose.onNodeWithText("1800 / 2000", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -228,8 +233,8 @@ class RestrictedPageTest {
     @Test
     fun aRenewingPlanSaysItRenewsAndOpensItsStorePage() {
         show(renewing = true)
-        compose.onNodeWithText("Your subscription still renews during this time.").assertIsDisplayed()
-        compose.onNodeWithText("Manage subscription").performClick()
+        compose.onNodeWithText("Your subscription still renews during this time.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Manage subscription").performScrollTo().performClick()
         assertEquals(listOf("manage"), calls)
     }
 
@@ -253,13 +258,13 @@ class RestrictedPageTest {
     @Test
     fun aRenewingPlanAlsoSaysHowToAskTheStoreForTheMoneyBack() {
         show(renewing = true)
-        compose.onNodeWithText(refund).assertIsDisplayed()
+        compose.onNodeWithText(refund).performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun aPlanThatNoLongerRenewsStillSaysHowToAskForTheMoneyBack() {
         show(renewing = false, subscribed = true)
-        compose.onNodeWithText(refund).assertIsDisplayed()
+        compose.onNodeWithText(refund).performScrollTo().assertIsDisplayed()
         absent("Your subscription still renews")
         absent("Manage subscription")
     }
@@ -277,7 +282,7 @@ class RestrictedPageTest {
         show(renewing = true)
         val name = if (store == Store.PLAY) "گوگل‌پلی" else "کافه‌بازار"
         val other = if (store == Store.PLAY) "کافه‌بازار" else "گوگل‌پلی"
-        compose.onNodeWithText("پس گرفتن پولت", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("پس گرفتن پولت", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("اشتراکت رو تو $name لغو نمی‌کنه", substring = true).assertIsDisplayed()
         absent(other)
     }
