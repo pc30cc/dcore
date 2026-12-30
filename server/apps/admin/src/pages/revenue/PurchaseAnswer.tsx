@@ -56,8 +56,8 @@ export function PurchaseAnswer({ purchase, plans }: { purchase: AdminPurchaseDet
       <div className="flex items-center gap-3.5 border-b px-4 py-4 sm:px-5">
         <Avatar url={person?.photoUrl} size={56} />
         <div className="grid min-w-0 flex-1">
-          <span dir="auto" className={cn('text-start text-[1.0625rem] leading-7 font-bold break-words', !person?.name && 'font-semibold text-muted-foreground')}>
-            {buyerName(t, purchase)}
+          <span className={cn('text-[1.0625rem] leading-7 font-bold break-words', !person?.name && 'font-semibold text-muted-foreground')}>
+            <bdi>{buyerName(t, purchase)}</bdi>
           </span>
           <span className="text-[0.8125rem] leading-[1.7] text-muted-foreground">{whenText(t, locale, purchase.purchasedAt)}</span>
         </div>

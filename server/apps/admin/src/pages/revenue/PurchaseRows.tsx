@@ -44,8 +44,8 @@ export function PurchaseRows({ rows, plans, store, mine = false }: { rows: reado
               {mine ? <Thing row={row} plans={plans} /> : <Avatar url={row.user?.photoUrl} size={40} />}
               <span className={cn('grid min-w-0 flex-1 md:items-center md:gap-4', mine ? 'md:grid-cols-[minmax(0,1fr)_10rem]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_10rem]')}>
                 {!mine && (
-                  <span dir="auto" className={cn(NAME, 'text-start', !row.user?.name && 'font-medium text-muted-foreground')}>
-                    {buyerName(t, row)}
+                  <span className={cn(NAME, !row.user?.name && 'font-medium text-muted-foreground')}>
+                    <bdi>{buyerName(t, row)}</bdi>
                   </span>
                 )}
                 <span className="flex min-w-0 items-center gap-2">
@@ -64,7 +64,7 @@ export function PurchaseRows({ rows, plans, store, mine = false }: { rows: reado
                     <Amount micros={row.amount.micros} currency={row.amount.currency} back={isRefunded(row)} />
                   )}
                 </span>
-                <span className="grid justify-items-end gap-0.5 md:justify-items-start">
+                <span className="grid justify-items-end gap-0.5">
                   <PurchaseStateDot state={row.state} />
                   {until && <span className="text-xs leading-5 text-muted-foreground">{until}</span>}
                 </span>
@@ -93,7 +93,7 @@ export function PurchaseRowsSkeleton({ rows }: { rows: number }) {
     <div className="divide-y" aria-busy="true">
       <span className="sr-only">{t('common.loading')}</span>
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} aria-hidden="true" className="flex min-h-24 items-center gap-3.5 px-4 py-3 sm:px-5 md:min-h-17">
+        <div key={index} aria-hidden="true" className="flex min-h-23 items-center gap-3.5 px-4 py-3 sm:px-5 md:min-h-17">
           <Skeleton className="size-10 shrink-0 rounded-full" />
           <span className="grid flex-1 gap-2">
             <Skeleton className="h-3.5 w-28" />

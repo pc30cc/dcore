@@ -277,7 +277,7 @@ export const en = {
   'plan.keep.yes': 'From now on',
 
   'plan.toSell': 'What is left before it is sold',
-  'plan.toSell.about': 'Make each under this id in the store’s console, then turn it on here. With the first one on, this takes the place of the {name} of before, and {count, plural, one {the # person who has that keeps it} other {the # people who have that keep it}}.',
+  'plan.toSell.about': 'Make each under this id in the store’s console, then turn it on here. With the first one on, this takes the place of the {name} of before; whoever has that keeps it.',
   'plan.toSell.on': 'Turn on',
   'plan.waiting.nobody': 'Until then nobody sees it; change what you like.',
   'plan.waiting.drop': 'I changed my mind',
@@ -385,10 +385,11 @@ export const en = {
 
   'product.on.title': 'Turn {name} on?',
   'product.on.ask': 'Did you make a product with this id and this price in the console of {store}?',
-  'product.on.needsPrice': 'The same price you wrote in the store’s console.',
+  'product.on.needsPrice': 'The same price you wrote in the console of {store}.',
   'product.on.notConnected': 'This server is not connected to {store} yet; until it is, nobody can buy.',
   'product.on.first': 'It is the first one on: from this moment the paywall shows only what is on. Turn on everything you sell.',
   'product.on.takesOver': 'With it on, the {name} of before is not sold any more; {count, plural, one {the # person who has that keeps it} other {the # people who have that keep it}}.',
+  'product.on.takesOver.nobody': 'With it on, the {name} of before is not sold any more; nobody has it now.',
   'product.on.no': 'Not yet',
   'product.on.yes': 'Yes, turn it on',
   'product.made.title': '{name} is made',

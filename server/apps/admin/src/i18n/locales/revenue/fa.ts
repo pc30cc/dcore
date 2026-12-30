@@ -163,10 +163,10 @@ export const fa = {
   'purchase.note.cancel': 'تمدیدش از صفحه‌ی خرید خاموش شد.',
   'purchase.note.refund': 'پولش از صفحه‌ی خرید پس داده شد.',
   'purchase.done.done': 'انجام شد.',
-  'purchase.done.already': 'فروشگاه این کار را پیش‌تر کرده بود.',
-  'purchase.done.alreadyEnded': 'فروشگاه می‌گوید این اشتراک پیش‌تر تمام شده؛ الان پولی برنگشت.',
+  'purchase.done.already': '{store} این کار را پیش‌تر کرده بود.',
+  'purchase.done.alreadyEnded': '{store} می‌گوید این اشتراک پیش‌تر تمام شده؛ الان پولی برنگشت.',
   'purchase.done.unchanged': 'چیزی عوض نشد.',
-  'purchase.done.pending': 'فروشگاه انجامش داد؛ این صفحه تا چند لحظه‌ی دیگر تازه می‌شود.',
+  'purchase.done.pending': '{store} انجامش داد؛ این صفحه تا چند لحظه‌ی دیگر تازه می‌شود.',
 
   'purchase.field.id': 'شناسه‌ی خرید',
   'purchase.field.region': 'کشور',

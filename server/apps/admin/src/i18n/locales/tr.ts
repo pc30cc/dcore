@@ -274,7 +274,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'plan.keep.yes': 'Bundan sonra',
 
   'plan.toSell': 'Satılması için kalanlar',
-  'plan.toSell.about': 'Her birini mağaza panelinde bu kimlikle oluşturun, sonra burada açın. İlki açılınca bu, önceki {name} planının yerini alır; ona sahip {count} kişi onu korur.',
+  'plan.toSell.about': 'Her birini mağaza panelinde bu kimlikle oluşturun, sonra burada açın. İlki açılınca bu, önceki {name} planının yerini alır; ona sahip olan onu korur.',
   'plan.toSell.on': 'Aç',
   'plan.waiting.nobody': 'O zamana kadar kimse görmez; istediğinizi değiştirin.',
   'plan.waiting.drop': 'Vazgeçtim',
@@ -382,10 +382,11 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
 
   'product.on.title': '{name} açılsın mı?',
   'product.on.ask': '{store} panelinde bu kimlik ve bu fiyatla bir ürün oluşturdunuz mu?',
-  'product.on.needsPrice': 'Mağaza panelinde yazdığınız fiyatın aynısı.',
+  'product.on.needsPrice': '{store} panelinde yazdığınız fiyatın aynısı.',
   'product.on.notConnected': 'Bu sunucu henüz {store} ile bağlı değil; bağlanana kadar kimse satın alamaz.',
   'product.on.first': 'Bu açılan ilk ürün: bu andan itibaren satın alma ekranında yalnızca açık olanlar görünür. Sattığınız her şeyi açın.',
   'product.on.takesOver': 'Bu açılınca önceki {name} artık satılmaz; ona sahip {count} kişi onu korur.',
+  'product.on.takesOver.nobody': 'Bu açılınca önceki {name} artık satılmaz; şu anda kimsede yok.',
   'product.on.no': 'Henüz değil',
   'product.on.yes': 'Evet, aç',
   'product.made.title': '{name} oluşturuldu',

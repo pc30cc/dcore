@@ -456,7 +456,7 @@ describe('when the money is wanted back', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/stays on until .*Dec 17, 2026.*None goes back either\./)).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Turn its renewal off' }));
-    expect(await screen.findByText('The store had already done this.')).toBeTruthy();
+    expect(await screen.findByText(wholeText('Cafe Bazaar had already done this.'))).toBeTruthy();
     expect(fake.of(`POST ${PATH}/cancel`)[0]!.body).toEqual({ from: 'active', note: 'Its renewal was turned off on the purchase’s page.' });
   });
 
@@ -467,8 +467,8 @@ describe('when the money is wanted back', () => {
     const back = await fold(user, askedBack);
     await user.click(back.getByRole('button', { name: 'Give the money back' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Give the money back' }));
-    expect(await screen.findByText('The store says this subscription had ended already; no money went back now.')).toBeTruthy();
-    expect(screen.queryByText('The store had already done this.')).toBeNull();
+    expect(await screen.findByText(wholeText('Cafe Bazaar says this subscription had ended already; no money went back now.'))).toBeTruthy();
+    expect(screen.queryByText(wholeText('Cafe Bazaar had already done this.'))).toBeNull();
   });
 
   it('reads the purchase again when it changed meanwhile, and says so', async () => {

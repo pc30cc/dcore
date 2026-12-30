@@ -81,14 +81,14 @@ function SwitchOn({ product, list, plans, made = false, onClose }: Props) {
           {priced ? (
             <CopyLine label={t('product.price')} value={formatPrice(product.listPrice!, locale)} {...(toman === null ? {} : { copied: String(toman) })} />
           ) : (
-            <TomanField id={`${id}-price`} label={t('product.price')} value={toman} onChange={setToman} disabled={busy} hint={t('product.on.needsPrice')} />
+            <TomanField id={`${id}-price`} label={t('product.price')} value={toman} onChange={setToman} disabled={busy} hint={t('product.on.needsPrice', { store })} />
           )}
         </div>
         {(first || shop?.connected === false || old !== null) && (
           <ul className="grid gap-2.5 text-[0.8125rem] leading-[1.8] text-secondary-foreground">
             {shop?.connected === false && <Note>{t('product.on.notConnected', { store })}</Note>}
             {first && <Note>{t('product.on.first')}</Note>}
-            {old !== null && <Note>{t('product.on.takesOver', { name: planName(old, locale), count: formatNumber(old.holders.people, locale) })}</Note>}
+            {old !== null && <Note>{t(old.holders.people === 0 ? 'product.on.takesOver.nobody' : 'product.on.takesOver', { name: planName(old, locale), count: formatNumber(old.holders.people, locale) })}</Note>}
           </ul>
         )}
         {notice && (

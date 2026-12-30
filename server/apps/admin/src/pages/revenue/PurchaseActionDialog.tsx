@@ -78,7 +78,7 @@ export function PurchaseActionDialog({
       const result = await apiRequest<AdminPurchaseActionResult>(`/v1/admin/purchases/${purchase.id}/${action}`, { method: 'POST', body: actionRequest(action, purchase, kept, mode === 'prorated') });
       storePurchase(result.purchase);
       const done = result.sideEffects === 'failed' ? 'common.sideEffectsLate' : outcomeMessage(action, result);
-      showToast((t) => t(done), result.outcome === 'pending' ? 'info' : 'success', 6_000);
+      showToast((t) => t(done, { store: storeName(t, purchase) }), result.outcome === 'pending' ? 'info' : 'success', 6_000);
       onClose();
     } catch (error) {
       const failure = asApiError(error);

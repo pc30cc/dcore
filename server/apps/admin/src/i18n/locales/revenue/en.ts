@@ -163,10 +163,10 @@ export const en = {
   'purchase.note.cancel': 'Its renewal was turned off on the purchase’s page.',
   'purchase.note.refund': 'The money was given back on the purchase’s page.',
   'purchase.done.done': 'Done.',
-  'purchase.done.already': 'The store had already done this.',
-  'purchase.done.alreadyEnded': 'The store says this subscription had ended already; no money went back now.',
+  'purchase.done.already': '{store} had already done this.',
+  'purchase.done.alreadyEnded': '{store} says this subscription had ended already; no money went back now.',
   'purchase.done.unchanged': 'Nothing changed.',
-  'purchase.done.pending': 'The store did it; this page is up to date in a moment.',
+  'purchase.done.pending': '{store} did it; this page is up to date in a moment.',
 
   'purchase.field.id': 'Purchase ID',
   'purchase.field.region': 'Country',

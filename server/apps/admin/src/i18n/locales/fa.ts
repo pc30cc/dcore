@@ -274,7 +274,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'plan.keep.yes': 'از این به بعد',
 
   'plan.toSell': 'تا فروخته شود، این مانده',
-  'plan.toSell.about': 'هر کدام را با همین شناسه در پنل بازار بسازید، بعد این‌جا روشنش کنید. با روشن شدن اولی، این جای {name} قبلی را می‌گیرد و {count} نفری که آن را دارند، نگهش می‌دارند.',
+  'plan.toSell.about': 'هر کدام را با همین شناسه در پنل بازار بسازید، بعد این‌جا روشنش کنید. با روشن شدن اولی، این جای {name} قبلی را می‌گیرد؛ هر کس آن را دارد، نگهش می‌دارد.',
   'plan.toSell.on': 'روشن کردن',
   'plan.waiting.nobody': 'تا آن وقت کسی این را نمی‌بیند؛ هر چه خواستید عوضش کنید.',
   'plan.waiting.drop': 'پشیمان شدم',
@@ -382,10 +382,11 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
 
   'product.on.title': '{name} روشن شود؟',
   'product.on.ask': 'محصولی با همین شناسه و همین قیمت در پنل {store} ساخته‌اید؟',
-  'product.on.needsPrice': 'همان قیمتی که در پنل فروشگاه نوشته‌اید.',
+  'product.on.needsPrice': 'همان قیمتی که در پنل {store} نوشته‌اید.',
   'product.on.notConnected': 'این سرور هنوز به {store} وصل نیست؛ تا وصل نشود کسی نمی‌تواند بخرد.',
   'product.on.first': 'این اولین محصول روشن است: از این لحظه فقط چیزهایی که روشن‌اند در صفحه‌ی خرید دیده می‌شوند. هر چه می‌فروشید روشن کنید.',
   'product.on.takesOver': 'با روشن شدنش، {name} قبلی دیگر فروخته نمی‌شود؛ {count} نفری که آن را دارند، نگهش می‌دارند.',
+  'product.on.takesOver.nobody': 'با روشن شدنش، {name} قبلی دیگر فروخته نمی‌شود؛ کسی هم آن را ندارد.',
   'product.on.no': 'نه هنوز',
   'product.on.yes': 'بله، روشن کن',
   'product.made.title': '{name} ساخته شد',

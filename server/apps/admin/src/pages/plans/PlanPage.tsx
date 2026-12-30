@@ -317,7 +317,7 @@ function ToSell({ plan, old, shop, plans, mayChange }: { plan: AdminPlan; old: A
         <IconChip icon={Store} tone="violet" size="lg" className="bg-card" />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <h2 className="text-base leading-7 font-bold">{t('plan.toSell')}</h2>
-          <p className="text-[0.8125rem] leading-[1.8] text-secondary-foreground">{t('plan.toSell.about', { name: oldName, count: formatNumber(old.holders.people, locale) })}</p>
+          <p className="text-[0.8125rem] leading-[1.8] text-secondary-foreground">{t('plan.toSell.about', { name: oldName })}</p>
         </div>
       </div>
       {products.length === 0 ? (

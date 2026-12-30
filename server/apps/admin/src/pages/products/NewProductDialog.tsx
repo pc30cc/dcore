@@ -98,7 +98,7 @@ export function NewProductDialog({ items, plans, plan: forPlan, onMade, onOpen, 
         <form onSubmit={(event) => void create(event)} noValidate className="grid gap-5">
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">{t('product.new.what')}</legend>
-            <div className="grid auto-cols-fr grid-flow-col gap-1.5">
+            <div className="grid auto-cols-[minmax(min-content,1fr)] grid-flow-col gap-1.5">
               {choices.map((option) => {
                 const Icon = whatIcon[option];
                 return (
