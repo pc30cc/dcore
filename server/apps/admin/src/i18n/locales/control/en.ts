@@ -310,4 +310,9 @@ export const en = {
   'control.verify.home_days.hint': 'This long after somebody sent the badge’s card away.',
   'control.verify.home_days.words': 'face check, later, card, days',
   'control.verify.home_days.value': '{n, plural, one {# day} other {# days}}',
+  'control.social.first.title': 'First in the social mode',
+  'control.social.first.hint': 'Whether it opens with plans or with people. While plans are off, with people.',
+  'control.social.first.words': 'social mode, friends, plans, people nearby, wave',
+  'control.social.first.part.plans': 'Plans',
+  'control.social.first.part.people': 'People',
 } as const;

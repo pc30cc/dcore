@@ -143,6 +143,12 @@ export const app = {
   settings_page_aparat: 'آپارات',
   settings_page_website: 'سایت ما',
   rating_prompt_action: 'امتیاز بده',
+  social_title: 'دوستی',
+  social_view_plans: 'برنامه‌ها',
+  social_view_list: 'آدم‌ها',
+  social_view_waves: 'سلام‌ها',
+  social_all: 'همه',
+  social_plan_new: 'برنامه‌ی تازه',
 } as const;
 
 /** The same, with a place in them. */
@@ -235,6 +241,12 @@ export const sample = {
       ],
     },
   },
+  upFor: ['ورزش', 'قهوه', 'گشت شهری'],
+  outings: [
+    { top: 'فردا', day: '۱۱', month: 'دی', what: 'قهوه', title: 'قهوه و تمرین انگلیسی', when: 'ساعت ۱۷:۳۰', left: '۱ جا مونده' },
+    { top: 'جمعه', day: '۱۲', month: 'دی', what: 'ورزش', title: 'جمعه کوه دربند', when: 'ساعت ۷:۰۰', left: '۳ جا مونده' },
+    { top: 'شنبه', day: '۱۳', month: 'دی', what: 'گشت شهری', title: 'پیاده‌روی عصر توی پارک لاله', when: 'ساعت ۱۸:۰۰', left: '۲ جا مونده' },
+  ],
   renew: 'هر ۳ ماه خودکار تمدید می‌شه؛ از کافه‌بازار لغوش کن.',
 } as const;
 

@@ -312,4 +312,9 @@ export const fa = {
   'control.verify.home_days.hint': 'کسی که کارت نشان را کنار گذاشته، بعد از این مدت دوباره می‌بیندش.',
   'control.verify.home_days.words': 'بررسی چهره، بعداً، کارت، روز',
   'control.verify.home_days.value': '{n} روز',
+  'control.social.first.title': 'اول چی توی دوستی',
+  'control.social.first.hint': 'بخش دوستی با برنامه‌ها باز شود یا با آدم‌ها. تا وقتی برنامه‌ها خاموش‌اند، با آدم‌ها.',
+  'control.social.first.words': 'دوستی، برنامه، قرار گروهی، آدم‌های نزدیک، دست تکان دادن',
+  'control.social.first.part.plans': 'برنامه‌ها',
+  'control.social.first.part.people': 'آدم‌ها',
 } satisfies Record<keyof typeof en, string>;

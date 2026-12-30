@@ -40,6 +40,7 @@ import {
   Sparkles,
   Star,
   Tags,
+  Ticket,
   Timer,
   TimerOff,
   TimerReset,
@@ -96,6 +97,7 @@ export const controlIcons: Readonly<Record<ControlId, LucideIcon>> = {
   'verify.seconds': ScanFace,
   'verify.home': HousePlus,
   'verify.home_days': CalendarSync,
+  'social.first': Ticket,
 };
 
 /** The places of the app, as the app draws them in its own bar. */

@@ -57,6 +57,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.card.isolate
 import app.core.feature.card.whenAgain
 import app.core.feature.chat.ReportSheet
@@ -69,6 +71,7 @@ import app.core.model.ReportRequest
 import app.core.model.SocialCard
 import app.core.model.SocialConfig
 import app.core.model.SocialMap
+import app.core.model.WireEnum
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
@@ -90,6 +93,12 @@ import kotlinx.coroutines.flow.first
 
 /** Where the mode opens: its first view, or what a notification or a link was about (the plans with this account's own open: [MyPlans]). */
 enum class SocialStart { Home, People, Waves, Plans, MyPlans }
+
+/** What the panel lets the mode open with ([AppControls.SocialFirst]). */
+enum class SocialOpens(override val wire: String) : WireEnum {
+    Plans("plans"),
+    People("people"),
+}
 
 /**
  * The second mode, «دوستی»: company and plans nearby. Its door until the
@@ -288,7 +297,8 @@ private fun SocialHome(
     val hasPlans = social.plans && plansModel != null
     val hasMap = social.map?.usable == true
     val views = remember(hasPlans, hasMap) { SocialView.entries.filter { it != SocialView.Plans || hasPlans }.filter { it != SocialView.Map || hasMap } }
-    var chosen by rememberSaveable { mutableStateOf(firstView(start)) }
+    val opens = rememberControl(AppControls.SocialFirst)
+    var chosen by rememberSaveable { mutableStateOf(firstView(start, opens)) }
     val view = if (chosen in views) chosen else views.first()
     val people = rememberPeopleDoors()
     var plan by rememberSaveable { mutableStateOf<Id?>(null) }
@@ -424,11 +434,12 @@ private fun SocialHome(
     }
 }
 
-/** What the mode shows first: what it was opened for, else the plans; without plans, the people. */
-private fun firstView(start: SocialStart): SocialView = when (start) {
+/** What the mode shows first: what it was opened for, else what the panel chose; without plans, the people. */
+private fun firstView(start: SocialStart, opens: SocialOpens): SocialView = when (start) {
     SocialStart.Waves -> SocialView.Waves
     SocialStart.People -> SocialView.List
-    SocialStart.Home, SocialStart.Plans, SocialStart.MyPlans -> SocialView.Plans
+    SocialStart.Plans, SocialStart.MyPlans -> SocialView.Plans
+    SocialStart.Home -> if (opens == SocialOpens.People) SocialView.List else SocialView.Plans
 }
 
 /** Reads what [view] shows as it comes up: a list once, who waved and this account's plans every time. */

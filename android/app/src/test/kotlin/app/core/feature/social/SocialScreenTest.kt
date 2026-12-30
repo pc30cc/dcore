@@ -25,8 +25,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.common.Clock
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.media.LocalRemoteImages
 import app.core.model.Catalog
+import app.core.model.Controls
 import app.core.model.MyPlans
 import app.core.model.PlanRequest
 import app.core.model.PlanRequestStatus
@@ -42,6 +45,8 @@ import app.core.net.ApiError
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,12 +74,15 @@ class SocialScreenTest {
     private var social by mutableStateOf(openMode)
     private var left = 0
 
-    private fun open(start: SocialStart = SocialStart.Home) {
+    private fun open(start: SocialStart = SocialStart.Home, controls: String = "{}") {
         val model = SocialModel(api).also { it.load() }
         val plansModel = SocialPlansModel(api, Clock.System)
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
-                CompositionLocalProvider(LocalRemoteImages provides false) {
+                CompositionLocalProvider(
+                    LocalRemoteImages provides false,
+                    LocalControls provides ControlsHere(Controls(Json.parseToJsonElement(controls).jsonObject)),
+                ) {
                     val state by model.state.collectAsState()
                     val plans by plansModel.state.collectAsState()
                     SocialScreen(state, social, Catalog(), model, onBack = { left++ }, onReport = { _, _ -> }, onBlock = {}, plans, plansModel, start)
@@ -119,8 +127,15 @@ class SocialScreenTest {
     }
 
     @Test
+    fun thePanelMayOpenItWithThePeople() {
+        open(controls = """{"social.first":"people"}""")
+        view("People").assertIsSelected()
+        assertEquals(listOf("people"), api.read)
+    }
+
+    @Test
     fun whatALinkOrAPushOpensComesFirst() {
-        open(SocialStart.Waves)
+        open(SocialStart.Waves, controls = """{"social.first":"people"}""")
         view("Waves").assertIsSelected()
         assertEquals(listOf("waves"), api.read)
     }

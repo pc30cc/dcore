@@ -312,4 +312,9 @@ export const tr = {
   'control.verify.home_days.hint': 'Rozet kartını kapatan kişi onu bu kadar sonra yeniden görür.',
   'control.verify.home_days.words': 'yüz kontrolü, sonra, kart, gün',
   'control.verify.home_days.value': '{n} gün',
+  'control.social.first.title': 'Arkadaşlıkta önce ne var',
+  'control.social.first.hint': 'Arkadaşlık bölümü planlarla mı kişilerle mi açılsın. Planlar kapalıyken kişilerle.',
+  'control.social.first.words': 'arkadaşlık, plan, yakındaki kişiler, el sallama',
+  'control.social.first.part.plans': 'Planlar',
+  'control.social.first.part.people': 'Kişiler',
 } satisfies Record<keyof typeof en, string>;
