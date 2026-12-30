@@ -47,7 +47,7 @@ class TemplateTokensTest {
             File(outDir, "${template.id}.json").writeText(JsonObject(tokens).toString())
             File(outDir, "${template.id}-material3.json").writeText(JsonObject(scheme(templateColorScheme(template))).toString())
         }
-        // The contract's 223 tokens: the id, the seven switches and every value.
+        // The contract's 222 tokens: the id, the seven switches and every value.
         assertEquals(mapOf("neon" to CONTRACT_SIZE, "white" to CONTRACT_SIZE), counts)
     }
 
@@ -266,6 +266,6 @@ class TemplateTokensTest {
     }
 
     private companion object {
-        const val CONTRACT_SIZE = 223
+        const val CONTRACT_SIZE = 222
     }
 }

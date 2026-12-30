@@ -69,7 +69,7 @@ data class TemplateColors(
     val online: Color,
     /** `--online-text`: the word "online" */
     val onlineText: Color,
-    /** `--act-fill`: rewind, pass, super, boost */
+    /** `--act-fill`: pass, message */
     val actFill: Color,
     /** `--act-line` */
     val actLine: Color,
