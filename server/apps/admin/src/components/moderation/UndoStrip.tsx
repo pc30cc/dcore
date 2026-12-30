@@ -59,7 +59,8 @@ export function UndoStrip() {
           className="pointer-events-auto flex h-12 w-full max-w-md animate-in items-center gap-2.5 rounded-full border bg-popover ps-4 pe-1 text-sm text-popover-foreground shadow-float duration-240 ease-enter fade-in-0 slide-in-from-bottom-3 lg:w-auto lg:max-w-lg lg:min-w-80"
         >
           <Icon className={last.refusal ? 'size-[18px] shrink-0 text-destructive' : 'size-[18px] shrink-0 text-success'} strokeWidth={2} aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate font-medium">
+          {/* On a narrow phone the words take two lines: what was decided is never cut. */}
+          <span className="line-clamp-2 min-w-0 flex-1 leading-[1.15rem] font-medium">
             <Worded text={last.text} />
           </span>
           {waiting.length > 1 && (

@@ -115,7 +115,9 @@ describe('what waits', () => {
       signInRole('superadmin');
       return text;
     };
-    expect(await photos(waited(150, 120))).toBe('New photosThe oldest has waited 2.5 hr37');
+    // In the words of the photo queue: hours, and days with their hours.
+    expect(await photos(waited(150, 120))).toBe('New photosThe oldest has waited 2 hr37');
+    expect(await photos(waited(29 * 60 + 20, 120))).toBe('New photosThe oldest has waited 1 day 5 hr37');
     expect(await photos(waited(90, 120))).toBe('New photosSee each person once, with everything of theirs37');
     // 0: the alert is off, and nobody has said what is long.
     expect(await photos(waited(600, 0))).toBe('New photosSee each person once, with everything of theirs37');

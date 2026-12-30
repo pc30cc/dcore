@@ -3,7 +3,7 @@ import { Flag, Image as ImageIcon, LifeBuoy, Scale, ScanFace, Siren, Type, Video
 import type { Translate } from '@/i18n/translate';
 import { formatNumber } from '@/lib/format';
 import type { Place } from '@/lib/sections';
-import { formatSpan } from '@/lib/stats';
+import { formatDue } from '@/lib/support';
 
 /** One kind of work that waits. */
 export interface Task {
@@ -26,12 +26,12 @@ export function workPagesOf(places: readonly Place[]): ReadonlySet<string> {
   return new Set(WORK_PAGES.filter((path) => open.has(path)));
 }
 
-/** How long the oldest photo has waited, in words, once that is longer than the alert allows it; null before. */
+/** How long the oldest photo has waited, in the words of its queue, once that is longer than the alert allows it; null before. */
 function photosLate({ queues, at }: AdminStatsLive, locale: Locale): string | null {
   const wait = queues?.photoWait;
   if (!wait?.since || wait.alertMinutes === 0) return null;
-  const seconds = (Date.parse(at) - Date.parse(wait.since)) / 1_000;
-  return seconds > wait.alertMinutes * 60 ? formatSpan(seconds, locale) : null;
+  const waited = Date.parse(at) - Date.parse(wait.since);
+  return waited > wait.alertMinutes * 60_000 ? formatDue(waited, locale, { minutes: false }) : null;
 }
 
 /** What is judged of a new person. Two of these waiting are mostly the same people: they are looked at once, with everything of theirs. */
