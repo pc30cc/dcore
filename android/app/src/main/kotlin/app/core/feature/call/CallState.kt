@@ -44,7 +44,7 @@ sealed interface CallPhase {
      */
     data class Live(val since: Instant, val reconnecting: Boolean = false, val peerAway: Boolean = false) : CallPhase
 
-    /** Over, for [end]. [detail] is a short technical reason for a failure (shown small, under the title). */
+    /** Over, for [end]. [detail] is a short technical reason for a failure: for the log, the page says it in words. */
     data class Ended(val end: CallEnd, val detail: String? = null) : CallPhase
 
     val isOver: Boolean get() = this is Ended

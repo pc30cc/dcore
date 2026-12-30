@@ -77,6 +77,7 @@ class CallVideoTest {
     }
 
     private fun later(ms: Long) {
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(ms)
         compose.waitForIdle()
     }
@@ -104,6 +105,24 @@ class CallVideoTest {
         later(400)
         gone(CallTags.STATUS, CallTags.MUTE, CallTags.HANG_UP, CallTags.MENU)
         assertEquals("a tap on the picture presses nothing", emptyList<String>(), actions.calls)
+    }
+
+    @Test
+    fun aDoubleTapOnThePictureBringsThemBackAndPressesNone() {
+        show()
+        val ends = bounds(CallTags.HANG_UP).center
+        for (gap in listOf(70L, 170L, 280L)) {
+            later(5_000)
+            gone(CallTags.HANG_UP)
+            compose.tapsTwice(ends, gap)
+            later(400)
+            assertEquals("$gap ms apart", emptyList<String>(), actions.calls)
+            there(CallTags.HANG_UP)
+        }
+        // Seen again, it ends the call as ever.
+        compose.onNodeWithTag(CallTags.SCREEN).performTouchInput { click(ends) }
+        compose.waitForIdle()
+        assertEquals(listOf("hangUp"), actions.calls)
     }
 
     @Test

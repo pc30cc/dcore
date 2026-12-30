@@ -105,6 +105,7 @@ class CallTourTest : PictureTour() {
         talking()
         video()
         ends()
+        refusals()
         smaller()
         asks()
     }
@@ -209,7 +210,11 @@ class CallTourTest : PictureTour() {
         voice.value = 0f
         call("voice-weak-muted", live().copy(muted = true, weakNetwork = true))
         call("voice-reconnecting", state(CallPhase.Live(SINCE, reconnecting = true)))
+        call("voice-peer-away", state(CallPhase.Live(SINCE, peerAway = true)))
+        call("voice-connecting-relay", state(CallPhase.Connecting).copy(relayWarning = true))
+        call("voice-on-hold", live().copy(onHold = true, weakNetwork = true, muted = true))
         call("voice-refused-mic", live().copy(muted = true, degraded = CallDegradation.MICROPHONE_REFUSED))
+        call("voice-refused-mic-weak", live().copy(muted = true, weakNetwork = true, degraded = CallDegradation.MICROPHONE_REFUSED))
         call("voice-headset", live().copy(routes = headset))
         tap(CallTags.AUDIO, "routes-sheet")
         call("voice-menu-before", live())
@@ -236,8 +241,17 @@ class CallTourTest : PictureTour() {
         call("end-missed", ended(CallEnd.MISSED).copy(incoming = true))
         call("end-needs-plan", ended(CallEnd.NEEDS_PLAN).copy(safety = false))
         call("end-no-microphone", ended(CallEnd.NO_MICROPHONE).copy(safety = false))
-        call("end-dropped", ended(CallEnd.CONNECTION_LOST))
+        call("end-microphone-ready", ended(CallEnd.NO_MICROPHONE).copy(safety = false, microphoneAllowed = true))
+        call("end-dropped", ended(CallEnd.CONNECTION_LOST, talked = 742))
         call("end-replied", ended(CallEnd.HUNG_UP).copy(incoming = true, replied = app.getString(R.string.call_reply_1)))
+    }
+
+    /** A call that never rang, or that another phone or the caller took away. */
+    private fun refusals() {
+        call("end-failed", state(CallPhase.Ended(CallEnd.FAILED, detail = "join_timeout")))
+        val placed = listOf(CallEnd.OFFLINE, CallEnd.CALLS_OFF, CallEnd.NOT_ALLOWED, CallEnd.UNAVAILABLE, CallEnd.LIMIT_REACHED, CallEnd.RATE_LIMITED, CallEnd.CALLER_BUSY)
+        for (end in placed) call("end-${end.name.lowercase()}", ended(end).copy(safety = false))
+        for (end in listOf(CallEnd.ANSWERED_ELSEWHERE, CallEnd.DECLINED_ELSEWHERE, CallEnd.CANCELLED)) call("end-${end.name.lowercase()}", ended(end).copy(incoming = true))
     }
 
     private fun smaller() {

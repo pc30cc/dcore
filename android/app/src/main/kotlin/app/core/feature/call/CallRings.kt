@@ -16,6 +16,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,24 +95,27 @@ internal class CallBeat {
 /**
  * The page's [CallBeat] for [rings], at [FRAME_MS] a frame at most and only
  * while something moves: nothing at all while [Rings.Still], while they
- * follow a voice nothing between two sentences, and never on a dark screen.
+ * follow a voice nothing between two sentences, and not on a [dark] screen.
  */
 @Composable
-internal fun rememberCallBeat(rings: Rings, voice: StateFlow<Float>): CallBeat {
+internal fun rememberCallBeat(rings: Rings, voice: StateFlow<Float>, dark: (() -> Boolean)? = null): CallBeat {
     val beat = remember { CallBeat() }
     val view = LocalView.current
+    val isDark by rememberUpdatedState(dark ?: { view.display?.state == Display.STATE_OFF })
     val moves = if (LocalReducedMotion.current) Rings.Still else rings
     LaunchedEffect(moves, voice) {
         beat.hear(if (moves == Rings.Voice) voice.value else 0f)
         if (moves == Rings.Still) return@LaunchedEffect
         var last = 0L
+        var frames = 0
         while (true) {
             if (moves == Rings.Voice && beat.voice == 0f && voice.value == 0f) {
                 voice.first { it > 0f }
                 last = 0L
             }
-            // The phone is at the ear, its screen off: there is nobody to draw for.
-            while (view.display?.state == Display.STATE_OFF) {
+            // The phone is at the ear, its screen off: there is nobody to draw for. Not asked with every frame: on an
+            // older phone the answer comes from another process.
+            if (frames++ % LOOKS_AFTER == 0) while (isDark()) {
                 delay(DARK_MS)
                 last = 0L
             }
@@ -132,6 +136,9 @@ internal fun loudness(level: Float): Float = sqrt(level.coerceIn(0f, 1f))
 /** Thirty frames a second at most, whatever the screen's own rate (60, 90 and 120 Hz all come round at 33 ms). */
 private const val FRAME_MS = 28L
 private const val DARK_MS = 400L
+
+/** About half a second of frames. */
+private const val LOOKS_AFTER = 15
 private const val LONGEST_STEP_S = 0.1f
 private const val RISES_S = 0.08f
 private const val FALLS_S = 0.3f

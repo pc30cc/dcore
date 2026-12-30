@@ -247,13 +247,20 @@ class CallController(
         session.close()
     }
 
-    /** "Call again" on a call that did not go through. */
+    /**
+     * "Call again" on a call that did not go through. With nothing left to
+     * ask of the phone the new call takes the old one's place at once, so
+     * what lies under the page never shows between the two.
+     */
     fun retry() {
         val session = _session.value ?: return
-        val peer = session.peer.value
-        val kind = session.kind
-        dismiss()
-        requestCall(peer, kind)
+        val again = CallRequest.Place(session.peer.value, session.kind)
+        if (CallPermissions.missing(again.needs, hasPermission).isEmpty()) {
+            place(again.peer, again.kind, microphone = true, camera = true)
+        } else {
+            dismiss()
+            requestCall(again.peer, again.kind)
+        }
     }
 
     /** End on the ongoing notification: true when the call on screen took it. */

@@ -101,8 +101,9 @@ internal fun FacePage(state: CallScreenState, now: () -> Instant, beat: CallBeat
             // The room is kept inside what scrolls, so nothing cuts the rings.
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(top = top).padding(horizontal = PageLayout.gutter),
             under = {
-                NoticeChips(state.notices())
+                // First what stays and can be pressed: the notices below it come and go.
                 state.degraded?.takeUnless { state.phase.isOver }?.let { Problem(it, onOpenSettings) }
+                NoticeChips(state.notices())
                 state.replied?.let { SentReply(it) }
             },
         ) {
@@ -202,10 +203,10 @@ internal fun CallStatus(state: CallScreenState, now: () -> Instant, style: TextS
                     .then(if (shown == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }),
             )
         }
-        val detail = detailText(phase, state)
+        val detail = (phase as? CallPhase.Ended)?.let { kindWord(it.end, state) }
         if (detail != null) {
             Text(
-                detail,
+                brandString(detail),
                 style = t.type.body.evenLines(),
                 color = t.colors.onPhoto2,
                 textAlign = TextAlign.Center,
@@ -241,6 +242,7 @@ private fun statusText(state: CallScreenState): String = when (val phase = state
     is CallPhase.Ended -> when {
         state.replied != null -> brandString(R.string.call_reply_sent)
         state.talked != null -> talkedText(state.talked, peerName(state.peer.name), rememberLanguage())
+        phase.end == CallEnd.NO_MICROPHONE && state.microphoneAllowed -> brandString(R.string.call_end_microphone_ready)
         else -> brandString(phase.end.title(state.kind))
     }
 }
@@ -260,21 +262,20 @@ internal fun talkedText(seconds: Long, name: String, language: AppLanguage): Str
 }
 
 /** The sentence under how a call ended: what can be done about it, or that it is nobody's fault. */
-@Composable
-private fun detailText(phase: CallPhase, state: CallScreenState): String? {
-    if (phase !is CallPhase.Ended || state.replied != null) return null
-    if (phase.end == CallEnd.FAILED) phase.detail?.takeIf { it.isNotBlank() }?.let { return it }
-    return kindWord(phase.end, state.video)?.let { brandString(it) }
-}
-
 @StringRes
-private fun kindWord(end: CallEnd, video: Boolean): Int? = when (end) {
-    CallEnd.NO_ANSWER -> R.string.call_end_no_answer_body
-    CallEnd.DECLINED -> R.string.call_end_declined_body
-    CallEnd.MISSED -> R.string.call_end_missed_body
-    CallEnd.NEEDS_PLAN -> if (video) R.string.call_end_needs_plan_video_body else R.string.call_end_needs_plan_audio_body
-    CallEnd.NO_MICROPHONE -> R.string.call_end_no_microphone_body
-    else -> null
+private fun kindWord(end: CallEnd, state: CallScreenState): Int? = when {
+    state.replied != null -> null
+    // The line over it says how long they talked: that nobody hung up is said here.
+    state.talked != null -> R.string.call_end_dropped_body.takeIf { end == CallEnd.CONNECTION_LOST || end == CallEnd.FAILED }
+    else -> when (end) {
+        CallEnd.NO_ANSWER -> R.string.call_end_no_answer_body
+        CallEnd.DECLINED -> R.string.call_end_declined_body
+        CallEnd.MISSED -> R.string.call_end_missed_body
+        CallEnd.NEEDS_PLAN -> if (state.video) R.string.call_end_needs_plan_video_body else R.string.call_end_needs_plan_audio_body
+        CallEnd.NO_MICROPHONE -> R.string.call_end_no_microphone_body.takeUnless { state.microphoneAllowed }
+        CallEnd.FAILED -> R.string.call_end_failed_body
+        else -> null
+    }
 }
 
 /** The answer that was sent instead of picking up, as it will stand in the chat. */
@@ -327,13 +328,17 @@ internal enum class Notice(@param:StringRes val text: Int, val icon: ImageVector
     Muted(R.string.call_mic_off, AppIcons.MicOff),
 }
 
-/** What holds right now, the most pressing first. */
+/** What holds right now, the most pressing first. While another call has the sound, how this one sounds is no news. */
 internal fun CallScreenState.notices(): List<Notice> = buildList {
     if (phase.isOver) return@buildList
+    if (onHold) {
+        add(Notice.OnHold)
+        return@buildList
+    }
     val live = phase as? CallPhase.Live
-    if (onHold) add(Notice.OnHold)
     if (weakNetwork && live != null && !live.reconnecting) add(Notice.Weak)
-    if (relayWarning) add(Notice.Relay)
+    // Once they talk, nothing stood in the way.
+    if (relayWarning && (live == null || live.reconnecting)) add(Notice.Relay)
     // A microphone that did not start says so itself ([Problem]).
     if (muted && live != null && degraded == null) add(Notice.Muted)
 }
@@ -398,11 +403,11 @@ private fun NoticeAction(text: String, tag: String, onClick: () -> Unit) {
 @Composable
 internal fun EndedActions(state: CallScreenState, end: CallEnd, actions: CallScreenActions, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(max = PageLayout.actionsMax).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val again = !state.incoming && end.retryable
+        val again = !state.incoming && state.offered && (end.retryable || end == CallEnd.NO_MICROPHONE && state.microphoneAllowed)
         val back = brandString(R.string.call_end_back)
         when {
             end == CallEnd.NEEDS_PLAN -> PrimaryButton(brandString(R.string.upsell_see_plans), actions::seePlans, Modifier.testTag(CallTags.PLANS), tone = ButtonTone.Money, icon = AppIcons.Crown)
-            end == CallEnd.NO_MICROPHONE -> LightButton(brandString(R.string.action_open_settings), actions::openSettings, Modifier.testTag(CallTags.SETTINGS))
+            end == CallEnd.NO_MICROPHONE && !again -> LightButton(brandString(R.string.action_open_settings), actions::openSettings, Modifier.testTag(CallTags.SETTINGS))
             // Nobody picked up: a word in the chat is kinder than ringing at once.
             end == CallEnd.NO_ANSWER -> LightButton(brandString(R.string.call_end_leave_message), actions::message, Modifier.testTag(CallTags.MESSAGE))
             again -> LightButton(brandString(R.string.call_action_retry), actions::retry, Modifier.testTag(CallTags.RETRY))

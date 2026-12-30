@@ -88,6 +88,10 @@ data class CallScreenState(
     val talked: Long? = null,
     /** The short answer that was sent instead of picking up. */
     val replied: String? = null,
+    /** The phone allows this app the microphone: a call that ended for want of it can be placed. */
+    val microphoneAllowed: Boolean = false,
+    /** Calls of this kind can be placed: turned off meanwhile, none is offered again. */
+    val offered: Boolean = true,
 ) {
     val ringingHere: Boolean get() = incoming && phase == CallPhase.Ringing
     val video: Boolean get() = kind == CallKind.Video
@@ -210,6 +214,7 @@ fun CallScreen(
         modifier
             .fillMaxSize()
             .background(CallPalette.stage)
+            .takesNoHurriedTap(Triple(state.moment, sheet, chrome.returns))
             .keeps(chrome)
             .then(if (state.closesByItself) Modifier.goesOnTap(actions) else Modifier)
             .onGloballyPositioned { screenTop = it.boundsInRoot().top }

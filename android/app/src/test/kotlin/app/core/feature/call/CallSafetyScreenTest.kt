@@ -76,6 +76,7 @@ class CallSafetyScreenTest {
         compose.onNodeWithTag(CallTags.MENU_REPORT).assertIsFocused()
         compose.onNodeWithText("Report \u2068Negar\u2069").performClick()
         compose.onNodeWithTag(CallTags.MENU_SHEET).assertDoesNotExist()
+        compose.seen()
         compose.onNodeWithTag(CallTags.MENU).performClick()
         compose.onNodeWithTag(CallTags.MENU_BLOCK).assertTextEquals("Block").performClick()
         assertEquals(listOf("report", "block"), actions.calls)

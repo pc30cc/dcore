@@ -44,11 +44,14 @@
     <string name="call_end_no_microphone">Calls need the microphone</string>
     <string name="call_end_connection_lost">Call dropped</string>
     <string name="call_end_failed">Couldn\'t connect the call</string>
+    <string name="call_end_microphone_ready">Your microphone is ready</string>
     <string name="call_end_no_microphone_body">Allow the microphone in your phone’s settings, then call again.</string>
     <!-- Under how it ended: one kind line, never a reproach -->
     <string name="call_end_no_answer_body">They may be busy right now.</string>
     <string name="call_end_declined_body">Try again another time.</string>
     <string name="call_end_missed_body">No harm done. Call back whenever you like.</string>
+    <string name="call_end_failed_body">The connection may be weak. Try again.</string>
+    <string name="call_end_dropped_body">The connection dropped while you were talking.</string>
     <string name="call_end_needs_plan_audio_body">With a subscription you can call your matches.</string>
     <string name="call_end_needs_plan_video_body">With a subscription you can video call your matches.</string>
     <!-- How long the two talked, once it is over (%1$s the amount, %2$s the first name) -->

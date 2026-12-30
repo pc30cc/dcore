@@ -115,11 +115,15 @@ data class CallHeaderState(
 /** Whether calls of either kind are on. */
 internal val CallSwitches.any: Boolean get() = audio || video
 
-/** What "call back" on a line of [kind] places: the same, or a voice call where the panel has turned video off since. Null while calls are off. */
+/**
+ * What "call back" on a line of [kind] places: the same, or a voice call where
+ * the panel has turned video off since. Null while neither can be placed: a
+ * voice call never becomes one with a camera.
+ */
 internal fun CallSwitches.callBack(kind: CallKind): CallKind? = when {
-    !any -> null
-    video -> kind
-    else -> CallKind.Audio
+    kind == CallKind.Video && video -> CallKind.Video
+    audio -> CallKind.Audio
+    else -> null
 }
 
 /**
@@ -223,7 +227,7 @@ internal fun openNotificationSettings(context: android.content.Context) {
 /**
  * Gives the conversation screens their call parts: the header's call buttons
  * (with the match's call settings) and "call back" on a call line, which is
- * not offered while the panel has calls off. Wrapped around the app's
+ * not offered while the panel has calls of its kind off. Wrapped around the app's
  * navigation, so every conversation on screen has them.
  */
 @Composable
@@ -233,11 +237,13 @@ fun ProvideCallsToChat(content: @Composable () -> Unit) {
     val config by graph.config.config.collectAsStateWithLifecycle()
     val switches = config?.calls ?: CallSwitches()
     val callBack = remember(calls, switches) {
-        { conversation: Conversation, kind: CallKind ->
-            calls.remember(conversation)
-            switches.callBack(kind)?.let { calls.controller.requestCall(conversation.callPeer(), it) }
-            Unit
-        }.takeIf { switches.any }
+        fun(line: CallKind): ((Conversation) -> Unit)? {
+            val kind = switches.callBack(line) ?: return null
+            return { conversation ->
+                calls.remember(conversation)
+                calls.controller.requestCall(conversation.callPeer(), kind)
+            }
+        }
     }
     androidx.compose.runtime.CompositionLocalProvider(
         app.core.feature.chat.LocalChatHeaderActions provides { conversation -> MatchCallActions(conversation) },

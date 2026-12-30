@@ -37,6 +37,7 @@ import app.core.model.CallKind
 import app.core.model.Photo
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -177,6 +178,7 @@ class CallScreenTest {
         compose.onAllNodesWithTag(CallTags.REPLY_SHEET).assertCountEquals(0)
         assertEquals("nothing is sent or refused by it", emptyList<String>(), actions.calls)
         // A short flick is enough too.
+        compose.seen()
         compose.onNodeWithTag(CallTags.REPLY).performClick()
         pull(dp = 60, ms = 60)
         compose.onAllNodesWithTag(CallTags.REPLY_SHEET).assertCountEquals(0)
@@ -244,6 +246,30 @@ class CallScreenTest {
     }
 
     @Test
+    fun theRingsMoveForSomebodyWhoSeesThemOnly() {
+        var asked = 0
+        var dark = false
+        val voice = MutableStateFlow(0f)
+        lateinit var beat: CallBeat
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            beat = rememberCallBeat(Rings.Ringing, voice, dark = { asked++; dark })
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("they go out while it rings: ${beat.time}", beat.time > 0.5f)
+        assertTrue("the display was asked $asked times in a second", asked in 1..4)
+        // At the ear, the screen off.
+        dark = true
+        compose.mainClock.advanceTimeBy(1_000)
+        val stood = beat.time
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(stood, beat.time)
+        dark = false
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("and on again: ${beat.time} after $stood", beat.time > stood)
+    }
+
+    @Test
     fun mutedAndSpeakerAreSaidAsSwitchesUnderFixedNames() {
         var muted by mutableStateOf(true)
         compose.setContent { Screen(state(CallPhase.Live(since = at(0))).copy(muted = muted, speakerOn = true)) }
@@ -284,20 +310,40 @@ class CallScreenTest {
     }
 
     @Test
-    fun noticesForAWeakLinkHoldRelayAndDegradation() {
-        show(
-            state(CallPhase.Live(since = at(0))).copy(
-                weakNetwork = true,
-                onHold = true,
-                relayWarning = true,
-                degraded = CallDegradation.NO_CAMERA,
-            ),
-        )
+    fun noticesForAWeakLinkHoldAndDegradation() {
+        var now by mutableStateOf(state(CallPhase.Live(since = at(0))).copy(weakNetwork = true, degraded = CallDegradation.NO_CAMERA))
+        compose.setContent { Screen(now) }
         compose.onNodeWithText("The sound is weak. Give it a moment.").assertIsDisplayed()
+        compose.onNodeWithText("Your camera couldn't start. The call goes on as voice.").assertIsDisplayed()
+        now = now.copy(onHold = true)
+        compose.waitForIdle()
         compose.onNodeWithText("On hold while another call uses the audio").assertIsDisplayed()
-        compose.onNodeWithText("Your camera couldn't start. The call goes on as voice.").assertExists()
-        compose.onNodeWithText("Your network may block calls. If it doesn't connect, try another network.").assertExists()
+        compose.onNodeWithText("The sound is weak. Give it a moment.").assertDoesNotExist()
         compose.onNodeWithContentDescription("Microphone").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aWeakLinkMovesNoButtonFromUnderAFinger() {
+        val quiet = state(CallPhase.Live(since = at(0))).copy(muted = true, degraded = CallDegradation.MICROPHONE_REFUSED)
+        var now by mutableStateOf(quiet)
+        compose.setContent { Screen(now) }
+        val settings = insideBounds(CallTags.NOTICE_SETTINGS)
+        now = quiet.copy(weakNetwork = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("The sound is weak. Give it a moment.").assertIsDisplayed()
+        assertEquals(settings, insideBounds(CallTags.NOTICE_SETTINGS))
+    }
+
+    @Test
+    fun aNetworkThatMayBlockCallsIsSaidOnlyUntilTheyTalk() {
+        val warning = "Your network may block calls. If it doesn't connect, try another network."
+        var phase: CallPhase by mutableStateOf(CallPhase.Connecting)
+        compose.setContent { Screen(state(phase).copy(relayWarning = true)) }
+        compose.onNodeWithText(warning).assertIsDisplayed()
+        phase = CallPhase.Live(since = at(0))
+        compose.waitForIdle()
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        status().assertTextEquals("01:05")
     }
 
     @Test
@@ -403,6 +449,28 @@ class CallScreenTest {
     }
 
     @Test
+    fun aTalkThatWasCutOffSaysThatNobodyHungUp() {
+        var end by mutableStateOf(CallEnd.CONNECTION_LOST)
+        compose.setContent { Screen(state(CallPhase.Ended(end)).copy(talked = 742)) }
+        status().assertTextEquals("12-minute call with \u2068Negar\u2069")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertTextEquals("The connection dropped while you were talking.")
+        compose.onNodeWithTag(CallTags.RETRY).assertIsDisplayed()
+        // One of the two hung up: nothing to explain.
+        end = CallEnd.PEER_ENDED
+        compose.waitForIdle()
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailureIsSaidInWordsNeverInACode() {
+        show(state(CallPhase.Ended(CallEnd.FAILED, detail = "join_timeout")))
+        status().assertTextEquals("Couldn't connect the call")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertTextEquals("The connection may be weak. Try again.")
+        compose.onNodeWithText("join_timeout", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Call again").assertIsDisplayed()
+    }
+
+    @Test
     fun anUnansweredOrRefusedCallBlamesNobody() {
         var end by mutableStateOf(CallEnd.DECLINED)
         compose.setContent { Screen(state(CallPhase.Ended(end))) }
@@ -431,6 +499,29 @@ class CallScreenTest {
         compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open settings").performClick()
         assertEquals(listOf("settings"), actions.calls)
+    }
+
+    @Test
+    fun withTheMicrophoneAllowedTheScreenOffersTheCall() {
+        show(state(CallPhase.Ended(CallEnd.NO_MICROPHONE)).copy(microphoneAllowed = true))
+        status().assertTextEquals("Your microphone is ready")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag(CallTags.SETTINGS).assertDoesNotExist()
+        compose.onNodeWithText("Call again").performClick()
+        compose.onNodeWithText("Back to the chat").performClick()
+        assertEquals(listOf("retry", "message"), actions.calls)
+    }
+
+    @Test
+    fun turnedOffMeanwhileThereIsNoCallingAgain() {
+        var end by mutableStateOf(CallEnd.NO_ANSWER)
+        compose.setContent { Screen(state(CallPhase.Ended(end)).copy(offered = false, microphoneAllowed = true)) }
+        for (each in CallEnd.entries.filter { it.retryable || it == CallEnd.NO_MICROPHONE }) {
+            end = each
+            compose.waitForIdle()
+            compose.onNodeWithTag(CallTags.RETRY).assertDoesNotExist()
+            compose.onNodeWithTag(CallTags.MESSAGE).assertIsDisplayed()
+        }
     }
 
     @Test
@@ -479,19 +570,23 @@ class CallScreenTest {
         val words = mapOf(
             CallEnd.NOT_ALLOWED to "You both need to allow calls first",
             CallEnd.CALLER_BUSY to "You're already on a call",
+            CallEnd.CALLS_OFF to "Calls aren't available right now",
+            CallEnd.UNAVAILABLE to "This call can't be made",
+            CallEnd.LIMIT_REACHED to "Calls are busy right now. Try again in a moment.",
+            CallEnd.RATE_LIMITED to "Too many calls. Try again in a minute.",
             CallEnd.OFFLINE to "You're offline",
             CallEnd.ANSWERED_ELSEWHERE to "Answered on another device",
+            CallEnd.DECLINED_ELSEWHERE to "Declined on another device",
+            CallEnd.CANCELLED to "Call cancelled",
             CallEnd.CONNECTION_LOST to "Call dropped",
         )
-        var current = words.keys.first()
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.WHITE)) {
-                CompositionLocalProvider(LocalRemoteImages provides false) {
-                    CallScreen(state(CallPhase.Ended(current)), actions)
-                }
-            }
+        var end by mutableStateOf(words.keys.first())
+        compose.setContent { Screen(state(CallPhase.Ended(end))) }
+        for ((each, said) in words) {
+            end = each
+            compose.waitForIdle()
+            status().assertTextEquals(said)
         }
-        status().assertTextEquals(words.getValue(current))
     }
 
     @Test

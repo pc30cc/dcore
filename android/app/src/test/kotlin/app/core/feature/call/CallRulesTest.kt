@@ -143,6 +143,8 @@ class CallRulesTest {
         assertEquals("video was turned off since", CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Video))
         assertEquals(CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Audio))
         assertNull(CallSwitches(audio = false, video = false).callBack(CallKind.Audio))
+        assertEquals(CallKind.Video, CallSwitches(audio = false, video = true).callBack(CallKind.Video))
+        assertNull("voice was turned off since: nobody asked for a camera", CallSwitches(audio = false, video = true).callBack(CallKind.Audio))
     }
 
     @Test
@@ -219,10 +221,15 @@ class CallRulesTest {
     fun theMostPressingNoticeComesFirst() {
         val live = CallScreenState(CallPhase.Live(at(0)), incoming = false, kind = CallKind.Audio, peer = CallPeer("500", "Negar"))
         assertEquals(emptyList<Notice>(), live.notices())
-        assertEquals(
-            listOf(Notice.OnHold, Notice.Weak, Notice.Relay, Notice.Muted),
-            live.copy(muted = true, relayWarning = true, weakNetwork = true, onHold = true).notices(),
-        )
+        val sounds = live.copy(muted = true, relayWarning = true, weakNetwork = true)
+        assertEquals(listOf(Notice.Weak, Notice.Muted), sounds.notices())
+        assertEquals("another call has the sound: how this one sounds is no news", listOf(Notice.OnHold), sounds.copy(onHold = true).notices())
+        // A network that may block calls is news until the two hear each other, and again while the line is lost.
+        val blocked = live.copy(relayWarning = true)
+        assertEquals(listOf(Notice.Relay), blocked.copy(phase = CallPhase.Connecting).notices())
+        assertEquals(emptyList<Notice>(), blocked.notices())
+        assertEquals(listOf(Notice.Relay), blocked.copy(phase = CallPhase.Live(at(0), reconnecting = true)).notices())
+        assertEquals("the other person dropped out, not this network", emptyList<Notice>(), blocked.copy(phase = CallPhase.Live(at(0), peerAway = true)).notices())
         // The line itself says that it reconnects; a microphone that did not start says so on its own.
         assertEquals(emptyList<Notice>(), live.copy(phase = CallPhase.Live(at(0), reconnecting = true), weakNetwork = true).notices())
         assertEquals(emptyList<Notice>(), live.copy(muted = true, degraded = CallDegradation.MICROPHONE_REFUSED).notices())
