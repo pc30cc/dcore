@@ -50,7 +50,7 @@
     <string name="settings_legal">قوانین و حریم خصوصی</string>
     <string name="settings_restore_purchases">بازیابی خریدها</string>
     <string name="settings_delete">حذف حساب</string>
-    <string name="settings_incognito">حالت ناشناس</string>
+    <string name="settings_incognito">حالت نامرئی</string>
     <string name="settings_show_online">آنلاین بودنم دیده بشه</string>
     <string name="settings_snooze">توقف موقت پروفایل</string>
     <string name="settings_snooze_about">تا روشنه پروفایلت به کسی نشون داده نمی‌شه؛ گفتگوهات ادامه دارن.</string>
@@ -85,9 +85,9 @@
     <string name="manage_subscription">مدیریت اشتراک</string>
 
     <string name="delete_title">حسابت رو پاک می‌کنی؟</string>
-    <string name="delete_now">از همین الان کسی پروفایلت رو نمی‌بینه و مچ‌ها و گفتگوهات بسته می‌شن.</string>
-    <string name="delete_restore">تا %1$s با یه ورود ساده همه‌چی برمی‌گرده.</string>
-    <string name="delete_after">بعدش عکس‌ها، پیام‌ها و اطلاعاتت برای همیشه پاک می‌شن.</string>
+    <string name="delete_now">کسی پروفایلت رو نمی‌بینه و مچ‌ها و گفتگوهات بسته می‌شن.</string>
+    <string name="delete_restore">با یه ورود ساده همه‌چی برمی‌گرده.</string>
+    <string name="delete_after">عکس‌ها، پیام‌ها و اطلاعاتت برای همیشه پاک می‌شن.</string>
     <string name="delete_sub">اشتراکت خودکار لغو نمی‌شه.</string>
     <string name="delete_export">اول یه نسخه از اطلاعاتم رو بگیر</string>
     <string name="delete_stay">نه، می‌مونم</string>
@@ -177,12 +177,11 @@
     <string name="invite_reward_both">هر دوتون %1$s می‌گیرید</string>
     <string name="invite_reward_each">تو %1$s می‌گیری، دوستت %2$s</string>
     <string name="invite_reward_you">برای هر دوستی که بیاد %1$s می‌گیری</string>
-    <string name="invite_how">لینکت رو بفرست. وقتی دوستت با این لینک عضو بشه و پروفایلش تأیید بشه، جایزه برای هر دوتون اضافه می‌شه.</string>
-    <string name="invite_share">فرستادن لینک</string>
+    <string name="invite_share">دعوتت رو بفرست</string>
     <string name="invite_copy">کپی لینک</string>
     <string name="invite_copied">کپی شد</string>
     <string name="invite_share_title">دعوت از یه دوست</string>
-    <string name="invite_share_text">تو هم بیا: %1$s</string>
+    <string name="invite_share_text">یه اپ خوب برای آشنایی پیدا کردم. تو هم بیا: %1$s\nکد دعوتم: %2$s</string>
     <string name="invite_joined">دوستانی که اومدن</string>
     <string name="invite_rewarded">جایزه‌های گرفته‌شده</string>
     <string name="invite_code_label">کد دعوت داری؟</string>
@@ -192,7 +191,6 @@
     <string name="invite_code_self">این کد خودته.</string>
     <string name="invite_claimed">کد ثبت شد. جایزه‌ت بعد از تأیید پروفایلت میاد.</string>
     <string name="invite_closed">الان دعوت باز نیست.</string>
-    <string name="invite_retry">دوباره امتحان کن</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">ویدیو</string>
     <string name="edit_video_add">افزودن ویدیوی کوتاه</string>
@@ -238,6 +236,33 @@
     <string name="devices_confirm_title">از %1$s خارج بشی؟</string>
     <string name="devices_confirm_body">حسابت روی اون گوشی بسته می‌شه و برای ورود دوباره کد می‌خواد.</string>
     <string name="devices_keep">بمونه</string>
-    <string name="devices_read_failed">فهرست دستگاه‌ها باز نشد.</string>
     <string name="devices_end_failed">خارج نشد. یه بار دیگه امتحان کن.</string>
+    <string name="settings_incognito_about">فقط کسایی که لایکشون کردی می‌بیننت.</string>
+    <!-- The template row's value while it follows the phone's dark mode. -->
+    <string name="settings_template_phone">مثل گوشی</string>
+    <string name="delete_line">هنوز می‌تونی نظرت رو عوض کنی.</string>
+    <string name="delete_now_when">از همین الان</string>
+    <string name="delete_restore_when">تا %1$s</string>
+    <string name="delete_after_when">بعدش</string>
+    <!-- The pages of an account that is not in: a review, a restriction, a deletion. -->
+    <string name="review_step_sent">پروفایلت به دستمون رسید</string>
+    <string name="review_step_look">داریم نگاهش می‌کنیم</string>
+    <string name="review_step_look_line">یه نفر از تیم ما عکس‌ها و نوشته‌هات رو می‌بینه.</string>
+    <string name="review_step_open">تأیید که شد، کشف برات باز می‌شه</string>
+    <string name="review_step_open_line">جوابش همین‌جا میاد.</string>
+    <string name="review_fuller">پروفایلت رو کامل‌تر کن</string>
+    <string name="review_still">هنوز داریم نگاهش می‌کنیم. یه کم دیگه سر بزن.</string>
+    <string name="state_step_done">انجام شد</string>
+    <string name="state_step_now">الان</string>
+    <string name="state_step_next">بعدش</string>
+    <!-- Under the number in the ring of days left before a deleted account is gone. -->
+    <plurals name="restore_days_left">
+        <item quantity="one">روز مونده</item>
+        <item quantity="other">روز مونده</item>
+    </plurals>
+    <string name="invite_when">وقتی یه دوست با دعوت تو بیاد و پروفایلش تأیید بشه.</string>
+    <string name="invite_your_code">کد تو</string>
+    <string name="invite_copy_code">کپی کردن کد</string>
+    <string name="invite_code_until">تا %1$s وقت داری ثبتش کنی.</string>
+    <string name="invite_closed_line">هر وقت دوباره باز بشه، کارت دعوتت همین‌جاست.</string>
 </resources>

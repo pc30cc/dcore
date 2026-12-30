@@ -2,39 +2,29 @@
 
 package app.core.feature.settings
 
-import app.core.feature.card.UnitChoice
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.auth.brandPlural
+import app.core.feature.card.UnitChoice
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.Numerals
@@ -53,28 +43,42 @@ import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.CityList
 import app.core.ui.components.HelperLine
+import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SheetChoiceRow
-import app.core.ui.LocalIoDispatcher
+import app.core.ui.components.TemplatePicker
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
-import kotlinx.coroutines.withContext
+import app.core.ui.theme.Tint
 import java.time.Instant
 
-// The sheets Settings' rows open: a title and plain rows on the sheet, nothing to explain them.
+// The sheets Settings' rows open, all in one style: a title and rows on the sheet, each with its icon on a tile. What
+// leads elsewhere, and a choice that is made once, closes the sheet with its own motion first ([LocalSheetClose]).
 
-/** «زبان»: «زبان گوشی» (follow the phone) and each language in its own name, one radio group; a pick applies at once. */
+/** «قالب»: the templates as small pages of the app, and the switch that follows the phone; a pick is drawn at once, behind the sheet too. */
+@Composable
+internal fun TemplateSheet(choice: String, offered: List<String>, drawn: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
+        SheetBody(title = brandString(R.string.settings_template)) {
+            TemplatePicker(choice = choice, offered = offered, drawn = drawn, onChoose = onChoose, modifier = Modifier.padding(top = SettingsLayout.pickerTop))
+        }
+    }
+}
+
+/** «زبان»: «زبان گوشی» (follow the phone) and each language in its own name, one radio group; a pick applies as the sheet closes. */
 @Composable
 internal fun LanguageSheet(chosen: AppLanguage?, onDismiss: () -> Unit, onChoose: (AppLanguage?) -> Unit) {
     val options: List<Pair<AppLanguage?, String>> =
         listOf<Pair<AppLanguage?, String>>(null to brandString(R.string.language_phone)) +
             AppLocales.offered.map { it to brandString(it.nameRes()) }
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_language)) {
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 options.forEachIndexed { index, (language, name) ->
-                    SheetChoiceRow(name, selected = language == chosen, onClick = { onChoose(language) }, divider = index < options.lastIndex)
+                    SheetChoiceRow(name, selected = language == chosen, onClick = { close { onChoose(language) } }, divider = index < options.lastIndex)
                 }
             }
         }
@@ -90,10 +94,11 @@ internal fun UnitsSheet(chosen: UnitChoice, onDismiss: () -> Unit, onChoose: (Un
         UnitChoice.Imperial to R.string.units_imperial,
     )
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_units)) {
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 options.forEachIndexed { index, (choice, label) ->
-                    SheetChoiceRow(brandString(label), selected = choice == chosen, onClick = { onChoose(choice) }, divider = index < options.lastIndex)
+                    SheetChoiceRow(brandString(label), selected = choice == chosen, onClick = { close { onChoose(choice) } }, divider = index < options.lastIndex)
                 }
             }
         }
@@ -124,40 +129,46 @@ internal fun NotificationsSheet(
     onChange: (NotificationPrefsPatch) -> Unit,
 ) {
     val p = prefs ?: NotificationPrefs()
+    val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.settings_notifications)) {
-            val kinds = listOf(
-                R.string.settings_notify_matches to RowEnd.Switch(p.matches) { onChange(NotificationPrefsPatch(matches = it)) },
-                R.string.settings_notify_likes to RowEnd.Switch(p.likes) { onChange(NotificationPrefsPatch(likes = it)) },
-                R.string.settings_notify_messages to RowEnd.Switch(p.messages) { onChange(NotificationPrefsPatch(messages = it)) },
-                R.string.settings_notify_calls to RowEnd.Switch(p.calls) { onChange(NotificationPrefsPatch(calls = it)) },
-            )
-            kinds.forEachIndexed { index, (label, end) ->
-                SettingsRow(brandString(label), end = end, divider = index > 0, minHeight = SettingsLayout.row, enabled = loaded)
+            SwitchRow(R.string.settings_notify_matches, AppIcons.Sparkle, tints.violet, p.matches, loaded, first = true) { onChange(NotificationPrefsPatch(matches = it)) }
+            SwitchRow(R.string.settings_notify_likes, AppIcons.HeartLine, tints.rose, p.likes, loaded) { onChange(NotificationPrefsPatch(likes = it)) }
+            SwitchRow(R.string.settings_notify_messages, AppIcons.Chat, tints.sky, p.messages, loaded) { onChange(NotificationPrefsPatch(messages = it)) }
+            SwitchRow(R.string.settings_notify_calls, AppIcons.Phone, tints.mint, p.calls, loaded) { onChange(NotificationPrefsPatch(calls = it)) }
+            SwitchRow(R.string.settings_notifications_offers, PageIcons.Tag, tints.sand, p.offers, loaded, about = R.string.push_channel_offers_about, onChange = onOffers)
+            SwitchRow(R.string.settings_notify_previews, AppIcons.Eye, tints.violet, p.previews, loaded, about = R.string.settings_notify_previews_about) {
+                onChange(NotificationPrefsPatch(previews = it))
             }
-            SettingsRow(
-                brandString(R.string.settings_notifications_offers),
-                subtitle = brandString(R.string.push_channel_offers_about),
-                end = RowEnd.Switch(p.offers, onOffers),
-                divider = true,
-                minHeight = SettingsLayout.row,
-                enabled = loaded,
-            )
-            SettingsRow(
-                brandString(R.string.settings_notify_previews),
-                subtitle = brandString(R.string.settings_notify_previews_about),
-                end = RowEnd.Switch(p.previews) { onChange(NotificationPrefsPatch(previews = it)) },
-                divider = true,
-                minHeight = SettingsLayout.row,
-                enabled = loaded,
-            )
         }
     }
 }
 
+/** A switch with its icon, its name and at most one line [about] it; still until the account's own values are read ([loaded]). */
+@Composable
+private fun SwitchRow(
+    @StringRes title: Int,
+    icon: ImageVector,
+    tint: Tint,
+    on: Boolean,
+    loaded: Boolean,
+    first: Boolean = false,
+    @StringRes about: Int? = null,
+    onChange: (Boolean) -> Unit,
+) = SettingsRow(
+    brandString(title),
+    subtitle = about?.let { brandString(it) },
+    icon = icon,
+    tint = tint,
+    end = RowEnd.Switch(on, onChange),
+    divider = !first,
+    minHeight = SettingsLayout.row,
+    enabled = loaded,
+)
+
 /**
- * «حریم خصوصی و ایمنی»: incognito (a plan feature: without it the switch
- * opens the plans), then what others see, each said the same way (on means
+ * «حریم خصوصی و ایمنی»: the invisible mode (a plan feature: without it the
+ * switch opens the plans), then what others see, each said the same way (on means
  * shown): the age, the distance, being online; then pausing the profile
  * (snooze: nobody is shown it, the conversations go on); last, the people
  * blocked (a page of its own, [onBlocked]) and the account's status
@@ -175,36 +186,25 @@ internal fun PrivacySheet(
     onChange: (SettingsPatch) -> Unit,
 ) {
     val s = settings ?: Settings()
+    val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_privacy)) {
-            SettingsRow(
-                brandString(R.string.settings_incognito),
-                end = RowEnd.Switch(incognitoIncluded && s.incognito) { onChange(SettingsPatch(incognito = it)) },
-                minHeight = SettingsLayout.row,
-                enabled = loaded,
-            )
+            SwitchRow(R.string.settings_incognito, PageIcons.EyeOff, tints.violet, incognitoIncluded && s.incognito, loaded, first = true, about = R.string.settings_incognito_about) {
+                onChange(SettingsPatch(incognito = it))
+            }
             // The server keeps "hide"; the switches say "show".
-            SettingsRow(brandString(R.string.settings_show_age), end = RowEnd.Switch(!s.hideAge) { onChange(SettingsPatch(hideAge = !it)) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
-            SettingsRow(brandString(R.string.settings_show_distance), end = RowEnd.Switch(!s.hideDistance) { onChange(SettingsPatch(hideDistance = !it)) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
-            SettingsRow(brandString(R.string.settings_show_online), end = RowEnd.Switch(s.showOnline) { onChange(SettingsPatch(showOnline = it)) }, divider = true, minHeight = SettingsLayout.row, enabled = loaded)
-            SettingsRow(
-                brandString(R.string.settings_show_birthday),
-                subtitle = brandString(R.string.settings_show_birthday_about),
-                end = RowEnd.Switch(s.showBirthday) { onChange(SettingsPatch(showBirthday = it)) },
-                divider = true,
-                minHeight = SettingsLayout.row,
-                enabled = loaded,
-            )
-            SettingsRow(
-                brandString(R.string.settings_snooze),
-                subtitle = brandString(R.string.settings_snooze_about),
-                end = RowEnd.Switch(s.snoozed) { onChange(SettingsPatch(snoozed = it)) },
-                divider = true,
-                minHeight = SettingsLayout.row,
-                enabled = loaded,
-            )
-            if (onBlocked != null) SettingsRow(brandString(R.string.blocked_title), divider = true, minHeight = SettingsLayout.row, onClick = onBlocked)
-            if (onStanding != null) SettingsRow(brandString(R.string.standing_title), divider = true, minHeight = SettingsLayout.row, onClick = onStanding)
+            SwitchRow(R.string.settings_show_age, AppIcons.Person, tints.sky, !s.hideAge, loaded) { onChange(SettingsPatch(hideAge = !it)) }
+            SwitchRow(R.string.settings_show_distance, AppIcons.Pin, tints.mint, !s.hideDistance, loaded) { onChange(SettingsPatch(hideDistance = !it)) }
+            SwitchRow(R.string.settings_show_online, AppIcons.Clock, tints.sand, s.showOnline, loaded) { onChange(SettingsPatch(showOnline = it)) }
+            SwitchRow(R.string.settings_show_birthday, PageIcons.Cake, tints.rose, s.showBirthday, loaded, about = R.string.settings_show_birthday_about) { onChange(SettingsPatch(showBirthday = it)) }
+            SwitchRow(R.string.settings_snooze, PageIcons.Moon, tints.violet, s.snoozed, loaded, about = R.string.settings_snooze_about) { onChange(SettingsPatch(snoozed = it)) }
+            if (onBlocked != null) {
+                SettingsRow(brandString(R.string.blocked_title), icon = PageIcons.Block, tint = tints.rose, divider = true, minHeight = SettingsLayout.row, onClick = { close(onBlocked) })
+            }
+            if (onStanding != null) {
+                SettingsRow(brandString(R.string.standing_title), icon = AppIcons.Shield, tint = tints.sky, divider = true, minHeight = SettingsLayout.row, onClick = { close(onStanding) })
+            }
         }
     }
 }
@@ -229,16 +229,22 @@ internal fun LocationSheet(
     val location = place.location
     val travel = location?.travel
     val idle = !place.busy && !place.locating
+    val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_location), body = brandString(R.string.onboarding_location_body)) {
             SettingsRow(
                 brandString(R.string.settings_location_home),
+                icon = AppIcons.Home,
+                tint = tints.violet,
                 value = location?.city?.name ?: brandString(R.string.settings_location_none),
                 end = RowEnd.None,
                 minHeight = SettingsLayout.row,
             )
             SettingsRow(
                 brandString(R.string.onboarding_location_use),
+                icon = PageIcons.Target,
+                tint = tints.mint,
                 subtitle = if (place.locating) brandString(R.string.settings_location_finding) else null,
                 end = RowEnd.None,
                 divider = true,
@@ -248,29 +254,44 @@ internal fun LocationSheet(
             )
             SettingsRow(
                 brandString(R.string.settings_location_pick),
+                icon = PageIcons.City,
+                tint = tints.sky,
                 subtitle = brandString(R.string.settings_location_pick_hint),
                 divider = true,
                 minHeight = SettingsLayout.row,
                 enabled = idle,
-                onClick = onPickCity,
+                onClick = { close(onPickCity) },
             )
             if (travel != null) {
                 SettingsRow(
                     brandString(R.string.settings_travel_now, travel.city.name),
+                    icon = PageIcons.Suitcase,
+                    tint = tints.sand,
                     subtitle = travel.until?.let { brandString(R.string.settings_travel_until, until(it)) },
                     end = RowEnd.None,
                     divider = true,
                     minHeight = SettingsLayout.row,
                 )
-                SettingsRow(brandString(R.string.settings_travel_end), end = RowEnd.None, divider = true, minHeight = SettingsLayout.row, enabled = idle, onClick = onEndTravel)
+                SettingsRow(
+                    brandString(R.string.settings_travel_end),
+                    icon = AppIcons.Close,
+                    tint = tints.rose,
+                    end = RowEnd.None,
+                    divider = true,
+                    minHeight = SettingsLayout.row,
+                    enabled = idle,
+                    onClick = onEndTravel,
+                )
             } else {
                 SettingsRow(
                     brandString(R.string.settings_travel_start),
+                    icon = PageIcons.Suitcase,
+                    tint = tints.sand,
                     subtitle = brandString(R.string.settings_travel_hint),
                     divider = true,
                     minHeight = SettingsLayout.row,
                     enabled = idle,
-                    onClick = onTravel,
+                    onClick = { close(onTravel) },
                 )
             }
         }
@@ -315,6 +336,7 @@ internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, onDismiss: () -> Un
                 onValueChange = onSearch,
                 placeholder = brandString(R.string.onboarding_location_city_label),
                 clearable = true,
+                icon = AppIcons.Search,
             )
             val error = place.searchError
             when {
@@ -357,13 +379,23 @@ internal fun AccountSheet(
     val language = screenLanguage()
     val t = AppTheme.template
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_account)) {
             if (onPhone != null) {
-                SettingsRow(brandString(R.string.settings_phone), value = phone?.let { signInLabel(it, language) }, minHeight = SettingsLayout.row, onClick = onPhone)
+                SettingsRow(
+                    brandString(R.string.settings_phone),
+                    icon = AppIcons.Phone,
+                    tint = t.tints.mint,
+                    value = phone?.let { signInLabel(it, language) },
+                    minHeight = SettingsLayout.row,
+                    onClick = { close(onPhone) },
+                )
             }
             if (onGoogle != null) {
                 SettingsRow(
                     brandString(R.string.settings_google),
+                    icon = AppIcons.Mail,
+                    tint = t.tints.sky,
                     value = google?.let { brandString(if (it) R.string.settings_google_on else R.string.settings_google_off) },
                     divider = onPhone != null,
                     minHeight = SettingsLayout.row,
@@ -375,14 +407,32 @@ internal fun AccountSheet(
                         style = t.type.bodySm,
                         color = t.colors.text2,
                         modifier = Modifier
-                            .padding(bottom = SettingsLayout.noteBottom)
+                            .padding(start = SettingsLayout.words, bottom = SettingsLayout.noteBottom)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
-            SettingsRow(brandString(R.string.settings_export), divider = onPhone != null || onGoogle != null, minHeight = SettingsLayout.row, onClick = if (exporting) null else onExport)
-            if (onDevices != null) SettingsRow(brandString(R.string.devices_title), divider = true, minHeight = SettingsLayout.row, onClick = onDevices)
-            SettingsRow(brandString(R.string.settings_sign_out_all), end = RowEnd.None, divider = true, minHeight = SettingsLayout.row, onClick = onSignOutEverywhere)
+            SettingsRow(
+                brandString(R.string.settings_export),
+                icon = PageIcons.Download,
+                tint = t.tints.violet,
+                divider = onPhone != null || onGoogle != null,
+                minHeight = SettingsLayout.row,
+                enabled = !exporting,
+                onClick = onExport,
+            )
+            if (onDevices != null) {
+                SettingsRow(brandString(R.string.devices_title), icon = PageIcons.Phone, tint = t.tints.sand, divider = true, minHeight = SettingsLayout.row, onClick = { close(onDevices) })
+            }
+            SettingsRow(
+                brandString(R.string.settings_sign_out_all),
+                icon = AppIcons.SignOut,
+                tint = Tint(t.colors.surface3, t.colors.text2),
+                end = RowEnd.None,
+                divider = true,
+                minHeight = SettingsLayout.row,
+                onClick = { close(onSignOutEverywhere) },
+            )
         }
     }
 }
@@ -409,29 +459,42 @@ internal fun HelpSheet(
     /** The common questions; no row without it. */
     onQuestions: (() -> Unit)? = null,
 ) {
+    val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_help)) {
             if (onQuestions != null) {
-                SettingsRow(brandString(R.string.help_title), minHeight = SettingsLayout.row, onClick = onQuestions)
+                SettingsRow(brandString(R.string.help_title), icon = PageIcons.Question, tint = tints.violet, minHeight = SettingsLayout.row, onClick = { close(onQuestions) })
             }
             SettingsRow(
                 brandString(R.string.settings_support_contact),
+                icon = AppIcons.Chat,
+                tint = tints.sky,
                 divider = onQuestions != null,
                 minHeight = SettingsLayout.row,
                 dot = if (supportUnread) brandString(R.string.support_unread) else null,
-                onClick = onSupport,
+                onClick = { close(onSupport) },
             )
             if (onReports != null) {
-                SettingsRow(brandString(R.string.my_reports_title), divider = true, minHeight = SettingsLayout.row, onClick = onReports)
+                SettingsRow(brandString(R.string.my_reports_title), icon = PageIcons.Flag, tint = tints.rose, divider = true, minHeight = SettingsLayout.row, onClick = { close(onReports) })
             }
             if (onSafety != null) {
-                SettingsRow(brandString(R.string.safety_title), divider = true, minHeight = SettingsLayout.row, onClick = onSafety)
+                SettingsRow(brandString(R.string.safety_title), icon = AppIcons.Shield, tint = tints.mint, divider = true, minHeight = SettingsLayout.row, onClick = { close(onSafety) })
             }
             if (supportEmail.isNotBlank()) {
-                SettingsRow(brandString(R.string.settings_support_email), value = "\u2066$supportEmail\u2069", divider = true, minHeight = SettingsLayout.row, onClick = { onEmail(supportEmail) })
+                SettingsRow(
+                    brandString(R.string.settings_support_email),
+                    icon = AppIcons.Mail,
+                    tint = tints.sand,
+                    value = "\u2066$supportEmail\u2069",
+                    divider = true,
+                    minHeight = SettingsLayout.row,
+                    onClick = { close { onEmail(supportEmail) } },
+                )
             }
-            SettingsRow(brandString(R.string.settings_rate), divider = true, minHeight = SettingsLayout.row, onClick = onRate)
-            SettingsRow(brandString(R.string.settings_updates), divider = true, minHeight = SettingsLayout.row, onClick = onUpdates)
+            SettingsRow(brandString(R.string.settings_rate), icon = AppIcons.StarLine, tint = tints.sand, divider = true, minHeight = SettingsLayout.row, onClick = { close(onRate) })
+            // What the store says about it is told on the page behind the sheet.
+            SettingsRow(brandString(R.string.settings_updates), icon = AppIcons.Rotate, tint = tints.violet, divider = true, minHeight = SettingsLayout.row, onClick = { close(onUpdates) })
         }
     }
 }
@@ -446,132 +509,29 @@ internal fun LegalSheet(
     onOpen: (String) -> Unit,
     onLicences: () -> Unit,
 ) {
-    val links = listOfNotNull(
-        termsUrl.takeIf { it.isNotBlank() }?.let { R.string.settings_terms to it },
-        privacyUrl.takeIf { it.isNotBlank() }?.let { R.string.settings_privacy_policy to it },
-        guidelinesUrl.takeIf { it.isNotBlank() }?.let { R.string.onboarding_rules_title to it },
-    )
+    val tints = AppTheme.template.tints
+    val links = listOf(
+        LegalLink(R.string.settings_terms, termsUrl, PageIcons.Paper, tints.violet),
+        LegalLink(R.string.settings_privacy_policy, privacyUrl, AppIcons.Lock, tints.mint),
+        LegalLink(R.string.onboarding_rules_title, guidelinesUrl, AppIcons.People, tints.sky),
+    ).filter { it.url.isNotBlank() }
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
         SheetBody(title = brandString(R.string.settings_legal)) {
-            links.forEachIndexed { index, (label, url) ->
-                SettingsRow(brandString(label), divider = index > 0, minHeight = SettingsLayout.row, onClick = { onOpen(url) })
+            links.forEachIndexed { index, link ->
+                SettingsRow(brandString(link.title), icon = link.icon, tint = link.tint, divider = index > 0, minHeight = SettingsLayout.row, onClick = { onOpen(link.url) })
             }
-            SettingsRow(brandString(R.string.settings_licences), divider = links.isNotEmpty(), minHeight = SettingsLayout.row, onClick = onLicences)
+            SettingsRow(
+                brandString(R.string.settings_licences),
+                icon = PageIcons.Code,
+                tint = tints.sand,
+                divider = links.isNotEmpty(),
+                minHeight = SettingsLayout.row,
+                onClick = { close(onLicences) },
+            )
         }
     }
 }
 
-/**
- * «مجوزهای متن‌باز»: each bundled font with its licence text (the brand's
- * two fonts; a commercial font's licence is empty and not listed). The
- * files are read off the main thread when the sheet opens. The licences are
- * English: laid out left to right in every language, their hard-wrapped
- * lines joined into paragraphs and their dashed rules drawn as hairlines.
- */
-@Composable
-internal fun LicencesSheet(onDismiss: () -> Unit) {
-    val t = AppTheme.template
-    val resources = LocalResources.current
-    val io = LocalIoDispatcher.current
-    val texts by produceState<List<Pair<String, List<LicenceBlock>>>?>(null, resources) {
-        val names = listOf(
-            resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_fa_name)) to R.raw.license_brand_fa,
-            resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_latin_name)) to R.raw.license_brand_latin,
-        )
-        value = withContext(io) {
-            names.map { (name, raw) -> name to resources.openRawResource(raw).bufferedReader().use { it.readText() } }
-                .filter { (_, text) -> text.isNotBlank() }
-                .map { (name, text) -> name to licenceBlocks(text) }
-        }
-    }
-    val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    AppBottomSheet(onDismissRequest = onDismiss) {
-        SheetBody(title = brandString(R.string.settings_licences), scrollable = false) {
-            Column(Modifier.fillMaxWidth().heightIn(max = height * LICENCES_HEIGHT).verticalScroll(rememberScrollState())) {
-                texts.orEmpty().forEachIndexed { index, (name, blocks) ->
-                    Text(
-                        name,
-                        style = t.type.bodyStrong,
-                        color = t.colors.text,
-                        modifier = Modifier.padding(top = if (index == 0) 0.dp else LicenceLayout.fontGap).semantics { heading() },
-                    )
-                    blocks.forEach { block ->
-                        when (block) {
-                            is LicenceBlock.Paragraph -> LicenceText(block.text, Modifier.padding(top = LicenceLayout.paragraphGap))
-                            LicenceBlock.Rule -> HorizontalDivider(Modifier.padding(top = LicenceLayout.paragraphGap), thickness = 1.dp, color = t.colors.line)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A piece of a licence as the sheet draws it. */
-internal sealed interface LicenceBlock {
-    data class Paragraph(val text: String) : LicenceBlock
-
-    /** A line of dashes in the file: a hairline. */
-    data object Rule : LicenceBlock
-}
-
-/**
- * A licence file as paragraphs: blank lines split them, the lines inside one
- * are joined with spaces (the files are wrapped for a terminal), a heading in
- * capitals keeps its own line, and a line of dashes or equals signs becomes a
- * [LicenceBlock.Rule].
- */
-internal fun licenceBlocks(raw: String): List<LicenceBlock> {
-    val blocks = mutableListOf<LicenceBlock>()
-    val lines = mutableListOf<String>()
-    fun flush() {
-        if (lines.isEmpty()) return
-        val text = buildString {
-            lines.forEachIndexed { i, line ->
-                if (i > 0) append(if (isHeading(lines[i - 1])) '\n' else ' ')
-                append(line)
-            }
-        }
-        blocks += LicenceBlock.Paragraph(text)
-        lines.clear()
-    }
-    raw.replace("\r\n", "\n").lines().forEach { rawLine ->
-        val line = rawLine.trim()
-        when {
-            line.isEmpty() -> flush()
-            line.length >= RULE_MIN && line.all { it == '-' || it == '=' } -> {
-                flush()
-                if (blocks.lastOrNull() != LicenceBlock.Rule) blocks += LicenceBlock.Rule
-            }
-            else -> lines += line
-        }
-    }
-    flush()
-    return blocks
-}
-
-/** A short line in capitals ("PREAMBLE", "PERMISSION & CONDITIONS"): a heading over its paragraph. */
-private fun isHeading(line: String): Boolean = line.any { it.isLetter() } && line.none { it.isLowerCase() } && line.length <= HEADING_MAX
-
-/** A licence's own text: English, so in the Latin face, left to right and starting at the left whatever the screen's language. */
-@Composable
-internal fun LicenceText(text: String, modifier: Modifier = Modifier) {
-    val t = AppTheme.template
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Text(
-            text,
-            style = t.type.bodySm.copy(textDirection = TextDirection.Ltr, fontFamily = t.type.fontLat),
-            color = t.colors.text2,
-            modifier = modifier.fillMaxWidth(),
-        )
-    }
-}
-
-private const val LICENCES_HEIGHT = 0.7f
-private const val RULE_MIN = 3
-private const val HEADING_MAX = 40
-
-private object LicenceLayout {
-    val fontGap = 20.dp
-    val paragraphGap = 8.dp
-}
+/** A page of the rules on the website. */
+private class LegalLink(@param:StringRes val title: Int, val url: String, val icon: ImageVector, val tint: Tint)

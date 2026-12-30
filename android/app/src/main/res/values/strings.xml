@@ -52,4 +52,6 @@
     <string name="language_tr" translatable="false">Türkçe</string>
     <string name="a11y_range_from">%1$s, from %2$s</string>
     <string name="a11y_range_to">%1$s, up to %2$s</string>
+    <string name="licences_show">Show the licence</string>
+    <string name="licences_hide">Hide the licence</string>
 </resources>
