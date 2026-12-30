@@ -211,6 +211,18 @@ describe('the starter terms on what people write', () => {
     }
   });
 
+  it('sees them through a character nobody sees, put inside the word', () => {
+    // The zero-width joiner and space, the word joiner, the soft hyphen, the direction marks, the byte order mark, a variation selector; and the half space.
+    for (const hidden of ['\u200d', '\u200b', '\u2060', '\u00ad', '\u200e', '\u200f', '\ufeff', '\ufe0f', '\u200c']) {
+      for (const word of ['صیغه', 'متعه', 'همسریابی', 'ازدواج موقت', 'شوگر ددی', 'sigheh', 'sugar daddy']) {
+        const text = `سلام، ${word.slice(0, 2)}${hidden}${word.slice(2)} هستم`;
+        const what = `U+${hidden.codePointAt(0)!.toString(16)} in ${word}`;
+        for (const place of PROFILE_PLACES) expect(terms.severity(text, place, 'fa'), `${place}: ${what}`).toBe(3);
+        expect(terms.severity(text, 'messages', 'fa'), `messages: ${what}`).toBe(1);
+      }
+    }
+  });
+
   it('finds them inside a longer text too', () => {
     const about = 'سلام! ۳۴ سالمه و اهل سفر و موسیقی‌ام. اگه با ازدواج موقت مشکلی نداری پیام بده.';
     expect(terms.severity(about, 'about', 'fa')).toBe(3);

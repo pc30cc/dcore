@@ -9,12 +9,13 @@ import { foldLetters, foldName } from './cities.js';
  * match_kind: 1 substring, 2 whole word, 3 regular expression. A substring or
  * a word is matched on the folded text ({@link foldName}: case, marks,
  * Arabic letter forms, every run of punctuation and spaces one space), so
- * `Ali` and `ali`, `ي` and `ی` match the same term. A regular expression is
- * RE2 syntax, run by a linear-time engine (re2js: no backtracking, so no
- * pattern can take more than a bounded time per character); it sees the text
- * with its letters folded the same way but its punctuation kept
- * ({@link patternText}), and its own literal letters are folded alike, so
- * `^foo\s+bar$`, `t\.me/` or `علي` match what they say.
+ * `Ali` and `ali`, `ي` and `ی` match the same term, and a character nobody
+ * sees does not hide a word it is put into ({@link wordsText}). A regular
+ * expression is RE2 syntax, run by a linear-time engine (re2js: no
+ * backtracking, so no pattern can take more than a bounded time per
+ * character); it sees the text with its letters folded the same way but its
+ * punctuation kept ({@link patternText}), and its own literal letters are
+ * folded alike, so `^foo\s+bar$`, `t\.me/` or `علي` match what they say.
  * severity: 1 ask, 2 allow and flag for review, 3 refuse.
  * locale: a term of one language is meant for texts in that language. A term
  * written in a script other than Latin (Persian in Arabic script) applies to
@@ -46,7 +47,7 @@ interface CompiledTerm {
   /** The non-Latin scripts the term's letters are in: a text with letters of one of them is checked whatever its language. */
   scripts: readonly Script[];
   regex: boolean;
-  /** Tested on ` ${foldName(text)} ` for a substring or a word, on {@link patternText} for a pattern. */
+  /** Tested on {@link wordsText} for a substring or a word, on {@link patternText} for a pattern. */
   test: (text: string) => boolean;
 }
 
@@ -82,6 +83,23 @@ const ARABIC_DIGITS = /[٠-٩]/g;
 /** Persian and Arabic-Indic digits as ASCII ones (so `0912` and `\d` match `۰۹۱۲`). */
 function asciiDigits(value: string): string {
   return value.replace(PERSIAN_DIGITS, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+/** Characters that do not show (joiners, direction marks, the soft hyphen, the byte order mark), and marks that sit on a letter. */
+const UNSEEN = /[\p{DI}\p{M}]+/gu;
+
+/**
+ * The text a word or a substring is tested on: folded ({@link foldName}),
+ * digits as ASCII, a space at each end. The folding reads an unseen
+ * character as a space, which is right for the half space between two words
+ * and wrong for one put inside a word, so a text that has any is read a
+ * second time without them. The line break between the two readings is in no
+ * term, so nothing is found across it.
+ */
+function wordsText(value: string): string {
+  const folded = ` ${asciiDigits(foldName(value))} `;
+  const joined = value.replace(UNSEEN, '');
+  return joined === value ? folded : `${folded}\n ${asciiDigits(foldName(joined))} `;
 }
 
 /**
@@ -282,7 +300,7 @@ export class BannedTerms {
     for (const term of this.terms) {
       if ((term.scope & bit) === 0 || term.severity <= worst) continue;
       if (term.locale !== null && !writer.includes(term.locale) && !term.scripts.some(textHas)) continue;
-      const seen = term.regex ? (plain ??= patternText(checked)) : (words ??= ` ${asciiDigits(foldName(checked))} `);
+      const seen = term.regex ? (plain ??= patternText(checked)) : (words ??= wordsText(checked));
       if (term.test(seen)) worst = term.severity;
     }
     return worst;
