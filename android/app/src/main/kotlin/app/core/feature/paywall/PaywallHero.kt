@@ -1,5 +1,12 @@
 package app.core.feature.paywall
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -54,45 +62,68 @@ internal val HERO_OVERLAP = 28.dp
  * and one line under it. As tall as the page gives it ([BoxWithConstraints]'
  * least height), or taller when large text needs it. With room, the scene
  * stands over the words, and with more than it can fill the two stay together
- * in the middle; on a short phone it is beside them. As the page scrolls
- * ([scrolled], in pixels) the head falls behind and fades.
+ * in the middle; on a short phone it is beside them, until it is given the
+ * room. As the page scrolls ([scrolled], in pixels) the head falls behind and
+ * fades.
  */
 @Composable
 internal fun PaywallHero(headline: Headline, top: Dp, scrolled: () -> Int, modifier: Modifier = Modifier, scene: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth().aurora().wordsShade(), propagateMinConstraints = true) {
         val height = minHeight
         val words = HERO_OVERLAP + HeroLayout.underWords
-        val leaves = Modifier.graphicsLayer {
+        val leaves = Modifier.fillMaxWidth().graphicsLayer {
             translationY = scrolled() * 0.35f
             alpha = (1f - scrolled() / (size.height * 0.75f)).coerceIn(0f, 1f)
-        }
+        }.heightIn(min = height).authSideInsets()
         val type = AppTheme.template.type
         val said = with(LocalDensity.current) { type.h1.lineHeight.toDp() + type.link.lineHeight.toDp() }
         val overWords = height - top - words - HeroLayout.aboveScene - HeroLayout.underScene - said
-        if (overWords >= HeroLayout.scene) {
-            val alone = overWords > SceneLayout.height * SceneLayout.grow + HeroLayout.underSceneAlone
-            Column(
-                leaves.heightIn(min = height).authSideInsets().padding(start = Space.gutter, end = Space.gutter, top = top + HeroLayout.aboveScene, bottom = words),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.weight(1f, fill = false).heightIn(min = HeroLayout.scene).fillMaxWidth(), contentAlignment = Alignment.Center) { scene(Modifier) }
-                Spacer(Modifier.height(if (alone) HeroLayout.underSceneAlone else HeroLayout.underScene))
-                Words(headline, type.h1, TextAlign.Center)
-            }
-        } else {
-            Row(leaves.heightIn(min = height).authSideInsets().padding(start = Space.gutter, end = Space.sm, bottom = words), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(HeroLayout.wordsShare).padding(top = top + HeroLayout.closeRow)) { Words(headline, type.h2, TextAlign.Start) }
-                Spacer(Modifier.width(Space.sm))
-                Box(Modifier.weight(1f - HeroLayout.wordsShare).align(Alignment.CenterVertically).padding(top = top), contentAlignment = Alignment.Center) { scene(Modifier) }
+        // What the scene cannot fill goes under it, as far as the two still belong together.
+        val spare = (overWords - SceneLayout.height * SceneLayout.grow).coerceIn(0.dp, HeroLayout.underSceneAlone - HeroLayout.underScene)
+        val over = overWords >= HeroLayout.scene
+        Crossfade(over, animationSpec = tween(fadeMillis()), label = "arranged") { stands ->
+            val given = Modifier.yields(stands != over, height)
+            if (stands) {
+                Column(
+                    given.then(leaves).padding(start = Space.gutter, end = Space.gutter, top = top + HeroLayout.aboveScene, bottom = words),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.weight(1f, fill = false).heightIn(min = HeroLayout.scene).fillMaxWidth(), contentAlignment = Alignment.Center) { scene(Modifier) }
+                    Spacer(Modifier.height(HeroLayout.underScene + spare))
+                    Words(headline, type.h1, TextAlign.Center)
+                }
+            } else {
+                Row(given.then(leaves).padding(start = Space.gutter, end = Space.sm, bottom = words), verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(HeroLayout.wordsShare).padding(top = top + HeroLayout.closeRow)) { Words(headline, type.h2, TextAlign.Start) }
+                    Spacer(Modifier.width(Space.sm))
+                    Box(Modifier.weight(1f - HeroLayout.wordsShare).align(Alignment.CenterVertically).padding(top = top), contentAlignment = Alignment.Center) { scene(Modifier) }
+                }
             }
         }
     }
 }
 
-/** The title, the page's one heading, and its line. */
+/** On its way out ([leaving]) an arrangement has no say in how tall the head is: it takes the [room] there is. */
+private fun Modifier.yields(leaving: Boolean, room: Dp): Modifier = if (!leaving) this else layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, minOf(placeable.height, room.roundToPx())) { placeable.place(0, 0) }
+}
+
+/** The title, the page's one heading, and its line. Others take their place in a soft change. */
 @Composable
 private fun Words(headline: Headline, title: TextStyle, align: TextAlign) {
-    AuroraTitle(headline.title, title, align, Modifier.semantics { heading() })
-    if (headline.line != null) AuroraLine(headline.line, AppTheme.template.type.link, align, Modifier.padding(top = HeroLayout.underTitle))
+    val fade = fadeMillis()
+    val growth = growth()
+    AnimatedContent(
+        targetState = headline,
+        transitionSpec = { fadeIn(tween(fade, delayMillis = fade / 2)) togetherWith fadeOut(tween(fade / 2)) using SizeTransform(clip = false) { _, _ -> growth } },
+        contentAlignment = if (align == TextAlign.Center) Alignment.TopCenter else Alignment.TopStart,
+        label = "words",
+    ) { said ->
+        Column(horizontalAlignment = if (align == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start) {
+            AuroraTitle(said.title, title, align, Modifier.semantics { heading() })
+            if (said.line != null) AuroraLine(said.line, AppTheme.template.type.link, align, Modifier.padding(top = HeroLayout.underTitle))
+        }
+    }
 }

@@ -39,6 +39,7 @@ import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +51,9 @@ import org.robolectric.annotation.GraphicsMode
  * Every offer on small and large phones, in the three languages and with
  * the text up to half as large again: no word and no price is cut or
  * broken over two lines, the title and the button that buys are on screen
- * without scrolling, and whatever is tapped is 48 dp at least.
+ * without scrolling, whatever is tapped is 48 dp at least, and what the
+ * store sells takes the place of its shapes without moving anything; where
+ * it sells nothing the page leaves its room to the head.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -76,6 +79,14 @@ class OfferFitTest {
     @Test @Config(qualifiers = "tr-w360dp-h760dp-xhdpi", fontScale = 1.3f) fun turkishInLargeText() = fits("tr-360-large", Templates.White)
 
     @Test @Config(qualifiers = "tr-w320dp-h640dp-xhdpi", fontScale = 1.5f) fun turkishInTheLargestTextOnTheSmallestPhone() = fits("tr-320-largest", Templates.Neon)
+
+    @Test @Config(qualifiers = "fa-w411dp-h891dp-xhdpi") fun nothingMovesWhenTheStoreAnswers() = stands("fa-411", Templates.White)
+
+    @Test @Config(qualifiers = "en-w360dp-h760dp-xhdpi") fun nothingMovesOnASmallPhoneWhenTheStoreAnswers() = stands("en-360", Templates.Neon)
+
+    @Test @Config(qualifiers = "fa-w411dp-h891dp-xhdpi") fun thePageGoesDownWhereTheStoreIsMissing() = goesDown("fa-411", Templates.White)
+
+    @Test @Config(qualifiers = "fa-w360dp-h760dp-xhdpi") fun thePageGoesDownOnASmallPhone() = goesDown("fa-360", Templates.Neon)
 
     private class Scene(val name: String, val buys: Boolean = false, val content: @Composable () -> Unit)
 
@@ -139,6 +150,66 @@ class OfferFitTest {
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
+
+    /** What was read dissolves into the place of its shapes: from the first moment to the last the title over it stands where it stood. */
+    private fun stands(name: String, template: AppTemplate) {
+        var onSheet by mutableStateOf(false)
+        var load by mutableStateOf<StoreLoad>(StoreLoad.Loading)
+        compose.setContent {
+            val state = StoreUiState(load = load, plan = "premium", selected = premium.takeIf { load is StoreLoad.Ready }, item = WalletItem.Superlike, selectedPack = null, entitlements = free)
+            AppTheme(template = template) {
+                if (onSheet) sheet { PacksContent(state, NoStore()) }.invoke() else Paywall(state, PaywallEntry.SEE_LIKES, likes = 12)
+            }
+        }
+        for (what in listOf("plans", "packs")) {
+            onSheet = what == "packs"
+            load = StoreLoad.Loading
+            compose.waitForIdle()
+            val before = title()
+            watch("answer-$name-$what", { load = StoreLoad.Ready(c) }) { moment -> assertEquals("$what, $moment", before, title(), 1f) }
+        }
+    }
+
+    /** With nothing to sell the page goes down and the title comes into the middle of what it leaves; when the store is asked again both are back where they were. The packs' sheet beside it, for the eye. */
+    private fun goesDown(name: String, template: AppTemplate) {
+        var onSheet by mutableStateOf(false)
+        var state by mutableStateOf(StoreUiState(load = StoreLoad.Loading, item = WalletItem.Superlike, entitlements = free))
+        compose.setContent {
+            AppTheme(template = template) {
+                if (onSheet) sheet { PacksContent(state, NoStore()) }.invoke() else Paywall(state, PaywallEntry.SEE_LIKES, likes = 12)
+            }
+        }
+        compose.waitForIdle()
+        val page = title()
+        watch("down-$name-plans", { state = state.copy(load = StoreLoad.Unavailable(PurchaseFailure.STORE_MISSING)) })
+        assertTrue("the title is lower: ${title()}, it was at $page", title() > page)
+        watch("back-$name-plans", { state = state.copy(load = StoreLoad.Loading) })
+        assertEquals(page, title(), 1f)
+
+        onSheet = true
+        compose.waitForIdle()
+        watch("down-$name-packs", { state = state.copy(load = StoreLoad.Offline) })
+        state = state.copy(load = StoreLoad.Ready(c), selectedPack = "cons.superlike.15")
+        compose.waitForIdle()
+        watch("paid-$name-packs", { state = state.copy(step = PurchaseStep.Done("cons.superlike.15", PurchaseKind.Consumable), entitlements = Entitlements(wallet = Wallet(superlike = 19))) })
+    }
+
+    /** A [change] while it happens, a picture every moment, and what it came to; [check] is asked at each of them. */
+    private fun watch(name: String, change: () -> Unit, check: (String) -> Unit = {}) {
+        compose.mainClock.autoAdvance = false
+        change()
+        for (moment in 1..4) {
+            compose.mainClock.advanceTimeBy(80)
+            OfferShots.take(compose, "$name-$moment")
+            check("moment $moment")
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        OfferShots.take(compose, "$name-end")
+        check("the end")
+    }
+
+    private fun title(): Float = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNode().positionInRoot.y
 
     private fun check(scene: Scene, problems: MutableList<String>) {
         val density = compose.activity.resources.displayMetrics.density

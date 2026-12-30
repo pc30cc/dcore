@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -412,24 +413,27 @@ data class PeriodOption(
  * wherever every word and every price fits its card at one size; any other
  * number, large text or a narrow phone, a row each with the same in it.
  * The chosen frame slides from one to the next, and no price is ever cut.
- * Not [enabled] (a purchase under way), nothing can be chosen.
+ * Not [enabled] (a purchase under way), nothing can be chosen. As [shapes]
+ * it stands in for the periods while they are read: it is only cut to these
+ * ones, about as long as they will be, and nobody sees or hears them.
  */
 @Composable
-fun PeriodChooser(periods: List<PeriodOption>, selectedId: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun PeriodChooser(periods: List<PeriodOption>, selectedId: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shapes: Boolean = false) {
     val t = AppTheme.template
     val selected = periods.indexOfFirst { it.id == selectedId }
+    val active = enabled && !shapes
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fit = if (periods.size == CARDS_PER_ROW) periodCardFit(periods, maxWidth) else null
         if (fit != null) {
-            ChoiceGrid(periods.size, selected, CARDS_PER_ROW, RoundedCornerShape(t.radii.card)) { i ->
+            ChoiceGrid(periods.size, selected, CARDS_PER_ROW, RoundedCornerShape(t.radii.card), shapes) { i ->
                 val period = periods[i]
-                ChoiceCell(i == selected, enabled, { onSelect(period.id) }, tag = period.tag) { PeriodCard(period, fit) }
+                ChoiceCell(i == selected, active, { onSelect(period.id) }, tag = period.tag) { PeriodCard(period, fit) }
             }
         } else {
             val stacked = periodsStacked(periods, maxWidth)
-            ChoiceGrid(periods.size, selected, 1, RoundedCornerShape(t.radii.option)) { i ->
+            ChoiceGrid(periods.size, selected, 1, RoundedCornerShape(t.radii.option), shapes) { i ->
                 val period = periods[i]
-                ChoiceCell(i == selected, enabled, { onSelect(period.id) }, tag = period.tag, tagAt = Alignment.TopEnd) { PeriodRow(period, i == selected, stacked) }
+                ChoiceCell(i == selected, active, { onSelect(period.id) }, tag = period.tag, tagAt = Alignment.TopEnd) { PeriodRow(period, i == selected, stacked) }
             }
         }
     }
@@ -665,7 +669,7 @@ data class PackChoice(
  * many it holds, large, over one, two or three of the thing's own [icon];
  * the price, and what one comes to. Every price of a sheet at one size, and
  * what is too long for its card on one line takes two: nothing is cut. The
- * chosen frame slides from one to the next.
+ * chosen frame slides from one to the next. [shapes] as in [PeriodChooser].
  */
 @Composable
 fun PackChooser(
@@ -676,6 +680,7 @@ fun PackChooser(
     modifier: Modifier = Modifier,
     tint: Tint = AppTheme.template.tints.violet,
     enabled: Boolean = true,
+    shapes: Boolean = false,
 ) {
     val t = AppTheme.template
     val selected = packs.indexOfFirst { it.id == selectedId }
@@ -686,25 +691,32 @@ fun PackChooser(
         val price = packText(packs.map(PackChoice::price), t.type.bodyStrong, room, PACK_PRICE_MIN_SP)
         val each = packText(packs.mapNotNull(PackChoice::each), t.type.caption, room, PACK_EACH_MIN_SP)
         val tag = t.type.captionStrong.let { it.copy(fontSize = fitted(packs.mapNotNull(PackChoice::tag), it, card - PlansLayout.tagPadding * 2)) }
-        ChoiceGrid(packs.size, selected, perRow, RoundedCornerShape(t.radii.card)) { i ->
+        ChoiceGrid(packs.size, selected, perRow, RoundedCornerShape(t.radii.card), shapes) { i ->
             val pack = packs[i]
-            ChoiceCell(i == selected, enabled, { onSelect(pack.id) }, description = pack.description, tag = pack.tag, tagStyle = tag) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = PlansLayout.packSide, end = PlansLayout.packSide, top = cardTop(), bottom = PlansLayout.cardBottom)
-                        .clearAndSetSemantics { },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                        repeat((i + 1).coerceAtMost(PACK_MARKS)) { Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.size(PlansLayout.tabIcon)) }
-                    }
-                    Text(pack.count, style = t.type.h1, color = t.colors.text, maxLines = 1)
-                    Text(pack.price, style = price.style, color = t.colors.text, maxLines = price.lines, softWrap = price.lines > 1)
-                    if (pack.each != null) Text(pack.each, style = each.style, color = t.colors.text3, maxLines = each.lines, softWrap = each.lines > 1, modifier = Modifier.padding(top = 2.dp))
-                }
+            ChoiceCell(i == selected, enabled && !shapes, { onSelect(pack.id) }, description = pack.description, tag = pack.tag, tagStyle = tag) {
+                PackCard(pack, icon, (i + 1).coerceAtMost(PACK_MARKS), tint, price, each)
             }
         }
+    }
+}
+
+/** A pack as a card: its [marks], how many it holds, the price and what one comes to. The cell around it says all of that in one. */
+@Composable
+private fun PackCard(pack: PackChoice, icon: ImageVector, marks: Int, tint: Tint, price: PackText, each: PackText) {
+    val t = AppTheme.template
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = PlansLayout.packSide, end = PlansLayout.packSide, top = cardTop(), bottom = PlansLayout.cardBottom)
+            .clearAndSetSemantics { },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            repeat(marks) { Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.size(PlansLayout.tabIcon)) }
+        }
+        Text(pack.count, style = t.type.h1, color = t.colors.text, maxLines = 1)
+        Text(pack.price, style = price.style, color = t.colors.text, maxLines = price.lines, softWrap = price.lines > 1)
+        if (pack.each != null) Text(pack.each, style = each.style, color = t.colors.text3, maxLines = each.lines, softWrap = each.lines > 1, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -723,10 +735,11 @@ private fun packText(texts: List<String>, style: TextStyle, room: Dp, min: Float
  * Equal cells, [perRow] to a row, one of them chosen ([selected], or none
  * below 0): each on the frame of a choice at rest, and between those frames
  * and the words the one chosen frame, which slides from the last choice to
- * the next. Only its place is animated: nothing is composed on its way.
+ * the next. Only its place is animated: nothing is composed on its way. As
+ * [shapes] the cells are laid out for their size alone.
  */
 @Composable
-private fun ChoiceGrid(count: Int, selected: Int, perRow: Int, shape: Shape, cell: @Composable (Int) -> Unit) {
+private fun ChoiceGrid(count: Int, selected: Int, perRow: Int, shape: Shape, shapes: Boolean, cell: @Composable (Int) -> Unit) {
     val t = AppTheme.template
     val motion = slide()
     val chosen = selected.coerceAtLeast(0)
@@ -735,11 +748,11 @@ private fun ChoiceGrid(count: Int, selected: Int, perRow: Int, shape: Shape, cel
     val lift = listOf(ShadowLayer(0.dp, 6.dp, 18.dp, (-8).dp, t.colors.primary.copy(alpha = 0.34f)))
     Layout(
         contents = listOf(
-            { repeat(count) { Box(Modifier.choiceFrame(false, shape, restLine = t.colors.line.takeIf { !t.dark } ?: t.colors.lineStrong)) } },
+            { repeat(count) { Box(if (shapes) Modifier.skeleton(shape) else Modifier.choiceFrame(false, shape, restLine = t.colors.line.takeIf { !t.dark } ?: t.colors.lineStrong)) } },
             { if (selected >= 0) Box(Modifier.outerShadow(shape, lift).choiceFrame(true, shape)) },
-            { repeat(count) { cell(it) } },
+            { repeat(count) { i -> if (shapes) Box(Modifier.alpha(0f)) { cell(i) } else cell(i) } },
         ),
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        modifier = Modifier.fillMaxWidth().then(if (shapes) Modifier.clearAndSetSemantics { } else Modifier.selectableGroup()),
     ) { (rests, frames, cells), constraints ->
         val gap = PlansLayout.choiceGap.roundToPx()
         val width = (constraints.maxWidth - gap * (perRow - 1)) / perRow

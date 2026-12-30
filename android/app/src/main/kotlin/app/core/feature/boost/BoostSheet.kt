@@ -63,6 +63,7 @@ import app.core.feature.paywall.LeftPill
 import app.core.feature.paywall.OfferLook
 import app.core.feature.paywall.Rings
 import app.core.feature.paywall.TurningMedal
+import app.core.feature.paywall.fadeMillis
 import app.core.feature.paywall.look
 import app.core.feature.paywall.rememberDrift
 import app.core.feature.paywall.wordsShade
@@ -186,7 +187,7 @@ private fun Head(kind: BoostKind, running: BoostNews.Started?, launched: Boolean
     ) {
         Stage(kind.look, running, launched, onOver)
         Spacer(Modifier.height(BoostLayout.underStage))
-        val fade = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
+        val fade = fadeMillis()
         AnimatedContent(
             targetState = Words(running, kind, left),
             // Another count, or the same one ticking on, only changes the words in place.

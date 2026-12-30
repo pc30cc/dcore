@@ -53,9 +53,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -76,12 +78,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import app.core.R
@@ -97,6 +101,7 @@ import app.core.feature.card.isolate
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
+import app.core.model.BillingPeriod
 import app.core.model.PurchaseKind
 import app.core.store.Store
 import app.core.ui.components.BenefitList
@@ -117,6 +122,7 @@ import app.core.ui.theme.Motion
 import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.Space
 import app.core.ui.theme.outerShadow
+import kotlin.math.roundToInt
 import app.core.ui.components.PlanOption as PlanChoice
 
 /** What the paywall and the packs sheet can be asked to do. */
@@ -172,7 +178,6 @@ internal object PaywallLayout {
 
     val skeletonTile = 32.dp
     val skeletonLine = 14.dp
-    val skeletonPeriod = 150.dp
     val skeletonTabs = 52.dp
 }
 
@@ -225,7 +230,7 @@ fun PaywallScreen(
         val step = state.step
         Crossfade(
             targetState = (step as? PurchaseStep.Done)?.takeIf { it.kind == PurchaseKind.Subscription },
-            animationSpec = tween(if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS, easing = Motion.Standard),
+            animationSpec = tween(fadeMillis(), easing = Motion.Standard),
             label = "paid",
         ) { paid ->
             if (paid != null) PaywallDone(state, paid, entry, planNames, actions, go) else Offer(state, entry, likes, store, planNames, links, actions)
@@ -280,6 +285,9 @@ private fun Offer(
     val top = with(density) { WindowInsets.statusBars.union(WindowInsets(top = AuthInsets.statusBar)).getTop(density).toDp() }
     val scroll = rememberScrollState()
     val heroHeight = remember { mutableIntStateOf(0) }
+    // 1: with nothing to show on it, the page of the plans has gone down and left the head the whole room.
+    val sunk = animateFloatAsState(if (stop != null) 1f else 0f, if (LocalReducedMotion.current) snap() else tween(Motion.LONG_MS, easing = Motion.Standard), label = "sunk")
+    val paged by remember { derivedStateOf { sunk.value < 1f } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val large = density.fontScale >= LARGE_TEXT
         val fit = PageFit.of(maxHeight, large)
@@ -288,15 +296,16 @@ private fun Offer(
             scroll = scroll,
             heroHeight = heroHeight,
             least = top + PaywallLayout.heroLeast,
+            sunk = sunk::value,
             hero = {
                 PaywallHero(if (stop != null) Headline(stop.message, null) else headline(entry, likes, language), top, scroll::value) { HeroScene(entry, look, it) }
             },
-            page = if (stop != null) {
+            page = if (stop != null && !paged) {
                 null
             } else {
                 {
                     Page(fit) {
-                        Reveal(group != null, shapes = { LoadingPlans(fit) }) {
+                        Reveal(group != null, shapes = { LoadingPlans(fit, language) }) {
                             if (group != null) Plans(state, catalogue, group, looks, planNames, entry, language, fit, actions)
                         }
                         if (!linksPinned) LinksRow(state, links, actions, Modifier.padding(top = Space.sm))
@@ -304,9 +313,9 @@ private fun Offer(
                 }
             },
             dock = {
-                Dock(alone = stop != null, more = { scroll.maxValue - scroll.value }) {
+                Dock(alone = stop != null, sunk = sunk::value, more = { scroll.maxValue - scroll.value }) {
                     if (stop != null) {
-                        PrimaryButton(stop.action, stop.onAction)
+                        PrimaryButton(stop.action, stop.onAction, Modifier.rises(0))
                         Spacer(Modifier.height(PaywallLayout.underButton))
                         StatusLine(state, storeName, actions, fallback = null, plans = true, manage = storePlan)
                     } else {
@@ -323,11 +332,12 @@ private fun Offer(
 /**
  * The head and the page scroll together over the [dock], which stays. The
  * head takes the room the page leaves ([least] at least), so on most phones
- * nothing has to scroll; without a [page] it takes all of it, and the dock
- * lies over its lower edge. [heroHeight] is told how tall it came out.
+ * nothing has to scroll. As the [page] goes down behind the dock ([sunk], 0
+ * to 1; then there is none) the head takes its room too, and the dock comes
+ * to lie over its lower edge. [heroHeight] is told how tall it came out.
  */
 @Composable
-private fun PaywallFrame(scroll: ScrollState, heroHeight: MutableIntState, least: Dp, hero: @Composable () -> Unit, page: (@Composable () -> Unit)?, dock: @Composable () -> Unit) {
+private fun PaywallFrame(scroll: ScrollState, heroHeight: MutableIntState, least: Dp, sunk: () -> Float, hero: @Composable () -> Unit, page: (@Composable () -> Unit)?, dock: @Composable () -> Unit) {
     Layout(
         contents = listOf(
             {
@@ -336,11 +346,14 @@ private fun PaywallFrame(scroll: ScrollState, heroHeight: MutableIntState, least
                     // The scroll gives its own height as the least one.
                     val room = constraints.minHeight
                     val below = pages.firstOrNull()?.measure(Constraints.fixedWidth(width))
+                    val up = 1f - sunk()
+                    val shown = ((below?.height ?: 0) * up).roundToInt()
+                    // The head is behind the page's round corners all the way down.
                     val overlap = if (below == null) 0 else HERO_OVERLAP.roundToPx()
-                    val most = if (below == null) room else maxOf(PaywallLayout.heroMost.roundToPx(), least.roundToPx())
-                    val head = heads.first().measure(Constraints(width, width, minHeight = (room - (below?.height ?: 0) + overlap).coerceIn(minOf(least.roundToPx(), most), most)))
+                    val most = lerp(room, maxOf(PaywallLayout.heroMost.roundToPx(), least.roundToPx()), up)
+                    val head = heads.first().measure(Constraints(width, width, minHeight = minOf(room, room - shown + overlap).coerceIn(minOf(least.roundToPx(), most), most)))
                     heroHeight.intValue = head.height
-                    layout(width, maxOf(room, head.height - overlap + (below?.height ?: 0))) {
+                    layout(width, maxOf(room, head.height - overlap + shown)) {
                         head.place(0, 0)
                         below?.place(0, head.height - overlap)
                     }
@@ -353,7 +366,7 @@ private fun PaywallFrame(scroll: ScrollState, heroHeight: MutableIntState, least
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val docked = docks.first().measure(Constraints(width, width, maxHeight = height))
-        val overlap = if (page == null) HERO_OVERLAP.roundToPx() else 0
+        val overlap = (HERO_OVERLAP.toPx() * sunk()).roundToInt()
         val view = scrolled.first().measure(Constraints.fixed(width, (height - docked.height + overlap).coerceAtLeast(0)))
         layout(width, height) {
             view.place(0, 0)
@@ -365,9 +378,7 @@ private fun PaywallFrame(scroll: ScrollState, heroHeight: MutableIntState, least
 /** The ground of what lies over the head: the page's colour, round at its top, with a soft shade of its own. */
 @Composable
 private fun Modifier.overHero(): Modifier {
-    val t = AppTheme.template
-    val shape = RoundedCornerShape(topStart = HERO_OVERLAP, topEnd = HERO_OVERLAP)
-    return outerShadow(shape, OVER_SHADOW).background(t.colors.bg, shape)
+    return outerShadow(OVER_SHAPE, OVER_SHADOW).background(AppTheme.template.colors.bg, OVER_SHAPE)
 }
 
 /** The page over the head's lower edge. A plan with more to choose from makes it taller in one soft move, and the head gives way with it. */
@@ -380,18 +391,39 @@ private fun Page(fit: PageFit, content: @Composable ColumnScope.() -> Unit) {
 
 /** How a part of an offer takes the height of what it now says: in one soft move, or at once with reduced motion. */
 @Composable
-private fun growth(): FiniteAnimationSpec<IntSize> = if (LocalReducedMotion.current) snap() else tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate)
+internal fun growth(): FiniteAnimationSpec<IntSize> = if (LocalReducedMotion.current) snap() else tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate)
+
+/** How long one part of an offer takes to dissolve into another. */
+@Composable
+internal fun fadeMillis(): Int = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
 
 /**
  * What stays at the bottom of the screen: the page fades out over it while
- * there is [more] of it to scroll to (in pixels), and ends whole; [alone]
- * under the head, it is round at its top like the page.
+ * there is [more] of it to scroll to (in pixels), and ends whole. As the page
+ * goes down behind it ([sunk], 0 to 1) it takes the page's round top and its
+ * shade, and then stands [alone] under the head.
  */
 @Composable
-private fun Dock(alone: Boolean, more: () -> Int, content: @Composable ColumnScope.() -> Unit) {
+private fun Dock(alone: Boolean, sunk: () -> Float, more: () -> Int, content: @Composable ColumnScope.() -> Unit) {
     val bg = AppTheme.template.colors.bg
-    val ground = if (alone) Modifier.overHero() else Modifier.fadesOver(bg, more).background(bg)
-    Box(Modifier.fillMaxWidth().then(ground), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().fadesOver(bg, more), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    alpha = sunk()
+                    // The shade is drawn outside this box: a layer of its own would cut it.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
+                .outerShadow(OVER_SHAPE, OVER_SHADOW),
+        )
+        Box(
+            Modifier.matchParentSize().drawBehind {
+                // Round at the top only: the lower corners are under the end of the window.
+                val round = HERO_OVERLAP.toPx() * sunk()
+                drawRoundRect(bg, size = Size(size.width, size.height + round), cornerRadius = CornerRadius(round))
+            },
+        )
         Column(
             Modifier
                 .widthIn(max = PaywallLayout.content)
@@ -557,9 +589,9 @@ private fun periodsOf(group: PlanGroup, state: StoreUiState, language: AppLangua
     }
 }
 
-/** The page's shapes while the catalogue is read, each where its own will stand. */
+/** The page's shapes while the catalogue is read, each where its own will stand and as large, so nothing moves when it is there. */
 @Composable
-private fun LoadingPlans(fit: PageFit) {
+private fun LoadingPlans(fit: PageFit, language: AppLanguage) {
     val t = AppTheme.template
     val loading = brandString(R.string.ui_loading)
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).semantics(mergeDescendants = true) { contentDescription = loading }) {
@@ -572,26 +604,32 @@ private fun LoadingPlans(fit: PageFit) {
             }
         }
         Spacer(Modifier.height(fit.gap))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            repeat(SKELETON_PERIODS) { Box(Modifier.weight(1f).height(PaywallLayout.skeletonPeriod).skeleton(RoundedCornerShape(t.radii.card))) }
-        }
+        val period = PeriodOption(
+            id = "",
+            title = periodLabel(LIKELY_PERIOD, language),
+            price = Numerals.format(LIKELY_PRICE, language),
+            unit = brandString(R.string.paywall_unit_month, brandString(R.string.paywall_currency)),
+            saving = brandString(R.string.paywall_save, Numerals.percent(LIKELY_SAVING, language)),
+            total = Numerals.format(LIKELY_TOTAL, language),
+            totalLabel = brandString(R.string.paywall_total),
+        )
+        PeriodChooser(List(LIKELY_PERIODS) { period }, null, {}, shapes = true)
     }
 }
 
 private val SKELETON_LINES = listOf(0.58f, 0.44f, 0.66f, 0.5f)
-private const val SKELETON_PERIODS = 3
 
-/** The purchase button's shape while its price is read. */
-@Composable
-internal fun ButtonShape() {
-    val t = AppTheme.template
-    Box(Modifier.fillMaxWidth().height(t.sizes.buttonH).clearAndSetSemantics { }.skeleton(RoundedCornerShape(t.radii.button)))
-}
+/** What the shapes are cut to while the store has not answered: about as long as its periods and prices are, and never shown. */
+private val LIKELY_PERIOD = BillingPeriod.ThreeMonths
+private const val LIKELY_PERIODS = 3
+private const val LIKELY_PRICE = 150_000
+private const val LIKELY_TOTAL = 1_500_000
+private const val LIKELY_SAVING = 15
 
 /** What was read takes the place of the [shapes] that stood for it: they dissolve over it once it is [ready]. What was there from the start just stands there. */
 @Composable
 internal fun Reveal(ready: Boolean, shapes: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val at = animateFloatAsState(if (ready) 1f else 0f, tween(if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS, easing = Motion.Standard), label = "reveal")
+    val at = animateFloatAsState(if (ready) 1f else 0f, tween(fadeMillis(), easing = Motion.Standard), label = "reveal")
     val shaped by remember { derivedStateOf { at.value < 1f } }
     Box(Modifier.fillMaxWidth()) {
         if (ready) {
@@ -610,7 +648,7 @@ internal fun Reveal(ready: Boolean, shapes: @Composable () -> Unit, content: @Co
 
 /**
  * The button with the price and the one store line; while the plans are
- * read ([group] is not known yet) the button is a shape. The period the
+ * read ([group] is not known yet) both are shapes. The period the
  * person is on is marked and not sold again: its button opens the store's
  * own page, as it does while Cafe Bazaar keeps another subscription from
  * being sold and while the plan is held on another store account. A plan
@@ -625,7 +663,7 @@ private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean,
     val option = group?.options?.firstOrNull { it.key == state.selected }
     val isCurrent = option != null && option.key == state.current
     val manageButton = group != null && ((state.heldElsewhere && step is PurchaseStep.Idle) || (storePlan && (isCurrent || state.subscriptionLocked)))
-    Reveal(group != null, shapes = { ButtonShape() }) {
+    Reveal(group != null, shapes = { PayButtonShape() }) {
         when {
             manageButton -> SecondaryButton(brandString(R.string.manage_subscription), actions::manage)
             option != null -> {
@@ -647,9 +685,10 @@ private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean,
         state,
         storeName,
         actions,
-        fallback = option?.let { renewalLine(it.period, storeName, language) },
+        fallback = (option?.period ?: LIKELY_PERIOD.takeIf { group == null })?.let { renewalLine(it, storeName, language) },
         plans = true,
         manage = storePlan && !manageButton,
+        read = group != null,
     )
 }
 
@@ -658,22 +697,23 @@ private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean,
  * one, else a restore under way or its answer, else, for [plans], a
  * payment still waiting for the server or what keeps a subscription from
  * being sold here, else [fallback] (the store's renewal terms, or the
- * packs' one-time line). While the button can still buy (a failed step, a
- * restore's answer, a payment waiting), the terms stay as a second line
- * under that text, and the button is lifted softly for it. Only what
- * changes as the person acts is said aloud as it changes; the terms are
- * not. A stop the person can act on carries that one action; [manage] adds
- * the store's subscription page.
+ * packs' one-time line; while it is not [read] yet, a shape of its size).
+ * While the button can still buy (a failed step, a restore's answer, a
+ * payment waiting), the terms stay as a second line under that text, and
+ * the button is lifted softly for it. Only what changes as the person acts
+ * is said aloud as it changes; the terms are not. A stop the person can act
+ * on carries that one action; [manage] adds the store's subscription page.
  */
 @Composable
-internal fun StatusLine(state: StoreUiState, storeName: String, actions: StoreActions, fallback: String?, plans: Boolean, manage: Boolean = false) {
+internal fun StatusLine(state: StoreUiState, storeName: String, actions: StoreActions, fallback: String?, plans: Boolean, manage: Boolean = false, read: Boolean = true) {
     val t = AppTheme.template
     val step = state.step
     // Two lines of about the same length: no word is left alone under the button.
     val style = t.type.legal.copy(lineBreak = LineBreak.Heading)
     var error = false
     var announced = true
-    // The terms kept under another text, where the button still buys.
+    // What the line says while nothing happens; kept under another text, where the button still buys.
+    val usual = fallback.takeIf { read }
     var terms: String? = null
     val notice = state.restoreNotice
     val text = when (step) {
@@ -683,25 +723,25 @@ internal fun StatusLine(state: StoreUiState, storeName: String, actions: StoreAc
         is PurchaseStep.Queued -> brandString(R.string.paywall_step_queued)
         is PurchaseStep.Failed -> {
             error = step.reason != PurchaseFailure.ALREADY_CURRENT
-            terms = fallback
+            terms = usual
             brandString(step.reason.message(), storeName)
         }
         else -> when {
             state.restoring -> brandString(R.string.paywall_restoring)
             notice != null -> {
                 error = notice.isError
-                terms = fallback
+                terms = usual
                 brandString(notice.message(), storeName)
             }
-            !plans -> fallback.also { announced = false }
+            !plans -> usual.also { announced = false }
             state.waiting > 0 -> {
-                terms = fallback
+                terms = usual
                 brandString(R.string.paywall_waiting)
             }
             state.heldElsewhere -> brandString(R.string.paywall_held_elsewhere, storeName)
-            fallback == null -> null
+            usual == null -> null
             state.subscriptionLocked && state.selected != state.current -> brandString(R.string.paywall_locked)
-            else -> fallback.also { announced = false }
+            else -> usual.also { announced = false }
         }
     }
     val idle = step is PurchaseStep.Idle && !state.restoring
@@ -716,19 +756,33 @@ internal fun StatusLine(state: StoreUiState, storeName: String, actions: StoreAc
         else -> null
     }
     Column(Modifier.fillMaxWidth().animateContentSize(growth()), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (text != null) {
-            Text(
-                text,
-                style = style,
-                color = if (error) t.colors.error else t.colors.text3,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().then(if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
-            )
+        if (text != null || !read) {
+            Reveal(text != null, shapes = { LineShape(fallback.orEmpty(), style) }) {
+                if (text != null) {
+                    Text(
+                        text,
+                        style = style,
+                        color = if (error) t.colors.error else t.colors.text3,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().then(if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+                    )
+                }
+            }
         }
         terms?.takeIf { it != text }?.let { kept ->
             Text(kept, style = style, color = t.colors.text3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         if (action != null) LineAction(action.first, action.second, enabled = !(plans && state.heldElsewhere && (state.checking || state.busy)))
+    }
+}
+
+/** The shape of a line, or of the two that [words] take in this [style]. */
+@Composable
+private fun LineShape(words: String, style: TextStyle) {
+    Box(Modifier.fillMaxWidth().clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        // Laid out for its height only.
+        Text(words, style = style, textAlign = TextAlign.Center, modifier = Modifier.alpha(0f))
+        Box(Modifier.fillMaxWidth(LINE_SHAPE_SHARE).height(PaywallLayout.skeletonLine).skeleton(CircleShape))
     }
 }
 
@@ -766,11 +820,16 @@ private fun LinksRow(state: StoreUiState, links: PaywallLinks, actions: StoreAct
     }
 }
 
+/** What lies over the head's lower edge is round at its top. */
+private val OVER_SHAPE = RoundedCornerShape(topStart = HERO_OVERLAP, topEnd = HERO_OVERLAP)
+
 /** The shade of what lies over the head, upwards. */
 private val OVER_SHADOW = listOf(ShadowLayer(0.dp, (-6).dp, 24.dp, 0.dp, Color(0xFF1B0638).copy(alpha = 0.28f)))
 
 /** From this text size on, the links leave the bottom of the screen for the end of the page. */
 private const val LARGE_TEXT = 1.3f
+
+private const val LINE_SHAPE_SHARE = 0.62f
 
 /** The least the words of the line's action step down to. */
 private const val LINE_ACTION_LEAST_SP = 9f

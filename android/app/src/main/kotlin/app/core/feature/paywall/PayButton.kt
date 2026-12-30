@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.core.R
@@ -46,6 +48,7 @@ import app.core.ui.components.buttonShape
 import app.core.ui.components.largestFit
 import app.core.ui.components.passingLight
 import app.core.ui.components.pressScale
+import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.ShadowLayer
@@ -91,7 +94,7 @@ internal fun PayButton(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = maxOf(PayLayout.height, t.sizes.buttonH))
+            .heightIn(min = payHeight())
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -119,6 +122,16 @@ internal fun PayButton(
             CircularProgressIndicator(color = t.colors.onPrimary, trackColor = t.colors.onPrimary.copy(alpha = 0.3f), strokeWidth = 2.5.dp, modifier = Modifier.size(PayLayout.spinner))
         }
     }
+}
+
+/** How tall the button is, and its shape. */
+@Composable
+private fun payHeight(): Dp = maxOf(PayLayout.height, AppTheme.template.sizes.buttonH)
+
+/** The button's shape while its price is read. */
+@Composable
+internal fun PayButtonShape() {
+    Box(Modifier.fillMaxWidth().height(payHeight()).clearAndSetSemantics { }.skeleton(buttonShape()))
 }
 
 /** The label on one line at the size that fits, or on two that stand still. One text to a screen reader. */

@@ -1,7 +1,13 @@
 package app.core.feature.paywall
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +68,6 @@ import app.core.ui.components.PrimaryButton
 import app.core.ui.components.ToneTab
 import app.core.ui.components.ToneTabs
 import app.core.ui.components.aurora
-import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
@@ -87,15 +92,11 @@ internal object PacksLayout {
     val cardsTop = 22.dp
     val aboveButton = 16.dp
     val underButton = 10.dp
-    val skeletonCard = 132.dp
 
     val doneHead = 206.dp
     val doneMedal = 92.dp
     val doneTitle = 18.dp
 }
-
-/** Up to three packs share a row; more wrap to the next row. */
-private const val PACKS_PER_ROW = 3
 
 /** The two items a sheet switches between (README m15): super likes and boosts. */
 private val SWITCHED = listOf(WalletItem.Superlike, WalletItem.Boost)
@@ -127,37 +128,48 @@ internal fun switchedItems(item: WalletItem, catalogue: Catalogue?): List<Wallet
 @Composable
 fun PacksContent(state: StoreUiState, actions: StoreActions, modifier: Modifier = Modifier) {
     val language = screenLanguage()
+    val fade = fadeMillis()
+    val growth = growth()
+    AnimatedContent(
+        targetState = (state.step as? PurchaseStep.Done)?.takeIf { it.kind == PurchaseKind.Consumable },
+        modifier = modifier.fillMaxWidth(),
+        // The packs are gone before the thanks are read: the two are never seen through each other.
+        transitionSpec = { fadeIn(tween(fade, delayMillis = Motion.INSTANT_MS)) togetherWith fadeOut(tween(Motion.INSTANT_MS)) using SizeTransform(clip = false) { _, _ -> growth } },
+        label = "paid",
+    ) { paid ->
+        if (paid != null) Added(state.catalogue?.pack(paid.target), state.entitlements, language, actions) else OnSale(state, language, actions)
+    }
+}
+
+/** What there is to buy: while it is read, on sale, or why there is nothing. The sheet takes the height of each in one soft move. */
+@Composable
+private fun OnSale(state: StoreUiState, language: AppLanguage, actions: StoreActions) {
     val storeName = brandString(R.string.store_name)
     val item = state.item
-    val step = state.step
     val catalogue = state.catalogue
     val scroll = rememberScrollState()
-    if (step is PurchaseStep.Done && step.kind == PurchaseKind.Consumable) {
-        Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = PacksLayout.bottom)) {
-            Added(catalogue?.pack(step.target), state.entitlements, language, actions)
-        }
-        return
-    }
     val packs = catalogue?.packsFor(item).orEmpty()
     val chosen = packs.firstOrNull { it.key == state.selectedPack } ?: packs.startPack()
     val stop = stopOf(state, chosen != null, R.string.packs_none, storeName, actions)
-    Column(modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().animateContentSize(growth())) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
             Head(item, state.entitlements?.left(item)?.takeIf { it > 0 })
             val switched = switchedItems(item, catalogue)
             Column(Modifier.padding(horizontal = Space.gutter)) {
                 if (switched.isNotEmpty()) {
-                    val tints = AppTheme.template.tints
-                    val tabs = switched.map { ToneTab(brandString(it.packsTab()), it.look.icon, it.look.tone(tints)) }
                     Spacer(Modifier.height(PacksLayout.underHead))
-                    ToneTabs(tabs, switched.indexOf(item), { actions.selectItem(switched[it]) }, enabled = !state.busy)
+                    val fade = fadeMillis()
+                    // A thing more to switch to, once the catalogue is read, comes in softly.
+                    AnimatedContent(switched, transitionSpec = { fadeIn(tween(fade)) togetherWith fadeOut(tween(fade)) }, label = "switch") { items ->
+                        ItemTabs(items, item, enabled = !state.busy, onSelect = actions::selectItem)
+                    }
                 }
                 if (stop == null) {
-                    Reveal(chosen != null, shapes = { LoadingPacks() }) {
+                    Reveal(chosen != null, shapes = { LoadingPacks(item, language) }) {
                         if (chosen != null) Packs(packs, chosen, state, language, actions)
                     }
                 } else {
-                    EmptyState(stop.message, action = stop.action, onAction = stop.onAction)
+                    EmptyState(stop.message, Modifier.rises(0), action = stop.action, onAction = stop.onAction)
                 }
             }
         }
@@ -168,6 +180,14 @@ fun PacksContent(state: StoreUiState, actions: StoreActions, modifier: Modifier 
         }
         Spacer(Modifier.height(PacksLayout.bottom))
     }
+}
+
+/** The things on sale side by side, each in its own colour, the one whose packs are shown marked. */
+@Composable
+private fun ItemTabs(items: List<WalletItem>, shown: WalletItem, enabled: Boolean, onSelect: (WalletItem) -> Unit) {
+    val tints = AppTheme.template.tints
+    val tabs = items.map { ToneTab(brandString(it.packsTab()), it.look.icon, it.look.tone(tints)) }
+    ToneTabs(tabs, items.indexOf(shown), { onSelect(items[it]) }, enabled = enabled)
 }
 
 /** The sheet's festive head: what it is and does, how many are [left] (none and no limit say nothing), and its medal. */
@@ -223,7 +243,7 @@ private fun Packs(packs: List<PackOption>, chosen: PackOption, state: StoreUiSta
 @Composable
 private fun Buy(chosen: PackOption?, state: StoreUiState, storeName: String, language: AppLanguage, actions: StoreActions) {
     val step = state.step
-    Reveal(chosen != null, shapes = { ButtonShape() }) {
+    Reveal(chosen != null, shapes = { PayButtonShape() }) {
         if (chosen != null) {
             val price = StorePrices.display(chosen.product, language, brandString(R.string.paywall_currency))
             // The purchase under way keeps its button in the accent, at work.
@@ -253,7 +273,33 @@ private fun Buy(chosen: PackOption?, state: StoreUiState, storeName: String, lan
 private fun Added(pack: PackOption?, entitlements: Entitlements?, language: AppLanguage, actions: StoreActions) {
     val t = AppTheme.template
     val leave = LocalSheetClose.current
+    val what = pack?.let { brandPlural(it.item.quantity(), it.quantity, Numerals.format(it.quantity, language)) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PacksLayout.bottom)) {
+        AddedHead(pack, entitlements, language)
+        Column(Modifier.padding(horizontal = Space.gutter), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(PacksLayout.underTabs))
+            Text(
+                if (what != null) brandString(R.string.packs_done, what) else brandString(R.string.packs_done_any),
+                style = t.type.h2,
+                color = t.colors.text,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
+            Spacer(Modifier.height(PacksLayout.underTabs))
+            PrimaryButton(brandString(R.string.paywall_done_action), { leave { actions.stepShown(); actions.close() } })
+        }
+    }
+}
+
+/** The sheet's head as it says thanks: the medal lands, and the count under it rolls up a moment later. */
+@Composable
+private fun AddedHead(pack: PackOption?, entitlements: Entitlements?, language: AppLanguage) {
+    val t = AppTheme.template
     val haptics = rememberHaptics()
+    val still = LocalReducedMotion.current
     val look = (pack?.item ?: WalletItem.Superlike).look
     val now = pack?.let { entitlements?.left(it.item) }?.takeIf { it > 0 }
     var counted by rememberSaveable { mutableStateOf(false) }
@@ -263,7 +309,7 @@ private fun Added(pack: PackOption?, entitlements: Entitlements?, language: AppL
         delay(COUNT_AFTER_MS)
         counted = true
     }
-    val landed by animateFloatAsState(if (counted || LocalReducedMotion.current) 1f else 0.94f, tween(Motion.MEDIUM_MS), label = "landed")
+    val landed by animateFloatAsState(if (counted || still) 1f else 0.94f, tween(Motion.MEDIUM_MS), label = "landed")
     Box(Modifier.padding(horizontal = PacksLayout.headSide).fillMaxWidth().clip(RoundedCornerShape(t.radii.xl)).aurora().wordsShade()) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = PacksLayout.doneHead).padding(PacksLayout.headPadding),
@@ -272,8 +318,7 @@ private fun Added(pack: PackOption?, entitlements: Entitlements?, language: AppL
         ) {
             Medal(look.metal, look.icon, PacksLayout.doneMedal, Modifier.graphicsLayer { scaleX = landed; scaleY = landed })
             if (now != null) {
-                val before = (now - pack.quantity).coerceAtLeast(0)
-                val shown = Numerals.format(if (counted || LocalReducedMotion.current) now else before, language)
+                val shown = Numerals.format(if (counted || still) now else (now - pack.quantity).coerceAtLeast(0), language)
                 val spoken = brandPlural(R.plurals.packs_balance, now, Numerals.format(now, language))
                 RollingSentence(
                     brandPlural(R.plurals.packs_balance, now, shown),
@@ -286,36 +331,27 @@ private fun Added(pack: PackOption?, entitlements: Entitlements?, language: AppL
         }
         Celebration(CelebrationKind.Burst(0.5f, 0.36f), Modifier.matchParentSize())
     }
-    val what = pack?.let { brandPlural(it.item.quantity(), it.quantity, Numerals.format(it.quantity, language)) }
-    Column(Modifier.padding(horizontal = Space.gutter), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(PacksLayout.underTabs))
-        Text(
-            if (what != null) brandString(R.string.packs_done, what) else brandString(R.string.packs_done_any),
-            style = t.type.h2,
-            color = t.colors.text,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().semantics {
-                heading()
-                liveRegion = LiveRegionMode.Polite
-            },
-        )
-        Spacer(Modifier.height(PacksLayout.underTabs))
-        PrimaryButton(brandString(R.string.paywall_done_action), { leave { actions.stepShown(); actions.close() } })
+}
+
+/** Three packs' shapes while the catalogue is read, where theirs will stand: cut to a price about as long as theirs, never shown. */
+@Composable
+private fun LoadingPacks(item: WalletItem, language: AppLanguage) {
+    val loading = brandString(R.string.ui_loading)
+    val pack = PackChoice(
+        id = "",
+        count = Numerals.format(LIKELY_QUANTITY, language),
+        price = PriceText(Numerals.format(LIKELY_PACK_PRICE, language), brandString(R.string.paywall_currency)).full,
+        description = "",
+        each = brandString(R.string.packs_each, Numerals.format(LIKELY_PACK_PRICE / LIKELY_QUANTITY, language)),
+    )
+    Box(Modifier.padding(top = PacksLayout.cardsTop, bottom = PacksLayout.aboveButton).semantics { contentDescription = loading }) {
+        PackChooser(List(LIKELY_PACKS) { pack }, null, {}, item.look.icon, shapes = true)
     }
 }
 
-/** Three pack shapes while the catalogue is read. */
-@Composable
-private fun LoadingPacks() {
-    val shape = RoundedCornerShape(AppTheme.template.radii.card)
-    val loading = brandString(R.string.ui_loading)
-    Row(
-        Modifier.fillMaxWidth().padding(top = PacksLayout.cardsTop, bottom = PacksLayout.aboveButton).semantics(mergeDescendants = true) { contentDescription = loading },
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        repeat(PACKS_PER_ROW) { Box(Modifier.weight(1f).height(PacksLayout.skeletonCard).skeleton(shape)) }
-    }
-}
+private const val LIKELY_PACKS = 3
+private const val LIKELY_QUANTITY = 10
+private const val LIKELY_PACK_PRICE = 200_000
 
 /** How many of [item] the account can use, its plan's and its packs' together; null where the plan has no limit. */
 internal fun Entitlements.left(item: WalletItem): Int? = when (item) {
