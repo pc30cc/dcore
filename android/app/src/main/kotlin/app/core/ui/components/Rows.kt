@@ -122,9 +122,10 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, end: String? = nul
  * tile of its own [tint] (the accent's when none is given, `--error`'s on a
  * [danger] row).
  *
- * The title keeps its own width: a long value (a job, several choices, an
- * address) gives way and ends in an ellipsis, so the title and the chevron
- * are always there, at any font scale.
+ * The title keeps its own width: a long value (a job, several choices) gives
+ * way and ends in an ellipsis, so the title and the chevron are always there,
+ * at any font scale. An address or a number is of no use cut short: with
+ * [wholeValue] it goes under the title where it does not fit beside it.
  */
 @Composable
 fun SettingsRow(
@@ -145,6 +146,7 @@ fun SettingsRow(
     dot: String? = null,
     icon: ImageVector? = null,
     tint: Tint? = null,
+    wholeValue: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
@@ -172,7 +174,7 @@ fun SettingsRow(
         horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         if (icon != null) IconTile(icon, tint ?: if (danger) Tint(t.colors.errorTint, t.colors.error) else t.tints.violet, size = ROW_TILE)
-        TitleAndValue(Modifier.weight(1f), value, words) {
+        TitleAndValue(Modifier.weight(1f), value, words, wholeValue) {
             Column {
                 if (overline != null) Text(overline, style = t.type.bodySm, color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -204,15 +206,18 @@ fun SettingsRow(
  * an ellipsis. When both do not fit on one line, the value keeps what it
  * needs up to half the row (never under [VALUE_FLOOR]), since the title can
  * wrap and the value cannot, and the title never less than its longest word.
+ * A [whole] value is never cut for the title: it goes under it instead.
  */
 @Composable
-private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDirection, title: @Composable () -> Unit) {
+private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDirection, whole: Boolean, title: @Composable () -> Unit) {
     val t = AppTheme.template
     Layout(
         modifier = modifier,
         content = {
             title()
-            if (value != null) Text(value, style = t.type.bodySm.copy(textDirection = direction), color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value != null) {
+                Text(value, style = t.type.bodySm.copy(textDirection = direction), color = t.colors.text3, maxLines = if (whole) 2 else 1, overflow = TextOverflow.Ellipsis)
+            }
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
@@ -225,6 +230,15 @@ private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDir
         val gap = ROW_GAP.roundToPx()
         val valueWant = valueM.maxIntrinsicWidth(Constraints.Infinity)
         val titleWant = titleM.maxIntrinsicWidth(Constraints.Infinity)
+        if (whole && titleWant + gap + valueWant > width) {
+            val across = loose.copy(minWidth = width, maxWidth = width)
+            val over = titleM.measure(across)
+            val under = valueM.measure(across)
+            return@Layout layout(width, over.height + under.height) {
+                over.placeRelative(0, 0)
+                under.placeRelative(0, over.height)
+            }
+        }
         val titleLeast = titleM.minIntrinsicWidth(Constraints.Infinity)
         val floor = minOf(valueWant, maxOf(VALUE_FLOOR.roundToPx(), (width - gap) / 2))
         val titleWidth = when {

@@ -403,6 +403,7 @@ internal fun AccountSheet(
                     icon = AppIcons.Phone,
                     tint = t.tints.mint,
                     value = phone?.let { signInLabel(it, language) },
+                    wholeValue = true,
                     minHeight = SettingsLayout.row,
                     onClick = { close(onPhone) },
                 )
@@ -503,6 +504,7 @@ internal fun HelpSheet(
                     icon = AppIcons.Mail,
                     tint = tints.sand,
                     value = "\u2066$supportEmail\u2069",
+                    wholeValue = true,
                     divider = true,
                     minHeight = SettingsLayout.row,
                     onClick = { close { onEmail(supportEmail) } },
