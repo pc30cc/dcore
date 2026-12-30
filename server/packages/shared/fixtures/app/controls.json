@@ -84,6 +84,30 @@
     "min": 1,
     "max": 3
   },
+  "paid.benefits": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "see_likes",
+      "unlimited_likes",
+      "messages",
+      "superlikes",
+      "rewind",
+      "boosts",
+      "priority",
+      "read_receipts",
+      "incognito",
+      "filters",
+      "travel",
+      "profile_views",
+      "second_look",
+      "chat_photos",
+      "chat_voice",
+      "chat_gifs"
+    ],
+    "off": [],
+    "keep": []
+  },
   "home.parts": {
     "kind": "order",
     "takes": "later",

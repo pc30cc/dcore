@@ -60,8 +60,22 @@ export const app = {
   review_fuller: 'پروفایلت رو کامل‌تر کن',
   onboarding_done_go: 'بریم',
   onboarding_done_profile: 'پروفایلم رو ببینم',
-  paywall_likes_line: 'هر کدوم رو لایک کنی، مچ می‌شین.',
+  paywall_choose: 'یه اشتراک انتخاب کن',
+  paywall_choose_line: 'کمتر منتظر بمون، بیشتر آشنا شو.',
+  paywall_benefit_see_likes: 'ببین کی لایکت کرده',
+  paywall_benefit_unlimited_likes: 'لایک نامحدود',
+  paywall_benefit_messages: 'پیام قبل از مچ',
+  paywall_benefit_unlimited_superlikes: 'سوپرلایک نامحدود',
+  paywall_benefit_rewind: 'برگردوندن آخرین رد',
+  paywall_benefit_priority: 'لایک‌هات زودتر دیده می‌شن',
+  paywall_benefit_read_receipts: 'ببین پیامت خونده شد',
+  paywall_benefit_incognito: 'حالت نامرئی',
+  paywall_benefit_filters: 'فیلترهای بیشتر',
+  paywall_benefit_travel: 'حالت سفر',
+  paywall_benefit_profile_views: 'ببین کی پروفایلت رو دیده',
+  paywall_benefit_second_look: 'یه نگاه دوباره به ردشده‌ها',
   paywall_pick: 'پیشنهاد ما',
+  paywall_total: 'جمعاً',
   paywall_restore: 'بازیابی خرید',
   paywall_terms: 'قوانین',
   paywall_privacy: 'حریم خصوصی',
@@ -79,6 +93,10 @@ export const said = {
   paywall_unit_month: 'تومان در ماه',
   paywall_save: (percent: number) => `${digits(percent)}٪ کمتر`,
   paywall_cta: (price: string) => `ادامه با ${price} تومان`,
+  paywall_benefit_everything: (plan: string) => `همه‌ی امکانات ${plan}`,
+  paywall_benefit_messages_daily: (n: number) => `روزی ${digits(n)} پیام قبل از مچ`,
+  paywall_benefit_superlikes: (n: number) => `${digits(n)} سوپرلایک در هفته`,
+  paywall_benefit_boosts: (n: number) => `${digits(n)} بوست در ماه`,
   chat_matches: 'مچ‌های تازه',
 } as const;
 
@@ -115,14 +133,25 @@ export const sample = {
   interestsName: 'علاقه‌مندی‌ها',
   interests: ['کوه‌نوردی', 'سفر', 'کتاب', 'عکاسی'],
   instagram: 'mahsa.on.the.road',
-  plans: ['پلاس', 'پریمیوم'],
-  benefits: ['ببین کی لایکت کرده', 'لایک نامحدود', '۵ سوپرلایک در هفته', 'برگردوندن آخرین رد'],
-  months: [
-    { title: '۱ ماهه', each: '۱۴۹,۰۰۰' },
-    { title: '۳ ماهه', each: '۱۲۳,۰۰۰', off: 17 },
-    { title: '۶ ماهه', each: '۹۹,۸۰۰', off: 33 },
-  ],
-  price: '۳۶۹,۰۰۰',
+  plans: {
+    plus: {
+      name: 'پلاس',
+      price: '۲۱۹,۰۰۰',
+      months: [
+        { title: '۱ ماهه', each: '۸۹,۰۰۰' },
+        { title: '۳ ماهه', each: '۷۳,۰۰۰', off: 17, whole: '۲۱۹,۰۰۰' },
+      ],
+    },
+    premium: {
+      name: 'پریمیوم',
+      price: '۳۶۹,۰۰۰',
+      months: [
+        { title: '۱ ماهه', each: '۱۴۹,۰۰۰' },
+        { title: '۳ ماهه', each: '۱۲۳,۰۰۰', off: 17, whole: '۳۶۹,۰۰۰' },
+        { title: '۶ ماهه', each: '۹۹,۸۰۰', off: 33, whole: '۵۹۹,۰۰۰' },
+      ],
+    },
+  },
   renew: 'هر ۳ ماه خودکار تمدید می‌شه؛ از کافه‌بازار لغوش کن.',
 } as const;
 

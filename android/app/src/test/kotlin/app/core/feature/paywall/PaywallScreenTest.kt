@@ -50,6 +50,7 @@ import app.core.store.Store
 import app.core.store.StoreProduct
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -366,6 +367,49 @@ class PaywallScreenTest {
         compose.onNodeWithText(line).assertIsDisplayed()
         show(ready(c = c), PaywallEntry.MESSAGES)
         compose.onNodeWithText(line).assertIsDisplayed()
+    }
+
+    /** The panel's order is the lines' order, and one it leaves out is not written; what the page was opened for is first all the same. */
+    @Test
+    fun aPlansLinesFollowThePanel() {
+        val flags = PlanFlags(seeLikes = true, rewind = true, incognito = true, readReceipts = true, profileViews = true)
+        val c = tomanCatalogue(listOf(plan("plus", 1, "Plus", flags, PlanQuotas(weeklySuperlikes = 5))), mapOf("plus" to listOf(BillingPeriod.Month to "۸۹٬۰۰۰ تومان")))
+        val all = listOf("See who likes you", "5 super likes a week", "Undo your last pass", "See when messages are read", "Incognito mode", "See who viewed your profile")
+        fun lines() = all.filter(::isShown).sortedBy { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        show(ready(c = c))
+        assertEquals("the app's own order", all.take(4), lines())
+        panelOrdersBenefits(first = listOf("profile_views", "incognito", "see_likes"), off = setOf("superlikes"))
+        show(ready(c = c))
+        assertEquals(listOf("See who viewed your profile", "Incognito mode", "See who likes you", "Undo your last pass"), lines())
+        show(ready(c = c), PaywallEntry.OUT_OF_SUPERLIKES)
+        assertEquals("what they came for", "5 super likes a week", lines().first())
+        // Everything this plan has is left out: it says what it gives all the same.
+        panelOrdersBenefits(first = emptyList(), off = Benefit.entries.map { it.wire }.toSet() - setOf("travel", "priority", "chat_gifs", "unlimited_likes"))
+        show(ready(c = c))
+        assertEquals(all.take(4), lines())
+    }
+
+    /** A dearer plan still says why it costs more when what it adds is left out. */
+    @Test
+    fun whatADearerPlanAddsIsSaidWhateverThePanelLeavesOut() {
+        val plans = listOf(
+            plan("plus", 1, "Plus", PlanFlags(seeLikes = true)),
+            plan("premium", 2, "Premium", PlanFlags(seeLikes = true, travelMode = true)),
+        )
+        val c = tomanCatalogue(plans, plans.associate { it.key to designPrices })
+        panelOrdersBenefits(first = emptyList(), off = setOf("travel"))
+        show(ready(c = c, plan = "premium"))
+        listOf("Everything in Plus", "Travel mode").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertTrue(!isShown("See who likes you"))
+    }
+
+    private fun isShown(line: String) = compose.onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty()
+
+    private fun panelOrdersBenefits(first: List<String>, off: Set<String>) {
+        val order = first + Benefit.entries.map { it.wire }.filter { it !in first }
+        fun list(names: Iterable<String>) = JsonArray(names.map(::JsonPrimitive))
+        shownControls = Controls(JsonObject(mapOf(AppControls.PaidBenefits.id to JsonObject(mapOf("order" to list(order), "off" to list(off))))))
+        shownTurn++
     }
 
     @Test

@@ -110,7 +110,7 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
     case 'signup':
       return <SignupScene values={values} />;
     case 'money':
-      return <MoneyScene look={look} />;
+      return <MoneyScene values={values} look={look} />;
     case 'everywhere':
       return <FirstScene values={values} look={look} />;
   }

@@ -154,6 +154,19 @@ export const controls = {
   'profile.video': { kind: 'switch', screen: 'profile', takes: 'now', own: false, setting: { key: 'profile.video', at: 'enabled' } },
   'profile.video_seconds': { kind: 'number', screen: 'profile', takes: 'now', own: 15, min: 5, max: 30, under: 'profile.video', setting: { key: 'profile.video', at: 'maxSeconds' } },
 
+  // ─── The paid pages ──────────────────────────────────────────────────────
+  /**
+   * The lines of a plan, first to last. One that the plan does not give is
+   * never written, and what somebody came for is first whatever is said here.
+   */
+  'paid.benefits': {
+    kind: 'order',
+    screen: 'money',
+    takes: 'later',
+    parts: ['see_likes', 'unlimited_likes', 'messages', 'superlikes', 'rewind', 'boosts', 'priority', 'read_receipts', 'incognito', 'filters', 'travel', 'profile_views', 'second_look', 'chat_photos', 'chat_voice', 'chat_gifs'],
+    min: 4,
+  },
+
   // ─── Signing up ──────────────────────────────────────────────────────────
   /** New people wait in a line instead of coming in at once. */
   'signup.waitlist': { kind: 'switch', screen: 'signup', takes: 'now', own: false, ask: true, setting: { key: 'onboarding.waitlist', at: 'enabled' } },

@@ -5,6 +5,7 @@ import app.core.feature.card.NamePart
 import app.core.feature.card.PhotoWords
 import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
+import app.core.feature.paywall.Benefit
 import app.core.model.ChoiceControl
 import app.core.model.Control
 import app.core.model.NumberControl
@@ -43,12 +44,16 @@ object AppControls {
     val CardFacts = OrderControl("discover.card_facts", PhotoWords.entries, later = true)
     val CardChips = NumberControl("discover.card_chips", own = 3, range = 1..3, later = true)
 
+    /** What a plan's lines say, first to last; one the plan does not give is never written. */
+    val PaidBenefits = OrderControl("paid.benefits", Benefit.entries, later = true)
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
+        PaidBenefits,
         HomeParts,
     )
 }

@@ -12,6 +12,8 @@ import app.core.billing.PlanNeed
 import app.core.billing.PlanOption
 import app.core.billing.ProductBadge
 import app.core.billing.PurchaseFailure
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.auth.brandPlural
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
@@ -20,6 +22,7 @@ import app.core.i18n.brandString
 import app.core.model.BillingPeriod
 import app.core.model.PlanQuotas
 import app.core.model.WalletItem
+import app.core.model.WireEnum
 import app.core.store.StoreProduct
 import app.core.ui.components.PlanBenefit
 import app.core.ui.icons.AppIcons
@@ -89,24 +92,24 @@ internal fun headline(entry: PaywallEntry, likes: Int?, language: AppLanguage): 
     return Headline(brandString(title), brandString(line))
 }
 
-/** One line a plan can give, with its mark, in the order a plan's lines are listed. */
-private enum class Benefit(private val mark: () -> ImageVector) {
-    SEE_LIKES({ AppIcons.Heart }),
-    UNLIMITED_LIKES({ PaywallIcons.Endless }),
-    MESSAGES({ AppIcons.MessageSolid }),
-    SUPERLIKES({ AppIcons.Star }),
-    REWIND({ AppIcons.Rewind }),
-    BOOSTS({ AppIcons.Bolt }),
-    PRIORITY({ PaywallIcons.First }),
-    READ_RECEIPTS({ AppIcons.CheckDouble }),
-    INCOGNITO({ PaywallIcons.Unseen }),
-    FILTERS({ AppIcons.Tune }),
-    TRAVEL({ AppIcons.Globe }),
-    PROFILE_VIEWS({ AppIcons.Eye }),
-    SECOND_LOOK({ AppIcons.Rotate }),
-    CHAT_PHOTOS({ AppIcons.Image }),
-    CHAT_VOICE({ AppIcons.Mic }),
-    CHAT_GIFS({ PaywallIcons.Gif }),
+/** One line a plan can give, with its mark, in the app's own order of a plan's lines; the panel may order them another way and leave some out ([AppControls.PaidBenefits]). */
+enum class Benefit(override val wire: String, private val mark: () -> ImageVector) : WireEnum {
+    SEE_LIKES("see_likes", { AppIcons.Heart }),
+    UNLIMITED_LIKES("unlimited_likes", { PaywallIcons.Endless }),
+    MESSAGES("messages", { AppIcons.MessageSolid }),
+    SUPERLIKES("superlikes", { AppIcons.Star }),
+    REWIND("rewind", { AppIcons.Rewind }),
+    BOOSTS("boosts", { AppIcons.Bolt }),
+    PRIORITY("priority", { PaywallIcons.First }),
+    READ_RECEIPTS("read_receipts", { AppIcons.CheckDouble }),
+    INCOGNITO("incognito", { PaywallIcons.Unseen }),
+    FILTERS("filters", { AppIcons.Tune }),
+    TRAVEL("travel", { AppIcons.Globe }),
+    PROFILE_VIEWS("profile_views", { AppIcons.Eye }),
+    SECOND_LOOK("second_look", { AppIcons.Rotate }),
+    CHAT_PHOTOS("chat_photos", { AppIcons.Image }),
+    CHAT_VOICE("chat_voice", { AppIcons.Mic }),
+    CHAT_GIFS("chat_gifs", { PaywallIcons.Gif }),
     ;
 
     val icon: ImageVector get() = mark()
@@ -239,14 +242,14 @@ private val PlanNeed.benefit: Benefit
 /**
  * What a plan gives, at most [most] lines. What the person came for
  * ([need]) is first wherever the plan gives it; the rest are from the
- * server's switches and quotas in this order: see who likes you, unlimited
- * likes, messages before a match, super likes, undo, boosts, likes seen
- * first, read receipts, incognito, filters, travel, profile views, a second
- * look, and sending photos, voice messages and GIFs in chats. The last
- * three are open on every plan unless one turns them off, so each is listed
- * only on a plan whose plan right below ([plans], by the server's rank)
- * lacks it: never where every plan gives it. The messages are left out where
- * the account has no button to write them with ([messages],
+ * server's switches and quotas in the panel's order
+ * ([AppControls.PaidBenefits]; the app's own is [Benefit]'s). Where the
+ * panel leaves out every line a plan has, the app's own order speaks: no
+ * plan stands there without a word. Photos, voice messages and GIFs in chats
+ * are open on every plan unless one turns them off, so each is listed only
+ * on a plan whose plan right below ([plans], by the server's rank) lacks it:
+ * never where every plan gives it. The messages are left out where the
+ * account has no button to write them with ([messages],
  * [app.core.feature.card.messagesOffered]).
  *
  * A plan that gives everything the plan sold right below it ([plans], by
@@ -258,18 +261,20 @@ private val PlanNeed.benefit: Benefit
 @Composable
 internal fun benefitLines(plan: PlanGroup, plans: List<PlanGroup>, planNames: Map<String, String>, language: AppLanguage, need: PlanNeed? = null, most: Int = MAX_BENEFITS, messages: Boolean = true): List<PlanBenefit> {
     val below = plans.below(plan)
-    val given = Benefit.entries.filter { it.givenBy(plan) && (messages || it != Benefit.MESSAGES) && (!it.onlyAsDifference || (below != null && !it.givenBy(below))) }
+    val order = rememberControl(AppControls.PaidBenefits)
+    fun those(which: (Benefit) -> Boolean): List<Benefit> = order.filter(which).ifEmpty { AppControls.PaidBenefits.own.filter(which) }
+    fun told(it: Benefit) = it.givenBy(plan) && (messages || it != Benefit.MESSAGES) && (!it.onlyAsDifference || (below != null && !it.givenBy(below)))
     val asked = need?.benefit?.takeIf { it.givenBy(plan) }
     val first = listOfNotNull(asked).map { PlanBenefit(line(it, plan, language), it.icon) }
     val lower = below?.takeIf { plan.covers(it) }
     if (lower != null) {
-        val added = given.filter { it.raisedOver(plan, lower) }
+        val added = those { told(it) && it.raisedOver(plan, lower) }
         if (added.isNotEmpty()) {
             val everything = PlanBenefit(brandString(R.string.paywall_benefit_everything, planName(lower.plan, planNames, lower.name)), planLooks(plans).getValue(lower.plan).icon)
             return (first + everything + (added - setOfNotNull(asked)).map { PlanBenefit(line(it, plan, language), it.icon) }).take(most)
         }
     }
-    return (first + (given - setOfNotNull(asked)).map { PlanBenefit(line(it, plan, language), it.icon) }).take(most)
+    return (first + (those(::told) - setOfNotNull(asked)).map { PlanBenefit(line(it, plan, language), it.icon) }).take(most)
         .ifEmpty { listOfNotNull(plan.description?.takeIf(String::isNotBlank)).map { PlanBenefit(it, AppIcons.Sparkle) } }
 }
 
