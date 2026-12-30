@@ -12,8 +12,6 @@
     <string name="me_step_photo">bir fotoğraf daha ekle</string>
     <string name="me_step_prompt">bir soruyu yanıtla</string>
     <string name="me_step_job">işini ekle</string>
-    <string name="edit_next_step">%1$s için bir adım</string>
-    <string name="edit_complete">Profilin tamam</string>
     <string name="me_plan">Abonelik</string>
     <string name="me_plan_renews">%1$s tarihinde yenilenir</string>
     <string name="me_plan_ends">%1$s tarihinde biter</string>
@@ -26,6 +24,8 @@
     <!-- %1$s: how many minutes the running boost has left. -->
     <string name="me_boost_minutes">%1$s dk</string>
 
+    <string name="edit_next_step">%1$s için bir adım</string>
+    <string name="edit_complete">Profilin tamam</string>
     <string name="edit_photos">Fotoğraflar</string>
     <string name="edit_photos_hint">Yerini değiştirmek için basılı tutup sürükle</string>
     <string name="edit_prompts">Sorular</string>

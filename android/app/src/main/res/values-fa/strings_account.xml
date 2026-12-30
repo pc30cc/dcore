@@ -12,8 +12,6 @@
     <string name="me_step_photo">یه عکس دیگه اضافه کن</string>
     <string name="me_step_prompt">به یه سؤال جواب بده</string>
     <string name="me_step_job">شغلت رو بنویس</string>
-    <string name="edit_next_step">یه قدم تا %1$s</string>
-    <string name="edit_complete">پروفایلت کامله</string>
     <string name="me_plan">اشتراک</string>
     <string name="me_plan_renews">تمدید خودکار در %1$s</string>
     <string name="me_plan_ends">پایان در %1$s</string>
@@ -26,6 +24,8 @@
     <!-- %1$s: how many minutes the running boost has left. -->
     <string name="me_boost_minutes">%1$s دقیقه</string>
 
+    <string name="edit_next_step">یه قدم تا %1$s</string>
+    <string name="edit_complete">پروفایلت کامله</string>
     <string name="edit_photos">عکس‌ها</string>
     <string name="edit_photos_hint">هر عکس رو نگه دار و بکش تا جاش عوض بشه</string>
     <string name="edit_prompts">سؤال‌ها</string>
@@ -107,9 +107,9 @@
     <string name="edit_links">لینک‌ها</string>
     <string name="edit_links_note">فقط کسایی می‌بیننش که باهاشون گفتگو داری.</string>
     <string name="edit_sensitive">اطلاعات حساس</string>
-    <string name="edit_sensitive_note">فقط با اجازهٔ خودت نگه داشته می‌شن. هر وقت بخوای همین‌جا اجازه رو پس بگیر تا این جواب‌ها پاک بشن.</string>
+    <string name="edit_sensitive_note">فقط با اجازه‌ی خودت نگه داشته می‌شن. هر وقت بخوای همین‌جا اجازه رو پس بگیر تا این جواب‌ها پاک بشن.</string>
     <string name="edit_sensitive_ask_title">اطلاعات حساس رو به اشتراک می‌ذاری؟</string>
-    <string name="edit_sensitive_ask_body">جزئیاتی مثل دین، اطلاعات شخصیِ حساس به حساب میان. فقط با اجازهٔ صریح خودت نگه‌شون می‌داریم. هر وقت بخوای می‌تونی اجازه رو پس بگیری و پاک می‌شن.</string>
+    <string name="edit_sensitive_ask_body">جزئیاتی مثل دین، اطلاعات شخصیِ حساس به حساب میان. فقط با اجازه‌ی صریح خودت نگه‌شون می‌داریم. هر وقت بخوای می‌تونی اجازه رو پس بگیری و پاک می‌شن.</string>
     <string name="edit_sensitive_allow">اجازه می‌دم</string>
     <string name="edit_sensitive_withdraw">پس گرفتن اجازه</string>
     <string name="edit_sensitive_withdraw_title">اجازه رو پس می‌گیری؟</string>
@@ -179,7 +179,7 @@
     <string name="edit_voice_again">دوباره ضبط کن</string>
     <string name="edit_voice_elapsed">%1$s از %2$s</string>
     <string name="edit_voice_too_short">خیلی کوتاه بود. دست‌کم یه ثانیه ضبط کن.</string>
-    <string name="edit_voice_mic_refused">برای ضبط، از تنظیمات گوشی اجازهٔ میکروفون رو بده.</string>
+    <string name="edit_voice_mic_refused">برای ضبط، از تنظیمات گوشی اجازه‌ی میکروفون رو بده.</string>
     <!-- Invite friends (Profile → Invite friends) -->
     <string name="invite_row">دعوت از دوستان</string>
     <string name="invite_title">دعوت از دوستان</string>
@@ -230,7 +230,7 @@
     <string name="edit_video_unreadable">از این ویدیو نمی‌شه استفاده کرد. یه ویدیوی دیگه امتحان کن.</string>
     <string name="edit_video_off">الان نمی‌شه ویدیو اضافه کرد.</string>
     <string name="edit_video_daily_limit">امروز چند بار ویدیو فرستادی. فردا دوباره امتحان کن.</string>
-    <string name="edit_video_camera_refused">برای ضبط، از تنظیمات گوشی اجازهٔ دوربین رو بده.</string>
+    <string name="edit_video_camera_refused">برای ضبط، از تنظیمات گوشی اجازه‌ی دوربین رو بده.</string>
     <string name="edit_video_no_camera">برنامه‌ای برای ضبط ویدیو پیدا نشد.</string>
     <string name="edit_video_delete_title">ویدیوت حذف بشه؟</string>
     <string name="edit_video_delete_body">از پروفایلت برداشته می‌شه.</string>

@@ -13,8 +13,6 @@
     <string name="me_step_photo">add another photo</string>
     <string name="me_step_prompt">answer a prompt</string>
     <string name="me_step_job">add your job</string>
-    <string name="edit_next_step">One step to %1$s</string>
-    <string name="edit_complete">Your profile is complete</string>
     <string name="me_plan">Subscription</string>
     <string name="me_plan_renews">Renews %1$s</string>
     <string name="me_plan_ends">Ends %1$s</string>
@@ -28,6 +26,8 @@
     <string name="me_boost_minutes">%1$s min</string>
 
     <!-- Edit profile -->
+    <string name="edit_next_step">One step to %1$s</string>
+    <string name="edit_complete">Your profile is complete</string>
     <string name="edit_photos">Photos</string>
     <string name="edit_photos_hint">Hold one and drag it to another place</string>
     <string name="edit_prompts">Questions</string>

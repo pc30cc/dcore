@@ -429,7 +429,7 @@ private fun ProfilePage(
             card = card,
             number = number,
             way = place.way,
-            bottom = place.actionsBottom + (if (acts.onPass != null) DeckActionTokens.message else 0.dp) + PageLayout.wordsGap,
+            bottom = place.actionsBottom + (if (acts.onPass != null) DeckActionTokens.message else PageLayout.wordsAlone) + PageLayout.wordsGap,
             statusTop = place.statusTop,
             scrolled = place::scrolled,
             bar = bar,
@@ -671,6 +671,9 @@ private object PageLayout {
     /** The deck's own distances: the actions above what is under them, the words above the actions. */
     val actionsGap = 16.dp
     val wordsGap = 18.dp
+
+    /** Without actions under them the words stand clear of the page that comes up over the photo. */
+    val wordsAlone = 14.dp
     val fadeAbove = 44.dp
 
     /** How much of the first screen a tap on its words scrolls away. */
