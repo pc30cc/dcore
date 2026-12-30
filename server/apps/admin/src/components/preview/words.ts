@@ -110,7 +110,7 @@ export const app = {
   onboarding_photos_title: 'عکس‌هات رو بذار',
   onboarding_photos_main: 'عکس اصلی',
   onboarding_photos_choose: 'انتخاب عکس',
-  hide_offer_kicker: 'کی ببیندت، با خودته',
+  hide_offer_kicker: 'قبل از این‌که کسی ببیندت',
   hide_offer_title: 'فامیل و همکارها تو رو نبینن؟',
   hide_offer_line: 'شماره‌شون رو اضافه کن تا از همون اول پنهان باشی.\nبعداً هم از تنظیمات می‌تونی.',
   hide_offer_unread: 'مخاطب‌هات رو نمی‌خونیم؛ فقط همونی که خودت انتخاب کنی.',

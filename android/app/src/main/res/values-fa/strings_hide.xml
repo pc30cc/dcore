@@ -91,7 +91,7 @@
     <string name="hide_ask_all_no">نه، بمونن</string>
     <string name="hide_stayed">برداشته نشد</string>
     <!-- The offer in sign-up -->
-    <string name="hide_offer_kicker">کی ببیندت، با خودته</string>
+    <string name="hide_offer_kicker">قبل از این‌که کسی ببیندت</string>
     <string name="hide_offer_title">فامیل و همکارها تو رو نبینن؟</string>
     <string name="hide_offer_line">شماره‌شون رو اضافه کن تا از همون اول پنهان باشی.\nبعداً هم از تنظیمات می‌تونی.</string>
     <string name="hide_offer_unread">مخاطب‌هات رو نمی‌خونیم؛ فقط همونی که خودت انتخاب کنی.</string>

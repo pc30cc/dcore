@@ -91,7 +91,7 @@
     <string name="hide_ask_all_no">No, keep them</string>
     <string name="hide_stayed">Not removed</string>
     <!-- The offer in sign-up -->
-    <string name="hide_offer_kicker">You decide who sees you</string>
+    <string name="hide_offer_kicker">Before anyone sees you</string>
     <string name="hide_offer_title">Hidden from family and colleagues?</string>
     <string name="hide_offer_line">Add their numbers and you’re hidden from the start.\nYou can do it later too, in Settings.</string>
     <string name="hide_offer_unread">We don’t read your contacts, only the one you choose.</string>

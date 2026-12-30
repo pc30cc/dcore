@@ -91,7 +91,7 @@
     <string name="hide_ask_all_no">Hayır, kalsınlar</string>
     <string name="hide_stayed">Kaldırılamadı</string>
     <!-- The offer in sign-up -->
-    <string name="hide_offer_kicker">Seni kimin göreceği sana kalmış</string>
+    <string name="hide_offer_kicker">Kimse seni görmeden önce</string>
     <string name="hide_offer_title">Ailen ve iş arkadaşların seni görmesin mi?</string>
     <string name="hide_offer_line">Numaralarını ekle; ilk andan itibaren gizli ol.\nDaha sonra Ayarlar’dan da yapabilirsin.</string>
     <string name="hide_offer_unread">Rehberini okumayız; yalnızca senin seçtiğin kişiyi görürüz.</string>
