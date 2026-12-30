@@ -1,11 +1,7 @@
 package app.core.feature.hints
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -43,9 +39,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,8 +58,10 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import app.core.R
 import app.core.feature.card.isolate
 import app.core.feature.chat.WholeWords
@@ -69,6 +75,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.ShadowLayer
+import kotlinx.coroutines.launch
 
 /**
  * How first words look on what they lie on: the card they are on and the ink
@@ -111,9 +118,9 @@ internal data class HintTones(val card: GlassStyle, val words: Color, val quiet:
  * sent. [chosen] is the one the field holds now.
  *
  * Where the other asks something themselves ([question]), it takes the first
- * one's place, whenever it comes, and a tap on it is [onAnswer]. Nothing
- * changes under a finger that lies on the row, nor while the field holds one
- * of its words.
+ * one's place, whenever it comes, and a tap on it is [onAnswer]. Nothing new
+ * comes under a finger that lies on the row, nor while the field holds one
+ * of its words; what is no longer offered goes at once.
  */
 @Composable
 internal fun HintRow(
@@ -139,7 +146,8 @@ internal fun HintRow(
     var row by remember { mutableStateOf(question to hints) }
     val held = touched || (chosen != null && chosen in row.second)
     LaunchedEffect(question, hints, held) { if (!held) row = question to hints }
-    val (asked, words) = row
+    val asked = row.first.takeIf { question != null }
+    val words = if (hints.isEmpty()) hints else row.second
     if (asked == null && words.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val alone = (if (asked == null) words.size else words.size.coerceAtLeast(1)) == 1
@@ -170,18 +178,62 @@ internal fun HintRow(
     }
 }
 
-/** The row's first place: what stands in it fades over into what takes it, and its neighbours glide along. */
+/**
+ * The row's first place. What stood there leaves and what comes fades in
+ * over it, both where the reading starts, and the place goes from the one's
+ * size to the other's meanwhile: its neighbours glide along, and where the
+ * row grows taller by it, so does all that stands over the row.
+ */
 @Composable
 private fun FirstOfRow(asked: String?, chip: @Composable (String?) -> Unit) {
     val still = LocalReducedMotion.current
-    AnimatedContent(
-        asked,
-        transitionSpec = {
-            val fades = if (still) fadeIn(tween(Motion.REDUCED_MS)) togetherWith fadeOut(tween(Motion.REDUCED_MS)) else fadeIn(tween(Motion.MEDIUM_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS))
-            fades using if (still) null else SizeTransform(clip = false) { _, _ -> tween(Motion.MEDIUM_MS) }
+    var turn by remember { mutableStateOf(Turn(listOf(asked))) }
+    LaunchedEffect(asked) {
+        val stood = turn.here.last()
+        if (stood == asked) return@LaunchedEffect
+        val next = Turn(listOf(stood, asked), from = 0f)
+        turn = next
+        launch { next.left.animateTo(0f, tween(if (still) Motion.REDUCED_MS else Motion.SHORT_MS)) }
+        next.come.animateTo(1f, tween(if (still) Motion.REDUCED_MS else Motion.MEDIUM_MS))
+        turn = Turn(listOf(asked))
+    }
+    val now = turn
+    Layout(
+        content = {
+            now.here.forEachIndexed { at, one ->
+                key(one) { Box(Modifier.graphicsLayer { alpha = (if (at == now.here.lastIndex) now.come else now.left).value }) { chip(one) } }
+            }
         },
-        label = "first words",
-    ) { chip(it) }
+        measurePolicy = remember(still, now) { InTurn { if (still) 1f else now.come.value } },
+    )
+}
+
+/**
+ * What is [here], the last of it on its way in: how far that one has [come],
+ * and how much is [left] of the one before it. One object, so that no frame
+ * draws what is here now with the shares of what was here before.
+ */
+private class Turn(val here: List<String?>, from: Float = 1f) {
+    val come = Animatable(from)
+    val left = Animatable(1f)
+}
+
+/**
+ * What goes and what comes in one place: as large as the first of them until
+ * the second has [come]. Each is as tall as at its own width: at one on the
+ * way to the other's its words would break into lines they never have, and
+ * the row would hop.
+ */
+private class InTurn(private val come: () -> Float) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val all = measurables.map { it.measure(constraints) }
+        return layout(lerp(all.first().width, all.last().width, come()), all.maxOf { it.height }) { for (one in all) one.placeRelative(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        lerp(measurables.first().ownHeight(), measurables.last().ownHeight(), come())
+
+    private fun IntrinsicMeasurable.ownHeight(): Int = maxIntrinsicHeight(maxIntrinsicWidth(Constraints.Infinity))
 }
 
 /** Says when a finger comes to lie here and when the last one is gone, without taking anything from it. */

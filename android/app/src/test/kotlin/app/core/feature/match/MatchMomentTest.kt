@@ -44,6 +44,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config as Phone
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** The match moment's openers, composer and layout, drawn on their own (text measured as on a phone). */
 @RunWith(AndroidJUnit4::class)
@@ -291,6 +292,28 @@ class MatchMomentTest {
         compose.onNodeWithText("\u2068Negar\u2069 asks: Where was the best tea of your life?").assertExists()
         compose.onNodeWithText("Damavand?").assertDoesNotExist()
     }
+
+    /** A question of more lines than the words it stands among needs room: the page over it glides out of the way, and back when the question goes. */
+    @Test
+    @Phone(qualifiers = "w320dp-h640dp")
+    fun aLongQuestionThatComesLateMakesNothingLeap() {
+        show("777", listOf("Damavand?", "Tea or coffee?", "Rain or sunshine?"))
+        compose.mainClock.autoAdvance = false
+        for (next in listOf("If you had a one-way ticket to anywhere in the world in your hand right now, where would you go and what would you do first?", null)) {
+            val way = mutableListOf(titleTop())
+            question = next
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                way += titleTop()
+            }
+            val all = abs((way.last() - way.first()).value)
+            val most = way.zipWithNext { a, b -> abs((b - a).value) }.max()
+            assertTrue("it needs the room: $way", all > 24f)
+            assertTrue("$most dp of $all in one frame: $way", most < all / 3)
+        }
+    }
+
+    private fun titleTop() = compose.onNode(isHeading()).getBoundsInRoot().top
 
     /** The page makes its own first words of their profile, tells the thread which ones it offered, and asks for their question once. */
     @Test
