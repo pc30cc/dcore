@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.core.BuildConfig
+import app.core.brand.AppBrand
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
@@ -15,28 +16,55 @@ import app.core.feature.auth.Root
 import app.core.i18n.AppLocales
 import app.core.model.Config
 import app.core.model.Id
+import app.core.model.NewsConfig
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.net.ServerApi
+import app.core.net.internetAvailability
+import app.core.push.news.LiveNews
 import app.core.push.news.NewsMemory
+import app.core.push.news.NewsReader
+import app.core.push.news.NewsWatch
+import app.core.push.news.PhoneNewsRunners
+import app.core.push.news.QuietConnection
+import app.core.push.news.Uptime
+import app.core.push.news.Wakefulness
+import app.core.realtime.KtorRealtimeTransport
 import app.core.realtime.RealtimeHealth
+import app.core.realtime.RealtimeTransport
 import app.core.storage.SecretStore
 import app.core.sync.ChatSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Whether Google's pushes reach this phone, as far as the phone can tell. */
+enum class GoogleReach {
+    Reaches,
+
+    /** The phone has no Google Play services. */
+    NoServices,
+
+    /** The services are there, but no token has come for days (Google's servers are out of reach from here), or this build names no project. */
+    NoToken,
+}
+
 /**
- * Push for the process: the transport (FCM), the registration, the router
- * every push goes through, the notifications, and the places a tap opens.
+ * Push for the process: Google's transport, the news the phone asks for
+ * itself ([news]), the registration, the router every push goes through, the
+ * notifications, and the places a tap opens.
  */
 class PushGraph(
     private val context: Context,
@@ -44,24 +72,33 @@ class PushGraph(
     store: SecretStore,
     private val chat: ChatSync,
     private val scope: CoroutineScope,
-    clock: Clock,
+    private val clock: Clock,
     private val diag: Diag,
     val transport: PushTransport = FirebasePush(context, diag),
+    /** Reads the server's configuration again: what it says of the news. */
+    readNewsConfig: suspend () -> NewsConfig? = { null },
+    /** What opens the quiet connection's socket, and where else to try (the signed origins list). */
+    private val sockets: () -> RealtimeTransport = { KtorRealtimeTransport() },
+    private val socketAlternates: () -> List<String> = { emptyList() },
 ) {
     val links = AppLinks()
     val notifications = Notifications(context)
 
     private val newsMemory by lazy { NewsMemory.of(context) }
+    private val pushState = StoredPushState(store)
+    private val notificationsAllowed = { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    private val inFront = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
 
     val registrar = PushRegistrar(
         api = api,
         transport = transport,
-        state = StoredPushState(store),
-        notificationsEnabled = { NotificationManagerCompat.from(context).areNotificationsEnabled() },
+        state = pushState,
+        notificationsEnabled = notificationsAllowed,
         appVersion = BuildConfig.VERSION_NAME,
         locale = { AppLocales.current(context).tag },
         clock = clock,
         diag = diag,
+        news = { news.mode() },
         scheduleRetry = { PushRegistrationWorker.enqueue(context, reason = "retry", replace = false) },
     )
 
@@ -86,13 +123,70 @@ class PushGraph(
         },
         diag = diag,
         firstTime = { newsMemory.firstTime(it) },
-        inFront = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
+        inFront = inFront,
     )
 
-    private val _availability = MutableStateFlow(PushAvailability.AVAILABLE)
+    /** The pushes this phone asks for itself: now and then, or over the quiet connection. */
+    val news: NewsWatch by lazy {
+        NewsWatch(
+            memory = newsMemory,
+            reader = NewsReader(
+                ask = { after -> api.news(after) },
+                memory = newsMemory,
+                route = { data, sentAt -> router.onMessage(data, title = null, body = null, sentTimeMillis = sentAt) },
+                inFront = inFront,
+                uptime = { Uptime.now(context) },
+                clock = clock,
+                diag = diag,
+            ),
+            runners = PhoneNewsRunners(context, newsMemory, scope),
+            canStayConnected = LiveNews.OFFERED,
+            allowed = notificationsAllowed,
+            inFront = inFront,
+            online = { context.internetAvailability().first() },
+            uptime = { Uptime.now(context) },
+            readConfig = readNewsConfig,
+            register = { reason -> registrar.sync(reason) },
+            diag = diag,
+        )
+    }
 
-    /** Whether pushes can reach this phone: the chat list says so when they cannot. */
-    val availability: StateFlow<PushAvailability> = _availability.asStateFlow()
+    /** The connection behind «همیشه خبرم کن», for the service that keeps it. */
+    fun quietConnection(wakefulness: Wakefulness): QuietConnection = QuietConnection(
+        token = { api.newsToken() },
+        transport = sockets(),
+        ask = { news.ask() },
+        knows = newsMemory::knows,
+        fallbackUrl = AppBrand.realtimeUrl,
+        alternates = socketAlternates,
+        wakefulness = wakefulness,
+        clock = clock::nowMillis,
+        diag = diag,
+        appVersion = BuildConfig.VERSION_NAME,
+    )
+
+    private val _google = MutableStateFlow(GoogleReach.Reaches)
+
+    /** Whether Google's pushes reach this phone; Settings says so when they do not. */
+    val google: StateFlow<GoogleReach> = _google.asStateFlow()
+
+    /** Whether pushes reach this phone one way or the other (Google, or its own asking): the chat list says so when they do not. */
+    val availability: StateFlow<PushAvailability> by lazy {
+        combine(_google, news.state) { google, news ->
+            if (google == GoogleReach.NoServices && !news.enabled) PushAvailability.NO_PLAY_SERVICES else PushAvailability.AVAILABLE
+        }.stateIn(scope, SharingStarted.Eagerly, PushAvailability.AVAILABLE)
+    }
+
+    private suspend fun lookAtGoogle() {
+        _google.value = when (transport.availability()) {
+            PushAvailability.NO_PLAY_SERVICES -> GoogleReach.NoServices
+            PushAvailability.NOT_CONFIGURED -> GoogleReach.NoToken
+            PushAvailability.AVAILABLE -> {
+                val since = pushState.tokenlessSince()
+                if (since != null && clock.nowMillis() - since >= NO_TOKEN_AFTER_MS) GoogleReach.NoToken else GoogleReach.Reaches
+            }
+        }
+    }
 
     private val started = AtomicBoolean(false)
 
@@ -108,10 +202,13 @@ class PushGraph(
                 // True only when this just started Firebase: register now,
                 // not at the next launch.
                 if (PushConfig.adopt(context, firebase, diag)) {
-                    _availability.value = transport.availability()
                     registrar.sync("push configured")
+                    lookAtGoogle()
                 }
             }
+        }
+        scope.launch {
+            config.filterNotNull().map { it.news }.distinctUntilChanged().collect { news.configured(it) }
         }
         scope.launch {
             auth.root.collect { root ->
@@ -120,20 +217,28 @@ class PushGraph(
                 // restricted and deleting sessions may not.
                 val registers = root == Root.Main || root == Root.Onboarding || root == Root.Review
                 val account = if (registers) runCatchingUnlessCancelled { api.sessionUser()?.id }.getOrNull() else null
-                _availability.value = transport.availability()
+                news.accountIs(may = account != null)
                 if (account != null) registrar.bind(account, "signed in") else if (root == Root.SignIn) notifications.clearAll()
+                lookAtGoogle()
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
-                // Free unless something changed (the permission, the token,
-                // the language, the version), or a week went by.
                 override fun onStart(owner: LifecycleOwner) {
                     scope.launch { router.backInFront() }
+                    scope.launch { news.cameToFront() }
                     scope.launch {
-                        _availability.value = transport.availability()
+                        lookAtGoogle()
+                        // Free unless something changed (the permission, the token,
+                        // the language, the version), or a week went by.
                         registrar.sync("foreground")
+                        // A token came at last, or none did again.
+                        lookAtGoogle()
                     }
+                }
+
+                override fun onStop(owner: LifecycleOwner) {
+                    scope.launch { news.leftFront() }
                 }
             },
         )
@@ -142,10 +247,15 @@ class PushGraph(
             after = {
                 registrar.afterSignOut()
                 PushRegistrationWorker.cancel(context)
-                newsMemory.signedOut()
+                news.signedOut()
                 router.forget()
                 notifications.clearAll()
             },
         )
+    }
+
+    private companion object {
+        /** A phone Google's services give no token for this long hears nothing from Google. */
+        const val NO_TOKEN_AFTER_MS = 2L * 24 * 60 * 60 * 1000
     }
 }

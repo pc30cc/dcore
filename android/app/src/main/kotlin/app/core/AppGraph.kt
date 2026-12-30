@@ -477,10 +477,15 @@ class AppGraph(private val app: Application) {
      */
     val likesFeed: LikesFeed by lazy { LikesFeed(clock).also { it.follow(realtime.events, appScope) } }
 
-    /** Push: the FCM transport, the registration, the router and the notification taps (push/). */
+    /** Push: the FCM transport, the news the phone asks for itself, the registration, the router and the notification taps (push/). */
     val push: PushGraph by lazy {
         // Rings and their stops go to the calls, even for a push that cold-started the process.
-        PushGraph(app, api, secureStore, chat.sync, appScope, clock, diag).also {
+        PushGraph(
+            app, api, secureStore, chat.sync, appScope, clock, diag,
+            readNewsConfig = { config.refresh()?.news },
+            sockets = { realtimeTransport },
+            socketAlternates = { origins.realtimeSockets() },
+        ).also {
             it.router.calls = calls.pushHandler
             it.router.support = SupportPushHandler(support::onReply)
             it.router.likes = likesFeed::arrived

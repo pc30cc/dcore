@@ -1,0 +1,291 @@
+package app.core.push.news
+
+import app.core.common.Diag
+import app.core.common.FakeClock
+import app.core.model.NewsConfig
+import app.core.model.NewsMode
+import app.core.model.NewsPage
+import app.core.model.Problem
+import app.core.model.ProblemCodes
+import app.core.net.ApiError
+import app.core.testing.MemoryPreferences
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.time.Instant
+
+/** Which of the two ways runs, how often it asks, and when nothing of it does: for every state of the panel, the person and the phone. */
+class NewsWatchTest {
+
+    /** What the phone was told, as it stands. */
+    private class Runners : NewsRunners {
+        var every: Long? = null
+        var connected = false
+        override fun checkEvery(seconds: Long) { every = seconds }
+        override fun stopChecking() { every = null }
+        override fun connect() { connected = true }
+        override fun disconnect() { connected = false }
+    }
+
+    private val on = NewsConfig(enabled = true, checkMinutes = 15, live = true)
+    private val kept = MemoryPreferences()
+    private val memory = NewsMemory(kept)
+    private val runners = Runners()
+    private val told = mutableListOf<NewsMode>()
+    private var allowed = true
+    private var inFront = false
+    private var online = true
+    private var fresh: NewsConfig? = null
+    private var asked = 0
+    private var answer: suspend () -> NewsPage = { NewsPage(Instant.EPOCH) }
+    private val uptime = Uptime(3, 1_000_000)
+
+    private val watch = watch(canStayConnected = true)
+
+    private fun watch(canStayConnected: Boolean): NewsWatch {
+        lateinit var watch: NewsWatch
+        watch = NewsWatch(
+            memory = memory,
+            reader = NewsReader({ asked++; answer() }, memory, { _, _ -> }, { inFront }, { uptime }, FakeClock(), Diag.Silent),
+            runners = runners,
+            canStayConnected = canStayConnected,
+            allowed = { allowed },
+            inFront = { inFront },
+            online = { online },
+            uptime = { uptime },
+            readConfig = { fresh },
+            register = { told += watch.mode() },
+            diag = Diag.Silent,
+        )
+        return watch
+    }
+
+    private suspend fun signedInWith(config: NewsConfig, always: Boolean = false) {
+        memory.always = always
+        watch.configured(config)
+        watch.accountIs(may = true)
+    }
+
+    @Test
+    fun nothingRunsWhileThePanelHasItOff() = runTest {
+        signedInWith(NewsConfig())
+        assertEquals(NewsMode.None, watch.mode())
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        watch.choose(true)
+        assertEquals("not even for who asked for it", NewsMode.None, watch.mode())
+        assertFalse(watch.state.value.alwaysOffered)
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun everyPhoneAsksNowAndThenAndStaysConnectedOnlyWhenAsked() = runTest {
+        signedInWith(on)
+        assertEquals(NewsMode.Checks, watch.mode())
+        assertEquals(900L, runners.every)
+        assertFalse("nobody asked for it", runners.connected)
+        assertTrue(watch.state.value.alwaysOffered)
+
+        watch.choose(true)
+        assertEquals(NewsMode.Live, watch.mode())
+        assertTrue(runners.connected)
+        assertEquals("the questions go on beside the connection", 900L, runners.every)
+
+        watch.choose(false)
+        assertEquals(NewsMode.Checks, watch.mode())
+        assertFalse(runners.connected)
+        assertEquals("the server hears of each change", listOf(NewsMode.Checks, NewsMode.Live, NewsMode.Checks), told)
+    }
+
+    /** Google Play's build has no service to keep a connection with: the choice does not exist there. */
+    @Test
+    fun aBuildThatCannotStayConnectedNeverOffersIt() = runTest {
+        val play = watch(canStayConnected = false)
+        memory.always = true
+        play.configured(on)
+        play.accountIs(may = true)
+        assertEquals(NewsMode.Checks, play.mode())
+        assertFalse(play.state.value.alwaysOffered)
+        assertFalse(runners.connected)
+        assertEquals(900L, runners.every)
+    }
+
+    @Test
+    fun theChoiceWaitsWhileThePanelClosesTheConnectionsAndHoldsAgain() = runTest {
+        signedInWith(on, always = true)
+        assertTrue(runners.connected)
+        watch.configured(on.copy(live = false))
+        assertEquals(NewsMode.Checks, watch.mode())
+        assertFalse(runners.connected)
+        assertTrue("still what the person wants", watch.state.value.always)
+        assertFalse("but not to be had now", watch.state.value.alwaysOffered)
+        watch.configured(on)
+        assertTrue(runners.connected)
+    }
+
+    /** A phone that shows no notification has nothing to ask for. */
+    @Test
+    fun nothingRunsWhileThePhoneKeepsNotificationsAway() = runTest {
+        signedInWith(on, always = true)
+        allowed = false
+        watch.cameToFront()
+        assertEquals(NewsMode.None, watch.mode())
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        assertEquals(0, asked)
+        allowed = true
+        watch.cameToFront()
+        assertEquals(NewsMode.Live, watch.mode())
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun signingOutEndsEverythingAndTheChoiceGoesWithThePerson() = runTest {
+        signedInWith(on, always = true)
+        told.clear()
+        watch.signedOut()
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        assertFalse(memory.always)
+        assertTrue("there is nobody to register for", told.isEmpty())
+        watch.accountIs(may = true)
+        assertEquals("the next person starts with the questions alone", NewsMode.Checks, watch.mode())
+    }
+
+    /** Held or being deleted: nothing is asked, and the choice waits for the account to be whole again. */
+    @Test
+    fun anAccountThatMayNotBeToldAnythingAsksForNothing() = runTest {
+        signedInWith(on, always = true)
+        watch.accountIs(may = false)
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        watch.accountIs(may = true)
+        assertTrue(runners.connected)
+    }
+
+    @Test
+    fun theServersPaceWinsOverTheMinutesAndIsNeverUnderAQuarterOfAnHour() = runTest {
+        signedInWith(on.copy(checkMinutes = 60))
+        assertEquals(3_600L, runners.every)
+        assertEquals(60, watch.state.value.everyMinutes)
+        answer = { NewsPage(Instant.EPOCH, nextCheckSeconds = 1_800) }
+        watch.check()
+        assertEquals(1_800L, runners.every)
+        assertEquals(30, watch.state.value.everyMinutes)
+        answer = { NewsPage(Instant.EPOCH, nextCheckSeconds = 60) }
+        watch.check()
+        assertEquals("the phone's own scheduler runs nothing more often", 900L, runners.every)
+        // Another number of minutes from the panel starts over.
+        watch.configured(on.copy(checkMinutes = 120))
+        assertEquals(7_200L, runners.every)
+    }
+
+    @Test
+    fun aQuestionFromTheBackgroundIsOneRequestAndTellsTheServerNothingElse() = runTest {
+        signedInWith(on)
+        told.clear()
+        assertEquals(NewsAnswer.Asked(900), watch.check())
+        assertEquals(1, asked)
+        // Notifications were turned off in the phone's settings meanwhile: it stops, and says so only when it is opened.
+        allowed = false
+        watch.check()
+        assertEquals(1, asked)
+        assertNull(runners.every)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test
+    fun whileTheAppIsOpenTheBackgroundJobAsksNothing() = runTest {
+        signedInWith(on)
+        inFront = true
+        watch.check()
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun theFrontAsksOnceAndTheTimeOfLeavingCountsOnlyWithAnAnswer() = runTest {
+        signedInWith(on)
+        inFront = true
+        watch.cameToFront()
+        assertEquals(1, asked)
+        watch.leftFront()
+        assertNotNull(memory.awayMillis(uptime))
+
+        // Opened without a network: what waits was not seen, so nothing is taken as seen.
+        answer = { throw ApiError.Network(IOException("offline")) }
+        watch.cameToFront()
+        watch.leftFront()
+        assertNull(memory.awayMillis(uptime))
+
+        // Connected at first, cut off when it was left.
+        answer = { NewsPage(Instant.EPOCH) }
+        watch.cameToFront()
+        online = false
+        watch.leftFront()
+        assertNull(memory.awayMillis(uptime))
+    }
+
+    @Test
+    fun aPanelThatTurnedTheNewsOffStopsBothAndItsConfigIsReadAgain() = runTest {
+        signedInWith(on, always = true)
+        told.clear()
+        answer = { throw ApiError.Http(403, Problem(403, ProblemCodes.NEWS_OFF)) }
+        fresh = NewsConfig(enabled = false)
+        assertEquals(NewsAnswer.Off, watch.check())
+        assertEquals(NewsMode.None, watch.mode())
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        assertTrue("the server turned it off itself", told.isEmpty())
+        assertTrue("the choice waits", memory.always)
+    }
+
+    @Test
+    fun aPanelThatIsOffStaysOffWhenItsConfigCannotBeRead() = runTest {
+        signedInWith(on)
+        answer = { throw ApiError.Http(403, Problem(403, ProblemCodes.NEWS_OFF)) }
+        watch.check()
+        assertEquals(NewsConfig(enabled = false, checkMinutes = 15, live = false), memory.config)
+        assertNull(runners.every)
+    }
+
+    /** A session that is over, or an account that is held: silent until somebody opens the app. */
+    @Test
+    fun aRefusedPhoneAsksNoMoreUntilItIsOpened() = runTest {
+        signedInWith(on, always = true)
+        answer = { throw ApiError.Http(400, Problem(400, "bad_request")) }
+        assertEquals(NewsAnswer.Over, watch.check())
+        assertNull(runners.every)
+        assertFalse(runners.connected)
+        watch.check()
+        assertEquals(1, asked)
+        answer = { NewsPage(Instant.EPOCH) }
+        inFront = true
+        watch.cameToFront()
+        assertEquals(2, asked)
+        assertTrue(runners.connected)
+    }
+
+    @Test
+    fun aServerThatDoesNotAnswerLeavesEverythingAsItIs() = runTest {
+        signedInWith(on, always = true)
+        answer = { throw ApiError.Http(503, Problem(503, "service_unavailable", retryAfterSeconds = 60)) }
+        assertEquals(NewsAnswer.Later(60), watch.check())
+        assertEquals(900L, runners.every)
+        assertTrue(runners.connected)
+    }
+
+    /** The phone was started, or the job runs with nothing of the app up: what is known is on the phone. */
+    @Test
+    fun aNewProcessKnowsAllOfItWithoutTheApp() = runTest {
+        signedInWith(on, always = true)
+        val again = NewsMemory(kept)
+        assertTrue(again.always)
+        assertTrue(again.signedIn)
+        assertEquals(on, again.config)
+    }
+}
