@@ -85,4 +85,17 @@ class SharedPicturesTest {
         assertFalse(old.exists())
         assertTrue(fresh.exists())
     }
+
+    @Test
+    fun `yesterday's go with a start of the app and all of them with the account`() = runBlocking {
+        val folder = File(app.cacheDir, "shared-pictures").apply { mkdirs() }
+        val old = File(folder, "old.jpg").apply { writeText("old") }
+        old.setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(25))
+        val fresh = File(folder, "fresh.jpg").apply { writeText("fresh") }
+        SharedPictures.sweep(app)
+        assertFalse(old.exists())
+        assertTrue(fresh.exists())
+        SharedPictures.forget(app)
+        assertFalse(fresh.exists())
+    }
 }

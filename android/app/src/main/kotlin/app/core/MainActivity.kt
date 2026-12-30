@@ -32,6 +32,7 @@ import app.core.i18n.LocalAppName
 import app.core.i18n.LocalTextOverrides
 import app.core.media.LocalProfileVoice
 import app.core.media.LocalVideoPlayers
+import app.core.media.SharedPictures
 import app.core.model.OwnProfile
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
         graph.appScope.launch { graph.referrals.readInstallReferrer() }
         // A film of the face check that an ended process left is deleted.
         graph.appScope.launch { graph.faceClips.sweep(restored) }
+        graph.appScope.launch { SharedPictures.sweep(applicationContext) }
     }
 
     /** Back in front: a configuration older than an hour is read again (catalogue, texts, maintenance, minimum). */

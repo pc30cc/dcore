@@ -32,6 +32,7 @@ import app.core.feature.likes.LikesFeed
 import app.core.feature.onboarding.SignUpDrafts
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
+import app.core.media.SharedPictures
 import app.core.media.BlobTransport
 import app.core.media.ChatPhotoPrep
 import app.core.media.HttpBlobTransport
@@ -293,6 +294,7 @@ class AppGraph(private val app: Application) {
             gate.onSignOut(after = {
                 signUpDrafts.forget()
                 withContext(Dispatchers.IO) { photoCache.clear() }
+                SharedPictures.forget(app)
             })
         }
     }
