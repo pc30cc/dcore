@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,11 +44,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.core.R
 import app.core.feature.card.isolate
+import app.core.feature.onboarding.StepError
 import app.core.feature.profile.OwnPhotoImage
 import app.core.feature.profile.mainPhoto
 import app.core.i18n.Numerals
@@ -57,8 +64,9 @@ import app.core.ui.components.AvatarFocus
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
+import app.core.ui.components.SkeletonDisc
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.VerifiedBadge
-import app.core.ui.components.skeleton
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
@@ -72,10 +80,20 @@ import app.core.ui.theme.Space
  * profile is, the name, what the account is signed in with ([signIn]) and
  * the [plan] ([paid] in the colours of what is paid for). A tap opens the
  * profile's editor. Until the account is read ([profile] null) its place is
- * kept, so the groups under it do not move.
+ * kept, so the groups under it do not move; when it cannot be ([unread]) the
+ * card says why, and a tap asks again ([onRetry]).
  */
 @Composable
-internal fun PersonCard(profile: OwnProfile?, signIn: String?, plan: String?, paid: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PersonCard(
+    profile: OwnProfile?,
+    signIn: String?,
+    plan: String?,
+    paid: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    unread: StepError? = null,
+    onRetry: () -> Unit = {},
+) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.card)
     val wash = t.colors.primaryTint
@@ -90,40 +108,74 @@ internal fun PersonCard(profile: OwnProfile?, signIn: String?, plan: String?, pa
                 val from = if (rtl) size.width else 0f
                 drawRect(Brush.horizontalGradient(listOf(wash, wash.copy(alpha = 0f)), startX = from, endX = size.width - from))
             }
-            .then(if (profile != null) Modifier.clickable(role = Role.Button, onClickLabel = brandString(R.string.me_edit), onClick = onOpen) else Modifier)
+            .then(
+                when {
+                    profile != null -> Modifier.clickable(role = Role.Button, onClickLabel = brandString(R.string.me_edit), onClick = onOpen)
+                    unread != null -> Modifier.clickable(role = Role.Button, onClick = onRetry)
+                    else -> Modifier
+                },
+            )
             .heightIn(min = PersonLayout.card)
             .padding(horizontal = Space.lg, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.lg),
     ) {
-        if (profile == null) {
-            Box(Modifier.size(PersonLayout.ring).skeleton(CircleShape))
+        if (profile == null && unread != null) {
+            Box(Modifier.size(PersonLayout.ring), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(PersonLayout.photo).background(t.colors.photoPlaceholder, CircleShape), contentAlignment = Alignment.Center) { PersonSilhouette(PersonLayout.photo) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PersonLayout.lineGap)) {
+                Text(brandString(if (unread == StepError.Offline) R.string.state_offline_title else R.string.state_failed_title), style = t.type.bodyStrong, color = t.colors.text)
+                Text(brandString(R.string.action_try_again), style = t.type.labelSm, color = t.colors.primary)
+            }
+            Icon(AppIcons.Rotate, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(PersonLayout.chevron))
+        } else if (profile == null) {
+            SkeletonDisc(PersonLayout.ring)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Box(Modifier.size(PersonLayout.nameWait, PersonLayout.lineWait).skeleton(CircleShape))
-                Box(Modifier.size(PersonLayout.signInWait, PersonLayout.lineWait).skeleton(CircleShape))
+                SkeletonLine(PersonLayout.nameWait)
+                SkeletonLine(PersonLayout.signInWait)
             }
         } else {
-            val language = screenLanguage()
             RingedPhoto(profile)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PersonLayout.lineGap)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PersonLayout.badgeGap)) {
-                    val name = isolate(profile.name)
-                    Text(
-                        profile.age?.let { brandString(R.string.deck_name_age, name, Numerals.format(it, language)) } ?: name,
-                        style = t.type.h2,
-                        color = t.colors.text,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (profile.verified) VerifiedBadge(PersonLayout.badge)
-                }
+                NameLine(profile)
                 if (signIn != null) Text(signIn, style = t.type.bodySm, color = t.colors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (plan != null) PlanPill(plan, paid, Modifier.padding(top = PersonLayout.planTop))
             }
             Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(PersonLayout.chevron))
         }
     }
+}
+
+/**
+ * The name and the age, and right after them, on whichever line they end,
+ * the badge of a checked photo; for TalkBack its words are part of the line.
+ */
+@Composable
+private fun NameLine(profile: OwnProfile) {
+    val t = AppTheme.template
+    val language = screenLanguage()
+    val name = isolate(profile.name)
+    val words = profile.age?.let { brandString(R.string.deck_name_age, name, Numerals.format(it, language)) } ?: name
+    val verified = brandString(R.string.ui_verified)
+    val badge = InlineTextContent(Placeholder(PersonLayout.badge, PersonLayout.badge, PlaceholderVerticalAlign.TextCenter)) {
+        VerifiedBadge(with(LocalDensity.current) { PersonLayout.badge.toDp() }, Modifier.clearAndSetSemantics {})
+    }
+    Text(
+        buildAnnotatedString {
+            append(words)
+            if (profile.verified) {
+                // Never alone on a line of its own.
+                append('\u00A0')
+                appendInlineContent(BADGE, verified)
+            }
+        },
+        style = t.type.h2,
+        color = t.colors.text,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        inlineContent = mapOf(BADGE to badge),
+    )
 }
 
 /** The own photo in a ring that fills to how complete the profile is, with the share on it until it is whole. */
@@ -183,7 +235,7 @@ private fun PlanPill(name: String, paid: Boolean, modifier: Modifier = Modifier)
     Row(
         modifier.background(t.paints.moneyFill, CircleShape).heightIn(min = PersonLayout.pill).padding(horizontal = PersonLayout.pillSide),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PersonLayout.badgeGap),
+        horizontalArrangement = Arrangement.spacedBy(PersonLayout.planGap),
     ) {
         Icon(AppIcons.Crown, contentDescription = null, tint = Color.White, modifier = Modifier.size(PersonLayout.pillIcon))
         Text(name, style = t.type.captionStrong, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -217,6 +269,9 @@ internal fun ScrolledTitle(title: String, scroll: ScrollState) {
     }
 }
 
+/** The badge's place in the name's line. */
+private const val BADGE = "badge"
+
 private object PersonLayout {
     val card = 104.dp
     val ring = 76.dp
@@ -227,8 +282,8 @@ private object PersonLayout {
     val shareEdge = 2.dp
     val shareSide = 7.dp
     val lineGap = 2.dp
-    val badge = 17.dp
-    val badgeGap = 5.dp
+    val badge = 18.sp
+    val planGap = 5.dp
     val planTop = 5.dp
     val pill = 24.dp
     val pillSide = 10.dp
@@ -236,7 +291,6 @@ private object PersonLayout {
     val chevron = 20.dp
     val nameWait = 128.dp
     val signInWait = 92.dp
-    val lineWait = 14.dp
     val title = 44.dp
 
     /** Between these two scrolls the large title leaves and the small one comes. */

@@ -21,6 +21,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,7 @@ import app.core.store.UpdateCheck
 import app.core.store.UpdateMode
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
+import app.core.ui.components.LocalSheetSnackbar
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
@@ -123,6 +125,12 @@ private enum class SettingsSheet { Template, Language, Location, Units, HomeCity
  */
 @Composable
 fun SettingsRoute(links: SettingsLinks) {
+    val snackbar = remember { SnackbarHostState() }
+    CompositionLocalProvider(LocalSheetSnackbar provides snackbar) { SettingsPage(links, snackbar) }
+}
+
+@Composable
+private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
     val onDelete = links.onDelete
     val onSupport = links.onSupport
     val onSafety = links.onSafety
@@ -170,7 +178,6 @@ fun SettingsRoute(links: SettingsLinks) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // What the open place sheet has come to: the city is kept, or the phone cannot tell and it is picked by hand. It leaves first.
@@ -219,6 +226,8 @@ fun SettingsRoute(links: SettingsLinks) {
                     plan = planName,
                     paid = entitlements?.let { PlanKey.isPaid(it.plan) } == true,
                     onOpen = { graph.push.links.open(OpenTarget.InApp(PROFILE_EDITOR)) },
+                    unread = state.unread,
+                    onRetry = model::load,
                 )
                 SettingsGroup {
                     SettingsRow(

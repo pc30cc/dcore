@@ -250,7 +250,8 @@ internal fun LocationSheet(
                 brandString(R.string.settings_location_home),
                 icon = AppIcons.Home,
                 tint = tints.violet,
-                value = location?.city?.name ?: brandString(R.string.settings_location_none),
+                // Nothing is said about a home that is not read yet.
+                value = location?.let { it.city?.name ?: brandString(R.string.settings_location_none) },
                 end = RowEnd.None,
                 minHeight = SettingsLayout.row,
             )

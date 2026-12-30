@@ -32,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -167,6 +170,8 @@ private val SHEET_CONTENT_TOP = 8.dp
 private val SHEET_ACTION_TOP = 16.dp
 private val SHEET_DISC = 34.dp
 private val SHEET_DISC_ICON = 16.dp
+private val SHEET_SNACKBAR = 12.dp
+private val SNACKBAR = 52.dp
 
 /** A choice in a sheet: the radio at the start, the label, a `--line` hairline between rows from where the labels begin (56 dp). */
 @Composable
@@ -221,13 +226,22 @@ fun Modifier.sheetSurface(): Modifier {
 val LocalSheetClose = staticCompositionLocalOf<(after: () -> Unit) -> Unit> { { it() } }
 
 /**
+ * The snackbar of the page a sheet opens over. An open sheet covers it, so
+ * it is shown over the sheet's last row as well: what the page says while
+ * the sheet is there (a switch in it that could not be saved) is read, and
+ * stays on the page when the sheet leaves. Null shows nothing more.
+ */
+val LocalSheetSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+/**
  * A modal bottom sheet in the template's look: `--r-sheet` top corners,
  * `--surface-sheet`, `--sheet-shadow` (outside the sheet and its inset
  * layer inside), the grabber, the `--scrim` behind; drag down to close.
  * The grabber is drawn with the content, under the inset layer, and closes
  * the sheet from TalkBack (its dismiss action). While [dismissible] is
  * false (a save on its way) nothing closes it: not a drag, Back, the scrim
- * or the grabber. What is in it closes it through [LocalSheetClose].
+ * or the grabber. What is in it closes it through [LocalSheetClose]; what
+ * the page says meanwhile is shown on it ([LocalSheetSnackbar]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -274,21 +288,28 @@ fun AppBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().insetShadow(shape, t.shadows.sheetShadow).navigationBarsPadding()) {
-            SheetGrabber(
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .semantics {
-                        contentDescription = close
-                        if (dismissible) {
-                            dismiss {
-                                scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
-                                true
+        Box {
+            Column(Modifier.fillMaxWidth().insetShadow(shape, t.shadows.sheetShadow).navigationBarsPadding()) {
+                SheetGrabber(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .semantics {
+                            contentDescription = close
+                            if (dismissible) {
+                                dismiss {
+                                    scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+                                    true
+                                }
                             }
-                        }
-                    },
-            )
-            CompositionLocalProvider(LocalSheetClose provides leave, LocalSheetMayClose provides dismissible) { content() }
+                        },
+                )
+                CompositionLocalProvider(LocalSheetClose provides leave, LocalSheetMayClose provides dismissible) { content() }
+            }
+            LocalSheetSnackbar.current?.let { said ->
+                SnackbarHost(said, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = Space.gutter, vertical = SHEET_SNACKBAR)) { data ->
+                    AppSnackbar(data.visuals.message)
+                }
+            }
         }
     }
 }
@@ -445,9 +466,10 @@ fun DialogMotion(@StyleRes style: Int = R.style.Motion_Dialog) {
 }
 
 /**
- * A snackbar (52 dp, `--r-button`): `--inverse` with `--on-inverse` text and
- * an optional action in `--inverse-action`; no icon. It sits 12 dp above
- * the tab bar; 3 s, or 5 s with an action.
+ * A snackbar (52 dp and round at the ends, the same corners where its words
+ * take more lines): `--inverse` with `--on-inverse` text and an optional
+ * action in `--inverse-action`; no icon. It sits 12 dp above the tab bar; 3
+ * s, or 5 s with an action.
  */
 @Composable
 fun AppSnackbar(
@@ -457,18 +479,26 @@ fun AppSnackbar(
     onAction: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
-    val shape = RoundedCornerShape(t.radii.button)
+    val shape = RoundedCornerShape(min(t.radii.button, SNACKBAR / 2))
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = SNACKBAR)
             .raised(shape)
             .background(t.colors.inverse, shape)
-            .padding(start = 20.dp, end = 8.dp),
+            .padding(start = 20.dp, end = if (action == null) 20.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(message, style = t.type.labelSm, color = t.colors.onInverse, modifier = Modifier.weight(1f), maxLines = 2)
+        // Two lines as a rule; large letters may take more, and never touch the edges.
+        Text(
+            message,
+            style = t.type.labelSm.evenLines(),
+            color = t.colors.onInverse,
+            modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (action != null && onAction != null) {
             Box(
                 Modifier
