@@ -253,6 +253,22 @@ describe('the brakes', () => {
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Close: Sales' }).disabled).toBe(false);
   });
 
+  it('bring a refusal into sight, which a long question has under the buttons of a phone', async () => {
+    const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPanel('/control/brakes?close=open.signups', brakesApi({}, { 'POST /v1/admin/brakes/close': () => problem(429, 'rate_limited') }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Close “New sign-ups”?' }));
+    intoView.mockClear();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close: New sign-ups' }));
+    const refusal = await dialog.findByRole('alert');
+    const brought = () => intoView.mock.contexts.filter((node) => node === refusal).length;
+    const asItCame = brought();
+    expect(asItCame).toBeGreaterThan(0);
+    expect(intoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+    // Whatever is done after it leaves the sheet where it stands.
+    fireEvent.click(dialog.getAllByRole('radio')[0]!);
+    expect(brought()).toBe(asItCame);
+  });
+
   it('are only looked at by who may not change the settings: no button, and no dialog by a link', async () => {
     signInAs(adminWith(['config.read', 'dashboard.read'], ['viewer']));
     const api = brakesApi({ 'open.sales': shut(HOUR), 'open.pushes': shut(null) });

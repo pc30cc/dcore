@@ -37,6 +37,9 @@ const FOOT =
   'max-sm:sticky max-sm:-bottom-(--room) max-sm:z-10 max-sm:-mx-6 max-sm:-mb-(--room) max-sm:bg-popover max-sm:px-6 max-sm:pb-(--room) max-sm:[--room:calc(1.25rem+env(safe-area-inset-bottom))] ' +
   'max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:bottom-full max-sm:before:h-5 max-sm:before:bg-linear-to-t max-sm:before:from-popover max-sm:before:to-transparent';
 
+/** A refusal comes into sight over that foot when it comes, wherever the sheet stands. */
+const intoSight = (refusal: HTMLElement | null) => refusal?.scrollIntoView({ block: 'nearest' });
+
 /**
  * Closing one thing: for how long is chosen before the button, never after
  * it, and nothing else ends it. What it does not do, and what it leaves
@@ -170,7 +173,7 @@ export function BrakeDialog({
         )}
 
         {notice && (
-          <Alert variant="destructive">
+          <Alert ref={intoSight} variant="destructive">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
               <Worded text={notice} />
