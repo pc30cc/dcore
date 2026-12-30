@@ -9,6 +9,9 @@ import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.testing.MemoryPreferences
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +32,13 @@ class NewsWatchTest {
         override fun checkEvery(seconds: Long) { every = seconds }
         override fun stopChecking() { every = null }
         override fun connect() { connected = true }
-        override fun disconnect() { connected = false }
+        override fun disconnect() {
+            connected = false
+            ended()
+        }
+
+        /** What goes with the connection: on the phone it is the service, and whatever runs in it. */
+        var ended: () -> Unit = {}
     }
 
     private val on = NewsConfig(enabled = true, checkMinutes = 15, live = true)
@@ -43,6 +52,9 @@ class NewsWatchTest {
     private var fresh: NewsConfig? = null
     private var asked = 0
     private var answer: suspend () -> NewsPage = { NewsPage(Instant.EPOCH) }
+
+    /** How long the server takes to hear of a change. */
+    private var hearsAfter = 0L
     private val uptime = Uptime(3, 1_000_000)
 
     private val watch = watch(canStayConnected = true)
@@ -59,7 +71,10 @@ class NewsWatchTest {
             online = { online },
             uptime = { uptime },
             readConfig = { fresh },
-            register = { told += watch.mode() },
+            register = {
+                delay(hearsAfter)
+                told += watch.mode()
+            },
             diag = Diag.Silent,
         )
         return watch
@@ -322,6 +337,30 @@ class NewsWatchTest {
         watch.check()
         assertEquals(NewsConfig(enabled = false, checkMinutes = 15, live = false), memory.config)
         assertNull(runners.every)
+    }
+
+    /** The work that keeps the connection runs in the service, which goes with the connection: what the server must hear has to outlive both. */
+    @Test
+    fun aPanelThatClosedTheConnectionsHearsThatThisPhoneAsksNowAndThenAgain() = runTest {
+        signedInWith(on, always = true)
+        told.clear()
+        hearsAfter = 300
+        val refused = QuietConnection(
+            token = { throw ApiError.Http(403, Problem(403, ProblemCodes.NEWS_LIVE_OFF)) },
+            transport = { error("there is no token to open it with") },
+            ask = { watch.ask() },
+            knows = memory::knows,
+            fallbackUrl = "wss://fallback.test/connection/websocket",
+            diag = Diag.Silent,
+        )
+        val service = launch { watch.stayConnected(refused, flowOf(1L)) }
+        runners.ended = { service.cancel() }
+        service.join()
+        assertFalse(runners.connected)
+        assertEquals("the questions go on", 900L, runners.every)
+        assertEquals("and the server knows it", listOf(NewsMode.Checks), told)
+        assertFalse(watch.state.value.alwaysOffered)
+        assertTrue("the choice waits", memory.always)
     }
 
     /** A session that is over, or an account that is held: silent until somebody opens the app. */

@@ -3,12 +3,14 @@ package app.core.push.news
 import app.core.common.Diag
 import app.core.model.NewsConfig
 import app.core.model.NewsMode
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** What works for the news while nobody looks at the app; a fake in tests. */
 interface NewsRunners {
@@ -177,13 +179,21 @@ class NewsWatch(
         return answer
     }
 
-    /** The service's work: stays connected ([line]: over which network, null for not now) until the person, the panel or the session ends it. */
+    /**
+     * The service's work: stays connected ([line]: over which network, null
+     * for not now) until the person, the panel or the session ends it. That
+     * end stops the service, and with it whatever runs in it: what follows
+     * from it, the word to the server above all, outlives both.
+     */
     suspend fun stayConnected(connection: QuietConnection, line: Flow<Long?>) {
         if (mode() != NewsMode.Live) return
-        when (connection.keep(line)) {
-            QuietEnd.SignedOut -> halt()
-            QuietEnd.NewsOff -> switchedOff()
-            QuietEnd.LiveOff -> configured(memory.config.copy(live = false))
+        val end = connection.keep(line)
+        withContext(NonCancellable) {
+            when (end) {
+                QuietEnd.SignedOut -> halt()
+                QuietEnd.NewsOff -> switchedOff()
+                QuietEnd.LiveOff -> configured(memory.config.copy(live = false))
+            }
         }
     }
 
