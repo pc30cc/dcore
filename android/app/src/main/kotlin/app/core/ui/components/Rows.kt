@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -81,7 +82,8 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, end: String? = nul
  * value (`--text-2`) and a chevron or a switch at the end; [danger] draws the
  * title in `--error`. [dot] puts a 9 dp `--like` dot before the end (news
  * not seen yet, as on the Chats tab), saying [dot] to TalkBack. [divider] draws the `--line` hairline above it
- * (between rows, never above the first). No icon tile.
+ * (between rows, never above the first). [icon] stands before the title in
+ * the accent (`--error` on a [danger] row).
  *
  * The title keeps its own width: a long value (a job, several choices, an
  * address) gives way and ends in an ellipsis, so the title and the chevron
@@ -104,6 +106,7 @@ fun SettingsRow(
     /** The title or value is the person's own words: each takes the direction of its text (a Persian answer in an English page). */
     ownWords: Boolean = false,
     dot: String? = null,
+    icon: ImageVector? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
@@ -120,6 +123,7 @@ fun SettingsRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
         ) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = if (danger) t.colors.error else t.colors.primary, modifier = Modifier.size(ROW_ICON))
             TitleAndValue(Modifier.weight(1f), value, words) {
                 Column {
                     if (overline != null) Text(overline, style = t.type.bodySm, color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -196,6 +200,7 @@ private val ROW_PAD = 8.dp
 private val ROW_GAP = 12.dp
 private val OVERLINE_GAP = 1.dp
 private val CHEVRON = 20.dp
+private val ROW_ICON = 22.dp
 private val ROW_DOT = 9.dp
 
 /** How far the account's own last message got: sent, delivered (two checks), read (two in the accent). */

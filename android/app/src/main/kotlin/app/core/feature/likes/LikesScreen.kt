@@ -1,7 +1,5 @@
 package app.core.feature.likes
 
-import app.core.feature.card.birthdayWish
-import app.core.feature.card.CongratulateButton
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -39,10 +36,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,14 +67,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.auth.brandPlural
+import app.core.feature.boost.BoostButton
+import app.core.feature.boost.BoostHost
+import app.core.feature.call.rememberLanguage
+import app.core.feature.card.CongratulateButton
 import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.NameAgeLine
 import app.core.feature.card.ProfileDetailsDialog
+import app.core.feature.card.birthdayWish
 import app.core.feature.card.isolate
 import app.core.feature.card.nameAndAge
 import app.core.feature.card.rememberNumbers
+import app.core.feature.chat.CautionCard
+import app.core.feature.chat.CautionKeys
+import app.core.feature.chat.ReportSheet
+import app.core.feature.chat.cautionReason
+import app.core.feature.chat.shownCaution
 import app.core.feature.deck.ItemLikeSheet
 import app.core.feature.deck.QuotaSheet
 import app.core.feature.match.MatchMomentDialog
@@ -83,16 +93,7 @@ import app.core.feature.match.matchOpeners
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
-import app.core.feature.call.rememberLanguage
-import app.core.feature.chat.CautionCard
-import app.core.feature.chat.CautionKeys
-import app.core.feature.chat.ReportSheet
-import app.core.feature.chat.cautionReason
-import app.core.feature.chat.shownCaution
 import app.core.i18n.Numerals
-import app.core.feature.auth.brandPlural
-import app.core.feature.boost.BoostButton
-import app.core.feature.boost.BoostHost
 import app.core.i18n.brandString
 import app.core.media.BlurHashImage
 import app.core.media.LocalPhotoCache
@@ -106,9 +107,9 @@ import app.core.model.LikesPage
 import app.core.model.Me
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
+import app.core.model.QuickPassesPage
 import app.core.model.ReportReason
 import app.core.model.ReportRequest
-import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
 import app.core.net.ServerApi
 import app.core.net.internetAvailability
@@ -119,13 +120,11 @@ import app.core.ui.components.ChipRow
 import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.EmptyState
-import app.core.ui.components.LocalProfileButton
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
-import app.core.ui.components.TextActionKind
 import app.core.ui.components.VerifiedBadge
 import app.core.ui.components.listBottomPadding
 import app.core.ui.components.skeleton
@@ -184,27 +183,34 @@ class ServerLikesServices(private val api: ServerApi, private val photos: LocalP
     override suspend fun block(target: PublicUid) = api.block(target)
 }
 
-/** The Likes tab. [onBrowse] goes to the deck (from the empty state); [onTotal] hears each total a page brings (the tab's badge). */
+/** One of the lists ([exploreTab]'s, for Explore), the same one on every tab that shows it: Home, Likes and Explore. */
 @Composable
-fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier, onTotal: (LikesTotal) -> Unit = {}) {
+internal fun likesList(source: LikesSource, exploreTab: String? = null): LikesViewModel {
+    val graph = LocalAppGraph.current
+    return viewModel(key = "likes.${source.name}.${exploreTab.orEmpty()}") {
+        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, source, exploreTab = exploreTab)
+    }
+}
+
+/**
+ * The Likes tab, or who viewed the profile first ([viewsFirst], from Home).
+ * [onBrowse] goes to the deck (from the empty state); [onTotal] hears each
+ * total a page brings (the tab's badge).
+ */
+@Composable
+fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier, onTotal: (LikesTotal) -> Unit = {}, viewsFirst: Boolean = false) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
-    val vm: LikesViewModel = viewModel { LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock) }
-    val second: LikesViewModel = viewModel(key = SECOND_LOOK_KEY) {
-        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.SecondLook)
-    }
-    val quick: LikesViewModel = viewModel(key = QUICK_KEY) {
-        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.QuickPasses)
-    }
-    val views: LikesViewModel = viewModel(key = VIEWS_KEY) {
-        LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.Views)
-    }
+    val vm = likesList(LikesSource.Likes)
+    val second = likesList(LikesSource.SecondLook)
+    val quick = likesList(LikesSource.QuickPasses)
+    val views = likesList(LikesSource.Views)
     val state by vm.state.collectAsStateWithLifecycle()
     val secondState by second.state.collectAsStateWithLifecycle()
     val quickState by quick.state.collectAsStateWithLifecycle()
     val viewsState by views.state.collectAsStateWithLifecycle()
     // Second Look or the views stand in for the list until the person goes back.
-    var section by rememberSaveable { mutableStateOf(LikesSource.Likes) }
+    var section by rememberSaveable { mutableStateOf(if (viewsFirst) LikesSource.Views else LikesSource.Likes) }
     BackHandler(enabled = section != LikesSource.Likes) { section = LikesSource.Likes }
     val config by graph.config.config.collectAsStateWithLifecycle()
     val total by rememberUpdatedState(onTotal)
@@ -287,10 +293,6 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     }
 }
 
-private const val SECOND_LOOK_KEY = "likes.second-look"
-private const val QUICK_KEY = "likes.quick-passes"
-private const val VIEWS_KEY = "likes.views"
-
 /** The screen's actions on [vm]; [onPassed] hears a pass from an open profile, [hideCaution] a caution put away. */
 internal fun likesActions(
     vm: LikesViewModel,
@@ -366,60 +368,13 @@ fun LikesScreen(
     val t = AppTheme.template
     val number = rememberNumbers()
     val snackbar = remember { SnackbarHostState() }
-    val paywall = LocalPaywall.current
     var filter by rememberSaveable { mutableStateOf(LikesFilter.All) }
-    // Who is being reported or blocked survives the activity being made again; the card is looked up by id.
-    // A report may open with a reason (a caution's) and be about one photo.
-    var reportingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var reportingReason by rememberSaveable { mutableStateOf<String?>(null) }
-    var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
-    var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var writingToId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    // A notice while the profile is up is drawn over it (its window covers this screen's).
-    val notice: DetailsNotice? = state.message?.let { message ->
-        val text = when (message.notice) {
-            LikesNotice.LikeOffline -> brandString(R.string.deck_like_offline)
-            LikesNotice.LikeFailed -> brandString(R.string.deck_like_failed)
-            LikesNotice.RateLimited -> brandString(R.string.deck_rate_limited)
-            LikesNotice.Passed -> brandString(R.string.likes_pass_done, isolate(message.name.orEmpty()))
-            LikesNotice.Reported -> brandString(R.string.deck_reported)
-            LikesNotice.Blocked -> brandString(R.string.deck_blocked, isolate(message.name.orEmpty()))
-            LikesNotice.Offline -> brandString(R.string.error_offline)
-            LikesNotice.SafetyFailed -> brandString(R.string.deck_safety_failed)
-        }
-        DetailsNotice(message.id, text)
-    }
-    if (notice != null && state.details == null) {
-        LaunchedEffect(notice.id) {
-            snackbar.showSnackbar(notice.text)
-            actions.messageShown(notice.id)
-        }
-    }
-    // A hidden like opens the plans that show it, straight away (no sheet in between).
-    LaunchedEffect(state.upsell) {
-        if (state.upsell) {
-            actions.dismissUpsell()
-            // The title says how many like the person: the server's total, when it has one.
-            val entry = when (state.source) {
-                LikesSource.Likes -> PaywallEntry.SEE_LIKES
-                LikesSource.SecondLook, LikesSource.QuickPasses -> PaywallEntry.SECOND_LOOK
-                LikesSource.Views -> PaywallEntry.PROFILE_VIEWS
-                LikesSource.Explore -> PaywallEntry.GENERAL
-            }
-            paywall.open(PaywallRequest.Plans(entry, likes = state.total.takeIf { it > 0 }))
-        }
-    }
+    val sheets = rememberPeopleSheets()
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // The title row as on Chats (`.thead`): 52 dp, the title centred in it, so it does not move between the tabs.
-            val profile = LocalProfileButton.current?.takeIf { onBack == null }
-            val start = when {
-                onBack != null -> LikesLayout.backStart
-                profile != null -> LikesLayout.profileStart
-                else -> Space.gutter
-            }
+            val start = if (onBack != null) LikesLayout.backStart else Space.gutter
             if (top != null) top() else Row(
                 Modifier
                     .fillMaxWidth()
@@ -428,10 +383,6 @@ fun LikesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
-                if (profile != null) {
-                    profile()
-                    Spacer(Modifier.width(LikesLayout.profileGap))
-                }
                 Text(
                     brandString(
                         when (state.source) {
@@ -495,9 +446,7 @@ fun LikesScreen(
                                 filtered = filter != LikesFilter.All,
                                 hiddenCautions = hiddenCautions,
                                 onReportCaution = { card, reason ->
-                                    reportingId = card.id
-                                    reportingReason = reason.wire
-                                    reportingPhoto = null
+                                    sheets.report(card, reason = reason.wire)
                                 },
                             )
                             ListFade(Modifier.align(Alignment.BottomCenter))
@@ -511,11 +460,91 @@ fun LikesScreen(
         }
     }
 
+    PeopleOverlays(state, catalog, commentMax, actions, sheets, snackbar)
+}
+
+/**
+ * Who is being reported, blocked or written to over a list of people: it
+ * survives the activity being made again; the card is looked up by id. A
+ * report may open with a reason (a caution's) and be about one photo.
+ */
+@Stable
+internal class PeopleSheets {
+    var reporting by mutableStateOf<String?>(null)
+    var reportingReason by mutableStateOf<String?>(null)
+    var reportingPhoto by mutableStateOf<String?>(null)
+    var blocking by mutableStateOf<String?>(null)
+    var writing by mutableStateOf<String?>(null)
+
+    fun report(card: ProfileCard, reason: String? = null, photo: String? = null) {
+        reporting = card.id
+        reportingReason = reason
+        reportingPhoto = photo
+    }
+
+    companion object {
+        val Saver = listSaver<PeopleSheets, String?>(
+            save = { listOf(it.reporting, it.reportingReason, it.reportingPhoto, it.blocking, it.writing) },
+            restore = { (reporting, reason, photo, blocking, writing) ->
+                PeopleSheets().also {
+                    it.reporting = reporting
+                    it.reportingReason = reason
+                    it.reportingPhoto = photo
+                    it.blocking = blocking
+                    it.writing = writing
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun rememberPeopleSheets(): PeopleSheets = rememberSaveable(saver = PeopleSheets.Saver) { PeopleSheets() }
+
+/** What opens over a list of people, wherever it is drawn: the profile, the message, a report or a block, the like on one item, the match, the plans; its notices on [snackbar]. */
+@Composable
+internal fun PeopleOverlays(state: LikesUiState, catalog: Catalog, commentMax: Int, actions: LikesActions, sheets: PeopleSheets, snackbar: SnackbarHostState) {
+    val paywall = LocalPaywall.current
+    // A notice while the profile is up is drawn over it (its window covers this screen's).
+    val notice: DetailsNotice? = state.message?.let { message ->
+        val text = when (message.notice) {
+            LikesNotice.LikeOffline -> brandString(R.string.deck_like_offline)
+            LikesNotice.LikeFailed -> brandString(R.string.deck_like_failed)
+            LikesNotice.RateLimited -> brandString(R.string.deck_rate_limited)
+            LikesNotice.Passed -> brandString(R.string.likes_pass_done, isolate(message.name.orEmpty()))
+            LikesNotice.Reported -> brandString(R.string.deck_reported)
+            LikesNotice.Blocked -> brandString(R.string.deck_blocked, isolate(message.name.orEmpty()))
+            LikesNotice.Offline -> brandString(R.string.error_offline)
+            LikesNotice.SafetyFailed -> brandString(R.string.deck_safety_failed)
+        }
+        DetailsNotice(message.id, text)
+    }
+    if (notice != null && state.details == null) {
+        LaunchedEffect(notice.id) {
+            snackbar.showSnackbar(notice.text)
+            actions.messageShown(notice.id)
+        }
+    }
+    // A hidden like opens the plans that show it, straight away (no sheet in between).
+    LaunchedEffect(state.upsell) {
+        if (state.upsell) {
+            actions.dismissUpsell()
+            // The title says how many like the person: the server's total, when it has one.
+            val entry = when (state.source) {
+                LikesSource.Likes -> PaywallEntry.SEE_LIKES
+                LikesSource.SecondLook, LikesSource.QuickPasses -> PaywallEntry.SECOND_LOOK
+                LikesSource.Views -> PaywallEntry.PROFILE_VIEWS
+                LikesSource.Explore -> PaywallEntry.GENERAL
+            }
+            paywall.open(PaywallRequest.Plans(entry, likes = state.total.takeIf { it > 0 }))
+        }
+    }
+
     fun known(id: String?): ProfileCard? = id?.let { wanted ->
         state.details?.takeIf { it.id == wanted } ?: state.items.firstNotNullOfOrNull { item -> item.liker?.takeIf { it.id == wanted } }
     }
-    val reporting = known(reportingId)
-    val blocking = known(blockingId)
+    val reporting = known(sheets.reporting)
+    val blocking = known(sheets.blocking)
     state.details?.let { card ->
         ProfileDetailsDialog(
             card = card,
@@ -528,38 +557,34 @@ fun LikesScreen(
             onSuperlike = null,
             onLikeItem = actions::openItemLike,
             // Someone who liked the account opens a chat by a like back: no first message is spent on them.
-            onMessage = if (state.source == LikesSource.Likes) null else { { writingToId = card.id } },
+            onMessage = if (state.source == LikesSource.Likes) null else { { sheets.writing = card.id } },
             onReport = {
-                reportingId = card.id
-                reportingReason = null
-                reportingPhoto = null
+                sheets.report(card)
             },
             onReportPhoto = { photo ->
-                reportingId = card.id
-                reportingReason = null
-                reportingPhoto = photo.id
+                sheets.report(card, photo = photo.id)
             },
-            onBlock = { blockingId = card.id },
+            onBlock = { sheets.blocking = card.id },
             notice = notice,
             onNoticeShown = actions::messageShown,
-            writing = writingToId == card.id,
-            onWriteEnd = { writingToId = null },
+            writing = sheets.writing == card.id,
+            onWriteEnd = { sheets.writing = null },
             onOpenChat = actions::openChat,
         )
     }
     reporting?.let { card ->
-        val photoId = reportingPhoto
+        val photoId = sheets.reportingPhoto
         ReportSheet(
             name = card.name,
             catalog = catalog,
             withMessage = false,
-            onDismiss = { reportingId = null },
+            onDismiss = { sheets.reporting = null },
             onSend = { reason, details, block ->
-                reportingId = null
+                sheets.reporting = null
                 if (photoId != null) actions.reportPhoto(card, photoId, reason, details, block) else actions.report(card, reason, details, block)
             },
             evidenceNote = brandString(if (photoId != null) R.string.report_photo_note else R.string.report_profile_note),
-            initialReason = ReportReason.entries.firstOrNull { it.wire == reportingReason && it != ReportReason.Unknown },
+            initialReason = ReportReason.entries.firstOrNull { it.wire == sheets.reportingReason && it != ReportReason.Unknown },
         )
     }
     blocking?.let { card ->
@@ -568,11 +593,11 @@ fun LikesScreen(
             body = null,
             confirm = brandString(R.string.profile_block),
             onConfirm = {
-                blockingId = null
+                sheets.blocking = null
                 actions.block(card)
             },
             dismiss = brandString(R.string.action_cancel),
-            onDismiss = { blockingId = null },
+            onDismiss = { sheets.blocking = null },
         )
     }
     state.itemLike?.let { target ->
@@ -964,14 +989,7 @@ private fun ViewsStrip(views: LikesUiState, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(-LikesLayout.stripOverlap)) {
-            for (item in views.items.take(STRIP_FACES)) {
-                Box(Modifier.size(LikesLayout.stripFace).clip(CircleShape).background(t.colors.surface2).padding(2.dp).clip(CircleShape)) {
-                    val face = item.liker?.photos?.firstOrNull()
-                    if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = LikesLayout.photoAlignment) else BlurHashImage(item.blurhash, Modifier.fillMaxSize())
-                }
-            }
-        }
+        Faces(views.items, LikesLayout.stripFace, t.colors.surface2)
         Text(
             brandPlural(R.plurals.likes_views_strip, views.total, count),
             style = t.type.bodyStrong,
@@ -979,6 +997,19 @@ private fun ViewsStrip(views: LikesUiState, onClick: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** The first faces of a list, one over the other on [ground]; blurred where the plan hides them. */
+@Composable
+internal fun Faces(items: List<LikeItem>, size: Dp, ground: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(-LikesLayout.stripOverlap)) {
+        for (item in items.take(STRIP_FACES)) {
+            Box(Modifier.size(size).clip(CircleShape).background(ground).padding(2.dp).clip(CircleShape)) {
+                val face = item.liker?.photos?.firstOrNull()
+                if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = LikesLayout.photoAlignment) else BlurHashImage(item.blurhash, Modifier.fillMaxSize())
+            }
+        }
     }
 }
 
@@ -1003,9 +1034,7 @@ private object LikesLayout {
     /** Second Look's back button: its 48 dp target starts 4 dp in, so the arrow lines up with the gutter. */
     val backStart = 4.dp
 
-    /** The profile button's 48 dp target, its photo on the gutter; the bolt's at the other end. */
-    val profileStart = 14.dp
-    val profileGap = 4.dp
+    /** The bolt's 48 dp target at the other end. */
     val boostEnd = 8.dp
 
     /** «۵ نفر پروفایلت رو دیدن»: up to three faces, each over a third of the last. */

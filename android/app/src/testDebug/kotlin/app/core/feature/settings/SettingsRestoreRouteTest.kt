@@ -99,7 +99,7 @@ class SettingsRestoreRouteTest {
                     LocalAppName provides AppBrand.appName,
                     LocalIoDispatcher provides Dispatchers.Main,
                 ) {
-                    Surface(Modifier.fillMaxSize()) { SettingsRoute(onBack = {}, onDelete = {}) }
+                    Surface(Modifier.fillMaxSize()) { SettingsRoute(SettingsLinks(onDelete = {})) }
                 }
             }
         }

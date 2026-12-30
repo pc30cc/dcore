@@ -7,13 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,12 +23,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.rememberNumbers
@@ -35,36 +31,32 @@ import app.core.feature.chat.ConversationsRoute
 import app.core.feature.deck.DeckRoute
 import app.core.feature.deck.DiscoverHeader
 import app.core.feature.explore.ExploreRoute
+import app.core.feature.home.HomeRoute
 import app.core.feature.likes.LikesRoute
 import app.core.feature.likes.LikesTotal
 import app.core.feature.match.LocalMatchMessages
 import app.core.feature.match.MatchMessages
-import app.core.feature.profile.OwnPhotoImage
-import app.core.feature.profile.OwnProfileModel
-import app.core.feature.profile.mainPhoto
+import app.core.feature.settings.SettingsLinks
+import app.core.feature.settings.SettingsRoute
 import app.core.i18n.brandString
 import app.core.model.Id
 import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
-import app.core.ui.components.AvatarFocus
-import app.core.ui.components.LocalOverTabs
-import app.core.ui.components.LocalProfileButton
-import app.core.ui.components.OverTabs
-import app.core.ui.components.ProfileButton
-import app.core.ui.components.closerFace
 import app.core.ui.components.LocalBottomBarRoom
+import app.core.ui.components.LocalOverTabs
 import app.core.ui.components.LocalTabBarSpace
-import app.core.ui.components.glassSource
-import app.core.ui.theme.BarIcons
-import app.core.ui.theme.SystemBarsOverride
+import app.core.ui.components.OverTabs
 import app.core.ui.components.PagePhotoBox
-import app.core.ui.components.tabTopInsets
 import app.core.ui.components.TabBadge
 import app.core.ui.components.TabItem
+import app.core.ui.components.glassSource
 import app.core.ui.components.rememberGlassBackdrop
+import app.core.ui.components.tabTopInsets
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.BarIcons
 import app.core.ui.theme.DeckStyle
+import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.theme.TabBarStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -74,17 +66,19 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** The three main tabs. The order is the bar's, start to end in the reading direction. */
+/** The five main tabs. The order is the bar's, start to end in the reading direction; the app starts on the first. */
 enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
+    HOME(R.string.tab_home, AppIcons.Home, AppIcons.HomeSolid),
     DISCOVER(R.string.tab_discover, AppIcons.Discover, AppIcons.DiscoverSolid),
     LIKES(R.string.tab_likes, AppIcons.HeartLine, AppIcons.Heart),
     CHATS(R.string.tab_chats, AppIcons.Chat, AppIcons.ChatSolid),
+    SETTINGS(R.string.settings_title, AppIcons.Settings, AppIcons.SettingsSolid),
 }
 
 /**
  * The signed-in app: the tab in front and the template's tab bar
- * ([AppTabBar]). Back from any tab but Discover goes to Discover first, then
- * leaves the app, as people expect of a bottom bar.
+ * ([AppTabBar]). Back from any tab but Home goes to Home first (from
+ * Explore to the deck before that), then leaves the app, as people expect of a bottom bar.
  *
  * A floating bar (neon) lies over the tab: the deck's photo runs under it
  * (the bar then blurs the photo), lists keep [app.core.ui.components.listBottomPadding]
@@ -93,14 +87,14 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  * other tabs. Every tab but the deck starts under the
  * status bar; the deck places its own header.
  *
- * Discover is the deck, or Explore's lists by the switch in its header; Likes the
- * likes list, Chats the conversations
- * (feature/deck, feature/likes, feature/chat). A thread opens over the
+ * Home is one's own profile, its news and the store (feature/home); Discover
+ * the deck, or Explore's lists by the switch in its header; Likes the likes
+ * list, Chats the conversations, Settings the settings (feature/deck,
+ * feature/likes, feature/chat, feature/settings), whose screens open through
+ * [settings]. A thread opens over the
  * tabs ([onOpenChat]; [onOpenFirst] with someone not matched yet); a match's
  * first message goes out through [LocalMatchMessages] and then opens its
  * thread. A notification that names a tab selects it ([tabRequests]).
- * One's own profile opens over the tabs too, from the round photo in each
- * one's header ([onOpenProfile]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -108,12 +102,16 @@ fun MainRoute(
     onOpenChat: (Id) -> Unit = {},
     onOpenFirst: (Id) -> Unit = {},
     tabRequests: Flow<MainTab> = emptyFlow(),
-    onOpenProfile: () -> Unit = {},
+    onOpenEdit: () -> Unit = {},
+    onOpenInvite: () -> Unit = {},
     onOpenSocial: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     onOpenStanding: () -> Unit = {},
+    settings: SettingsLinks = SettingsLinks(onDelete = onDeleteAccount),
 ) {
-    var tab by rememberSaveable { mutableStateOf(MainTab.DISCOVER) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    // Likes opened from Home's «views» tile starts on who viewed the profile.
+    var viewsFirst by rememberSaveable { mutableStateOf(false) }
     var exploring by rememberSaveable { mutableStateOf(false) }
     // The deck itself is in front: neither another tab nor Explore's lists.
     val deck = tab == MainTab.DISCOVER && !exploring
@@ -121,8 +119,13 @@ fun MainRoute(
         tab = MainTab.DISCOVER
         exploring = false
     }
-    BackHandler(enabled = !deck) { if (tab != MainTab.DISCOVER) tab = MainTab.DISCOVER else exploring = false }
-    LaunchedEffect(tabRequests) { tabRequests.collect { if (it == MainTab.DISCOVER) toDeck() else tab = it } }
+    BackHandler(enabled = tab != MainTab.HOME) { if (tab == MainTab.DISCOVER && exploring) exploring = false else tab = MainTab.HOME }
+    LaunchedEffect(tabRequests) {
+        tabRequests.collect {
+            viewsFirst = false
+            if (it == MainTab.DISCOVER) toDeck() else tab = it
+        }
+    }
     val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else tab = MainTab.CHATS }
     // An updated text to accept: a card over everything, the account's deletion still within reach.
     TermsUpdateGate(onDeleteAccount)
@@ -153,13 +156,16 @@ fun MainRoute(
         }
     }.collectAsStateWithLifecycle(0)
     // The likes count on Likes: the total of the last likes page, or of a like since (app-wide, so one that came
-    // while a thread was open counts too). Nothing is fetched for it (an app start reads nothing from the database).
+    // while a thread was open counts too). Home reads that page, so an app start knows it.
     val likes by graph.likesFeed.total.collectAsStateWithLifecycle()
+    val support by graph.support.unread.collectAsStateWithLifecycle()
     val number = rememberNumbers()
     val tabs = MainTab.entries.map { item ->
         val badge = when {
             item == MainTab.CHATS && unread > 0 -> TabBadge.Dot(brandString(R.string.ui_unread, number(unread)))
             item == MainTab.LIKES -> likesBadge(likes, number)
+            // An answer from support not seen yet.
+            item == MainTab.SETTINGS && support -> TabBadge.Dot(brandString(R.string.support_unread))
             else -> null
         }
         TabItem(brandString(item.label), item.icon, item.selectedIcon, badge)
@@ -173,16 +179,8 @@ fun MainRoute(
     LaunchedEffect(room, barHeight) { room.height = barHeight }
     DisposableEffect(room) { onDispose { room.height = 0.dp } }
 
-    val own: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api, graph.api::cachedMe) } })
-    val mine by own.state.collectAsStateWithLifecycle()
-    // Back from the profile, too: its first photo may be another one now.
-    LaunchedEffect(own) { own.refresh() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { own.refresh() }
-    val face = mine.me?.profile?.mainPhoto
-    val profileButton: @Composable () -> Unit = {
-        ProfileButton(onOpenProfile, face?.let { { OwnPhotoImage(it, Modifier.fillMaxSize().closerFace(), alignment = AvatarFocus) } })
-    }
-
+    // Home and Settings keep where they were scrolled to while another tab is in front.
+    val kept = rememberSaveableStateHolder()
     val over = remember { OverTabs() }
     // What lies under it is out of reach for a finger; for TalkBack too.
     val covered = if (over.content != null) Modifier.clearAndSetSemantics {} else Modifier
@@ -191,12 +189,31 @@ fun MainRoute(
             LocalOverTabs provides over,
             LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,
-            LocalProfileButton provides profileButton,
         ) {
             Box(covered.then(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
                 if (!deck) ReportDrawn()
                 when (tab) {
+                    MainTab.HOME -> kept.SaveableStateProvider(MainTab.HOME) {
+                        HomeRoute(
+                            onOpenChat = chat,
+                            onLikes = {
+                                viewsFirst = false
+                                tab = MainTab.LIKES
+                            },
+                            onViews = {
+                                viewsFirst = true
+                                tab = MainTab.LIKES
+                            },
+                            onPeople = {
+                                tab = MainTab.DISCOVER
+                                exploring = true
+                            },
+                            onOpenEdit = onOpenEdit,
+                            onOpenInvite = onOpenInvite,
+                            onTotal = graph.likesFeed::listed,
+                        )
+                    }
                     MainTab.DISCOVER -> if (exploring) {
                         ExploreRoute(
                             onOpenChat = chat,
@@ -206,7 +223,7 @@ fun MainRoute(
                     } else {
                         DeckRoute(
                             onOpenChat = chat,
-                            onOpenProfile = onOpenProfile,
+                            onOpenProfile = onOpenEdit,
                             backdrop = backdrop,
                             onPhotoBehindBar = { deckPhoto = it },
                             onOpenSocial = onOpenSocial,
@@ -218,6 +235,7 @@ fun MainRoute(
                         onBrowse = toDeck,
                         modifier = Modifier.tabTopInsets(),
                         onTotal = graph.likesFeed::listed,
+                        viewsFirst = viewsFirst,
                     )
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
@@ -225,6 +243,7 @@ fun MainRoute(
                         onBrowse = toDeck,
                         modifier = Modifier.tabTopInsets(),
                     )
+                    MainTab.SETTINGS -> kept.SaveableStateProvider(MainTab.SETTINGS) { SettingsRoute(settings) }
                 }
             }
         }
@@ -235,6 +254,7 @@ fun MainRoute(
                 val next = MainTab.entries[it]
                 // Discover again, from Explore: back to the deck.
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
+                if (next != tab) viewsFirst = false
                 tab = next
             },
             modifier = covered

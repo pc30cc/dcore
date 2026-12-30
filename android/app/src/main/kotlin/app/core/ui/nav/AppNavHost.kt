@@ -1,17 +1,6 @@
 package app.core.ui.nav
 
 import androidx.activity.compose.ReportDrawn
-import androidx.compose.runtime.CompositionLocalProvider
-import app.core.feature.announce.AnnouncementPrompt
-import app.core.feature.referral.InviteRoute
-import app.core.feature.safety.BlockedRoute
-import app.core.feature.safety.StandingRoute
-import app.core.feature.safety.MyReportsRoute
-import app.core.feature.safety.SafetyRoute
-import app.core.feature.social.SocialRoute
-import app.core.feature.social.SocialStart
-import app.core.ui.components.LocalBottomBarRoom
-import app.core.ui.components.BottomBarRoom
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
@@ -20,10 +9,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -33,48 +31,49 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import app.core.LocalAppGraph
+import app.core.feature.announce.AnnouncementPrompt
+import app.core.feature.auth.AuthRoute
+import app.core.feature.auth.DeleteAccountRoute
 import app.core.feature.auth.MaintenanceScreen
-import app.core.feature.auth.deletionUrl
 import app.core.feature.auth.RestoreRoute
 import app.core.feature.auth.RestrictedRoute
 import app.core.feature.auth.ReviewRoute
 import app.core.feature.auth.Root
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.core.feature.auth.AuthRoute
+import app.core.feature.auth.deletionUrl
 import app.core.feature.chat.ChatRoute
 import app.core.feature.chat.FirstChatRoute
 import app.core.feature.main.MainRoute
-import app.core.feature.profile.ProfileRoute
 import app.core.feature.main.MainTab
-import app.core.feature.paywall.PaywallHost
-import app.core.feature.paywall.StorePrompts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import app.core.feature.auth.DeleteAccountRoute
-import app.core.feature.profile.EditProfileRoute
-import app.core.feature.settings.PhoneChangeRoute
-import app.core.feature.settings.SettingsRoute
-import app.core.feature.support.HelpRoute
-import app.core.feature.support.SupportRoute
-import app.core.feature.support.SupportThreadRoute
-import app.core.feature.paywall.PaywallEntry
-import app.core.feature.paywall.PaywallRequest
-import app.core.push.CampaignDestination
-import app.core.push.CampaignLink
-import app.core.push.OpenTarget
-import androidx.compose.runtime.remember
 import app.core.feature.onboarding.OnboardingRoute
-import kotlinx.coroutines.flow.receiveAsFlow
+import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.PaywallHost
+import app.core.feature.paywall.PaywallRequest
+import app.core.feature.paywall.StorePrompts
+import app.core.feature.profile.EditProfileRoute
+import app.core.feature.referral.InviteRoute
+import app.core.feature.safety.BlockedRoute
+import app.core.feature.safety.MyReportsRoute
+import app.core.feature.safety.SafetyRoute
+import app.core.feature.safety.StandingRoute
+import app.core.feature.settings.PhoneChangeRoute
+import app.core.feature.settings.SettingsLinks
+import app.core.feature.social.SocialRoute
+import app.core.feature.social.SocialStart
 import app.core.feature.splash.SplashRoute
 import app.core.feature.splash.UpdateRequiredScreen
 import app.core.feature.splash.updateRequired
+import app.core.feature.support.HelpRoute
+import app.core.feature.support.SupportRoute
+import app.core.feature.support.SupportThreadRoute
 import app.core.model.Config
+import app.core.push.CampaignDestination
+import app.core.push.CampaignLink
+import app.core.push.OpenTarget
+import app.core.ui.components.BottomBarRoom
+import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.serialization.Serializable
 
 /**
@@ -104,13 +103,7 @@ import kotlinx.serialization.Serializable
 /** The thread with someone not matched yet, over the tabs: by who they are, or (a notification's) by what they sent. */
 @Serializable data class FirstChatKey(val peerId: String? = null, val requestId: String? = null) : NavKey
 
-/** Settings, over the tabs. */
-@Serializable data object SettingsKey : NavKey
-
 @Serializable data object InviteKey : NavKey
-
-/** One's own profile, over the tabs. */
-@Serializable data object ProfileKey : NavKey
 
 /** Social, opened on its first view, or on the plans (a plan's notification). */
 @Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
@@ -208,7 +201,7 @@ fun AppNavHost(config: Config?) {
                 CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
                 CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
                 CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
-                CampaignDestination.Profile -> backStack.openOver(ProfileKey)
+                CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
                 CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
                 is CampaignDestination.Plans -> {
                     backStack.backToMain()
@@ -236,7 +229,7 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                OpenTarget.Profile -> backStack.openOver(ProfileKey)
+                OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
 
                 // content
 
@@ -308,35 +301,25 @@ fun AppNavHost(config: Config?) {
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
                                 onOpenFirst = { peer -> backStack.push(FirstChatKey(peerId = peer)) },
                                 tabRequests = tabRequests,
-                                onOpenProfile = { backStack.push(ProfileKey) },
+                                onOpenEdit = { backStack.push(EditProfileKey) },
+                                onOpenInvite = { backStack.push(InviteKey) },
                                 onOpenSocial = { backStack.push(SocialKey()) },
                                 onDeleteAccount = { backStack.push(DeleteAccountKey) },
                                 onOpenStanding = { backStack.push(StandingKey) },
-                            )
-                        }
-                        entry<ProfileKey> {
-                            ProfileRoute(
-                                onBack = { backStack.pop(ProfileKey) },
-                                onOpenSettings = { backStack.push(SettingsKey) },
-                                onOpenEdit = { backStack.push(EditProfileKey) },
-                                onOpenInvite = { backStack.push(InviteKey) },
+                                settings = SettingsLinks(
+                                    onDelete = { backStack.push(DeleteAccountKey) },
+                                    onSupport = { backStack.push(SupportKey) },
+                                    onSafety = { backStack.push(SafetyKey) },
+                                    onPhone = { backStack.push(PhoneNumberKey) },
+                                    onReports = { backStack.push(MyReportsKey) },
+                                    onBlocked = { backStack.push(BlockedKey) },
+                                    onStanding = { backStack.push(StandingKey) },
+                                    onQuestions = { backStack.push(HelpKey) },
+                                ),
                             )
                         }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
                         entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
-                        entry<SettingsKey> {
-                            SettingsRoute(
-                                onBack = { backStack.pop(SettingsKey) },
-                                onDelete = { backStack.push(DeleteAccountKey) },
-                                onSupport = { backStack.push(SupportKey) },
-                                onSafety = { backStack.push(SafetyKey) },
-                                onPhone = { backStack.push(PhoneNumberKey) },
-                                onReports = { backStack.push(MyReportsKey) },
-                                onBlocked = { backStack.push(BlockedKey) },
-                                onStanding = { backStack.push(StandingKey) },
-                                onQuestions = { backStack.push(HelpKey) },
-                            )
-                        }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
                         entry<MyReportsKey> { MyReportsRoute(onBack = { backStack.pop(MyReportsKey) }) }
                         entry<BlockedKey> { BlockedRoute(onBack = { backStack.pop(BlockedKey) }) }
@@ -438,7 +421,7 @@ private fun NavBackStack<NavKey>.backToMain() {
 
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
-    this is ChatKey || this is FirstChatKey || this is ProfileKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
+    this is ChatKey || this is FirstChatKey || this is EditProfileKey || this is DeleteAccountKey ||
         this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */

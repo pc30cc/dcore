@@ -54,8 +54,9 @@ import app.core.feature.paywall.PaywallScreen
 import app.core.feature.paywall.StoreActions
 import app.core.feature.paywall.StoreLoad
 import app.core.feature.paywall.StoreUiState
-import app.core.feature.profile.MyProfile
-import app.core.feature.profile.MyProfileActions
+import app.core.feature.home.HomeActions
+import app.core.feature.home.HomeScreen
+import app.core.feature.profile.OwnProfileUi
 import app.core.i18n.AppLanguage
 import app.core.media.LocalRemoteImages
 import app.core.model.City
@@ -237,7 +238,7 @@ class ScreenGoldensTest {
         val chatsActions = idle<ConversationsActions>()
         val threadActions = idle<ChatActions>()
         val storeActions = idle<StoreActions>()
-        val profileActions = MyProfileActions(onSettings = {}, onEdit = {}, onPreview = {}, onPlan = {}, onMessages = {}, onBoost = {}, onSuperlikes = {})
+        val profileActions = HomeActions(onEdit = {}, onPreview = {}, onPlan = {}, onMessages = {}, onBoost = {}, onSuperlikes = {})
 
         val deck = DeckUiState(deck = DeckState(cards = listOf(ScreenTestData.negar, ScreenTestData.elif), status = DeckStatus.Ready))
 
@@ -319,11 +320,13 @@ class ScreenGoldensTest {
             },
             "thread" to { ChatScreen(thread, threadActions, messageMax = 2_000, catalog = ScreenTestData.catalog) },
             "profile" to {
-                MyProfile(
-                    me = me,
+                HomeScreen(
+                    own = OwnProfileUi(loading = false, me = me),
                     entitlements = Entitlements(wallet = Wallet(superlike = 1)),
                     planNames = mapOf("plus" to "Plus", "premium" to "Premium"),
                     actions = profileActions,
+                    likes = likes,
+                    views = likes.copy(items = likes.items.take(2), total = 8),
                 )
             },
             "paywall" to {

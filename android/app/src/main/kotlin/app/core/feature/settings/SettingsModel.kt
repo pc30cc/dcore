@@ -114,6 +114,17 @@ class SettingsModel(
         load()
     }
 
+    /**
+     * The tab came to the front: the account is read again (it may have changed on another phone or on another
+     * screen), and what the last restore said is gone. The model lives as long as the tabs do.
+     */
+    fun opened() {
+        readIdentity()
+        place.opened()
+        load()
+        _state.update { if (it.restoring) it else it.copy(restoreNotice = null) }
+    }
+
     /** Back from the number change: what the account signs in with may have changed. */
     fun readIdentity() {
         viewModelScope.launch {

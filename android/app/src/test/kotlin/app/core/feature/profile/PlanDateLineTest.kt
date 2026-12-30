@@ -2,6 +2,7 @@ package app.core.feature.profile
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.feature.home.planDateLine
 import app.core.model.Entitlements
 import app.core.model.PlanKey
 import org.junit.Assert.assertEquals

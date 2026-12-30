@@ -63,6 +63,11 @@ class PlaceSettings(
     /** A write answered: an account read that left before it must not put the old place back. */
     private var written = false
 
+    /** The screen came to the front, about to read the account: what that read says counts again, unless a write is on its way. */
+    fun opened() {
+        if (!_state.value.busy) written = false
+    }
+
     /** The account was read. */
     fun read(location: AccountLocation?) {
         if (written) return

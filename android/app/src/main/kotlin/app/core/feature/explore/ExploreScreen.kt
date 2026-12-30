@@ -24,9 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -36,12 +36,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.common.Clock
-import app.core.feature.likes.LikesSource
-import app.core.feature.likes.LikesViewModel
 import app.core.feature.likes.LikesScreen
+import app.core.feature.likes.LikesSource
 import app.core.feature.likes.SkeletonGrid
-import app.core.feature.likes.ServerLikesServices
 import app.core.feature.likes.likesActions
+import app.core.feature.likes.likesList
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
@@ -163,6 +162,21 @@ internal fun paywallEntryFor(feature: String?): PaywallEntry = when (feature) {
     else -> PaywallEntry.GENERAL
 }
 
+/** Explore's tabs, read once for Home and for Explore. */
+@Composable
+internal fun exploreTabs(): ExploreViewModel {
+    val graph = LocalAppGraph.current
+    val context = LocalContext.current
+    return viewModel {
+        ExploreViewModel(
+            tabs = { graph.api.exploreTabs() },
+            plan = graph.entitlements.entitlements.map { it?.plan },
+            language = { AppLocales.current(context.applicationContext).tag },
+            clock = graph.clock,
+        )
+    }
+}
+
 /**
  * Explore, beside the deck in Discover: the panel's tabs as a row of chips
  * over the same grid as the likes, under Discover's own header ([top]). Each
@@ -173,14 +187,7 @@ internal fun paywallEntryFor(feature: String?): PaywallEntry = when (feature) {
 fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier, top: @Composable () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
-    val vm: ExploreViewModel = viewModel {
-        ExploreViewModel(
-            tabs = { graph.api.exploreTabs() },
-            plan = graph.entitlements.entitlements.map { it?.plan },
-            language = { AppLocales.current(context.applicationContext).tag },
-            clock = graph.clock,
-        )
-    }
+    val vm = exploreTabs()
     val read by vm.state.collectAsStateWithLifecycle()
     val state = remember(read) { read.lists() }
     LifecycleStartEffect(vm) {
@@ -213,9 +220,7 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     val chat by rememberUpdatedState(onOpenChat)
     val browse by rememberUpdatedState(onBrowse)
     key(selected.id) {
-        val list: LikesViewModel = viewModel(key = EXPLORE_KEY + selected.id) {
-            LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.Explore, exploreTab = selected.id)
-        }
+        val list = likesList(LikesSource.Explore, selected.id)
         val listState by list.state.collectAsStateWithLifecycle()
         LifecycleStartEffect(list) {
             list.start()
@@ -236,8 +241,6 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         )
     }
 }
-
-private const val EXPLORE_KEY = "explore.tab."
 
 /** Under the chips on this week's collection: «انتخاب این هفته، تا یکشنبه» (the last day before [until]). */
 @Composable

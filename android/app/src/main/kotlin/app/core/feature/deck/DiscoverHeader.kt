@@ -34,16 +34,14 @@ import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.GlassBox
 import app.core.ui.components.GlassStyle
 import app.core.ui.components.IconButtonKind
-import app.core.ui.components.LocalProfileButton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.DeckStyle
 
 /**
  * Discover's header, the same over the deck and over Explore so nothing
- * moves between the two: the way to one's own profile at the start, «پیشنهادی
- * | کاوش» in the middle, the filters at the end. The rewind sits small beside
- * the profile, only while there is a pass to undo ([onRewind]). [glass]: it
+ * moves between the two: «پیشنهادی | کاوش» in the middle, the filters at the
+ * end. The rewind sits small at the start, only while there is a pass to undo ([onRewind]). [glass]: it
  * lies on a photo ([backdrop]).
  */
 @Composable
@@ -73,7 +71,6 @@ fun DiscoverHeader(
     ) {
         // Two sides of one width, two buttons each, so the switch keeps the middle whatever they hold.
         Row(Modifier.width(DeckLayout.headerButtons), verticalAlignment = Alignment.CenterVertically) {
-            LocalProfileButton.current?.invoke()
             if (onRewind != null) {
                 AppIconButton(AppIcons.Rewind, brandString(R.string.ui_rewind), onRewind, kind = kind, size = DeckLayout.headerDisc, iconSize = 20.dp, backdrop = backdrop)
             }

@@ -1,6 +1,5 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -8,11 +7,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -20,36 +27,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.core.ui.theme.LocalBlur
-import app.core.ui.theme.TabBarStyle
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.i18n.brandString
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.TabBarStyle
 import app.core.ui.theme.brushTint
-import androidx.compose.runtime.getValue
 
 /** A badge on a tab: a count (`--badge-fill`, new likes), or a 9 dp `--like` dot (unread chats). */
 sealed interface TabBadge {
@@ -166,6 +168,20 @@ private val LIST_END = 16.dp
 fun Modifier.tabTopInsets(): Modifier = windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets(top = TAB_STATUS_MIN)))
 
 private val TAB_STATUS_MIN = 32.dp
+
+/** A tab's title where nothing stands beside it (Home, Settings): the row of Likes and Chats, so the title does not move between the tabs. */
+@Composable
+fun TabTitle(text: String, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    Text(
+        text,
+        style = t.type.h1,
+        color = t.colors.text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp).wrapContentHeight().semantics { heading() },
+    )
+}
 
 /**
  * What a tab screen's snackbar keeps free at the bottom of the window: the
