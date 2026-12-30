@@ -61,6 +61,9 @@ class OwnFaceCheck(
     private val celebrating = Mutex()
     private var askedAt = 0L
 
+    /** Whose all of this is; another one after a sign-out. */
+    private var account = Any()
+
     /** A film on its way through the team since [sentAt], put off since [laterAt] (this phone's time), and a yes nobody has seen yet ([news]). */
     data class Kept(val sentAt: Long? = null, val laterAt: Long? = null, val news: Boolean = false) {
         /** Whether a film waits for its answer. One nobody looked at is given up by the server in time, and so it is here. */
@@ -72,7 +75,10 @@ class OwnFaceCheck(
 
     /** Asks the server. Throws [ApiError]. */
     suspend fun read(): Verification {
+        val whose = account
         val answer = noticingTheSwitch { api.verification() }
+        // Answered only after the sign-out: it says nothing of who is here now.
+        if (account !== whose) return answer
         askedAt = clock.nowMillis()
         took(answer)
         // The badge is on the profile too: where the two disagree the account is read again, for every place that draws it.
@@ -127,8 +133,13 @@ class OwnFaceCheck(
         _said.value = answer
     }
 
-    /** This phone's marks, read once. */
-    suspend fun remember(): Kept = _kept.value ?: Kept(marks.sentAt(), marks.laterAt()).also { _kept.value = it }
+    /** This phone's marks, read once; what was learned while they were read stands. */
+    suspend fun remember(): Kept {
+        _kept.value?.let { return it }
+        val read = Kept(marks.sentAt(), marks.laterAt())
+        _kept.compareAndSet(null, read)
+        return _kept.value ?: read
+    }
 
     /** While a film waits: asks how it stands, at most once every [ASK_EVERY_MS]. Without a waiting film it asks nothing. */
     suspend fun wonder() {
@@ -174,6 +185,7 @@ class OwnFaceCheck(
 
     /** Another account: nothing of this one's stays. */
     suspend fun clear() {
+        account = Any()
         _said.value = null
         _kept.value = Kept()
         ticket = null

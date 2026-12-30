@@ -8,6 +8,7 @@ import app.core.model.ProfileEvent
 import app.core.model.RealtimeEvent
 import app.core.model.Verification
 import app.core.model.VerificationStatus
+import app.core.net.ServerApi
 import app.core.storage.MemorySecretStore
 import app.core.storage.SecretStore
 import kotlinx.coroutines.CompletableDeferred
@@ -237,6 +238,43 @@ class OwnFaceCheckTest {
         api.slowStart?.complete(Unit)
         assertEquals("c1", start.await()?.checkId)
         assertNull(own.ticket)
+    }
+
+    @Test
+    fun anAnswerThatArrivesAfterTheSignOutIsNotTheNextAccounts() = runTest {
+        val slow = CompletableDeferred<Unit>()
+        api.stands = pending()
+        val far = object : ServerApi by api {
+            override suspend fun verification(): Verification = api.verification().also { slow.await() }
+        }
+        val own = OwnFaceCheck(far, FaceMarks(store), clock)
+        val read = async { own.read() }
+        testScheduler.runCurrent()
+        own.clear()
+        slow.complete(Unit)
+        read.await()
+        assertNull(own.said.value)
+        assertEquals("nor does the next start of the app wait for a film", OwnFaceCheck.Kept(), started().remember())
+    }
+
+    @Test
+    fun aFilmThatIsSentWhileThePhoneStillReadsItsMarksWaitsAllTheSame() = runTest {
+        val slow = CompletableDeferred<Unit>()
+        val busy = object : SecretStore by store {
+            private var asked = false
+            override suspend fun read(name: String): String? {
+                val first = !asked
+                asked = true
+                return store.read(name).also { if (first) slow.await() }
+            }
+        }
+        val own = OwnFaceCheck(api, FaceMarks(busy), clock)
+        val reading = async { own.remember() }
+        testScheduler.runCurrent()
+        own.took(pending())
+        slow.complete(Unit)
+        reading.await()
+        assertTrue("or Home offers another one", own.kept.value!!.waits(clock.nowMillis()))
     }
 
     @Test
