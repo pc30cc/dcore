@@ -1,6 +1,7 @@
 import { REPORT_ANSWER_HOURS } from '../../api/adminModeration.js';
 import { ALERT_STORE_ACK_LATE_MS, type AlertKind } from '../../api/adminSystem.js';
 import type { RestoreDrillOutcome } from '../../codes.js';
+import type { BrakeId } from '../../controls.js';
 
 /**
  * The words of the alert messages, in the language ALERT_LOCALE names. A
@@ -8,7 +9,8 @@ import type { RestoreDrillOutcome } from '../../codes.js';
  * else: no person, no public id, no host, URL or token. Figures name only
  * the system's own parts (a stream, a queue and job name, a partitioned
  * table), counts (reports past their answer time: the count only) and
- * lengths of time (the oldest photo waiting: how long, never whose).
+ * lengths of time (the oldest photo waiting: how long, never whose; what is
+ * closed: for how long, never by whom).
  */
 
 export const alertLocales = ['fa', 'en', 'tr'] as const;
@@ -49,7 +51,11 @@ export type AlertFigure =
   /** Parents whose oldest partition's age is over `line` (the server's autovacuum_freeze_max_age plus 50 million). */
   | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number }
   /** New faults of the app with too many reports in an hour, by the number their page carries. */
-  | { kind: 'app_crash'; faults: readonly { faultId: string; reports: number }[] };
+  | { kind: 'app_crash'; faults: readonly { faultId: string; reports: number }[] }
+  /** The brakes that are closed: for how long, and how long until each opens by itself (null: somebody has to open it). */
+  | { kind: 'brake'; closed: readonly { id: BrakeId; forMs: number; leftMs: number | null }[] }
+  /** The brakes whose time was over: open again, and nobody did it. */
+  | { kind: 'brake'; opened: readonly BrakeId[] };
 
 /** What holds on one write-behind stream (each part only when it holds). */
 export interface WriteBehindStuck {
@@ -124,6 +130,12 @@ interface Words {
   xidAge: (parent: string, millions: string) => string;
   xidOver: (line: string, list: string) => string;
   appCrash: (fault: string, n: string) => string;
+  /** What each brake closes, as the panel calls it. */
+  brakes: Record<BrakeId, string>;
+  brakeUntil: (brake: string, closed: string, left: string) => string;
+  brakeOpen: (brake: string, closed: string) => string;
+  /** The title of the message that says what opened again by itself. */
+  brakeOpened: (brakes: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -148,6 +160,7 @@ const WORDS: Record<AlertLocale, Words> = {
       store_ack: 'تأیید خریدهای گوگل\u200cپلی مشکل دارد',
       partition_xid_age: 'پاک\u200cسازی خودکار (autovacuum) عقب مانده است',
       app_crash: 'برنامه با یک خطای تازه زیاد بسته می\u200cشود',
+      brake: 'بخشی از برنامه هنوز بسته است',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'پایگاه کلید-مقدار اصلی نوشتن را رد می\u200cکند',
@@ -197,6 +210,20 @@ const WORDS: Record<AlertLocale, Words> = {
     xidAge: (parent, millions) => `${parent} ${millions} میلیون`,
     xidOver: (line, list) => `سن تراکنش بیش از ${line} میلیون: ${list}`,
     appCrash: (fault, n) => `کرش شمارهٔ ${fault}: ${n} گزارش در یک ساعت`,
+    brakes: {
+      'app.closed': 'کل برنامه',
+      'open.signups': 'ثبت\u200cنام تازه',
+      'open.uploads': 'عکس و ویدیوی تازه',
+      'open.first_messages': 'پیام پیش از مچ',
+      'calls.voice': 'تماس صوتی',
+      'calls.video': 'تماس تصویری',
+      'open.sales': 'فروش',
+      'open.campaigns': 'اعلان به مردم',
+      'open.pushes': 'همه\u200cی اعلان\u200cها',
+    },
+    brakeUntil: (brake, closed, left) => `${brake}: ${closed} است که بسته است و ${left} دیگر خودش باز می\u200cشود`,
+    brakeOpen: (brake, closed) => `${brake}: ${closed} است که بسته است و تا کسی بازش نکند بسته می\u200cماند`,
+    brakeOpened: (brakes) => `${brakes} دوباره باز شد؛ زمانش تمام شده بود`,
   },
   en: {
     tag: 'en-GB',
@@ -219,6 +246,7 @@ const WORDS: Record<AlertLocale, Words> = {
       store_ack: 'Play purchases are not being acknowledged',
       partition_xid_age: 'Autovacuum is not keeping up',
       app_crash: 'A new fault keeps crashing the app',
+      brake: 'Part of the app is still closed',
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -268,6 +296,20 @@ const WORDS: Record<AlertLocale, Words> = {
     xidAge: (parent, millions) => `${parent} ${millions} million`,
     xidOver: (line, list) => `Transaction age over ${line} million: ${list}`,
     appCrash: (fault, n) => `Crash ${fault}: ${n} reports in an hour`,
+    brakes: {
+      'app.closed': 'the whole app',
+      'open.signups': 'new sign-ups',
+      'open.uploads': 'new photos and videos',
+      'open.first_messages': 'messages before a match',
+      'calls.voice': 'voice calls',
+      'calls.video': 'video calls',
+      'open.sales': 'sales',
+      'open.campaigns': 'campaigns',
+      'open.pushes': 'every notification',
+    },
+    brakeUntil: (brake, closed, left) => `${brake}: closed for ${closed}, opens by itself in ${left}`,
+    brakeOpen: (brake, closed) => `${brake}: closed for ${closed}, until somebody opens it`,
+    brakeOpened: (brakes) => `open again, the time was over: ${brakes}`,
   },
   tr: {
     tag: 'tr-TR',
@@ -290,6 +332,7 @@ const WORDS: Record<AlertLocale, Words> = {
       store_ack: 'Play satın alımları onaylanmıyor',
       partition_xid_age: 'Autovacuum yetişemiyor',
       app_crash: 'Yeni bir hata uygulamayı sık sık çökertiyor',
+      brake: 'Uygulamanın bir bölümü hâlâ kapalı',
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -339,6 +382,20 @@ const WORDS: Record<AlertLocale, Words> = {
     xidAge: (parent, millions) => `${parent} ${millions} milyon`,
     xidOver: (line, list) => `İşlem yaşı ${line} milyonun üzerinde: ${list}`,
     appCrash: (fault, n) => `${fault} numaralı çökme: bir saatte ${n} bildirim`,
+    brakes: {
+      'app.closed': 'tüm uygulama',
+      'open.signups': 'yeni kayıtlar',
+      'open.uploads': 'yeni fotoğraf ve videolar',
+      'open.first_messages': 'eşleşme öncesi mesajlar',
+      'calls.voice': 'sesli arama',
+      'calls.video': 'görüntülü arama',
+      'open.sales': 'satış',
+      'open.campaigns': 'toplu bildirimler',
+      'open.pushes': 'tüm bildirimler',
+    },
+    brakeUntil: (brake, closed, left) => `${brake}: ${closed} süredir kapalı, ${left} sonra kendiliğinden açılır`,
+    brakeOpen: (brake, closed) => `${brake}: ${closed} süredir kapalı, biri açana kadar kapalı kalır`,
+    brakeOpened: (brakes) => `süresi doldu, yeniden açık: ${brakes}`,
   },
 };
 
@@ -350,6 +407,11 @@ function detailOf(words: Words, figure: AlertFigure): string {
   const percent = (ratio: number) => new Intl.NumberFormat(words.tag, { style: 'percent', maximumFractionDigits: 0 }).format(Math.floor(ratio * 100) / 100);
   const decimal = (value: number) => new Intl.NumberFormat(words.tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.floor(value * 10) / 10);
   const join = (items: readonly string[]) => items.slice(0, LIST_MAX).join(words.list);
+  /** Whole hours from two hours on, minutes below. */
+  const length = (ms: number) => {
+    const minutes = Math.floor(ms / 60_000);
+    return minutes >= 120 ? words.hours(n(Math.floor(minutes / 60))) : words.minutes(n(minutes));
+  };
   switch (figure.kind) {
     case 'worker_down':
       return words.workerDown(n(Math.floor(figure.beatAgoMs / 60_000)));
@@ -381,11 +443,10 @@ function detailOf(words: Words, figure: AlertFigure): string {
     case 'reports_overdue':
       return words.reportsOverdue(n(figure.count), n(REPORT_ANSWER_HOURS));
     case 'photos_waiting': {
-      // The wait in whole hours from two hours on, in minutes below; the line exactly as it was set (150 minutes stay 150 minutes).
-      const waited = Math.floor(figure.waitedMs / 60_000);
+      // The line exactly as it was set (150 minutes stay 150 minutes).
       const line = figure.lineMinutes;
       return words.photosWaiting(
-        waited >= 120 ? words.hours(n(Math.floor(waited / 60))) : words.minutes(n(waited)),
+        length(figure.waitedMs),
         line >= 120 && line % 60 === 0 ? words.hours(n(line / 60)) : words.minutes(n(line)),
       );
     }
@@ -420,11 +481,22 @@ function detailOf(words: Words, figure: AlertFigure): string {
       return words.xidOver(n(Math.floor(figure.line / 1_000_000)), join(figure.parents.map((p) => words.xidAge(p.parent, n(Math.floor(p.xidAge / 1_000_000))))));
     case 'app_crash':
       return join(figure.faults.map((f) => words.appCrash(new Intl.NumberFormat(words.tag, { useGrouping: false }).format(Number(f.faultId)), n(f.reports))));
+    case 'brake':
+      if ('opened' in figure) return words.cleared;
+      // Every one of them, each on its own line: this message is there so that none is forgotten.
+      return figure.closed
+        .map(({ id, forMs, leftMs }) => {
+          const name = words.brakes[id];
+          // The time left is rounded up: «opens in 0 min» says nothing.
+          return leftMs === null ? words.brakeOpen(name, length(forMs)) : words.brakeUntil(name, length(forMs), length(Math.max(60_000, leftMs + 59_999)));
+        })
+        .join('\n');
   }
 }
 
 function titleOf(words: Words, figureOrKind: AlertFigure | AlertKind): string {
   if (typeof figureOrKind === 'string') return words.title[figureOrKind];
+  if (figureOrKind.kind === 'brake' && 'opened' in figureOrKind) return words.brakeOpened(figureOrKind.opened.map((id) => words.brakes[id]).join(words.list));
   return figureOrKind.kind === 'kv_down' && figureOrKind.reason === 'refusing' ? words.kvRefusing : words.title[figureOrKind.kind];
 }
 

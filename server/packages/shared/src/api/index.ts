@@ -49,6 +49,7 @@ export * from './adminSocial.js';
 // app
 export * from './adminSettings.js';
 export * from './adminControls.js';
+export * from './adminChanges.js';
 export * from './controlValue.js';
 export * from './adminStorage.js';
 

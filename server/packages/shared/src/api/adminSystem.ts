@@ -417,6 +417,7 @@ export const alertKinds = [
   'store_ack',
   'partition_xid_age',
   'app_crash',
+  'brake',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
@@ -453,6 +454,8 @@ export const ALERT_JOBS_FAILED_WINDOW_MS = 600_000;
 export const ALERT_REPORTS_OVERDUE_LINE = 0;
 // photos_waiting has no line here: the oldest photo waited longer than app_config `photos.rules` `alert_minutes`, set on
 // the photo queue (0: never).
+/** brake: while something is closed the team is reminded this often, first when it has been closed this long. */
+export const ALERT_BRAKE_REMINDER_MS = 3_600_000;
 /** db_down: the checker's database read failed on this many checks in a row. */
 export const ALERT_DB_DOWN_CHECKS = 3;
 /** write_behind_stuck: an entry still pending was delivered this many times or more … */

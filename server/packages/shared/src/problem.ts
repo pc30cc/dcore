@@ -65,6 +65,8 @@ const catalogue = {
   profile_video_off: [403, 'Profile video is off'],
   /** Hiding from phone numbers is switched off (app_config `safety.hide`): numbers already hidden stay hidden. */
   hidden_contacts_off: [403, 'Hiding from numbers is off'],
+  /** The team closed this one thing for a while (a brake); everything else goes on. `detail` says it in the request's language. */
+  paused: [403, 'Closed for now'],
   // 404
   /** An invite code that names nobody (or invites are off). */
   referral_code_unknown: [404, 'Invite code not found'],
@@ -228,6 +230,10 @@ const accountAction = z.strictObject({
   ...restrictedPair,
 });
 
+/** What a brake closes in the app, as the problem `paused` and `GET /v1/config` `paused` name it. */
+export const pausedParts = ['signups', 'uploads', 'first_messages', 'sales', 'voice_calls', 'video_calls'] as const;
+export type PausedPart = (typeof pausedParts)[number];
+
 /** Extension members per code. A code not listed carries none. */
 export const problemExtensions = {
   otp_invalid: z.strictObject({ attemptsLeft: z.number().int().nonnegative() }),
@@ -253,11 +259,21 @@ export const problemExtensions = {
   field_invalid: z.strictObject({ reason: z.enum(['job_incomplete']).optional() }),
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
-  maintenance: z.strictObject({ message: z.string().optional() }),
+  /** `until`: when the app opens again by itself; absent: nobody said when. */
+  maintenance: z.strictObject({ message: z.string().optional(), until: time.optional() }),
+  /** `until`: when it opens again by itself; absent: nobody said when. */
+  paused: z.strictObject({ part: z.enum(pausedParts), until: time.optional() }),
   /** `limit`: how many there may be (open support requests, hidden numbers). */
   limit_reached: z.strictObject({ limit: z.number().int().positive().optional() }),
-  /** Why, as a word a client can branch on (the admin API's: `adminConflictReasons`). */
-  conflict: z.strictObject({ reason: z.string().min(1).optional() }),
+  /**
+   * Why, as a word a client can branch on (the admin API's:
+   * `adminConflictReasons`). `changed` goes with `changed_since`: which
+   * control somebody changed meanwhile, who (null: the system) and when.
+   */
+  conflict: z.strictObject({
+    reason: z.string().min(1).optional(),
+    changed: z.strictObject({ control: z.string().min(1), by: z.string().nullable(), at: time.nullable() }).optional(),
+  }),
   /** Why, as a word (the admin API's: `adminForbiddenReasons`), and the permissions a refused role change would give. */
   forbidden: z.strictObject({ reason: z.string().min(1).optional(), permissions: z.array(z.string().min(1)).optional() }),
 } as const satisfies Partial<Record<ErrorCode, z.ZodObject>>;

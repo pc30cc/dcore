@@ -115,6 +115,8 @@ export const adminConflictReasons = [
   // growth
   /** The campaign is not a draft (only a draft changes), or it ended (nothing to cancel). */
   'campaign_locked',
+  /** A brake still holds campaigns back: it is opened first. */
+  'brake_closed',
   /** A flag of this key exists (a create without `baseRev`). */
   'flag_exists',
   /** The announcement ended (only a draft or a published one changes), or it is not in the state the action needs. */
@@ -131,6 +133,12 @@ export const adminConflictReasons = [
   'storage_changed',
   /** A walk of the member is running (a resync waits for it). */
   'walk_running',
+  /** The control was changed again since the change to be taken back (`changed` says which, by whom and when). */
+  'changed_since',
+  /** What it would go back to was for a time that is over by now. */
+  'time_over',
+  /** What it would go back to does not fit any more (a picture that left the library, a part this build does not have). */
+  'value_gone',
   /** Abandon needs 14 days of failed calls and a last Test that failed. */
   'not_failing_long_enough',
   /** A new mark only under the keys and settings the recorded mark was last seen with. */

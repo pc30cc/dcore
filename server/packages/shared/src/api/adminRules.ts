@@ -255,6 +255,8 @@ export const auditActions = [
   'campaign.update',
   'campaign.schedule',
   'campaign.cancel',
+  /** A campaign a brake had stopped goes on (detail: whether it had begun already). */
+  'campaign.resume',
   'campaign.test',
   'flag.create',
   'flag.update',

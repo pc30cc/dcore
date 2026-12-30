@@ -17,6 +17,9 @@ export const ORIGINS_URL_MAX = 300;
 /** The latest end a penalty may have, from now. */
 export const PENALTY_MAX_DAYS = 3_650;
 
+/** The longest name a publish of controls is given (characters). */
+export const CONTROL_NOTE_MAX = 120;
+
 /** The fewest and most people one bulk action names. */
 export const BULK_USERS_MIN = 2;
 export const BULK_USERS_MAX = 50;

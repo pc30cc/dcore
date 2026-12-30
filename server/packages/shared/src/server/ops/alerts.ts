@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  ALERT_BRAKE_REMINDER_MS,
   ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
@@ -28,6 +29,8 @@ import {
 } from '../../api/adminSystem.js';
 import { wireTime } from '../../api/common.js';
 import { backupOutcome, restoreDrillOutcome } from '../../codes.js';
+import type { ClosedBrake } from '../../controlEnds.js';
+import { isBrakeId, type BrakeId } from '../../controls.js';
 import { defaultFetch, discardBody, fetchWithTimeout, networkErrorCode, type Fetch } from '../clients/http.js';
 import { utcDay, type KeyBuilder } from '../kv/keys.js';
 import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
@@ -85,7 +88,9 @@ import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } fr
  * is gone while it holds, and once when it clears (after 5 fine checks in a
  * row, so a figure hovering at its line stays one episode), if a firing
  * message of it went out. A muted kind (`alert:mute:<kind>`, from the panel)
- * sends nothing. The kinds are sent one after another. The state lives in
+ * sends nothing. `brake` goes by a rule of its own ({@link brakeStep}): once
+ * an hour while something is closed, and once when it opened by itself. The
+ * kinds are sent one after another. The state lives in
  * `alert:state`, so another process takes over where the last holder left;
  * it is written after each check by one script that first checks the lease
  * still names this process, so a stopped or late holder changes nothing. A
@@ -568,6 +573,49 @@ function afterSend(step: AlertStep, delivered: boolean, nowMs: number): AlertEnt
   return entry;
 }
 
+/** What the checker remembers of the brakes: when it last reminded, and each one that was closed, since when and until when. */
+const brakesSchema = z.object({
+  remindedAt: msSchema.nullable(),
+  closed: z.record(z.string(), z.object({ since: msSchema, until: msSchema.nullable() })),
+});
+type BrakesSeen = z.infer<typeof brakesSchema>;
+const NONE_CLOSED: BrakesSeen = { remindedAt: null, closed: {} };
+
+export interface BrakeStep {
+  /** What to remember when nothing goes out. */
+  seen: BrakesSeen;
+  /** The reminder that is due now; null: none. */
+  remind: AlertFigure | null;
+  /** The brakes whose time was over since the last check, to be told once; empty: none. */
+  opened: readonly BrakeId[];
+}
+
+/**
+ * The brakes' move: the first reminder an hour after the first of them was
+ * closed, then one every hour, each naming all that is closed; and one
+ * message for those that opened because their time was over. Whoever opens
+ * one by hand knows it, so that says nothing. Muted: nothing goes out, and
+ * what opened meanwhile is not told later.
+ */
+export function brakeStep(before: BrakesSeen, closed: readonly ClosedBrake[], nowMs: number, muted: boolean): BrakeStep {
+  const now = Object.fromEntries(
+    closed.map(({ id, sinceMs, untilMs }) => [id, { since: Math.min(nowMs, sinceMs ?? before.closed[id]?.since ?? nowMs), until: untilMs }]),
+  );
+  const opened = Object.entries(before.closed)
+    .filter(([id, was]) => now[id] === undefined && was.until !== null && was.until <= nowMs)
+    .map(([id]) => id)
+    .filter(isBrakeId);
+  const oldest = Math.min(...Object.values(now).map(({ since }) => since));
+  const due = !muted && closed.length > 0 && nowMs - Math.max(oldest, before.remindedAt ?? 0) >= ALERT_BRAKE_REMINDER_MS;
+  return {
+    seen: { remindedAt: closed.length > 0 ? before.remindedAt : null, closed: now },
+    remind: due
+      ? { kind: 'brake', closed: closed.map(({ id, untilMs }) => ({ id, forMs: nowMs - now[id]!.since, leftMs: untilMs === null ? null : untilMs - nowMs })) }
+      : null,
+    opened: muted ? [] : opened,
+  };
+}
+
 // ─── The checker ────────────────────────────────────────────────────────────
 
 /** What one minute's statement answers. */
@@ -618,6 +666,8 @@ export interface AlertCheckerOptions {
   role: 'api' | 'worker';
   /** The newest and oldest backup runs, the newest restore drill, the partitions and the unacknowledged Play purchases, in one statement. */
   readDb(nowMs: number): Promise<AlertDbReads>;
+  /** What is closed now, as this process judges it (null: it does not know, and nothing is said). Absent: no reminder. */
+  brakes?: (() => readonly ClosedBrake[] | null | Promise<readonly ClosedBrake[] | null>) | undefined;
   log: AlertLog;
   fetch?: Fetch | undefined;
   now?: (() => number) | undefined;
@@ -706,6 +756,8 @@ const heartbeatSchema = z.object({ at: z.string() });
 const STREAM_ID = /^([0-9]{1,15})-[0-9]{1,20}$/;
 /** Kinds the lease holder checks (kv_down is each process's own). */
 const CHECKED = alertKinds.filter((kind): kind is Exclude<AlertKind, 'kv_down'> => kind !== 'kv_down');
+/** `alert:state`'s field for {@link BrakesSeen}. */
+const BRAKES_FIELD = 'brakes:seen';
 /** `alert:state`'s field for when the checker first saw no backup run at all. */
 const BACKUP_EMPTY_FIELD = 'backup:empty';
 /** `alert:state`'s field for the checks in a row whose database read failed. */
@@ -925,7 +977,7 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db, brakes] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
@@ -936,6 +988,7 @@ export class AlertChecker {
       settle(this.kv(this.opsRecords(now))),
       settle(this.kv(newCrashesLastHour(redis, keys, now))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
+      settle(within(Promise.resolve(this.options.brakes?.() ?? null), DB_TIMEOUT_MS)),
     ]);
 
     const writes: StateWrite[] = [];
@@ -1030,24 +1083,50 @@ export class AlertChecker {
 
     const sent: AlertTick['sent'] = [];
     const results: AlertSendResult[] = [];
-    for (const { kind, step, message } of steps) {
-      // Before each send the lease is checked and renewed: a holder whose
-      // lease moved on sends no more and saves nothing (the new holder decides).
-      if (message !== null && !(await this.stillHeld())) {
+    // Before each send the lease is checked and renewed: a holder whose lease moved on sends no more and saves
+    // nothing (the new holder decides); null says so.
+    const deliver = async (kind: AlertKind, message: AlertMessage): Promise<boolean | null> => {
+      if (!(await this.stillHeld())) {
         this.options.log.warn(
           { step: 'lease' },
           sent.length === 0 ? 'alert: the lease moved on during the check; nothing sent or saved' : 'alert: the lease moved on between sends; the rest not sent, nothing saved',
         );
-        return sent;
+        return null;
       }
-      // One kind after another (each to its channels at once): no burst.
-      const answers = message === null ? null : await this.send(message);
-      const delivered = answers?.some((r) => r.ok) ?? false;
-      if (answers !== null) results.push(...answers);
-      if (message !== null && message.state !== 'test') sent.push({ kind, state: message.state, delivered });
+      const answers = await this.send(message);
+      results.push(...answers);
+      const delivered = answers.some((r) => r.ok);
+      if (message.state !== 'test') sent.push({ kind, state: message.state, delivered });
+      return delivered;
+    };
+    // One kind after another (each to its channels at once): no burst.
+    for (const { kind, step, message } of steps) {
+      const delivered = message === null ? false : await deliver(kind, message);
+      if (delivered === null) return sent;
       writes.push(['hset', stateKey, kind, JSON.stringify(afterSend(step, delivered, now))]);
       if (step.ended) writes.push(['del', keys.alertSent(kind)]);
       if (delivered && step.send === 'firing') writes.push(['setex', keys.alertSent(kind), String(now)]);
+    }
+    const closed = brakes.ok ? brakes.value : null;
+    if (closed !== null) {
+      const { locale } = this.options.settings;
+      const before = parsed(brakesSchema, stored.state[BRAKES_FIELD]) ?? NONE_CLOSED;
+      const { seen, remind, opened } = brakeStep(before, closed, now, (msOf(stored.mutes[CHECKED.indexOf('brake')]) ?? 0) > now);
+      let sentAt = parsed(entrySchema, stored.state['brake'])?.sentAt ?? null;
+      if (opened.length > 0) {
+        const delivered = await deliver('brake', alertMessage(locale, { kind: 'brake', opened }, 'cleared', now));
+        if (delivered === null) return sent;
+        if (delivered) sentAt = now;
+        // Until a channel took it they stay remembered as closed, so the next check says it.
+        else for (const id of opened) seen.closed[id] = before.closed[id]!;
+      }
+      if (remind !== null) {
+        const delivered = await deliver('brake', alertMessage(locale, remind, 'firing', now));
+        if (delivered === null) return sent;
+        if (delivered) seen.remindedAt = sentAt = now;
+      }
+      const since = closed.length === 0 ? null : Math.min(...closed.map(({ id }) => seen.closed[id]!.since));
+      writes.push(['hset', stateKey, BRAKES_FIELD, JSON.stringify(seen)], ['hset', stateKey, 'brake', JSON.stringify({ ...FINE, since, sentAt } satisfies AlertEntry)]);
     }
     for (const [field, value] of Object.entries(channelFields(results, now))) writes.push(['hset', keys.alertChannels(), field, value]);
 

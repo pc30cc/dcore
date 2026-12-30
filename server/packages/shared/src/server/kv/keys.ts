@@ -121,6 +121,8 @@ export function createKeys(prefix: string) {
     configBroadcastLock: () => k('cfg', 'bc'),
     /** The last `cfg:v` announced on the shared channel (kv-core, no TTL): only ever raised, so replicas announce a version once. */
     configBroadcastVersion: () => k('cfg', 'bv'),
+    /** What the phones read in the newest `cfg:v` an API process loaded, and the version that last changed it (kv-core hash, no TTL). */
+    configPublic: () => k('cfg', 'pub'),
 
     // Activity
     activeDay: (day: string) => k('la', day),
@@ -280,8 +282,10 @@ export function createKeys(prefix: string) {
     campaignDue: () => k('cmp', 'due'),
     /** Campaigns sending now (kv-core set; rebuilt by the hourly sweep). */
     campaignRunning: () => k('cmp', 'running'),
-    /** Why a due campaign waits (kv-core hash, id → busy | daily_limit | memory). */
+    /** Why a due campaign waits (kv-core hash, id → busy | daily_limit | memory), or that a brake stopped one (paused: until somebody lets it go on). */
     campaignHold: () => k('cmp', 'hold'),
+    /** When somebody let a campaign go on that a brake had stopped (kv-core hash, id → ms, until it ends). */
+    campaignResumed: () => k('cmp', 'resumed'),
     /** Campaigns started in a UTC day (kv-core counter, 2 days). */
     campaignStarts: (day: string) => k('cmp', 'starts', day),
     /** A campaign's recipients by the time their push is due (kv-core zset uid → ms, 4 days). */
