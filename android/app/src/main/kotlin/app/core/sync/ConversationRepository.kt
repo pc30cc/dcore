@@ -54,6 +54,8 @@ class ConversationRepository(
     private val store: ChatStore,
     private val clock: Clock = Clock.System,
     private val diag: Diag = Diag.Android,
+    /** These left the phone: whoever keeps more about them than the cache does lets go of it too. */
+    private val onGone: suspend (Set<Id>) -> Unit = {},
 ) {
     private val lock = Mutex()
 
@@ -93,6 +95,7 @@ class ConversationRepository(
             if (!empty || answer.value.items.isEmpty()) return@withLock ListRefresh.Unchanged
         }
         val page = answer.value
+        val gone = HashSet<Id>()
         val moved = store.write("list merge") { db ->
             val dao = db.conversations()
             val ids = page.items.map { it.id }
@@ -115,6 +118,7 @@ class ConversationRepository(
                         dao.delete(account, id)
                         db.messages().deleteThread(account, id)
                         db.syncState().delete(account, SyncKeys.thread(id))
+                        gone += id
                     }
                 }
             }
@@ -123,6 +127,7 @@ class ConversationRepository(
             )
             moved
         } ?: emptySet()
+        if (gone.isNotEmpty()) onGone(gone)
         diag.info(AREA, "list: ${page.items.size} rows, ${moved.size} moved")
         ListRefresh.Changed(moved)
     }
@@ -344,10 +349,12 @@ class ConversationRepository(
             db.messages().deleteThread(account, conversationId)
             db.syncState().delete(account, SyncKeys.thread(conversationId))
         }
+        onGone(setOf(conversationId))
     }
 
     /** Conversations that ended while open, cleaned up once nothing shows them. */
     suspend fun removeEnded(account: PublicUid, except: Id?) {
+        val gone = HashSet<Id>()
         store.write("remove ended") { db ->
             val dao = db.conversations()
             dao.ids(account).forEach { id ->
@@ -357,9 +364,11 @@ class ConversationRepository(
                     dao.delete(account, id)
                     db.messages().deleteThread(account, id)
                     db.syncState().delete(account, SyncKeys.thread(id))
+                    gone += id
                 }
             }
         }
+        if (gone.isNotEmpty()) onGone(gone)
     }
 
     /** The conversation with [peer], if the phone has one: blocking a person ends it. */

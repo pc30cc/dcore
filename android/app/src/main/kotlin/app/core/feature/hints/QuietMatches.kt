@@ -45,9 +45,12 @@ class QuietMatches(private val store: SecretStore) {
     }
 
     /** Somebody wrote in [conversation]. */
-    suspend fun forget(conversation: Id) = lock.withLock {
+    suspend fun forget(conversation: Id) = forget(setOf(conversation))
+
+    /** [conversations] are quiet no more, or not on this phone any more: what they were offered goes. */
+    suspend fun forget(conversations: Set<Id>) = lock.withLock {
         val all = read()
-        val left = all.filter { it.id != conversation }
+        val left = all.filter { it.id !in conversations }
         if (left.size != all.size) write(left)
     }
 
@@ -63,7 +66,10 @@ class QuietMatches(private val store: SecretStore) {
     private suspend fun read(): List<Quiet> =
         store.readSecret(NAME)?.let { text -> runCatchingUnlessCancelled { json.decodeFromString(list, text) }.getOrNull() }.orEmpty()
 
-    private suspend fun write(all: List<Quiet>) = store.writeSecret(NAME, if (all.isEmpty()) null else json.encodeToString(list, all))
+    /** On a phone with no room left they are lost, and nothing else is: who asked goes on with their chat. */
+    private suspend fun write(all: List<Quiet>) {
+        runCatchingUnlessCancelled { store.writeSecret(NAME, if (all.isEmpty()) null else json.encodeToString(list, all)) }
+    }
 
     companion object {
         private const val NAME = "hints.quiet"

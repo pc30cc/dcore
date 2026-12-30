@@ -19,6 +19,7 @@ import app.core.media.ChatVoiceUploads
 import app.core.media.MediaFiles
 import app.core.media.MediaSource
 import app.core.model.AuthUser
+import app.core.model.Id
 import app.core.model.ModerationKind
 import app.core.model.RealtimeEvent
 import app.core.model.StoreName
@@ -71,6 +72,8 @@ class ChatGraph(
     private val onSupport: (SupportEvent) -> Unit = {},
     /** The phone has a network again: what else waited for one (swipes). */
     private val onNetwork: () -> Unit = {},
+    /** These conversations left the phone, and so does what else was kept about them. */
+    onGone: suspend (Set<Id>) -> Unit = {},
 ) {
     val store = ChatStore(holder, diag)
 
@@ -82,7 +85,7 @@ class ChatGraph(
     val photoFiles = MediaFiles(File(context.filesDir, "photo-out"), File(context.cacheDir, "photos"))
     val photoSource = MediaSource(api, blobs, photoFiles, maxFetchBytes = ChatPhotoUploads.MAX_FETCH_BYTES, keepBytes = ChatPhotoUploads.SHOWN_MAX_BYTES)
 
-    val conversations = ConversationRepository(api, store, clock, diag)
+    val conversations = ConversationRepository(api, store, clock, diag, onGone)
     val messages = MessageRepository(
         api,
         store,

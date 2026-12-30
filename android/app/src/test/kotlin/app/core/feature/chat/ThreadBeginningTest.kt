@@ -15,6 +15,7 @@ import app.core.model.Entitlements
 import app.core.model.MessageRequestsPage
 import app.core.model.OpenerConfig
 import app.core.model.Problem
+import app.core.model.ProfileCard
 import app.core.model.RequestBox
 import app.core.net.ApiError
 import app.core.net.Fetched
@@ -77,14 +78,17 @@ class ThreadBeginningTest {
     private fun TestScope.now() = Clock { api.now().toEpochMilli() + testScheduler.currentTime }
 
     /** The thread [C] opened, two who met on the first of the month: with [said] messages of theirs, or none. */
-    private suspend fun TestScope.thread(said: Int = 0): ChatViewModel {
+    private suspend fun TestScope.thread(said: Int = 0): ChatViewModel = visit(chat(said))
+
+    /** The phone's chat with [C] in its list. */
+    private suspend fun TestScope.chat(said: Int = 0): ChatSync {
         val holder = CacheDatabaseHolder(ApplicationProvider.getApplicationContext(), name = null, diag = Diag.Silent) {
             it.setQueryCoroutineContext(dispatcher).allowMainThreadQueries()
         }
         val messages = ChatStore(holder, Diag.Silent)
         val sync = ChatSync(
             api = api,
-            conversations = ConversationRepository(api, messages, now(), Diag.Silent),
+            conversations = ConversationRepository(api, messages, now(), Diag.Silent, onGone = QuietMatches(store)::forget),
             messages = MessageRepository(api, messages, now(), diag = Diag.Silent),
             requests = MessageRequestsRepository(NoRequests, now(), diag = Diag.Silent),
             scope = backgroundScope,
@@ -101,10 +105,10 @@ class ThreadBeginningTest {
         if (said > 0) api.fill(C, 1_000, said)
         sync.reconcile("test")
         runCurrent()
-        return visit(sync)
+        return sync
     }
 
-    private fun TestScope.visit(sync: ChatSync): ChatViewModel {
+    private fun TestScope.visit(sync: ChatSync, known: KnownCards = KnownCards()): ChatViewModel {
         val vm = ChatViewModel(
             conversationId = C,
             sync = sync,
@@ -112,6 +116,7 @@ class ThreadBeginningTest {
             profiles = { error("the first words are made of what this phone knows") },
             clock = now(),
             diag = Diag.Silent,
+            knownCards = known,
             beginnings = Beginnings(questions, QuietMatches(store), clock = now()),
         )
         runCurrent()
@@ -159,6 +164,38 @@ class ThreadBeginningTest {
         assertNull(vm.begins.question)
         assertEquals(emptyList<String>(), asked)
         assertEquals(FirstWords.None, vm.begins.words)
+    }
+
+    /** The words quote the other's profile: they leave the phone with the conversation, whoever ended it. */
+    @Test
+    fun whatWasOfferedGoesWithTheConversation() = runTest(dispatcher) {
+        val words = listOf("Your answer was “A night train…”. Where to?")
+        thread().offered(words)
+        runCurrent()
+        assertEquals(words, QuietMatches(store).words(C))
+        // I take the match back: the thread is still in front when the server says yes.
+        thread().unmatch()
+        runCurrent()
+        assertTrue("nothing about it stays behind", store.storedSecrets.isEmpty())
+
+        // The other does, while this phone is elsewhere: the list no longer names it.
+        QuietMatches(store).keep(C, words)
+        val sync = chat()
+        api.conversations.clear()
+        api.listChanged = true
+        sync.reconcile("test")
+        runCurrent()
+        assertTrue("nothing about it stays behind", store.storedSecrets.isEmpty())
+    }
+
+    /** The words are made of the profile while the app has it in mind; only for one it forgot does it unseal what was offered then. */
+    @Test
+    fun whatWasOfferedIsUnsealedOnlyForAForgottenProfile() = runTest(dispatcher) {
+        QuietMatches(store).keep(C, listOf("Mountains or sea?"))
+        val sync = chat()
+        assertEquals(listOf("Mountains or sea?"), visit(sync).begins.before)
+        val known = KnownCards().apply { keep(ME, ProfileCard(id = PEER, name = "Negar")) }
+        assertEquals(emptyList<String>(), visit(sync, known).begins.before)
     }
 
     @Test
