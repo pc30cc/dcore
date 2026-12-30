@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NavigationType, Outlet, useLocation, useNavigationType } from 'react-router';
+import { FreshGate } from '@/components/auth/FreshGate';
 import { OPEN_DIALOG } from '@/lib/listKeys';
 import { isPaletteKey } from '@/lib/palette';
 import { placesOf, whereIs } from '@/lib/sections';
@@ -74,6 +75,7 @@ export function AppShell() {
       <PhoneBar places={places} here={here?.place ?? null} waiting={waiting} more={more} onMore={() => setMore(true)} />
       <MoreSheet open={more} onOpenChange={setMore} places={places} here={here?.place ?? null} waiting={waiting} />
       <CommandPalette open={palette} onOpenChange={setPalette} places={places} />
+      <FreshGate />
       <Toaster />
     </div>
   );

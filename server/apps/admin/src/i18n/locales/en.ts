@@ -1763,6 +1763,7 @@ export const en = {
   'admins.error.unknownRole': 'One of these roles no longer exists. Reload the page.',
   'login.error.enrollFirst': 'Set up two-step sign-in first.',
   'users.error.shadowHidden': 'Your role does not see shadowbans.',
+  'plan.error.paidHolders': 'People have paid for this plan: nothing is taken from it until their subscriptions end.',
   'plan.error.freeArchive': 'The free plan is everyone’s baseline: it cannot be archived.',
   'catalog.error.rule': 'The change breaks a rule of the plan catalogue.',
   'deviceBans.error.automatic': 'Only the owner can remove a ban the server made by itself.',

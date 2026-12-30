@@ -1759,6 +1759,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'admins.error.unknownRole': 'یکی از این نقش‌ها دیگر وجود ندارد. صفحه را دوباره بارگذاری کنید.',
   'login.error.enrollFirst': 'اول ورود دومرحله‌ای را راه‌اندازی کنید.',
   'users.error.shadowHidden': 'نقش شما پنهان‌سازی‌های بی‌صدا را نمی‌بیند.',
+  'plan.error.paidHolders': 'کسانی برای این اشتراک پول داده‌اند؛ تا اشتراکشان تمام نشود، چیزی از آن کم نمی‌شود.',
   'plan.error.freeArchive': 'پلن رایگان پایه‌ی همه است و بایگانی نمی‌شود.',
   'catalog.error.rule': 'این تغییر با یکی از قاعده‌های فهرست پلن‌ها سازگار نیست.',
   'deviceBans.error.automatic': 'مسدودسازی‌ای را که سرور خودکار ثبت کرده فقط مالک می‌تواند بردارد.',

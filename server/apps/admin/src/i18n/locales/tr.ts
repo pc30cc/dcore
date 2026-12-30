@@ -1760,6 +1760,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'admins.error.unknownRole': 'Bu rollerden biri artık yok. Sayfayı yenileyin.',
   'login.error.enrollFirst': 'Önce iki adımlı girişi kurun.',
   'users.error.shadowHidden': 'Rolünüz gölge yasakları göremez.',
+  'plan.error.paidHolders': 'Bu plan için ödeme yapanlar var: abonelikleri bitene kadar plandan hiçbir şey eksiltilmez.',
   'plan.error.freeArchive': 'Ücretsiz plan herkesin temelidir; arşivlenemez.',
   'catalog.error.rule': 'Bu değişiklik plan kataloğunun bir kuralına uymuyor.',
   'deviceBans.error.automatic': 'Sunucunun kendiliğinden koyduğu bir yasağı yalnızca sahip kaldırabilir.',

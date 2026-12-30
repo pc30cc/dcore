@@ -197,14 +197,15 @@ export function plan(key: string, overrides: Partial<AdminPlan> = {}): AdminPlan
     badge: null,
     features: { ...flags },
     quotas: { ...quotas },
-    hasLiveSubscriptions: false,
+    holders: { people: 0, paid: 0, lastEndsAt: null },
+    replacedBy: null,
     updatedAt: '2026-11-09T12:00:00.000Z',
     ...overrides,
   };
 }
 
 export const catalog = {
-  flags: Object.entries(flags).map(([key, value]) => ({ key, default: value })),
+  flags: Object.entries(flags).map(([key, value]) => ({ key, default: value, off: false })),
   quotas: Object.keys(quotas).map((key) => ({ key, default: 0 })),
 };
 
