@@ -56,9 +56,6 @@ internal object PageIcons {
         )
     }
 
-    /** Out of the app, to someone. */
-    val Share: ImageVector by lazy { icon("share", "M12,14.5V3.5", "M8,7.5l4,-4l4,4", "M5,12v6.5a2,2 0 0,0 2,2h10a2,2 0 0,0 2,-2V12") }
-
     /** Into the phone: a copy to keep. */
     val Download: ImageVector by lazy { icon("download", "M12,3.5v11", "M8,10.5l4,4l4,-4", "M5,16v2.5a2,2 0 0,0 2,2h10a2,2 0 0,0 2,-2V16") }
 
@@ -107,9 +104,6 @@ internal object PageIcons {
     }
 
     val Tag: ImageVector by lazy { icon("tag", "M12.7,3.5H19a1.5,1.5 0 0,1 1.5,1.5v6.3l-9,9a1.5,1.5 0 0,1 -2.1,0l-5.7,-5.7a1.5,1.5 0 0,1 0,-2.1z", "M16.2,7.8v0.01") }
-
-    /** A café: a place with people. */
-    val Cup: ImageVector by lazy { icon("cup", "M4.5,9.5h11.5v4.5a5,5 0 0,1 -5,5h-1.5a5,5 0 0,1 -5,-5z", "M16,10.8h1.4a2.4,2.4 0 0,1 0,4.8h-1.7", "M8,6.5V4.8", "M12.3,6.5V4.8") }
 
     val Card: ImageVector by lazy { icon("card", "M5,5.5h14A1.5,1.5 0 0,1 20.5,7v10a1.5,1.5 0 0,1 -1.5,1.5H5A1.5,1.5 0 0,1 3.5,17V7A1.5,1.5 0 0,1 5,5.5z", "M3.5,10h17", "M7,14.7h3.5") }
 

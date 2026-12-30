@@ -41,7 +41,7 @@
     <string name="support_category_bug">مشکل در اپ</string>
     <string name="support_category_privacy">حریم خصوصی و اطلاعاتم</string>
     <string name="support_category_feedback">پیشنهاد و نظر</string>
-    <string name="support_category_other">موضوعی دیگر</string>
+    <string name="support_category_other">یه موضوع دیگه</string>
 
     <!-- The reports this account filed (Settings → Help): they name nobody. -->
     <string name="my_reports_title">گزارش‌هایم</string>
@@ -61,7 +61,7 @@
     <string name="blocked_title">بلاک‌شده‌ها</string>
     <string name="blocked_row_meta">بلاک شده %1$s</string>
     <string name="blocked_unblock">آنبلاک</string>
-    <string name="blocked_confirm_title">%1$s رو آنبلاک کنی؟</string>
+    <string name="blocked_confirm_title">%1$s رو آنبلاک می‌کنی؟</string>
     <string name="blocked_confirm_body">اگه مچ نشده بودید، ممکنه دوباره همدیگه رو ببینید. گفتگوی تموم‌شده برنمی‌گرده.</string>
     <string name="blocked_empty_title">کسی رو بلاک نکردی</string>
     <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی بلاکش کنی.</string>
@@ -101,7 +101,7 @@
     <string name="help_topic_subscriptions">اشتراک</string>
     <string name="help_topic_privacy">حریم خصوصی</string>
     <string name="help_topic_sign_in">ورود</string>
-    <string name="help_topic_other">سایر</string>
+    <string name="help_topic_other">بقیه‌ی سؤال‌ها</string>
     <!-- The help page: what is asked at its top, the questions to start with, and the team at its end. -->
     <string name="help_ask">چطور کمکت کنیم؟</string>
     <string name="help_start">از این‌ها شروع کن</string>
@@ -121,7 +121,7 @@
     <string name="safety_tip_photo_title">عکس خصوصی نفرست</string>
     <string name="safety_tip_photo">فقط چیزی رو بفرست که اگه جای دیگه‌ای هم دیدیش، ناراحت نشی.</string>
     <string name="safety_tip_leave_title">هر وقت خواستی برو</string>
-    <string name="safety_adults">این‌جا فقط برای بالای ۱۸ ساله‌هاست. اگه کسی کم‌سن‌تر بود، گزارشش کن.</string>
+    <string name="safety_adults">اینجا فقط برای بالای ۱۸ ساله‌هاست. اگه کسی کم‌سن‌تر بود، گزارشش کن.</string>
     <string name="safety_team_title">ما هستیم</string>
     <string name="safety_team_line">هر چیزی نگرانت کرده برامون بنویس.</string>
     <string name="safety_plan_preview">این براش فرستاده می‌شه</string>
@@ -144,7 +144,7 @@
     <string name="threat_hidden">پروفایلت پنهانه</string>
     <string name="threat_show_again">دوباره نشونش بده</string>
     <string name="threat_police_title">به پلیس فتا خبر بده</string>
-    <string name="threat_police_line">تهدید و باج‌گیری جرمه و این‌ها هر روز با همین کار دارن.</string>
+    <string name="threat_police_line">تهدید و باج‌گیری جرمه و کار هر روزشون همینه.</string>
     <string name="threat_police_call">زنگ به %1$s</string>
     <string name="threat_police_site">سایت پلیس فتا</string>
     <string name="threat_promise">قول ما</string>

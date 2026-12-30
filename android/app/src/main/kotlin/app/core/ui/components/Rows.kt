@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -183,7 +184,7 @@ fun SettingsRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (overline != null) Modifier.padding(top = OVERLINE_GAP) else Modifier,
                 )
-                if (subtitle != null) Text(subtitle, style = t.type.bodySm, color = t.colors.text3)
+                if (subtitle != null) Text(subtitle, style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text3)
                 below?.invoke()
             }
         }
@@ -246,7 +247,7 @@ private val VALUE_FLOOR = 56.dp
 private val ROW_PAD = 8.dp
 private val ROW_GAP = 12.dp
 private val OVERLINE_GAP = 1.dp
-private val CHEVRON = 18.dp
+private val CHEVRON = 20.dp
 private val ROW_TILE = 32.dp
 private val ROW_DOT = 9.dp
 private val GROUP_SIDE = 16.dp

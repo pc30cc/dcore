@@ -105,7 +105,7 @@ fun TemplatePicker(
                     }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.fillMaxWidth().selectableGroup()) {
                     options.forEachIndexed { i, id ->
                         TemplateOptionRow(id, names[i], selected = id == checked, onClick = { choose(id) })
                     }
@@ -129,12 +129,14 @@ fun shownChoice(choice: String, offered: List<String>): String = if (choice in t
 @Composable
 private fun PhoneModeRow(on: Boolean, onChange: (Boolean) -> Unit) {
     val t = AppTheme.template
+    val reach = LocalRowReach.current
     Row(
         Modifier
+            .reaching(reach)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(t.radii.md))
             .heightIn(min = 56.dp)
-            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = reach),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -183,11 +185,13 @@ private fun TemplateOption(id: String, name: String, selected: Boolean, onClick:
 @Composable
 private fun TemplateOptionRow(id: String, name: String, selected: Boolean, onClick: () -> Unit) {
     val t = AppTheme.template
+    val reach = LocalRowReach.current
     Row(
         Modifier
+            .reaching(reach)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(t.radii.md))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = reach, vertical = PICKER_GAP / 2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
