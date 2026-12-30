@@ -1,6 +1,5 @@
 package app.core.feature.onboarding
 
-import androidx.lifecycle.SavedStateHandle
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
@@ -136,7 +135,7 @@ class OnboardingViewModelTest {
     private fun TestScope.model(s: Setup, askable: Boolean = false, api: ServerApi = s.api): OnboardingViewModel {
         val model = OnboardingViewModel(
             api = api, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { config },
             uploader = PhotoUploader(api, s.api, clock, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),
@@ -216,6 +215,7 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingCodes.INTERESTED_IN, me.onboardingStep)
         assertTrue("the notice's versions went with the basics", ConsentKind.Terms !in me.consentsDue && ConsentKind.Privacy !in me.consentsDue)
         assertEquals(OnboardingStep.InterestedIn, model.state.value.step)
+        assertEquals("the fourth, and not one further for the notice that went along", 4, model.state.value.position)
         // Back from here skips the basics, which are set for good.
         assertTrue(model.state.value.canGoBack)
 
@@ -538,7 +538,7 @@ class OnboardingViewModelTest {
         }
         val model = OnboardingViewModel(
             api = refusing, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { current },
             uploader = PhotoUploader(refusing, s.api, clock, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),

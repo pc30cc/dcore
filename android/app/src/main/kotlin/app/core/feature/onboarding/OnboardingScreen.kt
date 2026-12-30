@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +43,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -63,10 +64,13 @@ import app.core.ui.theme.Space
 
 /**
  * Sign-up. The step comes from the server's account ([OnboardingPlan]), so
- * a person who stopped on another phone carries on where they were.
+ * a person who stopped on another phone carries on where they were; what they
+ * had typed here and not sent is still there ([SignUpDrafts]). The [guests]
+ * are the questions other parts of the app ask on the way, those whose switch
+ * is on.
  */
 @Composable
-fun OnboardingRoute() {
+fun OnboardingRoute(guests: List<SignUpGuest> = emptyList()) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val model: OnboardingViewModel = viewModel(
@@ -79,12 +83,13 @@ fun OnboardingRoute() {
                     legal = graph.legal,
                     clock = graph.clock,
                     diag = graph.diag,
-                    saved = createSavedStateHandle(),
+                    drafts = SignUpDrafts(graph.secureStore),
                     config = { graph.config.config.value },
                     uploader = graph.photoUploader,
                     photoCache = graph.photoCache,
                     notificationsAskable = { notificationsAskable(app) },
                     refreshConfig = { graph.config.refresh() },
+                    guests = guests.map { it.stop },
                 )
             }
         },
@@ -92,11 +97,16 @@ fun OnboardingRoute() {
     val state by model.state.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
 
+    // A guest's switch may change while sign-up is open.
+    val stops = guests.map { it.stop }
+    LaunchedEffect(stops) { model.guestsAre(stops) }
     // Back to the app (from the photo picker, the settings, another app): the account may have moved on.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh(quiet = true) }
+    // Out of it, maybe for good: nothing typed is lost.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.keepNow() }
     // The store's own age signal, where it has one (Play), once per install: under 18 ends the sign-up.
-    val host = androidx.activity.compose.LocalActivity.current
-    androidx.compose.runtime.LaunchedEffect(host) {
+    val host = LocalActivity.current
+    LaunchedEffect(host) {
         if (host != null && graph.ageCheck.minor(host)) graph.auth.ended(app.core.feature.auth.GateNotice.AccountClosed)
     }
     // Back from the first step leaves sign-up, after asking; from any other, the step before.
@@ -116,7 +126,7 @@ fun OnboardingRoute() {
             label = "signUp",
         ) { now ->
             when (now) {
-                SignUpPhase.Steps -> OnboardingSteps(state, model, back)
+                SignUpPhase.Steps -> OnboardingSteps(state, model, guests, back)
                 SignUpPhase.Failed -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
                 SignUpPhase.Done -> DoneStep(state, model, onLeave = { profile ->
                     model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
@@ -148,15 +158,22 @@ internal fun notificationsAskable(context: Context): Boolean =
 /** Sign-up as a whole: its steps (reading the account first), the account that could not be read, or the end of it. */
 private enum class SignUpPhase { Steps, Failed, Done }
 
-/** The steps, one after another in one frame; while the account is read, the frame with a step's shape in it. */
+/** The steps, one after another in one frame; while the account is read or sign-up is finished, the frame with a step's shape in it. */
 @Composable
-private fun OnboardingSteps(state: OnboardingUiState, model: OnboardingViewModel, back: () -> Unit) {
+internal fun OnboardingSteps(state: OnboardingUiState, model: OnboardingViewModel, guests: List<SignUpGuest>, back: () -> Unit) {
     val step = state.step.takeUnless { state.loading }
     val chrome = StepChrome(position = state.position, count = state.count, onBack = back)
-    SignUpPages(step, place = if (step == null) 0 else state.position) { current ->
+    val place = when {
+        step != null -> state.position
+        state.finishing -> state.count + 1
+        else -> 0
+    }
+    SignUpPages(step, place) { current ->
         CompositionLocalProvider(LocalStepChrome provides chrome) {
             when (current) {
-                null -> OnboardingLoading()
+                null -> OnboardingLoading(if (state.finishing) chrome else StepChrome(0, 0, back))
+                // One whose switch went off a moment ago is on its way out: its page has gone already.
+                is GuestStop -> guests.firstOrNull { it.stop == current }?.let { it.page { model.guestDone(it.stop.id) } }
                 OnboardingStep.Privacy -> PrivacyNoticeScreen(onBack = back, onAccept = model::acceptPrivacy, busy = state.busy)
                 OnboardingStep.Name -> NameStep(state, model, chrome)
                 OnboardingStep.BirthDate -> BirthDateStep(state, model, chrome)
@@ -181,11 +198,11 @@ data class StepChrome(
     val onBack: () -> Unit,
 )
 
-/** While the account is read: the shape of a step (an empty line, the title, two rows), not a spinner. */
+/** While the account is read: the shape of a step (the line as far as it is known, the title, two rows), not a spinner. */
 @Composable
-private fun OnboardingLoading() {
+private fun OnboardingLoading(steps: StepChrome) {
     val label = brandString(R.string.ui_loading)
-    FramedPage(PageTop(StepChrome(0, 0, onBack = {}), onBack = null, room = remember { PhotoRoom(ScrollState(0)) })) {
+    FramedPage(PageTop(steps, onBack = null, room = remember { PhotoRoom(ScrollState(0)) })) {
         // One node for TalkBack («در حال بارگذاری»): the shapes inside say nothing of their own.
         Column(
             Modifier

@@ -11,6 +11,7 @@ import app.core.model.PhotoStatus
 import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.net.ServerApi
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.serialization.Serializable
 
 /** Why a photo did not go up. */
 enum class UploadError { Offline, TooMany, Failed }
@@ -63,6 +64,10 @@ data class PhotosState(
 
     val enough: Boolean get() = usable >= min && !uploading
 }
+
+/** A picture on its way up: the [key] its copy on this phone goes by, the place it is for, and the id the server gave it once it was asked. */
+@Serializable
+data class WaitingPhoto(val key: String, val position: Int, val photoId: Id? = null)
 
 /** The positions and ordering rules of the grid, without I/O. */
 object PhotoGrid {
@@ -119,6 +124,28 @@ class PhotosController(
     fun sync(photos: List<OwnPhoto>) {
         server = photos.sortedBy { it.position }
         publish()
+    }
+
+    /** The pictures still on their way up, for [carryOn] should the app be closed meanwhile. */
+    fun waiting(): List<WaitingPhoto> = pending.values.map { WaitingPhoto(it.key, it.position, it.progress.photoId) }
+
+    /**
+     * Sends the pictures an earlier run of the app was still sending, from the
+     * copies it kept: not one the server has after all (only its answer was
+     * lost), nor one whose copy is gone.
+     */
+    fun carryOn(left: List<WaitingPhoto>) {
+        for ((key, position, photoId) in left) {
+            if (server.any { it.id == photoId }) cache.removeTemp(key)
+            val bytes = cache.temp(key)?.let { runCatching { it.readBytes() }.getOrNull() } ?: continue
+            if (key in pending || _state.value.free <= 0) continue
+            // A new picture never takes the name (and so the copy) of one of these.
+            localCounter = maxOf(localCounter, key.filter(Char::isDigit).toIntOrNull() ?: 0)
+            val entry = Pending(key, position, bytes, tile = PhotoTile.Uploading(key, position, 0f, cache.temp(key)))
+            pending[key] = entry
+            start(entry)
+            publish()
+        }
     }
 
     /** A prepared photo (cropped, compressed) to upload; refused when the grid is full. */

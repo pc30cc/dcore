@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -91,7 +90,7 @@ class PhotoGuideTest {
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, scope, Diag.Silent)
         return OnboardingViewModel(
             api = api, gate = gate, legal = legal, clock = Clock.System, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { SampleData.config("bazaar", "en", 1) },
             uploader = PhotoUploader(api, api, Clock.System, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),
