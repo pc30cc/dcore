@@ -4,7 +4,7 @@ import { fakeApi, pagesOfOpenPlace, planList, renderPanel, resetPanel } from './
 import { pagesOf, SEEDED_ROLES, signInRole } from './roles';
 
 /**
- * The revenue area in the menu: Purchases and Gifts, after
+ * The revenue area in the menu: Purchases and Gifts and corrections, after
  * the plans and store products in the money place, for every seeded role that
  * reads billing (finance, admin, the owner); hidden from the others, and
  * their addresses refused to them.
@@ -25,7 +25,7 @@ const api = () =>
   });
 
 describe('the revenue area in the navigation', () => {
-  it.each(READERS)('gives a %s Purchases and Gifts, after the store products', async (role) => {
+  it.each(READERS)('gives a %s Purchases and Gifts and corrections, after the store products', async (role) => {
     signInRole(role);
     renderPanel('/revenue/purchases', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Purchases' })).toBeTruthy();
