@@ -44,7 +44,7 @@ export const queueJobs = {
   system: ['heartbeat', 'origins-publish'],
   deck: ['refill', 'explore', 'preview', 'social'],
   photo: ['process', 'delete', 'voice-prompt-sweep'],
-  video: ['process', 'video-sweep'],
+  video: ['process', 'video-sweep', 'face-process', 'face-sweep'],
   account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep'],
   safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
   push: ['send'],

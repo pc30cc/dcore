@@ -50,6 +50,9 @@ export const pushTemplates = {
   // The app's words for an invite's reward (push_referral_reward_*): they name nobody.
   'push.referral.title': { en: 'Your invite worked', fa: 'دعوتت جواب داد', tr: 'Davetin işe yaradı' },
   'push.referral.body': { en: 'Someone joined with your invite. Your reward is in your wallet.', fa: 'یه نفر با دعوتت اومد. جایزه‌ات توی کیف پولته.', tr: 'Biri davetinle katıldı. Ödülün cüzdanında.' },
+  // A decided face check: neither what was looked at nor how it went (the app's screen tells).
+  'push.verification.title': { en: 'Your review is ready', fa: 'نتیجه‌ی بررسیت آماده‌ست', tr: 'İncelemenin sonucu hazır' },
+  'push.verification.body': { en: 'Open the app to see it.', fa: 'برای دیدنش بزن.', tr: 'Görmek için dokun.' },
   // The app's words for a wave received (push_social_wave_*): they name nobody.
   'push.social.wave.title': { en: 'Someone waved at you', fa: 'یه نفر برات دست تکون داد', tr: 'Biri sana el salladı' },
   'push.social.wave.body': { en: 'Wave back to start chatting.', fa: 'تو هم دست تکون بده تا گپ بزنید.', tr: 'Sohbet için sen de el salla.' },

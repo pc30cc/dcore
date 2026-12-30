@@ -40,8 +40,9 @@ export interface ExportAccountRow {
   /**
    * The document of the person's own data: account, profile, fields, prompts,
    * preferences, consents, conversations, purchases, `video` (its status,
-   * length and upload time; null without one), `social` (purposes as
-   * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
+   * length and upload time; null without one), `faceChecks` (each face check:
+   * its times, the movements asked, the length, how it ended; never its clip
+   * or who decided), `social` (purposes as bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
    * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
    * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
    * appeal), `blocks` (`name` null for an account deleted or purged) and
@@ -107,6 +108,10 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                  'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
                               'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
                              FROM profile_videos pv WHERE pv.user_id = u.id),
+                 'faceChecks', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                                   'startedAt', id_time(fc.id), 'sentAt', fc.submitted_at, 'decidedAt', fc.decided_at, 'prompts', to_jsonb(fc.prompts),
+                                   'durationMs', fc.duration_ms, 'status', fc.status, 'rejectReason', fc.reject_reason)) ORDER BY fc.id), '[]'::jsonb)
+                                  FROM verifications fc WHERE fc.user_id = u.id),
                  'social', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                'purposes', sp.purposes, 'line', sp.line, 'onMap', sp.on_map, 'updatedAt', sp.updated_at))
                               FROM social_profiles sp WHERE sp.user_id = u.id),

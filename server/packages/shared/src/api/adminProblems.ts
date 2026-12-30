@@ -57,6 +57,10 @@ export const adminConflictReasons = [
   'lifted',
   /** A rejected profile video is never approved again: its files are gone. */
   'files_gone',
+  /** The main photo a face check was sent with is no longer the approved main photo: the check lapsed. */
+  'photo_changed',
+  /** Nobody looked at the face check in time: its clip is deleted. */
+  'check_expired',
   // People
   /** The account is in onboarding, deleted or purged: its birth date and gender are not corrected. */
   'account_not_editable',

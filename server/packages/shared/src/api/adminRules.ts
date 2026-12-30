@@ -192,6 +192,10 @@ export const auditActions = [
   'photo.reject',
   'video.approve',
   'video.reject',
+  /** The clip of a face check watched (detail: the check's id, never where the clip is). */
+  'verification.view_clip',
+  'verification.approve',
+  'verification.reject',
   'report.view_chat',
   'report.listen_recording',
   'report.view_photo',

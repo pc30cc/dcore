@@ -12,7 +12,11 @@ import {
   reportResolution,
   requestStatus,
   textState,
+  verificationPrompt,
+  verificationRejectReason,
+  verificationStatus,
 } from '../codes.js';
+import { FACE_CHECK_PROMPTS } from '../faceCheck.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { adminIdSchema } from './admin.js';
 import { adminChatCallSchema } from './adminChats.js';
@@ -121,6 +125,71 @@ export const adminVideoDecisionSchema = z.object({
   sideEffects: sideEffectsSchema,
 });
 export type AdminVideoDecision = z.infer<typeof adminVideoDecisionSchema>;
+
+// ─── The face check queue ─────────────────────────────────────────────────
+
+export const adminFaceQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(12) });
+
+/**
+ * A face check waiting for a human, oldest first. The clip is never linked:
+ * its bytes come from `POST /v1/admin/moderation/faces/{id}/clip` (audited).
+ */
+export const adminQueueFaceSchema = z.object({
+  id: idSchema,
+  /** The movements asked, in this order. */
+  prompts: z.array(verificationPrompt.schema).length(FACE_CHECK_PROMPTS),
+  durationMs: z.number().int().nullable(),
+  sentAt: timeSchema,
+  /** When the clip is deleted though nobody looked. */
+  expiresAt: timeSchema,
+  /** The approved photos the clip is compared with, the main one first. */
+  photos: z.array(
+    z.object({
+      id: idSchema,
+      position: z.number().int().min(0).max(8),
+      width: z.number().int().nullable(),
+      height: z.number().int().nullable(),
+      /** 1080 px; absent without a CDN. */
+      url: httpUrl.optional(),
+      /** 320 px. */
+      thumbUrl: httpUrl.optional(),
+    }),
+  ),
+  /** The person's earlier checks that were sent, newest first (at most five). */
+  earlier: z.array(
+    z.object({
+      id: idSchema,
+      status: verificationStatus.schema,
+      reason: verificationRejectReason.schema.optional(),
+      sentAt: timeSchema.optional(),
+      decidedAt: timeSchema.optional(),
+    }),
+  ),
+  user: adminQueuePersonSchema,
+});
+export type AdminQueueFace = z.infer<typeof adminQueueFaceSchema>;
+export const adminFaceQueueSchema = pageSchema(adminQueueFaceSchema).extend({
+  /** Everyone waiting, and since when the first of them. */
+  waiting: z.number().int().nonnegative(),
+  oldestAt: timeSchema.optional(),
+});
+export type AdminFaceQueue = z.infer<typeof adminFaceQueueSchema>;
+
+/** `unreadable` is the worker's own code: an admin's no carries another (422 `wrong_reason`). */
+export const adminFaceRejectRequestSchema = z.strictObject({ reason: verificationRejectReason.schema });
+
+/**
+ * A decision is made once: a check decided meanwhile is a 409
+ * (`already_decided`), as one whose main photo changed since it was sent
+ * (`photo_changed`) or that nobody looked at in time (`check_expired`).
+ */
+export const adminFaceDecisionSchema = z.object({
+  check: z.object({ id: idSchema, status: verificationStatus.schema, reason: verificationRejectReason.schema.optional() }),
+  /** Whether this yes brought the person a super like. */
+  superLike: z.boolean(),
+  sideEffects: sideEffectsSchema,
+});
+export type AdminFaceDecision = z.infer<typeof adminFaceDecisionSchema>;
 
 // ─── The text queue ───────────────────────────────────────────────────────
 

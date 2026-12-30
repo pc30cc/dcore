@@ -4,6 +4,7 @@ import { EMERGENCY_COUNTRY_PATTERN, EMERGENCY_NUMBER_PATTERN, EMERGENCY_NUMBERS_
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
+import { FACE_CHECK_DEFAULT, faceCheckSwitchSchema } from './faceCheck.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
@@ -246,6 +247,7 @@ export const appConfigSchemas = {
   'chat.nudge': z.strictObject({ enabled: z.boolean(), afterHours: z.number().int().min(NUDGE_AFTER_HOURS.min).max(NUDGE_AFTER_HOURS.max) }),
   'requests.resend_after_days': positiveInt,
   'retention.deleted_account_days': z.number().int().min(1).max(365),
+  /** Read by nothing: a face check's clip follows `profile.face_check` `keep_days`. */
   'retention.verification_media_days': positiveInt,
   'retention.message_requests_days': positiveInt,
   'retention.unsent_body_hours': positiveInt,
@@ -443,6 +445,14 @@ export const appConfigSchemas = {
    * `maxSeconds` bounds an upload's length and cuts the re-encoded file.
    */
   'profile.video': profileVideoSwitchSchema.strict(),
+  /**
+   * The face check (`GET /v1/config` `verification`): off hides it and the
+   * "verified only" filter, and its routes answer as ones that do not exist
+   * (rows, badges and the clips' deletion stay); `keep_days` after it was
+   * sent a clip nobody looked at is deleted; `super_like`: the first yes
+   * also brings one.
+   */
+  'profile.face_check': faceCheckSwitchSchema.strict(),
 
   // support
   /**
@@ -492,6 +502,7 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
   'profile.links': PROFILE_LINKS_DEFAULT,
   'profile.video': PROFILE_VIDEO_DEFAULT,
+  'profile.face_check': FACE_CHECK_DEFAULT,
   'chat.nudge': CHAT_NUDGE_DEFAULT,
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,

@@ -40,6 +40,8 @@ import {
   profileVideoTicketSchema,
   restoredAccountSchema,
   reviewResubmitSchema,
+  verificationSchema,
+  verificationTicketSchema,
 } from './me.js';
 import { explorePageSchema, exploreTabsSchema } from './explore.js';
 import { photoCompletedSchema, photoUploadTicketSchema } from './photos.js';
@@ -105,6 +107,10 @@ export const responseSchemas = {
   'photo-complete': photoCompletedSchema,
   /** `POST /v1/me/video`: the upload ticket of a profile video. */
   'video-upload': profileVideoTicketSchema,
+  /** `POST /v1/me/verification`: the movements and the upload of a face check. */
+  'verification-start': verificationTicketSchema,
+  /** `GET /v1/me/verification` after a no, with the starts of the day used. */
+  verification: verificationSchema,
   deletion: deletionScheduledSchema,
   'deletion-preflight': deletionPreflightSchema,
   'public-deletion-start': publicDeletionChallengeSchema,
