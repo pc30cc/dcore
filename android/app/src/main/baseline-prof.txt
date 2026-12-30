@@ -1,0 +1,36 @@
+# What the phone compiles ahead of the first use, so the first day is as smooth
+# as the tenth: Cafe Bazaar gives an app no profile gathered from other
+# phones. The libraries bring their own rules (Compose, Coil, Media3...); these
+# are the app's own classes. H: hot, S: runs at the start, P: runs after it.
+
+# From the icon to the first tab.
+HSPLapp/core/*;->**(**)**
+HSPLapp/core/brand/**;->**(**)**
+HSPLapp/core/cache/**;->**(**)**
+HSPLapp/core/common/**;->**(**)**
+HSPLapp/core/i18n/**;->**(**)**
+HSPLapp/core/media/**;->**(**)**
+HSPLapp/core/model/**;->**(**)**
+HSPLapp/core/net/**;->**(**)**
+HSPLapp/core/storage/**;->**(**)**
+HSPLapp/core/sync/**;->**(**)**
+HSPLapp/core/template/**;->**(**)**
+HSPLapp/core/ui/**;->**(**)**
+HSPLapp/core/feature/deck/**;->**(**)**
+HSPLapp/core/feature/home/**;->**(**)**
+HSPLapp/core/feature/main/**;->**(**)**
+HSPLapp/core/feature/splash/**;->**(**)**
+
+# The other tabs and what opens from them.
+HPLapp/core/feature/card/**;->**(**)**
+HPLapp/core/feature/chat/**;->**(**)**
+HPLapp/core/feature/explore/**;->**(**)**
+HPLapp/core/feature/likes/**;->**(**)**
+HPLapp/core/feature/match/**;->**(**)**
+HPLapp/core/feature/paywall/**;->**(**)**
+HPLapp/core/feature/profile/**;->**(**)**
+HPLapp/core/feature/requests/**;->**(**)**
+HPLapp/core/feature/settings/**;->**(**)**
+HPLapp/core/realtime/**;->**(**)**
+
+Lapp/core/**;
