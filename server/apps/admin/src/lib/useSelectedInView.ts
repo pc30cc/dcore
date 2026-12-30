@@ -67,7 +67,10 @@ export function useSelectedInView(strip: RefObject<HTMLElement | null>, value: s
     };
     // A scroll event is dispatched after the scroll it reports: an offset the hook left is its own scroll.
     const moved = () => {
-      if (Math.abs(element.scrollLeft - settled) >= 1) detach();
+      const end = element.scrollWidth - element.clientWidth;
+      // Narrower names (a new face) leave no room for the offset, and the browser itself moves the strip to its new end (within the px it rounds): nobody's scroll.
+      if (Math.abs(settled) > end && Math.abs(element.scrollLeft) > end - 2) again();
+      else if (Math.abs(element.scrollLeft - settled) >= 1) detach();
     };
     const sizes = new ResizeObserver(again);
     for (const item of selected()?.parentElement?.children ?? []) sizes.observe(item);

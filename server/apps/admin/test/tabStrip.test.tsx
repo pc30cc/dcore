@@ -28,6 +28,8 @@ function rect(left: number, width: number): DOMRect {
 }
 
 const rtl = (el: Element) => el.closest('[dir]')?.getAttribute('dir') === 'rtl';
+/** How far a strip can be scrolled from its start. */
+const endOf = (strip: Element) => Math.max(0, 2 * PAD + strip.querySelectorAll(ITEM).length * tabWidth - VIEW);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 let scrollBy: Mock<(this: HTMLElement, options: ScrollToOptions) => void>;
@@ -49,9 +51,14 @@ beforeEach(() => {
     }
     return rect(0, 0);
   });
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+    return this.matches(STRIP) ? VIEW + endOf(this) : 0;
+  });
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+    return this.matches(STRIP) ? VIEW : 0;
+  });
   scrollBy = vi.fn(function (this: HTMLElement, options: ScrollToOptions) {
-    const count = this.querySelectorAll(ITEM).length;
-    const max = Math.max(0, 2 * PAD + count * tabWidth - VIEW);
+    const max = endOf(this);
     const next = this.scrollLeft + (options.left ?? 0);
     const tab = this.querySelector(ITEM);
     this.scrollLeft = tab && rtl(tab) ? clamp(next, -max, 0) : clamp(next, 0, max);
@@ -324,6 +331,22 @@ describe('the pages of a place on a phone', () => {
     act(() => resized.forEach((tell) => tell()));
     expectInStrip(link);
     expect(lastScroll()?.behavior).toBe('auto');
+  });
+
+  it('keep it in view when narrower names had the browser itself move the line, before the numbers arrived', async () => {
+    const { link, strip } = await open('fa');
+    const before = strip.scrollLeft;
+    // The panel's face arrives: every name is narrower, and the line ends before the offset it was at. A browser rounds the width up and the offset down.
+    act(() => {
+      tabWidth = 80;
+      strip.scrollLeft = -(endOf(strip) - 1);
+      fireEvent.scroll(strip);
+    });
+    expect(strip.scrollLeft).toBeGreaterThan(before);
+    tabWidth = 140;
+    expect(() => expectInStrip(link)).toThrow();
+    act(() => resized.forEach((tell) => tell()));
+    expectInStrip(link);
   });
 
   it('stay where a finger left them when the numbers arrive later', async () => {
