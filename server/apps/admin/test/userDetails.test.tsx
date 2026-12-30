@@ -259,9 +259,9 @@ describe('the details tab', () => {
     const base = details();
     const user = userEvent.setup();
     for (const [locale, tab, label, count, shown] of [
-      ['en', 'Details', 'Numbers they hide from', 3, '3'],
-      ['fa', 'جزئیات', 'پنهان از چند شماره', 3, '۳'],
-      ['tr', 'Ayrıntılar', 'Gizlendiği numara sayısı', 0, '0'],
+      ['en', 'Details', 'Hidden from people they know', 1, '1 number'],
+      ['fa', 'جزئیات', 'پنهان از آشناها', 3, '۳ شماره'],
+      ['tr', 'Ayrıntılar', 'Tanıdıklardan gizlenme', 0, '0 numara'],
     ] as const) {
       resetPanel();
       signInAs(moderatorAdmin);

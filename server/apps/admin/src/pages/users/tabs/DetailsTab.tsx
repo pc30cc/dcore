@@ -242,7 +242,7 @@ function SettingsRows({ settings }: { settings: Details['settings'] }) {
         <Switch on={settings.acceptCalls} />
       </Row>
       <Row label={t('details.settings.hiddenContacts')}>
-        <span className={settings.hiddenContacts > 0 ? 'tabular-nums' : 'text-muted-foreground tabular-nums'}>{formatNumber(settings.hiddenContacts, locale)}</span>
+        <span className={settings.hiddenContacts > 0 ? undefined : 'text-muted-foreground'}>{t('details.settings.hiddenNumbers', { count: settings.hiddenContacts })}</span>
       </Row>
     </Rows>
   );
