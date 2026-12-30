@@ -1013,7 +1013,7 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   onboarding_location_no_city: {"g":"onboarding","main":{"en":"No city found.","fa":"شهری پیدا نشد.","tr":"Şehir bulunamadı."}},
   onboarding_location_title: {"g":"onboarding","main":{"en":"Where are you?","fa":"کجایی؟","tr":"Neredesin?"}},
   onboarding_location_unavailable: {"g":"onboarding","main":{"en":"We couldn’t find you. Pick your city.","fa":"جات پیدا نشد. شهرت رو انتخاب کن.","tr":"Konumun bulunamadı. Şehrini seç."}},
-  onboarding_location_use: {"g":"onboarding","main":{"en":"Use my location","fa":"از جای من استفاده کن","tr":"Konumumu kullan"}},
+  onboarding_location_use: {"g":"onboarding","main":{"en":"Use my location","fa":"موقعیتم رو پیدا کن","tr":"Konumumu kullan"}},
   onboarding_locked: {"g":"onboarding","main":{"en":"This can’t be changed later.","fa":"بعداً عوض نمی‌شه.","tr":"Bu sonra değiştirilemez."}},
   onboarding_name_body: {"g":"onboarding","main":{"en":"This is the name others see.","fa":"همین اسم رو بقیه می‌بینن.","tr":"Diğerleri bu adı görür."}},
   onboarding_name_count: {"g":"onboarding","main":{"en":"%1$s/%2$s","fa":"%1$s / %2$s","tr":"%1$s/%2$s"}},

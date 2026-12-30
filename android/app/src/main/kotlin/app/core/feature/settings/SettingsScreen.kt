@@ -348,7 +348,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
     // Notifications switched on while the phone does not allow them (Android 13+): ask it too.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val close = { sheet = null }
-    // The phone's position for «از جای من استفاده کن»: undispatched, so the row shows the wait on this very tap; leaving
+    // The phone's position for «موقعیتم رو پیدا کن»: undispatched, so the row shows the wait on this very tap; leaving
     // the screen ends the request.
     val locate: () -> Unit = {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { model.place.locate { CoarseLocation.current(context.applicationContext) } }

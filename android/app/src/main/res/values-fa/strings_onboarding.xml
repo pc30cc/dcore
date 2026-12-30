@@ -123,7 +123,7 @@
 
     <string name="onboarding_location_title">کجایی؟</string>
     <string name="onboarding_location_body">فقط شهر و فاصله‌ی تقریبی دیده می‌شه.</string>
-    <string name="onboarding_location_use">از جای من استفاده کن</string>
+    <string name="onboarding_location_use">موقعیتم رو پیدا کن</string>
     <string name="onboarding_location_by_city">شهرم رو انتخاب می‌کنم</string>
     <string name="onboarding_location_city_title">کدوم شهر؟</string>
     <string name="onboarding_location_city_label">اسم شهر</string>

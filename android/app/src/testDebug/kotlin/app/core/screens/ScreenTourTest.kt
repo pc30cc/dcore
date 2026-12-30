@@ -104,6 +104,7 @@ import app.core.feature.call.CallHost
 import app.core.feature.call.CallPhase
 import app.core.feature.call.CallTags
 import app.core.feature.call.ProvideCallsToChat
+import app.core.feature.call.seen
 import app.core.feature.card.LocalOwnProfile
 import app.core.feature.chat.GIF_SEARCH_TAG as CHAT_GIF_SEARCH
 import app.core.feature.chat.GIF_TAG as CHAT_GIF
@@ -2158,6 +2159,7 @@ class ScreenTourTest {
         compose.waitForIdle()
         capture("call-incoming")
         waitFor(hasLabel(str(R.string.call_action_decline)) and hasClickAction(), unmerged = false)
+        compose.seen()
         compose.onAllNodes(hasLabel(str(R.string.call_action_decline)) and hasClickAction())[0].performClick()
         pump(10_000) { graph.calls.controller.session.value == null }
 
@@ -2503,6 +2505,7 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.call_status_incoming_video)), timeoutMs = 10_000)
         compose.waitForIdle()
         capture("m12-incoming-call")
+        compose.seen()
         compose.onNodeWithTag(CallTags.DECLINE).performClick()
         pump(10_000) { graph.calls.controller.session.value == null }
 
