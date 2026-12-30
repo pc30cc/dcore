@@ -23,8 +23,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -68,6 +72,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 
 /**
@@ -76,8 +81,9 @@ import java.util.Locale
  * Solar Hijri wheels, right to left, chosen only once a wheel moves, kept as
  * the wheel shows it after a drag and after the screen is made again in
  * another language; the location step with an area kept, and its button
- * given back when the step leaves while the phone looks; the height in
- * centimetres, and nothing while it is not set.
+ * given back when the step leaves while the phone looks; the questions that
+ * stand ready, the list of all of them and the answer that grows; the height
+ * in centimetres, and nothing while it is not set.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w411dp-h891dp")
@@ -364,6 +370,87 @@ class OnboardingStepsScreenTest {
     }
 
     @Test
+    fun aQuestionThatStandsReadyOpensForWritingAndTheOthersLeave() {
+        val model = answers()
+        // The first three written ones of the catalogue, each with its example; the voice's own is not among them.
+        compose.onNodeWithText(TRIP).assertExists()
+        compose.onNodeWithText(DAY).assertExists()
+        compose.onNodeWithText(BREAKFAST).assertExists()
+        compose.onNodeWithText("مثلاً: سه روز توی ماسوله", substring = true).assertExists()
+        compose.onNodeWithText("ادامه").assertIsNotEnabled()
+        compose.onNodeWithText(DAY).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(TRIP).assertDoesNotExist()
+        answer().assertIsFocused().performTextInput("صبح زود کوه")
+        assertEquals(listOf(PromptAnswer(2, "صبح زود کوه")), model.state.value.prompts)
+        compose.onNodeWithText("ادامه").assertIsEnabled()
+        // Taken away again, the first three are back.
+        compose.onNodeWithText("حذف").performClick()
+        compose.waitForIdle()
+        assertTrue(model.state.value.prompts.isEmpty())
+        compose.onNodeWithText(TRIP).assertExists()
+        assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    // The list is a window of its own: it speaks the phone's language.
+    @Test @Config(qualifiers = "+fa")
+    fun oneTapInTheListTakesAQuestionAndTheListLeaves() {
+        val model = answers()
+        model.promptAdded(1)
+        model.promptAnswered(1, "ماسوله")
+        compose.waitForIdle()
+        compose.onNodeWithText("یه سؤال دیگه").performScrollTo().performClick()
+        compose.waitForIdle()
+        val inList = hasAnyAncestor(isDialog())
+        // The one with an answer stands last and only says so; the others say how it could be answered.
+        compose.onNode(hasText(TRIP) and hasText("جواب دادی") and inList).performScrollTo().assertHasNoClickAction()
+        compose.onNode(hasText(OPINION) and hasText("مثلاً: چای از قهوه", substring = true) and inList).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf(1, 5), model.state.value.prompts.map { it.promptId })
+        answer().assertIsFocused()
+        // Another question in its place: the one that is there has the accent, the taken one's place goes to the new one.
+        compose.onNodeWithText("عوض کن").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText(BREAKFAST) and inList).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf(1, 4), model.state.value.prompts.map { it.promptId })
+    }
+
+    // With type as wide as it is on a phone, so that lines break.
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun anAnswerGrowsWithWhatIsWrittenAndItsRoomIsSaidOnlyNearTheEnd() {
+        val model = answers()
+        compose.onNodeWithText(TRIP).performClick()
+        compose.waitForIdle()
+        val empty = answer().fetchSemanticsNode().size.height
+        model.promptAnswered(1, "یه هفته کوه‌پیمایی ".repeat(5))
+        compose.waitForIdle()
+        assertTrue("it is higher with more lines", answer().fetchSemanticsNode().size.height > empty)
+        assertTrue(compose.onAllNodes(hasText("/ ۱۵۰", substring = true)).fetchSemanticsNodes().isEmpty())
+        model.promptAnswered(1, "ک".repeat(130))
+        compose.waitForIdle()
+        compose.onNodeWithText("۱۳۰ / ۱۵۰").assertExists()
+        // Past the limit nothing more goes in.
+        model.promptAnswered(1, "ک".repeat(160))
+        assertEquals(150, model.state.value.prompts.single().answer.length)
+    }
+
+    /** The answers' step in Persian, on its model. */
+    private fun answers(): OnboardingViewModel {
+        val model = model(locale = "fa")
+        persian {
+            val state by model.state.collectAsStateWithLifecycle()
+            PromptsStep(state, model, chrome)
+        }
+        compose.waitUntil(5_000) { model.state.value.config != null }
+        compose.waitForIdle()
+        return model
+    }
+
+    private fun answer() = compose.onNode(hasSetTextAction() and hasContentDescription("جوابت"))
+
+    @Test
     fun theHeightReadsInCentimetresAndShowsNothingWhileNotSet() {
         val model = model(locale = "fa")
         persian {
@@ -421,6 +508,13 @@ class OnboardingStepsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("عربی").assertIsEnabled()
         assertEquals(setOf(33, 32), model.state.value.fields[3]?.options)
+    }
+
+    private companion object {
+        const val TRIP = "بهترین سفری که رفتم…"
+        const val DAY = "یه روز عالی یعنی…"
+        const val BREAKFAST = "بهترین صبحونه…"
+        const val OPINION = "نظر غیرمحبوب من…"
     }
 
     private fun wheel(label: String) =

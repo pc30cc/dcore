@@ -396,7 +396,7 @@ class ScreenTourTest {
         SampleData.photosHeldInReview = emptySet()
         next()
 
-        // Prompts: two picked from the catalogue's sheet and answered; the sheet captured with one answered.
+        // Prompts: one of those that stand ready, then one from the whole list, each answered; the list captured with one answered.
         waitFor(hasText(str(R.string.onboarding_prompts_title)), timeoutMs = 20_000)
         capture("o09-prompts-empty")
         val prompts = catalog.prompts.filter { it.category != "voice" }
@@ -408,13 +408,13 @@ class ScreenTourTest {
         answers.forEachIndexed { index, answer ->
             // Activated as TalkBack would: Robolectric never finishes a touch ripple's exit (no render thread),
             // so a tap would leave it frozen on the row in the capture.
-            compose.onNodeWithText(str(R.string.onboarding_prompts_add)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-            waitFor(hasText(str(R.string.onboarding_prompts_pick)), timeoutMs = 10_000)
-            compose.waitForIdle()
-            compose.onNodeWithText(prompts[index].text).performClick()
-            compose.waitForIdle()
-            if (index == 1) captureWithSheet("o09b-prompts-pick")
-            compose.onNode(hasText(str(R.string.onboarding_prompts_choose)) and hasClickAction()).performClick()
+            if (index > 0) {
+                compose.onNodeWithText(str(R.string.onboarding_prompts_add)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                waitFor(hasText(str(R.string.onboarding_prompts_pick)), timeoutMs = 10_000)
+                compose.waitForIdle()
+                captureWithSheet("o09b-prompts-pick")
+            }
+            compose.onNodeWithText(prompts[index].text).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasSetTextAction() and hasContentDescription(str(R.string.onboarding_prompts_answer)), timeoutMs = 10_000)
             compose.onNode(hasSetTextAction() and hasContentDescription(str(R.string.onboarding_prompts_answer))).performTextInput(answer)
         }

@@ -174,21 +174,12 @@ internal fun SignUpHeaderBack(onBack: () -> Unit) {
 internal fun AnswerCard(label: String, about: String?, selected: Boolean, onClick: () -> Unit, lead: @Composable () -> Unit) {
     val t = AppTheme.template
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(SignUpLook.radius)
     val touch = remember { MutableInteractionSource() }
-    val pressed by touch.collectIsPressedAsState()
-    val scale = pressScale(pressed)
-    val chosen = animateFloatAsState(if (selected) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "chosen")
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SignUpLook.answer)
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
-            .clip(shape)
-            .answerGround(chosen::value)
+            .answerCard(selected, touch)
             .selectable(selected = selected, interactionSource = touch, indication = LocalIndication.current, role = Role.RadioButton) {
                 haptics(Touch.Select)
                 onClick()
@@ -204,6 +195,18 @@ internal fun AnswerCard(label: String, about: String?, selected: Boolean, onClic
         }
         AppRadio(selected, size = SignUpLook.radio)
     }
+}
+
+/** The card of something to choose: it gives under the finger ([touch]) and, once [chosen], takes the accent. */
+@Composable
+internal fun Modifier.answerCard(chosen: Boolean, touch: MutableInteractionSource): Modifier {
+    val pressed by touch.collectIsPressedAsState()
+    val scale = pressScale(pressed)
+    val share = animateFloatAsState(if (chosen) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "chosen")
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }.clip(RoundedCornerShape(SignUpLook.radius)).answerGround(share::value)
 }
 
 /** An answer's ground and frame, from the quiet ones to the accent's as it is [chosen] (0..1, read while drawing). */
