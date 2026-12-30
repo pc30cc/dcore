@@ -93,7 +93,6 @@ object AppIcons {
     /** A quarter turn to the left: the crop's rotate. */
     val Rotate: ImageVector by lazy { icon("rotate", line("M4,12a8,8 0 1,0 8,-8a8.7,8.7 0 0,0 -6,2.4L4,8.5"), line("M4,4v4.5h4.5")) }
     val Close: ImageVector by lazy { icon("close", line(CLOSE_A), line(CLOSE_B)) }
-    val CloseBold: ImageVector by lazy { weighted("closeBold", LINE_BOLD, line(CLOSE_A), line(CLOSE_B)) }
 
     /** The remove mark on a photo tile (16 dp): 2.4 units. */
     val CloseBold: ImageVector by lazy { weighted("closeBold", LINE_BOLD, line(CLOSE_A), line(CLOSE_B)) }
