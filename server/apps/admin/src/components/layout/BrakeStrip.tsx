@@ -59,9 +59,10 @@ export function BrakeStrip() {
             {said}
           </Link>
         ) : (
-          <span className="min-w-0 truncate font-semibold">{said}</span>
+          <span className={cn('font-semibold', one ? 'min-w-0 truncate' : 'shrink-0')}>{said}</span>
         )}
-        {one ? <Until brake={first} nowMs={nowMs} /> : <span className="min-w-0 truncate text-[0.8125rem] max-lg:sr-only">{namesOf(closed.map(({ id }) => id))(t, locale)}</span>}
+        {/* A phone leaves the names of several to the page behind the line, for who has that page. */}
+        {one ? <Until brake={first} nowMs={nowMs} /> : <span className={cn('min-w-0 truncate text-[0.8125rem]', reads && 'max-lg:sr-only')}>{namesOf(closed.map(({ id }) => id))(t, locale)}</span>}
       </p>
       {one && can(me, 'config.write') ? (
         <button type="button" disabled={busy} onClick={() => void open(first)} aria-label={t('brakes.open.for', { name: controlTitle(t, first.id) })} className={hand}>

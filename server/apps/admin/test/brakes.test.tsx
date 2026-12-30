@@ -344,6 +344,14 @@ describe('the red line on every page', () => {
     expect(within(strip()!).queryByRole('link')).toBeNull();
   });
 
+  it('names several to a helper on a phone too: the page that lists them is not theirs', async () => {
+    signInRole('support');
+    renderPanel(page, brakesApi({ 'open.sales': shut(HOUR), 'open.uploads': shut(null) }));
+    await waitFor(() => expect(strip()).not.toBeNull());
+    expect(strip()!.textContent).toContain('2 things are closed');
+    expect(within(strip()!).getByText('New photos and videos and Sales').className).not.toContain('sr-only');
+  });
+
   it('counts by the server’s clock on a phone whose own is ten minutes behind', async () => {
     const api = brakesApi({ 'open.sales': shut(HOUR) });
     const answered = new Date(EVENING).toISOString();

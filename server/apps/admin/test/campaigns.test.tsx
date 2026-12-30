@@ -858,7 +858,7 @@ describe('a scheduled or sent campaign', () => {
       'GET /v1/admin/stats/live': () => live({ queues: null, closed: [{ id: 'open.pushes' as const, until: null }] }),
     };
     const view = renderPanel('/growth/campaigns/5', api(answers));
-    const waits = (await screen.findByText('The brake is still closed. Open it first, then let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
+    const waits = (await screen.findByText('Sending is still closed. Once it is open again, let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
     expect(screen.queryByRole('button', { name: 'Let it go on' })).toBeNull();
     // Who sends the news reads no settings: the strip and the words say it, and no link leads into a refusal.
     expect(within(waits).queryByRole('link')).toBeNull();
@@ -866,7 +866,7 @@ describe('a scheduled or sent campaign', () => {
     resetPanel();
     signInAs(adminWith([...MARKETING, 'config.read'], ['custom']));
     renderPanel('/growth/campaigns/5', api(answers));
-    const again = (await screen.findByText('The brake is still closed. Open it first, then let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
+    const again = (await screen.findByText('Sending is still closed. Once it is open again, let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
     expect(within(again).getByRole('link', { name: 'To the brakes' }).getAttribute('href')).toBe('/control/brakes');
   });
 
@@ -879,7 +879,7 @@ describe('a scheduled or sent campaign', () => {
     renderPanel('/growth/campaigns/5', fake);
     await user.click(await screen.findByRole('button', { name: 'Let it go on' }));
     await user.click(alertDialog().getByRole('button', { name: 'Let it go on' }));
-    expect(await screen.findByText('The brake is still closed. Open it first.')).toBeTruthy();
+    expect(await screen.findByText('Sending is closed right now. Once it is open again, let the campaign go on.')).toBeTruthy();
   });
 
   it('says when nothing is measured yet', async () => {
