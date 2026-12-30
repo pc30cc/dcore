@@ -159,6 +159,27 @@ export const adminSignInPasskey = defineQuery(
   },
 );
 
+/**
+ * A passkey that answered for a session already open (the password asked
+ * again): its counter and its last use, nothing else. False when it changed
+ * since it was read, or the account is disabled.
+ */
+export const adminPasskeyUsed = defineQuery(
+  { name: 'adminPasskeys.used', statements: 1 },
+  async (db, input: { adminId: number; passkeyId: string; storedCount: number; newCount: number; backedUp: boolean }): Promise<boolean> => {
+    const row = await maybeOne<{ id: string }>(
+      db,
+      sql`UPDATE admin_passkeys p
+             SET sign_count = ${input.newCount}::bigint, last_used_at = now(), backed_up = ${input.backedUp}::boolean
+            FROM admin_users u
+           WHERE p.id = ${input.passkeyId}::bigint AND p.admin_id = ${input.adminId}::integer AND p.sign_count = ${input.storedCount}::bigint
+             AND u.id = p.admin_id AND u.disabled_at IS NULL
+          RETURNING p.id::text AS id`,
+    );
+    return row !== null;
+  },
+);
+
 // ─── One's own passkeys ────────────────────────────────────────────────────
 
 export interface AdminPasskeyRow {

@@ -29,7 +29,7 @@ import { ADMIN_PASSKEY_NAME_MAX } from './limits.js';
  * (base64url binary members).
  */
 
-export { ADMIN_PASSWORD_MAX, ADMIN_PASSWORD_MIN } from './limits.js';
+export { ADMIN_FRESH_MINUTES, ADMIN_PASSWORD_MAX, ADMIN_PASSWORD_MIN } from './limits.js';
 
 /** The largest admin id (admin_users.id is an integer column). */
 export const ADMIN_ID_MAX = 2_147_483_647;
@@ -216,6 +216,21 @@ export const adminPasskeySchema = z.object({
 export type AdminPasskey = z.infer<typeof adminPasskeySchema>;
 export const adminPasskeyListSchema = z.object({ items: z.array(adminPasskeySchema) });
 export type AdminPasskeyList = z.infer<typeof adminPasskeyListSchema>;
+
+// ─── The password given again ──────────────────────────────────────────────
+
+/**
+ * The writes of plans and prices want the password or a passkey given within
+ * the last {@link ADMIN_FRESH_MINUTES} minutes (signing in counts). Later
+ * they answer 403 `fresh_required`: the panel asks, sends the answer to
+ * `/v1/admin/auth/confirm` (or `/confirm/passkey/options`, then
+ * `/confirm/passkey`), and sends the refused request once more.
+ */
+export const adminConfirmRequestSchema = z.object({ password: adminPasswordInputSchema });
+export const adminConfirmPasskeyRequestSchema = z.object({ credential: adminPasskeyAssertionSchema });
+/** `until`: when it will be asked for again. */
+export const adminConfirmedSchema = z.object({ until: timeSchema });
+export type AdminConfirmed = z.infer<typeof adminConfirmedSchema>;
 
 export const adminLogoutRequestSchema = z.object({
   /** Every session of this admin, not only this one. */

@@ -195,6 +195,8 @@ export const adminForbiddenReasons = [
   // content
 
   // revenue
+  /** The password or a passkey was given too long ago (or never in this session): it is asked again, then the request is sent once more. */
+  'fresh_required',
 
   // growth
 

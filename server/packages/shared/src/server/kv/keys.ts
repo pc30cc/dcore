@@ -61,6 +61,10 @@ export function createKeys(prefix: string) {
     adminPasskeySignIn: (tokenHash: string) => k('adm', 'pks', tokenHash),
     /** The challenge of a passkey being added (kv-core, 5 min, single use; a newer one replaces it), by admin session. */
     adminPasskeyAdd: (sessionId: string) => k('adm', 'pka', sessionId),
+    /** When an admin session last gave the password or a passkey (kv-core, 10 min): the writes that ask for it again read it. */
+    adminFresh: (sessionId: string) => k('adm', 'fresh', sessionId),
+    /** The passkey challenge of giving it again (kv-core, 5 min, single use; a newer one replaces it), by admin session. */
+    adminPasskeyConfirm: (sessionId: string) => k('adm', 'pkc', sessionId),
     /** Admin logins from every address together (fixed window, kv-core). */
     adminLoginLimit: () => k('adm', 'rl', 'login'),
     deletionRequest: (token: string) => k('delreq', token),
