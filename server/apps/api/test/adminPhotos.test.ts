@@ -367,7 +367,8 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
 
       const first = await send('/v1/admin/moderation/texts?limit=2');
       expect(first.statusCode, first.body).toBe(200);
-      expect(statements(first)).toBe(1);
+      // The page, and how many wait since when.
+      expect(statements(first)).toBe(2);
       const page = adminTextQueueSchema.parse(first.json());
       expect(page.items.map((i) => i.user.id)).toEqual([profileOnly.publicUid, promptOnly.publicUid]);
       expect(page.items[0]).toMatchObject({ about: { text: 'I like tea', state: 'checking' }, job: null, prompts: [] });

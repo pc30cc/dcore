@@ -208,8 +208,29 @@ export type AdminFaceDecision = z.infer<typeof adminFaceDecisionSchema>;
 // ─── The text queue ───────────────────────────────────────────────────────
 
 export const adminTextQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(20) });
-/** People with texts waiting, by account: the shape the text decisions answer. */
-export const adminTextQueueSchema = pageSchema(adminTextItemSchema);
+
+/** Where a banned word stands in a text: `[start, end)`, counted as JavaScript counts a string. */
+const caughtRanges = z.array(z.tuple([z.number().int().min(0), z.number().int().positive()])).min(1);
+
+/** The words of the banned list in a person's waiting texts, for the reader's eye alone: nothing is decided by them. Absent where none is. */
+export const adminCaughtTextsSchema = z.object({
+  about: caughtRanges.optional(),
+  job: caughtRanges.optional(),
+  prompts: z.array(z.object({ position: z.number().int().min(0).max(2), ranges: caughtRanges })).optional(),
+  opener: caughtRanges.optional(),
+});
+export type AdminCaughtTexts = z.infer<typeof adminCaughtTextsSchema>;
+
+/** A person's texts in the queue: the shape the text decisions answer, with the words that were caught. */
+export const adminTextQueueItemSchema = adminTextItemSchema.extend({ caught: adminCaughtTextsSchema.optional() });
+export type AdminTextQueueItem = z.infer<typeof adminTextQueueItemSchema>;
+
+/** People with texts waiting, by account. */
+export const adminTextQueueSchema = pageSchema(adminTextQueueItemSchema).extend({
+  /** Everyone waiting, and since when the first of them, at least: a text waits since the last change of its profile or before. */
+  waiting: z.number().int().nonnegative(),
+  oldestAt: timeSchema.optional(),
+});
 
 // ─── Reports ──────────────────────────────────────────────────────────────
 

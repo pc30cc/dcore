@@ -229,6 +229,32 @@ export const adminTextQueue = defineQuery(
   },
 );
 
+/**
+ * Who has a text waiting and since when, from the same three review indexes,
+ * up to `cap` rows of each (a person may come more than once). A text has no
+ * time of its own: it waits at least since the profile, or the opening
+ * question, last changed.
+ */
+export function waitingTextsSql(cap: number): SqlFragment {
+  return sql`(SELECT p.user_id, p.updated_at AS at FROM profiles p
+               WHERE p.text_state = 1 AND (p.about IS NOT NULL OR p.job_title IS NOT NULL) ORDER BY p.user_id LIMIT ${cap}::integer)
+             UNION ALL
+             (SELECT pp.user_id, p.updated_at FROM profile_prompts pp JOIN profiles p ON p.user_id = pp.user_id
+               WHERE pp.status = 1 ORDER BY pp.user_id LIMIT ${cap}::integer)
+             UNION ALL
+             (SELECT o.user_id, o.updated_at FROM profile_openers o WHERE o.status = 1 ORDER BY o.user_id LIMIT ${cap}::integer)`;
+}
+
+/** How many people have a text waiting and since when, at least, the first of them (null: nobody). One statement. */
+export const adminTextsWaiting = defineQuery({ name: 'adminModeration.textsWaiting', statements: 1 }, async (db, cap: number): Promise<{ waiting: number; oldestAtMs: number | null }> => {
+  const row = await one<{ waiting: number; oldest: string | null }>(
+    db,
+    sql`SELECT count(DISTINCT t.user_id)::integer AS waiting, ${ms(sql`min(t.at)`)} AS oldest
+          FROM (${waitingTextsSql(cap)}) t JOIN users u ON u.id = t.user_id AND u.status NOT IN (7, 8)`,
+  );
+  return { waiting: row.waiting, oldestAtMs: row.oldest === null ? null : Number(row.oldest) };
+});
+
 // ─── Reports ──────────────────────────────────────────────────────────────
 
 export type AdminReportListView = 'queue' | 'mine' | 'unassigned' | 'resolved';

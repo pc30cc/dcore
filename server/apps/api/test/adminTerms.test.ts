@@ -113,6 +113,34 @@ describe('BannedTerms', () => {
     expect(any.severity('bir kelime', 'name', null)).toBe(3);
   });
 
+  it('says where in the text as written each kind of term stands, whatever was folded on the way', () => {
+    const marked = (term: string, matchKind: number, text: string) => terms(term, matchKind).marks(text, 'about').map(([from, to]) => text.slice(from, to));
+    expect(marked('تلگرام', 2, 'توی «تِلگرام» پیام بده، تلگرام!')).toEqual(['تِلگرام', 'تلگرام']);
+    expect(marked('تلگرام', 2, 'تلگرامی')).toEqual([]);
+    expect(marked('علي', 1, 'من عَلی‌ام، نه علیرضا')).toEqual(['عَلی', 'علی']);
+    expect(marked('0912', 1, 'زنگ بزن ۰۹۱۲۳۴۵')).toEqual(['۰۹۱۲']);
+    expect(marked('t\\.me/\\w+', 3, 'join  T\u200e.ME/channel now')).toEqual(['T\u200e.ME/channel']);
+    expect(marked('çok', 2, 'ÇOK güzel, çok!')).toEqual(['ÇOK', 'çok']);
+    expect(marked('nothing', 1, 'clean words')).toEqual([]);
+  });
+
+  it('marks what sends a text to a human, not what only asks its writer, and joins marks that meet', () => {
+    const list = new BannedTerms([
+      { id: 1, matchKind: 1, severity: 2, scope: 31, term: 'abc' },
+      { id: 2, matchKind: 1, severity: 3, scope: 31, term: 'cde' },
+      { id: 3, matchKind: 1, severity: 1, scope: 31, term: 'tea' },
+      { id: 4, matchKind: 1, severity: 3, scope: 1, term: 'zzz' },
+      // Bound to a language the reader of the queue may not know: still marked.
+      { id: 5, matchKind: 1, severity: 2, scope: 31, locale: 'tr', term: 'kahve' },
+    ]);
+    expect(list.marks('xabcdex tea zzz kahve', 'about')).toEqual([
+      [1, 6],
+      [16, 21],
+    ]);
+    // A text repeated a thousand times is marked where it starts, not a thousand times.
+    expect(list.marks('abc '.repeat(1_000), 'about').length).toBeLessThanOrEqual(20);
+  });
+
   it('folds digits for words too, and skips a stored pattern that no longer compiles', () => {
     expect(terms('0912', 1).severity('call ۰۹۱۲ now', 'messages', null)).toBe(3);
     const stored = new BannedTerms([
