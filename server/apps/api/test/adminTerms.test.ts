@@ -113,8 +113,9 @@ describe('BannedTerms', () => {
     expect(any.severity('bir kelime', 'name', null)).toBe(3);
   });
 
+  const marked = (term: string, matchKind: number, text: string) => terms(term, matchKind).marks(text, 'about').map(([from, to]) => text.slice(from, to));
+
   it('says where in the text as written each kind of term stands, whatever was folded on the way', () => {
-    const marked = (term: string, matchKind: number, text: string) => terms(term, matchKind).marks(text, 'about').map(([from, to]) => text.slice(from, to));
     expect(marked('تلگرام', 2, 'توی «تِلگرام» پیام بده، تلگرام!')).toEqual(['تِلگرام', 'تلگرام']);
     expect(marked('تلگرام', 2, 'تلگرامی')).toEqual([]);
     expect(marked('علي', 1, 'من عَلی‌ام، نه علیرضا')).toEqual(['عَلی', 'علی']);
@@ -122,6 +123,18 @@ describe('BannedTerms', () => {
     expect(marked('t\\.me/\\w+', 3, 'join  T\u200e.ME/channel now')).toEqual(['T\u200e.ME/channel']);
     expect(marked('çok', 2, 'ÇOK güzel, çok!')).toEqual(['ÇOK', 'çok']);
     expect(marked('nothing', 1, 'clean words')).toEqual([]);
+  });
+
+  it('marks a word whole that has something inside it nobody sees, and a half space still parts two words', () => {
+    for (const hidden of ['\u200d', '\u200b', '\u2060', '\u00ad', '\u200e', '\ufeff', '\u200c']) {
+      const word = `اینستا${hidden}گرام`;
+      const what = `U+${hidden.codePointAt(0)!.toString(16)}`;
+      expect(marked('اینستاگرام', 1, `بیا ${word}م`), what).toEqual([word]);
+      expect(marked('اینستاگرام', 2, `${word}: من`), what).toEqual([word]);
+    }
+    expect(marked('گرام', 2, 'صد\u200cگرام طلا')).toEqual(['گرام']);
+    expect(marked('دگر', 1, 'صد\u200cگرام طلا')).toEqual(['د\u200cگر']);
+    expect(marked('گرام', 2, 'اینستاگرام')).toEqual([]);
   });
 
   it('marks what sends a text to a human, not what only asks its writer, and joins marks that meet', () => {

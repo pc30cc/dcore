@@ -120,10 +120,14 @@ interface Traced {
   to: number[];
 }
 
+/** What does not show in a text: joiners, direction marks, the soft hyphen, the byte order mark. */
+const NOT_SHOWN = /\p{DI}/u;
+
 /**
  * `value` folded one character at a time, so that a place in the folded text
  * can be shown in the original. What `kept` does not know is a space, every
- * run of them one, none at the start; a mark over a letter belongs to it.
+ * run of them one, none at the start; a mark over a letter belongs to it,
+ * what does not show to nothing.
  */
 function trace(value: string, fold: (ch: string) => string, kept: RegExp): Traced {
   const out: Traced = { text: '', from: [], to: [] };
@@ -131,7 +135,7 @@ function trace(value: string, fold: (ch: string) => string, kept: RegExp): Trace
   for (const ch of value) {
     const end = at + ch.length;
     const folded = fold(ch);
-    if (folded === '' && out.to.length > 0) out.to[out.to.length - 1] = end;
+    if (folded === '' && out.to.length > 0 && !NOT_SHOWN.test(ch)) out.to[out.to.length - 1] = end;
     for (const letter of folded) {
       const put = kept.test(letter) ? letter : ' ';
       if (put === ' ' && (out.text === '' || out.text.endsWith(' '))) continue;
@@ -143,6 +147,20 @@ function trace(value: string, fold: (ch: string) => string, kept: RegExp): Trace
     at = end;
   }
   return out;
+}
+
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * What a word or a substring is looked for in: the text as it stands and,
+ * where something in it does not show, once more without that. A half space
+ * parts two words, and put inside one it hides it from no reader.
+ */
+function wordReadings(value: string): Traced[] {
+  const fold = (ch: string) => asciiDigits(foldLetters(ch));
+  const readings = [trace(value, fold, LETTER_OR_DIGIT)];
+  if (NOT_SHOWN.test(value)) readings.push(trace(value, (ch) => (NOT_SHOWN.test(ch) ? '' : fold(ch)), LETTER_OR_DIGIT));
+  return readings;
 }
 
 /** Every place `term` stands in the folded `text`, whole words only when asked. */
@@ -358,13 +376,13 @@ export class BannedTerms {
   marks(text: string, scope: TermScope): TextRange[] {
     const checked = text.slice(0, MAX_CHECKED);
     const bit = bannedTermScope.code(scope);
-    let words: Traced | undefined;
-    let plain: Traced | undefined;
+    let words: Traced[] | undefined;
+    let plain: Traced[] | undefined;
     const found: TextRange[] = [];
     for (const term of this.terms) {
       if ((term.scope & bit) === 0 || term.severity < 2) continue;
-      const seen = term.regex ? (plain ??= trace(checked, foldChar, /\S/u)) : (words ??= trace(checked, (ch) => asciiDigits(foldLetters(ch)), /[\p{L}\p{N}]/u));
-      for (const [start, end] of term.find(seen.text)) found.push([seen.from[start]!, seen.to[end - 1]!]);
+      for (const seen of term.regex ? (plain ??= [trace(checked, foldChar, /\S/u)]) : (words ??= wordReadings(checked)))
+        for (const [start, end] of term.find(seen.text)) found.push([seen.from[start]!, seen.to[end - 1]!]);
     }
     return joined(found);
   }
