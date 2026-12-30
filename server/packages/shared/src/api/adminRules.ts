@@ -184,6 +184,8 @@ export const auditActions = [
   'user.export',
   /** A download link of that copy handed out (detail: the export id, never the link). */
   'user.export_link',
+  /** The person's private chats opened for half an hour (detail: the complaint, the support request or the written reason). The row is the pass itself. */
+  'user.view_chats',
   // Moderation
   'text.approve',
   'text.reject',
@@ -197,6 +199,8 @@ export const auditActions = [
   'verification.view_clip',
   'verification.approve',
   'verification.reject',
+  /** The verified mark taken back from a person (detail: the record's id and the reason). */
+  'verification.revoke',
   'report.view_chat',
   'report.listen_recording',
   'report.view_photo',
@@ -249,6 +253,9 @@ export const auditActions = [
   'grant.revoke',
   'wallet.gift',
   'wallet.correct',
+  /** A gift to everybody a filter finds, begun (detail: the filter, what each gets, the people and the total) and stopped before its end. */
+  'gift.group',
+  'gift.group_stop',
 
   // growth
   'campaign.create',
@@ -289,11 +296,13 @@ export const auditActions = [
   'storage.held_restore',
 
   // support
+  'ticket.start',
   'ticket.reply',
   'ticket.note',
   'ticket.update',
   'support_reply.create',
   'support_reply.update',
+  'support_reply.order',
   'support_reply.delete',
   'support_tag.create',
   'support_tag.update',

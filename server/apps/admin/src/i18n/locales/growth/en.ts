@@ -621,7 +621,7 @@ export const en = {
   'social.plan.cancelled': 'Cancelled',
   'social.plan.ended': 'Ended',
   'social.plan.removed': 'Removed',
-  'social.plan.meta': 'Starts {start} · Going: {going}/{capacity} · Waiting: {pending} · Requests: {requests}',
+  'social.plan.meta': 'Starts {start}. Going: {going} of {capacity}. Requests: {requests}, waiting: {pending}.',
   'social.plan.removedFor': 'Removed by the team: {reason}',
   'social.plan.remove': 'Remove the plan',
   'social.plan.removedToast': 'Plan removed.',

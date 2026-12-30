@@ -608,7 +608,7 @@ export const tr = {
   'social.plan.cancelled': 'İptal edildi',
   'social.plan.ended': 'Bitti',
   'social.plan.removed': 'Kaldırıldı',
-  'social.plan.meta': 'Başlangıç {start} · Gelenler: {going}/{capacity} · Bekleyen: {pending} · İstekler: {requests}',
+  'social.plan.meta': 'Başlangıç {start}. Gelenler: {going}/{capacity}. İstekler: {requests}, bekleyen: {pending}.',
   'social.plan.removedFor': 'Ekip tarafından kaldırıldı: {reason}',
   'social.plan.remove': 'Planı kaldır',
   'social.plan.removedToast': 'Plan kaldırıldı.',

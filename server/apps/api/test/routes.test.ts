@@ -208,6 +208,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // §3.17 people: list, search, the user page and its tabs, sensitive views, actions, text decisions
   ['GET', '/v1/admin/users', '200', true],
   ['POST', '/v1/admin/users/search', '200', true],
+  ['GET', '/v1/admin/users/cities', '200', true],
   ['GET', '/v1/admin/users/{id}', '200', true],
   ['GET', '/v1/admin/users/{id}/photos', '200', true],
   ['GET', '/v1/admin/users/{id}/video', '200', true],
@@ -224,6 +225,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/users/{id}/chats', '200', true],
   ['GET', '/v1/admin/users/{id}/chats/{conversationId}', '200', true],
   ['GET', '/v1/admin/users/{id}/chat-requests', '200', true],
+  ['GET', '/v1/admin/users/{id}/chats/pass', '200', true],
+  ['POST', '/v1/admin/users/{id}/chats/pass', '201', true],
   ['POST', '/v1/admin/users/{id}/reveal-phone', '200', true],
   ['POST', '/v1/admin/users/{id}/test-account', '200', true],
   ['POST', '/v1/admin/users/{id}/warn', '200', true],
@@ -236,6 +239,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PATCH', '/v1/admin/users/{id}/profile', '200', true],
   ['PATCH', '/v1/admin/users/{id}/basics', '200', true],
   ['POST', '/v1/admin/users/{id}/links/clear', '200', true],
+  ['POST', '/v1/admin/users/{id}/verified/revoke', '200', true],
   ['POST', '/v1/admin/users/{id}/export', '202', true],
   ['GET', '/v1/admin/users/{id}/export', '200', true],
   // The same action on several people at once
@@ -244,6 +248,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/users/bulk/ban', '200', true],
   ['POST', '/v1/admin/users/bulk/shadowban', '200', true],
   ['POST', '/v1/admin/users/bulk/revoke-sessions', '200', true],
+  ['POST', '/v1/admin/users/bulk/gift', '200', true],
   ['POST', '/v1/admin/moderation/texts/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/texts/{id}/reject', '200', true],
   ['GET', '/v1/admin/moderation/reasons', '200', true],
@@ -337,6 +342,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/grants', '201', true],
   ['DELETE', '/v1/admin/grants/{id}', '200', true],
   ['POST', '/v1/admin/users/{id}/wallet-adjust', '201', true],
+  ['POST', '/v1/admin/users/{id}/gift', '201', true],
+  ['GET', '/v1/admin/gifts/preview', '200', true],
+  ['POST', '/v1/admin/gifts', '201', true],
+  ['GET', '/v1/admin/gifts', '200', true],
+  ['POST', '/v1/admin/gifts/{id}/stop', '200', true],
   ['GET', '/v1/admin/wallet-adjustments', '200', true],
 
   // growth
@@ -449,15 +459,18 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // support
   ['GET', '/v1/admin/tickets', '200', true],
+  ['POST', '/v1/admin/tickets/search', '200', true],
   ['GET', '/v1/admin/tickets/{id}', '200', true],
   ['PATCH', '/v1/admin/tickets/{id}', '200', true],
   ['GET', '/v1/admin/tickets/{id}/messages', '200', true],
   ['POST', '/v1/admin/tickets/{id}/messages', '201', true],
   ['GET', '/v1/admin/users/{id}/tickets', '200', true],
+  ['POST', '/v1/admin/users/{id}/tickets', '201', true],
   ['GET', '/v1/admin/support/settings', '200', true],
   ['PUT', '/v1/admin/support/settings', '200', true],
   ['GET', '/v1/admin/support/replies', '200', true],
   ['POST', '/v1/admin/support/replies', '201', true],
+  ['PUT', '/v1/admin/support/replies/order', '200', true],
   ['PATCH', '/v1/admin/support/replies/{id}', '200', true],
   ['DELETE', '/v1/admin/support/replies/{id}', '204', false],
   ['GET', '/v1/admin/support/tags', '200', true],

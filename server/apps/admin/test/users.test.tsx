@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { endOf, penaltyBody, penaltyProblems, personLocale, prefilledMessage } from '../src/lib/users';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
-import { MODERATOR, moderatorAdmin, reasons, summary } from './userFixtures';
+import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
+import { MODERATOR, moderatorAdmin, person, readOnlyAdmin, reasons, summary } from './userFixtures';
 
 beforeEach(() => {
   resetPanel();
@@ -54,31 +54,91 @@ describe('user rules', () => {
 });
 
 describe('the users page', () => {
-  const people = [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi', shadowbanned: true }), summary('bbbbbbbbbbbbb', { name: 'علی رضایی', status: 'banned', test: true })];
+  const people = [
+    person('aaaaaaaaaaaaa', { name: 'Sara Ahmadi', shadowbanned: true, age: 31, plan: { key: 'plus', names: { en: 'Plus', fa: 'پلاس' }, until: '2027-01-20T10:00:00.000Z', renews: true } }),
+    person('bbbbbbbbbbbbb', { name: 'علی رضایی', status: 'banned', test: true, gender: 'man', city: null }),
+  ];
+  const chips = () => within(screen.getByRole('group', { name: 'Make the list smaller' }));
+  const search = () => within(screen.getByRole('search'));
 
-  it('lists people, loads more with the cursor, and writes the filter into the URL', async () => {
+  it('says of each person who they are, where they live, their plan and how they stand, and loads more with the cursor', async () => {
     const api = fakeApi({
-      'GET /v1/admin/users': (call) =>
-        call.query['cursor'] === 'c2' ? { items: [summary('ccccccccccccc', { name: 'Zeynep Kaya' })], nextCursor: null } : { items: call.query['filter'] === 'banned' ? [people[1]] : people, nextCursor: 'c2' },
+      'GET /v1/admin/users': (call) => (call.query['cursor'] === 'c2' ? { items: [person('ccccccccccccc', { name: 'Zeynep Kaya' })], nextCursor: null } : { items: people, nextCursor: 'c2' }),
     });
     const user = userEvent.setup();
-    const { router } = renderPanel('/users', api);
-    expect(await screen.findByText('Sara Ahmadi')).toBeTruthy();
-    expect(screen.getByText('علی رضایی')).toBeTruthy();
-    expect(screen.getAllByText('Shadowbanned').length).toBeGreaterThan(0);
-    expect(screen.getByText('Test account')).toBeTruthy();
+    renderPanel('/users', api);
+    const row = (await screen.findByText('Sara Ahmadi')).closest('li')!;
+    expect(row.textContent).toContain('age 31 · Woman');
+    expect(within(row).getByText('Plus')).toBeTruthy();
+    expect(within(row).getAllByText('Shiraz').length).toBeGreaterThan(0);
+    expect(within(row).getByText('Hidden')).toBeTruthy();
+    const second = screen.getByText('علی رضایی').closest('li')!;
+    // Where nobody's city is known nothing is said: the country is the same word for everybody.
+    expect(within(second).queryByText('Iran')).toBeNull();
+    expect(within(second).getByText('Banned')).toBeTruthy();
+    expect(within(second).getByRole('img', { name: 'Test account' })).toBeTruthy();
+    expect(within(second).getByText('No plan')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Zeynep Kaya')).toBeTruthy();
     const cursors = api.of('GET /v1/admin/users').map((c) => c.query['cursor'] ?? null);
     expect(cursors[0]).toBeNull();
     expect(cursors.at(-1)).toBe('c2');
-    // The filters are the tabs of the list's card.
-    await user.click(within(screen.getByRole('tablist', { name: 'Show' })).getByRole('tab', { name: 'Banned' }));
-    await waitFor(() => expect(router.state.location.search).toBe('?filter=banned'));
-    await waitFor(() => expect(api.of('GET /v1/admin/users').at(-1)?.query).toEqual({ filter: 'banned', limit: '20' }));
   });
 
-  it('searches with the text in the body only, never in the URL, and goes back to the list', async () => {
+  it('keeps what is chosen in the address, as many chips as one likes, and gives everybody back at once', async () => {
+    const api = fakeApi({
+      'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),
+      'GET /v1/admin/users/cities': () => ({
+        items: [
+          { id: 112931, name: { en: 'Tehran', fa: 'تهران' }, people: 40 },
+          { id: 115019, name: { en: 'Shiraz', fa: 'شیراز' }, people: 12 },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/users', api);
+    await screen.findByText('Sara Ahmadi');
+    // The cities are asked for only when one is wanted.
+    expect(api.of('GET /v1/admin/users/cities')).toHaveLength(0);
+    await user.click(chips().getByRole('button', { name: 'City' }));
+    const picker = await screen.findByRole('dialog', { name: 'Which city?' });
+    await user.type(within(picker).getByRole('textbox', { name: 'Name of the city' }), 'شیر');
+    await waitFor(() => expect(within(picker).queryByText('Tehran')).toBeNull());
+    await user.click(await within(picker).findByRole('button', { name: /Shiraz/ }));
+    await waitFor(() => expect(router.state.location.search).toBe('?city=115019'));
+    await user.click(chips().getByRole('button', { name: 'Women' }));
+    await user.click(chips().getByRole('button', { name: 'New this week' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?city=115019&gender=woman&new=1'));
+    expect(chips().getByRole('button', { name: 'Women' }).getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(api.of('GET /v1/admin/users').at(-1)?.query).toEqual({ city: '115019', gender: 'woman', new: '1', limit: '20' }));
+    // A state of the account is one of a few, behind its own chip.
+    await user.click(chips().getByRole('button', { name: 'Account state' }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Banned' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?city=115019&gender=woman&new=1&filter=banned'));
+    // Women and men are one question: the other answer takes the first one's place, a second press takes it back.
+    await user.click(chips().getByRole('button', { name: 'Men' }));
+    await waitFor(() => expect(router.state.location.search).toContain('gender=man'));
+    await user.click(chips().getByRole('button', { name: 'Men' }));
+    await waitFor(() => expect(router.state.location.search).not.toContain('gender'));
+    await user.click(chips().getByRole('button', { name: 'Show everybody' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('shows and asks only what the role may ask, whatever the address says', async () => {
+    signInAs(readOnlyAdmin);
+    const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });
+    const user = userEvent.setup();
+    renderPanel('/users?filter=shadowbanned&complaint=1&gender=woman', api);
+    await screen.findByText('Sara Ahmadi');
+    // Every read, however often: the API would refuse the two others.
+    expect(api.of('GET /v1/admin/users').every((c) => JSON.stringify(c.query) === JSON.stringify({ gender: 'woman', limit: '20' }))).toBe(true);
+    expect(chips().queryByRole('button', { name: 'Complained about' })).toBeNull();
+    await user.click(chips().getByRole('button', { name: 'Account state' }));
+    await screen.findByRole('menuitemcheckbox', { name: 'Banned' });
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Hidden' })).toBeNull();
+  });
+
+  it('searches with the text in the body only, never in the URL nor in the browser’s storage, and goes back to the list', async () => {
     const api = fakeApi({
       'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),
       'POST /v1/admin/users/search': () => ({ items: [{ ...people[0]!, matchedBy: 'phone' }] }),
@@ -87,20 +147,78 @@ describe('the users page', () => {
     const { router } = renderPanel('/users', api);
     await screen.findByText('علی رضایی');
     // A plain text box in a search form: no browser clear button beside the panel's own.
-    const box = within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' });
+    const box = search().getByRole('textbox', { name: 'Search' });
     expect(box.getAttribute('type')).toBe('text');
-    await user.type(box, '+98 912 123 4567');
-    await user.click(screen.getByRole('button', { name: 'Search' }));
-    expect(await screen.findByText('by phone')).toBeTruthy();
+    await user.type(box, '+98 ۹۱۲ 123 4567');
+    await user.click(search().getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('by phone number')).toBeTruthy();
+    expect(screen.getByText('1 person found').getAttribute('role')).toBe('status');
     expect(screen.queryByText('علی رضایی')).toBeNull();
-    expect(api.of('POST /v1/admin/users/search')[0]?.body).toEqual({ q: '+98 912 123 4567' });
+    // Persian digits are the same number.
+    expect(api.of('POST /v1/admin/users/search').map((c) => c.body)).toEqual([{ q: '+98 912 123 4567' }]);
     expect(router.state.location.pathname + router.state.location.search).toBe('/users');
-    expect(api.calls.every((c) => !JSON.stringify(c.query).includes('912'))).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(JSON.stringify(router.state.location.state ?? null)).not.toContain('912');
+    expect(api.calls.every((c) => !JSON.stringify([c.path, c.query]).includes('912'))).toBe(true);
+    expect(JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }])).not.toMatch(/912|۹۱۲|Sara/);
+    await user.click(search().getByRole('button', { name: 'Clear search' }));
     expect(await screen.findByText('علی رضایی')).toBeTruthy();
   });
 
-  it('keeps the filters still while a search answers, and gives them back after the search is cleared', async () => {
+  it('takes a long number for a handset first, for a role that sees linked accounts, else for an order', async () => {
+    const handset = '127439204257382506';
+    const found = { ...person('ccccccccccccc', { name: 'Zeynep Kaya' }), matchedBy: 'device', device: { id: handset, lastUsedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() } };
+    const handlers = { 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }), 'POST /v1/admin/users/search': (call: Call) => ({ items: (call.body as { by?: string }).by === 'device' ? [found] : [] }) };
+    const api = fakeApi(handlers);
+    const user = userEvent.setup();
+    const { unmount } = renderPanel('/users', api);
+    await screen.findByText('Sara Ahmadi');
+    await user.type(search().getByRole('textbox'), `${handset}{Enter}`);
+    expect(await screen.findByText('Zeynep Kaya')).toBeTruthy();
+    expect(screen.getByText('Last used this handset: 3 hours ago')).toBeTruthy();
+    expect(api.of('POST /v1/admin/users/search').map((c) => c.body)).toEqual([{ q: handset, by: 'device' }]);
+    unmount();
+    resetPanel();
+    signInAs(readOnlyAdmin);
+    const reader = fakeApi(handlers);
+    renderPanel('/users', reader);
+    await screen.findByText('Sara Ahmadi');
+    await user.type(search().getByRole('textbox'), `${handset}{Enter}`);
+    expect(await screen.findByText('Nobody found')).toBeTruthy();
+    expect(reader.of('POST /v1/admin/users/search').map((c) => c.body)).toEqual([{ q: handset }]);
+  });
+
+  it('looks up once what a visit brings with it, and keeps it out of the address and the history', async () => {
+    const api = fakeApi({
+      'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),
+      'POST /v1/admin/users/search': () => ({ items: [{ ...people[0]!, matchedBy: 'phone' }] }),
+    });
+    const { router } = renderPanel('/users?gender=woman', api);
+    await screen.findByText('علی رضایی');
+    await act(() => router.navigate('/users?gender=woman', { state: { search: '+989121234567' } }));
+    expect(await screen.findByText('by phone number')).toBeTruthy();
+    expect(search().getByRole<HTMLInputElement>('textbox').value).toBe('+989121234567');
+    expect(api.of('POST /v1/admin/users/search')).toHaveLength(1);
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+    expect(router.state.location.search).toBe('?gender=woman');
+  });
+
+  it('moves no chip when the first one is pressed: what gives everybody back is always there', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) }));
+    await screen.findByText('Sara Ahmadi');
+    const order = () => chips().getAllByRole('button').map((chip) => chip.textContent);
+    const all = () => chips().getByRole('button', { name: 'Show everybody' });
+    const before = order();
+    expect(all().getAttribute('aria-pressed')).toBe('true');
+    await user.click(chips().getByRole('button', { name: 'Women' }));
+    expect(order()).toEqual(before);
+    expect(all().getAttribute('aria-pressed')).toBe('false');
+    await user.click(all());
+    expect(order()).toEqual(before);
+    expect(all().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps the chips still while a search answers, and gives them back after the search is cleared', async () => {
     const api = fakeApi({
       'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),
       'POST /v1/admin/users/search': () => ({ items: [people[0]!] }),
@@ -108,25 +226,35 @@ describe('the users page', () => {
     const user = userEvent.setup();
     renderPanel('/users', api);
     await screen.findByText('علی رضایی');
-    await user.type(within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' }), 'Sara');
-    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.type(search().getByRole('textbox', { name: 'Search' }), 'Sara');
+    await user.click(search().getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(screen.queryByText('علی رضایی')).toBeNull());
-    expect(screen.getByRole('tab', { name: 'Banned' }).hasAttribute('disabled')).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(chips().getByRole<HTMLButtonElement>('button', { name: 'Women' }).disabled).toBe(true);
+    await user.click(search().getByRole('button', { name: 'Clear search' }));
     expect(await screen.findByText('علی رضایی')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Banned' }).hasAttribute('disabled')).toBe(false);
+    expect(chips().getByRole<HTMLButtonElement>('button', { name: 'Women' }).disabled).toBe(false);
   });
 
-  it('shows only the error when the list fails to load, never “No people.” under it', async () => {
+  it('shows only the error when the list fails to load, never “Nobody yet” under it', async () => {
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => problem(503, 'service_unavailable') }));
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.queryByText('No people.')).toBeNull();
+    expect(screen.queryByText('Nobody yet')).toBeNull();
   });
 
-  it('names countries in the panel’s language', async () => {
-    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [summary('aaaaaaaaaaaaa', { country: 'TR' })], nextCursor: null }) }));
-    expect(await screen.findByText('Türkiye')).toBeTruthy();
-    expect(screen.queryByText('TR')).toBeNull();
+  it('offers everybody again when nobody fits what is chosen', async () => {
+    const api = fakeApi({ 'GET /v1/admin/users': (call) => ({ items: call.query['plan'] ? [] : people, nextCursor: null }) });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/users?plan=1', api);
+    await screen.findByText('Nobody fits all of these');
+    await user.click(within(screen.getByRole('main')).getAllByRole('button', { name: 'Show everybody' }).at(-1)!);
+    expect(await screen.findByText('Sara Ahmadi')).toBeTruthy();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('names cities in the panel’s language, and never a code', async () => {
+    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [person('aaaaaaaaaaaaa', { country: 'TR' })], nextCursor: null }) }), { locale: 'tr' });
+    expect((await screen.findAllByText('Şiraz')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^(TR|Shiraz)$/)).toBeNull();
   });
 
   it('opens a person’s page from a row', async () => {
@@ -150,7 +278,7 @@ describe('the users page', () => {
   it('shows the navigation item to a role that reads users', async () => {
     signInAs(adminWith(MODERATOR, ['moderator']));
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [], nextCursor: null }) }));
-    expect(await screen.findByText('No people.')).toBeTruthy();
+    expect(await screen.findByText('Nobody yet')).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /People/ })).toBeTruthy();
   });
 
@@ -158,25 +286,28 @@ describe('the users page', () => {
     const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });
     renderPanel('/users', api, { locale: 'fa' });
     expect(await screen.findByRole('heading', { name: 'آدم‌ها' })).toBeTruthy();
-    expect(await screen.findByText('علی رضایی')).toBeTruthy();
+    const row = (await screen.findByText('Sara Ahmadi')).closest('li')!;
     expect(document.documentElement.dir).toBe('rtl');
-    expect(screen.getAllByText('پنهان‌شده (بی‌صدا)').length).toBeGreaterThan(0);
-    expect(screen.getByText('حساب آزمایشی')).toBeTruthy();
-    expect(screen.getAllByText('مسدود').length).toBe(2);
+    expect(row.textContent).toContain('۳۱ ساله، زن');
+    expect(within(row).getByText('پنهان')).toBeTruthy();
+    expect(within(row).getByText('پلاس')).toBeTruthy();
+    const second = screen.getByText('علی رضایی').closest('li')!;
+    expect(within(second).getByRole('img', { name: 'آزمایشی' })).toBeTruthy();
+    expect(within(second).getByText('برای همیشه بیرون')).toBeTruthy();
   });
 
   it('speaks Turkish', async () => {
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) }), { locale: 'tr' });
-    expect(await screen.findByRole('heading', { name: 'Kullanıcılar' })).toBeTruthy();
-    expect(await screen.findByText('Sara Ahmadi')).toBeTruthy();
-    expect(screen.getAllByText('Gölge yasaklı').length).toBeGreaterThan(0);
-    expect(screen.getByText('Test hesabı')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Kişiler' })).toBeTruthy();
+    const row = (await screen.findByText('Sara Ahmadi')).closest('li')!;
+    expect(within(row).getByText('Gizli')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Test hesabı' })).toBeTruthy();
   });
 });
 
 describe('the users page: keys', () => {
   const people = [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi' }), summary('bbbbbbbbbbbbb', { name: 'Leo Brandt' }), summary('ccccccccccccc', { name: 'Zeynep Kaya' })];
-  const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+  const rowOf = (name: string) => screen.getByText(name).closest('li')!;
 
   it('moves through the rows with J and K, marks the row reached and opens it with Enter', async () => {
     const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });

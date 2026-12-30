@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { CornerDownLeft, Search, UserSearch } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { controlIcons } from '@/components/control/icons';
 import { Avatar } from '@/components/UserRef';
@@ -10,17 +10,20 @@ import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/useI18n';
 import { useReturnFocus } from '@/lib/dialogFocus';
 import { joinFacts } from '@/lib/format';
+import { useRecentPeople } from '@/lib/recentPeople';
 import { entriesOf, find, usePeople, type Found } from '@/lib/search';
 import type { Place } from '@/lib/sections';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { cityName, personFacts } from '@/lib/who';
 
 /**
  * Ctrl+K (⌘K on a Mac) from anywhere, or the search in the top bar: one
  * field that finds a page, a control of the app or a person, by the words
- * people use for them. The arrow keys move, Enter opens, Escape closes
- * (focus goes back where it was). A polite status says how many were found.
+ * people use for them; before a word is typed, the people opened last and
+ * every page. The arrow keys move, Enter opens, Escape closes (focus goes
+ * back where it was). A polite status says how many were found.
  */
 export function CommandPalette({ open, onOpenChange, places }: { open: boolean; onOpenChange: (open: boolean) => void; places: readonly Place[] }) {
   return (
@@ -54,17 +57,20 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
   const typed = query.trim();
   const entries = useMemo(() => entriesOf(places, t, can(me, 'config.read'), can(me, 'config.write')), [places, t, me]);
   const people = usePeople(query, readsPeople);
+  const recent = useRecentPeople(readsPeople && typed === '');
   const shown = useMemo<Found[]>(() => {
     const known = find(entries, query);
-    if (typed === '') return known;
+    if (typed === '') return [...recent.map((user): Found => ({ kind: 'person', key: `person-${user.id}`, user: { ...user, matchedBy: 'id' } })), ...known];
     return [
       ...known.slice(0, MOST),
       ...people.map((user): Found => ({ kind: 'person', key: `person-${user.id}`, user })),
       ...(readsPeople ? [{ kind: 'people', key: 'people', query: typed } as const] : []),
     ];
-  }, [entries, query, typed, people, readsPeople]);
+  }, [entries, query, typed, people, recent, readsPeople]);
   // The way to the people's page is not something found.
   const found = shown.filter((it) => it.kind !== 'people').length;
+  // A number (a phone, an order) is looked for on the people's page alone: nobody has looked yet, so it is not said to match nothing.
+  const unasked = found === 0 && readsPeople && /\p{N}/u.test(typed);
   const current = Math.min(active, Math.max(0, shown.length - 1));
 
   const go = (it: Found | undefined) => {
@@ -79,7 +85,7 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
 
   const move = (index: number) => {
     setActive(index);
-    list.current?.children[index]?.scrollIntoView?.({ block: 'nearest' });
+    list.current?.querySelectorAll('[role="option"]')[index]?.scrollIntoView?.({ block: 'nearest' });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -125,22 +131,28 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
       </div>
       <div className="overflow-y-auto">
         {/* Read out as the query changes: the count while something matches (for a screen reader only), the "nothing" line when nothing does. */}
-        <p role="status" className={found === 0 ? 'px-4 pt-5 pb-2 text-sm text-muted-foreground' : 'sr-only'}>
-          {found === 0 ? t('palette.empty', { query: typed }) : t('palette.found', { count: found })}
+        <p role="status" className={found === 0 && !unasked ? 'px-4 pt-5 pb-2 text-sm text-muted-foreground' : 'sr-only'}>
+          {unasked ? null : found === 0 ? t('palette.empty', { query: typed }) : t('palette.found', { count: found })}
         </p>
         <ul ref={list} id={listId} role="listbox" aria-label={t('palette.title')} hidden={shown.length === 0} className="p-2">
           {shown.map((it, index) => (
-            <li
-              key={it.key}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === current}
-              onMouseMove={() => index !== current && setActive(index)}
-              onClick={() => go(it)}
-              className={cn('flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm', index === current && 'bg-primary-soft')}
-            >
-              <Row found={it} />
-            </li>
+            <Fragment key={it.key}>
+              {recent.length > 0 && (index === 0 || index === recent.length) && (
+                <li role="presentation" aria-hidden="true" className={cn('px-2.5 pb-1 text-xs font-medium text-muted-foreground', index === 0 ? 'pt-1' : 'mt-2 border-t pt-3')}>
+                  {t(index === 0 ? 'people.recent' : 'palette.pages')}
+                </li>
+              )}
+              <li
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === current}
+                onMouseMove={() => index !== current && setActive(index)}
+                onClick={() => go(it)}
+                className={cn('flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm', index === current && 'bg-primary-soft')}
+              >
+                <Row found={it} />
+              </li>
+            </Fragment>
           ))}
         </ul>
       </div>
@@ -187,16 +199,19 @@ function Row({ found }: { found: Found }) {
           <span className={where}>{joinFacts([t('search.kind.control'), found.under], locale)}</span>
         </>
       );
-    case 'person':
+    case 'person': {
+      const city = cityName(found.user.city, locale);
       return (
         <>
           <Avatar url={found.user.photoUrl} size={32} />
           <span dir="auto" className={cn(name, 'text-start')}>
             {found.user.name ?? t('users.noName')}
           </span>
-          <span className={where}>{t('search.kind.person')}</span>
+          {/* Which of those with the same name. */}
+          <span className={where}>{joinFacts([...personFacts(found.user, t), ...(city ? [city] : [])], locale) || t('search.kind.person')}</span>
         </>
       );
+    }
     case 'people':
       return (
         <>

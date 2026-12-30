@@ -279,6 +279,9 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
       randomBytes(32),
       a.hash,
     ]);
+    // A gift to a group both were in (0104).
+    const gift = await value<string>(`INSERT INTO gift_groups (id, request_id, total, given, what, amount, filter) VALUES (id_next(), gen_random_uuid(), 2, 1, 1, 1, '{}') RETURNING id::text`);
+    await client.query(`INSERT INTO gift_group_people (gift_id, user_id, state, given_at) VALUES ($1, $2, 2, now()), ($1, $3, 1, NULL)`, [gift, a.id, b]);
     const { id: product, product_id: productId } = await one<{ id: number; product_id: string }>(
       `SELECT id, product_id FROM store_products WHERE store = 1 AND kind = 1 ORDER BY id LIMIT 1`,
     );
@@ -370,11 +373,13 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
       ['message_requests', 'from_id = $1 OR to_id = $1'],
       ['blocks', 'user_lo = $1 OR user_hi = $1'],
       ['hidden_contacts', 'owner_id = $1 OR viewer_id = $1'],
+      ['gift_group_people', 'user_id = $1'],
     ] as const) {
       expect(await count(table, where), table).toBe('0');
     }
     // Whoever hides from the number still does: the row waits for its next owner.
     expect(await value<string>(`SELECT count(*)::text FROM hidden_contacts WHERE owner_id = $1 AND viewer_id IS NULL AND subject_hash = $2`, [b, a.hash])).toBe('1');
+    expect(await value<string>(`SELECT count(*)::text FROM gift_group_people WHERE gift_id = $1 AND user_id = $2`, [gift, b])).toBe('1');
     expect(await value<string>(`SELECT count(*)::text FROM matches WHERE id = $1`, [ab])).toBe('0');
     expect(await value<string>(`SELECT count(*)::text FROM messages WHERE match_id = $1`, [ab])).toBe('0');
     expect(await value<string>(`SELECT count(*)::text FROM calls WHERE match_id = $1`, [ab])).toBe('0');

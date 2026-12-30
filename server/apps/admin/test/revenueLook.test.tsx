@@ -116,40 +116,35 @@ describe('a purchase', () => {
 });
 
 describe('gifts and corrections', () => {
-  it('makes "Give plan days" the one gradient action, and puts the two lists and the filter in one card’s top bar', async () => {
+  it('makes "Give a gift" the one gradient action, and puts the three lists and the filter in one card’s top bar', async () => {
     renderPanel('/revenue/grants', api());
-    await screen.findAllByText('Upcoming');
+    const upcoming = await screen.findByText('Upcoming');
     expect(gradients()).toHaveLength(1);
-    expect(gradients()[0]!.textContent).toBe('Give plan days');
-    const filter = screen.getByRole('radiogroup', { name: 'Show' });
-    const card = filter.closest<HTMLElement>('[data-slot="card"]')!;
-    expect(within(card).getByRole('tab', { name: 'Plan days' })).toBeTruthy();
-    expect(within(card).getByRole('tab', { name: 'Wallet' })).toBeTruthy();
-    expect(within(card).getByRole('table')).toBeTruthy();
-    // A grant's state is a pill with its dot.
-    const upcoming = within(card).getAllByText('Upcoming')[0]!;
+    expect(gradients()[0]!.textContent).toBe('Give a gift');
+    const card = screen.getByRole('radiogroup', { name: 'Show' }).closest('section')!;
+    for (const name of ['Plan days', 'Super likes and boosts', 'To a group']) expect(within(card).getByRole('tab', { name })).toBeTruthy();
+    expect(card.contains(upcoming)).toBe(true);
+    // How a gift stands is a pill with its dot.
     expect(upcoming.getAttribute('data-slot')).toBe('badge');
-    // A period breaks only between its two dates, never inside one (no year alone on a line).
-    const date = '[A-Z][a-z]{2}\\u00a0\\d{1,2},\\u00a0\\d{4}';
-    const periods = [...card.querySelectorAll('td')].filter((cell) => new RegExp(`^${date} – ${date}$`).test(cell.textContent ?? ''));
-    expect(periods.length).toBeGreaterThan(0);
+    expect(upcoming.querySelector('.bg-info-dot')).not.toBeNull();
   });
 
-  it('marks a gift and a correction each with its own pill, and a change in the success or the destructive ink', async () => {
+  it('says what came or went in words, and marks only what is no gift', async () => {
     renderPanel('/revenue/grants?tab=wallet', api());
-    const minus = await screen.findByText('-2');
-    expect(minus.className).toContain('text-destructive');
-    expect(screen.getByText('+5').className).toContain('text-success');
-    const gift = screen.getAllByText('Gift').find((el) => el.getAttribute('data-slot') === 'badge')!;
-    const correction = screen.getAllByText('Correction').find((el) => el.getAttribute('data-slot') === 'badge')!;
-    expect(gift.className).not.toBe(correction.className);
+    expect(await screen.findByText('5 super likes')).toBeTruthy();
+    expect(screen.getByText('Super likes: took away 2')).toBeTruthy();
+    // Every row here is a gift unless it says otherwise: a pill on each would say nothing.
+    const marks = screen.getAllByText('Correction').filter((el) => el.getAttribute('data-slot') === 'badge');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('li')!.textContent).toContain('Double credit');
   });
 
   it('shows the chosen number of days as pressed', async () => {
     const user = userEvent.setup();
-    renderPanel('/revenue/grants', api());
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
+    renderPanel(`/users/${PERSON}`, api());
+    await user.click(await within(await screen.findByRole('main')).findByRole('button', { name: 'Give a gift' }));
     const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Days of Plus' }));
     expect(within(dialog).getByRole('button', { name: '30 d' }).getAttribute('aria-pressed')).toBe('true');
     expect(within(dialog).getByRole('button', { name: '7 d' }).getAttribute('aria-pressed')).toBe('false');
     await user.click(within(dialog).getByRole('button', { name: '7 d' }));

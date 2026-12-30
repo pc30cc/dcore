@@ -6,6 +6,7 @@ import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
+import { SaveBar } from '@/components/layout/SaveBar';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -405,38 +406,26 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
       </div>
 
       {editable && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 text-sm" aria-live="polite">
-              {notice ? (
-                <span className="flex items-center gap-2 text-destructive">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <Worded text={notice} />
-                </span>
-              ) : (
-                <span className="hidden text-muted-foreground sm:inline">{dirty ? t('form.unsaved') : t('form.noChanges')}</span>
-              )}
-            </div>
-            {campaign && (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={!dirty || busy !== null}
-                onClick={() => {
-                  setForm(initial);
-                  setProblems({});
-                  setNotice(null);
-                }}
-              >
-                {t('form.discard')}
-              </Button>
-            )}
-            <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || busy !== null} onClick={() => void run('save', async () => void (await save()))}>
-              <Save aria-hidden="true" />
-              {busy === 'save' ? t('common.saving') : t('campaign.save')}
+        <SaveBar notice={notice} dirty={dirty}>
+          {campaign && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!dirty || busy !== null}
+              onClick={() => {
+                setForm(initial);
+                setProblems({});
+                setNotice(null);
+              }}
+            >
+              {t('form.discard')}
             </Button>
-          </div>
-        </div>
+          )}
+          <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || busy !== null} onClick={() => void run('save', async () => void (await save()))}>
+            <Save aria-hidden="true" />
+            {busy === 'save' ? t('common.saving') : t('campaign.save')}
+          </Button>
+        </SaveBar>
       )}
       {!editable && notice && (
         <p className="flex items-start gap-2 text-sm text-destructive" role="alert">

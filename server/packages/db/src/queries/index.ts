@@ -43,6 +43,7 @@ export * from './content.js';
 
 // revenue
 export * from './adminRevenue.js';
+export * from './gifts.js';
 
 // growth
 export * from './growth.js';

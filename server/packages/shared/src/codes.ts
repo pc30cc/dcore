@@ -849,6 +849,27 @@ export const helpArticleStatus = codes('help_articles', 'status', {
 export type HelpArticleStatus = (typeof helpArticleStatus.names)[number];
 
 // revenue
+/** gift_groups.what: what everybody in the group is given. */
+export const groupGiftKind = codes('gift_groups', 'what', {
+  superlike: [1, 'super like'],
+  boost: [2, 'boost'],
+  plan_days: [3, 'plan days'],
+});
+export type GroupGiftKind = (typeof groupGiftKind.names)[number];
+
+export const groupGiftState = codes('gift_groups', 'state', {
+  running: [1, 'running'],
+  done: [2, 'done'],
+  stopped: [3, 'stopped'],
+});
+export type GroupGiftState = (typeof groupGiftState.names)[number];
+
+/** gift_group_people.state: what became of each person of a group gift. */
+export const groupGiftPersonState = codes('gift_group_people', 'state', {
+  waiting: [1, 'waiting'],
+  given: [2, 'given'],
+  left_out: [3, 'left out'],
+});
 
 // growth
 /** push_campaigns.status: a campaign's life (only a draft changes; scheduled and sending ones can be cancelled). */
@@ -1185,6 +1206,9 @@ export const codeTables: readonly CodeTable<string>[] = [
   helpArticleStatus,
 
   // revenue
+  groupGiftKind,
+  groupGiftState,
+  groupGiftPersonState,
 
   // growth
   campaignStatus,

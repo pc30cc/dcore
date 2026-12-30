@@ -1,9 +1,10 @@
 import { DECK_BOUNDS, type AdminDeckSettings, type DeckWeightKey, type Locale } from '@app/shared';
-import { ArrowLeft, ArrowRight, FlaskConical, Heart, Lock, Plus, RefreshCw, RotateCcw, Save, Scale, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FlaskConical, Heart, Lock, Plus, RefreshCw, RotateCcw, Save, Scale, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SaveBar } from '@/components/layout/SaveBar';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,6 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { Worded } from '@/i18n/Worded';
 import { useWording } from '@/i18n/useWording';
 import { inDigitsOf, numberInput, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { digitsTyped } from '@/lib/campaigns';
@@ -186,36 +186,24 @@ function DeckEditor({ settings }: { settings: AdminDeckSettings }) {
       {viewer && <DeckPreviewCard proposed={proposed} saved={settings.weights} />}
 
       {writer && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 text-sm" aria-live="polite">
-              {notice ? (
-                <span className="flex items-center gap-2 text-destructive">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <Worded text={notice} />
-                </span>
-              ) : (
-                <span className="hidden text-muted-foreground sm:inline">{dirty ? t('form.unsaved') : t('form.noChanges')}</span>
-              )}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={!dirty || saving}
-              onClick={() => {
-                setForm(initial);
-                setProblems({});
-                setNotice(null);
-              }}
-            >
-              {t('form.discard')}
-            </Button>
-            <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving} onClick={ask}>
-              <Save aria-hidden="true" />
-              {saving ? t('common.saving') : t('form.save')}
-            </Button>
-          </div>
-        </div>
+        <SaveBar notice={notice} dirty={dirty}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!dirty || saving}
+            onClick={() => {
+              setForm(initial);
+              setProblems({});
+              setNotice(null);
+            }}
+          >
+            {t('form.discard')}
+          </Button>
+          <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving} onClick={ask}>
+            <Save aria-hidden="true" />
+            {saving ? t('common.saving') : t('form.save')}
+          </Button>
+        </SaveBar>
       )}
       <ConfirmDialog
         open={confirm}

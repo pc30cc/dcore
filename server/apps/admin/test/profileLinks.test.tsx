@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { configList, configSaved, v } from './appFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs, type Call, type Handler } from './panel';
-import { ADMIN, detail, readOnlyAdmin, SARA } from './userFixtures';
+import { ADMIN, detail, personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
  * The profile links in the panel: the app settings' card (two switches
@@ -89,12 +89,7 @@ describe('the profile links on a person’s page', () => {
   };
 
   const userApi = (user: AdminUserDetail, handlers: Record<string, Handler> = {}) =>
-    fakeApi({
-      [`GET /v1/admin/users/${SARA}`]: () => user,
-      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-      [`GET /v1/admin/users/${SARA}/social`]: () => ({ profile: null, listed: false, wavesSent: 0, wavesReceived: 0, plans: [] }),
-      ...handlers,
-    });
+    personApi({ [`GET /v1/admin/users/${SARA}`]: () => user, ...handlers });
 
   const section = async () => (await screen.findByRole('heading', { name: 'Profile links' })).closest('section')!;
 
@@ -119,7 +114,7 @@ describe('the profile links on a person’s page', () => {
     expect(screen.queryByRole('heading', { name: 'Profile links' })).toBeNull();
   });
 
-  it('clears both with the reason, and offers nothing to clear when none is set', async () => {
+  it('clears both with the reason, and has no card once none is set', async () => {
     signInAs(adminWith(ADMIN, ['admin']));
     const fake = userApi(withLinks({ instagram: 'sara.k_92', spotify: null }), {
       [`POST /v1/admin/users/${SARA}/links/clear`]: () => ({ user: withLinks({ instagram: null, spotify: null }), sideEffects: 'done' }),
@@ -127,8 +122,9 @@ describe('the profile links on a person’s page', () => {
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, fake);
     const links = within(await section());
+    // Only the link there is: nothing is listed that they do not have.
     expect(links.getAllByRole('link')).toHaveLength(1);
-    expect(links.getByText('—')).toBeTruthy();
+    expect(links.queryByText('Spotify')).toBeNull();
     await user.click(links.getByRole('button', { name: 'Clear' }));
     const dialog = await screen.findByRole('dialog', { name: 'Clear the profile links of Sara Ahmadi' });
     await user.click(within(dialog).getByRole('button', { name: 'Clear the links' }));
@@ -139,8 +135,7 @@ describe('the profile links on a person’s page', () => {
     await waitFor(() => expect(fake.of(`POST /v1/admin/users/${SARA}/links/clear`)).toHaveLength(1));
     expect(fake.of(`POST /v1/admin/users/${SARA}/links/clear`)[0]!.body).toEqual({ reason: 'contact_details' });
     expect(await screen.findByText('Profile links cleared.')).toBeTruthy();
-    const after = within(await section());
-    await waitFor(() => expect(after.queryByRole('link')).toBeNull());
-    expect(after.queryByRole('button', { name: 'Clear' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Profile links' })).toBeNull());
+    expect(screen.queryByRole('link', { name: '@sara.k_92' })).toBeNull();
   });
 });

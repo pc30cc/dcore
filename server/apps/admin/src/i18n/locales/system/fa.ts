@@ -48,12 +48,12 @@ export const fa = {
 
   // The editor's areas (the first part of a permission)
   'permissionArea.dashboard': 'داشبورد',
-  'permissionArea.users': 'کاربران',
+  'permissionArea.users': 'آدم‌ها',
   'permissionArea.moderation': 'نظارت',
   'permissionArea.reports': 'گزارش‌ها',
   'permissionArea.appeals': 'اعتراض‌ها',
   'permissionArea.content': 'محتوا',
-  'permissionArea.billing': 'پلن‌ها و خریدها',
+  'permissionArea.billing': 'اشتراک‌ها و خریدها',
   'permissionArea.campaigns': 'کمپین‌ها',
   'permissionArea.config': 'تنظیمات اپ',
   'permissionArea.support': 'پشتیبانی',
@@ -252,6 +252,10 @@ export const fa = {
   'jobs.task.iap.revoke': 'لغو دسترسی خرید',
   'jobs.task.iap.sub-end': 'پایان اشتراک',
   'jobs.task.iap.rtdn': 'اعلان گوگل‌پلی',
+  'jobs.task.account.gift-group': 'دادن هدیه‌ی گروهی',
+  'jobs.task.account.gift-sweep': 'پیگیری هدیه‌ی گروهی',
+  'jobs.summary.account.gift-sweep.queued': 'دوباره به راه افتاد',
+  'jobs.summary.account.gift-sweep.forgotten': 'نام‌های قدیمی پاک‌شده',
 
   // A run's figures: the task's words for its summary's keys.
   'jobs.summary.later': '{duration} بعد',
@@ -312,7 +316,7 @@ export const fa = {
   'jobs.summary.iap.checks.queued': 'کارهای دوباره در صف',
   'jobs.summary.iap.checks.pending': 'از پیش در انتظار',
   'jobs.summary.iap.checks.noIntegration': 'فروشگاه متصل نیست',
-  'jobs.summary.iap.checks.grants': 'تغییر روزهای پلن (دوباره در صف)',
+  'jobs.summary.iap.checks.grants': 'تغییر روزهای اشتراک (دوباره در صف)',
   'jobs.summary.iap.voided.fromMs': 'بازه از',
   'jobs.summary.iap.voided.toMs': 'بازه تا',
   'jobs.summary.iap.voided.pages': 'صفحه‌های خوانده‌شده',
@@ -481,7 +485,7 @@ export const fa = {
 
   // `/system/crashes`
   'crashes.intro': 'جاهایی که اپ روی گوشی کسی کرش کرده یا جواب نداده است، از تازه‌ترین نسخه. گزارش‌ها نه اسمی دارند و نه چیزی که کسی نوشته باشد.',
-  'crashes.off': 'گرفتن گزارش کرش خاموش است؛ تا روشنش نکنید چیز تازه‌ای اینجا نمی‌آید. کلیدش در «تنظیمات اپ» است.',
+  'crashes.off': 'گرفتن گزارش کرش خاموش است؛ تا روشنش نکنید چیز تازه‌ای اینجا نمی‌آید. کلیدش در «تنظیمات دیگر» است.',
   'crashes.days.title': 'گزارش‌ها در {count} روز اخیر',
   'crashes.builds.title': 'تازه‌ترین نسخه‌ها',
   'crashes.builds.row': '{reports} گزارش، {faults} کرش',

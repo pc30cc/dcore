@@ -3,6 +3,7 @@ import {
   adminSupportReplies,
   adminSupportReplyCreate,
   adminSupportReplyDelete,
+  adminSupportReplyOrder,
   adminSupportReplyUpdate,
   adminSupportTagCreate,
   adminSupportTags,
@@ -20,6 +21,7 @@ import {
   adminSupportAgentsSchema,
   adminSupportReplyCreateSchema,
   adminSupportReplyListSchema,
+  adminSupportReplyOrderSchema,
   adminSupportReplyParamsSchema,
   adminSupportReplyResultSchema,
   adminSupportReplyUpdateSchema,
@@ -55,6 +57,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   PUT    /v1/admin/support/settings        support.manage  { baseVersion, ... } (409 support_settings_changed)
  *   GET    /v1/admin/support/replies         support.read
  *   POST   /v1/admin/support/replies         support.manage  at most 200
+ *   PUT    /v1/admin/support/replies/order   support.manage  { order: every id, first to last } (409 support_replies_changed)
  *   PATCH  /v1/admin/support/replies/{id}    support.manage
  *   DELETE /v1/admin/support/replies/{id}    support.manage
  *   GET    /v1/admin/support/tags            support.read
@@ -69,6 +72,8 @@ import { HttpProblem } from '../lib/problem.js';
 
 const SETTINGS_KEY = 'support.settings';
 const RETENTION_KEY = 'retention.support_closed_days';
+/** One order a drag: more than a hand does in a minute. */
+export const REPLY_ORDERS_PER_MINUTE = 60;
 
 function settingsOf(row: ConfigValueRow | undefined, retention: unknown, fallback: AppConfig): AdminSupportSettings {
   const parsed = appConfigSchemas[SETTINGS_KEY].safeParse(row?.value);
@@ -212,6 +217,25 @@ export const adminSupportSettingsRoutes: FastifyPluginAsyncZod = async (app) => 
         return row;
       });
       return reply.code(201).send({ reply: supportReplyOf(created) });
+    },
+  );
+
+  app.put(
+    '/v1/admin/support/replies/order',
+    {
+      preHandler: manage,
+      // The new places, the audit row, then the list.
+      config: { pgBudget: 3, rateLimit: { max: REPLY_ORDERS_PER_MINUTE, timeWindow: 60_000 } },
+      schema: { tags, summary: 'Put the saved replies in another order', body: adminSupportReplyOrderSchema, response: { 200: adminSupportReplyListSchema } },
+    },
+    async (request) => {
+      await adminWrite(app, request, async (tx, trail) => {
+        const moved = await adminSupportReplyOrder(tx, request.body.order);
+        if (moved === null) throw adminConflict('support_replies_changed', 'A saved reply was added or deleted meanwhile; load the list again.');
+        if (moved === 0) trail.unchanged();
+        else trail.record({ action: 'support_reply.order', target: 'support_reply', detail: { moved, replies: request.body.order.length } });
+      });
+      return { items: (await adminSupportReplies(app.pg)).map(supportReplyOf) };
     },
   );
 

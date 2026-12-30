@@ -356,7 +356,7 @@ export const en = {
   'control.chat.nudge_hours.words': 'reminder, no answer',
   'control.chat.nudge_hours.value': '{n, plural, one {# hour} other {# hours}}',
   'control.poem.couplet.title': 'A couplet for two',
-  'control.poem.couplet.hint': 'Two people who match get a line of Hafez, the same for both, at the top of their chat.',
+  'control.poem.couplet.hint': 'Two people who match get a couplet of Hafez, Saadi or Rumi, the same for both, at the top of their chat.',
   'control.poem.couplet.words': 'hafez, poem, fal, match',
   'control.chat.hints.title': 'First words to offer',
   'control.chat.hints.hint': 'A few openings the phone makes from the two profiles; a tap only puts one in the message field.',

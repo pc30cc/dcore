@@ -1,12 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type { AdminBulkItem, AdminUserSummary } from '@app/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bulkBody, bulkLanguages, bulkProblems, failedOnly, heldBulkKinds, noneChosen, outcomeCounts, pageChoice, toggleChosen, togglePage, typedCount, type BulkForm } from '../src/lib/bulk';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { ADMIN, MODERATOR, READ, moderatorAdmin, reasons, summary } from './userFixtures';
 
-/** The bulk actions on the users page: the rules, the boxes, the bar, the two steps and the answer. */
+/** Several people at once in the list: the rules, the boxes, the capsule, the two steps and the answer. */
 
 const BULK_ADMIN = adminWith([...ADMIN, 'users.bulk'], ['admin']);
 const FA_SPAM = 'از حساب شما پیام\u200cهای ناخواسته یا تبلیغاتی فرستاده شده است.';
@@ -117,16 +117,30 @@ describe('the users page: bulk actions', () => {
     });
   }
 
+  /** «Choose several», which puts a box before each person, and the box of the whole page. */
+  async function choosePage(user: UserEvent) {
+    await user.click(await screen.findByRole('button', { name: 'Choose several' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Everybody on this page' }));
+  }
+  /** What stands behind the capsule's dots. */
+  async function act(user: UserEvent, name: string, words = { bar: 'Chosen people', more: 'More' }) {
+    await user.click(within(screen.getByRole('toolbar', { name: words.bar })).getByRole('button', { name: words.more }));
+    await user.click(await screen.findByRole('menuitem', { name }));
+    return screen.findByRole('dialog');
+  }
+
   it('shows no boxes to a role without users.bulk, nor to one with users.bulk and no action', async () => {
     signInAs(adminWith(MODERATOR, ['moderator']));
     const { unmount } = renderPanel('/users', list(many(2)));
     await screen.findByText('Person 1');
+    expect(screen.queryByRole('button', { name: 'Choose several' })).toBeNull();
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
     unmount();
     resetPanel();
     signInAs(adminWith([...READ, 'users.bulk'], ['support']));
     renderPanel('/users', list(many(2)));
     await screen.findByText('Person 1');
+    expect(screen.queryByRole('button', { name: 'Choose several' })).toBeNull();
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
   });
 
@@ -134,44 +148,85 @@ describe('the users page: bulk actions', () => {
     const api = list(many(3), { 'POST /v1/admin/users/search': () => ({ items: many(1) }) });
     const user = userEvent.setup();
     const { router } = renderPanel('/users', api);
-    await user.click(await screen.findByRole('checkbox', { name: 'Choose Person 1' }));
-    // A click on the box chooses; it does not open the person.
+    // A row is a way to somebody's page until several are wanted: then it has a box.
+    await screen.findByText('Person 1');
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Choose several' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Choose Person 1' }));
+    // A press chooses; it does not open the person.
     expect(router.state.location.pathname).toBe('/users');
     const bar = screen.getByRole('toolbar', { name: 'Chosen people' });
-    expect(within(bar).getByText('1 person selected')).toBeTruthy();
-    expect(within(bar).getByText('Choose at least 2 people.')).toBeTruthy();
-    expect(within(bar).getByRole<HTMLButtonElement>('button', { name: 'Warn' }).disabled).toBe(true);
+    expect(within(bar).getByText('1 person')).toBeTruthy();
+    expect(within(bar).getByText('At least 2 people')).toBeTruthy();
+    expect(within(bar).getByRole<HTMLButtonElement>('button', { name: 'More' }).disabled).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: 'Choose Person 3' }));
-    expect(within(bar).getByText('2 people selected')).toBeTruthy();
-    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Clear', 'Warn', 'Suspend', 'Ban', 'Shadowban', 'Sign out everywhere']);
+    expect(within(bar).getByText('2 people')).toBeTruthy();
+    // What is rare or hard is behind one button, the two that shut somebody out last.
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Warn', 'Sign out everywhere', 'Shadowban', 'Suspend', 'Ban']);
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Choose Person 201' }));
-    expect(within(bar).getByText('3 people selected')).toBeTruthy();
+    expect(within(bar).getByText('3 people')).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Choose Person 1' }).checked).toBe(true);
     // The page's box: some chosen reads as half; a click takes in the rest.
-    const page = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select page' });
+    const page = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Everybody on this page' });
     expect(page.indeterminate).toBe(true);
     await user.click(page);
-    expect(within(screen.getByRole('toolbar')).getByText('5 people selected')).toBeTruthy();
-    await user.click(within(screen.getByRole('tablist', { name: 'Show' })).getByRole('tab', { name: 'Banned' }));
-    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    expect(within(screen.getByRole('toolbar')).getByText('5 people')).toBeTruthy();
+    // Another chip, a search, the end of a search and «Done» each begin with nobody chosen.
+    const gone = () => waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    await user.click(within(screen.getByRole('group', { name: 'Make the list smaller' })).getByRole('button', { name: 'Women' }));
+    await gone();
     await user.click(await screen.findByRole('checkbox', { name: 'Choose Person 2' }));
     expect(screen.getByRole('toolbar')).toBeTruthy();
     await user.type(within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' }), 'Person');
     await user.click(screen.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    await gone();
     await user.click(await screen.findByRole('checkbox', { name: 'Choose Person 1' }));
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await gone();
+    await user.click(await screen.findByRole('checkbox', { name: 'Choose Person 2' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await gone();
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('stays under a press while the search has the focus: on a phone the capsule would move up as soon as the field lost it', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', list(many(2)));
+    await choosePage(user);
+    const field = within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' });
+    await user.click(field);
+    const clear = within(screen.getByRole('toolbar', { name: 'Chosen people' })).getByRole('button', { name: 'Choose nobody' });
+    await user.pointer({ keys: '[MouseLeft>]', target: clear });
+    expect(document.activeElement).toBe(field);
+    await user.pointer({ keys: '[/MouseLeft]', target: clear });
     await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+  });
+
+  it('gives nobody the look of a chosen person but the chosen: not the row pressed last, taken back again', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', list(many(2)));
+    await user.click(await screen.findByRole('button', { name: 'Choose several' }));
+    const box = screen.getByRole('checkbox', { name: 'Choose Person 1' });
+    // What of a row (its item or its label) is tinted now: a class, or one that counts while the row is the one reached last.
+    const tinted = () => [box.closest('li')!, box.closest('label')!].some((it) => it.classList.contains('bg-primary-soft') || (it.hasAttribute('data-active') && it.classList.contains('data-active:bg-primary-soft')));
+    expect(tinted()).toBe(false);
+    await user.click(box);
+    expect(tinted()).toBe(true);
+    await user.click(box);
+    expect(document.activeElement).toBe(box);
+    expect(tinted()).toBe(false);
   });
 
   it('stops at 50: the other boxes are off, with a line saying so', async () => {
     const user = userEvent.setup();
     renderPanel('/users', list(many(52)));
-    await user.click(await screen.findByRole('checkbox', { name: 'Select page' }));
+    await choosePage(user);
     const bar = screen.getByRole('toolbar', { name: 'Chosen people' });
-    expect(within(bar).getByText('50 people selected')).toBeTruthy();
-    expect(within(bar).getByText('At most 50 people at a time: the other boxes are off.')).toBeTruthy();
+    expect(within(bar).getByText('50 people')).toBeTruthy();
+    expect(within(bar).getByText('At most 50 people at a time')).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Choose Person 50' }).checked).toBe(true);
     const over = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Choose Person 51' });
     expect(over.checked).toBe(false);
@@ -179,7 +234,7 @@ describe('the users page: bulk actions', () => {
     // One taken out: a box is free again.
     await user.click(screen.getByRole('checkbox', { name: 'Choose Person 50' }));
     expect(over.disabled).toBe(false);
-    expect(within(bar).queryByText('At most 50 people at a time: the other boxes are off.')).toBeNull();
+    expect(within(bar).queryByText('At most 50 people at a time')).toBeNull();
   });
 
   it('warns in two steps: a message per language with its readers, the review confirmed in Persian digits, then the outcomes', async () => {
@@ -197,9 +252,8 @@ describe('the users page: bulk actions', () => {
     });
     const user = userEvent.setup();
     renderPanel('/users', api);
-    await user.click(await screen.findByRole('checkbox', { name: 'Select page' }));
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Warn' }));
-    const dialog = await screen.findByRole('dialog');
+    await choosePage(user);
+    const dialog = await act(user, 'Warn');
     expect(within(dialog).getByRole('heading', { name: 'Warn 3 people' })).toBeTruthy();
     // One message per language the people read, with how many read it; filled from the reason.
     const english = within(dialog).getByLabelText<HTMLTextAreaElement>(/Message to 1 person/);
@@ -220,9 +274,9 @@ describe('the users page: bulk actions', () => {
     // The review: the people with their state, what happens, the count to type.
     const review = within(dialog).getByRole('list');
     expect(within(review).getByText('Sara Ahmadi')).toBeTruthy();
-    expect(within(review).getByText(pid(2))).toBeTruthy();
+    expect(within(review).getByText('Reza Karimi')).toBeTruthy();
     expect(within(review).getAllByText('Active')).toHaveLength(3);
-    expect(within(review).getByText('Shadowbanned')).toBeTruthy();
+    expect(within(review).getByText('Hidden')).toBeTruthy();
     expect(within(dialog).getByText('Each person gets a warning (Spam) and reads the message in their language. They can appeal it.')).toBeTruthy();
     const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Confirm' });
     expect(confirm.disabled).toBe(true);
@@ -258,7 +312,7 @@ describe('the users page: bulk actions', () => {
     await waitFor(() => expect(api.of('GET /v1/admin/users').length).toBeGreaterThan(reads));
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(screen.getByRole('toolbar')).getByText('1 person selected')).toBeTruthy();
+    expect(within(screen.getByRole('toolbar')).getByText('1 person')).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Choose Leo Brandt' }).checked).toBe(true);
   });
 
@@ -275,9 +329,8 @@ describe('the users page: bulk actions', () => {
     });
     const user = userEvent.setup();
     renderPanel('/users', api);
-    await user.click(await screen.findByRole('checkbox', { name: 'Select page' }));
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Suspend' }));
-    const dialog = await screen.findByRole('dialog');
+    await choosePage(user);
+    const dialog = await act(user, 'Suspend');
     await user.selectOptions(within(dialog).getByLabelText('Reason'), 'harassment');
     await user.click(within(dialog).getByRole('button', { name: 'Review' }));
     expect(within(dialog).getByText('Choose when it ends.')).toBeTruthy();
@@ -302,9 +355,8 @@ describe('the users page: bulk actions', () => {
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
     // Nobody failed: nobody stays chosen.
     await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
-    await user.click(screen.getByRole('checkbox', { name: 'Select page' }));
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Suspend' }));
-    const again = await screen.findByRole('dialog');
+    await choosePage(user);
+    const again = await act(user, 'Suspend');
     await user.selectOptions(within(again).getByLabelText('Reason'), 'harassment');
     await user.selectOptions(within(again).getByLabelText('Until'), '1d');
     await user.click(within(again).getByRole('button', { name: 'Review' }));
@@ -326,9 +378,8 @@ describe('the users page: bulk actions', () => {
     const api = list(many(2), { 'POST /v1/admin/users/bulk/revoke-sessions': answer('active'), 'POST /v1/admin/users/bulk/shadowban': answer('active') });
     const user = userEvent.setup();
     renderPanel('/users', api);
-    await user.click(await screen.findByRole('checkbox', { name: 'Select page' }));
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Sign out everywhere' }));
-    const dialog = await screen.findByRole('dialog');
+    await choosePage(user);
+    const dialog = await act(user, 'Sign out everywhere');
     expect(within(dialog).getByRole('heading', { name: 'Sign 2 people out everywhere' })).toBeTruthy();
     expect(within(dialog).queryByLabelText('Reason')).toBeNull();
     await user.type(within(dialog).getByLabelText(/Internal note/), 'stolen phones');
@@ -342,9 +393,8 @@ describe('the users page: bulk actions', () => {
     expect(await within(dialog).findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
 
-    await user.click(await screen.findByRole('checkbox', { name: 'Select page' }));
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Shadowban' }));
-    const shadow = await screen.findByRole('dialog');
+    await choosePage(user);
+    const shadow = await act(user, 'Shadowban');
     expect(within(shadow).queryByLabelText(/Message to/)).toBeNull();
     await user.selectOptions(within(shadow).getByLabelText('Reason'), 'fake');
     await user.click(within(shadow).getByRole('button', { name: 'Review' }));
@@ -368,11 +418,11 @@ describe('the users page: bulk actions', () => {
     });
     const user = userEvent.setup();
     renderPanel('/users', api, { locale: 'fa' });
-    await user.click(await screen.findByRole('checkbox', { name: 'انتخاب همه\u200cی این صفحه' }));
-    const bar = screen.getByRole('toolbar', { name: 'افراد انتخاب\u200cشده' });
-    expect(within(bar).getByText('۲ نفر انتخاب شده')).toBeTruthy();
-    await user.click(within(bar).getByRole('button', { name: 'برای همیشه بیرون' }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(await screen.findByRole('button', { name: 'انتخاب چند نفر' }));
+    await user.click(screen.getByRole('checkbox', { name: 'همه‌ی این صفحه' }));
+    const bar = screen.getByRole('toolbar', { name: 'آدم‌های انتخاب‌شده' });
+    expect(within(bar).getByText('۲ نفر')).toBeTruthy();
+    const dialog = await act(user, 'برای همیشه بیرون', { bar: 'آدم‌های انتخاب‌شده', more: 'کارهای دیگر' });
     expect(within(dialog).getByRole('heading', { name: 'بیرون کردن ۲ نفر' })).toBeTruthy();
     await user.selectOptions(within(dialog).getByLabelText('دلیل'), 'spam');
     await user.click(within(dialog).getByRole('button', { name: 'بازبینی' }));

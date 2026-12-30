@@ -100,6 +100,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   ticket_closed: 'ticket.error.closed',
   account_purged: 'ticket.error.purged',
   support_settings_changed: 'supportSettings.conflict',
+  support_replies_changed: 'supportReplies.changed',
   tag_exists: 'supportTags.exists',
 
   // system
@@ -107,6 +108,13 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   role_changed: 'roles.error.changed',
   alerts_not_set_up: 'jobs.alerts.notSetUp.error',
   phone_in_use: 'reviewAccounts.error.phoneInUse',
+
+  // people
+  not_verified: 'user.verified.error.none',
+  gift_changed: 'gift.error.changed',
+  gift_running: 'gift.error.running',
+  gift_ended: 'gift.error.ended',
+  ticket_open: 'ticket.error.open',
 };
 
 /** Every reason a 403 of the admin API names (`beyond_grants` lists the permissions too). */
@@ -142,6 +150,9 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   beyond_role: 'roles.error.beyondRole',
   restricted_permission: 'roles.error.restricted',
   beyond_holders: 'roles.error.beyondHolders',
+
+  // people
+  chat_pass_needed: 'chats.pass.error.needed',
 };
 
 /** Every field code the admin API writes, in general words (a form may say more at its field). */
@@ -329,6 +340,13 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   unknown_job: 'jobs.error.unknownJob',
   already_reported: 'crashes.error.alreadyReported',
   already_listed: 'reviewAccounts.error.listed',
+
+  // people
+  not_their_report: 'chats.pass.error.notTheirs',
+  closed_long_ago: 'chats.pass.error.longAgo',
+  gift_too_big: 'gift.error.tooBig',
+  gift_nobody: 'gift.error.nobody',
+  gift_too_many: 'gift.error.tooMany',
 };
 
 /** The problem codes worded here (the shared ones, and those only the admin API sends); any other the panel treats by its HTTP status. */

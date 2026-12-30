@@ -353,7 +353,8 @@ export interface GrantListQuery {
 export const adminGrantList = defineQuery(
   { name: 'adminRevenue.grants', statements: 1 },
   async (db, q: GrantListQuery): Promise<{ found: boolean; grants: AdminGrantRow[] }> => {
-    const person = q.userId ? sql` AND g.user_id = ${q.userId}::bigint` : sql``;
+    // Everybody's list leaves out what came with a gift to a group: that gift has one row of its own (gift_groups).
+    const person = q.userId ? sql` AND g.user_id = ${q.userId}::bigint` : sql` AND g.gift_id IS NULL`;
     let where: SqlFragment;
     let order: SqlFragment;
     let again: SqlFragment;
@@ -412,7 +413,7 @@ export const adminWalletAdjustmentRowSchema = z.object({
 });
 export type AdminWalletAdjustmentRow = z.infer<typeof adminWalletAdjustmentRowSchema>;
 
-/** Every admin gift (4) and correction (8), newest first (`wallet_ledger_admin_idx`). */
+/** Every admin gift (4) and correction (8) to one person, newest first (`wallet_ledger_admin_idx`); one that came with a gift to a group names it in ref_id. */
 export const adminWalletAdjustments = defineQuery(
   { name: 'adminRevenue.walletAdjustments', statements: 1 },
   async (db, q: { beforeId?: string | null | undefined; limit: number }): Promise<AdminWalletAdjustmentRow[]> => {
@@ -425,7 +426,7 @@ export const adminWalletAdjustments = defineQuery(
                    'admin', ${adminRefSql(sql`l.admin_id`)}, 'note', l.note) AS item
             FROM wallet_ledger l
             JOIN users u ON u.id = l.user_id
-           WHERE l.reason IN (4, 8)${before}
+           WHERE l.reason IN (4, 8) AND l.ref_id IS NULL${before}
            ORDER BY l.id DESC
            LIMIT ${q.limit}`,
     );

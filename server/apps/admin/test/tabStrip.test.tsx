@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { inlineScrollDelta } from '../src/lib/useSelectedInView';
 import { moderator } from './moderationFixtures';
 import { fakeApi, renderPanel, resetPanel, signInAs } from './panel';
-import { detail, fullAdmin, SARA } from './userFixtures';
+import { fullAdmin, personApi, detail, SARA } from './userFixtures';
 
 /**
  * A tab strip wider than its column keeps the selected tab in view: on a deep
@@ -90,31 +90,18 @@ function lastScroll(): ScrollToOptions | undefined {
   return scrollBy.mock.calls.at(-1)?.[0];
 }
 
-function userApi() {
-  return fakeApi({
-    [`GET /v1/admin/users/${SARA}`]: () => detail(),
-    [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-    [`GET /v1/admin/users/${SARA}/devices`]: () => ({ items: [] }),
-    [`GET /v1/admin/users/${SARA}/sessions`]: () => ({ items: [] }),
-    [`GET /v1/admin/users/${SARA}/consents`]: () => ({ items: [] }),
-    [`GET /v1/admin/users/${SARA}/audit`]: () => ({ items: [], nextCursor: null }),
-  });
-}
+/** Four tabs of 100 px and the padding are wider than the strip: the last one, the record, starts out of view. */
+const userApi = () => personApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ openReports: { count: 0, more: false } }) });
 
 describe('the user page tab strip', () => {
-  it.each([
-    ['devices', 'Devices', 'دستگاه‌ها'],
-    ['sessions', 'Sessions', 'نشست‌ها'],
-    ['consents', 'Consents', 'رضایت‌ها'],
-    ['audit', 'Audit log', 'کارهای همکارها'],
-  ])('brings ?tab=%s into view on a deep link, in both directions, without scrolling the page', async (id, en, fa) => {
+  it('brings the last tab into view on a deep link, in both directions, without scrolling the page', async () => {
     signInAs(fullAdmin);
     for (const [locale, name] of [
-      ['en', en],
-      ['fa', fa],
+      ['en', 'Record'],
+      ['fa', 'پرونده'],
     ] as const) {
       scrollBy.mockClear();
-      const view = renderPanel(`/users/${SARA}?tab=${id}`, userApi(), { locale });
+      const view = renderPanel(`/users/${SARA}?tab=record`, userApi(), { locale });
       const tab = await screen.findByRole('tab', { name, selected: true });
       await waitFor(() => expectInStrip(tab));
       const strip = stripOf(tab);
@@ -128,15 +115,23 @@ describe('the user page tab strip', () => {
     }
   });
 
+  it('does the same for the address of a tab there was, whose part is now in the record', async () => {
+    signInAs(fullAdmin);
+    renderPanel(`/users/${SARA}?tab=audit`, userApi());
+    const tab = await screen.findByRole('tab', { name: 'Record', selected: true });
+    await waitFor(() => expectInStrip(tab));
+    expect(stripOf(tab).scrollLeft).toBeGreaterThan(0);
+  });
+
   it('leaves a visible tab alone and brings a tab opened by navigation in smoothly', async () => {
     signInAs(fullAdmin);
     const { router } = renderPanel(`/users/${SARA}`, userApi());
     await screen.findByRole('tab', { name: 'Profile', selected: true });
     expect(scrollBy).not.toHaveBeenCalled();
     await act(async () => {
-      await router.navigate(`/users/${SARA}?tab=consents`);
+      await router.navigate(`/users/${SARA}?tab=record`);
     });
-    const tab = await screen.findByRole('tab', { name: 'Consents', selected: true });
+    const tab = await screen.findByRole('tab', { name: 'Record', selected: true });
     await waitFor(() => expectInStrip(tab));
     expect(lastScroll()?.behavior).toBe('smooth');
     expect(windowScroll).not.toHaveBeenCalled();
@@ -156,11 +151,11 @@ describe('the user page tab strip', () => {
     signInAs(fullAdmin);
     const user = userEvent.setup();
     const { router } = renderPanel(`/users/${SARA}`, userApi());
-    await user.click(await screen.findByRole('tab', { name: 'Sessions' }));
-    const tab = await screen.findByRole('tab', { name: 'Sessions', selected: true });
+    await user.click(await screen.findByRole('tab', { name: 'Record' }));
+    const tab = await screen.findByRole('tab', { name: 'Record', selected: true });
     await waitFor(() => expectInStrip(tab));
     expect(lastScroll()?.behavior).toBe('auto');
-    expect(router.state.location.search).toBe('?tab=sessions');
+    expect(router.state.location.search).toBe('?tab=record');
   });
 });
 
@@ -168,8 +163,8 @@ describe('the tab strip after a change of language or font', () => {
   it('measures a language switch in the new direction and language, and keeps the tab in view', async () => {
     signInAs(fullAdmin);
     const user = userEvent.setup();
-    renderPanel(`/users/${SARA}?tab=audit`, userApi());
-    const before = await screen.findByRole('tab', { name: 'Audit log', selected: true });
+    renderPanel(`/users/${SARA}?tab=record`, userApi());
+    const before = await screen.findByRole('tab', { name: 'Record', selected: true });
     await waitFor(() => expectInStrip(before));
     expect(stripOf(before).scrollLeft).toBeGreaterThan(0);
     // What <html> says each time the strip moves: the font stack follows its lang.
@@ -181,7 +176,7 @@ describe('the tab strip after a change of language or font', () => {
       move.call(this, options);
     });
     await user.selectOptions(screen.getAllByLabelText('Language')[0]!, 'fa');
-    const tab = await screen.findByRole('tab', { name: 'کارهای همکارها', selected: true });
+    const tab = await screen.findByRole('tab', { name: 'پرونده', selected: true });
     await waitFor(() => expectInStrip(tab));
     expect(stripOf(tab).scrollLeft).toBeLessThan(0);
     expect(seen.length).toBeGreaterThan(0);
@@ -194,8 +189,8 @@ describe('the tab strip after a change of language or font', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
     try {
       signInAs(fullAdmin);
-      renderPanel(`/users/${SARA}?tab=consents`, userApi());
-      const tab = await screen.findByRole('tab', { name: 'Consents', selected: true });
+      renderPanel(`/users/${SARA}?tab=record`, userApi());
+      const tab = await screen.findByRole('tab', { name: 'Record', selected: true });
       await waitFor(() => expectInStrip(tab));
       // The face arrives: every tab is wider, the selected one now past the end edge.
       tabWidth = 160;
@@ -210,13 +205,13 @@ describe('the tab strip after a change of language or font', () => {
     }
   });
 
-  /** A deep link to Consents with fonts still loading, once the frame after the jump has passed. */
+  /** A deep link to the record with fonts still loading, once the frame after the jump has passed. */
   async function deepLinkWhileFontsLoad(): Promise<{ fonts: EventTarget; tab: HTMLElement; strip: HTMLElement }> {
     const fonts = Object.assign(new EventTarget(), { status: 'loading', ready: new Promise<void>(() => undefined) });
     Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
     signInAs(fullAdmin);
-    renderPanel(`/users/${SARA}?tab=consents`, userApi());
-    const tab = await screen.findByRole('tab', { name: 'Consents', selected: true });
+    renderPanel(`/users/${SARA}?tab=record`, userApi());
+    const tab = await screen.findByRole('tab', { name: 'Record', selected: true });
     await waitFor(() => expectInStrip(tab));
     await act(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
     return { fonts, tab, strip: stripOf(tab) };
@@ -234,7 +229,7 @@ describe('the tab strip after a change of language or font', () => {
   it('leaves the strip where the person scrolled it when a font loads later', async () => {
     try {
       const { fonts, strip } = await deepLinkWhileFontsLoad();
-      // The person swipes back to the first tabs (a drag, a wheel, the keyboard: the strip scrolls); Consents leaves the view.
+      // The person swipes back to the first tabs (a drag, a wheel, the keyboard: the strip scrolls); the record leaves the view.
       act(() => {
         strip.scrollLeft = 0;
         fireEvent.scroll(strip);

@@ -28,6 +28,7 @@ import type {
 } from '@app/shared';
 import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
+import { ageOn } from './basics';
 import { ApiError } from './http';
 import { subscribeSession, sessionState } from './session';
 
@@ -311,9 +312,20 @@ export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) =
   });
 }
 
-/** Puts a person's page as a write answered it into the cache, and drops what the write made stale. */
+/**
+ * Puts a person's page as a write answered it into the cache, and drops
+ * what the write made stale. What no write answers stays as it was read
+ * (their city, plan and last visit); how old they are follows their birth
+ * date, which a write may have put right.
+ */
 export function storeUser(user: AdminUserDetail, stale: readonly string[] = []): void {
-  queryClient.setQueryData(queryKeys.user(user.id), user);
+  queryClient.setQueryData<AdminUserDetail>(queryKeys.user(user.id), (known) => ({
+    city: known?.city,
+    plan: known?.plan,
+    lastSeenAt: known?.lastSeenAt,
+    age: user.birthDate ? ageOn(user.birthDate, new Date()) : null,
+    ...user,
+  }));
   for (const tab of stale) void queryClient.invalidateQueries({ queryKey: ['user', user.id, tab] });
   void queryClient.invalidateQueries({ queryKey: ['users'] });
 }

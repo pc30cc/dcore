@@ -2,11 +2,10 @@ import type { AdminUserDetail, AdminUserVideo, AdminVideoDecision, PhotoRejectRe
 import { Check, Eye, Video, VideoOff, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ReasonPicker } from '@/components/moderation/ReasonPicker';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
+import { LoadError } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
@@ -35,7 +34,8 @@ const statusVariant: Readonly<Record<AdminUserVideo['status'], 'muted' | 'warnin
  * chooses to look), its status, the reject reason, the automatic labels,
  * its length and who decided it. With `moderation.decide`, a waiting video
  * is approved or rejected and an approved one rejected; a rejected video's
- * files are gone, so it is never approved again.
+ * files are gone, so it is never approved again. Somebody without a video
+ * has no card for it.
  */
 export function VideoCard({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
@@ -75,6 +75,8 @@ export function VideoCard({ user }: { user: AdminUserDetail }) {
     }
   }
 
+  if (read.isPending || (read.isSuccess && video === null)) return null;
+
   const actions = video !== null && canDecide && (video.status === 'review' || video.status === 'approved') && (
     <>
       {video.status === 'review' && (
@@ -100,12 +102,8 @@ export function VideoCard({ user }: { user: AdminUserDetail }) {
 
   return (
     <SectionCard icon={Video} title={t('user.section.video')} actions={actions}>
-      {read.isPending ? (
-        <TableSkeleton rows={1} />
-      ) : read.isError ? (
+      {video === null ? (
         <LoadError error={read.error} onRetry={() => void read.refetch()} />
-      ) : video === null ? (
-        <EmptyState compact icon={VideoOff} title={t('user.noVideo')} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
           <div className="relative grid aspect-[9/16] w-full max-w-48 place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
@@ -118,7 +116,7 @@ export function VideoCard({ user }: { user: AdminUserDetail }) {
                 muted
                 playsInline
                 preload="metadata"
-                aria-label={t('videos.player', { name: user.name ?? user.id })}
+                aria-label={t('videos.player', { name: user.name ?? t('users.noName') })}
                 className="size-full object-contain"
               />
             ) : video.posterUrl ? (
@@ -180,7 +178,7 @@ export function VideoCard({ user }: { user: AdminUserDetail }) {
       <ConfirmDialog
         open={rejecting}
         onOpenChange={(open) => !open && !busy && setRejecting(false)}
-        title={t('videos.reject.title', { name: user.name ?? user.id })}
+        title={t('videos.reject.title', { name: user.name ?? t('users.noName') })}
         description={null}
         confirmLabel={t('queue.reject')}
         destructive

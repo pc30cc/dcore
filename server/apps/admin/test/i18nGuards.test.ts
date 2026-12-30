@@ -48,7 +48,6 @@ import {
   planFlagKeys,
   planQuotaKeys,
   platform,
-  productKind,
   promptKind,
   purchaseMatchSchema,
   purchaseOutcomeSchema,
@@ -256,7 +255,6 @@ describe('server values the panel shows have words in every language', () => {
       ['holdKind.', legalHoldKind.names],
       ['subscriptionStatus.', subscriptionStatus.names],
       ['purchaseState.', purchaseState.names],
-      ['productKind.', productKind.names],
       ['walletItem.', walletItem.names],
       ['ledgerReason.', ledgerReason.names],
       ['integrity.', integrity.names],
@@ -409,7 +407,6 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'store.app_store',
     'user.signIn.google',
     'auditTarget.plan',
-    'purchases.col.plan',
     'purchases.test',
     'reportReason.spam',
     'reason.moderation.spam',
@@ -497,6 +494,14 @@ describe('the glossary', () => {
     expect(messages.fa['permission.billing.refund']).toBe(messages.fa['ledgerReason.refund']);
     // «نگه‌داری» is the legal hold and nothing else (the maint job queue is «نگه‌داشت»).
     expect(keys.filter((key) => messages.fa[key].includes('نگه‌داری') && !/hold|held/i.test(`${key} ${messages.en[key]}`))).toEqual([]);
+  });
+
+  it('speaks of people in everyday words on their pages and in support, and puts no middle dot in a sentence', () => {
+    // Somebody is no «کاربر», a complaint no «گزارش», a plan «اشتراک», a phone «گوشی», what is written «نوشته», a warning «تذکر» (as the head of a person's record says it).
+    const theirs = /^(?:users?|chats|gift|grants?|grantDialog|wallet\w*|support\w*|ticket\w*|messageFlag|auditAction\.(?:user|text|grant|wallet|gift|ticket))\./;
+    const trade = /کاربر|گزارش|پلن|دستگاه|اخطار|(?:^|[\s«(])متن(?:ش|‌ها)?(?!\p{L})/u;
+    expect(keys.filter((key) => theirs.test(key) && trade.test(messages.fa[key]))).toEqual([]);
+    expect(keys.filter((key) => messages.fa[key].includes('·'))).toEqual([]);
   });
 
   it('words a database term in the language, its own name only as a gloss in parentheses', () => {
@@ -656,18 +661,18 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'brakes.about.', 'brakes.for.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'changes.day.', 'changes.say.', 'changes.side.', 'changes.way.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'control.', 'controls.filter.', 'controls.review.until.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
-  'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
+  'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'gift.amount.', 'gift.group.state.', 'grants.filter.', 'grants.state.', 'grants.tab.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'moment.', 'permission.', 'permissionArea.',
   'pack.', 'period.', 'product.what.',
-  'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
+  'photoStatus.', 'place.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
   'reportContext.', 'reportReason.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
-  'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',
+  'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.about.', 'support.empty.',
   'support.view.', 'supportCategory.', 'termMatch.', 'termRule.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.', 'ticketClosed.', 'ticketStatus.',
-  'today.health.', 'users.filter.', 'users.match.', 'walletItem.',
+  'today.health.', 'user.record.', 'user.tab.', 'users.filter.', 'users.match.', 'walletItem.',
 ];
 
 describe('the locale files', () => {

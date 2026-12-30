@@ -32,8 +32,8 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const DIGITS = new Map<string, string>([...'۰۱۲۳۴۵۶۷۸۹', ...'٠١٢٣٤٥٦٧٨٩'].map((d, i): [string, string] => [d, String(i % 10)]));
 
-/** A mobile number as it is written inside Iran: 0912…, or without its first zero, or with the country's code and no plus. */
-const IN_IRAN = /^(?:0|98)?(9[0-9]{9})$/;
+/** A mobile number as it is written inside Iran: 0912…, 912…, 98912…, and with both the country's code and the zero. */
+const IN_IRAN = /^(?:(?:\+|00)?98)?0?(9[0-9]{9})$/;
 
 /**
  * The number as E.164, or null. Spaces, dashes, dots and brackets are

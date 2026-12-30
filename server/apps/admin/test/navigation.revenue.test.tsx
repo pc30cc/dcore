@@ -33,7 +33,7 @@ describe('the revenue area in the navigation', () => {
       ['Plans', '/revenue/plans'],
       ['Packs and prices', '/revenue/products'],
       ['Purchases', '/revenue/purchases'],
-      ['Gifts and corrections', '/revenue/grants'],
+      ['Gifts', '/revenue/grants'],
     ]);
   });
 

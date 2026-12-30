@@ -162,7 +162,7 @@ export const fa = {
   'stats.col.week': 'هفته از',
   'stats.chart.label': '{title}، از {from} تا {to}',
 
-  'stats.active.title': 'کاربران فعال',
+  'stats.active.title': 'آدم‌های فعال',
   'stats.metric.dau': 'روزانه',
   'stats.metric.wau': 'هفتگی',
   'stats.metric.mau': 'ماهانه',

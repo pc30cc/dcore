@@ -250,6 +250,10 @@ export const en = {
   'jobs.task.iap.revoke': 'Access revoke',
   'jobs.task.iap.sub-end': 'Subscription end',
   'jobs.task.iap.rtdn': 'Google Play notice',
+  'jobs.task.account.gift-group': 'Gift to a group',
+  'jobs.task.account.gift-sweep': 'Group gift check',
+  'jobs.summary.account.gift-sweep.queued': 'Set going again',
+  'jobs.summary.account.gift-sweep.forgotten': 'Old entries deleted',
 
   // A run's figures: the task's words for its summary's keys.
   'jobs.summary.later': '{duration} later',

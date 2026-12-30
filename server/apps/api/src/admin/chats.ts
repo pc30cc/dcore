@@ -390,7 +390,7 @@ export function chatSummaryOf(
   row: AdminChatRow,
   pending: readonly StoredMessage[],
   scope: UserReadScope,
-  options: { unmatchedDays: number; nowMs: number; streamComplete: boolean },
+  options: { unmatchedDays: number; nowMs: number; streamComplete: boolean; reports?: boolean },
 ): AdminChatSummary {
   const newestStored = row.lastId === null ? null : BigInt(row.lastId);
   const storedAlready = new Set(row.storedSince);
@@ -422,6 +422,7 @@ export function chatSummaryOf(
     messages: { count: Math.min(total, COUNTED_CAP), more: total > COUNTED_CAP },
     countComplete: options.streamComplete,
     held: scope.holds && row.held,
+    ...(options.reports ? { reported: row.reported } : {}),
     ...(scope.shadow ? { visibility: { subjectSeesOther: row.subjectSeesOther, otherSeesSubject: row.otherSeesSubject } } : {}),
     retentionDays: emptiedByRetention ? days : null,
   };

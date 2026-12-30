@@ -1,135 +1,50 @@
-import type { AdminSupportTag, AdminTicketSummary, AdminTicketView, SupportCategory } from '@app/shared';
-import { Archive, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FlaskConical, Hourglass, Inbox, Search, SearchX, Settings, UserCheck } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import type { AdminSupportTag, AdminTicketSummary, AdminTicketView } from '@app/shared';
+import { Archive, CheckCircle2, Hourglass, Inbox, Search, SearchX, Tag, UserCheck, X, type LucideIcon } from 'lucide-react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import type { Tone } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from '@/components/ui/tabs';
-import { UserRef } from '@/components/UserRef';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDate, formatDateTime, formatTime } from '@/lib/format';
-import { useListKeys } from '@/lib/listKeys';
-import { listState } from '@/lib/listState';
+import { formatPlain } from '@/lib/format';
+import { asApiError } from '@/lib/http';
+import { problemText } from '@/lib/problemText';
 import { useSearchHint } from '@/lib/searchHints';
-import { categoryFilters, dueView, isSupportCategory, isTicketView, searchTarget, supportCategories, tagParam, ticketTitle, ticketViews, useNow, useSupportTags, useTickets } from '@/lib/support';
+import { can } from '@/lib/session';
+import {
+  categoryFilters,
+  dueView,
+  isTicketView,
+  lateness,
+  searchTarget,
+  searchTickets,
+  supportCategories,
+  teamViews,
+  ticketListOf,
+  ticketListQuery,
+  ticketViews,
+  useIsTeam,
+  useNow,
+  useSupportTags,
+  useTickets,
+  type TicketList as List,
+} from '@/lib/support';
+import { showToast } from '@/lib/toast';
+import { useSelectedInView } from '@/lib/useSelectedInView';
+import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { RefreshButton } from '../moderation/QueueParts';
+import { GrantsLoading, More } from '../revenue/GrantsLoading';
+import { Chip } from '../users/Chip';
 import { ListKeysHint } from '../users/parts';
-import { CategoryBadge, DueChip, TagChips, TicketStatusBadge } from './parts';
+import { TicketList } from './TicketList';
 
-/**
- * `/support`: the team's inbox. A view per tab (`?view=`), a category and a
- * tag (`?category=`, `?tag=`); the search box opens a request by its number
- * or a person's Support tab by public id, and puts no text in the address.
- * J and K move through the requests, Enter opens one.
- */
-export function SupportInboxPage() {
-  const { t, dir } = useI18n();
-  const [params, setParams] = useSearchParams();
-  const rawView = params.get('view');
-  const view: AdminTicketView = isTicketView(rawView) ? rawView : 'queue';
-  const rawCategory = params.get('category');
-  const category: SupportCategory | null = categoryFilters(view) && isSupportCategory(rawCategory) ? rawCategory : null;
-  const tag = tagParam(params.get('tag'));
-  const tickets = useTickets(view, category, tag);
-  const tags = useSupportTags();
-  const items = tickets.data?.pages.flatMap((page) => page.items) ?? [];
-  const filtered = category !== null || tag !== null;
-  const more = tickets.hasNextPage;
-
-  /** The address of a view and its filters (`queue` and "all" write nothing; the closed view keeps no category). */
-  function show(next: { view?: AdminTicketView; category?: SupportCategory | null; tag?: number | null }) {
-    const v = next.view ?? view;
-    const c = next.category !== undefined ? next.category : category;
-    const g = next.tag !== undefined ? next.tag : tag;
-    const out: Record<string, string> = {};
-    if (v !== 'queue') out['view'] = v;
-    if (c && categoryFilters(v)) out['category'] = c;
-    if (g !== null) out['tag'] = String(g);
-    setParams(out, { replace: true });
-  }
-
-  return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader
-        title={t('support.title')}
-        actions={
-          <>
-            <RefreshButton onClick={() => void tickets.refetch()} busy={tickets.isFetching} />
-            <Button variant="outline" asChild>
-              <Link to="/support/settings">
-                <Settings aria-hidden="true" />
-                {t('support.settings')}
-              </Link>
-            </Button>
-          </>
-        }
-      />
-      <Tabs value={view} onValueChange={(value) => isTicketView(value) && show({ view: value })} dir={dir} className="min-w-0 gap-0">
-        <Card data-list-scope="" className="gap-0 overflow-hidden py-0">
-          {/* The views at the start, the search at the end (on a phone the search comes first and the views scroll under it). */}
-          <div className="flex flex-col gap-3 border-b px-4 py-3.5 lg:flex-row lg:items-start lg:gap-4">
-            <TabsScroller value={view} className="min-w-0 lg:-mx-1 lg:flex-1 lg:px-1 lg:py-1">
-              <TabsList aria-label={t('support.title')}>
-                {ticketViews.map((v) => (
-                  <TabsTrigger key={v} value={v}>
-                    {t(`support.view.${v}`)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </TabsScroller>
-            <SearchBox className="order-first lg:order-none lg:w-[22rem] lg:shrink-0" />
-          </div>
-          <Filters view={view} category={category} tag={tag} tags={tags.data?.items} onCategory={(c) => show({ category: c })} onTag={(g) => show({ tag: g })} />
-          <TabsContent value={view} className="flex flex-col">
-            {tickets.isPending ? (
-              <TableSkeleton rows={6} />
-            ) : tickets.isError && items.length === 0 ? (
-              <div className="p-4">
-                <LoadError error={tickets.error} onRetry={() => void tickets.refetch()} />
-              </div>
-            ) : items.length === 0 ? (
-              filtered ? (
-                <EmptyState icon={SearchX} title={t('support.empty.filtered')} />
-              ) : (
-                <EmptyState icon={EMPTY[view].icon} tone={EMPTY[view].tone} title={t(`support.empty.${view}`)} />
-              )
-            ) : (
-              <TicketTable rows={items} view={view} tags={tags.data?.items} />
-            )}
-            {tickets.isError && items.length > 0 && (
-              <div className="border-t p-4">
-                <LoadError error={tickets.error} onRetry={() => void tickets.fetchNextPage()} />
-              </div>
-            )}
-            {items.length > 0 && (
-              <div className={cn('items-center justify-between gap-3 border-t px-4 py-3', more ? 'flex' : 'hidden md:flex')}>
-                <ListKeysHint className="hidden md:flex" />
-                {more && (
-                  <Button variant="outline" size="sm" className="ms-auto" onClick={() => void tickets.fetchNextPage()} disabled={tickets.isFetchingNextPage}>
-                    <ChevronDown aria-hidden="true" />
-                    {t('common.loadMore')}
-                  </Button>
-                )}
-              </div>
-            )}
-          </TabsContent>
-        </Card>
-      </Tabs>
-    </div>
-  );
-}
-
-/** What an empty view shows: a done queue in green, the rest quiet. */
+/** What an empty view shows: work that is done in green, the rest quiet. */
 const EMPTY: Readonly<Record<AdminTicketView, { icon: LucideIcon; tone: Tone }>> = {
   queue: { icon: CheckCircle2, tone: 'green' },
   unassigned: { icon: UserCheck, tone: 'green' },
@@ -138,252 +53,230 @@ const EMPTY: Readonly<Record<AdminTicketView, { icon: LucideIcon; tone: Tone }>>
   closed: { icon: Archive, tone: 'neutral' },
 };
 
-/** The box that opens a request by number or a person by public id; what it takes is said under it when the text is neither. */
-function SearchBox({ className }: { className?: string }) {
-  const { t } = useI18n();
+/**
+ * `/support`: who waits for an answer, those who wait too long first; one
+ * press from there is the talk. Its head answers «is anybody waiting». A
+ * view a tab, a topic and a tag a chip (in the address, so a list can be
+ * kept and come back to); a name finds that person's requests, and is
+ * never put there. The list reads itself again while it is looked at. J
+ * and K move through it, Enter opens a request.
+ */
+export function SupportInboxPage() {
+  const { t, dir, locale } = useI18n();
+  const { me } = useSession();
   const hint = useSearchHint('support');
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
-  const [invalid, setInvalid] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const list = ticketListOf(params);
+  const tickets = useTickets(list);
+  const tags = useSupportTags();
+  const team = useIsTeam();
+  const items = tickets.data?.pages.flatMap((page) => page.items) ?? [];
 
-  function open(event: FormEvent) {
-    event.preventDefault();
-    const target = searchTarget(query);
-    if (!target) {
-      setInvalid(true);
-      return;
-    }
-    void navigate(target);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<AdminTicketSummary[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  /** Moves when a search ends: an answer that arrives after that is dropped. */
+  const epoch = useRef(0);
+
+  const strip = useRef<HTMLDivElement>(null);
+  const shown = results === null ? list.view : '';
+  useSelectedInView(strip, shown, locale);
+  // Whose a request is matters once more than one person answers; an address that asks for it is answered all the same.
+  const views = ticketViews.filter((view) => team || !teamViews.includes(view) || view === list.view);
+
+  function show(next: Partial<List>) {
+    setParams(ticketListQuery({ ...list, ...next }), { replace: true });
   }
 
-  return (
-    <form role="search" className={cn('grid min-w-0 gap-1.5', className)} onSubmit={open} noValidate>
-      <div className="relative min-w-0">
-        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input
-          type="text"
-          enterKeyHint="go"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setInvalid(false);
-          }}
-          placeholder={hint.placeholder}
-          aria-label={t('support.search.label')}
-          {...hint.description}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? 'support-search-invalid' : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          className="h-10 text-ellipsis ps-9 pe-24 max-sm:h-12 max-sm:pe-28"
-        />
-        <span className="absolute inset-y-1 end-1 flex items-center">
-          <Button type="submit" variant="secondary" size="sm" className="h-8" disabled={!query.trim()}>
-            {t('support.search.go')}
-          </Button>
-        </span>
-      </div>
-      {invalid && (
-        <p id="support-search-invalid" className="text-[0.8125rem] text-destructive">
-          {t('support.search.invalid')}
+  function endSearch() {
+    epoch.current += 1;
+    setQuery('');
+    setResults(null);
+  }
+
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    if (query.trim() === '' || searching) return;
+    const target = searchTarget(query);
+    if ('open' in target) return void navigate(target.open);
+    // A phone number is looked up among the people, where every look is counted and written down.
+    if ('phone' in target && can(me, 'users.read')) return void navigate('/users', { state: { search: target.phone } });
+    const asked = (epoch.current += 1);
+    setSearching(true);
+    try {
+      const found = await searchTickets(query.trim());
+      if (asked === epoch.current) setResults(found);
+    } catch (error) {
+      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  const rows = results ?? items;
+  const failed = results === null && tickets.isError;
+  const narrowed = list.category !== null || list.tag !== null;
+  const card = (
+    <section data-list-scope="" aria-label={t('support.title')} className="overflow-hidden rounded-2xl border bg-card shadow-card">
+      {results !== null && (
+        <p role="status" className={rows.length === 0 ? 'sr-only' : 'border-b px-4 py-3 text-[0.8125rem] leading-[1.7] text-muted-foreground sm:px-5'}>
+          {t('support.search.found', { count: results.length })}
         </p>
       )}
-    </form>
-  );
-}
-
-/** The category (not on the closed view) and the tag, each a quiet select with its word before it. */
-function Filters({
-  view,
-  category,
-  tag,
-  tags,
-  onCategory,
-  onTag,
-}: {
-  view: AdminTicketView;
-  category: SupportCategory | null;
-  tag: number | null;
-  tags: readonly AdminSupportTag[] | undefined;
-  onCategory: (category: SupportCategory | null) => void;
-  onTag: (tag: number | null) => void;
-}) {
-  const { t } = useI18n();
-  // Turned-on tags first, then the turned-off ones (still on older requests), each by name.
-  const ordered = [...(tags ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
-  const field = 'flex min-w-0 items-center gap-2 text-[0.8125rem] font-medium text-muted-foreground sm:w-60';
-  return (
-    <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 border-b px-4 py-2.5 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center">
-      {categoryFilters(view) && (
-        <label className={field}>
-          <span className="shrink-0" aria-hidden="true">
-            {t('support.filter.category')}
-          </span>
-          <NativeSelect
-            aria-label={t('support.filter.category')}
-            value={category ?? ''}
-            onChange={(event) => onCategory(isSupportCategory(event.target.value) ? event.target.value : null)}
-            className={cn('h-8 text-[0.8125rem] text-foreground', category && 'border-primary-line bg-primary-soft font-medium')}
-          >
-            <option value="">{t('support.filter.all')}</option>
-            {supportCategories.map((code) => (
-              <option key={code} value={code}>
-                {t(`supportCategory.${code}`)}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
+      {failed && !tickets.data ? (
+        <div className="p-4">
+          <LoadError error={tickets.error} onRetry={() => void tickets.refetch()} />
+        </div>
+      ) : results === null && tickets.isPending ? (
+        <GrantsLoading />
+      ) : rows.length === 0 ? (
+        results !== null ? (
+          <EmptyState icon={SearchX} title={t('support.search.none')} />
+        ) : narrowed ? (
+          <EmptyState
+            icon={SearchX}
+            title={t('support.empty.filtered')}
+            action={
+              <Button variant="outline" onClick={() => show({ category: null, tag: null })}>
+                {t('users.chips.clear')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState icon={EMPTY[list.view].icon} tone={EMPTY[list.view].tone} title={t(`support.empty.${list.view}`)} />
+        )
+      ) : (
+        <TicketList rows={rows} label={t('support.title')} tags={tags.data?.items} team={team} late={results === null && dueView(list.view)} mixed={results !== null || list.view === 'mine'} />
       )}
-      <label className={field}>
-        <span className="shrink-0" aria-hidden="true">
-          {t('support.filter.tag')}
-        </span>
-        <NativeSelect
-          aria-label={t('support.filter.tag')}
-          value={tag === null ? '' : String(tag)}
-          onChange={(event) => onTag(tagParam(event.target.value))}
-          className={cn('h-8 text-[0.8125rem] text-foreground', tag !== null && 'border-primary-line bg-primary-soft font-medium')}
-        >
-          <option value="">{t('support.filter.all')}</option>
-          {/* A tag in the address that the list no longer has still shows as chosen. */}
-          {tag !== null && !ordered.some((item) => item.id === tag) && <option value={String(tag)}>{String(tag)}</option>}
-          {ordered.map((item) => (
-            <option key={item.id} value={String(item.id)}>
-              {item.active ? item.name : t('support.filter.tagOff', { name: item.name })}
-            </option>
-          ))}
-        </NativeSelect>
-      </label>
+      {failed && tickets.data && (
+        <div className="border-t p-4">
+          <LoadError error={tickets.error} onRetry={() => void tickets.refetch()} />
+        </div>
+      )}
+      <More show={results === null && tickets.hasNextPage} busy={tickets.isFetchingNextPage} onMore={() => void tickets.fetchNextPage()} />
+      {rows.length > 0 && <ListKeysHint quiet />}
+    </section>
+  );
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader title={t('support.title')} description={<Answer list={list} rows={items} pending={tickets.isPending} failed={tickets.isError} more={tickets.hasNextPage} searching={results !== null} />} />
+      <Tabs value={shown} onValueChange={(view) => isTicketView(view) && (endSearch(), show({ view }))} dir={dir} className="min-w-0 gap-0">
+        <form role="search" onSubmit={(event) => void search(event)} className="relative w-full lg:max-w-2xl">
+          <Search className="pointer-events-none absolute start-4 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          {/* A text box, not type=search: the browser's own clear button would empty the box but leave the results. */}
+          <Input
+            type="text"
+            enterKeyHint="search"
+            value={query}
+            onChange={(event) => (event.target.value === '' ? endSearch() : setQuery(event.target.value))}
+            placeholder={hint.placeholder}
+            aria-label={t('common.search')}
+            {...hint.description}
+            autoComplete="off"
+            spellCheck={false}
+            className={cn('h-12 rounded-full ps-11 text-ellipsis shadow-card max-sm:h-13', query !== '' || results !== null ? 'pe-32' : 'pe-24')}
+          />
+          <span className="absolute inset-y-1.5 end-1.5 flex items-center gap-1">
+            {(query !== '' || results !== null) && (
+              <Button type="button" variant="ghost" size="icon" className="size-9 rounded-full max-sm:size-10" onClick={endSearch} aria-label={t('users.search.clear')} title={t('users.search.clear')}>
+                <X aria-hidden="true" />
+              </Button>
+            )}
+            <Button type="submit" variant="secondary" className="h-9 rounded-full px-4 max-sm:h-10" disabled={searching || !query.trim()}>
+              {t('common.search')}
+            </Button>
+          </span>
+        </form>
+        {/* The views, then what makes them smaller, in one strip that stays at the head of the page. */}
+        <div className="sticky top-(--shell-head) z-20 -mx-4 mt-2 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
+          <div ref={strip} className="flex items-center gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:px-6 lg:px-10">
+            <TabsList aria-label={t('support.title')} className="shrink-0">
+              {views.map((view) => (
+                <TabsTrigger key={view} value={view} className="h-9.5 rounded-full px-3.5 max-sm:h-10.5">
+                  {t(`support.view.${view}`)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <Narrow list={list} tags={tags.data?.items} onChange={show} disabled={results !== null} />
+          </div>
+        </div>
+        {results !== null ? <div className="pt-1">{card}</div> : <TabsContent value={list.view} className="pt-1">{card}</TabsContent>}
+      </Tabs>
     </div>
   );
 }
 
-function TicketTable({ rows, view, tags }: { rows: readonly AdminTicketSummary[]; view: AdminTicketView; tags: readonly AdminSupportTag[] | undefined }) {
-  const { t, dir } = useI18n();
-  const navigate = useNavigate();
+/** The page's answer: how many wait for the team and how many of them too long; of the other views, what they hold. */
+function Answer({ list, rows, pending, failed, more, searching }: { list: List; rows: readonly AdminTicketSummary[]; pending: boolean; failed: boolean; more: boolean; searching: boolean }): ReactNode {
+  const { t } = useI18n();
   const now = useNow();
-  // The request's back link returns to this view and its filters.
-  const state = listState(useLocation().search);
-  const { rowProps } = useListKeys({
-    items: rows,
-    open: (ticket) => void navigate(`/support/${ticket.id}`, { state }),
-  });
-  const due = dueView(view);
-  const closed = view === 'closed';
-  const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          {due && <TableHead className="hidden w-0 sm:table-cell">{t('support.col.due')}</TableHead>}
-          <TableHead>{t('support.col.request')}</TableHead>
-          <TableHead>{t('support.col.person')}</TableHead>
-          {/* The panel's sidebar takes ~16rem: category and assignee get their columns only on wide screens. */}
-          <TableHead className="hidden xl:table-cell">{t('support.col.category')}</TableHead>
-          {!due && !closed && <TableHead className="hidden md:table-cell">{t('support.col.status')}</TableHead>}
-          {!closed && <TableHead className="hidden xl:table-cell">{t('support.col.assignee')}</TableHead>}
-          {closed ? <TableHead className="hidden sm:table-cell">{t('support.col.closed')}</TableHead> : <TableHead className="hidden sm:table-cell">{t('support.col.activity')}</TableHead>}
-          <td aria-hidden="true" className="hidden w-10 sm:table-cell" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((ticket, index) => {
-          const name = ticketTitle(ticket, t);
-          return (
-            // The request's title is the row's link (keyboard, a new tab); a click elsewhere on the row opens it too.
-            <TableRow
-              key={ticket.id}
-              {...rowProps(index)}
-              className="cursor-pointer"
-              onClick={(event) => !(event.target as HTMLElement).closest('a') && void navigate(`/support/${ticket.id}`, { state })}
-            >
-              {due && <TableCell className="hidden w-0 py-4 align-top sm:table-cell">{ticket.dueAt && <DueChip dueAt={ticket.dueAt} now={now} />}</TableCell>}
-              <TableCell className="min-w-48 py-4 align-top whitespace-normal lg:min-w-64">
-                {/* Without their columns (a phone; the category below wide screens) the due time and the category sit above the title. */}
-                <span className="mb-1.5 flex flex-wrap items-center gap-1.5 xl:hidden">
-                  {due && ticket.dueAt && <DueChip dueAt={ticket.dueAt} now={now} className="sm:hidden" />}
-                  <CategoryBadge category={ticket.category} />
-                </span>
-                <Link
-                  to={`/support/${ticket.id}`}
-                  state={state}
-                  data-list-primary=""
-                  // The visible title leads the name, so a voice command saying it finds the link.
-                  aria-label={t('support.openTicket', {
-                    title: name,
-                    name: ticket.user.name ?? ticket.user.id,
-                  })}
-                  className="block w-fit max-w-full rounded-sm font-semibold break-words text-foreground hover:underline"
-                >
-                  <bdi>{name}</bdi>
-                </Link>
-                {ticket.preview && (
-                  // The panel's direction for the line; the message isolated in its own (a prefix never reorders it).
-                  <p className="mt-1 line-clamp-2 text-[0.8125rem] leading-relaxed break-words text-muted-foreground">
-                    {ticket.lastFrom === 'staff' && <span className="font-medium text-secondary-foreground">{t('support.preview.staffPrefix')} </span>}
-                    <bdi>{ticket.preview}</bdi>
-                  </p>
-                )}
-                <TagChips ids={ticket.tags} tags={tags} className="mt-2" />
-              </TableCell>
-              <TableCell className="max-w-52 py-4 align-top">
-                <UserRef user={ticket.user} className="[&>img]:hidden [&>span:first-child]:hidden sm:[&>img]:block sm:[&>span:first-child]:grid" />
-                {ticket.test && (
-                  <Badge variant="outline" className="mt-1.5">
-                    <FlaskConical aria-hidden="true" />
-                    {t('support.test')}
-                  </Badge>
-                )}
-              </TableCell>
-              <TableCell className="hidden py-4 align-top xl:table-cell">
-                <CategoryBadge category={ticket.category} />
-              </TableCell>
-              {!due && !closed && (
-                <TableCell className="hidden py-4 align-top md:table-cell">
-                  <TicketStatusBadge status={ticket.status} />
-                </TableCell>
-              )}
-              {!closed && (
-                <TableCell className="hidden max-w-36 py-4 align-top text-[0.8125rem] xl:table-cell">
-                  {ticket.assignee ? (
-                    <span className="block truncate text-secondary-foreground" title={ticket.assignee.displayName}>
-                      <bdi>{ticket.assignee.displayName}</bdi>
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">{t('common.none')}</span>
-                  )}
-                </TableCell>
-              )}
-              {closed ? (
-                <TableCell className="hidden py-4 align-top text-[0.8125rem] sm:table-cell">
-                  <span className="grid gap-1">
-                    {ticket.closedAt ? <When iso={ticket.closedAt} /> : <span className="text-muted-foreground">{t('common.none')}</span>}
-                    {ticket.closedReason && <span className="text-xs text-muted-foreground">{t(`ticketClosed.${ticket.closedReason}`)}</span>}
-                  </span>
-                </TableCell>
-              ) : (
-                <TableCell className="hidden py-4 align-top text-[0.8125rem] sm:table-cell">
-                  <When iso={ticket.lastMessageAt} />
-                </TableCell>
-              )}
-              <TableCell aria-hidden="true" className="hidden w-10 py-4 align-top text-muted-foreground sm:table-cell">
-                <Chevron className="mt-0.5 size-4" />
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
+  const narrowed = list.category !== null || list.tag !== null;
+  if (list.view === 'queue' && pending) return <span aria-hidden="true" className="inline-block h-4 w-56 max-w-full animate-pulse rounded-md bg-accent align-middle" />;
+  if (list.view === 'queue' && failed && rows.length === 0) return null;
+  if (list.view === 'queue' && !narrowed) return waiting(rows, more, now, t);
+  const said = list.view !== 'queue' ? t(`support.about.${list.view}`) : more ? null : t('support.search.found', { count: rows.length });
+  // Of what a search found it says nothing: its line stays, so that nothing under it moves.
+  return searching && said ? <span className="invisible">{said}</span> : said;
 }
 
-/** A time in a narrow column: the date on one line, the time of day under it. */
-function When({ iso }: { iso: string }) {
-  const { locale } = useI18n();
+function waiting(rows: readonly AdminTicketSummary[], more: boolean, now: number, t: Translate): string {
+  if (rows.length === 0) return t('support.waiting.none');
+  const late = rows.filter((ticket) => lateness(ticket, now) === 'late').length;
+  const some = t(more ? 'support.waiting.more' : 'support.waiting.some', { count: rows.length });
+  // Every one read so far is late and there are more: how many are late is not known.
+  return late === 0 || (more && late === rows.length) ? some : `${some} ${t('support.waiting.late', { count: late })}`;
+}
+
+/** A topic (not among the closed ones) and a tag, a chip each that opens its choices. */
+function Narrow({ list, tags, onChange, disabled }: { list: List; tags: readonly AdminSupportTag[] | undefined; onChange: (next: Partial<List>) => void; disabled: boolean }) {
+  const { t, dir, locale } = useI18n();
+  // The tags in use first, then the ones turned off (older requests still carry them), each by name.
+  const ordered = [...(tags ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+  const tag = ordered.find((it) => it.id === list.tag);
+  const topics = categoryFilters(list.view);
+  if (!topics && ordered.length === 0 && list.tag === null) return null;
   return (
-    <time dateTime={iso} title={formatDateTime(iso, locale)} className="grid gap-0.5">
-      <span className="whitespace-nowrap text-secondary-foreground">{formatDate(iso, locale)}</span>
-      <span className="whitespace-nowrap text-muted-foreground">{formatTime(iso, locale)}</span>
-    </time>
+    <div role="group" aria-label={t('users.chips')} className="flex shrink-0 items-center gap-2 before:mx-1 before:h-5 before:w-px before:bg-border-strong">
+      {topics && (
+        <DropdownMenu dir={dir}>
+          <DropdownMenuTrigger asChild disabled={disabled}>
+            <Chip on={list.category !== null} opens>
+              {t(list.category === null ? 'support.filter.category' : `supportCategory.${list.category}`)}
+            </Chip>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {supportCategories.map((category) => (
+              <DropdownMenuCheckboxItem key={category} checked={list.category === category} onCheckedChange={(on) => onChange({ category: on ? category : null })}>
+                {t(`supportCategory.${category}`)}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {(ordered.length > 0 || list.tag !== null) && (
+        <DropdownMenu dir={dir}>
+          <DropdownMenuTrigger asChild disabled={disabled}>
+            <Chip on={list.tag !== null} icon={Tag} opens>
+              {/* A tag in the address that the list no longer has still shows as chosen. */}
+              <bdi className="max-w-40 truncate">{list.tag === null ? t('support.filter.tag') : (tag?.name ?? formatPlain(list.tag, locale))}</bdi>
+            </Chip>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+            {ordered.map((it) => (
+              <DropdownMenuCheckboxItem key={it.id} checked={it.id === list.tag} onCheckedChange={(on) => onChange({ tag: on ? it.id : null })}>
+                <bdi>{it.active ? it.name : t('support.filter.tagOff', { name: it.name })}</bdi>
+              </DropdownMenuCheckboxItem>
+            ))}
+            {list.tag !== null && !tag && (
+              <DropdownMenuCheckboxItem checked onCheckedChange={() => onChange({ tag: null })}>
+                {formatPlain(list.tag, locale)}
+              </DropdownMenuCheckboxItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   );
 }

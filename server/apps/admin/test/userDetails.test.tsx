@@ -1,11 +1,16 @@
-import type { AdminUserDetails } from '@app/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ageOn, latestBirthDate } from '../src/lib/basics';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
+import { adminWith, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { summaryOf } from './supportFixtures';
-import { ADMIN, detail, emptyPhotos, moderatorAdmin, READ, SARA, summary } from './userFixtures';
+import { ADMIN, detail, details, moderatorAdmin, personApi, READ, SARA } from './userFixtures';
+
+/**
+ * What a person says of themselves and chose in the app, on their profile:
+ * whom they want to see, their answers, where they are, their settings; and
+ * the correction of a birth date or a gender on their own request.
+ */
 
 beforeEach(() => {
   resetPanel();
@@ -15,61 +20,10 @@ beforeEach(() => {
 /** The support role as seeded with 0063: it corrects birth dates and genders, and reads requests. */
 const supportAdmin = adminWith([...READ, 'users.basics', 'support.read'], ['support']);
 
-function details(overrides: Partial<AdminUserDetails> = {}): AdminUserDetails {
-  return {
-    preferences: {
-      interestedIn: ['man', 'nonbinary'],
-      ageMin: 24,
-      ageMax: 35,
-      maxDistanceKm: 40,
-      wholeCountry: false,
-      verifiedOnly: true,
-      intents: ['serious'],
-      activeWithinDays: 7,
-      filters: [
-        { key: 'height', label: { en: 'Height', fa: 'قد', tr: 'Boy' }, range: { min: 160, max: 185 }, unit: 'cm' },
-        { key: 'smoking', label: { en: 'Smoking', fa: 'سیگار', tr: 'Sigara' }, options: [{ id: 1, label: { en: 'Never', fa: 'هرگز', tr: 'Asla' } }] },
-      ],
-      hiddenFilters: 0,
-    },
-    place: {
-      home: { city: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, country: 'IR', source: 'gps' },
-      travel: { city: { en: 'Istanbul', fa: 'استانبول', tr: 'İstanbul' }, country: 'TR', until: '2026-12-20T10:00:00.000Z' },
-    },
-    fields: {
-      items: [
-        { id: 7, key: 'height', label: { en: 'Height', fa: 'قد', tr: 'Boy' }, kind: 'number', public: true, sensitive: false, number: 172, unit: 'cm' },
-        { id: 8, key: 'religion', label: { en: 'Religion', fa: 'دین', tr: 'Din' }, kind: 'single', public: false, sensitive: true, options: [{ id: 3, label: { en: 'Other', fa: 'دیگر', tr: 'Diğer' } }] },
-      ],
-      hidden: 0,
-    },
-    settings: {
-      incognito: false,
-      hideAge: true,
-      hideDistance: false,
-      showOnline: true,
-      showBirthday: false,
-      acceptCalls: true,
-      modeRomance: true,
-      snoozed: false,
-      template: 'default',
-      notifications: { messages: true, matches: true, likes: false, calls: true, offers: false, previews: false },
-      language: 'fa',
-      distanceUnit: 'km',
-      hiddenContacts: 3,
-    },
-    ...overrides,
-  };
-}
+const pageApi = (extra: Record<string, Handler> = {}) => personApi(extra);
 
-function pageApi(extra: Record<string, Handler> = {}) {
-  return fakeApi({
-    [`GET /v1/admin/users/${SARA}`]: () => detail(),
-    [`GET /v1/admin/users/${SARA}/photos`]: () => emptyPhotos,
-    [`GET /v1/admin/users/${SARA}/details`]: () => details(),
-    ...extra,
-  });
-}
+/** The value of a fact, by its name. */
+const valueOf = (label: string) => screen.getByText((_, element) => element?.tagName === 'DT' && element.textContent === label).nextElementSibling;
 
 describe('the age rule of the correction', () => {
   it('counts full years in UTC, and the latest birth date is the account’s day 18 years earlier', () => {
@@ -82,10 +36,13 @@ describe('the age rule of the correction', () => {
 });
 
 describe('correcting a birth date or a gender', () => {
-  it('shows the age after the birth date, and "Correct" only to a role holding users.basics', async () => {
-    renderPanel(`/users/${SARA}`, pageApi());
-    await screen.findByRole('heading', { name: /Sara Ahmadi/ });
-    expect(screen.getByText(new RegExp(`age ${ageOn('1995-03-01', new Date())}$`))).toBeTruthy();
+  it('shows the birth date whole, the age in the head only, and "Correct" only to a role holding users.basics', async () => {
+    const age = ageOn('1995-03-01', new Date());
+    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ age }) }));
+    const head = (await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ })).closest('header')!;
+    expect(valueOf('Birth date')?.textContent).toBe('Mar 1, 1995');
+    expect(within(head).getByText(`age ${age} · Woman`)).toBeTruthy();
+    expect(screen.getAllByText(new RegExp(`age ${age}`))).toHaveLength(1);
     // The moderator role holds no users.basics.
     expect(screen.queryByRole('button', { name: 'Correct the birth date' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Correct the gender' })).toBeNull();
@@ -102,6 +59,8 @@ describe('correcting a birth date or a gender', () => {
     signInAs(supportAdmin);
     const api = pageApi({
       [`GET /v1/admin/users/${SARA}/tickets`]: () => ({ items: [summaryOf('77', { subject: 'Wrong birth date' })], nextCursor: null }),
+      [`GET /v1/admin/users/${SARA}`]: () => detail({ age: ageOn('1995-03-01', new Date()), city: { en: 'Shiraz' }, lastSeenAt: new Date(Date.now() - 3_600_000).toISOString() }),
+      // A write's answer carries neither the age nor the city nor the last visit.
       [`PATCH /v1/admin/users/${SARA}/basics`]: () => ({ user: detail({ birthDate: '1994-05-06' }), sideEffects: 'done' }),
     });
     const user = userEvent.setup();
@@ -119,7 +78,20 @@ describe('correcting a birth date or a gender', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.of(`PATCH /v1/admin/users/${SARA}/basics`)[0]?.body).toEqual({ birthDate: '1994-05-06', reason: 'Passport shown in the request.', ticketId: '77' });
-    expect(await screen.findByText(/^May 6, 1994/)).toBeTruthy();
+    await waitFor(() => expect(valueOf('Birth date')?.textContent).toContain('May 6, 1994'));
+    // The head follows the corrected date, and keeps what was read before.
+    const head = screen.getByRole('heading', { level: 1, name: /Sara Ahmadi/ }).closest('header')!;
+    expect(head.textContent).toContain(`age ${ageOn('1994-05-06', new Date())} · Woman`);
+    expect(head.textContent).toContain('Shiraz');
+    expect(head.textContent).toContain('1 hour ago');
+  });
+
+  it('calls somebody without a name as every other sheet does, not by the letters of their id', async () => {
+    signInAs(supportAdmin);
+    const api = pageApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ name: null }), [`GET /v1/admin/users/${SARA}/tickets`]: () => ({ items: [], nextCursor: null }) });
+    renderPanel(`/users/${SARA}`, api);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Correct the birth date' }));
+    expect(await screen.findByRole('dialog', { name: 'Correct the birth date of No name yet' })).toBeTruthy();
   });
 
   it('refuses an under-age date, the same date, and a short reason before sending', async () => {
@@ -187,133 +159,77 @@ describe('correcting a birth date or a gender', () => {
 
   it('corrects a gender, without the request picker for a role that does not read support', async () => {
     signInAs(adminWith([...ADMIN, 'users.basics'], ['admin']));
-    const api = pageApi({ [`PATCH /v1/admin/users/${SARA}/basics`]: () => ({ user: detail({ gender: 'nonbinary' }), sideEffects: 'failed' }) });
+    const api = pageApi({ [`PATCH /v1/admin/users/${SARA}/basics`]: () => ({ user: detail({ gender: 'man' }), sideEffects: 'failed' }) });
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, api);
     await user.click(await screen.findByRole('button', { name: 'Correct the gender' }));
     const dialog = await screen.findByRole('dialog', { name: 'Correct the gender of Sara Ahmadi' });
     expect(within(dialog).queryByLabelText(/Support request/)).toBeNull();
-    await user.selectOptions(within(dialog).getByLabelText('Gender'), 'nonbinary');
+    const genders = within(dialog).getByLabelText<HTMLSelectElement>('Gender');
+    expect([...genders.options].map((option) => option.value)).toEqual(['woman', 'man']);
+    await user.selectOptions(genders, 'man');
     await user.type(within(dialog).getByLabelText('Reason (internal)'), 'Asked in the app’s support.');
     await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.of(`PATCH /v1/admin/users/${SARA}/basics`)[0]?.body).toEqual({ gender: 'nonbinary', reason: 'Asked in the app’s support.' });
-    expect(await screen.findByText('Non-binary')).toBeTruthy();
+    expect(api.of(`PATCH /v1/admin/users/${SARA}/basics`)[0]?.body).toEqual({ gender: 'man', reason: 'Asked in the app’s support.' });
+    await waitFor(() => expect(valueOf('Gender')?.textContent).toContain('Man'));
     expect(api.of(`GET /v1/admin/users/${SARA}/tickets`)).toHaveLength(0);
   });
 });
 
-describe('the details tab', () => {
-  it('reads the details when opened and shows each group, with names and never a point', async () => {
+describe('what they chose, on the profile', () => {
+  it('stands with the profile, each group with names and never a point', async () => {
     const api = pageApi();
-    const user = userEvent.setup();
-    const { router } = renderPanel(`/users/${SARA}`, api);
-    expect(api.of(`GET /v1/admin/users/${SARA}/details`)).toHaveLength(0);
-    await user.click(await screen.findByRole('tab', { name: 'Details' }));
-    expect(router.state.location.search).toBe('?tab=details');
-    expect(await screen.findByText('Man and Non-binary')).toBeTruthy();
-    expect(screen.getByText('Serious relationship')).toBeTruthy();
-    expect(screen.getByText('The last 7 days')).toBeTruthy();
-    expect(screen.getByText('Smoking')).toBeTruthy();
-    expect(screen.getByText('Never')).toBeTruthy();
-    expect(screen.getByText('Tehran')).toBeTruthy();
-    expect(screen.getByText('The phone’s location')).toBeTruthy();
-    expect(screen.getByText(/^Istanbul, Türkiye until/)).toBeTruthy();
-    expect(screen.getByText('Religion')).toBeTruthy();
-    expect(screen.getByText('Sensitive')).toBeTruthy();
-    expect(screen.getByText('Previews on the lock screen')).toBeTruthy();
-    expect(screen.getByText('Kilometres')).toBeTruthy();
-    expect(screen.getByText('The default')).toBeTruthy();
+    renderPanel(`/users/${SARA}`, api);
+    expect(await screen.findByRole('heading', { name: 'Who they want to see' })).toBeTruthy();
+    expect(api.of(`GET /v1/admin/users/${SARA}/details`).length).toBeGreaterThan(0);
+    expect(valueOf('Women or men')?.textContent).toBe('Man and Non-binary');
+    expect(valueOf('Ages')?.textContent).toBe('24–35');
+    expect(valueOf('Distance')?.textContent).toBe('Up to 40 km');
+    expect(valueOf('Looking for')?.textContent).toBe('Serious relationship');
+    expect(screen.getByText('In the last 7 days')).toBeTruthy();
+    expect(valueOf('Smoking')?.textContent).toBe('Never');
+    // A city by its name alone: no page names a country.
+    expect(valueOf('Place')?.textContent).toBe('TehranThe phone’s location');
+    expect(valueOf('Travelling to')?.textContent).toMatch(/^Istanbul.*Dec 20, 2026$/);
+    expect(screen.queryByText(/Iran|Türkiye/)).toBeNull();
+    // What others do not see stands apart, and says so.
+    const kept = screen.getByRole('heading', { name: 'Others do not see these' }).parentElement!;
+    expect(within(kept).getByText('Religion')).toBeTruthy();
+    expect(within(kept).getByText('Sensitive')).toBeTruthy();
+    expect(within(kept).queryByText('Height')).toBeNull();
     expect(screen.queryByText(/not shown to your role/)).toBeNull();
   });
 
-  it('counts the answers the role may not read, and says when nothing is stored yet', async () => {
-    signInAs(adminWith(READ, ['support']));
-    const user = userEvent.setup();
-    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ preferences: null, place: { home: null, travel: null }, fields: { items: [], hidden: 2 } }) }));
-    await user.click(await screen.findByRole('tab', { name: 'Details' }));
-    expect(await screen.findByText('2 private or sensitive answers are not shown to your role.')).toBeTruthy();
-    expect(screen.getByText('No preferences set yet.')).toBeTruthy();
-    expect(screen.getByText('No place stored yet.')).toBeTruthy();
-    expect(screen.getByText('No field answered.')).toBeTruthy();
+  it('says where somebody comes from by the name of their city or province', async () => {
+    const from = { id: 9, key: 'origin', label: { en: 'From', fa: 'اصالتاً اهل', tr: 'Aslen' }, kind: 'place' as const, public: true, sensitive: false };
+    const place = { en: 'Shiraz', fa: 'شیراز', tr: 'Şiraz' };
+    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ fields: { items: [{ ...from, place }], hidden: 0 } }) }), { locale: 'fa' });
+    await waitFor(() => expect(valueOf('اصالتاً اهل')?.textContent).toBe('شیراز'));
   });
 
-  it('counts the filters on private or sensitive fields the role may not read, and says none only when there are none at all', async () => {
+  it('counts the answers the role may not read, and has no card for what is not there', async () => {
     signInAs(adminWith(READ, ['support']));
-    const user = userEvent.setup();
+    renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ preferences: null, place: { home: null, travel: null }, fields: { items: [], hidden: 2 } }) }));
+    expect(await screen.findByText('2 more private answers are not shown to your role.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Who they want to see' })).toBeNull();
+    for (const label of ['Place', 'Travelling to']) expect(screen.queryByText(label, { selector: 'dt' }), label).toBeNull();
+  });
+
+  it('counts the filters on private or sensitive fields the role may not read, never what they are', async () => {
+    signInAs(adminWith(READ, ['support']));
     const base = details();
     renderPanel(
       `/users/${SARA}`,
       pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ preferences: { ...base.preferences!, filters: [], hiddenFilters: 1 } }) }),
     );
-    await user.click(await screen.findByRole('tab', { name: 'Details' }));
-    expect(await screen.findByText('1 filter on a private or sensitive field is not shown to your role.')).toBeTruthy();
-    const filters = screen.getByText('Advanced filters').closest('div')!;
-    expect(within(filters).queryByText('None')).toBeNull();
-  });
-
-  /** The value of a settings row, found by its label. */
-  const rowOf = (label: string) => screen.getByText(label).closest('div')!.querySelector('dd')!.textContent;
-
-  it('says how many phone numbers the person hides from, in the panel’s digits', async () => {
-    const base = details();
-    const user = userEvent.setup();
-    for (const [locale, tab, label, count, shown] of [
-      ['en', 'Details', 'Hidden from people they know', 1, '1 number'],
-      ['fa', 'جزئیات', 'پنهان از آشناها', 3, '۳ شماره'],
-      ['tr', 'Ayrıntılar', 'Tanıdıklardan gizlenme', 0, '0 numara'],
-    ] as const) {
-      resetPanel();
-      signInAs(moderatorAdmin);
-      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, hiddenContacts: count } }) }), { locale });
-      await user.click(await screen.findByRole('tab', { name: tab }));
-      await screen.findByText(label);
-      expect(rowOf(label), locale).toBe(shown);
-      view.unmount();
-    }
-  });
-
-  it('names the template a person chose: the default, a template by its name, matching the phone’s dark mode', async () => {
-    const base = details();
-    const user = userEvent.setup();
-    for (const [template, shown] of [
-      ['default', 'The default'],
-      ['neon', 'Dark'],
-      ['white', 'White'],
-      ['system', 'Match the phone’s dark mode'],
-    ] as const) {
-      resetPanel();
-      signInAs(moderatorAdmin);
-      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template } }) }));
-      await user.click(await screen.findByRole('tab', { name: 'Details' }));
-      await screen.findByText('App template');
-      expect(rowOf('App template'), template).toBe(shown);
-      view.unmount();
-    }
-  });
-
-  it('names the system choice in Persian and Turkish as the app does', async () => {
-    const base = details();
-    const user = userEvent.setup();
-    for (const [locale, tab, label, shown] of [
-      ['fa', 'جزئیات', 'قالب برنامه', 'هماهنگ با حالت تیره\u200cی گوشی'],
-      ['tr', 'Ayrıntılar', 'Uygulama şablonu', 'Telefonun koyu temasına uy'],
-    ] as const) {
-      resetPanel();
-      signInAs(moderatorAdmin);
-      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template: 'system' } }) }), { locale });
-      await user.click(await screen.findByRole('tab', { name: tab }));
-      await screen.findByText(label);
-      expect(rowOf(label), locale).toBe(shown);
-      view.unmount();
-    }
+    expect(await screen.findByText('1 more filter is on a private answer your role does not see.')).toBeTruthy();
+    expect(screen.queryByText('Smoking')).toBeNull();
   });
 
   it('writes Persian digits and names in Persian', async () => {
-    const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, pageApi(), { locale: 'fa' });
-    await user.click(await screen.findByRole('tab', { name: 'جزئیات' }));
-    expect(await screen.findByText('تهران')).toBeTruthy();
+    await waitFor(() => expect(valueOf('موقعیت')?.textContent).toContain('تهران'));
     const panel = screen.getByRole('tabpanel');
     expect(panel.textContent).toContain('۲۴');
     expect(panel.textContent).toContain('۱۷۲');
@@ -322,65 +238,62 @@ describe('the details tab', () => {
   });
 });
 
-describe('the search by device', () => {
-  it('sends a device id with by: device and shows each account with the device’s last use', async () => {
-    const api = fakeApi({
-      'GET /v1/admin/users': () => ({ items: [summary('aaaaaaaaaaaaa')], nextCursor: null }),
-      'POST /v1/admin/users/search': () => ({
-        items: [
-          { ...summary('bbbbbbbbbbbbb', { name: 'Owner Person' }), matchedBy: 'device', device: { id: '123456789', lastUsedAt: '2026-12-01T10:00:00.000Z' } },
-          { ...summary('ccccccccccccc', { name: 'Twin Person' }), matchedBy: 'device', device: { id: '123456790', lastUsedAt: '2026-11-20T10:00:00.000Z' } },
-        ],
-      }),
-    });
-    const user = userEvent.setup();
-    renderPanel('/users', api);
-    await screen.findByText('Person aaa');
-    const form = screen.getByRole('search');
-    await user.selectOptions(within(form).getByRole('combobox', { name: 'Search by' }), 'device');
-    // The device id's own hint (a phone's short one, the full one as the description).
-    const box = within(form).getByRole('textbox', { name: 'Search' });
-    expect(box.getAttribute('placeholder')).toBe('Device id');
-    expect(box.getAttribute('aria-description')).toBe('A device id from a person’s Devices tab');
-    await user.type(within(form).getByRole('textbox', { name: 'Search' }), '۱۲۳۴۵۶۷۸۹');
-    await user.click(within(form).getByRole('button', { name: 'Search' }));
-    expect(await screen.findByText('Owner Person')).toBeTruthy();
-    expect(screen.getByText('Twin Person')).toBeTruthy();
-    expect(screen.getAllByText('by device')).toHaveLength(2);
-    expect(screen.getAllByText(/^device used /)).toHaveLength(2);
-    expect(api.of('POST /v1/admin/users/search')[0]?.body).toEqual({ q: '123456789', by: 'device' });
-    // Back to a person: no `by`.
-    await user.selectOptions(within(form).getByRole('combobox', { name: 'Search by' }), 'person');
-    await user.clear(within(form).getByRole('textbox', { name: 'Search' }));
-    await user.type(within(form).getByRole('textbox', { name: 'Search' }), 'Sara');
-    await user.click(within(form).getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(api.of('POST /v1/admin/users/search')).toHaveLength(2));
-    expect(api.of('POST /v1/admin/users/search')[1]?.body).toEqual({ q: 'Sara' });
+describe('their settings in the app', () => {
+  /** The settings, unfolded; the line of the fold is read first. */
+  async function unfold(name: RegExp) {
+    const fold = await screen.findByRole('button', { name });
+    const line = fold.textContent;
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.setup().click(fold);
+    return line;
+  }
+
+  it('are folded, and their line already says what hides somebody from the others', async () => {
+    const base = details();
+    const api = (settings: Partial<typeof base.settings>) => pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, ...settings } }) });
+    const { unmount } = renderPanel(`/users/${SARA}`, api({}));
+    expect(await unfold(/^Their settings in the app/)).toBe('Their settings in the appAge hidden and hidden from 3 numbers');
+    expect(valueOf('Previews on the lock screen')?.textContent).toBe('Off');
+    expect(valueOf('Distance unit')?.textContent).toBe('Kilometres');
+    expect(valueOf('App template')?.textContent).toBe('The default');
+    unmount();
+    resetPanel();
+    signInAs(moderatorAdmin);
+    renderPanel(`/users/${SARA}`, api({ hideAge: false, hiddenContacts: 0 }));
+    expect(await unfold(/^Their settings in the app/)).toBe('Their settings in the appNothing is hidden');
   });
 
-  it('is not offered to a role without moderation.read', async () => {
-    signInAs(adminWith(READ, ['support']));
-    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [summary('aaaaaaaaaaaaa')], nextCursor: null }) }));
-    await screen.findByText('Person aaa');
-    expect(within(screen.getByRole('search')).queryByRole('combobox')).toBeNull();
+  it('say how many phone numbers the person hides from, never whose, in the panel’s digits', async () => {
+    const base = details();
+    for (const [locale, fold, label, count, shown] of [
+      ['en', /^Their settings in the app/, 'Hidden from people they know', 1, '1 number'],
+      ['fa', /^تنظیماتش در اپ/, 'پنهان از آشناها', 3, '۳ شماره'],
+      ['tr', /^Uygulamadaki ayarları/, 'Tanıdıklardan gizlenme', 0, 'Kimseden'],
+    ] as const) {
+      resetPanel();
+      signInAs(moderatorAdmin);
+      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, hiddenContacts: count } }) }), { locale });
+      await unfold(fold);
+      expect(valueOf(label)?.textContent, locale).toBe(shown);
+      view.unmount();
+    }
   });
 
-  it('gives each device on the devices tab its id to copy', async () => {
-    const user = userEvent.setup();
-    renderPanel(
-      `/users/${SARA}`,
-      pageApi({
-        [`GET /v1/admin/users/${SARA}/devices`]: () => ({
-          items: [
-            { id: '501', platform: 'android', store: 'bazaar', appVersion: 120, integrity: 'unknown', locale: 'fa', updatedAt: '2026-11-25T10:00:00.000Z', disabledAt: null, push: true, linked: [] },
-            { id: '502', platform: 'ios', store: 'play', appVersion: 121, integrity: 'unknown', locale: 'fa', updatedAt: '2026-11-26T10:00:00.000Z', disabledAt: null, push: false, linked: [] },
-          ],
-        }),
-      }),
-    );
-    await user.click(await screen.findByRole('tab', { name: 'Devices' }));
-    expect(await screen.findByRole('button', { name: 'Copy ID 501' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy ID 502' })).toBeTruthy();
-    expect(screen.getAllByText('Device id')).toHaveLength(2);
+  it('name the template a person chose: the default, a template by its name, matching the phone’s dark mode', async () => {
+    const base = details();
+    for (const [locale, fold, label, template, shown] of [
+      ['en', /^Their settings in the app/, 'App template', 'neon', 'Dark'],
+      ['en', /^Their settings in the app/, 'App template', 'white', 'White'],
+      ['en', /^Their settings in the app/, 'App template', 'system', 'Match the phone’s dark mode'],
+      ['fa', /^تنظیماتش در اپ/, 'قالب اپ', 'system', 'هماهنگ با حالت تیره\u200cی گوشی'],
+      ['tr', /^Uygulamadaki ayarları/, 'Uygulama şablonu', 'system', 'Telefonun koyu temasına uy'],
+    ] as const) {
+      resetPanel();
+      signInAs(moderatorAdmin);
+      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template } }) }), { locale });
+      await unfold(fold);
+      expect(valueOf(label)?.textContent, `${locale} ${template}`).toBe(shown);
+      view.unmount();
+    }
   });
 });

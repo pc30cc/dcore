@@ -1,28 +1,24 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../src/i18n/messages';
 import { grantShownEnd } from '../src/lib/grants';
 import { resetToastsForTests } from '../src/lib/toast';
-import { adminWith, fakeApi, plan, planList, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
-import { adjustmentOf, adminRole, financeAdmin, grantOf, OTHER, pageOf, PERSON, personRef } from './revenueFixtures';
-import { detail } from './userFixtures';
+import { adminWith, fakeApi, owner, plan, planList, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
+import { adjustmentOf, adminRole, financeAdmin, grantOf, groupGiftOf, OTHER, pageOf, PERSON, personRef } from './revenueFixtures';
+import { person } from './userFixtures';
 
 /**
- * `/revenue/grants`: plan days given (all, or the active and upcoming
- * ones), ending one early, the wallet's admin gifts and corrections, and
- * the two dialogs that make them: a person by public id, a `requestId`
- * made once per dialog, the refusals at their fields.
+ * `/revenue/grants`: what was given, in three lists: days of a plan (all, or
+ * the ones not over yet), what went into wallets, and the gifts to groups;
+ * ending days early, putting a balance right and stopping a group's gift.
+ * The gift itself is `gifts.test.tsx`.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const plans = () =>
-  planList([
-    plan('free', { rank: 0 }),
-    plan('plus', { rank: 1, names: { en: 'Plus', fa: 'پلاس' } }),
-    plan('premium', { rank: 2, names: { en: 'Premium', fa: 'پریمیوم' } }),
-    plan('gold', { rank: 3, archivedAt: '2026-10-01T10:00:00.000Z', active: false }),
-  ]);
+const WALLET = `GET /v1/admin/users/${PERSON}/wallet`;
+const CORRECT = `POST /v1/admin/users/${PERSON}/wallet-adjust`;
+const plans = () => planList([plan('free', { rank: 0 }), plan('plus', { rank: 1, names: { en: 'Plus', fa: 'پلاس' } }), plan('premium', { rank: 2, names: { en: 'Premium', fa: 'پریمیوم' } })]);
 
 beforeEach(() => {
   resetPanel();
@@ -40,9 +36,8 @@ function api(handlers: Record<string, Handler> = {}) {
       ]),
     'GET /v1/admin/wallet-adjustments': () => pageOf([adjustmentOf('8'), adjustmentOf('7', { delta: -2, balanceAfter: 1, reason: 'correction', store: 'play', note: 'Double credit' })]),
     'GET /v1/admin/plans': plans,
-    [`GET /v1/admin/users/${PERSON}`]: () => detail({ id: PERSON, name: 'Daniel Weber' }),
-    [`GET /v1/admin/users/${PERSON}/purchases`]: () => ({ subscriptions: [], items: [] }),
-    [`GET /v1/admin/users/${PERSON}/wallet`]: () => ({
+    'POST /v1/admin/users/search': () => ({ items: [{ ...person(PERSON, { name: 'Daniel Weber', gender: 'man' }), matchedBy: 'name' }] }),
+    [WALLET]: () => ({
       balances: [
         { item: 'superlike', store: null, balance: 4 },
         { item: 'boost', store: 'play', balance: 2 },
@@ -53,17 +48,38 @@ function api(handlers: Record<string, Handler> = {}) {
   });
 }
 
+/** The rows of the list that is open. */
+const rowsOf = async () => within(await screen.findByRole('tabpanel')).findAllByRole('listitem');
+/** The one row about somebody, or about some words. */
+const rowWith = async (text: string) => (await rowsOf()).find((row) => row.textContent.includes(text))!;
+
 describe('plan days given', () => {
-  it('lists every grant with its plan, period, state and giver; "End now" only on running and coming ones', async () => {
+  it('says of each gift to whom, what, for which days, why, by whom and how it stands; "End now" only on running and coming ones', async () => {
     renderPanel('/revenue/grants', api());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Gifts and corrections' })).toBeTruthy();
-    expect((await screen.findAllByText('Upcoming')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Ended early').length).toBeGreaterThan(0);
-    // Who ended it early, and why, in plain sight (a tooltip reaches no finger and no keyboard).
-    expect(screen.getAllByText('Reza Tavakoli').every((el) => !el.hasAttribute('title'))).toBe(true);
-    expect(screen.getAllByText('Wrong account').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gifts' })).toBeTruthy();
+    const rows = await rowsOf();
+    expect(rows).toHaveLength(3);
+    const coming = rows[0]!;
+    expect(within(coming).getByRole('link', { name: 'Kaan Demir' }).getAttribute('href')).toBe(`/users/${OTHER}`);
+    expect(await within(coming).findByText('30 days of Premium')).toBeTruthy();
+    expect(within(coming).getByText('Nov 22, 2026 – Dec 22, 2026')).toBeTruthy();
+    expect(within(coming).getByText('Beta tester thank-you')).toBeTruthy();
+    expect(within(coming).getByText('Leila Moradi')).toBeTruthy();
+    expect(within(coming).getByText('Upcoming')).toBeTruthy();
+    // Who ended one early, and why, in plain sight (a tooltip reaches no finger and no keyboard).
+    const ended = rows[2]!;
+    expect(ended.textContent).toContain('Ended early: Reza Tavakoli · Wrong account');
+    expect(within(ended).queryByRole('button')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'End now' })).toHaveLength(2);
-    expect(screen.getByText('Kaan Demir')).toBeTruthy();
+  });
+
+  it('leaves no lonely dash where nobody said why: the row goes from its days to who gave them', async () => {
+    renderPanel('/revenue/grants', api({ 'GET /v1/admin/grants': () => pageOf([grantOf('2', { reason: '\u2014' }), grantOf('3', { reason: 'Down on Friday \u2014 sorry' })]) }));
+    const [silent, said] = await rowsOf();
+    expect(within(silent!).getByText('Leila Moradi')).toBeTruthy();
+    expect(within(silent!).queryByText('\u2014')).toBeNull();
+    // What somebody did write stays as they wrote it.
+    expect(within(said!).getByText('Down on Friday \u2014 sorry')).toBeTruthy();
   });
 
   it('shows a grant ended before it began with its planned period, and one ended early with its real end', async () => {
@@ -73,9 +89,16 @@ describe('plan days given', () => {
     expect(grantShownEnd(during)).toBe(during.revokedAt);
     expect(grantShownEnd(grantOf('7'))).toBe(grantOf('7').endsAt);
     renderPanel('/revenue/grants', api({ 'GET /v1/admin/grants': () => pageOf([before, during]) }));
-    expect((await screen.findAllByText('Nov 29, 2026 – Dec 29, 2026')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Nov 20, 2026 – Nov 25, 2026').length).toBeGreaterThan(0);
+    expect(await screen.findByText('Nov 29, 2026 – Dec 29, 2026')).toBeTruthy();
+    expect(screen.getByText('Nov 20, 2026 – Nov 25, 2026')).toBeTruthy();
     expect(screen.queryByText('Nov 29, 2026 – Nov 28, 2026')).toBeNull();
+  });
+
+  it('keeps a period’s dates whole, so a narrow column breaks only between the two', async () => {
+    renderPanel('/revenue/grants', api());
+    const [row] = await rowsOf();
+    const date = '[A-Z][a-z]{2}\\u00a0\\d{1,2},\\u00a0\\d{4}';
+    expect([...row!.querySelectorAll('span')].some((el) => new RegExp(`^${date} – ${date}$`).test(el.textContent))).toBe(true);
   });
 
   it('keeps the filter’s words on one line: the segments grow with them from sm', async () => {
@@ -85,390 +108,301 @@ describe('plan days given', () => {
     expect(filter.className).not.toContain('sm:w-72 ');
   });
 
-  it('keeps the filter and the tab in the address', async () => {
+  it('keeps the filter and the list in the address', async () => {
     const fake = api();
     const user = userEvent.setup();
     const { router } = renderPanel('/revenue/grants', fake);
-    await screen.findAllByText('Upcoming');
+    await rowsOf();
     await user.click(screen.getByRole('radio', { name: 'Active and upcoming' }));
     await waitFor(() => expect(router.state.location.search).toBe('?state=active'));
     await waitFor(() => expect(fake.of('GET /v1/admin/grants').at(-1)!.query['state']).toBe('active'));
-    await user.click(screen.getByRole('tab', { name: 'Wallet' }));
+    await user.click(screen.getByRole('tab', { name: 'Super likes and boosts' }));
     await waitFor(() => expect(router.state.location.search).toBe('?tab=wallet'));
-    expect((await screen.findAllByText('Double credit')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Double credit')).toBeTruthy();
+    // The filter is of the plan days alone.
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).toBeNull();
   });
 
   it('says when nothing was given yet, and when nothing is active', async () => {
-    renderPanel('/revenue/grants?state=active', api({ 'GET /v1/admin/grants': () => pageOf([]) }));
-    expect(await screen.findByText('No active or upcoming plan days.')).toBeTruthy();
+    const none = { 'GET /v1/admin/grants': () => pageOf([]) };
+    const { unmount } = renderPanel('/revenue/grants?state=active', api(none));
+    expect((await screen.findByText('No active or upcoming plan days')).closest('[data-slot="empty-state"]')).not.toBeNull();
+    unmount();
+    resetPanel();
+    signInAs(financeAdmin);
+    renderPanel('/revenue/grants', api(none));
+    expect(await screen.findByText('No plan days given yet')).toBeTruthy();
   });
 
-  it('ends a grant with a reason, and refreshes the list', async () => {
+  it('ends a grant with a reason, and reads the list again', async () => {
     const fake = api({ 'DELETE /v1/admin/grants/2': () => ({ grant: grantOf('2', { state: 'revoked' }), sideEffects: 'done' }) });
     const user = userEvent.setup();
     renderPanel('/revenue/grants', fake);
-    await screen.findAllByText('Upcoming');
-    await user.click(screen.getAllByRole('button', { name: 'End now' })[1]!);
-    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(await rowWith('Daniel Weber')).getByRole('button', { name: 'End now' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'End this gift now?' });
+    // Whose days, and which.
     expect(within(dialog).getByText('Daniel Weber')).toBeTruthy();
-    expect(within(dialog).getByText('These plan days end now; a plan bought in a store stays.')).toBeTruthy();
-    const confirm = within(dialog).getByRole('button', { name: 'End now' });
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
-    await user.type(within(dialog).getByRole('textbox', { name: 'Reason' }), 'Given by mistake');
+    expect(within(dialog).getByText('30 days of Plus · Nov 22, 2026 – Dec 22, 2026')).toBeTruthy();
+    expect(within(dialog).getByText('The days given end now. A plan bought in a store stays.')).toBeTruthy();
+    const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'End now' });
+    expect(confirm.disabled).toBe(true);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Why?' }), 'Given by mistake');
     await user.click(confirm);
-    expect(await screen.findByText('Plan days ended.')).toBeTruthy();
+    expect(await screen.findByText('The days given have ended')).toBeTruthy();
     expect(fake.of('DELETE /v1/admin/grants/2')[0]!.body).toEqual({ reason: 'Given by mistake' });
     await waitFor(() => expect(fake.of('GET /v1/admin/grants').length).toBeGreaterThan(1));
   });
 
-  it('says an upcoming grant’s days are cancelled before they start (the current plan does not end)', async () => {
+  it('says that days still to come are cancelled before they start (the current plan does not end)', async () => {
     const user = userEvent.setup();
     renderPanel('/revenue/grants', api());
-    await screen.findAllByText('Upcoming');
-    await user.click(screen.getAllByRole('button', { name: 'End now' })[0]!);
+    await user.click(within(await rowWith('Kaan Demir')).getByRole('button', { name: 'End now' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Kaan Demir')).toBeTruthy();
-    expect(within(dialog).getByText('These plan days are cancelled before they start.')).toBeTruthy();
-    expect(within(dialog).queryByText(/end now/i, { selector: 'p' })).toBeNull();
+    expect(within(dialog).getByText('These days are cancelled before they start.')).toBeTruthy();
+    expect(within(dialog).queryByText(/end now\./i)).toBeNull();
   });
 
-  it('keeps the reason and the early end’s reason within reach below lg (their column hidden)', async () => {
-    renderPanel('/revenue/grants', api());
-    await screen.findAllByText('Upcoming');
-    const reasons = screen.getAllByText('Beta tester thank-you');
-    expect(reasons.some((el) => el.className.includes('lg:hidden'))).toBe(true);
-    expect(reasons.some((el) => /\bhidden\b.*\blg:table-cell\b/.test(el.closest('td')?.className ?? ''))).toBe(true);
-  });
-
-  it('says when the days were given but the app or the start and end jobs could not be told', async () => {
-    const fake = api({ 'POST /v1/admin/grants': () => [201, { grant: grantOf('9', { state: 'scheduled' }), sideEffects: 'failed' }] });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', fake);
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Plan' }), 'premium');
-    // A narrower days field on a phone keeps the three quick buttons on its line.
-    expect(within(dialog).getByRole('textbox', { name: 'Days' }).className).toMatch(/\bw-20\b.*\bsm:w-28\b/);
-    await user.click(within(dialog).getByRole('button', { name: '30 d' }));
-    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Contest winner');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await screen.findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
-    expect(screen.queryByText('Plan days given.')).toBeNull();
-  });
-
-  it('keeps the days typed across a switch of the panel’s language, in the new digits', async () => {
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', api());
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    const days = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Days' });
-    await user.clear(days);
-    await user.type(days, '45');
-    fireEvent.change(screen.getByLabelText(messages.en['language.label']), { target: { value: 'fa' } });
-    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLInputElement>('textbox', { name: messages.fa['grantDialog.days'] }).value).toBe('۴۵'));
-  });
-
-  it('keeps the wallet amount typed across a switch of the panel’s language, in the new digits', async () => {
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', api());
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '12');
-    fireEvent.change(screen.getByLabelText(messages.en['language.label']), { target: { value: 'fa' } });
-    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLInputElement>('textbox', { name: messages.fa['walletAdjust.amount'] }).value).toBe('۱۲'));
-  });
-
-  it('words a grant that had ended meanwhile', async () => {
+  it('words a grant that had ended meanwhile, and closes', async () => {
     const user = userEvent.setup();
     renderPanel('/revenue/grants', api({ 'DELETE /v1/admin/grants/3': () => problem(409, 'conflict', { reason: 'grant_ended' }) }));
-    await screen.findAllByText('Upcoming');
-    await user.click(screen.getAllByRole('button', { name: 'End now' })[0]!);
+    await user.click(within(await rowWith('Kaan Demir')).getByRole('button', { name: 'End now' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.type(within(dialog).getByRole('textbox'), 'x');
     await user.click(within(dialog).getByRole('button', { name: 'End now' }));
     expect(await screen.findByText('These plan days have already ended.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
-  it('gives no gift buttons and no "End now" to a role that only reads billing', async () => {
+  it('keeps every fact of a gift in its row at every width: nothing of it hides, nothing is written twice', async () => {
+    renderPanel('/revenue/grants', api());
+    for (const row of await rowsOf()) {
+      expect(within(row).getAllByText('Beta tester thank-you')).toHaveLength(1);
+      expect([...row.querySelectorAll('*')].filter((el) => /(^|\s)((sm|md|lg|xl|max-\w+):)?hidden(\s|$)/.test(el.getAttribute('class') ?? ''))).toEqual([]);
+    }
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('gives a role that only reads billing no gift, no correction and no "End now"', async () => {
     signInAs(adminWith(['billing.read'], ['analyst']));
-    renderPanel('/revenue/grants', api());
-    await screen.findAllByText('Upcoming');
-    expect(screen.queryByRole('button', { name: 'Give plan days' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Adjust wallet' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'End now' })).toBeNull();
-  });
-});
-
-describe('the "Give plan days" dialog', () => {
-  it('checks the person id, names the person, and offers every plan but free and the archived', async () => {
     const user = userEvent.setup();
     renderPanel('/revenue/grants', api());
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    const id = within(dialog).getByRole('textbox', { name: 'Person ID' });
-    await user.type(id, 'not-a-public-id');
-    expect(await within(dialog).findByText('This is not a person ID.')).toBeTruthy();
-    await user.clear(id);
-    await user.type(id, PERSON.toUpperCase());
-    expect(await within(dialog).findByText('Daniel Weber')).toBeTruthy();
-    const options = within(within(dialog).getByRole('combobox', { name: 'Plan' }))
-      .getAllByRole('option')
-      .map((o) => o.textContent);
-    expect(options).toEqual(['Choose…', 'Plus', 'Premium']);
-  });
-
-  it('gives the days with a request id made once for the dialog, and treats a repeat as done', async () => {
-    let first = true;
-    const fake = api({
-      'POST /v1/admin/grants': () => {
-        if (first) {
-          first = false;
-          return problem(503, 'service_unavailable');
-        }
-        return problem(409, 'conflict', { reason: 'duplicate_request' });
-      },
-    });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', fake);
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Plan' }), 'premium');
-    await user.click(within(dialog).getByRole('button', { name: '7 d' }));
-    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Contest winner');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await screen.findByText('The service is busy. Try again in a moment.')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await screen.findByText('This was already done.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    const [a, b] = fake.of('POST /v1/admin/grants').map((call) => call.body as Record<string, unknown>);
-    expect(a).toMatchObject({ user: PERSON, plan: 'premium', days: 7, reason: 'Contest winner' });
-    expect(a!['startsAt']).toBeUndefined();
-    expect(a!['requestId']).toMatch(UUID);
-    expect(b!['requestId']).toBe(a!['requestId']);
-  });
-
-  it('refuses days out of range before asking, and shows a refusal at its field', async () => {
-    const fake = api({ 'POST /v1/admin/grants': () => problem(422, 'field_invalid', { errors: [{ pointer: '/plan', code: 'archived_plan', message: 'archived' }] }) });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', fake);
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Plan' }), 'plus');
-    const days = within(dialog).getByRole('textbox', { name: 'Days' });
-    await user.clear(days);
-    await user.type(days, '367');
-    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'r');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await within(dialog).findByText('Enter 1 to 366 days.')).toBeTruthy();
-    expect(fake.of('POST /v1/admin/grants')).toHaveLength(0);
-    await user.clear(days);
-    await user.type(days, '۳۰');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await within(dialog).findByText('This plan is archived.')).toBeTruthy();
-    expect((fake.of('POST /v1/admin/grants')[0]!.body as { days: number }).days).toBe(30);
-  });
-
-  it('starts the days when the person’s current plan ends, from their subscription', async () => {
-    const ends = new Date(Date.now() + 20 * 86_400_000).toISOString();
-    const fake = api({
-      [`GET /v1/admin/users/${PERSON}/purchases`]: () => ({
-        subscriptions: [{ store: 'play', plan: 'plus', status: 'renewing', startedAt: '2026-11-01T10:00:00.000Z', expiresAt: ends, autoRenew: true }],
-        items: [],
-      }),
-      'POST /v1/admin/grants': () => [201, { grant: grantOf('9'), sideEffects: 'done' }],
-    });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', fake);
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    expect(await within(dialog).findByText((_, el) => el?.tagName === 'LI' && /^Has .*Plus.* until /.test(el.textContent ?? ''))).toBeTruthy();
-    // Offered only for the plan the person holds.
-    expect(within(dialog).queryByRole('radio', { name: 'When the current plan ends' })).toBeNull();
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Plan' }), 'plus');
-    await user.click(await within(dialog).findByRole('radio', { name: 'When the current plan ends' }));
-    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'After the paid one');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await screen.findByText('Plan days given.')).toBeTruthy();
-    expect(fake.of('POST /v1/admin/grants')[0]!.body).toMatchObject({ plan: 'plus', startsAt: ends, days: 30 });
-  });
-
-  it('refuses a start beyond the furthest the API takes, before asking', async () => {
-    const fake = api({
-      [`GET /v1/admin/users/${PERSON}/purchases`]: () => ({
-        subscriptions: [{ store: 'bazaar', plan: 'premium', status: 'renewing', startedAt: '2026-11-01T10:00:00.000Z', expiresAt: '2099-01-01T10:00:00.000Z', autoRenew: true }],
-        items: [],
-      }),
-    });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants', fake);
-    await user.click(await screen.findByRole('button', { name: 'Give plan days' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Plan' }), 'premium');
-    await user.click(await within(dialog).findByRole('radio', { name: 'When the current plan ends' }));
-    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'r');
-    await user.click(within(dialog).getByRole('button', { name: 'Give plan days' }));
-    expect(await within(dialog).findByText('The start is too far ahead.')).toBeTruthy();
-    expect(fake.of('POST /v1/admin/grants')).toHaveLength(0);
-  });
-});
-
-describe('wallet gifts and corrections', () => {
-  it('lists every admin row with its kind, balance and note', async () => {
-    renderPanel('/revenue/grants?tab=wallet', api());
-    expect((await screen.findAllByText('Thanks for the bug report')).length).toBeGreaterThan(0);
-    expect(screen.getByText('+5')).toBeTruthy();
-    expect(screen.getByText('-2')).toBeTruthy();
-    expect(screen.getAllByText('Correction').length).toBeGreaterThan(0);
-    // The admin's gifts balance has one name, the wallet tab's: "Granted".
-    expect(screen.getAllByText('Granted', { exact: false }).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Gifts')).toBeNull();
-  });
-
-  it('keeps the time, the kind and the note on a phone, inside the cells that stay (no wider table)', async () => {
-    renderPanel('/revenue/grants?tab=wallet', api());
-    const change = await screen.findByText('-2');
-    const row = change.closest('tr')!;
-    const [person, item, delta] = within(row).getAllByRole('cell');
-    expect(person!.className).toContain('min-w-0');
-    // The kind under the balance, drawn as its own column draws it (a badge), until that column appears (xl).
-    const kind = within(item!).getByText('Correction');
-    expect(kind.getAttribute('data-slot')).toBe('badge');
-    expect(kind.className).toContain('xl:hidden');
-    const balance = kind.previousElementSibling!;
-    expect(balance.textContent).toBe('Google Play');
-    expect(balance.className).toMatch(/\bwhitespace-nowrap\b.*\btext-muted-foreground\b/);
-    expect(within(item!).queryByText(/·/)).toBeNull();
-    // The kind and note columns appear from xl: from lg the sidebar takes their room.
-    const heads = within(row.closest('table')!).getAllByRole('columnheader');
-    for (const name of ['Kind', 'Note']) expect(heads.find((th) => th.textContent === name)!.className).toContain('hidden xl:table-cell');
-    const kindCell = within(row).getAllByRole('cell').find((cell) => cell !== item && within(cell).queryByText('Correction'))!;
-    expect(kindCell.className).toContain('hidden xl:table-cell');
-    // The time under the item, until its column appears (sm).
-    const when = within(item!).getByText(/Nov 25, 2026/);
-    expect(when.className).toContain('sm:hidden');
-    // On a phone the day alone, on one line (the time has its own column from sm).
-    expect(when.className).toContain('whitespace-nowrap');
-    expect(when.textContent).toBe('Nov 25, 2026');
-    // The note under the change, clamped, until its column appears (xl).
-    const note = within(delta!).getByText('Double credit');
-    expect(note.className).toContain('line-clamp-2');
-    expect(note.className).toContain('xl:hidden');
-    // No badge left in the change cell to push the table past the card.
-    expect(within(delta!).queryByText('Correction')).toBeNull();
-  });
-
-  it('gives a gift to the gifts balance, showing the balance before and after', async () => {
-    const fake = api({ [`POST /v1/admin/users/${PERSON}/wallet-adjust`]: () => [201, { entry: adjustmentOf('9'), sideEffects: 'done' }] });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', fake);
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '5');
-    expect(await within(dialog).findByText('Balance now: 4, after: 9')).toBeTruthy();
-    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'Bug report');
-    await user.click(within(dialog).getByRole('button', { name: 'Give' }));
-    expect(await screen.findByText('Wallet updated.')).toBeTruthy();
-    const body = fake.of(`POST /v1/admin/users/${PERSON}/wallet-adjust`)[0]!.body as Record<string, unknown>;
-    expect(body).toMatchObject({ kind: 'gift', item: 'superlike', quantity: 5, note: 'Bug report' });
-    expect(body['requestId']).toMatch(UUID);
-  });
-
-  it('corrects a store balance and says, at the amount, when it does not hold that much', async () => {
-    const fake = api({ [`POST /v1/admin/users/${PERSON}/wallet-adjust`]: () => problem(422, 'field_invalid', { errors: [{ pointer: '/delta', code: 'insufficient_balance', message: 'short' }] }) });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', fake);
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.click(within(dialog).getByRole('radio', { name: 'Correction' }));
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Item' }), 'boost');
-    await user.click(within(dialog).getByRole('radio', { name: 'Google Play' }));
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '-2');
-    expect(await within(dialog).findByText('Balance now: 2, after: 0')).toBeTruthy();
-    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'Fix');
-    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
-    // The balance had changed meanwhile: the server's refusal shows at the amount.
-    expect(await within(dialog).findByText('Not enough in this balance.')).toBeTruthy();
-    expect(fake.of(`POST /v1/admin/users/${PERSON}/wallet-adjust`)[0]!.body).toMatchObject({ kind: 'correction', item: 'boost', balance: 'play', delta: -2, note: 'Fix' });
-    expect(screen.getByRole('dialog')).toBeTruthy();
-  });
-
-  it('shows a correction below zero as refused before sending: the preview in red, the amount’s error, nothing asked', async () => {
-    const fake = api();
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', fake);
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.click(within(dialog).getByRole('radio', { name: 'Correction' }));
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Item' }), 'boost');
-    await user.click(within(dialog).getByRole('radio', { name: 'Google Play' }));
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '-50');
-    const preview = await within(dialog).findByText('Balance now: 2, after: -48');
-    expect(preview.className).toContain('text-destructive');
-    expect(within(dialog).getByText('Not enough in this balance.')).toBeTruthy();
-    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'Fix');
-    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
-    expect(fake.of(`POST /v1/admin/users/${PERSON}/wallet-adjust`)).toHaveLength(0);
-    // The gifts balance reads as on the wallet tab.
-    expect(within(dialog).getByRole('radio', { name: 'Granted' })).toBeTruthy();
-  });
-
-  it('says when the wallet changed but the app could not be told', async () => {
-    const fake = api({ [`POST /v1/admin/users/${PERSON}/wallet-adjust`]: () => [201, { entry: adjustmentOf('9'), sideEffects: 'failed' }] });
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', fake);
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '5');
-    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'Bug report');
-    await user.click(within(dialog).getByRole('button', { name: 'Give' }));
-    expect(await screen.findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
-    expect(screen.queryByText('Wallet updated.')).toBeNull();
-  });
-
-  it('refuses a correction of zero before asking', async () => {
-    const fake = api();
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', fake);
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Person ID' }), PERSON);
-    await user.click(within(dialog).getByRole('radio', { name: 'Correction' }));
-    await user.type(within(dialog).getByRole('textbox', { name: 'Amount' }), '0');
-    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'x');
-    await user.click(within(dialog).getByRole('button', { name: 'Correct' }));
-    expect(await within(dialog).findByText('Enter −10,000 to 10,000, not 0.')).toBeTruthy();
-    expect(fake.of(`POST /v1/admin/users/${PERSON}/wallet-adjust`)).toHaveLength(0);
-  });
-
-  it('offers the admin role gifts only: no Correction', async () => {
-    signInAs(adminRole);
-    const user = userEvent.setup();
-    renderPanel('/revenue/grants?tab=wallet', api());
-    await user.click(await screen.findByRole('button', { name: 'Adjust wallet' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('radio', { name: 'Correction' })).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Give' })).toBeTruthy();
-    // Nor "End now" on the plan days.
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('tab', { name: 'Plan days' }));
-    await screen.findAllByText('Upcoming');
+    await rowsOf();
+    expect(screen.queryByRole('button', { name: 'Give a gift' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'A gift for a group' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'End now' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Give plan days' })).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: 'Super likes and boosts' }));
+    await rowWith('Double credit');
+    expect(screen.queryByRole('button', { name: 'Correct a balance' })).toBeNull();
   });
 
   it('reads in Persian', async () => {
     renderPanel('/revenue/grants', api(), { locale: 'fa' });
     expect(await screen.findByRole('heading', { level: 1, name: 'هدیه‌ها' })).toBeTruthy();
-    expect((await screen.findAllByText('پایان زودهنگام')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('tab', { name: 'روزهای پلن' })).toBeTruthy();
+    const rows = await rowsOf();
+    expect(within(rows[2]!).getByText('زودتر تمام شد')).toBeTruthy();
+    expect(await within(rows[0]!).findByText('۳۰ روز پریمیوم')).toBeTruthy();
+    for (const name of ['اشتراک', 'سوپرلایک و بوست', 'گروهی']) expect(screen.getByRole('tab', { name })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('·');
+  });
+});
+
+describe('what went into wallets', () => {
+  it('says of each what came or went, what was left, why and when, with a correction marked as one', async () => {
+    renderPanel('/revenue/grants?tab=wallet', api());
+    const gift = await rowWith('Thanks for the bug report');
+    expect(within(gift).getByText('5 super likes')).toBeTruthy();
+    expect(within(gift).getByText('Balance after it: 5')).toBeTruthy();
+    expect(gift.textContent).toContain('Leila Moradi · Nov 25, 2026');
+    // A gift is what one expects here: only a correction has a mark.
+    expect(within(gift).queryByText('Correction')).toBeNull();
+    const correction = await rowWith('Double credit');
+    expect(within(correction).getByText('Super likes: took away 2')).toBeTruthy();
+    expect(within(correction).getByText('Balance after it: 1 · Google Play')).toBeTruthy();
+    expect(within(correction).getByText('Correction').getAttribute('data-slot')).toBe('badge');
+  });
+
+  /** «Correct a balance», and Daniel found by his name. */
+  async function correct(user: UserEvent) {
+    await user.click(await screen.findByRole('button', { name: 'Correct a balance' }));
+    const finder = await screen.findByRole('dialog', { name: 'Whose balance?' });
+    await user.type(within(finder).getByRole('textbox', { name: 'Whose balance?' }), 'Dani');
+    await user.click(await within(finder).findByRole('button', { name: /Daniel Weber/ }));
+    return screen.findByRole('dialog', { name: 'Correct what Daniel Weber has' });
+  }
+
+  it('puts a balance right by how many there should be, and sends the difference', async () => {
+    const fake = api({ [CORRECT]: () => [201, { entry: adjustmentOf('9', { balanceAfter: 1 }), sideEffects: 'done' }] });
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', fake);
+    const dialog = await correct(user);
+    // What they have now, at each thing; the balance of a store by its name.
+    expect(await within(dialog).findByText('Has 4 now.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: /Boosts/ }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Google Play' }));
+    expect(await within(dialog).findByText('Has 2 now.')).toBeTruthy();
+    const save = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Correct it' });
+    expect(save.disabled).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Less' }));
+    expect(within(dialog).getByText('Has 2 now, will have 1.')).toBeTruthy();
+    // A correction is explained before anything is sent.
+    await user.click(save);
+    expect(within(dialog).getByText('Required.')).toBeTruthy();
+    expect(fake.of(CORRECT)).toHaveLength(0);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Why?' }), 'Fix');
+    await user.click(save);
+    expect(await screen.findByText(wholeText('Corrected: has 1 now'))).toBeTruthy();
+    const body = fake.of(CORRECT)[0]!.body as Record<string, unknown>;
+    expect(body).toMatchObject({ kind: 'correction', item: 'boost', balance: 'play', delta: -1, note: 'Fix' });
+    expect(body['requestId']).toMatch(UUID);
+  });
+
+  it('never asks for less than nothing', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', api());
+    const dialog = await correct(user);
+    const should = await within(dialog).findByRole<HTMLInputElement>('spinbutton', { name: 'How many should there be?' });
+    fireEvent.change(should, { target: { value: '-50' } });
+    // Fifty is meant by the digits; a minus means nothing here.
+    expect(within(dialog).getByText('Has 4 now, will have 50.')).toBeTruthy();
+    fireEvent.change(should, { target: { value: '0' } });
+    expect(within(dialog).getByText('Has 4 now, will have 0.')).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Less' }).disabled).toBe(true);
+  });
+
+  it('reads the balance again when they spent some meanwhile, and says so at the number', async () => {
+    let has = 2;
+    const fake = api({
+      [WALLET]: () => ({ balances: [{ item: 'superlike', store: null, balance: has }], ledger: { items: [], nextCursor: null } }),
+      [CORRECT]: () => {
+        has = 0;
+        return problem(422, 'field_invalid', { errors: [{ pointer: '/delta', code: 'insufficient_balance', message: 'short' }] });
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', fake);
+    const dialog = await correct(user);
+    await within(dialog).findByText('Has 2 now.');
+    await user.click(within(dialog).getByRole('button', { name: 'Less' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Why?' }), 'Fix');
+    await user.click(within(dialog).getByRole('button', { name: 'Correct it' }));
+    expect(await within(dialog).findByText('Not enough in this balance.')).toBeTruthy();
+    await waitFor(() => expect(within(dialog).getByRole<HTMLInputElement>('spinbutton', { name: 'How many should there be?' }).value).toBe('0'));
+    expect(fake.of(CORRECT)).toHaveLength(1);
+  });
+
+  it('says when the balance changed but the app could not be told, and takes a repeat as done', async () => {
+    let answer: unknown = [201, { entry: adjustmentOf('9'), sideEffects: 'failed' }];
+    const fake = api({ [CORRECT]: () => answer });
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', fake);
+    for (const [next, words] of [
+      [problem(409, 'conflict', { reason: 'duplicate_request' }), 'Saved. Some updates in the app will be late.'],
+      [null, 'This was already done.'],
+    ] as const) {
+      const dialog = await correct(user);
+      await within(dialog).findByText('Has 4 now.');
+      await user.click(within(dialog).getByRole('button', { name: 'More' }));
+      await user.type(within(dialog).getByRole('textbox', { name: 'Why?' }), 'x');
+      await user.click(within(dialog).getByRole('button', { name: 'Correct it' }));
+      expect(await screen.findByText(words)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      answer = next;
+    }
+    expect(screen.queryByText(/^Corrected:/)).toBeNull();
+  });
+
+  it('keeps the number across a switch of the panel’s language, in the new digits', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', api());
+    const dialog = await correct(user);
+    const should = await within(dialog).findByRole('spinbutton', { name: 'How many should there be?' });
+    fireEvent.change(should, { target: { value: '12' } });
+    fireEvent.blur(should);
+    fireEvent.change(screen.getByLabelText(messages.en['language.label']), { target: { value: 'fa' } });
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole<HTMLInputElement>('spinbutton', { name: messages.fa['walletAdjust.should'] }).value).toBe('۱۲'));
+  });
+
+  it('offers the admin role a gift, and neither a correction nor "End now"', async () => {
+    signInAs(adminRole);
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=wallet', api());
+    await rowWith('Double credit');
+    expect(screen.queryByRole('button', { name: 'Correct a balance' })).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Plan days' }));
+    await rowWith('Kaan Demir');
+    expect(screen.queryByRole('button', { name: 'End now' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Give a gift' })).toBeTruthy();
+    // Nor a gift to a group, which is the owner's alone.
+    expect(screen.queryByRole('button', { name: 'A gift for a group' })).toBeNull();
+  });
+});
+
+describe('the gifts to groups', () => {
+  const GROUPS = 'GET /v1/admin/gifts';
+  beforeEach(() => signInAs({ ...owner, permissions: ['users.read', 'billing.read', 'billing.grant', 'users.gift'] }));
+
+  it('says to whom, what each got, how many it reached and how it stands', async () => {
+    renderPanel('/revenue/grants?tab=group', api({ [GROUPS]: () => pageOf([groupGiftOf('2'), groupGiftOf('1', { filter: {}, city: null, what: 'plan_days', plan: 'plus', amount: 7, given: 120, leftOut: 0, note: null })]) }));
+    const [women, everybody] = await rowsOf();
+    expect(within(women!).getByText('3 super likes each')).toBeTruthy();
+    expect(within(women!).getByText('Tehran · Women')).toBeTruthy();
+    expect(within(women!).getByText('118 of 120 people')).toBeTruthy();
+    expect(within(women!).getByText('2 people were left out: their account was no longer active by then.')).toBeTruthy();
+    expect(within(women!).getByText('Happy new year')).toBeTruthy();
+    expect(within(women!).getByText('Leila Moradi · Nov 25, 2026')).toBeTruthy();
+    expect(within(women!).getByText('Done')).toBeTruthy();
+    expect(await within(everybody!).findByText('7 days of Plus each')).toBeTruthy();
+    expect(within(everybody!).getByText('Everybody who is active')).toBeTruthy();
+    expect(within(everybody!).getByText('Reached 120 people')).toBeTruthy();
+    // What is over cannot be stopped.
+    expect(screen.queryByRole('button', { name: 'Stop it' })).toBeNull();
+  });
+
+  it('shows how far one on its way is, by itself, and stops the rest of it after a question', async () => {
+    let now = groupGiftOf('4', { state: 'running', endedAt: null, given: 40, leftOut: 0 });
+    const fake = api({
+      [GROUPS]: () => pageOf([now]),
+      'POST /v1/admin/gifts/4/stop': () => {
+        now = { ...now, state: 'stopped' };
+        return { gift: now };
+      },
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/grants?tab=group', fake);
+    const bar = await screen.findByRole('progressbar', { name: '40 of 120 people' });
+    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['40', '120']);
+    now = { ...now, given: 80 };
+    expect(await screen.findByRole('progressbar', { name: '80 of 120 people' }, { timeout: 5_000 })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Stop it' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Stop the rest of this gift?' });
+    expect(within(dialog).getByText('80 people have got it and keep it. The others get nothing.')).toBeTruthy();
+    expect(fake.of('POST /v1/admin/gifts/4/stop')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Stop it' }));
+    expect(await screen.findByText(wholeText('Stopped. 80 people have it.'))).toBeTruthy();
+    expect(await screen.findByText('Stopped')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+  }, 15_000);
+
+  it('words one that was over before it could be stopped, and lets nobody but the owner stop one', async () => {
+    const running = { [GROUPS]: () => pageOf([groupGiftOf('4', { state: 'running', endedAt: null, given: 0, leftOut: 0 })]) };
+    const user = userEvent.setup();
+    const { unmount } = renderPanel('/revenue/grants?tab=group', api({ ...running, 'POST /v1/admin/gifts/4/stop': () => problem(409, 'conflict', { reason: 'gift_ended' }) }));
+    await user.click(await screen.findByRole('button', { name: 'Stop it' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Nobody has got it yet, and nobody will.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Stop it' }));
+    expect(await screen.findByText('This gift is already over.')).toBeTruthy();
+    unmount();
+    resetPanel();
+    signInAs(financeAdmin);
+    renderPanel('/revenue/grants?tab=group', api(running));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop it' })).toBeNull();
+  });
+
+  it('says when there was none yet', async () => {
+    renderPanel('/revenue/grants?tab=group', api({ [GROUPS]: () => pageOf([]) }));
+    expect(await screen.findByText('No gift to a group yet')).toBeTruthy();
   });
 });

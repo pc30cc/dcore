@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
+import { SaveBar } from '@/components/layout/SaveBar';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -343,38 +344,26 @@ function HelpEditor({ article, topic }: { article: AdminHelpArticle | null; topi
       </div>
 
       {writer && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 text-sm" aria-live="polite">
-              {notice ? (
-                <span className="flex items-center gap-2 text-destructive">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <Worded text={notice} />
-                </span>
-              ) : (
-                <span className="hidden text-muted-foreground sm:inline">{dirty ? t('form.unsaved') : t('form.noChanges')}</span>
-              )}
-            </div>
-            {article && (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={!dirty || busy !== null}
-                onClick={() => {
-                  setForm(initial);
-                  setProblems({});
-                  setNotice(null);
-                }}
-              >
-                {t('form.discard')}
-              </Button>
-            )}
-            <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || busy !== null} onClick={() => void run('save', async () => void (await save()))}>
-              <Save aria-hidden="true" />
-              {busy === 'save' ? t('common.saving') : status === 'draft' ? t('help.saveDraft') : t('help.saveLive')}
+        <SaveBar notice={notice} dirty={dirty}>
+          {article && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!dirty || busy !== null}
+              onClick={() => {
+                setForm(initial);
+                setProblems({});
+                setNotice(null);
+              }}
+            >
+              {t('form.discard')}
             </Button>
-          </div>
-        </div>
+          )}
+          <Button type="button" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || busy !== null} onClick={() => void run('save', async () => void (await save()))}>
+            <Save aria-hidden="true" />
+            {busy === 'save' ? t('common.saving') : status === 'draft' ? t('help.saveDraft') : t('help.saveLive')}
+          </Button>
+        </SaveBar>
       )}
 
       <ConfirmDialog

@@ -42,8 +42,9 @@ function optionsOf(def: FieldDefinition, ids: readonly number[]): OptionLabel[] 
   return out;
 }
 
-function cityOf(cities: CityIndex, cityId: number | undefined): Labels | null {
-  const city = cityId === undefined ? undefined : cities.get(cityId);
+/** A city's names in the panel's languages; null for none, or one the city list lacks. */
+export function cityLabelsOf(cities: CityIndex, cityId: number | null | undefined): Labels | null {
+  const city = cityId === undefined || cityId === null ? undefined : cities.get(cityId);
   if (!city) return null;
   const out: Labels = {};
   if (city.fa) out.fa = city.fa;
@@ -133,8 +134,8 @@ export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext)
   return {
     preferences: prefs ? { ...prefs, ...filtersOf(prefs.filters, ctx) } : null,
     place: {
-      home: loc ? { city: cityOf(ctx.cities, loc.cityId), country: loc.country, source: locationSource.nameOrUndefined(loc.source) ?? null } : null,
-      travel: travel ? { city: cityOf(ctx.cities, travel.cityId), country: travel.country, until: wireTime(travel.untilMs) } : null,
+      home: loc ? { city: cityLabelsOf(ctx.cities, loc.cityId), country: loc.country, source: locationSource.nameOrUndefined(loc.source) ?? null } : null,
+      travel: travel ? { city: cityLabelsOf(ctx.cities, travel.cityId), country: travel.country, until: wireTime(travel.untilMs) } : null,
     },
     fields: fieldsOf(row.fields, ctx),
     settings: {

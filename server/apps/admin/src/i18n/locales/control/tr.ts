@@ -358,7 +358,7 @@ export const tr = {
   'control.chat.nudge_hours.words': 'hatırlatma, yanıtsız',
   'control.chat.nudge_hours.value': '{n} saat',
   'control.poem.couplet.title': 'İki kişilik beyit',
-  'control.poem.couplet.hint': 'Eşleşen iki kişiye Hafız’dan aynı beyit verilir; sohbetlerinin başında kalır.',
+  'control.poem.couplet.hint': 'Eşleşen iki kişiye Hafız, Sadi ya da Mevlânâ’dan aynı beyit verilir; sohbetlerinin başında kalır.',
   'control.poem.couplet.words': 'hafız, şiir, fal, eşleşme',
   'control.chat.hints.title': 'İlk söz önerileri',
   'control.chat.hints.hint': 'Telefonun iki profilden çıkardığı birkaç başlangıç cümlesi; dokununca yalnızca mesaj alanına yazılır.',

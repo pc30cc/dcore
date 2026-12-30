@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   adminActionPageSchema,
+  adminPeopleCitiesSchema,
   adminReasonsSchema,
   adminReportPageSchema,
   adminUserConsentsSchema,
@@ -16,7 +17,7 @@ import {
   problemSchemaFor,
   type AdminUserSearchResult,
 } from '@app/shared';
-import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
+import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, chatKeys, noteSeen, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -217,6 +218,111 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
     });
   });
 
+  describe('who somebody is at a glance, and the parts of the filter', () => {
+    const TEHRAN = 112_931;
+    const list = async (query: string, role = 'superadmin') => {
+      const res = await get(`/v1/admin/users${query}`, role);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(1);
+      return adminUserListSchema.parse(res.json()).items;
+    };
+    const ids = async (query: string) => (await list(query)).map((u) => u.id);
+
+    beforeAll(async () => {
+      for (const user of [sara, ali]) {
+        await db.sql.query(
+          `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo) VALUES ($1, $2, $3, 1, 'IR', ST_SetSRID(ST_MakePoint(51.42, 35.69), 4326)::geography)`,
+          [user.id, '608534340466900991', TEHRAN],
+        );
+      }
+      await db.sql.query(`UPDATE users SET gender = 1, birth_date = '1994-05-17' WHERE id = ANY($1::bigint[])`, [[sara.id, other.id]]);
+      // Ali has been liked; nobody has liked the others.
+      await db.sql.query(`INSERT INTO likes (target_id, actor_id, id, kind) VALUES ($1, $2, $3, 1)`, [ali.id, sara.id, h.app.ids.nextId()]);
+    });
+
+    afterAll(async () => {
+      await db.sql.query(`UPDATE users SET gender = 2 WHERE gender = 1`);
+      await db.sql.query(`DELETE FROM user_locations`);
+      await db.sql.query(`DELETE FROM likes`);
+    });
+
+    it('says the age, the city, woman or man, the plan and the last visit in the list, in the search and on their page', async () => {
+      await noteSeen(h.app.cache, h.app.keys, sara.id);
+      const age = new Date().getUTCFullYear() - 1994 - (new Date().toISOString().slice(5, 10) < '05-17' ? 1 : 0);
+      const glance = {
+        gender: 'woman',
+        age,
+        city: { en: 'Tehran', fa: 'تهران' },
+        plan: { key: 'plus', renews: true, until: expect.stringMatching(/^\d{4}-/) as string },
+        lastSeenAt: expect.stringMatching(/^\d{4}-.*Z$/) as string,
+      };
+      expect((await list('?limit=100')).find((u) => u.id === sara.publicUid)).toMatchObject(glance);
+      expect((await search('ahmad')).result.items.find((u) => u.id === sara.publicUid)).toMatchObject(glance);
+      expect(adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`)).json())).toMatchObject(glance);
+      // Nothing is made up for who has none of it.
+      expect((await list('?limit=100')).find((u) => u.id === tester.publicUid)).toMatchObject({ city: null, plan: null, lastSeenAt: null });
+    });
+
+    it('shows the list when the last visits cannot be read', async () => {
+      const seen = chatKeys(h.app.keys).lastSeen(sara.id);
+      const mget = h.app.cache.mget.bind(h.app.cache) as (...keys: string[]) => Promise<(string | null)[]>;
+      const spy = vi.spyOn(h.app.cache, 'mget').mockImplementation(((...keys: string[]) => (keys.includes(seen) ? Promise.reject(new Error('valkey down')) : mget(...keys))) as never);
+      try {
+        expect((await list('?limit=100')).find((u) => u.id === sara.publicUid)).toMatchObject({ lastSeenAt: null, city: { en: 'Tehran' } });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('asks for each part alone and for any of them together', async () => {
+      expect(await ids(`?city=${TEHRAN}`)).toEqual([ali.publicUid, sara.publicUid]);
+      expect(await ids('?gender=woman')).toEqual([sara.publicUid, other.publicUid]);
+      expect(await ids('?plan=1')).toEqual([sara.publicUid]);
+      // Two open complaints are about Sara and Zeynep; the third is closed.
+      expect(await ids('?complaint=1')).toEqual([sara.publicUid, other.publicUid]);
+      // Active accounts nobody has liked: not Ali, not who waits for a review, is suspended or banned.
+      expect(await ids('?unliked=1')).toEqual([tester.publicUid, shadow.publicUid, sara.publicUid, other.publicUid]);
+      expect(await ids('?new=1')).toHaveLength(8);
+      expect(await ids(`?gender=woman&plan=1&complaint=1&city=${TEHRAN}`)).toEqual([sara.publicUid]);
+      expect(await ids('?gender=man&complaint=1')).toEqual([]);
+      expect(await ids('?filter=banned&gender=woman')).toEqual([]);
+      expect(await ids('?filter=banned&gender=man')).toEqual([banned.publicUid]);
+    });
+
+    it('pages a filter by its cursor, with no gap and no repeat', async () => {
+      const first = adminUserListSchema.parse((await get('/v1/admin/users?new=1&limit=5')).json());
+      expect(first.items).toHaveLength(5);
+      const rest = adminUserListSchema.parse((await get(`/v1/admin/users?new=1&limit=5&cursor=${first.nextCursor}`)).json());
+      expect(rest.items).toHaveLength(3);
+      expect(rest.nextCursor).toBeNull();
+      expect(new Set([...first.items, ...rest.items].map((u) => u.id)).size).toBe(8);
+    });
+
+    it('names whom a complaint is about only to a role that reads complaints', async () => {
+      for (const role of ['support', 'finance']) {
+        for (const query of ['?complaint=1', '?gender=woman&complaint=1']) {
+          const res = await get(`/v1/admin/users${query}`, role);
+          expect([res.statusCode, res.json<{ reason: string }>().reason, statements(res)], `${role} ${query}`).toEqual([403, 'role', 0]);
+        }
+        expect((await get('/v1/admin/users?gender=woman', role)).statusCode, role).toBe(200);
+      }
+    });
+
+    it('refuses a part it does not know', async () => {
+      for (const query of ['?gender=both', '?city=0', '?city=tehran', '?new=true', '?unliked=0']) expect((await get(`/v1/admin/users${query}`)).statusCode, query).toBe(400);
+    });
+
+    it('names the cities people live in, the fullest first, and does not count again at once', async () => {
+      const first = await get('/v1/admin/users/cities');
+      expect(first.statusCode, first.body).toBe(200);
+      expect(statements(first)).toBe(1);
+      expect(adminPeopleCitiesSchema.parse(first.json()).items).toEqual([{ id: TEHRAN, name: expect.objectContaining({ en: 'Tehran', fa: 'تهران' }) as unknown, people: 2 }]);
+      const again = await get('/v1/admin/users/cities', 'support');
+      expect(again.json()).toEqual(first.json());
+      expect(statements(again)).toBe(0);
+    });
+  });
+
   describe('search', () => {
     it('finds a person by public id', async () => {
       const { result } = await search(sara.publicUid);
@@ -227,6 +333,18 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       const { result } = await search(q, 2);
       expect(result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'phone']]);
     });
+
+    it.each(['09121234567', '۰۹۱۲۱۲۳۴۵۶۷', '0912 123 4567', '0912-123-4567', '9121234567', '989121234567', '+98 0912 123 4567'])(
+      'finds a person by a phone as people write it, on the record like any other (%s)',
+      async (q) => {
+        const before = (await auditRows(db, { action: 'user.search', targetType: 0 })).length;
+        const { result } = await search(q, 2);
+        expect(result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'phone']]);
+        const rows = (await auditRows(db, { action: 'user.search', targetType: 0 })).slice(before);
+        expect(rows.map((r) => r.detail)).toEqual([{ by: 'phone', hits: 1 }]);
+        expect(JSON.stringify(rows)).not.toContain('9121234567');
+      },
+    );
 
     it('finds a buyer by a store order id of either store, and by a purchase token', async () => {
       expect((await search('GPA.3311-2233-4455-66778', 2)).result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'order']]);
@@ -305,7 +423,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
   });
 
   describe('what a role reads beyond users.read', () => {
-    it('keeps shadowbans, internal notes, holds and linked accounts from support and finance; moderation sees them', async () => {
+    it('keeps shadowbans, internal notes, holds, linked accounts and open complaints from support and finance; moderation sees them', async () => {
       const shadowban = h.app.ids.nextId();
       await db.sql.query(
         `INSERT INTO moderation_actions (id, user_id, kind, reason_code, reason_text, note) VALUES ($1, $2, 4, 7, 'Spam', 'seen in three reports')`,
@@ -343,6 +461,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
           expect(records.items.map((a) => a.id), role).not.toContain(shadowban);
           const saraPage = adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`, role)).json());
           expect(saraPage.heldNow, role).toBe(false);
+          expect(saraPage.openReports, role).toEqual({ count: 0, more: false });
           expect(saraPage.standing.map((a) => a.note), role).toEqual([null]);
           const devices = adminUserDevicesSchema.parse((await get(`/v1/admin/users/${sara.publicUid}/devices`, role)).json());
           expect(devices.items.flatMap((d) => d.linked), role).toEqual([]);
@@ -354,6 +473,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
         expect(page.standing.map((a) => [a.kind, a.note])).toEqual([['shadowban', 'seen in three reports']]);
         const saraPage = adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`, moderator)).json());
         expect(saraPage.heldNow).toBe(true);
+        expect(saraPage.openReports).toEqual({ count: 1, more: false });
         expect(saraPage.standing.map((a) => a.note)).toEqual(['second time']);
         const devices = adminUserDevicesSchema.parse((await get(`/v1/admin/users/${sara.publicUid}/devices`, moderator)).json());
         expect(devices.items.flatMap((d) => d.linked.map((u) => u.id))).toEqual([other.publicUid]);

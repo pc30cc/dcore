@@ -53,6 +53,9 @@ export function ownMessageOf(row: OwnMessageRow): SupportMessage {
   return { id: row.id, author: row.staff ? 'staff' : 'user', body: row.body, at: wireTime(row.atMs) };
 }
 
+/** The title of a request the team began, in the person's app language. */
+export const TEAM_SUBJECT: Readonly<Record<Locale, string>> = { fa: 'پیام پشتیبانی', en: 'A message from support', tr: 'Destekten bir mesaj' };
+
 // ─── The panel's view ─────────────────────────────────────────────────────
 
 function storeOf(code: number | null): AppStore | null {
@@ -82,6 +85,7 @@ export function ticketSummaryOf(app: FastifyInstance, row: AdminTicketRow): Admi
     createdAt: wireTime(row.createdAtMs),
     lastMessageAt: wireTime(row.lastMessageAtMs),
     ...(row.dueAtMs !== null ? { dueAt: wireTime(row.dueAtMs) } : {}),
+    ...(row.waitingSinceMs !== null ? { waitingSince: wireTime(row.waitingSinceMs) } : {}),
     ...(row.closedAtMs !== null ? { closedAt: wireTime(row.closedAtMs) } : {}),
     ...(closedReason !== undefined ? { closedReason } : {}),
     rev: row.rev,

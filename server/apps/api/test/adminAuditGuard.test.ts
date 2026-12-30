@@ -83,6 +83,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let helpEditor: AdminSession;
   // The bulk actions' own admin: they take 10 requests an hour per admin.
   let bulkEditor: AdminSession;
+  /** Gifts, the pass to a person's chats, the verified mark and the ready answers' order: their own admin for the same reason. */
+  let peopleEditor: AdminSession;
   // The alert writes' own admin (the superadmin's share of the global request limit is near it).
   let alertEditor: AdminSession;
   // The storage backups switch's own owner, for the same reason.
@@ -118,6 +120,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     superadmin = await adminAs(h, 'superadmin');
     helpEditor = await adminAs(h, 'admin');
     bulkEditor = await adminAs(h, 'admin');
+    peopleEditor = await adminAs(h, 'superadmin');
     alertEditor = await adminAs(h, 'superadmin');
     backupsEditor = await adminAs(h, 'superadmin');
     reviewEditor = await adminAs(h, 'superadmin');
@@ -165,12 +168,12 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   }
 
   /** A bulk action on two people; the same request id twice (the refused call wrote nobody, so it is given back). */
-  function bulkWrite(kind: string, action: AuditAction, extra: Record<string, unknown> = {}): AuditedWrite {
+  function bulkWrite(kind: string, action: AuditAction, extra: Record<string, unknown> = {}, editor = () => bulkEditor): AuditedWrite {
     return {
       actions: [action, 'user.bulk'],
       prepare: async () => {
         const users = [(await person()).publicUid, (await person()).publicUid];
-        return as(bulkEditor, 'POST', `/v1/admin/users/bulk/${kind}`, { requestId: randomUUID(), users, confirm: 2, ...extra });
+        return as(editor(), 'POST', `/v1/admin/users/bulk/${kind}`, { requestId: randomUUID(), users, confirm: 2, ...extra });
       },
       refused: (response) => {
         expect(response.statusCode, response.body).toBe(200);
@@ -557,6 +560,20 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/users/bulk/ban': bulkWrite('ban', 'user.ban', { reason: 'scam' }),
     'POST /v1/admin/users/bulk/shadowban': bulkWrite('shadowban', 'user.shadowban', { reason: 'spam' }),
     'POST /v1/admin/users/bulk/revoke-sessions': bulkWrite('revoke-sessions', 'user.revoke_sessions'),
+    'POST /v1/admin/users/bulk/gift': bulkWrite('gift', 'wallet.gift', { what: 'superlike', amount: 1 }, () => peopleEditor),
+    // The row is the pass itself: refused, the person's chats stay shut.
+    'POST /v1/admin/users/{id}/chats/pass': {
+      actions: ['user.view_chats'],
+      prepare: async () => as(peopleEditor, 'POST', `/v1/admin/users/${(await person()).publicUid}/chats/pass`, { why: 'reason', note: 'The guard opens them.' }),
+    },
+    'POST /v1/admin/users/{id}/verified/revoke': {
+      actions: ['verification.revoke'],
+      prepare: async () => {
+        const user = await person();
+        await db.sql.query(`UPDATE users SET is_verified = true WHERE id = $1`, [user.id]);
+        return as(peopleEditor, 'POST', `/v1/admin/users/${user.publicUid}/verified/revoke`, { reason: 'Guard' });
+      },
+    },
     'POST /v1/admin/users/{id}/delete': { actions: ['user.delete'], prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/delete`) },
     'PATCH /v1/admin/users/{id}/profile': {
       actions: ['user.rename'],
@@ -808,6 +825,28 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/users/{id}/wallet-adjust': {
       actions: ['wallet.gift'],
       prepare: async () => send('POST', `/v1/admin/users/${(await person()).publicUid}/wallet-adjust`, { kind: 'gift', requestId: randomUUID(), item: 'boost', quantity: 2, note: 'Guard' }),
+    },
+    'POST /v1/admin/users/{id}/gift': {
+      actions: ['wallet.gift'],
+      prepare: async () => as(peopleEditor, 'POST', `/v1/admin/users/${(await person()).publicUid}/gift`, { requestId: randomUUID(), what: 'superlike', amount: 2 }),
+    },
+    // Refused, nobody is frozen for it and no job is queued.
+    'POST /v1/admin/gifts': {
+      actions: ['gift.group'],
+      prepare: async () => {
+        await db.sql.query(`UPDATE gift_groups SET state = 3, ended_at = now() WHERE state = 1`);
+        await db.sql.query(`UPDATE users SET gender = 2 WHERE gender = 3`);
+        await db.sql.query(`UPDATE users SET gender = 3 WHERE id = $1`, [(await person()).id]);
+        return as(peopleEditor, 'POST', '/v1/admin/gifts', { requestId: randomUUID(), filter: { gender: 'nonbinary' }, people: 1, confirm: 2, what: 'superlike', amount: 2 });
+      },
+    },
+    'POST /v1/admin/gifts/{id}/stop': {
+      actions: ['gift.group_stop'],
+      prepare: async () => {
+        const begun = await (await AUDITED_WRITES['POST /v1/admin/gifts']!.prepare())();
+        if (begun.statusCode !== 201) throw new Error(`gift ${begun.statusCode}: ${begun.body}`);
+        return as(peopleEditor, 'POST', `/v1/admin/gifts/${begun.json<{ gift: { id: string } }>().gift.id}/stop`);
+      },
     },
 
     // growth
@@ -1231,6 +1270,11 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => send('POST', `/v1/admin/tickets/${await ticket()}/messages`, { body: 'Refunded.' }),
       unchanged: async () => supportEffects(),
     },
+    'POST /v1/admin/users/{id}/tickets': {
+      actions: ['ticket.start'],
+      prepare: async () => as(peopleEditor, 'POST', `/v1/admin/users/${(await person()).publicUid}/tickets`, { body: 'Is everything fine?', clientId: randomUUID() }),
+      unchanged: async () => supportEffects(),
+    },
     'PATCH /v1/admin/tickets/{id}': {
       actions: ['ticket.update'],
       prepare: async () => send('PATCH', `/v1/admin/tickets/${await ticket()}`, { rev: 0, status: 'closed', category: 'bug' }),
@@ -1246,6 +1290,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/support/replies': {
       actions: ['support_reply.create'],
       prepare: async () => send('POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi {name}' } }),
+    },
+    'PUT /v1/admin/support/replies/order': {
+      actions: ['support_reply.order'],
+      prepare: async () => {
+        await as(peopleEditor, 'POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        await as(peopleEditor, 'POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        const { items } = (await admin(h, '/v1/admin/support/replies', undefined, { token: peopleEditor.accessToken })).json<{ items: { id: string }[] }>();
+        return as(peopleEditor, 'PUT', '/v1/admin/support/replies/order', { order: items.map((item) => item.id).reverse() });
+      },
     },
     'PATCH /v1/admin/support/replies/{id}': {
       actions: ['support_reply.update'],
@@ -1338,24 +1391,34 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   };
 
   /**
-   * Reads that write no audit row and no other record (decided 2026-11-27):
-   * a person's conversations and message requests on the user page. They are GET routes, which
+   * Reads that write no audit row and no other record: a support request is
+   * read by the team it was written to. They are GET routes, which
    * this guard does not cover; the list keeps them from becoming writes,
    * and from quietly gaining an audit row, without this file changing.
    */
   const UNAUDITED_READS = [
-    'GET /v1/admin/users/{id}/chats',
-    'GET /v1/admin/users/{id}/chats/{conversationId}',
-    'GET /v1/admin/users/{id}/chat-requests',
     'GET /v1/admin/tickets',
     'GET /v1/admin/tickets/{id}',
     'GET /v1/admin/tickets/{id}/messages',
     'GET /v1/admin/users/{id}/tickets',
   ] as const;
 
-  it('keeps the unaudited reads to GET, and reading them writes no row anywhere', async () => {
+  /**
+   * A person's conversations and message requests. They were in the list
+   * above until 2026-12-30: whoever could open them left no trace. Now an
+   * admin opens them first (`POST /v1/admin/users/{id}/chats/pass`, in
+   * AUDITED_WRITES: the audit row is the pass), and a read without that row
+   * is refused. The reads themselves still write nothing.
+   */
+  const READS_BEHIND_A_ROW = [
+    'GET /v1/admin/users/{id}/chats',
+    'GET /v1/admin/users/{id}/chats/{conversationId}',
+    'GET /v1/admin/users/{id}/chat-requests',
+  ] as const;
+
+  it('keeps the unaudited reads to GET, and reading them writes no row anywhere; a person’s chats only after the row that opens them', async () => {
     const doc = (await h.app.inject({ method: 'GET', url: '/openapi.json' })).json<{ paths: Record<string, Record<string, unknown>> }>();
-    for (const route of UNAUDITED_READS) {
+    for (const route of [...UNAUDITED_READS, ...READS_BEHIND_A_ROW]) {
       const [method, path] = route.split(' ') as [string, string];
       const methods = Object.keys(doc.paths[path] ?? {});
       expect(methods, route).toContain(method.toLowerCase());
@@ -1371,19 +1434,30 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     const ticketId = h.app.ids.nextId();
     await db.sql.query(`INSERT INTO support_tickets (id, user_id, category, unread_by_user, unread_by_staff) VALUES ($1, $2, 2, true, true)`, [ticketId, subject.id]);
     await db.sql.query(`INSERT INTO support_messages (id, ticket_id, body) VALUES ($1, $2, 'The plan does not show.')`, [h.app.ids.nextId(), ticketId]);
+    const chats = [
+      `/v1/admin/users/${subject.publicUid}/chats`,
+      `/v1/admin/users/${subject.publicUid}/chats/${matchId}`,
+      `/v1/admin/users/${subject.publicUid}/chat-requests`,
+    ];
+    expect(chats).toHaveLength(READS_BEHIND_A_ROW.length);
+    // Without the row nobody reads them, the owner included; the row that cannot be written opens nothing.
+    const open = as(peopleEditor, 'POST', `/v1/admin/users/${subject.publicUid}/chats/pass`, { why: 'reason', note: 'The guard reads them.' });
+    await refuseAudit(db, 'user.view_chats');
+    expect((await open()).statusCode).toBe(500);
+    await refuseAudit(db);
+    for (const url of chats) expect((await admin(h, url, undefined, { token: peopleEditor.accessToken })).json(), url).toMatchObject({ status: 403, reason: 'chat_pass_needed' });
+    expect((await open()).statusCode).toBe(201);
     const before = await digest();
     const queued = jobs.jobs.length;
     const published = realtime.published.length;
     for (const url of [
-      `/v1/admin/users/${subject.publicUid}/chats`,
-      `/v1/admin/users/${subject.publicUid}/chats/${matchId}`,
-      `/v1/admin/users/${subject.publicUid}/chat-requests`,
+      ...chats,
       '/v1/admin/tickets',
       `/v1/admin/tickets/${ticketId}`,
       `/v1/admin/tickets/${ticketId}/messages`,
       `/v1/admin/users/${subject.publicUid}/tickets`,
     ]) {
-      const res = await admin(h, url, undefined, { token: superadmin.accessToken });
+      const res = await admin(h, url, undefined, { token: peopleEditor.accessToken });
       expect(res.statusCode, res.body).toBe(200);
     }
     expect(await digest()).toEqual(before);
@@ -1397,8 +1471,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       .filter(([path]) => path.startsWith('/v1/admin/') && !path.startsWith(SIGN_IN_PREFIX))
       .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`))
       .filter((route) => /^(POST|PUT|PATCH|DELETE) /.test(route))
-      // A read that takes its search text in a body (no row is written).
-      .filter((route) => route !== 'POST /v1/admin/device-bans/search')
+      // Reads that take their search text in a body (no row is written): a phone, and part of a person's name in support.
+      .filter((route) => route !== 'POST /v1/admin/device-bans/search' && route !== 'POST /v1/admin/tickets/search')
       // A password check that answers a passkey's options (its challenge is kept in Valkey, no row is written).
       .filter((route) => route !== 'POST /v1/admin/me/passkeys/options')
       .sort();

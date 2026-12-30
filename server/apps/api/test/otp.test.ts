@@ -31,7 +31,7 @@ describe('phone numbers', () => {
     expect(normalizePhone('+12')).toBeNull();
     expect(normalizePhone('+1415555012345678')).toBeNull();
     // In an app for Iran alone also as people write it there, without the country's code.
-    for (const written of ['09121234567', '۰۹۱۲ ۱۲۳ ۴۵۶۷', '9121234567', '989121234567', '+98 912 123 4567', '00989121234567']) expect(normalizePhone(written, 'IR'), written).toBe('+989121234567');
+    for (const written of ['09121234567', '۰۹۱۲ ۱۲۳ ۴۵۶۷', '9121234567', '989121234567', '+98 912 123 4567', '+98 0912 123 4567', '00989121234567']) expect(normalizePhone(written, 'IR'), written).toBe('+989121234567');
     for (const other of ['02188776655', '0912123456', '091212345678', '+982188776655', '12']) expect(normalizePhone(other, 'IR'), other).toBeNull();
     expect(normalizePhone('+1 (415) 555-0123', 'IR')).toBe('+14155550123');
     expect(normalizePhone('09121234567', 'TR')).toBeNull();

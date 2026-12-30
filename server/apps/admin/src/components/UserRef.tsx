@@ -1,12 +1,13 @@
 import type { AdminUserRef } from '@app/shared';
 import { User } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 
-type AvatarSize = 32 | 36 | 40 | 56 | 64;
-const BOX: Readonly<Record<AvatarSize, string>> = { 32: 'size-8', 36: 'size-9', 40: 'size-10', 56: 'size-14', 64: 'size-16' };
-const GLYPH: Readonly<Record<AvatarSize, string>> = { 32: 'size-[18px]', 36: 'size-5', 40: 'size-5', 56: 'size-7', 64: 'size-8' };
+type AvatarSize = 32 | 36 | 40 | 44 | 56 | 64 | 88;
+const BOX: Readonly<Record<AvatarSize, string>> = { 32: 'size-8', 36: 'size-9', 40: 'size-10', 44: 'size-11', 56: 'size-14', 64: 'size-16', 88: 'size-22' };
+const GLYPH: Readonly<Record<AvatarSize, string>> = { 32: 'size-[18px]', 36: 'size-5', 40: 'size-5', 44: 'size-5.5', 56: 'size-7', 64: 'size-8', 88: 'size-10' };
 
 /** A person's photo (or a neutral icon), round. */
 export function Avatar({ url, size = 32, className }: { url?: string | undefined; size?: AvatarSize; className?: string }) {
@@ -20,9 +21,11 @@ export function Avatar({ url, size = 32, className }: { url?: string | undefined
 }
 
 /**
- * A person as every admin list shows them: photo, name, public id; a link to
- * their page. In a list the name is cut to one line (the whole name on
- * hover); `wrap` lets a detail card show it all. `size` is the photo's.
+ * A person as every admin list shows them: photo and name, a link to their
+ * page. In a list the name is cut to one line (the whole name on hover);
+ * `wrap` lets a detail card show it all. `size` is the photo's, `under` a
+ * quiet line below the name. Their id is not written here: it is on their
+ * page, to copy.
  */
 export function UserRef({
   user,
@@ -31,6 +34,7 @@ export function UserRef({
   size = 32,
   className,
   state,
+  under,
 }: {
   user: AdminUserRef;
   link?: boolean;
@@ -39,6 +43,7 @@ export function UserRef({
   className?: string;
   /** The navigation's state (the list view the person's page goes back to). */
   state?: unknown;
+  under?: ReactNode;
 }) {
   const { t } = useI18n();
   const name = user.name ?? t('users.noName');
@@ -49,9 +54,7 @@ export function UserRef({
         <span dir="auto" className={cn('max-w-full leading-snug font-semibold text-foreground', !user.name && 'font-medium text-muted-foreground', wrap ? 'break-words' : 'truncate')} title={wrap ? undefined : name}>
           {name}
         </span>
-        <span dir="ltr" className="font-mono text-xs leading-none text-muted-foreground">
-          {user.id}
-        </span>
+        {under && <span className="max-w-full truncate text-[0.8125rem] leading-snug text-muted-foreground">{under}</span>}
       </span>
     </span>
   );

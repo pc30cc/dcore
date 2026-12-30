@@ -40,6 +40,10 @@ export const accountJobNames = {
   referral: 'referral',
   /** Daily: pending claims past their days expired, those of accounts that left refused, the rest checked again. */
   referralSweep: 'referral-sweep',
+  /** The people of one gift to a group given theirs, a step at a time (`gift-group.<giftId>`). */
+  giftGroup: 'gift-group',
+  /** Every ten minutes: a running gift whose job was lost is given on, and who was in gifts of long ago is forgotten. */
+  giftSweep: 'gift-sweep',
 } as const;
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
@@ -76,6 +80,10 @@ export const referralCheckDataSchema = z.object({
 });
 export type ReferralCheckData = z.infer<typeof referralCheckDataSchema>;
 
+/** The gift to a group whose waiting people a `gift-group` job gives theirs. */
+export const giftGroupDataSchema = z.object({ giftId: id });
+export type GiftGroupData = z.infer<typeof giftGroupDataSchema>;
+
 /**
  * Whether an account may still have a claim waiting: it signed up within the
  * longest claim days plus the longest wait (a day's margin for the sweep).
@@ -90,6 +98,7 @@ export const accountJobIds = {
   purge: (userId: string, deletedAtMs: number) => jobId(accountJobNames.purge, userId, deletedAtMs),
   realtimeEnd: (userId: string, atMs: number) => jobId(accountJobNames.realtimeEnd, userId, atMs),
   referral: (userId: string, atMs: number) => jobId(accountJobNames.referral, userId, atMs),
+  giftGroup: (giftId: string) => jobId(accountJobNames.giftGroup, giftId),
 };
 
 /**
@@ -103,6 +112,7 @@ export const accountJobAttempts = {
   export: { attempts: 8, backoffMs: 30_000 },
   realtimeEnd: { attempts: 12, backoffMs: 5_000 },
   referral: { attempts: 8, backoffMs: 15_000 },
+  giftGroup: { attempts: 8, backoffMs: 5_000 },
 } as const;
 
 /**

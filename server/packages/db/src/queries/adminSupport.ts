@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
-import { adminUserRefRowSchema } from './adminUsers.js';
+import { adminLastPurchaseRowSchema, adminLastPurchaseSql, adminPersonRowSchema, adminPersonRowSql, adminUserRefRowSchema, type AdminLastPurchaseRow, type AdminPersonRow } from './adminUsers.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -25,7 +25,8 @@ const exactTime = (column: SqlFragment) => sql`to_char(${column} AT TIME ZONE 'U
  * A request as the inbox shows it (t: support_tickets, u: its users row, lm:
  * the newest message, never a note). `preview` and `staff` may be given
  * instead (a reply written in the same statement, which a lateral read of
- * the same statement does not see).
+ * the same statement does not see). `waitingSinceMs`: of an open request,
+ * the person's first message no answer followed.
  */
 function summarySql(t: SqlFragment, last?: { preview: SqlFragment; staff: SqlFragment }): SqlFragment {
   const preview = last?.preview ?? sql`(SELECT left(m.body, ${SUPPORT_PREVIEW_CHARS}::integer) FROM support_messages m WHERE m.ticket_id = ${t}.id AND m.kind = 1 ORDER BY m.id DESC LIMIT 1)`;
@@ -38,6 +39,11 @@ function summarySql(t: SqlFragment, last?: { preview: SqlFragment; staff: SqlFra
     'store', ${t}.store, 'locale', ${t}.locale,
     'createdAtMs', ${msOf(sql`id_time(${t}.id)`)}, 'lastMessageAtMs', ${msOf(sql`${t}.last_message_at`)},
     'dueAtMs', ${msOf(sql`${t}.due_at`)}, 'closedAtMs', ${msOf(sql`${t}.closed_at`)},
+    'waitingSinceMs', CASE WHEN ${t}.status = 1 THEN (
+      SELECT ${msOf(sql`id_time(m.id)`)} FROM support_messages m
+       WHERE m.ticket_id = ${t}.id AND m.kind = 1 AND m.author_admin IS NULL
+         AND m.id > coalesce((SELECT a.id FROM support_messages a WHERE a.ticket_id = ${t}.id AND a.kind = 1 AND a.author_admin IS NOT NULL ORDER BY a.id DESC LIMIT 1), 0)
+       ORDER BY m.id LIMIT 1) END,
     'closedReason', ${t}.closed_reason, 'rev', ${t}.rev)`;
 }
 
@@ -57,6 +63,7 @@ const ticketRow = z.object({
   createdAtMs: epochMs,
   lastMessageAtMs: epochMs,
   dueAtMs: epochMs.nullable(),
+  waitingSinceMs: epochMs.nullable(),
   closedAtMs: epochMs.nullable(),
   closedReason: z.number().int().nullable(),
   rev: z.number().int(),
@@ -150,6 +157,28 @@ export const adminTicketList = defineQuery({ name: 'adminSupport.tickets', state
   return rows.map((r) => ({ ticket: ticketRow.parse(r.item), key: r.k }));
 });
 
+/** People looked at for a name, and the newest requests of each: enough for a name many share. */
+const SEARCH_PEOPLE = 50;
+const SEARCH_EACH = 5;
+
+/**
+ * Requests of the people whose name is like `q` (admin_name_search of 0026,
+ * nearest first, then each one's newest by support_tickets_user_idx): the
+ * open ones first, then by the newest message.
+ */
+export const adminTicketSearch = defineQuery({ name: 'adminSupport.search', statements: 1 }, async (db, options: { q: string; limit: number }): Promise<AdminTicketRow[]> => {
+  const rows = await many<{ item: unknown }>(
+    db,
+    sql`SELECT ${summarySql(sql`t`)} AS item
+          FROM admin_name_search(${options.q}::text, ${SEARCH_PEOPLE}::integer) n
+          JOIN users u ON u.id = n.user_id AND u.status <> 8
+          CROSS JOIN LATERAL (SELECT s.* FROM support_tickets s WHERE s.user_id = u.id ORDER BY s.id DESC LIMIT ${SEARCH_EACH}::integer) t
+         ORDER BY t.status = 1 DESC, t.last_message_at DESC, t.id DESC
+         LIMIT ${options.limit}::integer`,
+  );
+  return rows.map((r) => ticketRow.parse(r.item));
+});
+
 /** The user page's tab: the person's requests, newest filed first (support_tickets_user_idx); null for an unknown or erased person. */
 export const adminUserTickets = defineQuery(
   { name: 'adminSupport.userTickets', statements: 1 },
@@ -194,20 +223,26 @@ export interface AdminTicketDetailRow {
   messages: AdminTicketMessageRow[];
   others: z.infer<typeof otherRow>[];
   history: AdminTicketHistoryRow[];
+  /** Who writes, and what they bought last (null: nothing). */
+  person: AdminPersonRow;
+  lastPurchase: AdminLastPurchaseRow | null;
 }
 
 /**
  * A request's page in one statement: the request and its person, its newest
  * `messages` messages and notes (support_messages_ticket_idx), the person's
- * newest other requests (support_tickets_user_idx) and the request's
- * newest audit rows (audit_log_target_idx).
+ * newest other requests (support_tickets_user_idx), the request's newest
+ * audit rows (audit_log_target_idx), and who the person is at a glance with
+ * their last purchase (each by key).
  */
 export const adminTicketDetail = defineQuery(
   { name: 'adminSupport.ticket', statements: 1 },
   async (db, ticketId: string, options: { messages: number; others: number; history: number }): Promise<AdminTicketDetailRow | null> => {
-    const row = await maybeOne<{ ticket: unknown; first: string | null; messages: unknown; others: unknown; history: unknown }>(
+    const row = await maybeOne<{ ticket: unknown; first: string | null; messages: unknown; others: unknown; history: unknown; person: unknown; last_purchase: unknown }>(
       db,
       sql`SELECT ${summarySql(sql`t`)} AS ticket,
+                 ${adminPersonRowSql} AS person,
+                 ${adminLastPurchaseSql(sql`t.user_id`)} AS last_purchase,
                  ${msOf(sql`t.first_response_at`)} AS first,
                  coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
                              FROM (SELECT m.id, ${messageSql(sql`m`)} AS item FROM support_messages m
@@ -243,6 +278,8 @@ export const adminTicketDetail = defineQuery(
       messages: z.array(messageRow).parse(row.messages),
       others: z.array(otherRow).parse(row.others),
       history: z.array(historyRow).parse(row.history),
+      person: adminPersonRowSchema.parse(row.person),
+      lastPurchase: adminLastPurchaseRowSchema.nullable().parse(row.last_purchase),
     };
   },
 );
@@ -380,6 +417,72 @@ export const adminTicketReply = defineQuery({ name: 'adminSupport.reply', statem
     if (input.close && Number(row['rev']) !== input.rev) return { outcome: 'changed' };
   }
   return { outcome: 'raced' };
+});
+
+// ─── The team writes first ────────────────────────────────────────────────
+
+export interface AdminTicketStartInput {
+  userId: string;
+  ticketId: string;
+  messageId: string;
+  adminId: number | null;
+  category: number;
+  /** The request's title by the person's app language ({"fa": …}). */
+  subjects: Record<string, string>;
+  body: string;
+  clientId: string;
+}
+
+export type AdminTicketStartOutcome =
+  | { outcome: 'missing' }
+  /** The account is being deleted or was erased: nothing reaches it. */
+  | { outcome: 'leaving' }
+  /** A request of theirs is not closed: the team writes there. */
+  | { outcome: 'open' }
+  | { outcome: 'raced' }
+  | { outcome: 'replay' | 'written'; ticket: AdminTicketRow; messageId: string };
+
+/**
+ * A request the team begins, with its first message: waiting for the
+ * person, unread by them, held by the admin who wrote. One talk at a time
+ * (support_tickets_user_open_idx); a client id used for the person before
+ * answers that request. Two helpers who write to the same person at once
+ * take turns on their row, held by a statement of its own: the later one
+ * then sees the request the first opened.
+ */
+export const adminTicketStart = defineQuery({ name: 'adminSupport.start', statements: 2 }, async (db, input: AdminTicketStartInput): Promise<AdminTicketStartOutcome> => {
+  await maybeOne(db, sql`SELECT 1 AS held FROM users u WHERE u.id = ${input.userId}::bigint FOR NO KEY UPDATE`);
+  const row = await one<Record<string, unknown>>(
+    db,
+    sql`WITH u AS (SELECT x.* FROM users x WHERE x.id = ${input.userId}::bigint),
+        dup AS (SELECT s.* FROM support_tickets s WHERE s.user_id = ${input.userId}::bigint AND s.client_id = ${input.clientId}::uuid),
+        busy AS (SELECT 1 FROM support_tickets s WHERE s.user_id = ${input.userId}::bigint AND s.status <> 3 LIMIT 1),
+        t AS (
+          INSERT INTO support_tickets (id, user_id, category, subject, locale, status, due_at, last_message_at, unread_by_staff, unread_by_user, assigned_to, client_id)
+          SELECT ${input.ticketId}::bigint, u.id, ${input.category}::smallint, said.subject, said.locale, 2, NULL, now(), false, true, ${input.adminId}::integer, ${input.clientId}::uuid
+            FROM u CROSS JOIN LATERAL (
+              SELECT p.key AS locale, p.value AS subject FROM jsonb_each_text(${JSON.stringify(input.subjects)}::jsonb) p
+               ORDER BY p.key = left(u.locale, 2) DESC, p.key = 'en' DESC LIMIT 1) said
+           WHERE u.status NOT IN (7, 8) AND NOT EXISTS (SELECT 1 FROM dup) AND NOT EXISTS (SELECT 1 FROM busy)
+          ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
+          RETURNING *),
+        m AS (
+          INSERT INTO support_messages (id, ticket_id, author_admin, kind, body, client_id)
+          SELECT ${input.messageId}::bigint, t.id, ${input.adminId}::integer, 1, ${input.body}::text, ${input.clientId}::uuid FROM t
+          RETURNING id)
+        SELECT (SELECT u.status FROM u) AS status,
+               EXISTS (SELECT 1 FROM busy) AS busy,
+               (SELECT m.id::text FROM m) AS message_id,
+               (SELECT ${summarySql(sql`t`, { preview: sql`left(${input.body}::text, ${SUPPORT_PREVIEW_CHARS}::integer)`, staff: sql`true` })} FROM t JOIN u ON u.id = t.user_id) AS written,
+               (SELECT ${summarySql(sql`dup`)} FROM dup JOIN u ON u.id = dup.user_id) AS dup,
+               (SELECT x.id::text FROM support_messages x WHERE x.ticket_id = (SELECT dup.id FROM dup) AND x.kind = 1 ORDER BY x.id LIMIT 1) AS dup_message`,
+  );
+  if (row['written']) return { outcome: 'written', ticket: ticketRow.parse(row['written']), messageId: String(row['message_id']) };
+  if (row['dup']) return { outcome: 'replay', ticket: ticketRow.parse(row['dup']), messageId: String(row['dup_message']) };
+  const status = row['status'] === null ? null : Number(row['status']);
+  if (status === null || status === 8) return { outcome: 'missing' };
+  if (status === 7) return { outcome: 'leaving' };
+  return { outcome: row['busy'] ? 'open' : 'raced' };
 });
 
 // ─── Changes ──────────────────────────────────────────────────────────────
@@ -587,6 +690,27 @@ export const adminSupportReplyUpdate = defineQuery(
     return { before: replyRow.parse(row.before), after: row.after ? replyRow.parse(row.after) : null };
   },
 );
+
+/**
+ * The saved replies in the order given, which names every one of them: each one's place becomes its `sort`. Answers how
+ * many moved; null, and nothing is written, when the list holds others by now. The rows are locked by id, so two orders
+ * saved at once come one after the other. Who wrote a reply last stays: its words did not change.
+ */
+export const adminSupportReplyOrder = defineQuery({ name: 'adminSupport.replyOrder', statements: 1 }, async (db, order: readonly string[]): Promise<number | null> => {
+  const row = await one<{ same: boolean; moved: number }>(
+    db,
+    sql`WITH held AS (SELECT r.id, r.sort FROM support_replies r ORDER BY r.id FOR UPDATE),
+        wanted AS (SELECT w.id, (w.place - 1)::smallint AS sort FROM unnest(${order}::bigint[]) WITH ORDINALITY AS w(id, place)),
+        same AS (SELECT NOT EXISTS (SELECT 1 FROM held h FULL JOIN wanted w ON w.id = h.id WHERE h.id IS NULL OR w.id IS NULL) AS yes),
+        moved AS (
+          UPDATE support_replies r SET sort = w.sort
+            FROM held h JOIN wanted w ON w.id = h.id, same
+           WHERE same.yes AND r.id = h.id AND h.sort <> w.sort
+          RETURNING r.id)
+        SELECT same.yes AS same, (SELECT count(moved.id) FROM moved)::integer AS moved FROM same`,
+  );
+  return row.same ? Number(row.moved) : null;
+});
 
 /** One saved reply removed; its row, null when unknown. */
 export const adminSupportReplyDelete = defineQuery({ name: 'adminSupport.replyDelete', statements: 1 }, async (db, replyId: string): Promise<AdminSupportReplyRow | null> => {

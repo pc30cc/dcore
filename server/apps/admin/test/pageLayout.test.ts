@@ -31,4 +31,9 @@ describe('the page column', () => {
     }
     expect(found).toEqual([]);
   });
+
+  it('has its save buttons in the shared bar, which stands over a phone’s bar of places', () => {
+    const own = files(PAGES).filter((file) => /\bsticky bottom-0\b/.test(readFileSync(file, 'utf8')));
+    expect(own.map((file) => path.relative(PAGES, file))).toEqual([]);
+  });
 });

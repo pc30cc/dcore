@@ -7,6 +7,7 @@ import {
   EXPORT_PENDING_MAX_SECONDS,
   FakeObjectStorage,
   FakeRealtimePublisher,
+  adminExportContentsKey,
   adminExportFailedValue,
   adminExportKeysOf,
   adminExportLimitKey,
@@ -39,7 +40,8 @@ import { grantPastRules } from './systemSupport.js';
  * given back whenever the export is not queued or the worker gives it up; a
  * deleted account refused) and `GET` (no statement for the state; a download
  * link signed for a minute on asking, one audit row each). The messages go
- * in only for an admin holding `users.chats`, the support requests only for
+ * in only for an admin holding `users.chats` who has the person's chats open
+ * (one more statement for such a role), the support requests only for
  * one holding `support.read`, the reports filed only for one holding
  * `reports.read`, and a link to an archive is signed only for a reader who
  * holds what it needs. The worker's job runs in this process on
@@ -51,6 +53,8 @@ const USER_TARGET = 1;
 /** The contents of an export the admin role asks for (users.chats, support.read and reports.read), and of one a bare exporter asks for. */
 const FULL = 'm1s1';
 const BARE = 'm0s0r0';
+/** What a role that reads chats costs each request: the look at whether this admin has the person's chats open. */
+const DOOR = 1;
 
 /** The names in an archive and its JSON entries, read back through its central directory. */
 function zipEntries(archive: Uint8Array): Map<string, Buffer> {
@@ -230,7 +234,24 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
   const counted = async (as: AdminSession) => Number((await h.redis.get(adminExportLimitKey(h.app.keys, as.account.id))) ?? 0);
   const anyKeys = (user: SeededUser) => h.redis.exists(...adminExportKeysOf(h.app.keys, user.id));
 
-  const person = (name: string, status?: number) => seedUser(h, { name, ...(status ? { status } : {}) });
+  /** What opens a person's chats to an admin for a while: their own `user.view_chats` row (adminUserChats.ts writes it with its reason). */
+  const openChats = (user: SeededUser, as: AdminSession) =>
+    db.sql.query(`INSERT INTO audit_log (id, admin_id, target_type, target_id, action, detail) VALUES ($1, $2, 1, $3, 'user.view_chats', '{"why": "reason"}')`, [h.app.ids.nextId(), as.account.id, user.id]);
+  /** As half an hour after it was opened: the rows cannot be changed, so the clock the pass is read by is moved with its length. */
+  const closeChats = async (user: SeededUser) => {
+    await db.sql.query(`ALTER TABLE audit_log DISABLE TRIGGER USER`);
+    try {
+      await db.sql.query(`UPDATE audit_log SET id = id_floor(now() - interval '31 minutes') + id % 1000 WHERE action = 'user.view_chats' AND target_id = $1`, [user.id]);
+    } finally {
+      await db.sql.query(`ALTER TABLE audit_log ENABLE TRIGGER USER`);
+    }
+  };
+  /** Somebody whose chats the `chats` admin has open. */
+  const person = async (name: string, status?: number) => {
+    const user = await seedUser(h, { name, ...(status ? { status } : {}) });
+    await openChats(user, chats);
+    return user;
+  };
   const url = (user: SeededUser, query = '') => `/v1/admin/users/${user.publicUid}/export${query}`;
   const ask = (user: SeededUser, as: AdminSession = chats, harness: AdminHarness = h) => admin(harness, url(user), {}, { token: as.accessToken, method: 'POST', ip: ADMIN_IP });
   const look = (user: SeededUser, as: AdminSession = chats, query = '') => admin(h, url(user, query), undefined, { token: as.accessToken, ip: ADMIN_IP });
@@ -298,13 +319,13 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     return zipEntries(bytes!);
   }
 
-  it('asks in one statement, audited and queued for the worker’s admin mode; the same request within two minutes gets it back', async () => {
+  it('asks in one statement beside the look at the door, audited and queued for the worker’s admin mode; the same request within two minutes gets it back', async () => {
     const user = await person('Export Subject');
     // The person's account view cached (read for the names of their cities), as once they used the app.
     expect((await call(h, '/v1/me', { token: user.token })).statusCode).toBe(200);
     const first = await ask(user);
     const exportId = started(first);
-    expect(statements(first)).toBe(1);
+    expect(statements(first)).toBe(DOOR + 1);
     const rows = await auditRows(db, { action: 'user.export', targetType: USER_TARGET, targetId: user.id });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ admin_id: chats.account.id, session_id: chats.sessionId, ip: ADMIN_IP, detail: { exportId, messages: true, support: true, reports: true } });
@@ -315,11 +336,13 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect(requested).toEqual({ id: exportId, by: { id: chats.account.id, name: await displayName(chats) }, m: true, s: true, r: true });
     expect(await h.redis.ttl(requestKey(user))).toBeGreaterThan(ADMIN_EXPORT_RECORD_SECONDS - 60);
     expect(await h.redis.exists(h.app.keys.exportRequest(user.id), h.app.keys.exportReady(user.id))).toBe(0);
-    // Again, by anyone allowed whose permissions put in the same contents: the same export, at no statement, nothing more written or queued.
-    for (const as of [chats, await adminAs(h, 'admin')]) {
+    // Again, by anyone allowed whose permissions and open door put in the same contents: the same export, nothing more written or queued.
+    const colleague = await adminAs(h, 'admin');
+    await openChats(user, colleague);
+    for (const as of [chats, colleague]) {
       const again = await ask(user, as);
       expect(started(again)).toBe(exportId);
-      expect(statements(again)).toBe(0);
+      expect(statements(again)).toBe(DOOR);
     }
     expect(await auditRows(db, { action: 'user.export', targetId: user.id })).toHaveLength(1);
     expect(await exportJobs()).toHaveLength(1);
@@ -331,7 +354,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     await h.app.account.changed(cold.id);
     const read = await ask(cold);
     started(read);
-    expect(statements(read)).toBe(2);
+    expect(statements(read)).toBe(DOOR + 2);
   });
 
   it('starts one export when two admins ask at once for the same contents, and gives the loser’s count back', async () => {
@@ -370,7 +393,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     }
     expect(await counted(bareExporter)).toBe(2);
     // Each reads, and gets back on asking again, the one of their own contents; another admin with the same contents gets the same.
-    expect(stateOf(await look(one, chats))).toMatchObject({ exportId: full, messages: true, support: true });
+    expect(stateOf(await look(one, chats), DOOR)).toMatchObject({ exportId: full, messages: true, support: true });
     expect(stateOf(await look(one, bareExporter))).toMatchObject({ exportId: bare, messages: false, support: false });
     expect(started(await ask(one, exporter))).toBe(bare);
     expect(started(await ask(two, chats))).toBe(fullSecond);
@@ -378,7 +401,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     // Both archives are built and kept side by side.
     await runQueued(full);
     await runQueued(bare);
-    expect(stateOf(await look(one, chats, '?link=true'), 1).url).toContain(`admin-exports/${full}.zip`);
+    expect(stateOf(await look(one, chats, '?link=true'), DOOR + 1).url).toContain(`admin-exports/${full}.zip`);
     expect(stateOf(await look(one, bareExporter, '?link=true'), 1).url).toContain(`admin-exports/${bare}.zip`);
   });
 
@@ -388,9 +411,11 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     const key = requestKey(user);
     const older = (ms: number) => adminExportRequestValue({ id: idFloor(Date.now() - ms).toString(), by: { id: chats.account.id }, m: true, s: true });
     await h.redis.set(key, older(10 * 60_000), 'KEEPTTL');
-    const limited = await ask(user, await adminAs(h, 'admin'));
+    const colleague = await adminAs(h, 'admin');
+    await openChats(user, colleague);
+    const limited = await ask(user, colleague);
     expect(limited.statusCode).toBe(429);
-    expect(statements(limited)).toBe(0);
+    expect(statements(limited)).toBe(DOOR);
     expect(limited.json<{ code: string }>().code).toBe('rate_limited');
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(49 * 60);
     expect(Number(limited.headers['retry-after'])).toBeLessThanOrEqual(50 * 60);
@@ -451,8 +476,38 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect(problem(refused)).toEqual({ code: 'forbidden', reason: 'chats_restricted' });
     expect(refused.body).not.toContain('admin-exports');
     expect(await auditRows(db, { action: 'user.export_link', targetId: other.id })).toEqual([]);
-    expect(stateOf(await look(other, chats, '?link=true'), 1).url).toContain(`admin-exports/${withChats}.zip`);
+    expect(stateOf(await look(other, chats, '?link=true'), DOOR + 1).url).toContain(`admin-exports/${withChats}.zip`);
     expect([...(await archiveOf(withChats)).keys()]).toEqual(expect.arrayContaining(['about.json', 'messages.json', 'support.json']));
+  });
+
+  it('is no way round the door of the chats: the messages go in, and the copy with them opens, only while the asker has them open', async () => {
+    const user = await seedUser(h, { name: 'Export Behind The Door' });
+    // The role reads chats, but nothing was given as a reason to open this person's: their messages stay out, and the row says so.
+    const without = started(await ask(user, chats));
+    expect((await auditRows(db, { action: 'user.export', targetId: user.id }))[0]!.detail).toEqual({ exportId: without, messages: false, support: true, reports: true });
+    expect((await exportJobs())[0]!.data).toEqual({ userId: user.id, exportId: without, admin: { adminId: chats.account.id, messages: false, support: true, reports: true } });
+    await runQueued(without);
+    expect([...(await archiveOf(without)).keys()]).not.toContain('messages.json');
+
+    // Another admin's opening is not theirs.
+    const other = await adminAs(h, 'admin');
+    await openChats(user, other);
+    expect(stateOf(await look(user, chats), DOOR)).toMatchObject({ exportId: without, messages: false });
+    const withChats = started(await ask(user, other));
+    expect(withChats).not.toBe(without);
+    await runQueued(withChats);
+    expect([...(await archiveOf(withChats)).keys()]).toContain('messages.json');
+    expect(stateOf(await look(user, other, '?link=true'), DOOR + 1).url).toContain(`admin-exports/${withChats}.zip`);
+
+    // Half an hour on the door is shut, for the copy as for the chats themselves.
+    await closeChats(user);
+    await h.redis.del(requestKey(user, adminExportContentsKey({ messages: false, support: true, reports: true })));
+    expect(stateOf(await look(user, other), DOOR)).toMatchObject({ exportId: withChats, messages: true });
+    const refused = await look(user, other, '?link=true');
+    expect(refused.statusCode).toBe(403);
+    expect(problem(refused)).toEqual({ code: 'forbidden', reason: 'chat_pass_needed' });
+    expect(refused.body).not.toContain('admin-exports');
+    expect(await auditRows(db, { action: 'user.export_link', targetId: user.id })).toHaveLength(1);
   });
 
   it('puts the support requests in for a role holding support.read, and signs a link to them only for such a reader', async () => {
@@ -475,7 +530,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect(await auditRows(db, { action: 'user.export_link', targetId: user.id })).toEqual([]);
     // Readers who hold support.read get it.
     expect(stateOf(await look(user, supportExporter, '?link=true'), 1).url).toContain(`admin-exports/${exportId}.zip`);
-    expect(stateOf(await look(user, chats, '?link=true'), 1).url).toContain(`admin-exports/${exportId}.zip`);
+    expect(stateOf(await look(user, chats, '?link=true'), DOOR + 1).url).toContain(`admin-exports/${exportId}.zip`);
   });
 
   it('puts the reports filed in for a role holding reports.read, and signs a link to them only for such a reader', async () => {
@@ -506,11 +561,11 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     expect([...(await archiveOf(bareExport)).keys()]).not.toContain('reports.json');
   });
 
-  it('reads where it is at no statement, and signs a one-minute link on asking, one audit row each', async () => {
+  it('reads where it is with nothing but the look at the door, and signs a one-minute link on asking, one audit row each', async () => {
     const user = await person('Export Reader');
-    expect(stateOf(await look(user))).toEqual({ status: 'none' });
+    expect(stateOf(await look(user), DOOR)).toEqual({ status: 'none' });
     const exportId = started(await ask(user));
-    const pending = stateOf(await look(user));
+    const pending = stateOf(await look(user), DOOR);
     expect(pending).toEqual({
       status: 'pending',
       exportId,
@@ -521,22 +576,22 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
       reports: true,
     });
     // A link is not handed out before the archive is stored.
-    expect(stateOf(await look(user, chats, '?link=true')).url).toBeUndefined();
+    expect(stateOf(await look(user, chats, '?link=true'), DOOR).url).toBeUndefined();
 
     const job = await runQueued(exportId);
     const removeAtMs = job.data.stored!.expiresAtMs;
-    const ready = stateOf(await look(user));
+    const ready = stateOf(await look(user), DOOR);
     expect(ready).toEqual({ ...pending, status: 'ready', expiresAt: new Date(removeAtMs).toISOString() });
     expect(await auditRows(db, { action: 'user.export_link', targetId: user.id })).toEqual([]);
 
     const before = Date.now();
-    const linked = stateOf(await look(user, chats, '?link=true'), 1);
+    const linked = stateOf(await look(user, chats, '?link=true'), DOOR + 1);
     expect(linked.url).toContain(`admin-exports/${exportId}.zip`);
     const linkEnds = Date.parse(linked.urlExpiresAt!);
     // A bearer link, opened by the panel as soon as it arrives: a minute.
     expect(linkEnds).toBeGreaterThanOrEqual(before + 59_000);
     expect(linkEnds).toBeLessThanOrEqual(Date.now() + 60_000);
-    expect(stateOf(await look(user, chats, '?link=true'), 1).url).toBeDefined();
+    expect(stateOf(await look(user, chats, '?link=true'), DOOR + 1).url).toBeDefined();
     const links = await auditRows(db, { action: 'user.export_link', targetType: USER_TARGET, targetId: user.id });
     expect(links).toHaveLength(2);
     for (const entry of links) {
@@ -550,8 +605,8 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     const failing = await person('Export Failed');
     const lost = started(await ask(failing));
     await h.redis.set(recordKey(failing), adminExportFailedValue(lost), 'EX', 60);
-    expect(stateOf(await look(failing))).toMatchObject({ status: 'failed', exportId: lost });
-    expect(stateOf(await look(failing, chats, '?link=true')).url).toBeUndefined();
+    expect(stateOf(await look(failing), DOOR)).toMatchObject({ status: 'failed', exportId: lost });
+    expect(stateOf(await look(failing, chats, '?link=true'), DOOR).url).toBeUndefined();
     expect(started(await ask(failing))).not.toBe(lost);
   });
 
@@ -576,8 +631,8 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
     await removeAdminExports(worker, later.id);
     expect(await storage.getObject('uploads', adminExportObjectKey(exportId))).toBeNull();
     expect(await anyKeys(later)).toBe(0);
-    expect(stateOf(await look(later))).toEqual({ status: 'none' });
-    expect(stateOf(await look(later, chats, '?link=true'))).toEqual({ status: 'none' });
+    expect(stateOf(await look(later), DOOR)).toEqual({ status: 'none' });
+    expect(stateOf(await look(later, chats, '?link=true'), DOOR)).toEqual({ status: 'none' });
     expect(await auditRows(db, { action: 'user.export_link', targetId: later.id })).toEqual([]);
 
     for (const status of [5, 6]) started(await ask(await person(`Export Status ${status}`, status)));
