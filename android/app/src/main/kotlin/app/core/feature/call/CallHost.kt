@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.ContextCompat
@@ -232,7 +233,8 @@ fun CallHost(hooks: CallActivityHooks?) {
             else -> actions.unlockThen(then = controller::minimise)
         }
     }
-    CallScreen(state, actions, pictures = pictures, voice = current.room.voice)
+    // It opens over whatever is being touched: a tap meant for that answers nobody.
+    CallScreen(state, actions, Modifier.takesNoHurriedTap(Unit, opening = true), pictures, current.room.voice)
     val graph = LocalAppGraph.current
     val config by graph.config.config.collectAsStateWithLifecycle()
     CallSafetySheets(

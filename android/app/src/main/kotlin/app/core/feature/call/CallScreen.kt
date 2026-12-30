@@ -210,6 +210,7 @@ fun CallScreen(
         modifier
             .fillMaxSize()
             .background(CallPalette.stage)
+            .takesNoHurriedTap(Triple(state.moment, sheet, chrome.returns))
             .keeps(chrome)
             .then(if (state.closesByItself) Modifier.goesOnTap(actions) else Modifier)
             .onGloballyPositioned { screenTop = it.boundsInRoot().top }

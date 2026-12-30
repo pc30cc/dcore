@@ -177,6 +177,7 @@ class CallScreenTest {
         compose.onAllNodesWithTag(CallTags.REPLY_SHEET).assertCountEquals(0)
         assertEquals("nothing is sent or refused by it", emptyList<String>(), actions.calls)
         // A short flick is enough too.
+        compose.seen()
         compose.onNodeWithTag(CallTags.REPLY).performClick()
         pull(dp = 60, ms = 60)
         compose.onAllNodesWithTag(CallTags.REPLY_SHEET).assertCountEquals(0)

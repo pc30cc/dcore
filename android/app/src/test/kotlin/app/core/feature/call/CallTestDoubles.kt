@@ -1,5 +1,10 @@
 package app.core.feature.call
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import app.core.model.Call
 import app.core.model.CallAcceptance
 import app.core.model.CallKind
@@ -61,6 +66,24 @@ fun testToken(turn: Boolean = false, warnings: List<String> = emptyList()) = Cal
 fun http(status: Int, code: String, vararg members: Pair<String, Any?>) = ApiError.Http(status, Problem.of(status, code, *members))
 
 fun offline() = ApiError.Network(IOException("offline"))
+
+/** As long as a person needs to see what has just come: until then the page takes no finger ([takesNoHurriedTap]). */
+fun ComposeTestRule.seen() {
+    waitForIdle()
+    mainClock.advanceTimeBy(350)
+    waitForIdle()
+}
+
+/** Two taps at [at], [gap] ms apart, as a phone hears them: what the first one changed is there for the second. */
+fun ComposeTestRule.tapsTwice(at: Offset, gap: Long) {
+    mainClock.autoAdvance = false
+    onRoot().performTouchInput { click(at) }
+    waitForIdle()
+    mainClock.advanceTimeBy(gap)
+    onRoot().performTouchInput { click(at) }
+    waitForIdle()
+    mainClock.autoAdvance = true
+}
 
 /** The call routes, scripted per test; every request is logged by route name. */
 class ScriptedCallApi : CallApi {

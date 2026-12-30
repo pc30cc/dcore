@@ -14,12 +14,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
@@ -151,6 +153,14 @@ class CallWalkTest {
         compose.runOnUiThread { compose.activity.onRequestPermissionsResult(question.requestCode, question.requestedPermissions, answers.toIntArray()) }
     }
 
+    /** The other person of [conversation] calls. */
+    private fun ring(kind: CallKind) {
+        val ring = runBlocking { sample.ringFrom(conversation.id, kind) }
+        compose.runOnUiThread {
+            controller.openRing(IncomingCallLink(ring.id, ring.conversationId, ring.kind, conversation.peer.name, peerPhotoUrl = null, answer = false, expiresAt = ring.ringExpiresAt))
+        }
+    }
+
     /** The cross; a sheet's own handle says the same. */
     private fun putAway() {
         compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
@@ -200,6 +210,7 @@ class CallWalkTest {
         compose.waitForIdle()
         status().assertTextEquals("Calls need the microphone")
         assertFalse("calls.place" in asked())
+        compose.seen()
         compose.onNodeWithText("Open settings").performClick()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
         // It waits there for the way back, however long that takes.
@@ -212,12 +223,10 @@ class CallWalkTest {
 
     @Test
     fun aRingAnsweredInWordsIsDeclinedAndTheWordsGoToTheChat() {
-        val ring = runBlocking { sample.ringFrom(conversation.id, CallKind.Audio) }
-        compose.runOnUiThread {
-            controller.openRing(IncomingCallLink(ring.id, ring.conversationId, ring.kind, conversation.peer.name, peerPhotoUrl = null, answer = false, expiresAt = ring.ringExpiresAt))
-        }
-        compose.waitForIdle()
+        ring(CallKind.Audio)
+        compose.seen()
         compose.onNodeWithText("Reply with a message").performClick()
+        compose.seen()
         compose.onNodeWithText("Can you text me?").performClick()
         compose.waitForIdle()
         status().assertTextEquals("Your message is on its way")
@@ -230,6 +239,22 @@ class CallWalkTest {
     }
 
     @Test
+    fun aRingThatComesUnderAFingerIsNotAnsweredByIt() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        compose.mainClock.autoAdvance = false
+        ring(CallKind.Video)
+        compose.mainClock.advanceTimeBy(100)
+        // A tap that was on its way to what stood here before.
+        compose.onNodeWithTag(CallTags.ANSWER).performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(CallPhase.Ringing, controller.session.value?.phase?.value)
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag(CallTags.ANSWER).performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(100)
+        assertFalse(controller.session.value?.phase?.value == CallPhase.Ringing)
+    }
+
+    @Test
     fun aPlanWithoutCallsLeadsToTheSubscriptions() {
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         sample.callsNeedPlan = true
@@ -237,6 +262,7 @@ class CallWalkTest {
             call(CallKind.Audio)
             until("the refusal is said") { controller.session.value?.phase?.value == CallPhase.Ended(CallEnd.NEEDS_PLAN) }
             status().assertTextEquals("Calls aren't included in your plan")
+            compose.seen()
             compose.onNodeWithTag(CallTags.PLANS).performClick()
             compose.waitForIdle()
             assertEquals(PaywallRequest.Plans(PaywallEntry.GENERAL), app.graph.paywall.request.value)

@@ -19,13 +19,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import kotlinx.coroutines.delay
@@ -37,7 +41,11 @@ import kotlinx.coroutines.delay
 @Stable
 internal class VideoChrome {
     var shown by mutableStateOf(true)
-        internal set
+        private set
+
+    /** Grows each time they come back. */
+    var returns by mutableIntStateOf(0)
+        private set
 
     /** Whether they may go: a picture fills the screen and nothing on it is waiting to be read or answered. */
     var mayGo by mutableStateOf(false)
@@ -51,8 +59,13 @@ internal class VideoChrome {
         touches += 1
     }
 
+    fun show(on: Boolean) {
+        if (on && !shown) returns += 1
+        shown = on
+    }
+
     fun toggle() {
-        shown = !shown
+        show(!shown)
         touched()
     }
 }
@@ -64,10 +77,10 @@ internal fun rememberVideoChrome(mayGo: Boolean, seconds: Int): VideoChrome {
     LaunchedEffect(mayGo, seconds, chrome.shown, chrome.touches) {
         chrome.mayGo = mayGo
         if (!mayGo) {
-            chrome.shown = true
+            chrome.show(true)
         } else if (chrome.shown) {
             delay(seconds * 1_000L)
-            chrome.shown = false
+            chrome.show(false)
         }
     }
     return chrome
@@ -90,6 +103,40 @@ internal fun Chrome(shown: Boolean, modifier: Modifier = Modifier, content: @Com
 internal fun <S> givesWay(): AnimatedContentTransitionScope<S>.() -> ContentTransform {
     val comes = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
     return { fadeIn(tween(comes, delayMillis = Motion.INSTANT_MS)) togetherWith fadeOut(tween(Motion.INSTANT_MS)) using SizeTransform(clip = false) { _, _ -> snap() } }
+}
+
+/**
+ * For as long as two taps may be one double tap, a finger that comes down
+ * here after [what] is here has changed presses nothing, and none does as it
+ * opens where [opening]: the second tap of a hurried finger, or one on its
+ * way to what was here before, would press the button that came in its place.
+ * TalkBack and keys press at once.
+ */
+@Composable
+internal fun Modifier.takesNoHurriedTap(what: Any?, opening: Boolean = false): Modifier {
+    val wait = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    val changes = remember { intArrayOf(if (opening) 1 else 0) }
+    val fresh = remember(what) { mutableStateOf(changes[0]++ > 0) }
+    LaunchedEffect(fresh) {
+        // Counted from when it can be seen, however long its first frame took.
+        withFrameNanos { }
+        delay(wait)
+        fresh.value = false
+    }
+    val now by rememberUpdatedState(fresh)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            // Too soon, and so until it is lifted.
+            val hurried = mutableSetOf<PointerId>()
+            while (true) {
+                for (finger in awaitPointerEvent(PointerEventPass.Initial).changes) {
+                    if (now.value && finger.changedToDown()) hurried += finger.id
+                    if (finger.id in hurried) finger.consume()
+                    if (!finger.pressed) hurried -= finger.id
+                }
+            }
+        }
+    }
 }
 
 /** As high as it was while there was something in it. */
