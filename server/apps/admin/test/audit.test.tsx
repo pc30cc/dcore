@@ -262,7 +262,7 @@ describe('the audit log page', () => {
     renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': rows }));
     const link = await screen.findByRole('link', { name: '105424043695398946' });
     expect(link.getAttribute('href')).toBe('/revenue/purchases/105424043695398946');
-    expect(within(link.closest('tr')!).getByText('Purchase refunded')).toBeTruthy();
+    expect(within(link.closest('tr')!).getByText('A purchase’s money given back')).toBeTruthy();
   });
 
   it('shows a purchase target as its id alone to a role that does not read billing', async () => {
