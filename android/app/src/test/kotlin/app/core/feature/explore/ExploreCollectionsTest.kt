@@ -132,19 +132,21 @@ class ExploreCollectionsTest {
     }
 
     @Test
-    fun aListWithNobodyInItOffersNoFilters() {
+    fun aListWithNobodyInItHasNoLineAndNoFilters() {
         var list by mutableStateOf(LikesUiState(source = LikesSource.Explore))
         var filter by mutableStateOf(ExploreFilter())
-        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { ListLine(tabs.first(), filter, filter.offeredOver(list)) { filter = it } } }
+        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { ListLine(tabs.first(), list, filter) { filter = it } } }
         val button = compose.onNodeWithContentDescription("Filters")
+        val name = compose.onNodeWithText("Top picks")
         button.assertExists("while it is read their place is kept")
         list = list.copy(status = LikesStatus.Ready)
         compose.waitForIdle()
         button.assertDoesNotExist()
-        compose.onNodeWithText("Top picks").assertIsDisplayed()
+        name.assertDoesNotExist()
         list = list.copy(items = listOf(LikeItem(liker = ScreenTestData.negar, kind = LikeKind.Like)))
         compose.waitForIdle()
         button.assertIsDisplayed()
+        name.assertIsDisplayed()
         // Emptied while a filter is on: the button stays, to turn it off.
         filter = ExploreFilter(online = true)
         list = list.copy(items = emptyList())

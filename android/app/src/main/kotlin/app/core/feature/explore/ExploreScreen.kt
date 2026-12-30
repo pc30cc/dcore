@@ -1,9 +1,5 @@
 package app.core.feature.explore
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +74,6 @@ import app.core.ui.components.AppMenu
 import app.core.ui.components.EmptyState
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -274,7 +269,7 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         lead = {
             Column {
                 cards()
-                ListLine(selected, filter, filterable = filter.offeredOver(listState)) { filter = it }
+                ListLine(selected, listState, filter) { filter = it }
             }
         },
         top = top,
@@ -285,9 +280,14 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     )
 }
 
-/** The chosen collection's name over its people, until when it is this week's, and the filters where there is somebody to filter ([filterable]). */
+/**
+ * The chosen collection's name over its people ([list]), until when it is
+ * this week's, and the filters. Nobody in it leaves the line out with them:
+ * the chosen card says which one it is, and the page is the photograph's.
+ */
 @Composable
-internal fun ListLine(tab: ExploreTab, filter: ExploreFilter, filterable: Boolean, onFilter: (ExploreFilter) -> Unit) {
+internal fun ListLine(tab: ExploreTab, list: LikesUiState, filter: ExploreFilter, onFilter: (ExploreFilter) -> Unit) {
+    if (!filter.offeredOver(list)) return
     val t = AppTheme.template
     Row(
         Modifier.fillMaxWidth().padding(top = CollectionLayout.lineTop).heightIn(min = CollectionLayout.lineHeight),
@@ -297,7 +297,7 @@ internal fun ListLine(tab: ExploreTab, filter: ExploreFilter, filterable: Boolea
             Text(tab.label.ifBlank { tab.id }, style = t.type.h2, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (tab.kind == ExploreKind.Collection) CollectionLine(tab.until)
         }
-        AnimatedVisibility(filterable, enter = fadeIn(tween(Motion.SHORT_MS)), exit = fadeOut(tween(Motion.SHORT_MS))) { ListFilters(filter, onFilter) }
+        ListFilters(filter, onFilter)
     }
 }
 
