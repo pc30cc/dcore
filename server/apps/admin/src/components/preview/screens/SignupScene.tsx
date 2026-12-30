@@ -11,17 +11,15 @@ import { auroraStyle, type LookName } from '../look';
 import { LookedContext } from '../looked';
 import { Disc, Glyph, Shot, Spot, Words } from '../pieces';
 import { app, digits, said, sample } from '../words';
+import { signupPage } from './signupPage';
 
-/**
- * The way in, at the page the panel's attention is on: what a first run
- * swipes through, the questions of the profile, or else the end of it,
- * straight into the app or the wait for somebody of the team to look first.
- */
+/** The way in, at the page the panel's attention is on (`signupPage`). */
 export function SignupScene({ values, look }: { values: ControlValues; look: LookName }) {
   const looked = useContext(LookedContext);
-  if (looked?.id === 'signup.welcome') return <Welcome values={values} at={looked.part} />;
-  if (looked?.id === 'signup.answers_skip' || looked?.id === 'signup.answers_ready') return <Questions values={values} />;
-  const waits = values['signup.waitlist'] === true;
+  const page = signupPage(values, looked);
+  if (page === 'welcome') return <Welcome values={values} at={looked?.part} />;
+  if (page === 'questions') return <Questions values={values} />;
+  const waits = page === 'waits';
   return (
     <Spot id="signup.waitlist" round={0} reach={-6} className="absolute inset-0 overflow-hidden px-5" style={waits ? { background: GROUND } : auroraStyle(look)}>
       {waits ? <Waiting /> : <Ready />}
@@ -135,7 +133,7 @@ function Intentions() {
       <Yes size={60} className="top-[158px] left-1/2 -translate-x-1/2" />
       <span className="absolute inset-x-0 bottom-3 flex flex-wrap justify-center gap-2.5">
         {answers.map(({ glyph, text }, i) => (
-          <span key={text} className="flex h-11 items-center gap-2 rounded-full px-4.5" style={i === 0 ? { background: 'var(--l-moneyfill)', color: '#fff' } : { background: 'var(--l-surfacedialog)', boxShadow: 'inset 0 0 0 1px var(--l-line)', color: 'var(--l-text)' }}>
+          <span key={text} className={cn('flex h-11 items-center gap-2 rounded-full px-4.5', i === 0 && 'mx-[25%]')} style={i === 0 ? { background: 'var(--l-moneyfill)', color: '#fff' } : { background: 'var(--l-surfacedialog)', boxShadow: 'inset 0 0 0 1px var(--l-line)', color: 'var(--l-text)' }}>
             <Glyph name={glyph} size={20} />
             <Words role="label" ink="inherit">
               {text}
@@ -185,7 +183,7 @@ function Questions({ values }: { values: ControlValues }) {
   const skip = values['signup.answers_skip'] !== false;
   return (
     <div className="absolute inset-0 overflow-hidden px-5" style={{ background: GROUND }}>
-      <div className="mt-13 flex h-11 items-center gap-3">
+      <div className="mt-13 flex h-11 items-center gap-3" style={{ color: 'var(--l-text)' }}>
         <Glyph name="back" size={22} />
         <span className="h-1 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--l-linestrong)' }}>
           <span className="block h-full w-3/5 rounded-full" style={{ background: 'linear-gradient(to left, var(--l-primary), #d12e8c)' }} />
