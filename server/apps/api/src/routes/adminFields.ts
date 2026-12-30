@@ -6,7 +6,6 @@ import {
   contentFieldLockAll,
   contentFieldOrder,
   contentFieldUpdate,
-  contentStarterLoad,
   hasSqlState,
   SqlState,
   type ContentFieldRow,
@@ -25,9 +24,6 @@ import {
   consentKind,
   FIELDS_MAX,
   fieldType,
-  promptKind,
-  STARTER_FIELDS,
-  STARTER_PROMPTS,
 } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { adminWrite } from '../admin/audit.js';
@@ -47,6 +43,7 @@ import {
 } from '../admin/fieldRules.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { adminRefOf } from '../admin/refs.js';
+import { addStarterCatalogue } from '../admin/starter.js';
 import { HttpProblem } from '../lib/problem.js';
 import { adminIdOf } from './adminAuth.js';
 import { promptOf } from './adminPrompts.js';
@@ -87,21 +84,6 @@ async function keyed<T>(fn: () => Promise<T>): Promise<T> {
     }
     throw error;
   }
-}
-
-/**
- * The starter list as the create path writes it: each field's state from its
- * create body, checked by the same rules, and its row. A rule the list broke
- * is a 422 here, before anything is written.
- */
-function starterRows() {
-  const fields = STARTER_FIELDS.map((body) => {
-    const state = createdFieldState(body);
-    checkFieldRules(state);
-    return { key: body.key, type: fieldType.code(body.kind), write: fieldWriteOf(state, false), assignSlot: needsSlot(state) };
-  });
-  const prompts = STARTER_PROMPTS.map((prompt) => ({ kind: promptKind.code(prompt.kind), i18n: { ...prompt.texts } }));
-  return { fields, prompts };
 }
 
 /**
@@ -260,36 +242,11 @@ export const adminFieldRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { tags, summary: 'Add the starter fields and prompts that are missing', response: { 200: adminStarterResultSchema } },
     },
     async (request) => {
-      const rows = starterRows();
-      const adminId = adminIdOf(request);
-      const added = await adminWrite(app, request, async (tx, trail) => {
-        const loaded = await keyed(() => contentStarterLoad(tx, { ...rows, adminId, maxFields: FIELDS_MAX }));
-        if (loaded.fields.length === 0 && loaded.prompts.length === 0) {
-          trail.unchanged();
-          return loaded;
-        }
-        const keys = new Set(loaded.fields.map((field) => field.key));
-        trail.record({
-          action: 'content.starter_load',
-          target: 'none',
-          detail: {
-            fields: loaded.fields.length,
-            prompts: loaded.prompts.length,
-            skipped: { fields: rows.fields.filter((field) => !keys.has(field.key)).length, prompts: rows.prompts.length - loaded.prompts.length },
-          },
-        });
-        return loaded;
-      });
-      const keys = new Set(added.fields.map((field) => field.key));
+      const added = await adminWrite(app, request, (tx, trail) => keyed(() => addStarterCatalogue(tx, trail, adminIdOf(request))));
       const changed = added.fields.length > 0 || added.prompts.length > 0;
       // New fields and prompts change no card and no discovery row (nobody answered them yet): the configuration is announced, as a panel save is.
       const sideEffects = changed ? await catalogueEffects(app, request, { announce: true }) : 'done';
-      return {
-        fields: added.fields.map(wire),
-        prompts: added.prompts.map(promptOf),
-        skipped: { fields: rows.fields.filter((field) => !keys.has(field.key)).map((field) => field.key), prompts: rows.prompts.length - added.prompts.length },
-        sideEffects,
-      };
+      return { fields: added.fields.map(wire), prompts: added.prompts.map(promptOf), skipped: added.skipped, sideEffects };
     },
   );
 

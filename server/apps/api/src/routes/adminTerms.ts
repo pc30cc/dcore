@@ -1,6 +1,5 @@
 import {
   adminBannedTermList,
-  adminBannedTermStarterLoad,
   adminCreateBannedTerm,
   adminDeleteBannedTerm,
   adminUpdateBannedTerm,
@@ -22,8 +21,6 @@ import {
   bannedTermSeverity,
   idSchema,
   isLocale,
-  STARTER_TERMS,
-  toBitmask,
   wireTime,
   type AdminBannedTerm,
   type BannedTermPlaces,
@@ -35,9 +32,10 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { adminRefOf } from '../admin/refs.js';
-import { adminConflict, fieldInvalid } from '../admin/problems.js';
+import { adminConflict } from '../admin/problems.js';
+import { addStarterTerms } from '../admin/starter.js';
+import { checkedTerm, rulesOf } from '../admin/termRules.js';
 import { HttpProblem } from '../lib/problem.js';
-import { checkTerm } from '../services/bannedTerms.js';
 import { adminIdOf } from './adminAuth.js';
 
 /**
@@ -54,7 +52,7 @@ import { adminIdOf } from './adminAuth.js';
  * row per severity (banned_terms, 0085); its id is its first row's.
  *
  * A pattern is RE2 syntax, run by a linear-time engine; it is checked
- * before it is stored ({@link checkTerm}: the supported subset, its size,
+ * before it is stored ({@link checkedTerm}: the supported subset, its size,
  * not every text). Every write has its audit row (the term
  * itself included: a rule, not personal data) and, once committed,
  * announces `cfg:changed`: every API process loads the terms again within
@@ -73,14 +71,6 @@ function placesOf(rules: readonly BannedTermRule[]): BannedTermPlaces {
     if (severity > 0) places[name] = bannedTermSeverity.name(severity);
   }
   return places;
-}
-
-/** The rows of the severities of each place: one per severity, with its places. */
-function rulesOf(places: BannedTermPlaces): BannedTermRule[] {
-  return bannedTermSeverity.names.flatMap((name) => {
-    const scope = toBitmask(bannedTermScope.names.filter((place) => places[place] === name).map((place) => bannedTermScope.code(place)));
-    return scope === 0 ? [] : [{ severity: bannedTermSeverity.code(name), scope }];
-  });
 }
 
 function termOf(row: AdminBannedTermRow): AdminBannedTerm {
@@ -102,25 +92,7 @@ function termAudit(row: AdminBannedTermRow) {
   return { term, match, places, locale, active };
 }
 
-function checked(term: string, matchKind: number, pointer = '/term'): void {
-  const check = checkTerm(term, bannedTermMatch.name(matchKind));
-  if (!check.ok) throw fieldInvalid(pointer, check.code, check.message);
-}
-
 const exists = () => adminConflict('term_exists', 'This term exists.');
-
-/**
- * The starter list as the create path writes it, each term checked by the
- * same rule ({@link checkTerm}); a term the list broke is a 422 here, before
- * anything is written.
- */
-function starterTermRows(): Omit<BannedTermInput, 'active'>[] {
-  return STARTER_TERMS.map((entry, i) => {
-    const matchKind = bannedTermMatch.code(entry.match);
-    checked(entry.term, matchKind, `/${i}/term`);
-    return { term: entry.term, matchKind, locale: entry.locale, rules: rulesOf(entry.places) };
-  });
-}
 
 /** After the commit: every process loads the terms again (this one too, by the same message). */
 async function announce(app: FastifyInstance, request: FastifyRequest): Promise<SideEffects> {
@@ -174,7 +146,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
         active: body.active ?? true,
         rules: rulesOf(body.places),
       };
-      checked(input.term, input.matchKind);
+      checkedTerm(input.term, input.matchKind);
       const adminId = adminIdOf(request);
       const row = await adminWrite(app, request, async (tx, trail) => {
         const created = await keyed(() => adminCreateBannedTerm(tx, { ...input, adminId }));
@@ -195,20 +167,10 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { tags, summary: 'Add the starter terms that are missing', response: { 200: adminTermStarterResultSchema } },
     },
     async (request) => {
-      const rows = starterTermRows();
-      const adminId = adminIdOf(request);
-      const added = await adminWrite(app, request, async (tx, trail) => {
-        const loaded = await adminBannedTermStarterLoad(tx, { terms: rows, adminId });
-        if (loaded.length === 0) {
-          trail.unchanged();
-          return loaded;
-        }
-        trail.record({ action: 'safety.terms_starter_load', target: 'none', detail: { added: loaded.length, skipped: rows.length - loaded.length } });
-        return loaded;
-      });
+      const { terms, skipped } = await adminWrite(app, request, (tx, trail) => addStarterTerms(tx, trail, adminIdOf(request)));
       // Announced as a panel save of terms is: every process loads them again.
-      const sideEffects: SideEffects = added.length > 0 ? await announce(app, request) : 'done';
-      return { terms: added.map(termOf), skipped: rows.length - added.length, sideEffects };
+      const sideEffects: SideEffects = terms.length > 0 ? await announce(app, request) : 'done';
+      return { terms: terms.map(termOf), skipped, sideEffects };
     },
   );
 
@@ -240,7 +202,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
             return { row: updated.term, changed: false };
           case 'updated': {
             // The term as it now reads (a new match with the old text, or the other way round); refused, it rolls back.
-            if (patch.term !== undefined || patch.matchKind !== undefined) checked(updated.after.term, updated.after.matchKind, patch.term !== undefined ? '/term' : '/match');
+            if (patch.term !== undefined || patch.matchKind !== undefined) checkedTerm(updated.after.term, updated.after.matchKind, patch.term !== undefined ? '/term' : '/match');
             const before = termAudit(updated.before);
             const after = termAudit(updated.after);
             const changed = (Object.keys(after) as (keyof typeof after)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
