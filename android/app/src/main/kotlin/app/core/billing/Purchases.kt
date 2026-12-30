@@ -434,8 +434,9 @@ class Purchases(
 
     private suspend fun settle(me: String, key: String, target: PurchaseTarget, purchase: StorePurchase): PurchaseStep {
         val productId = purchase.productIds.firstOrNull() ?: target.product.id
+        val shown = target.product.takeIf { it.id == productId }?.let(StorePrice::listed)
         // Written down before anything is sent: from here on it cannot be lost.
-        val entry = outbox.add(QueuedPurchase.of(me, purchase, productId, target.kind, clock.nowMillis()))
+        val entry = outbox.add(QueuedPurchase.of(me, purchase, productId, target.kind, clock.nowMillis(), shown))
         stepToken = entry.token
         _step.value = if (entry.pending) PurchaseStep.Pending(key) else PurchaseStep.Verifying(key)
         return finish(

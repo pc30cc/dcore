@@ -76,7 +76,7 @@ data class StorePlan(
     val quotas: PlanQuotas = PlanQuotas(),
 )
 
-/** What a product is going to cost, by the server's price list: ISO 4217 minor units of [currency]. A preview's only. */
+/** What a product costs: ISO 4217 minor units of [currency] (IRR: a toman is 1,000). By the server's price list in a preview, or as the store showed it. */
 @Serializable
 data class ListPrice(val amountMinor: Long = 0, val currency: String = "")
 
@@ -129,6 +129,8 @@ data class PlayPurchaseRequest(
     val productId: String,
     val purchaseToken: String,
     val kind: PurchaseKind,
+    /** What the store asked for it, as the phone read it: only a hint for the panel's price list. */
+    val shownPrice: ListPrice? = null,
 )
 
 @Serializable
@@ -139,6 +141,8 @@ data class BazaarPurchaseRequest(
     val originalJson: String,
     val signature: String,
     val kind: PurchaseKind,
+    /** What the store asked for it, as the phone read it: only a hint for the panel's price list. */
+    val shownPrice: ListPrice? = null,
 )
 
 /** A purchase body of either store, for restore: the Bazaar fields are set only for Bazaar purchases. */

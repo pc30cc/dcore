@@ -298,8 +298,8 @@ object CatalogueJoin {
      */
     private fun listed(id: String, type: ProductType, price: ListPrice?, basePlanId: String?): StoreProduct? {
         if (price == null || price.amountMinor <= 0 || price.currency.isBlank()) return null
-        if (price.currency == RIAL) {
-            val toman = price.amountMinor / MINOR_PER_TOMAN
+        if (price.currency == StorePrice.RIAL) {
+            val toman = price.amountMinor / StorePrice.MINOR_PER_TOMAN
             return StoreProduct(id, type, "", "", "$toman $TOMAN", basePlanId = basePlanId).takeIf { toman > 0 }
         }
         val decimals = runCatching { Currency.getInstance(price.currency).defaultFractionDigits }.getOrNull()?.takeIf { it >= 0 } ?: 2
@@ -310,11 +310,7 @@ object CatalogueJoin {
         )
     }
 
-    /** ISO 4217's rial has two decimals nobody uses; a toman is ten rials. */
-    private const val RIAL = "IRR"
-    private const val MINOR_PER_TOMAN = 1_000L
-
-    /** The word a toman price is known by in a price string (`StorePrices.toman`). */
+    /** The word a toman price is known by in a price string ([StorePrice.toman]). */
     private const val TOMAN = "Toman"
 
     private val PERIOD = Regex("""^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?$""")

@@ -12,6 +12,7 @@ import app.core.billing.PlanNeed
 import app.core.billing.PlanOption
 import app.core.billing.ProductBadge
 import app.core.billing.PurchaseFailure
+import app.core.billing.StorePrice
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.feature.auth.brandPlural
@@ -284,7 +285,8 @@ const val MAX_BENEFITS = 4
  * A store's price as a screen writes it: the number and, apart, its
  * currency. A toman price ([StorePrices.toman]) is the store's own amount
  * regrouped in the reader's digits and separator («۴۵۰٬۰۰۰», "450,000",
- * "450.000") with the currency word. Any other currency is the store's
+ * "450.000") with the currency word; a price in rials is said in toman, as
+ * people do. Any other currency is the store's
  * string exactly ([unit] null), except in Persian, where the number is
  * written in Persian digits with «٫» and «٬» and the store's symbol after
  * it («۱۲٫۴۹ €»).
@@ -295,29 +297,15 @@ data class PriceText(val amount: String, val unit: String?) {
 }
 
 object StorePrices {
-    private val TOMAN = Regex("""(?i)تومان|toman|\bIRT\b""")
-    private val GROUPING = setOf(',', '٬', '.', '\'', '\u2019', ' ', '\u00A0', '\u202F', '\u2009')
+    private val GROUPING = StorePrice.GROUPING
     private const val PERSIAN_GROUP = '٬'
     private const val PERSIAN_DECIMAL = '٫'
 
     /** Bidi marks a store may put around a price; never part of its symbol. */
     private val BIDI = Regex("[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]")
 
-    /**
-     * The whole number of toman in a store's price string («۴۵۰٬۰۰۰ تومان»,
-     * "450,000 Toman"), or null when it is not one: no toman word, no digits,
-     * or more than one number in it.
-     */
-    fun toman(formatted: String): Long? {
-        if (!TOMAN.containsMatchIn(formatted)) return null
-        val ascii = Digits.ascii(formatted)
-        val first = ascii.indexOfFirst(Char::isDigit).takeIf { it >= 0 } ?: return null
-        val last = ascii.indexOfLast(Char::isDigit)
-        val number = ascii.substring(first, last + 1)
-        if (number.any { !it.isDigit() && it !in GROUPING }) return null
-        val digits = number.filter(Char::isDigit)
-        return digits.takeIf { it.length in 1..15 }?.toLongOrNull()
-    }
+    /** The whole number of toman in a store's price string, one in rials included; null when it is neither ([StorePrice.toman]). */
+    fun toman(formatted: String): Long? = StorePrice.toman(formatted)
 
     fun display(product: StoreProduct, language: AppLanguage, currencyWord: String): PriceText =
         display(product.formattedPrice, language, currencyWord, product.priceMicros, product.currencyCode)

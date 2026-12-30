@@ -30,9 +30,9 @@ class ServerStoreApi(private val api: ServerApi) : StoreApi {
     override suspend fun products(): StoreProducts = api.products()
 
     override suspend fun submit(purchase: QueuedPurchase): PurchaseResult = when (storeOf(purchase.store)) {
-        Store.PLAY -> api.verifyPlayPurchase(PlayPurchaseRequest(purchase.productId, purchase.token, purchase.kind))
+        Store.PLAY -> api.verifyPlayPurchase(PlayPurchaseRequest(purchase.productId, purchase.token, purchase.kind, purchase.shownPrice))
         Store.BAZAAR -> api.verifyBazaarPurchase(
-            BazaarPurchaseRequest(purchase.productId, purchase.token, purchase.originalJson, purchase.signature.orEmpty(), purchase.kind),
+            BazaarPurchaseRequest(purchase.productId, purchase.token, purchase.originalJson, purchase.signature.orEmpty(), purchase.kind, purchase.shownPrice),
         )
         null -> error("unknown store '${purchase.store}'")
     }

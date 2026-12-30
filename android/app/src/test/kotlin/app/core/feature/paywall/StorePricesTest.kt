@@ -31,7 +31,11 @@ class StorePricesTest {
         assertEquals(1_200_000L, StorePrices.toman("تومان ۱٬۲۰۰٬۰۰۰"))
         assertEquals(90_000L, StorePrices.toman("90000 IRT"))
         assertNull("another currency", StorePrices.toman("€4.99"))
-        assertNull("a rial price is not a toman one", StorePrices.toman("۴۵۰٬۰۰۰ ریال"))
+        assertEquals("ten rials are a toman", 45_000L, StorePrices.toman("۴۵۰٬۰۰۰ ریال"))
+        assertEquals(89_000L, StorePrices.toman("890,000 Rials"))
+        assertEquals(89_000L, StorePrices.toman("IRR 890000"))
+        assertNull("rials that make no whole toman stay as the store wrote them", StorePrices.toman("۴۵۰٬۰۰۵ ریال"))
+        assertNull("a word that only holds the letters", StorePrices.toman("5 serial"))
         assertNull("two numbers", StorePrices.toman("۱۲۰٬۰۰۰ تومان / ۳ ماه"))
         assertNull("no digits", StorePrices.toman("تومان"))
     }
@@ -42,6 +46,7 @@ class StorePricesTest {
         assertEquals(PriceText("450,000", "Toman"), StorePrices.display("۴۵۰٬۰۰۰ تومان", AppLanguage.EN, "Toman"))
         assertEquals(PriceText("1.200.000", "Toman"), StorePrices.display("۱٬۲۰۰٬۰۰۰ تومان", AppLanguage.TR, "Toman"))
         assertEquals("۴۵۰٬۰۰۰ تومان", StorePrices.display("۴۵۰,۰۰۰ تومان", AppLanguage.FA, "تومان").full)
+        assertEquals("a price in rials, said as people say it", "۸۹٬۰۰۰ تومان", StorePrices.display("۸۹۰٬۰۰۰ ریال", AppLanguage.FA, "تومان").full)
         // Any other currency is the store's own string, untouched, in English and Turkish.
         assertEquals(PriceText("€4.99", null), StorePrices.display("€4.99", AppLanguage.EN, "Toman"))
         assertEquals("US$4.99", StorePrices.display("US$4.99", AppLanguage.EN, "Toman").full)

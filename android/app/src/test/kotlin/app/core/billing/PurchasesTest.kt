@@ -93,6 +93,22 @@ class PurchasesTest {
     }
 
     @Test
+    fun thePriceTheStoreShowedGoesWithThePurchaseAndWaitsWithIt() = runTest {
+        val secrets = MemorySecretStore()
+        val r = Rig(Store.BAZAAR, backgroundScope, secrets)
+        val catalogue = r.catalogue()
+        r.api.offline = true
+        r.purchases.buy(activity, catalogue, PurchaseTarget.Subscription(catalogue.option("sub.plus.1m")!!))
+        // The server was not reached: another process finds the purchase with its price.
+        assertEquals(listOf(app.core.model.ListPrice(120_000_000, "IRR")), PurchaseOutbox(secrets).all().map { it.shownPrice })
+
+        r.api.offline = false
+        r.purchases.flushNow()
+        assertEquals("both times", List(2) { app.core.model.ListPrice(120_000_000, "IRR") }, r.api.prices)
+        assertTrue(r.outbox.all().isEmpty())
+    }
+
+    @Test
     fun cancellingInTheStoreSendsNothing() = runTest {
         val r = rig()
         r.billing.next = { PurchaseOutcome.Cancelled }
