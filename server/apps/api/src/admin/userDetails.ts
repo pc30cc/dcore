@@ -130,6 +130,7 @@ export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext)
       notifications: notificationsOf(row.notifyFlags),
       language: row.locale,
       distanceUnit: distanceUnitOf(ctx.cfg.app['signup.countries'], loc?.country ?? row.country),
+      hiddenContacts: row.hiddenContacts,
     },
   };
 }

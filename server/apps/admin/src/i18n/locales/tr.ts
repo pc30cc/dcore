@@ -770,6 +770,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'details.settings.showOnline': 'Çevrimiçi durumunu göster',
   'details.settings.showBirthday': 'Doğum gününü bildirir',
   'details.settings.acceptCalls': 'Aramaları kabul et',
+  'details.settings.hiddenContacts': 'Gizlendiği numara sayısı',
   'details.settings.modeRomance': 'Keşifte görünür',
   'details.settings.template': 'Uygulama şablonu',
   'details.settings.templateDefault': 'Varsayılan',

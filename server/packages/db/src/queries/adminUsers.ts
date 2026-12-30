@@ -632,6 +632,8 @@ const detailsRow = z.object({
   preferences: accountViewSchema.shape.preferences,
   location: accountViewSchema.shape.location,
   fields: accountViewSchema.shape.fields,
+  /** How many phone numbers the person hides from: the count alone (never whose, never who hides from them). */
+  hiddenContacts: z.number().int().nonnegative(),
 });
 export type AdminUserDetailsRow = z.infer<typeof detailsRow>;
 
@@ -673,7 +675,8 @@ export const adminUserDetails = defineQuery({ name: 'adminUsers.details', statem
                  SELECT jsonb_agg(jsonb_build_object(
                           'fieldId', v.field_id, 'option', v.opt, 'options', v.opts, 'number', v.num, 'text', v.txt)
                         ORDER BY v.field_id)
-                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb))) AS v
+                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb),
+               'hiddenContacts', cardinality(ARRAY(SELECT h.id FROM hidden_contacts h WHERE h.owner_id = u.id)))) AS v
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status <> 8`,
   );

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { adminUserDetailsSchema, adminUserSearchResultSchema, problemSchemaFor, type AdminUserDetails } from '@app/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -174,8 +175,36 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
           notifications: { messages: true, matches: true, likes: false, calls: false, offers: false, previews: false },
           language: 'fa',
           distanceUnit: 'km',
+          hiddenContacts: 0,
         },
       });
+    });
+
+    it('counts the phone numbers a person hides from, and says nothing else of them on either person’s page', async () => {
+      const [hers, nobodys] = [randomBytes(32), randomBytes(32)];
+      const hidden = [h.app.ids.nextId(), h.app.ids.nextId()];
+      await db.sql.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, subject_hash) VALUES ($1, $2, $3, $4), ($5, $2, NULL, $6)`, [
+        hidden[0],
+        nia.id,
+        fresh.id,
+        hers,
+        hidden[1],
+        nobodys,
+      ]);
+      try {
+        const owner = await details(nia, 'support');
+        expect(owner.value.settings.hiddenContacts).toBe(2);
+        // Whoever signs in with one of the numbers: not a word of it.
+        const holder = await details(fresh);
+        expect(holder.value.settings.hiddenContacts).toBe(0);
+        for (const { body } of [owner, holder]) {
+          for (const told of [...hidden, ...[hers, nobodys].flatMap((hash) => [hash.toString('hex'), hash.toString('base64')])]) expect(body.includes(told), told).toBe(false);
+        }
+        expect(owner.body.includes(fresh.publicUid)).toBe(false);
+        expect(holder.body.includes(nia.publicUid)).toBe(false);
+      } finally {
+        await db.sql.query(`DELETE FROM hidden_contacts WHERE owner_id = $1`, [nia.id]);
+      }
     });
 
     it('leaves private answers, sensitive fields and filters on them out for a role without moderation.read, counting them', async () => {

@@ -773,6 +773,7 @@ export const en = {
   'details.settings.showOnline': 'Online status shown',
   'details.settings.showBirthday': 'Tells others on their birthday',
   'details.settings.acceptCalls': 'Calls accepted',
+  'details.settings.hiddenContacts': 'Numbers they hide from',
   'details.settings.modeRomance': 'Shown in discovery',
   'details.settings.template': 'App template',
   'details.settings.templateDefault': 'The default',
