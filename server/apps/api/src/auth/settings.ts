@@ -21,9 +21,9 @@ export const DEFAULT_AUTH_SETTINGS: AuthSettings = {
   caps: {
     resend_seconds: 60,
     phone_daily: 5,
-    ip_hourly: 10,
+    ip_hourly: 60,
     install_daily: 5,
-    verify_ip_hourly: 30,
+    verify_ip_hourly: 200,
     prefix_hourly: { '+98': 5000, '+90': 1000, default: 200 },
   },
   routing: { routes: [{ prefix: '+98', providers: ['kavenegar', 'smsir'] }], default: ['telnyx'] },

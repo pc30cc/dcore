@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -112,6 +113,22 @@ describe.skipIf(!hasDatabase)('account view (migration 0010)', () => {
       expect(accepted.kind === 'account' && accepted.view).toMatchObject({ consentsDue: [], consents: { 1: 2 } });
     } finally {
       await client.query(`UPDATE public.app_config SET value = '{"terms": 1, "privacy": 1, "guidelines": 1}' WHERE key = 'legal.versions'`);
+    }
+  });
+
+  it('widens the limits of codes by address, and keeps the ones the panel chose (0081)', async (ctx) => {
+    if (!ready) ctx.skip();
+    const caps = async () => (await client.query<{ value: Record<string, unknown> }>(`SELECT value FROM app_config WHERE key = 'auth.otp_caps'`)).rows[0]!.value;
+    const wide = await caps();
+    expect(wide).toMatchObject({ resend_seconds: 60, phone_daily: 5, install_daily: 5, ip_hourly: 60, verify_ip_hourly: 200 });
+    const again = () => client.query(readFileSync(new URL('../migrations/0081_otp_address_caps.sql', import.meta.url), 'utf8'));
+    await client.query('BEGIN');
+    try {
+      await client.query(`UPDATE app_config SET value = value || '{"ip_hourly": 25}'::jsonb WHERE key = 'auth.otp_caps'`);
+      await again();
+      expect(await caps()).toEqual({ ...wide, ip_hourly: 25 });
+    } finally {
+      await client.query('ROLLBACK');
     }
   });
 

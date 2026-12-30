@@ -141,6 +141,14 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     expect((await post(h, '/v1/auth/otp/start', { phone: '+33612345678', locale: 'en' })).statusCode).toBe(429);
   });
 
+  it('counts against an address only codes nobody entered: a carrier puts hundreds of phones behind one', async () => {
+    h = await authApp(db, { settings: settingsWith({ caps: { ip_hourly: 2, verify_ip_hourly: 2 } }) });
+    for (let i = 0; i < 5; i += 1) expect((await signInWithPhone(h, phone('ir'))).statusCode).toBe(200);
+    // Two codes that nobody enters fill it.
+    for (let i = 0; i < 2; i += 1) expect((await post(h, '/v1/auth/otp/start', { phone: phone('ir'), locale: 'fa' })).statusCode).toBe(200);
+    expect((await post(h, '/v1/auth/otp/start', { phone: phone('ir'), locale: 'fa' })).statusCode).toBe(429);
+  });
+
   it('fails closed when Valkey is down: no code is sent and none is accepted', async () => {
     h = await authApp(db);
     // Valkey goes away under a running API.

@@ -174,7 +174,9 @@ async function signInIntegrity(app: FastifyInstance, request: FastifyRequest, to
  * of a sign-in challenge (a sessions.integrity code; undefined when the
  * challenge carries none). 5 wrong codes (app_config `auth.otp.max_attempts`)
  * end the challenge; every attempt counts against the IP's hourly verify
- * limit.
+ * limit. A right one gives the IP its two counts back: hundreds of phones
+ * share one address behind a mobile carrier or a VPN, so what an address may
+ * use up is codes nobody entered and wrong ones, not people signing in.
  */
 export async function verifyOtp(
   app: FastifyInstance,
@@ -208,6 +210,7 @@ export async function verifyOtp(
   }
   switch (check.outcome) {
     case 'ok':
+      await app.limits.refund([ipLimit.key, app.keys.otpIpLimit(ipSegment(request))]);
       return { e164: check.phone, review: check.review, integrity: check.integrity };
     case 'wrong':
       throw new HttpProblem('otp_invalid', { extensions: { attemptsLeft: check.attemptsLeft } });
