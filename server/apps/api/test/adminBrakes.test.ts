@@ -169,6 +169,20 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     expect(await audit()).toHaveLength(lineCount);
   });
 
+  it('go on saying who closed one on the page of the settings, when somebody else gives it an end here', async () => {
+    const [calls] = (await admin(h, '/v1/admin/config?keys=calls.enabled', undefined, { token: second.accessToken })).json<{ items: { version: string }[] }>().items;
+    const put = await admin(h, '/v1/admin/config/calls.enabled', { value: { audio: true, video: false }, baseVersion: calls!.version }, { token: second.accessToken, method: 'PUT' });
+    expect(put.statusCode, put.body).toBe(200);
+    const before = await brake('calls.video');
+    expect(before).toMatchObject({ closed: true, until: null, closedBy: { id: String(second.account.id) } });
+    expect(before.since).not.toBeNull();
+
+    expect((await close(['calls.video'], 'hour')).statusCode).toBe(200);
+    const after = await brake('calls.video');
+    expect(after.until).not.toBeNull();
+    expect(after).toMatchObject({ closed: true, since: before.since, closedBy: before.closedBy });
+  });
+
   it('take an hour, or nine tomorrow morning in Tehran', async () => {
     const hour = adminBrakesResultSchema.parse((await close(['open.pushes'], 'hour')).json());
     expect(Math.abs(Date.parse(hour.items.at(-1)!.until!) - Date.now() - HOUR)).toBeLessThan(5_000);

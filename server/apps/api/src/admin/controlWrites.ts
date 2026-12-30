@@ -126,11 +126,13 @@ export function settingNow(key: string, stored: Readonly<Record<string, unknown>
   return rowsAt(stored, Date.now()).rows[key];
 }
 
+/** What a control stands on in `row`, the row of its setting (undefined: there is none). */
+const partIn = (row: unknown, id: ControlId) => readControls(row === undefined ? {} : { [controlKey(id)]: row }, [id]).values[id];
+
 /** The ends that say nothing any more once the setting goes from `before` to `after`: those of the switches that moved. */
 export function endsGone(key: string, stored: Readonly<Record<string, unknown>>, before: unknown, after: unknown): string[] {
-  const part = (row: unknown, id: ControlId) => readControls(row === undefined ? {} : { [key]: row }, [id]).values[id];
   return inRow(key)
-    .filter((id) => Object.hasOwn(stored, controlEndKey(id)) && !sameControl(part(before, id), part(after, id)))
+    .filter((id) => Object.hasOwn(stored, controlEndKey(id)) && !sameControl(partIn(before, id), partIn(after, id)))
     .map(controlEndKey);
 }
 
@@ -172,7 +174,9 @@ export async function publishControls(app: FastifyInstance, request: FastifyRequ
         const was = now.ends.get(id);
         // A brake's row says who closed it and when, also without an end; any other switch needs one only for its end.
         const stands = !sameControl(value ?? ownValue(id), ownValue(id)) && (brake === true || (untilMs ?? null) !== null);
-        const next = stands ? { untilMs: untilMs ?? null, sinceMs: was ? was.sinceMs : nowMs, by: was ? was.by : adminId } : null;
+        // Off its own already and without an end (the settings' own page leaves none): since when and by whom, its setting's row says.
+        const { sinceMs, by } = was ?? (sameControl(partIn(before, id), ownValue(id)) ? { sinceMs: nowMs, by: adminId } : { sinceMs: null, by: null });
+        const next = stands ? { untilMs: untilMs ?? null, sinceMs, by } : null;
         if (next) save.set(controlEndKey(id), storedEnd(next));
         const from = was ? storedEnd(was).until : undefined;
         const to = next ? storedEnd(next).until : undefined;
