@@ -358,6 +358,11 @@ class ScreenTourTest {
         capture("o05-intention")
         next()
 
+        // The offer to stay out of sight of people one knows, asked once and left for later.
+        waitFor(hasText(str(R.string.hide_offer_title)), timeoutMs = 20_000)
+        capture("o05b-hide")
+        compose.onNodeWithText(str(R.string.hide_offer_later)).performClick()
+
         // Photos: three pictures from the system picker, each framed and uploaded; the sample keeps the
         // third in review («در بررسی») and approves the others.
         waitFor(hasText(str(R.string.onboarding_photos_title)), timeoutMs = 20_000)

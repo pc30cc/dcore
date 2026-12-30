@@ -99,7 +99,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.core.R
 import app.core.feature.auth.TeamNote
-import app.core.feature.likes.InkOnWhite
 import app.core.feature.paywall.SHADE
 import app.core.feature.paywall.SHADE_ALPHA
 import app.core.feature.paywall.wordsShade
@@ -129,6 +128,7 @@ import app.core.ui.theme.BarIcons
 import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.Space
 import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.theme.Templates
@@ -378,7 +378,7 @@ private fun PurposeTile(purpose: SocialPurpose, chosen: Boolean, room: Boolean, 
     val scale = pressScale(pressed)
     val ms = if (LocalReducedMotion.current) 0 else Motion.SHORT_MS
     val on = animateFloatAsState(if (chosen) 1f else 0f, tween(ms, easing = Motion.Standard), label = "chosen")
-    val ink by animateColorAsState(if (chosen) InkOnWhite else Color.White, tween(ms), label = "ink")
+    val ink by animateColorAsState(if (chosen) OnPhoto.ink else Color.White, tween(ms), label = "ink")
     val glyph by animateColorAsState(if (chosen) tint.ink else Color.White, tween(ms), label = "glyph")
     Box(
         modifier
@@ -417,7 +417,7 @@ private fun PurposeTile(purpose: SocialPurpose, chosen: Boolean, room: Boolean, 
             enter = if (ms == 0) fadeIn(tween(0)) else scaleIn(Motion.badgePop()) + fadeIn(tween(ms)),
             exit = if (ms == 0) fadeOut(tween(0)) else scaleOut(tween(ms)) + fadeOut(tween(ms)),
         ) {
-            Box(Modifier.size(DoorLayout.check).background(InkOnWhite, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(DoorLayout.check).background(OnPhoto.ink, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(AppIcons.CheckHeavy, contentDescription = null, tint = Color.White, modifier = Modifier.size(DoorLayout.checkGlyph))
             }
         }

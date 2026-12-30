@@ -77,7 +77,6 @@ import app.core.feature.card.rememberNumbers
 import app.core.feature.card.rememberProfileDoor
 import app.core.feature.card.rememberProfilePhotos
 import app.core.feature.card.still
-import app.core.feature.likes.InkOnWhite
 import app.core.i18n.brandString
 import app.core.model.ProfileCard
 import app.core.model.SocialCard
@@ -100,6 +99,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.DialogBarIcons
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.Space
 
 /** The somebody who is open, over a turn of the phone and the process going away. */
@@ -267,7 +267,7 @@ private fun WaveCapsule(card: SocialCard, waved: Boolean, onWave: () -> Unit, gl
     val done = waved && !hand.moving
     val ms = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
     val white by animateColorAsState(if (done) Color.White.copy(alpha = 0f) else Color.White, tween(ms), label = "capsule")
-    val ink by animateColorAsState(if (done) t.colors.onPhoto else InkOnWhite, tween(ms), label = "ink")
+    val ink by animateColorAsState(if (done) t.colors.onPhoto else OnPhoto.ink, tween(ms), label = "ink")
     val said = brandString(R.string.social_wave_to, isolate(card.name))
     val text = brandString(if (done) R.string.social_waved else if (card.wavedAtYou) R.string.social_wave_back else R.string.social_wave)
     Box(

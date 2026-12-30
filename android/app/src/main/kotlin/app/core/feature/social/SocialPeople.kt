@@ -79,7 +79,6 @@ import app.core.feature.card.distanceText
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.feature.likes.HeartRefreshBox
-import app.core.feature.likes.InkOnWhite
 import app.core.feature.likes.PersonTileLayout
 import app.core.feature.likes.TileBox
 import app.core.i18n.AppLanguage
@@ -105,6 +104,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -483,8 +483,8 @@ private fun WaveBack(name: String, busy: Boolean, done: Boolean, onWave: () -> U
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
         ) {
-            Icon(if (done) AppIcons.CheckBold else AppIcons.Wave, contentDescription = null, tint = InkOnWhite, modifier = Modifier.size(PeopleLayout.answerIcon).swings(hand))
-            InShort(text, short, t.type.chipStrong.copy(color = InkOnWhite, textAlign = TextAlign.Center), Modifier.weight(1f, fill = false))
+            Icon(if (done) AppIcons.CheckBold else AppIcons.Wave, contentDescription = null, tint = OnPhoto.ink, modifier = Modifier.size(PeopleLayout.answerIcon).swings(hand))
+            InShort(text, short, t.type.chipStrong.copy(color = OnPhoto.ink, textAlign = TextAlign.Center), Modifier.weight(1f, fill = false))
         }
     }
 }

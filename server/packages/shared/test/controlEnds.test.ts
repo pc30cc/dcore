@@ -138,6 +138,7 @@ describe('what cannot be read', () => {
       'onboarding.waitlist': { enabled: true },
       'app.seasons': { enabled: false, list: [] },
       'app.poems': { daily: false, couplet: false },
+      'safety.hide': { enabled: false, per_day: 5, max: 50 },
     };
     const held = controlIds.filter((id) => controlOf(id).setting);
     expect(Object.keys(changed).sort()).toEqual([...new Set(held.map((id) => controlOf(id).setting!.key))].sort());

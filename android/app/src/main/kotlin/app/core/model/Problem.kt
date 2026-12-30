@@ -296,6 +296,8 @@ object ProblemCodes {
     const val QUOTA_EXCEEDED = "quota_exceeded"
     const val OTP_LOCKED = "otp_locked"
     const val MAINTENANCE = "maintenance"
+    /** The team holds this one part of the service closed for now (`part`, `until`). */
+    const val PAUSED = "paused"
     const val SMS_UNAVAILABLE = "sms_unavailable"
     const val STORE_UNAVAILABLE = "store_unavailable"
 
