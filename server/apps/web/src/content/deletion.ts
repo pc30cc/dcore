@@ -116,6 +116,7 @@ export const deletion: Localized<DeletionStrings> = {
           'Reports, moderation decisions and bans, so that safety work goes on and a banned person cannot simply come back. A ban keeps only a protected form of the phone number and the device, not the number itself.',
           'Support conversations, until {supportClosedDays} days after they close.',
           'Which version of our texts you agreed to, and when.',
+          'An empty record that the account existed, without a name, number or birth date, and whose invitation it came with, if there was one.',
         ],
       },
       {
@@ -200,6 +201,7 @@ export const deletion: Localized<DeletionStrings> = {
           'گزارش‌ها، تصمیم‌های نظارتی و محرومیت‌ها، تا کار ایمنی ادامه پیدا کند و فرد محروم‌شده به‌سادگی برنگردد. برای محرومیت فقط شکل محافظت‌شده‌ای از شماره و دستگاه نگه داشته می‌شود، نه خود شماره.',
           'گفتگوهای پشتیبانی، تا {supportClosedDays} روز پس از بسته شدنشان.',
           'این‌که کدام نسخه‌ی متن‌های ما را پذیرفته‌اید و چه زمانی.',
+          'ردی خالی از این‌که چنین حسابی وجود داشته، بدون نام، شماره یا تاریخ تولد؛ و اگر با دعوت آمده بود، دعوت کدام حساب.',
         ],
       },
       {
@@ -283,6 +285,7 @@ export const deletion: Localized<DeletionStrings> = {
           'Şikâyetler, denetim kararları ve yasaklar; güvenlik çalışması sürsün ve yasaklanan biri kolayca geri dönemesin diye. Bir yasak için numaranın kendisi değil, yalnızca numaranın ve cihazın korunmuş bir biçimi saklanır.',
           'Destek yazışmaları, kapandıktan {supportClosedDays} gün sonrasına kadar.',
           'Metinlerimizin hangi sürümünü ne zaman kabul ettiğin.',
+          'Hesabın var olduğuna dair, ad, numara ya da doğum tarihi içermeyen boş bir kayıt; davetle geldiyse hangi hesabın davetiyle geldiği.',
         ],
       },
       {
