@@ -111,6 +111,9 @@ class OwnQuestionModel(
     /** How often it was changed here: a read that set out before the last change is behind it. */
     private var changes = 0
 
+    /** How often it was turned off here: nobody waits for the answer to a change that set out before that. */
+    private var closed = 0
+
     init {
         viewModelScope.launch {
             config.map { it?.opener }.distinctUntilChanged().collect { opener ->
@@ -177,14 +180,13 @@ class OwnQuestionModel(
     fun heard() = _state.update { it.copy(done = null) }
 
     private fun <T> change(send: suspend () -> T, taken: OwnQuestionUi.(T) -> OwnQuestionUi) {
-        val before = changes
+        val before = closed
         _state.update { it.copy(busy = true, refusal = null, done = null) }
         viewModelScope.launch {
             val sent = runCatchingUnlessCancelled { send() }
-            // Turned off meanwhile: the part is gone, and nobody waits for this answer. On again since: what holds now is read.
-            val gone = changes != before
             changes++
-            if (gone) return@launch read()
+            // Turned off meanwhile, the part is gone. On again since: what holds now is read.
+            if (closed != before) return@launch read()
             sent.onSuccess { answer -> _state.update { it.copy(busy = false).taken(answer) } }
                 .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(busy = false, refusal = refusalOf(e)) } }
         }
@@ -198,6 +200,7 @@ class OwnQuestionModel(
     private fun close() {
         reading?.cancel()
         changes++
+        closed++
         _state.value = OwnQuestionUi(done = Done.Off)
     }
 

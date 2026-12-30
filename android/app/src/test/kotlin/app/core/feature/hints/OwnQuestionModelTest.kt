@@ -303,6 +303,30 @@ class OwnQuestionModelTest {
         assertFalse(model.state.value.busy)
     }
 
+    /** Saved once more before the first answer is back: that one belongs to what was turned off, and the sheet waits for its own. */
+    @Test
+    fun `off and on and saved again, only the answer to the last one ends the waiting`() {
+        config.value = on(true)
+        api.question = OwnOpener(TEA, TextState.Approved)
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        api.saving = { text ->
+            (if (text == "Coffee?") first else second).await()
+            OwnOpener(text, TextState.Approved).also { api.question = it }
+        }
+        val model = OwnQuestionModel(api, config)
+        model.save("Coffee?")
+        config.value = on(false)
+        config.value = on(true)
+        model.save("Cocoa?")
+        first.complete(Unit)
+        assertTrue("its own answer is still on its way", model.state.value.busy)
+        second.complete(Unit)
+        assertFalse("nothing is waited for any more", model.state.value.busy)
+        assertEquals(Done.Saved, model.state.value.done)
+        assertEquals("Cocoa?", model.state.value.question?.text)
+    }
+
     @Test
     fun `a slow read does not bring back what was changed meanwhile`() {
         api.question = OwnOpener(TEA, TextState.Checking)
