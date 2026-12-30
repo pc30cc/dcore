@@ -81,7 +81,13 @@ internal fun OwnQuestionSheet(model: OwnQuestionModel, onDismiss: () -> Unit, on
         }
         return
     }
-    AppBottomSheet(onDismissRequest = onDismiss, dismissible = !ui.busy) {
+    AppBottomSheet(
+        onDismissRequest = {
+            model.written()
+            onDismiss()
+        },
+        dismissible = !ui.busy,
+    ) {
         val close = LocalSheetClose.current
         LaunchedEffect(ui.done) { ui.done?.let { done -> close { told(done) } } }
         OwnQuestionForm(ui, onSave = model::save, onTakeOff = model::takeOff, onWritten = model::written)

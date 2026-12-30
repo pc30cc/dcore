@@ -29,8 +29,9 @@ data class OwnQuestionUi(
     val on: Boolean = false,
     /** Whether [question] is what the account has; not before the first read. */
     val read: Boolean = false,
-    /** It could not be read yet. */
+    /** It could not be read yet; [offline]: for want of a network. */
     val failed: Boolean = false,
+    val offline: Boolean = false,
     val question: OwnOpener? = null,
     val maxLength: Int = OpenerConfig.MAX_LENGTH,
     /** The panel's questions to start from. */
@@ -77,14 +78,17 @@ enum class Done(@param:StringRes val words: Int?) {
     Off(R.string.opener_off),
 }
 
-/** [text] as the server keeps it: one line, every run of white space one space. */
-internal fun asQuestion(text: String): String = text.replace(SPACES, " ").trim(' ')
+/** [text] as the server keeps it: one line, every run of white space one space, nothing in it that no reader sees. */
+internal fun asQuestion(text: String): String = text.replace(CONTROLS, "").replace(SPACES, " ").trim(' ')
 
 /** How long the server finds [question]: a half space counts, a pair of surrogates is one. */
 internal fun lengthOf(question: String): Int = question.codePointCount(0, question.length)
 
+/** What a paste may bring along unseen. The server takes no text with one in it, and nobody would find out why. */
+private val CONTROLS = Regex("[\\u0000-\\u0008\\u000E-\\u001F\\u007F]")
+
 /** White space as the server's own pattern reads it; `\s` alone is only the English keyboard's here. */
-private val SPACES = Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+private val SPACES = Regex("[\\s\\u000B\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
 
 /**
  * «سؤال شروع من» while the profile is edited (`/v1/me/opener`): read when
@@ -130,8 +134,8 @@ class OwnQuestionModel(
             val before = changes
             val mine = runCatchingUnlessCancelled { api.ownOpener() }
             if (before != changes) return@launch
-            mine.onSuccess { question -> _state.update { it.copy(read = true, failed = false, question = question) } }
-                .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(failed = !it.read) } }
+            mine.onSuccess { question -> _state.update { it.copy(read = true, failed = false, offline = false, question = question) } }
+                .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(failed = !it.read, offline = !it.read && e is ApiError.Network) } }
         }
     }
 
@@ -164,7 +168,7 @@ class OwnQuestionModel(
         change({ api.deleteOpener() }) { copy(question = null, taken = text, done = Done.TakenOff) }
     }
 
-    /** It is being written again: why the last one was refused is old. */
+    /** It is being written again, or the sheet was closed over it: why the last one was refused is old. */
     fun written() {
         if (_state.value.refusal != null) _state.update { it.copy(refusal = null) }
     }
@@ -173,10 +177,14 @@ class OwnQuestionModel(
     fun heard() = _state.update { it.copy(done = null) }
 
     private fun <T> change(send: suspend () -> T, taken: OwnQuestionUi.(T) -> OwnQuestionUi) {
+        val before = changes
         _state.update { it.copy(busy = true, refusal = null, done = null) }
         viewModelScope.launch {
             val sent = runCatchingUnlessCancelled { send() }
+            // Turned off meanwhile: the part is gone, and nobody waits for this answer. On again since: what holds now is read.
+            val gone = changes != before
             changes++
+            if (gone) return@launch read()
             sent.onSuccess { answer -> _state.update { it.copy(busy = false).taken(answer) } }
                 .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(busy = false, refusal = refusalOf(e)) } }
         }

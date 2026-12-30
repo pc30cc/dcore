@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -49,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config as Phone
+import java.io.IOException
 
 /**
  * «سؤال شروع من» as a person meets it: the card in each of its states, and
@@ -204,6 +206,27 @@ class OwnQuestionSheetTest {
         compose.onNodeWithText("We’re reading it. Others see it once it’s approved.", substring = true).assertIsDisplayed()
     }
 
+    /** What was refused went with the sheet: the next time it is about the question that is there, and nothing is wrong with that. */
+    @Test
+    fun `an old refusal is not said about the question that is there`() {
+        api.question = OwnOpener(TEA, TextState.Approved)
+        api.saving = { throw ApiError.Http(422, Problem(422, ProblemCodes.TEXT_REFUSED, members = JsonObject(mapOf("reason" to JsonPrimitive("contact"))))) }
+        show()
+        compose.onNodeWithText(TEA, substring = true).performClick()
+        field.performTextReplacement("Will you write to @sam_67?")
+        compose.onNodeWithText("Save").performClick()
+        val why = "No numbers, usernames or links here. Just a question."
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(why)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { !open }
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+
+        compose.onNodeWithText(TEA, substring = true).performClick()
+        written(TEA)
+        compose.onNodeWithText(why).assertDoesNotExist()
+        field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+    }
+
     @Test
     fun `one that was declined says why and can be another one`() {
         api.question = OwnOpener("Want to buy my phone?", TextState.Rejected, "No selling here.")
@@ -299,10 +322,16 @@ class OwnQuestionSheetTest {
     }
 
     @Test
-    fun `one that could not be read is asked for again`() {
+    fun `one that could not be read is asked for again, and the missing network has its own words`() {
         api.trouble = ApiError.Http(503, Problem(503, null))
         show()
         compose.onNodeWithText("Write a question").assertDoesNotExist()
+        compose.onNodeWithText("Something went wrong. Try again.").assertIsDisplayed()
+        api.trouble = ApiError.Network(IOException("no network"))
+        compose.onNodeWithText("Try again").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("You’re offline.").assertIsDisplayed()
+        compose.onNodeWithText("Something went wrong. Try again.").assertDoesNotExist()
         api.trouble = null
         api.question = OwnOpener(TEA, TextState.Approved)
         compose.onNodeWithText("Try again").performClick()

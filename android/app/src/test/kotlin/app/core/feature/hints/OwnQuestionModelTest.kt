@@ -135,6 +135,7 @@ class OwnQuestionModelTest {
         for (some in listOf("چی؟", "?a", "Çay?", "🙂 و؟")) assertTrue(some, ui.takes(some))
         assertEquals("a half space counts, a face is one", 8, lengthOf(asQuestion("می\u200cری؟ 🙂 ")))
         assertEquals("the spaces a phone's keyboard knows", "یه سؤال ساده", asQuestion("یه\u00a0سؤال\u2028\u3000ساده\t"))
+        assertEquals("what a paste brings along unseen, and the server refuses", "چای یا قهوه؟", asQuestion("\u0000چای \u0001\u000Bیا قهوه\u007F؟\u001B"))
     }
 
     @Test
@@ -261,6 +262,45 @@ class OwnQuestionModelTest {
         slow.complete(OwnOpener(TEA, TextState.Approved))
         assertEquals("an answer that comes later changes nothing", OwnQuestionUi(done = Done.Off), ui)
         assertEquals(0, refreshed)
+    }
+
+    /** The switch goes off while a save, or taking it off, is on its way: whatever the server says to that then, the part is gone and stays gone. */
+    @Test
+    fun `off while it is on its way, the answer changes nothing`() {
+        val answers = listOf<suspend () -> Unit>({}, { throw refusal(422, ProblemCodes.TEXT_REFUSED, "contact") }, { throw ApiError.Network(IOException("no network")) })
+        for (act in listOf<(OwnQuestionModel) -> Unit>({ it.save("Coffee?") }, { it.takeOff() })) {
+            for (answer in answers) {
+                config.value = on(true)
+                api.question = OwnOpener(TEA, TextState.Approved)
+                val slow = CompletableDeferred<Unit>()
+                api.saving = { slow.await(); answer(); OwnOpener(it, TextState.Approved) }
+                api.removing = { slow.await(); answer() }
+                val model = OwnQuestionModel(api, config)
+                act(model)
+                assertTrue(model.state.value.busy)
+                config.value = on(false)
+                assertEquals(OwnQuestionUi(done = Done.Off), model.state.value)
+                slow.complete(Unit)
+                assertEquals(OwnQuestionUi(done = Done.Off), model.state.value)
+            }
+        }
+    }
+
+    @Test
+    fun `off and on again while it is on its way, what holds is read`() {
+        config.value = on(true)
+        api.question = OwnOpener(TEA, TextState.Approved)
+        val slow = CompletableDeferred<Unit>()
+        api.saving = { slow.await(); OwnOpener(it, TextState.Approved).also { saved -> api.question = saved } }
+        val model = OwnQuestionModel(api, config)
+        model.save("Coffee?")
+        config.value = on(false)
+        config.value = on(true)
+        assertEquals("what the account has as long as it is on its way", TEA, model.state.value.question?.text)
+        slow.complete(Unit)
+        assertEquals("Coffee?", model.state.value.question?.text)
+        assertNull("nobody waits to hear how it ended", model.state.value.done)
+        assertFalse(model.state.value.busy)
     }
 
     @Test
