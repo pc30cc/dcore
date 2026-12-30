@@ -1,9 +1,8 @@
-import type { AdminProduct } from '@app/shared';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fa } from '../src/i18n/locales/fa';
 import { fa as revenueFa } from '../src/i18n/locales/revenue/fa';
+import { packOf, productOf, shopWith } from './catalogFixtures';
 import { fakeApi, owner, plan, planList, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { adjustmentOf, financeAdmin, grantOf, listItemOf, OTHER, pageOf, PERSON, personRef, purchaseOf } from './revenueFixtures';
 import { detail } from './userFixtures';
@@ -157,96 +156,42 @@ describe('gifts and corrections', () => {
 });
 
 describe('plans', () => {
+  const shop = { 'GET /v1/admin/store-products': () => shopWith([productOf()]) };
   beforeEach(() => signInAs(owner));
 
-  it('makes "New plan" the one gradient action and counts the plans without a "·" in Persian', async () => {
-    renderPanel('/revenue/plans', api(), { locale: 'fa' });
-    await screen.findByRole('table');
-    expect(gradients()).toHaveLength(1);
-    expect(gradients()[0]!.textContent).toBe(fa['plans.new']);
-    expect(fa['plans.count']).not.toContain('·');
-    expect(screen.getByText(/پلن، .* بایگانی‌شده/)).toBeTruthy();
-    // A plan's state is a pill with its dot.
-    expect(screen.getAllByText(fa['plan.status.onSale'])[0]!.getAttribute('data-slot')).toBe('badge');
-  });
-
-  it('gives each block of the editor its icon and heading, and makes Save the one gradient action', async () => {
-    renderPanel('/revenue/plans/plus', api());
+  it('shouts nothing on the page that compares them, and one gradient action once something was changed', async () => {
+    const user = userEvent.setup();
+    const { router } = renderPanel('/revenue/plans', api(shop));
+    await screen.findByRole('region', { name: 'Plus' });
+    // A new plan is made once a year; what the page is for is to look and to open one.
+    expect(gradients()).toEqual([]);
+    await router.navigate('/revenue/plans/plus');
     await screen.findByRole('heading', { level: 1, name: 'Plus' });
-    for (const name of ['Plan', 'Names and descriptions', 'Sale and order', 'Features', 'Quotas']) {
+    expect(gradients()).toEqual([]);
+    await user.click(screen.getByRole('switch', { name: 'Shown first' }));
+    expect(gradients().map((button) => button.textContent)).toEqual(['Look and publish']);
+  });
+
+  it('gives each block of a plan its icon and its heading, and ends the trail with its name', async () => {
+    renderPanel('/revenue/plans/plus', api(shop));
+    await screen.findByRole('heading', { level: 1, name: 'Plus' });
+    for (const name of [/^Every day, every week/, /^Discover and likes/, /^Being seen and privacy/, /^Chat and calls/, 'On the paywall', /^Name/, 'Put this plan away', 'Technical details']) {
       const heading = screen.getByRole('heading', { level: 2, name });
-      expect(heading.closest('section')!.querySelector('[data-slot="icon-chip"]')).not.toBeNull();
+      expect(heading.closest('section')!.querySelector('[data-slot="icon-chip"]'), String(name)).not.toBeNull();
     }
-    expect(gradients()).toHaveLength(1);
-    expect(gradients()[0]!.textContent).toContain('Save changes');
-    const trail = screen.getByRole('navigation', { name: 'Where you are' });
-    expect(trail.textContent).toContain('Plus');
+    expect(screen.getByRole('navigation', { name: 'Where you are' }).textContent).toContain('Plus');
   });
 });
 
-describe('store products', () => {
-  const product = (overrides: Partial<AdminProduct> = {}): AdminProduct => ({
-    id: '41',
-    store: 'play',
-    kind: 'subscription',
-    productId: 'sub.plus',
-    basePlanId: 'm1',
-    plan: 'plus',
-    period: 'P1M',
-    item: null,
-    quantity: null,
-    badge: null,
-    sort: 10,
-    active: true,
-    listPrice: null,
-    hasPurchases: false,
-    updatedAt: '2026-11-09T12:00:00.000Z',
-    ...overrides,
-  });
-
+describe('prices', () => {
   beforeEach(() => signInAs(owner));
 
-  it('makes "New product" the one gradient action and draws on and off as pills', async () => {
-    renderPanel(
-      '/revenue/products',
-      api({ 'GET /v1/admin/store-products': () => ({ items: [product(), product({ id: '42', kind: 'consumable', productId: 'cons.boost.5', basePlanId: null, plan: null, period: null, item: 'boost', quantity: 5, active: false })] }) }),
-    );
-    await screen.findByText('sub.plus');
-    expect(gradients()).toHaveLength(1);
-    expect(gradients()[0]!.textContent).toBe('New product');
-    expect(screen.getAllByText('On')[0]!.getAttribute('data-slot')).toBe('badge');
-    expect(screen.getAllByText('Off')[0]!.getAttribute('data-slot')).toBe('badge');
-    for (const name of ['Subscriptions', 'Packs']) expect(screen.getByRole('heading', { level: 2, name }).closest('section')!.querySelector('[data-slot="icon-chip"]')).not.toBeNull();
-  });
-
-  it('fits a phone: the state, the base plan and the period move under the product id, their columns hidden', async () => {
-    renderPanel('/revenue/products', api({ 'GET /v1/admin/store-products': () => ({ items: [product()] }) }));
-    const id = await screen.findByText('sub.plus');
-    const cell = id.closest('td')!;
-    const [phone, wide] = screen.getAllByText('On');
-    expect(cell.contains(phone!)).toBe(true);
-    expect(phone!.className).toContain('sm:hidden');
-    expect(wide!.closest('td')!.className).toContain('hidden sm:table-cell');
-    expect(within(cell).getByText('m1').className).toContain('sm:hidden');
-    expect(within(cell).getByText('1 month').parentElement!.className).toContain('md:hidden');
-    for (const name of ['Base plan ID', 'Period', 'Badge', 'Display order', 'List price', 'Status']) {
-      expect(screen.getByRole('columnheader', { name }).className).toMatch(/\bhidden\b/);
+  it('makes something new the one gradient action, and gives each group its icon and its heading', async () => {
+    renderPanel('/revenue/products', api({ 'GET /v1/admin/store-products': () => shopWith([productOf(), packOf('dm', 30)]) }));
+    await screen.findByText('30 messages');
+    expect(gradients().map((button) => button.textContent)).toEqual(['New pack or price']);
+    for (const name of ['Plans', 'Packs of messages', 'Super likes, boosts and spotlights']) {
+      expect(screen.getByRole('heading', { level: 2, name }).closest('section')!.querySelector('[data-slot="icon-chip"]')).not.toBeNull();
     }
-  });
-});
-
-describe('plans on a phone', () => {
-  beforeEach(() => signInAs(owner));
-
-  it('keeps the plan, its place and its state; the other columns appear from wider screens', async () => {
-    renderPanel('/revenue/plans', api());
-    const table = await screen.findByRole('table');
-    for (const name of ['Order', 'Features', 'Holders', 'Last change']) {
-      expect(within(table).getByRole('columnheader', { name }).className).toMatch(/\bhidden\b/);
-    }
-    expect(within(table).getByRole('columnheader', { name: 'Status' }).className).not.toMatch(/\bhidden\b/);
-    // The place in the upgrade order under the name, for the screens without its column.
-    const plus = within(table).getByText('plus').closest('td')!;
-    expect(plus.querySelector('.sm\\:hidden')!.textContent).toBe('Order1');
   });
 });

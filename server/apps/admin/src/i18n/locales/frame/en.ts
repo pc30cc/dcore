@@ -30,7 +30,7 @@ export const en = {
 
   // The password asked for again before a change only the owner makes.
   'fresh.title': 'Enter your password again',
-  'fresh.body': 'You last entered it more than {minutes} minutes ago. Entering it carries on with what you were doing, and you are not asked again for {minutes} minutes.',
+  'fresh.body': 'You last entered it more than {minutes, plural, one {# minute} other {# minutes}} ago. Entering it carries on with what you were doing, and you are not asked again for {minutes, plural, one {# minute} other {# minutes}}.',
   'fresh.submit': 'Confirm and carry on',
   'fresh.passkey': 'Confirm with a passkey',
   'fresh.or': 'or enter your password',

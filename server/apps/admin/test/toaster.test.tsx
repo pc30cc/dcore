@@ -6,10 +6,12 @@ import { Toaster } from '../src/components/layout/Toaster';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { isolatedNodes } from '../src/i18n/isolates';
 import { messages } from '../src/i18n/messages';
+import { translate } from '../src/i18n/translate';
 import { ApiError } from '../src/lib/http';
 import { problemText } from '../src/lib/problemText';
 import { ThemeProvider } from '../src/lib/theme';
 import { resetToastsForTests, showToast } from '../src/lib/toast';
+import { shopWith } from './catalogFixtures';
 import { fakeApi, owner, plan, planList, renderPanel, resetPanel, signInAs } from './panel';
 
 /**
@@ -95,9 +97,9 @@ describe('the toaster', () => {
   it('leaves no isolate character in the text people copy or hear', () => {
     renderToaster();
     pick(messages.en['language.label'], 'fa');
-    act(() => showToast((t) => t('product.deactivated', { id: 'sub.plus_1' })));
+    act(() => showToast((t) => t('product.switchedOff', { name: 'Gold, 1 month' })));
     const [off] = notices();
-    expect(isolated(off!)).toEqual([{ text: 'sub.plus_1', dir: null }]);
+    expect(isolated(off!)).toEqual([{ text: 'Gold, 1 month', dir: null }]);
     // textContent is what a copy of the whole notice and its accessible name are made of.
     expect(off!.textContent).not.toMatch(ISOLATES);
     expect(screen.getByRole('status').textContent).not.toMatch(ISOLATES);
@@ -123,6 +125,7 @@ describe('a notice from a request sent before a language switch', () => {
     let answer: ((body: unknown) => void) | undefined;
     const api = fakeApi({
       'GET /v1/admin/plans': () => planList([plan('free'), plus]),
+      'GET /v1/admin/store-products': () => shopWith([]),
       'PATCH /v1/admin/plans/plus': () =>
         new Promise((resolve) => {
           answer = resolve;
@@ -130,19 +133,18 @@ describe('a notice from a request sent before a language switch', () => {
     });
     const user = userEvent.setup();
     renderPanel('/revenue/plans/plus', api, { locale: 'fa' });
-    const sort = await screen.findByLabelText(messages.fa['plan.sort']);
-    await user.clear(sort);
-    await user.type(sort, '7');
-    await user.click(screen.getByRole('button', { name: messages.fa['form.save'] }));
+    await user.click(await screen.findByRole('switch', { name: messages.fa['plan.first'] }));
+    await user.click(await screen.findByRole('button', { name: messages.fa['controls.capsule.review'] }));
+    await user.click(await screen.findByRole('button', { name: messages.fa['controls.review.publish'] }));
     await expect.poll(() => answer).toBeDefined();
 
     // The save is on its way; the admin switches to English before the answer.
     pick(messages.fa['language.label'], 'en');
     expect(document.documentElement.dir).toBe('ltr');
-    act(() => answer!({ ...plus, sort: 7, updatedAt: '2026-11-09T13:00:00.000Z' }));
+    act(() => answer!({ ...plus, badge: 'popular', updatedAt: '2026-11-09T13:00:00.000Z' }));
 
     await waitFor(() => expect(notices()).toHaveLength(1));
-    expect(notices().map((text) => text.textContent)).toEqual([messages.en['plan.saved']]);
+    expect(notices().map((text) => text.textContent)).toEqual([translate('en', 'controls.published', { n: 1 })]);
   });
 });
 

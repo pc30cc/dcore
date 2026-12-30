@@ -23,9 +23,11 @@ export function summaryOf(id: string, overrides: Partial<AdminPurchaseSummary> =
     basePlanId: 'm1',
     kind: 'subscription',
     plan: 'premium',
+    period: 'P1M',
     item: null,
     grantQuantity: null,
     quantity: 1,
+    amount: { micros: '149000000000', currency: 'IRR', estimated: true },
     state: 'active',
     user: personRef(),
     purchasedAt: '2026-10-18T10:00:00.000Z',
@@ -47,7 +49,6 @@ export function listItemOf(id: string, overrides: Partial<AdminPurchaseListItem>
 export function purchaseOf(id: string, overrides: Partial<AdminPurchaseDetail> = {}): AdminPurchaseDetail {
   return {
     ...summaryOf(id),
-    period: 'P1M',
     acknowledgedAt: '2026-10-18T10:01:00.000Z',
     consumedAt: null,
     creditedAt: null,

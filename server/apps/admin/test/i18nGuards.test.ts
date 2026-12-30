@@ -412,9 +412,6 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'store.bazaar',
     'store.app_store',
     'user.signIn.google',
-    'plans.col.plan',
-    'plan.section.identity',
-    'product.plan',
     'auditTarget.plan',
     'purchases.col.plan',
     'purchases.test',
@@ -515,8 +512,8 @@ describe('the glossary', () => {
   });
 });
 
-/** Persian values with Latin digits on purpose: the names of standards and codes as they are written (ISO 4217). */
-const LATIN_DIGITS_FA: readonly MessageKey[] = ['product.listPrice.currency'];
+/** Persian values with Latin digits on purpose: the names of standards and codes as they are written. None now. */
+const LATIN_DIGITS_FA: readonly MessageKey[] = [];
 
 // ─── No literal text in the pages ─────────────────────────────────────────
 
@@ -545,7 +542,7 @@ const CODE_ATTRIBUTES = new Set([
   'aria-hidden', 'aria-live', 'aria-describedby', 'aria-labelledby', 'aria-controls', 'aria-current', 'aria-expanded', 'aria-haspopup', 'aria-invalid',
   'aria-pressed', 'aria-selected', 'aria-sort', 'aria-busy', 'aria-atomic', 'aria-relevant', 'aria-orientation', 'aria-modal', 'aria-owns', 'aria-activedescendant',
   'strokeLinecap', 'strokeLinejoin', 'fillRule', 'clipRule', 'stopColor', 'transform',
-  'ink', 'tint', 'glyph', 'at', 'flow',
+  'ink', 'tint', 'glyph', 'at', 'flow', 'scope', 'field', 'handId', 'labelledBy',
 ]);
 const readAttribute = (name: string) => !CODE_ATTRIBUTES.has(name) && !name.startsWith('data-');
 
@@ -659,6 +656,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.',
+  'pack.', 'period.', 'product.what.',
   'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
   'report.event.', 'reportContext.', 'reportReason.', 'reports.view.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',

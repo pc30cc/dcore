@@ -3,279 +3,238 @@ import {
   NEW_PLAN_KEY,
   PLAN_DESCRIPTION_MAX,
   PLAN_NAME_MAX,
-  PLAN_QUOTA_MAX,
-  adminPlanCreateSchema,
-  adminPlanUpdateSchema,
-  planFlagDefaults,
   planFlagKeys,
   planQuotaKeys,
+  quotaLowered,
+  type AdminMe,
   type AdminPlan,
   type AdminPlanCreate,
+  type AdminPlanSuccessor,
   type AdminPlanUpdate,
-  type FieldIssue,
-  type PlanFlag,
   type Locale,
+  type PlanFlag,
   type PlanQuota,
 } from '@app/shared';
+import { useSyncExternalStore } from 'react';
 import type { MessageKey } from '@/i18n/messages';
-import { inDigitsOf } from './appConfigForm';
-import { asciiDigits } from './format';
+import type { Translate } from '@/i18n/translate';
+import { localized } from './format';
+import { can, isOwner, sessionState, subscribeSession } from './session';
 
 /**
- * The plan editor's form: what the fields hold (text as typed), the checks
- * the API makes (run here first, so a mistake shows next to its field before
- * anything is sent), and the request bodies. An edit sends only what
- * changed; names and descriptions go as whole maps (the API replaces them),
- * switches and quotas key by key (the API merges them).
+ * The plans as the panel works with them: how they stand beside each other,
+ * the draft of one plan's page (what was changed and is not saved yet, kept
+ * beside the pages so that leaving one does not lose it), what a change
+ * takes away, and the request bodies. An edit sends only what changed: the
+ * API refuses to take from people who paid, and a new plan is made for the
+ * buyers to come instead (`successor`).
  */
 
 export const planLocales = ['fa', 'en', 'tr'] as const;
 export type PlanLocale = (typeof planLocales)[number];
-export type PlanBadge = NonNullable<AdminPlan['badge']>;
-export const planBadges: readonly PlanBadge[] = ['popular', 'best_value', 'new'];
 
-export const RANK_MIN = 1;
-export const RANK_MAX = 9_999;
-export const SORT_MIN = -32_768;
-export const SORT_MAX = 32_767;
+export { PLAN_DESCRIPTION_MAX, PLAN_NAME_MAX };
 
-export interface QuotaField {
-  unlimited: boolean;
-  /** As typed; ignored while unlimited. */
-  value: string;
+/** No end to it. */
+export const UNLIMITED = -1;
+
+/** Plans, products and prices are the owner's to change; everybody else with the right to them looks. */
+export const mayChangeCatalogue = (me: AdminMe | null): boolean => isOwner(me) && can(me, 'billing.catalog');
+
+// ─── Side by side ───────────────────────────────────────────────────────────
+
+/** A plan's name in the panel's language; the key only for a plan without any name. */
+export const planName = (plan: Pick<AdminPlan, 'key' | 'names'>, locale: Locale): string => localized(plan.names, locale, plan.key);
+
+/** The plan that `plan` shall be sold instead of, while it waits for its first product to be turned on. */
+export function waitsFor(plan: AdminPlan, plans: readonly AdminPlan[]): AdminPlan | null {
+  return plan.archivedAt === null ? (plans.find((other) => other.archivedAt === null && other.replacedBy === plan.key) ?? null) : null;
 }
 
-export interface PlanForm {
-  key: string;
-  names: Record<PlanLocale, string>;
-  descriptions: Record<PlanLocale, string>;
-  /** As typed; empty on a new plan: above every plan. */
-  rank: string;
-  sort: string;
-  active: boolean;
-  badge: PlanBadge | '';
-  features: Record<PlanFlag, boolean>;
-  quotas: Record<PlanQuota, QuotaField>;
-  /** A new plan: whose switches and quotas it started from ('' none). */
-  copyFrom: string;
+/** Its name where the plan it waits to take the place of stands beside it: «پلاس تازه» next to «پلاس». */
+export const planNameBeside = (t: Translate, locale: Locale, plan: AdminPlan, plans: readonly AdminPlan[]): string =>
+  waitsFor(plan, plans) === null ? planName(plan, locale) : t('plan.fresh', { name: planName(plan, locale) });
+
+/** The plans people choose between, everybody's own first, the best last: no archived one, none that waits to take another's place. */
+export function plansSideBySide(plans: readonly AdminPlan[]): AdminPlan[] {
+  return plans.filter((plan) => plan.archivedAt === null && waitsFor(plan, plans) === null).sort((a, b) => a.rank - b.rank);
 }
 
-/** Field paths: `key`, `names`, `names.fa`, `descriptions.en`, `rank`, `sort`, `quotas.daily_likes`, ... */
-export type PlanErrors = Partial<Record<string, MessageKey>>;
-
-function texts(source: AdminPlan['names'] | undefined): Record<PlanLocale, string> {
-  return { fa: source?.fa ?? '', en: source?.en ?? '', tr: source?.tr ?? '' };
+/** The plans no longer sold: who still has one first. */
+export function plansBefore(plans: readonly AdminPlan[]): AdminPlan[] {
+  return plans.filter((plan) => plan.archivedAt !== null).sort((a, b) => b.holders.people - a.holders.people || Date.parse(b.archivedAt!) - Date.parse(a.archivedAt!));
 }
 
-function quotaField(value: number): QuotaField {
-  return value === -1 ? { unlimited: true, value: '' } : { unlimited: false, value: String(value) };
+/** Whether `more` gives more of a quota than `than`. */
+export const quotaRaised = (than: number, more: number): boolean => quotaLowered(more, than);
+
+// ─── What was changed and is not saved ──────────────────────────────────────
+
+export type PlanField = `flag.${PlanFlag}` | `quota.${PlanQuota}` | `name.${PlanLocale}` | `about.${PlanLocale}` | 'first' | 'sale';
+export type PlanValue = boolean | number | string;
+/** What each changed field shall say. */
+export type PlanDraft = ReadonlyMap<PlanField, PlanValue>;
+
+/** The fields in the order the page shows them. */
+const planFields: readonly PlanField[] = [
+  ...planQuotaKeys.map((key) => `quota.${key}` as const),
+  ...planFlagKeys.map((key) => `flag.${key}` as const),
+  ...planLocales.map((locale) => `name.${locale}` as const),
+  ...planLocales.map((locale) => `about.${locale}` as const),
+  'first',
+  'sale',
+];
+
+const partOf = (field: PlanField): string => field.slice(field.indexOf('.') + 1);
+
+/** What a plan says in a field now. */
+export function planValue(plan: AdminPlan, field: PlanField): PlanValue {
+  const part = partOf(field);
+  if (field.startsWith('flag.')) return plan.features[part as PlanFlag];
+  if (field.startsWith('quota.')) return plan.quotas[part as PlanQuota];
+  if (field.startsWith('name.')) return plan.names[part as PlanLocale] ?? '';
+  if (field.startsWith('about.')) return plan.descriptions[part as PlanLocale] ?? '';
+  return field === 'first' ? plan.badge === 'popular' : plan.active;
 }
 
-/** The switches and quotas of `plan`, or the code's defaults. */
-export function featuresOf(plan: Pick<AdminPlan, 'features' | 'quotas'> | null): Pick<PlanForm, 'features' | 'quotas'> {
-  const features = Object.fromEntries(planFlagKeys.map((key) => [key, plan ? plan.features[key] : planFlagDefaults[key]])) as Record<PlanFlag, boolean>;
-  const quotas = Object.fromEntries(planQuotaKeys.map((key) => [key, quotaField(plan ? plan.quotas[key] : 0)])) as Record<PlanQuota, QuotaField>;
-  return { features, quotas };
+const NOTHING: PlanDraft = new Map();
+let drafts: ReadonlyMap<string, PlanDraft> = new Map();
+let writer: string | null = null;
+const listeners = new Set<() => void>();
+
+function setDraft(key: string, draft: PlanDraft): void {
+  const next = new Map(drafts);
+  if (draft.size === 0) next.delete(key);
+  else next.set(key, draft);
+  drafts = next;
+  for (const listener of listeners) listener();
 }
 
-export function newPlanForm(): PlanForm {
-  return {
-    key: '',
-    names: texts(undefined),
-    descriptions: texts(undefined),
-    rank: '',
-    sort: '',
-    active: true,
-    badge: '',
-    copyFrom: '',
-    ...featuresOf(null),
-  };
+// A draft is one admin's: gone with a sign-out, and with somebody else's sign-in; a session that only ran out keeps it.
+subscribeSession(() => {
+  const { status, me } = sessionState();
+  if ((status === 'signedOut' || (me !== null && writer !== null && me.id !== writer)) && drafts.size > 0) {
+    drafts = new Map();
+    for (const listener of listeners) listener();
+  }
+  if (me !== null) writer = me.id;
+});
+
+export const planDraft = (key: string): PlanDraft => drafts.get(key) ?? NOTHING;
+
+export function usePlanDraft(key: string): PlanDraft {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => planDraft(key),
+    () => planDraft(key),
+  );
 }
 
-export function planFormOf(plan: AdminPlan): PlanForm {
-  return {
-    key: plan.key,
-    names: texts(plan.names),
-    descriptions: texts(plan.descriptions),
-    rank: String(plan.rank),
-    sort: String(plan.sort),
-    active: plan.active,
-    badge: plan.badge ?? '',
-    copyFrom: '',
-    ...featuresOf(plan),
-  };
+/** Takes a value into the plan's draft, or out of it when the plan says that already. */
+export function changePlan(plan: AdminPlan, field: PlanField, value: PlanValue): void {
+  const next = new Map(planDraft(plan.key));
+  if (value === planValue(plan, field)) next.delete(field);
+  else next.set(field, value);
+  setDraft(plan.key, next);
 }
 
-/** The form's numbers (rank, order, quotas) in the digits of `locale`; what was typed stays, only its digits change. */
-export function planFormInDigitsOf(form: PlanForm, locale: Locale): PlanForm {
-  const quotas = Object.fromEntries(
-    Object.entries<QuotaField>(form.quotas).map(([key, field]) => [key, { ...field, value: inDigitsOf(field.value, locale) }]),
-  ) as Record<PlanQuota, QuotaField>;
-  return { ...form, rank: inDigitsOf(form.rank, locale), sort: inDigitsOf(form.sort, locale), quotas };
+export function dropPlanDraft(key: string, fields?: readonly PlanField[]): void {
+  setDraft(key, fields === undefined ? NOTHING : new Map([...planDraft(key)].filter(([field]) => !fields.includes(field))));
+}
+
+export interface PlanChange {
+  field: PlanField;
+  from: PlanValue;
+  to: PlanValue;
+  /** Whoever has the plan would get less. */
+  less: boolean;
+}
+
+/** Everything the draft changes, in the page's order; what the plan says already by now is not a change. */
+export function planChanges(plan: AdminPlan, draft: PlanDraft): PlanChange[] {
+  return planFields.flatMap((field) => {
+    const to = draft.get(field);
+    const from = planValue(plan, field);
+    if (to === undefined || to === from) return [];
+    const less = field.startsWith('flag.') ? to === false : field.startsWith('quota.') && quotaLowered(from as number, to as number);
+    return [{ field, from, to, less }];
+  });
 }
 
 const CONTROL = /\p{Cc}/u;
-const INTEGER = /^-?\d+$/;
 
-export { asciiDigits };
-
-function integer(value: string): number | null {
-  const text = asciiDigits(value.trim());
-  return INTEGER.test(text) ? Number(text) : null;
+/** What is wrong with the draft, by field; empty when it can be saved. */
+export function planProblems(plan: AdminPlan, draft: PlanDraft): Partial<Record<PlanField, MessageKey>> {
+  const problems: Partial<Record<PlanField, MessageKey>> = {};
+  const said = (field: PlanField) => String(draft.get(field) ?? planValue(plan, field)).trim();
+  for (const [field, value] of draft) if (typeof value === 'string' && CONTROL.test(value)) problems[field] = 'form.controlChars';
+  if (said('name.fa') === '' && said('name.en') === '') problems['name.fa'] = 'plan.error.nameRequired';
+  return problems;
 }
 
-export interface PlanContext {
-  mode: 'create' | 'edit';
-  /** The plan being edited (edit mode). */
-  plan?: AdminPlan | undefined;
-  /** Every plan, archived ones too: keys are never reused, ranks are unique. */
-  plans: readonly AdminPlan[];
+/** Trimmed texts in every language that has one, the draft's over the plan's (the API replaces the whole map). */
+function textsOf(plan: AdminPlan, draft: PlanDraft, kind: 'name' | 'about'): Partial<Record<PlanLocale, string>> {
+  return Object.fromEntries(
+    planLocales.flatMap((locale) => {
+      const field: PlanField = `${kind}.${locale}`;
+      const text = String(draft.get(field) ?? planValue(plan, field)).trim();
+      return text === '' ? [] : [[locale, text]];
+    }),
+  );
 }
 
-/** The problems of the form, by field; empty when it can be sent. */
-export function validatePlanForm(form: PlanForm, context: PlanContext): PlanErrors {
-  const errors: PlanErrors = {};
-  const isFree = context.plan?.key === FREE_PLAN_KEY;
-
-  if (context.mode === 'create') {
-    const key = form.key.trim();
-    if (key === '') errors.key = 'form.required';
-    else if (!NEW_PLAN_KEY.test(key)) errors.key = 'plan.error.key';
-    else if (context.plans.some((plan) => plan.key === key)) errors.key = 'plan.error.keyTaken';
-  }
-
-  for (const locale of planLocales) {
-    const name = form.names[locale].trim();
-    if (name.length > PLAN_NAME_MAX) errors[`names.${locale}`] = 'plan.error.nameLong';
-    else if (CONTROL.test(name)) errors[`names.${locale}`] = 'form.controlChars';
-    const description = form.descriptions[locale].trim();
-    if (description.length > PLAN_DESCRIPTION_MAX) errors[`descriptions.${locale}`] = 'plan.error.descriptionLong';
-    else if (CONTROL.test(description)) errors[`descriptions.${locale}`] = 'form.controlChars';
-  }
-  if (form.names.fa.trim() === '' && form.names.en.trim() === '') errors.names = 'plan.error.nameRequired';
-
-  if (!isFree) {
-    const rankText = form.rank.trim();
-    if (rankText !== '' || context.mode === 'edit') {
-      const rank = integer(rankText);
-      if (rank === null || rank < RANK_MIN || rank > RANK_MAX) errors.rank = 'plan.error.rank';
-      else if (context.plans.some((plan) => plan.rank === rank && plan.key !== context.plan?.key)) errors.rank = 'plan.error.rankTaken';
-    }
-  }
-  if (form.sort.trim() !== '' || context.mode === 'edit') {
-    const sort = integer(form.sort);
-    if (sort === null || sort < SORT_MIN || sort > SORT_MAX) errors.sort = 'plan.error.sort';
-  }
-
-  for (const key of planQuotaKeys) {
-    const quota = form.quotas[key];
-    if (quota.unlimited) continue;
-    const value = integer(quota.value);
-    if (value === null || value < 0 || value > PLAN_QUOTA_MAX) errors[`quotas.${key}`] = 'plan.error.quota';
-  }
-  return errors;
-}
-
-export function hasErrors(errors: object): boolean {
-  return Object.keys(errors).length > 0;
-}
-
-function trimmedTexts(source: Record<PlanLocale, string>): Partial<Record<PlanLocale, string>> {
-  const out: Partial<Record<PlanLocale, string>> = {};
-  for (const locale of planLocales) {
-    const value = source[locale].trim();
-    if (value !== '') out[locale] = value;
-  }
-  return out;
-}
-
-function quotaValue(quota: QuotaField): number {
-  return quota.unlimited ? -1 : (integer(quota.value) ?? 0);
-}
-
-function quotaValues(form: PlanForm): Record<PlanQuota, number> {
-  return Object.fromEntries(planQuotaKeys.map((key) => [key, quotaValue(form.quotas[key])])) as Record<PlanQuota, number>;
-}
-
-/** `POST /v1/admin/plans` for a valid form. */
-export function planCreateBody(form: PlanForm): AdminPlanCreate {
-  const descriptions = trimmedTexts(form.descriptions);
-  const rank = integer(form.rank);
-  const sort = integer(form.sort);
-  const body: AdminPlanCreate = {
-    key: form.key.trim(),
-    names: trimmedTexts(form.names),
-    active: form.active,
-    badge: form.badge === '' ? null : form.badge,
-    features: { ...form.features },
-    quotas: quotaValues(form),
-  };
-  if (Object.keys(descriptions).length > 0) body.descriptions = descriptions;
-  if (rank !== null) body.rank = rank;
-  if (sort !== null) body.sort = sort;
-  if (form.copyFrom !== '') body.copyFrom = form.copyFrom;
-  return adminPlanCreateSchema.parse(body);
-}
-
-const sameTexts = (a: Partial<Record<PlanLocale, string | undefined>>, b: Partial<Record<PlanLocale, string | undefined>>): boolean =>
-  planLocales.every((locale) => (a[locale] ?? '') === (b[locale] ?? ''));
-
-/** `PATCH /v1/admin/plans/:key` for a valid form: only what differs from `plan`; null when nothing does. */
-export function planPatchBody(form: PlanForm, plan: AdminPlan): AdminPlanUpdate | null {
-  const body: AdminPlanUpdate = {};
-  const names = trimmedTexts(form.names);
-  if (!sameTexts(names, plan.names)) body.names = names;
-  const descriptions = trimmedTexts(form.descriptions);
-  if (!sameTexts(descriptions, plan.descriptions)) body.descriptions = descriptions;
-  const isFree = plan.key === FREE_PLAN_KEY;
-  const rank = integer(form.rank);
-  if (!isFree && rank !== null && rank !== plan.rank) body.rank = rank;
-  const sort = integer(form.sort);
-  if (sort !== null && sort !== plan.sort) body.sort = sort;
-  if (!isFree && plan.archivedAt === null && form.active !== plan.active) body.active = form.active;
-  const badge = form.badge === '' ? null : form.badge;
-  if (badge !== plan.badge) body.badge = badge;
-  const features: Partial<Record<PlanFlag, boolean>> = {};
-  for (const key of planFlagKeys) if (form.features[key] !== plan.features[key]) features[key] = form.features[key];
-  if (Object.keys(features).length > 0) body.features = features;
-  const quotas: Partial<Record<PlanQuota, number>> = {};
-  for (const key of planQuotaKeys) {
-    const value = quotaValue(form.quotas[key]);
-    if (value !== plan.quotas[key]) quotas[key] = value;
-  }
-  if (Object.keys(quotas).length > 0) body.quotas = quotas;
-  return Object.keys(body).length === 0 ? null : adminPlanUpdateSchema.parse(body);
-}
-
-const SERVER_CODES: Readonly<Record<string, MessageKey>> = {
-  free_plan: 'plan.error.freePlan',
-  unknown_plan: 'plan.error.unknownPlan',
-  not_every_plan: 'plan.error.order',
+const gives = (changes: readonly PlanChange[]): AdminPlanSuccessor => {
+  const of = (kind: 'flag.' | 'quota.') => changes.filter((change) => change.field.startsWith(kind)).map((change) => [partOf(change.field), change.to] as const);
+  const [features, quotas] = [of('flag.'), of('quota.')];
+  return { ...(features.length > 0 ? { features: Object.fromEntries(features) } : {}), ...(quotas.length > 0 ? { quotas: Object.fromEntries(quotas) } : {}) };
 };
-const PLAN_FIELDS = new Set(['key', 'names', 'descriptions', 'rank', 'sort', 'active', 'badge', 'quotas', 'features', 'copyFrom', 'order']);
 
-/**
- * The API's field problems (`/names`, `/quotas/daily_likes`, ...) as form
- * paths with the panel's words for the codes it knows; the rest is left for
- * the page's notice (the API's own text).
- */
-export function serverPlanErrors(issues: readonly FieldIssue[]): { errors: PlanErrors; rest: FieldIssue[] } {
-  const errors: PlanErrors = {};
-  const rest: FieldIssue[] = [];
-  for (const issue of issues) {
-    const path = issue.pointer.split('/').filter(Boolean).join('.');
-    const known = SERVER_CODES[issue.code];
-    if (PLAN_FIELDS.has(path.split('.')[0] ?? '') && known) errors[path] = known;
-    else rest.push(issue);
-  }
-  return { errors, rest };
+/** `PATCH /v1/admin/plans/:key`: only what changed; null when nothing did. `texts`: without what the plan gives (that part goes to the plan sold from now on). */
+export function planPatchBody(plan: AdminPlan, draft: PlanDraft, only?: 'texts'): AdminPlanUpdate | null {
+  const changes = planChanges(plan, draft);
+  const has = (kind: string) => changes.some((change) => change.field.startsWith(kind));
+  const body: AdminPlanUpdate = {
+    ...(has('name.') ? { names: textsOf(plan, draft, 'name') } : {}),
+    ...(has('about.') ? { descriptions: textsOf(plan, draft, 'about') } : {}),
+    ...(has('first') ? { badge: draft.get('first') === true ? 'popular' : null } : {}),
+    ...(has('sale') ? { active: draft.get('sale') === true } : {}),
+    ...(only === 'texts' ? {} : gives(changes)),
+  };
+  return Object.keys(body).length === 0 ? null : body;
 }
+
+/** `POST /v1/admin/plans/:key/successor`: what the plan sold from now on gives otherwise than this one. */
+export const planSuccessorBody = (plan: AdminPlan, draft: PlanDraft): AdminPlanSuccessor => gives(planChanges(plan, draft));
+
+// ─── A new plan ─────────────────────────────────────────────────────────────
+
+/** The key a new plan gets by itself, from its name in Latin letters or as the next `plan_n`; a key is never used twice. */
+export function newPlanKey(name: string, plans: readonly AdminPlan[]): string {
+  const taken = new Set(plans.map((plan) => plan.key));
+  const latin = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 24);
+  const base = NEW_PLAN_KEY.test(latin) ? latin : 'plan';
+  if (base !== 'plan' && !taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}_${n}`)) n += 1;
+  return `${base}_${n}`;
+}
+
+/** `POST /v1/admin/plans`: everything of `from`, under its own names. */
+export function planCreateBody(names: Partial<Record<PlanLocale, string>>, key: string, from: AdminPlan): AdminPlanCreate {
+  return { key, names, features: { ...from.features }, quotas: { ...from.quotas }, copyFrom: from.key };
+}
+
+// ─── The order ──────────────────────────────────────────────────────────────
 
 /** The upgrade order: every plan but free, best last (`PUT /v1/admin/plan-ranks`). */
 export function rankOrder(plans: readonly AdminPlan[]): AdminPlan[] {
   return plans.filter((plan) => plan.key !== FREE_PLAN_KEY).sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key));
 }
 
+/** Exchanges a plan's place with the one next to it. */
 export function moveInOrder(order: readonly string[], index: number, by: -1 | 1): string[] {
   const target = index + by;
   if (index < 0 || index >= order.length || target < 0 || target >= order.length) return [...order];
@@ -284,12 +243,4 @@ export function moveInOrder(order: readonly string[], index: number, by: -1 | 1)
   next[index] = next[target]!;
   next[target] = moved;
   return next;
-}
-
-/** Where a plan stands, for the list. */
-export type PlanStatus = 'free' | 'onSale' | 'paused' | 'archived';
-export function planStatus(plan: AdminPlan): PlanStatus {
-  if (plan.key === FREE_PLAN_KEY) return 'free';
-  if (plan.archivedAt !== null) return 'archived';
-  return plan.onSale ? 'onSale' : 'paused';
 }
