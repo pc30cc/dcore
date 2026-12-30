@@ -1,12 +1,14 @@
 package app.core.push.news
 
 import android.Manifest
+import android.app.LocaleManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.LocaleList
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
@@ -14,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
 import app.core.R
+import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.brandString
 import app.core.model.NewsConfig
@@ -22,12 +25,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 
@@ -138,6 +143,28 @@ class LiveNewsTest {
         assertNull(shown.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
         assertNull(shown.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
         assertEquals(0, shown.number)
+    }
+
+    /** It may stand for weeks: it speaks the language the app is in, not the one the app was in when it was turned on. */
+    @Test
+    fun itsNotificationFollowsTheAppsLanguage() {
+        given()
+        val stands = started()
+        fun title() = shadowOf(stands).lastForegroundNotification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        val before = title()
+        LiveNews.start(app)
+        assertNull("it stands, and has nothing to say anew", startedService)
+
+        val other = AppLanguage.entries.first { it != AppLocales.current(app) }
+        app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(other.tag)
+        RuntimeEnvironment.setQualifiers("+${other.tag}")
+        LiveNews.start(app)
+        assertEquals("the app was opened again", connection, startedService)
+        stands.onStartCommand(Intent(), 0, 2)
+        assertNotEquals(before, title())
+        assertEquals(app.brandString(R.string.push_live_title), title())
+        LiveNews.start(app)
+        assertNull(startedService)
     }
 
     @Test

@@ -24,6 +24,7 @@ import app.core.MainActivity
 import app.core.R
 import app.core.appGraph
 import app.core.common.Diag
+import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.brandString
 import app.core.model.NewsMode
@@ -48,15 +49,19 @@ object LiveNews {
     /** The service stands in this process, and has not been told to go. */
     @Volatile internal var running = false
 
+    /** The language its notification is written in. */
+    @Volatile internal var language: AppLanguage? = null
+
     /**
-     * Free when it runs already. Android lets a service start plainly while
-     * the app is in front; from the background only in a few moments (the
-     * phone's start, an update, an app the battery saver leaves alone), and
-     * then as one that shows itself at once. Refused, it waits for the app to
-     * be opened: the background questions go on meanwhile.
+     * Free when it runs already; where the app has another language by now,
+     * its notification is written anew. Android lets a service start plainly
+     * while the app is in front; from the background only in a few moments
+     * (the phone's start, an update, an app the battery saver leaves alone),
+     * and then as one that shows itself at once. Refused, it waits for the
+     * app to be opened: the background questions go on meanwhile.
      */
     fun start(context: Context) {
-        if (running) return
+        if (running && language == AppLocales.current(context)) return
         val intent = Intent(context, NewsConnectionService::class.java)
         val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         runCatching { if (inFront) context.startService(intent) else ContextCompat.startForegroundService(context, intent) }
@@ -162,6 +167,7 @@ class NewsConnectionService : Service() {
     }
 
     private fun notification(): Notification {
+        LiveNews.language = AppLocales.current(this)
         val text = AppLocales.wrap(this)
         ensureChannel(text)
         val open = PendingIntent.getActivity(
