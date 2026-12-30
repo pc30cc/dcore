@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.R
+import app.core.common.runCatchingUnlessCancelled
 import app.core.model.ReferralCodes
 import app.core.model.ReferralInfo
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Why a code did not go through, in [words] for whoever has it in front of them. */
 internal enum class CodeProblem(@StringRes val words: Int, val lies: Lies) {
@@ -108,15 +110,23 @@ internal class CodeModel(private val referrals: Referrals, private val saved: Sa
     /** Opened anew: an old answer has been read. */
     fun open() = _state.update { if (it.sending) it else it.copy(problem = null, refusals = 0, saved = false, over = false, kept = false, code = if (it.saved) "" else it.code) }
 
-    /** Gives the code to the server. What does not get through waits on the phone where it [keeps], for the app to send when it can. */
+    /**
+     * Gives the code to the server. What does not get through waits on the
+     * phone where it [keeps], for the app to send when it can. The answer to
+     * one that did says what it brings; where nobody asked for that yet, as
+     * with a link's code, which is sent at once, it is asked for along the
+     * way and waited for a moment.
+     */
     fun send(keeps: Boolean = false) {
         val state = _state.value
         if (state.sending || state.saved || !state.whole) return
         _state.update { it.copy(sending = true, problem = null, kept = false) }
         viewModelScope.launch {
+            val brings = if (referrals.known.value == null) launch { runCatchingUnlessCancelled { referrals.info() } } else null
             val outcome = referrals.claim(state.code)
             val later = keeps && outcome is ClaimOutcome.Later
             if (later) referrals.keep(state.code)
+            if (outcome == ClaimOutcome.Claimed) withTimeoutOrNull(BRINGS_MS) { brings?.join() }
             answered(outcome, later)
         }
     }
@@ -171,5 +181,6 @@ internal class CodeModel(private val referrals: Referrals, private val saved: Sa
 
     private companion object {
         const val CODE = "invite.code"
+        const val BRINGS_MS = 1_500L
     }
 }

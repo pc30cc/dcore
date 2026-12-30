@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import app.core.common.Diag
 import app.core.model.Problem
 import app.core.model.ReferralInfo
+import app.core.model.ReferralReward
+import app.core.model.ReferralRewards
+import app.core.model.WalletItem
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.storage.MemorySecretStore
@@ -15,9 +18,11 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -194,6 +199,34 @@ class CodeModelTest {
         assertEquals("H4WJ8NRB", model.state.value.code)
         assertNull(referrals.pending())
         assertEquals(0, left)
+    }
+
+    @Test
+    fun theAnswerSaysWhatALinksCodeBringsAndWaitsForThatOnlyAMoment() = test { model ->
+        val gift = ReferralRewards(null, ReferralReward(WalletItem.Boost, 1))
+        val asked = CompletableDeferred<ReferralInfo>()
+        api.info = { asked.await() }
+        referrals.keep("H4WJ8NRB")
+        model.arrive {}
+        advanceTimeBy(1_000)
+        assertEquals("taken, and not said yet", listOf("H4WJ8NRB") to false, api.claims to model.state.value.saved)
+        asked.complete(ReferralInfo(enabled = true, rewards = gift))
+        runCurrent()
+        assertEquals(true to gift, model.state.value.let { it.saved to it.info?.rewards })
+    }
+
+    @Test
+    fun anAnswerIsNotHeldUpForWhatTheServerDoesNotSay() = test { model ->
+        api.info = { awaitCancellation() }
+        api.claim = down
+        referrals.keep("H4WJ8NRB")
+        model.arrive {}
+        runCurrent()
+        assertTrue("nothing is there to wait for", model.state.value.kept)
+        api.claim = {}
+        model.send(keeps = true)
+        advanceTimeBy(2_000)
+        assertEquals(true to null, model.state.value.let { it.saved to it.info })
     }
 
     @Test
