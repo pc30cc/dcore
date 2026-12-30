@@ -24,7 +24,6 @@ import app.core.media.LocalRemoteImages
 import app.core.media.LocalUnmeteredNetwork
 import app.core.model.CardVideo
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,7 +54,7 @@ class DeckVideoTest {
 
     private fun show(neon: Boolean, unmetered: Boolean, covered: Boolean = false, storyTop: Dp = DeckLayout.storyInset, infoBottom: Dp = 0.dp) {
         compose.setContent {
-            AppTheme(template = if (neon) Templates.Neon else Templates.White.run { copy(switches = switches.copy(deck = DeckStyle.Card)) }) {
+            AppTheme(template = if (neon) Templates.Neon else Templates.White) {
                 CompositionLocalProvider(LocalRemoteImages provides false, LocalUnmeteredNetwork provides unmetered) {
                     Box(Modifier.fillMaxSize()) {
                         CardStack(
@@ -147,26 +146,20 @@ class DeckVideoTest {
         assertEquals("Video, 9 seconds", position())
     }
 
-    @Test
-    fun onAPhotoEdgeToEdgeTheSpeakerIsClearOfTheHeaderAndAboveTheName() {
+    private fun theSpeakerIsClearOfTheHeaderAndAboveTheName(neon: Boolean) {
         // As the deck lays it out under the design's 32 dp status bar.
         val infoBottom = 160.dp
-        show(neon = true, unmetered = false, storyTop = DeckLayout.statusBar + DeckLayout.storyBelowStatus, infoBottom = infoBottom)
+        show(neon, unmetered = false, storyTop = DeckLayout.statusBar + DeckLayout.storyBelowStatus, infoBottom = infoBottom)
         action("Next photo")
         val speaker = compose.onNodeWithContentDescription("Turn sound on").getUnclippedBoundsInRoot()
         val root = compose.onRoot().getUnclippedBoundsInRoot()
-        val headerBottom = DeckLayout.statusBar + DeckLayout.headerTopBleed + DeckLayout.header
+        val headerBottom = DeckLayout.statusBar + DeckLayout.headerTop + DeckLayout.header
         assertTrue("under the header (${speaker.top} >= $headerBottom)", speaker.top >= headerBottom)
         assertTrue("above the name block", speaker.bottom <= root.bottom - infoBottom - DeckLayout.infoTarget)
         assertTrue("at the end", root.right - speaker.right <= VideoLayout.edge + 1.dp)
     }
 
-    @Test
-    fun onACardPhotoTheSpeakerStaysAtTheTopEnd() {
-        show(neon = false, unmetered = false)
-        action("Next photo")
-        val speaker = compose.onNodeWithContentDescription("Turn sound on").getUnclippedBoundsInRoot()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue("near the top (${speaker.top})", speaker.top - root.top <= DeckLayout.storyInset + VideoLayout.belowStories + 1.dp)
-    }
+    @Test fun neonSpeakerIsClearOfTheHeaderAndAboveTheName() = theSpeakerIsClearOfTheHeaderAndAboveTheName(neon = true)
+
+    @Test fun whiteSpeakerIsClearOfTheHeaderAndAboveTheName() = theSpeakerIsClearOfTheHeaderAndAboveTheName(neon = false)
 }

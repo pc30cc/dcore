@@ -4,7 +4,6 @@ import app.core.common.FakeClock
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
 import app.core.feature.paywall.PaywallRequest
-import app.core.media.PhotoPreloader
 import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.DeckPage
@@ -90,7 +89,7 @@ class DeckSpotlightTest {
             Fetched(afterRead, changed = true)
         })
         held?.let(entitlements::apply)
-        return DeckViewModel(deck, entitlements, services, PhotoPreloader.None, PaywallLauncher { opened += it }, now = { now }) to entitlements
+        return DeckViewModel(deck, entitlements, services, PhotoFetcher.None, PaywallLauncher { opened += it }, now = { now }) to entitlements
     }
 
     @Test

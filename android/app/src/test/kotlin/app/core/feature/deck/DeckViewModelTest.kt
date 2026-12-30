@@ -6,7 +6,6 @@ import app.core.feature.match.MatchPhoto
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
 import app.core.feature.paywall.PaywallRequest
-import app.core.media.PhotoPreloader
 import app.core.model.BoostStarted
 import app.core.model.Conversation
 import app.core.model.ConversationPeer
@@ -135,7 +134,7 @@ class DeckViewModelTest {
             clock = FakeClock(),
         )
         val entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(features = Features(rewind = entitled)), changed = true) })
-        return DeckViewModel(deck, entitlements, services, PhotoPreloader.None, PaywallLauncher { paywall += it }).also { it.start() }
+        return DeckViewModel(deck, entitlements, services, PhotoFetcher.None, PaywallLauncher { paywall += it }).also { it.start() }
     }
 
     private fun TestScope.settle() {
@@ -405,7 +404,7 @@ class DeckViewModelTest {
             store = MemoryDeckSnapshotStore(),
             clock = FakeClock(),
         )
-        val vm = DeckViewModel(deck, EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) }), services, PhotoPreloader.None).also { it.start() }
+        val vm = DeckViewModel(deck, EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) }), services, PhotoFetcher.None).also { it.start() }
         vm.openFilters()
         settle()
         assertEquals("IR", vm.state.value.country)

@@ -4,7 +4,6 @@ import app.core.common.FakeClock
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
 import app.core.feature.paywall.PaywallRequest
-import app.core.media.PhotoPreloader
 import app.core.model.BoostStarted
 import app.core.model.DeckPage
 import app.core.model.DiscoveryPreferences
@@ -74,7 +73,7 @@ class DeckBoostTest {
             clock = FakeClock(),
         )
         entitlements.apply(Entitlements())
-        return DeckViewModel(deck, entitlements, services, PhotoPreloader.None, PaywallLauncher { opened += it }) to entitlements
+        return DeckViewModel(deck, entitlements, services, PhotoFetcher.None, PaywallLauncher { opened += it }) to entitlements
     }
 
     @Test

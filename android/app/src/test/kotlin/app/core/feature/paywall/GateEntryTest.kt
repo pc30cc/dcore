@@ -117,7 +117,7 @@ class GateEntryTest {
         compose.onNode(hasText("Smoking") and hasText("Any")).performScrollTo().assertExists()
         compose.onNodeWithText("Smoking").performScrollTo().performClick()
         compose.onNodeWithText("Never").performClick()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").performClick()
         assertEquals(mapOf("smoking" to listOf(1)), applied.single().filters)
         assertEquals(emptyList<PaywallRequest>(), opened)
     }
@@ -143,7 +143,7 @@ class GateEntryTest {
         compose.onAllNodes(hasContentDescription("Close") and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onLast()
             .performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitForIdle()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").performClick()
         assertEquals(mapOf("smoking" to listOf(1)), applied.single().filters)
         // The paid row opens the paywall.
         compose.onNodeWithText("Education").performScrollTo().performClick()
@@ -198,7 +198,7 @@ class GateEntryTest {
         val preferences = DiscoveryPreferences(filters = mapOf("education" to listOf(2, 5), "religion" to listOf(3)))
         val applied = mutableListOf<PreferencesPatch>()
         show { FiltersSheet(preferences, saving = false, onApply = { applied += it }, onDismiss = {}, advanced = true, advancedFields = listOf(education, height)) }
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").performClick()
         assertEquals(mapOf("education" to listOf(2)), applied.single().filters)
     }
 }

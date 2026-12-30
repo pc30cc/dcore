@@ -5,11 +5,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -30,6 +33,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -69,8 +73,9 @@ import app.core.model.Wallet
 import app.core.sync.DeckBlock
 import app.core.sync.DeckState
 import app.core.sync.DeckStatus
+import app.core.ui.components.LocalPhotoOrigins
+import app.core.ui.components.PhotoOrigins
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,9 +89,8 @@ import java.time.Instant
 
 /**
  * Every state of the deck screen, drawn from a state alone (no server, no
- * network), on a phone-sized screen, in the white template with the card deck
- * (a template may still ask for it) unless a test asks for neon (bleed, as
- * white ships too).
+ * network), on a phone-sized screen, in the white template unless a test
+ * asks for neon.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -99,9 +103,13 @@ class DeckScreenTest {
         val calls = mutableListOf<String>()
         val swipes = mutableListOf<Pair<String, SwipeAction>>()
         val applied = mutableListOf<PreferencesPatch>()
+        var opened: () -> Unit = {}
         override fun swiped(card: ProfileCard, action: SwipeAction) { swipes += card.id to action }
         override fun returnShown(id: String) { calls += "returnShown" }
-        override fun openDetails(card: ProfileCard) { calls += "details:${card.id}" }
+        override fun openDetails(card: ProfileCard) {
+            calls += "details:${card.id}"
+            opened()
+        }
         override fun closeDetails() { calls += "closeDetails" }
         override fun fromDetails(action: SwipeAction) { calls += "fromDetails:$action" }
         override fun openItemLike(target: LikeTarget) { calls += "itemLike:${target.item.kind}:${target.item.ref}" }
@@ -136,6 +144,8 @@ class DeckScreenTest {
 
     private val actions = Recorder()
     private val sent = mutableListOf<Pair<Id, String>>()
+    private val origins = PhotoOrigins()
+    private val behindBar = mutableListOf<Boolean>()
 
     // One composition per test (the rule allows one setContent): a test that draws both templates swaps these.
     private var shownState by mutableStateOf<DeckUiState?>(null)
@@ -157,16 +167,21 @@ class DeckScreenTest {
         compose.waitForIdle()
     }
 
-    private val cardDeck = Templates.White.run { copy(switches = switches.copy(deck = DeckStyle.Card)) }
+    /** [state] comes while the last one is still on the screen, as it does from the server. */
+    private fun next(state: DeckUiState) {
+        shownState = state
+        compose.waitForIdle()
+    }
 
     @Composable
     private fun Screen(state: DeckUiState, dark: Boolean) {
-        AppTheme(template = if (dark) Templates.Neon else cardDeck) {
+        AppTheme(template = if (dark) Templates.Neon else Templates.White) {
             CompositionLocalProvider(
                 LocalRemoteImages provides false,
                 LocalMatchMessages provides MatchMessages { id, text -> sent += id to text },
+                LocalPhotoOrigins provides origins,
             ) {
-                DeckScreen(state, shownCatalog, 300, actions, verification = shownVerification)
+                DeckScreen(state, shownCatalog, 300, actions, onPhotoBehindBar = { behindBar += it }, verification = shownVerification)
             }
         }
     }
@@ -197,13 +212,13 @@ class DeckScreenTest {
         for (dark in listOf(false, true)) {
             show(ready(ScreenTestData.negar), dark)
             val card = compose.onNode(androidx.compose.ui.test.hasStateDescription("Photo 1 of 4"))
-            card.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.4f)) }
+            card.performTouchInput { click(Offset(width * 0.85f, height * 0.4f)) }
             compose.waitForIdle()
             val second = compose.onNode(androidx.compose.ui.test.hasStateDescription("Photo 2 of 4"))
-            second.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.4f)) }
+            second.performTouchInput { click(Offset(width * 0.85f, height * 0.4f)) }
             compose.waitForIdle()
             val third = compose.onNode(androidx.compose.ui.test.hasStateDescription("Photo 3 of 4"))
-            third.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.15f, height * 0.4f)) }
+            third.performTouchInput { click(Offset(width * 0.15f, height * 0.4f)) }
             compose.waitForIdle()
             compose.onNode(androidx.compose.ui.test.hasStateDescription("Photo 2 of 4")).assertExists()
         }
@@ -217,6 +232,20 @@ class DeckScreenTest {
         compose.onNodeWithContentDescription("Pass").assertIsNotEnabled()
     }
 
+    /** The tab bar turns clear for the photo's dark ground, and that is there before the photo is. */
+    @Test
+    fun theTabBarIsClearFromTheFirstMomentAndNotUnderThePageAfterTheLastCard() {
+        for (dark in listOf(false, true)) {
+            behindBar.clear()
+            show(DeckUiState(deck = DeckState(status = DeckStatus.Loading)), dark)
+            assertEquals("dark=$dark", listOf(true), behindBar)
+            show(ready(ScreenTestData.negar), dark)
+            assertEquals("dark=$dark", true, behindBar.last())
+            show(DeckUiState(deck = DeckState(status = DeckStatus.Exhausted)), dark)
+            assertEquals("dark=$dark", false, behindBar.last())
+        }
+    }
+
     @Test
     fun theTopCardShowsNameAgeBadgeJobAndOneLineInBothTemplates() {
         for (dark in listOf(false, true)) {
@@ -225,24 +254,49 @@ class DeckScreenTest {
             compose.onNodeWithText("27", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).assertIsDisplayed()
-            // The card is photo, name, age, badge, online, the job and one line: no pills or intention.
+            // Under the line, the first photo says what she looks for and how tall she is; that she likes the reader is not written on it.
+            compose.onNodeWithText("Something serious", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("168 cm", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("Likes you", useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithText("Something serious", substring = true, useUnmergedTree = true).assertDoesNotExist()
             // TalkBack reads the whole card as one sentence, what it shows and that they like you.
-            compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km").assertExists()
+            compose.onNodeWithContentDescription("$NEGAR. \u2068Architect\u2069. $NEARBY. $SHORT").assertExists()
         }
     }
 
     @Test
-    fun theJobIsOneLineBetweenTheNameAndTheCityInBothTemplates() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theJobAndTheCityShareOneQuietLineUnderTheNameInBothTemplates() {
         for (dark in listOf(false, true)) {
             show(ready(ScreenTestData.negar), dark)
             val name = compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).getBoundsInRoot()
             val job = compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).getBoundsInRoot()
             val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
             assertTrue("dark=$dark: the job is under the name (${job.top} vs ${name.bottom})", job.top >= name.bottom)
-            assertTrue("dark=$dark: the city is under the job (${city.top} vs ${job.bottom})", city.top >= job.bottom)
+            assertEquals("dark=$dark: on one line", job.top, city.top)
+            assertTrue("dark=$dark: the job first (${job.right} vs ${city.left})", job.right <= city.left)
         }
+    }
+
+    /** One fact at a time under the line, another on each photo; past the last there is none, and no empty room for it. */
+    @Test
+    fun everyPhotoTellsSomethingElse() {
+        show(ready(ScreenTestData.negar.copy(photos = (9001L..9005L).map(ScreenTestData::photo))))
+        val told = listOf("Something serious", "Mountains and bitter coffee.", "A trip north with no plan", "A long Friday breakfast")
+        val card = compose.onNodeWithContentDescription(NEGAR, substring = true)
+        for (photo in told.indices) {
+            told.forEachIndexed { i, words ->
+                val line = compose.onNodeWithText(words, useUnmergedTree = true)
+                if (i == photo) line.assertIsDisplayed() else line.assertDoesNotExist()
+            }
+            // Whoever cannot see it hears it with the photo.
+            compose.onNodeWithContentDescription(told[photo], substring = true).assertExists()
+            card.performCustomAccessibilityActionWithLabel("Next photo")
+            compose.waitForIdle()
+        }
+        told.forEach { compose.onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
+        val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
+        val like = compose.onNodeWithContentDescription("Like").getBoundsInRoot()
+        assertTrue("the words stand just above the buttons (${like.top - city.bottom})", like.top - city.bottom < 32.dp)
     }
 
     @Test
@@ -272,7 +326,7 @@ class DeckScreenTest {
                 // The city follows the name straight away: no empty line between them.
                 assertTrue("job=$job dark=$dark: ${city.top - name.bottom}", city.top - name.bottom < 8.dp)
                 compose.onNodeWithText("\u2068\u2069", useUnmergedTree = true).assertDoesNotExist()
-                compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km").assertExists()
+                compose.onNodeWithContentDescription("$NEGAR. $NEARBY. $SHORT").assertExists()
             }
         }
     }
@@ -285,33 +339,20 @@ class DeckScreenTest {
         }
     }
 
-    @Test
-    fun inTheCardTemplateThePhotoKeepsItsHeightWithAJobOrWithout() {
-        fun photoHeight(state: DeckUiState, description: String): Int {
-            show(state)
-            return compose.onNodeWithContentDescription(description).fetchSemanticsNode().size.height
-        }
-        val withJob = photoHeight(ready(ScreenTestData.negar), "\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km")
-        val without = photoHeight(ready(ScreenTestData.negar.copy(job = null)), "\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km")
-        val loading = photoHeight(DeckUiState(deck = DeckState(status = DeckStatus.Loading)), "Loading")
-        assertEquals("a card without a job", withJob, without)
-        assertEquals("the skeleton", withJob, loading)
-        // The city line is where it is on a card with a job: the job's room is left under it.
-        show(ready(ScreenTestData.negar.copy(job = null)))
-        val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
-        val like = compose.onAllNodesWithContentDescription("Like")[0].getBoundsInRoot()
-        assertTrue("room is left under the city line (${like.top - city.bottom})", like.top - city.bottom >= 24.dp)
-    }
-
+    /** The photo is the page: it takes all of it whatever is written on it, and so does what stands in for it while it loads. */
     @Test
     @Config(fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun withLargeTextThePhotoKeepsItsHeightWithAJobOrWithoutToo() {
-        show(ready(ScreenTestData.negar))
-        val withJob = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km").fetchSemanticsNode().size.height
-        show(ready(ScreenTestData.negar.copy(job = null)))
-        val without = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km").fetchSemanticsNode().size.height
-        assertEquals(withJob, without)
+    fun thePhotoFillsTheWholeScreenWhateverIsWrittenOnIt() {
+        for (dark in listOf(false, true)) {
+            for (card in listOf(ScreenTestData.negar, ScreenTestData.negar.copy(job = null, prompts = emptyList(), about = null))) {
+                show(ready(card), dark)
+                val screen = compose.onRoot().getBoundsInRoot()
+                assertEquals(screen, compose.onNodeWithContentDescription(NEGAR, substring = true).getBoundsInRoot())
+            }
+            show(DeckUiState(deck = DeckState(status = DeckStatus.Loading)), dark)
+            assertEquals(compose.onRoot().getBoundsInRoot(), compose.onNodeWithContentDescription("Loading").getBoundsInRoot())
+        }
     }
 
     /** The job's line as laid out: [text] is the whole isolated job. */
@@ -331,10 +372,10 @@ class DeckScreenTest {
             val layout = jobLayout("\u2068Architect\u2069")
             assertEquals("dark=$dark", ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
             assertEquals("dark=$dark", ResolvedTextDirection.Ltr, layout.getBidiRunDirection(1))
-            // At the line's start, the right, as the city line under it.
+            // Read before the city: on its right.
             val job = compose.onNodeWithText("\u2068Architect\u2069", useUnmergedTree = true).getBoundsInRoot()
             val city = compose.onNodeWithText("\u2068Tehran\u2069، ۴ کیلومتر", useUnmergedTree = true).getBoundsInRoot()
-            assertEquals("dark=$dark", city.right.value, job.right.value, 1f)
+            assertTrue("dark=$dark (${job.left} vs ${city.right})", job.left >= city.right)
         }
     }
 
@@ -346,10 +387,10 @@ class DeckScreenTest {
             val layout = jobLayout("\u2068معمار\u2069")
             assertEquals("dark=$dark", ResolvedTextDirection.Ltr, layout.getParagraphDirection(0))
             assertEquals("dark=$dark", ResolvedTextDirection.Rtl, layout.getBidiRunDirection(1))
-            // At the line's start, the left, as the city line under it.
+            // Read before the city: on its left.
             val job = compose.onNodeWithText("\u2068معمار\u2069", useUnmergedTree = true).getBoundsInRoot()
             val city = compose.onNodeWithText("\u2068Tehran\u2069, 4 km", useUnmergedTree = true).getBoundsInRoot()
-            assertEquals("dark=$dark", city.left.value, job.left.value, 1f)
+            assertTrue("dark=$dark (${job.right} vs ${city.left})", job.right <= city.left)
         }
     }
 
@@ -376,10 +417,9 @@ class DeckScreenTest {
     }
 
     @Test
-    fun theRewindIsThereOnlyAfterAPassAndTheRestIsOffTheCard() {
+    fun theRewindIsThereOnlyAfterAPassAndTheSuperLikeIsOffTheCard() {
         show(ready(ScreenTestData.negar))
         compose.onNodeWithContentDescription("Undo last pass").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Boost").assertDoesNotExist()
         compose.onNodeWithContentDescription("Super like").assertDoesNotExist()
         show(passed(ScreenTestData.negar))
         compose.onNodeWithContentDescription("Undo last pass").performClick()
@@ -391,12 +431,65 @@ class DeckScreenTest {
         for (dark in listOf(false, true)) {
             actions.swipes.clear()
             show(ready(ScreenTestData.negar, ScreenTestData.elif), dark)
-            compose.onNodeWithContentDescription("\u2068Negar\u2069, 27", substring = true).performTouchInput {
-                swipe(androidx.compose.ui.geometry.Offset(centerX, height * 0.7f), androidx.compose.ui.geometry.Offset(centerX, height * 0.2f), durationMillis = 600)
+            compose.onNodeWithContentDescription(NEGAR, substring = true).performTouchInput {
+                swipe(Offset(centerX, height * 0.45f), Offset(centerX, height * 0.05f), durationMillis = 600)
             }
             compose.waitForIdle()
             assertEquals(listOf(ScreenTestData.negar.id to SwipeAction.Superlike), actions.swipes)
         }
+    }
+
+    /** The words are the way into the page: pulled up they open it, over a photo that has not moved, and nothing is sent. */
+    @Test
+    fun pullingTheNameUpOpensTheProfileInstead() {
+        for (dark in listOf(false, true)) {
+            var photo: Rect? = null
+            actions.calls.clear()
+            actions.opened = { photo = origins.take()?.bounds() }
+            show(ready(ScreenTestData.negar, ScreenTestData.elif), dark)
+            val name = compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).getBoundsInRoot()
+            compose.onNodeWithContentDescription(NEGAR, substring = true).performTouchInput {
+                val y = ((name.top + name.bottom) / 2).toPx()
+                swipe(Offset(centerX, y), Offset(centerX, y - height * 0.3f), durationMillis = 300)
+            }
+            compose.waitForIdle()
+            assertEquals("dark=$dark", listOf("details:${ScreenTestData.negar.id}"), actions.calls)
+            assertEquals(emptyList<Pair<String, SwipeAction>>(), actions.swipes)
+            assertEquals("dark=$dark", compose.onRoot().fetchSemanticsNode().boundsInWindow, photo)
+        }
+    }
+
+    @Test
+    fun draggedSidewaysAndLetGoEarlyTheCardStaysAndFurtherItIsThrown() {
+        show(ready(ScreenTestData.negar, ScreenTestData.elif))
+        val card = compose.onNodeWithContentDescription(NEGAR, substring = true)
+        fun drag(share: Float) = card.performTouchInput {
+            val from = Offset(centerX, height * 0.4f)
+            // Slow at the end: only how far it went counts.
+            swipe(from, from + Offset(width * share, 0f), durationMillis = 2_000)
+        }
+        drag(0.12f)
+        compose.waitForIdle()
+        assertEquals(emptyList<Pair<String, SwipeAction>>(), actions.swipes)
+        drag(-0.45f)
+        compose.waitForIdle()
+        assertEquals(listOf(ScreenTestData.negar.id to SwipeAction.Pass), actions.swipes)
+    }
+
+    /** A boost costs something: what it does is said first, and one that runs says how long it still does. */
+    @Test
+    fun theHeadersBoostAsksBeforeItSpendsOne() {
+        val some = Entitlements(quotas = Quotas(boosts = Quota(limit = 1, used = 0)))
+        show(ready(ScreenTestData.negar).copy(entitlements = some))
+        compose.onNodeWithContentDescription("Boost").performClick()
+        assertEquals(emptyList<String>(), actions.calls)
+        compose.onNode(hasText("Boost") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf("boost"), actions.calls)
+        // One runs: the button says its minutes, and a tap spends nothing.
+        show(ready(ScreenTestData.negar).copy(entitlements = some.copy(boostEndsAt = Instant.now().plusSeconds(12 * 60 + 30))))
+        compose.onNodeWithContentDescription("Boosted for 13 more minutes").performClick()
+        compose.onNodeWithText("Boosted for 13 more minutes").assertIsDisplayed()
+        assertEquals(listOf("boost"), actions.calls)
     }
 
     @Test
@@ -436,9 +529,15 @@ class DeckScreenTest {
         show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.BoostChoice, entitlements = Entitlements(wallet = Wallet(spotlight = 3))))
         compose.onNodeWithText("Boost or spotlight?").assertExists()
         compose.onNodeWithText("You have 3", substring = true).assertExists()
+        // The sheet goes down first, then what was chosen starts.
         compose.onNodeWithText("Spotlight").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("dismissSheet", "start:Spotlight"), actions.calls)
+        actions.calls.clear()
+        show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.BoostChoice, entitlements = Entitlements(wallet = Wallet(spotlight = 3))))
         compose.onNodeWithText("Boost").performClick()
-        assertEquals(listOf("start:Spotlight", "start:Boost"), actions.calls)
+        compose.waitForIdle()
+        assertEquals(listOf("dismissSheet", "start:Boost"), actions.calls)
     }
 
     @Test
@@ -448,31 +547,29 @@ class DeckScreenTest {
         compose.onNodeWithText("بوست یا نمایش ویژه؟").assertExists()
         compose.onNodeWithText("۳ تا داری", substring = true).assertExists()
         compose.onNodeWithText("نمایش ویژه").performClick()
-        assertEquals(listOf("start:Spotlight"), actions.calls)
+        compose.waitForIdle()
+        assertEquals(listOf("dismissSheet", "start:Spotlight"), actions.calls)
     }
 
     @Test
-    fun aTapOnTheNameLineUnderACardPhotoOpensTheProfile() {
-        // White draws the card mode: the name and the place under the photo are one button.
-        show(ready(ScreenTestData.negar, ScreenTestData.elif), dark = false)
-        compose.onNode(hasContentDescription("Open profile") and hasClickAction()).performClick()
-        assertTrue("details:bnegar2kq7xm4" in actions.calls)
-    }
-
-    @Test
-    fun theNameLineOnABleedPhotoOpensTheProfile() {
-        // Neon draws the name on the photo: the card's own node carries the click, named for TalkBack.
-        show(ready(ScreenTestData.negar, ScreenTestData.elif), dark = true)
-        val card = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27", substring = true)
-        card.assert(SemanticsMatcher("open labelled") { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Open profile" })
-        card.performSemanticsAction(SemanticsActions.OnClick)
-        assertTrue("details:bnegar2kq7xm4" in actions.calls)
+    fun theNameLineOnThePhotoOpensTheProfileInBothTemplates() {
+        for (dark in listOf(false, true)) {
+            actions.calls.clear()
+            show(ready(ScreenTestData.negar, ScreenTestData.elif), dark)
+            // The card's own node carries the click, named for TalkBack; a finger's tap on the name does the same.
+            val card = compose.onNodeWithContentDescription(NEGAR, substring = true)
+            card.assert(SemanticsMatcher("open labelled") { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Open profile" })
+            card.performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("\u2068Negar\u2069, ", useUnmergedTree = true).performTouchInput { click() }
+            compose.waitForIdle()
+            assertEquals(List(2) { "details:bnegar2kq7xm4" }, actions.calls)
+        }
     }
 
     @Test
     fun talkBackCanLikePassAndOpenWithoutSwiping() {
         show(ready(ScreenTestData.negar, ScreenTestData.elif))
-        val card = compose.onNodeWithContentDescription("\u2068Negar\u2069, 27", substring = true)
+        val card = compose.onNodeWithContentDescription(NEGAR, substring = true)
         card.performCustomAccessibilityActionWithLabel("Open profile")
         assertTrue("details:bnegar2kq7xm4" in actions.calls)
         card.performCustomAccessibilityActionWithLabel("Pass")
@@ -504,8 +601,41 @@ class DeckScreenTest {
         compose.onNodeWithContentDescription("Filters").performClick()
         // The deck can be asked again, and the boost the server suggests is there without widening anything.
         compose.onNodeWithText("Check again").performClick()
-        compose.onNodeWithText("Boost your profile").performClick()
+        compose.onNodeWithText("Boost").performClick()
         assertEquals(listOf("widenDistance", "filters", "retry", "boost"), actions.calls)
+    }
+
+    /** Asked for more, the page at the end waits for the answer itself: the button that asked is busy, and nothing dark flashes between. */
+    @Test
+    fun askedForMoreThePageAtTheEndStaysUntilSomeoneComes() {
+        val end = DeckUiState(deck = DeckState(status = DeckStatus.Exhausted), preferences = DiscoveryPreferences(maxDistanceKm = 50))
+        val asking = end.copy(deck = end.deck.copy(status = DeckStatus.Loading))
+        val busy = hasStateDescription("Loading")
+        for (dark in listOf(false, true)) {
+            show(end, dark)
+            behindBar.clear()
+            compose.onNodeWithText("Check again").performClick()
+            next(asking)
+            compose.onNodeWithText("You’ve seen everyone for now").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Loading").assertDoesNotExist()
+            compose.onNode(hasText("Check again") and busy).assertIsNotEnabled()
+            compose.onNode(hasText("Search up to 100 km") and busy).assertDoesNotExist()
+            // Nobody new: everything is where it was.
+            next(end)
+            compose.onNodeWithText("Check again").assertIsEnabled()
+            compose.onNode(busy).assertDoesNotExist()
+            // A wider search is asked for with the page's own button.
+            next(end.copy(saving = true))
+            compose.onNode(hasText("Search up to 100 km") and busy).assertIsNotEnabled()
+            next(asking)
+            compose.onNode(hasText("Search up to 100 km") and busy).assertIsNotEnabled()
+            assertEquals("dark=$dark", emptyList<Boolean>(), behindBar)
+            // Someone new: their card is there, and the page gone from under it.
+            next(ready(ScreenTestData.negar))
+            compose.onNodeWithContentDescription(NEGAR, substring = true).assertIsDisplayed()
+            compose.onNodeWithText("You’ve seen everyone for now").assertDoesNotExist()
+            assertEquals("dark=$dark", listOf(true), behindBar)
+        }
     }
 
     @Test
@@ -532,7 +662,7 @@ class DeckScreenTest {
             ),
         )
         compose.onNodeWithText("Boosted for 13 more minutes").assertIsDisplayed()
-        compose.onNodeWithText("Boost your profile").assertDoesNotExist()
+        compose.onNodeWithText("Boost").assertDoesNotExist()
     }
 
     @Test
@@ -544,7 +674,7 @@ class DeckScreenTest {
             ),
         )
         compose.onNodeWithText("Widen ages to 20–37").assertIsDisplayed()
-        compose.onNodeWithText("Boost your profile").assertDoesNotExist()
+        compose.onNodeWithText("Boost").assertDoesNotExist()
         compose.onNodeWithText("Check again").performClick()
         assertEquals(listOf("retry"), actions.calls)
     }
@@ -681,11 +811,16 @@ class DeckScreenTest {
 
     @Test
     fun theOpenProfilesButtonsActOnThatPerson() {
+        for (button in listOf("Like", "Pass")) {
+            actions.calls.clear()
+            show(ready(ScreenTestData.negar).copy(details = ScreenTestData.negar))
+            compose.onNode(hasContentDescription(button) and hasAnyAncestor(isDialog())).performClick()
+            assertEquals(listOf("fromDetails:$button"), actions.calls)
+        }
+        actions.calls.clear()
         show(ready(ScreenTestData.negar).copy(details = ScreenTestData.negar))
-        compose.onNode(hasContentDescription("Like") and hasAnyAncestor(isDialog())).performClick()
-        compose.onNode(hasContentDescription("Pass") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithContentDescription("Close").performClick()
-        assertEquals(listOf("fromDetails:Like", "fromDetails:Pass", "closeDetails"), actions.calls)
+        assertEquals(listOf("closeDetails"), actions.calls)
     }
 
     @Test
@@ -842,7 +977,7 @@ class DeckScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun withLargePersianTextTheCardsLineIsWholeToo() = lineIsWhole("\u2068Tehran\u2069، ۴ کیلومتر")
 
-    /** Card mode (white): the meta line under the photo is laid out whole, above the action row. */
+    /** The line under the name is laid out whole, above the action row. */
     private fun lineIsWhole(text: String) {
         show(ready(ScreenTestData.negar, ScreenTestData.elif))
         val line = compose.onNodeWithText(text, useUnmergedTree = true)
@@ -868,7 +1003,7 @@ class DeckScreenTest {
         // Reset clears it, and «Show me» sends the cleared filters.
         compose.onNodeWithText("Reset").performClick()
         compose.onNode(hasText("Height") and hasText("Any")).assertExists()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         assertEquals(emptyMap<String, List<Int>>(), actions.applied.single().filters)
     }
 
@@ -900,9 +1035,11 @@ class DeckScreenTest {
     fun theFiltersSheetShowsTheCurrentValues() {
         show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.Filters, preferences = DiscoveryPreferences(ageMin = 23, ageMax = 34, maxDistanceKm = 50)))
         compose.onNodeWithText("Up to 50 km").assertIsDisplayed()
-        compose.onNodeWithText("23 to 34").assertIsDisplayed()
+        // Each end of the ages rides over its own thumb.
+        compose.onNodeWithText("23").assertIsDisplayed()
+        compose.onNodeWithText("34").assertIsDisplayed()
         compose.onNodeWithText("Anywhere in the country").assertIsDisplayed()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         assertEquals(listOf("apply"), actions.calls)
         assertEquals(PreferencesPatch(), actions.applied.single())
     }
@@ -915,7 +1052,7 @@ class DeckScreenTest {
         compose.onNodeWithText("Last 3 days").performScrollTo().performClick()
         compose.onNode(hasText("Last 3 days") and isSelected()).assertExists()
         compose.onNode(hasText("Anyone") and isSelected()).assertDoesNotExist()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         assertEquals(PreferencesPatch(activeWithinDays = 3), actions.applied.single())
     }
 
@@ -955,7 +1092,7 @@ class DeckScreenTest {
         compose.onNodeWithText("Anywhere in Germany").assertIsDisplayed()
         compose.onNodeWithText("Reset").performClick()
         compose.onNodeWithText("Up to 50 km").assertIsDisplayed()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         val defaults = DiscoveryPreferences()
         assertEquals(
             PreferencesPatch(maxDistanceKm = defaults.maxDistanceKm, ageMin = defaults.ageMin, ageMax = defaults.ageMax, verifiedOnly = false),
@@ -971,7 +1108,7 @@ class DeckScreenTest {
         compose.onNodeWithText("Verified only").assertDoesNotExist()
         // Reset puts the stored true back to the default under the hood; still nothing about it is sent.
         compose.onNodeWithText("Reset").performClick()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         val defaults = DiscoveryPreferences()
         assertEquals(
             PreferencesPatch(maxDistanceKm = defaults.maxDistanceKm, ageMin = defaults.ageMin, ageMax = defaults.ageMax),
@@ -984,7 +1121,7 @@ class DeckScreenTest {
         shownVerification = true
         show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.Filters, preferences = DiscoveryPreferences(ageMin = 23, ageMax = 34, maxDistanceKm = 50)))
         compose.onNodeWithText("Verified only").performScrollTo().performClick()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         assertEquals(PreferencesPatch(verifiedOnly = true), actions.applied.single())
     }
 
@@ -1013,7 +1150,7 @@ class DeckScreenTest {
             .performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitForIdle()
         compose.onNode(hasText("Looking for") and hasText("Something serious")).assertExists()
-        compose.onNodeWithText("Show me").performScrollTo().performClick()
+        compose.onNodeWithText("Show me").assertIsDisplayed().performClick()
         assertEquals(listOf("apply"), actions.calls)
         assertEquals(PreferencesPatch(intents = listOf(Intention.Serious)), actions.applied.single())
     }
@@ -1033,5 +1170,12 @@ class DeckScreenTest {
     fun turkishToo() {
         show(DeckUiState(deck = DeckState(status = DeckStatus.Offline)))
         compose.onNodeWithText("İnternet yok.").assertIsDisplayed()
+    }
+
+    private companion object {
+        /** What TalkBack says of Negar first, then the parts of the rest. */
+        const val NEGAR = "\u2068Negar\u2069, 27. Verified. Online. Likes you"
+        const val NEARBY = "\u2068Tehran\u2069, 4 km"
+        const val SHORT = "Something serious, 168 cm"
     }
 }

@@ -38,7 +38,7 @@
     <string name="deck_boost_none">بوستی برات نمونده.</string>
     <string name="deck_boost_choice_title">بوست یا نمایش ویژه؟</string>
     <string name="deck_boost_choice_boost">بوست</string>
-    <string name="deck_boost_choice_boost_line">نیم ساعت آدم‌های بیشتری در نزدیکی‌ات می‌بیننت.</string>
+    <string name="deck_boost_choice_boost_line">تا نیم ساعت، آدم‌های بیشتری دور و برت می‌بیننت.</string>
     <string name="deck_boost_choice_spotlight">نمایش ویژه</string>
     <string name="deck_boost_choice_spotlight_line">نیم ساعت اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.</string>
     <string name="deck_spotlight_active">نمایش ویژه‌ت تا %1$s دقیقه‌ی دیگه روشنه</string>
@@ -74,6 +74,7 @@
     <string name="like_item_photo_title">لایک عکس %1$s</string>
     <string name="like_item_prompt_title">لایک جواب %1$s</string>
     <string name="like_item_comment_label">یادداشت (اختیاری)</string>
+    <string name="like_item_comment_hint">مثلاً: این‌جا کجاست؟</string>
     <string name="like_item_counter">%1$s / %2$s</string>
     <string name="like_item_send">لایک رو بفرست</string>
     <string name="like_item_super">سوپرلایک بفرست، %1$s تا داری</string>
@@ -150,7 +151,7 @@
 
     <!-- Filters -->
     <string name="filters_title">فیلترها</string>
-    <string name="filters_reset">پیش‌فرض</string>
+    <string name="filters_reset">از اول</string>
     <string name="filters_distance">فاصله</string>
     <string name="filters_distance_value">تا %1$s کیلومتر</string>
     <string name="filters_distance_value_mi">تا %1$s مایل</string>
@@ -295,4 +296,6 @@
     <string name="birthday_today_long">امروز تولدشه! 🎂</string>
     <string name="birthday_congratulate">تبریک بگو</string>
     <string name="birthday_wish">تولدت مبارک! 🎉</string>
+    <string name="deck_fact_both">هر دو %1$s</string>
+    <string name="deck_exhausted_body">آدم تازه‌ای بیاد، همین‌جا می‌بینیش.</string>
 </resources>
