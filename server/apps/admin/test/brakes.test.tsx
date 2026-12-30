@@ -142,6 +142,9 @@ describe('the brakes', () => {
     await waitFor(() => expect(isShut('app.closed')).toBe(true));
     expect(api.of('POST /v1/admin/brakes/close').map((call) => call.body)).toEqual([{ ids: ['app.closed'], for: 'hour', message: { fa: 'تا یک ساعت دیگر برمی‌گردیم' } }]);
     expect(lead()).toBe('The whole app is closed now.');
+    // What it says to people stands here for as long; who is in the app does not.
+    expect(row('app.closed').textContent).toContain('People read this now: “تا یک ساعت دیگر برمی‌گردیم”');
+    expect(row('app.closed').textContent).not.toContain('in the app right now');
     fireEvent.click(await inRow('app.closed').findByRole('button', { name: 'Keep closed longer: The whole app' }));
     const again = within(await screen.findByRole('dialog', { name: 'How long does “The whole app” stay closed?' }));
     expect(again.getByRole<HTMLTextAreaElement>('textbox').value).toBe('تا یک ساعت دیگر برمی‌گردیم');

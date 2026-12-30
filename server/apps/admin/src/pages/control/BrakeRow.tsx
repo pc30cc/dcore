@@ -76,7 +76,7 @@ export function BrakeRow({
           )}
         </div>
         <p className={cn('text-[0.8125rem] leading-[1.7] text-pretty', shut ? 'text-secondary-foreground' : 'text-muted-foreground')}>{brakeAbout(t, id)}</p>
-        {note && !shut && <p className="text-[0.8125rem] leading-[1.7] font-medium text-secondary-foreground">{note}</p>}
+        {note && <p className="line-clamp-3 text-[0.8125rem] leading-[1.7] font-medium text-secondary-foreground">{note}</p>}
         {shut && since !== null && (
           <p className="text-[0.8125rem] leading-[1.7] text-secondary-foreground">
             <Worded

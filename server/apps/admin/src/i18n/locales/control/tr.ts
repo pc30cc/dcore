@@ -179,6 +179,7 @@ export const tr = {
   'brakes.codes.link': 'Hangi numaralara kod gitsin',
   'brakes.message': 'İnsanların okuyacağı Farsça mesaj (isteğe bağlı)',
   'brakes.message.hint': 'Boş kalırsa uygulama kendi cümlesini gösterir.',
+  'brakes.message.now': 'İnsanlar şu anda bunu okuyor: “{text}”',
   'brakes.keep': 'Kapalı kalsın',
   'brakes.busy': 'Kapatılıyor…',
   'brakes.done.closed': 'Kapatıldı: {name}.',

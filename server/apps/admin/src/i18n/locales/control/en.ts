@@ -177,6 +177,7 @@ export const en = {
   'brakes.codes.link': 'Which numbers get a code',
   'brakes.message': 'What people read, in Persian (optional)',
   'brakes.message.hint': 'Left empty, the app says its own sentence.',
+  'brakes.message.now': 'People read this now: “{text}”',
   'brakes.keep': 'Keep it closed',
   'brakes.busy': 'Closing…',
   'brakes.done.closed': 'Closed: {name}.',

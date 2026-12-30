@@ -179,6 +179,7 @@ export const fa = {
   'brakes.codes.link': 'به کدام شماره‌ها کد برود',
   'brakes.message': 'پیامی که مردم می‌بینند (اختیاری)',
   'brakes.message.hint': 'خالی که بماند، اپ جمله‌ی خودش را نشان می‌دهد.',
+  'brakes.message.now': 'مردم الان این را می‌خوانند: «{text}»',
   'brakes.keep': 'بسته بماند',
   'brakes.busy': 'در حال بستن…',
   'brakes.done.closed': '{name} بسته شد.',

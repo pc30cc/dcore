@@ -92,6 +92,9 @@ export function BrakesPage() {
   };
 
   const closed = [...shut.keys()];
+  const words = list?.message.fa;
+  /** Whom closing the app would meet; while it is closed, what they read. */
+  const about = shut.has(WHOLE) ? (words ? t('brakes.message.now', { text: words }) : undefined) : online ? t('brakes.online', { n: formatNumber(online, locale) }) : undefined;
   const lead = shut.has(WHOLE) ? t('brakes.lead.app') : closed.length === 0 ? t('brakes.lead.open') : closed.length <= 2 ? t('brakes.lead.names', { name: namesOf(closed)(t, locale) }) : t('brakes.lead.closed', { n: closed.length });
 
   return (
@@ -109,7 +112,7 @@ export function BrakesPage() {
         <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>
-          <Group label={controlTitle(t, WHOLE)}>{row(WHOLE, online ? t('brakes.online', { n: formatNumber(online, locale) }) : undefined)}</Group>
+          <Group label={controlTitle(t, WHOLE)}>{row(WHOLE, about)}</Group>
           <div className="grid grid-cols-1 items-start gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
             <Group title={t('brakes.group.people')}>{PEOPLE.map((id) => row(id))}</Group>
             <div className="grid min-w-0 gap-4 sm:gap-5">
