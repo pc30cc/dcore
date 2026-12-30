@@ -6,7 +6,6 @@ import app.core.feature.hide.HideApi.Companion.offline
 import app.core.feature.hide.HideApi.Companion.refusal
 import app.core.model.Id
 import app.core.model.ProblemCodes
-import app.core.net.ApiError
 import app.core.storage.MemorySecretStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
