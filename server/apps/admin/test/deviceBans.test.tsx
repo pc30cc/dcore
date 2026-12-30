@@ -2,15 +2,19 @@ import type { AdminDeviceBan } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { banCauses, fullNumber } from '../src/lib/deviceBans';
 import { page, person } from './moderationFixtures';
 import { SARA, detail } from './userFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
 
 const writer = adminWith(['moderation.read', 'moderation.device_bans'], ['moderator']);
 const readOnly = adminWith(['moderation.read'], ['support']);
-/** Reads people too: the dialog shows who a public id names before banning. */
+/** Reads people too: they are found by name, and their page is a press away. */
 const peopleWriter = adminWith(['users.read', 'moderation.read', 'moderation.device_bans'], ['moderator']);
+const owner = adminWith(['moderation.read', 'moderation.device_bans', 'moderation.device_bans_auto'], ['superadmin']);
 const PHONE_FORMAT = 'Write the number with its country code, like +44 7700 900123.';
+
+const NINA = person(1, 'Nina');
 
 function ban(id: string, overrides: Partial<AdminDeviceBan> = {}): AdminDeviceBan {
   return {
@@ -22,21 +26,28 @@ function ban(id: string, overrides: Partial<AdminDeviceBan> = {}): AdminDeviceBa
     createdBy: { id: '4', displayName: 'Mina Mod' },
     expiresAt: null,
     active: true,
-    user: person(1, 'Banned Person'),
+    user: NINA,
     actionId: '55',
     ...overrides,
   };
 }
 
+/** One person's phones and number, closed by one decision. */
+const NINAS = [ban('11'), ban('10', { store: 'play' }), ban('9', { kind: 'phone', store: null })];
+/** A number an admin typed: nobody is known by it. */
+const TYPED = ban('8', { kind: 'phone', store: null, user: null, actionId: null, reason: 'Many accounts', expiresAt: '2027-01-08T10:00:00.000Z' });
+/** What the server closed by itself at a sign-up under 18: a phone and a number, at one moment. */
+const UNDER_AGE = (['device', 'phone'] as const).map((kind, i) =>
+  ban(String(7 - i), { kind, store: kind === 'device' ? 'play' : null, user: null, actionId: null, createdBy: null, reason: 'under_age', createdAt: '2026-11-18T10:00:00.000Z', expiresAt: '2027-11-18T10:00:00.000Z' }),
+);
+const OVER = ban('5', { kind: 'phone', store: null, user: null, actionId: null, reason: 'Calls at night', createdAt: '2026-10-01T10:00:00.000Z', expiresAt: '2026-11-01T10:00:00.000Z', active: false });
+
 function bansApi(extra: Record<string, Parameters<typeof fakeApi>[0][string]> = {}) {
   return fakeApi({
-    'GET /v1/admin/device-bans': (call) =>
-      call.query['kind'] === 'phone'
-        ? page([ban('7', { kind: 'phone', store: null, user: null, actionId: null, createdBy: null, reason: 'Under 18', expiresAt: '2026-01-01T00:00:00.000Z', active: false })])
-        : page([ban('9'), ban('7', { kind: 'phone', store: null, user: null, actionId: null, createdBy: null, reason: 'Under 18', expiresAt: '2026-01-01T00:00:00.000Z', active: false })]),
-    'POST /v1/admin/device-bans/search': () => ({ items: [ban('12', { kind: 'phone', store: null, reason: 'Typed number' })] }),
+    'GET /v1/admin/device-bans': () => page([...NINAS, TYPED, ...UNDER_AGE, OVER]),
+    'POST /v1/admin/device-bans/search': () => ({ items: [ban('12', { kind: 'phone', store: null, reason: 'Found by its number' })] }),
     'POST /v1/admin/device-bans': () => [201, { items: [ban('13')] }],
-    'DELETE /v1/admin/device-bans/9': () => undefined,
+    'POST /v1/admin/device-bans/open': (call) => ({ opened: (call.body as { ids: string[] }).ids }),
     ...extra,
   });
 }
@@ -46,237 +57,301 @@ beforeEach(() => {
   signInAs(writer);
 });
 
-describe('the device bans page', () => {
-  it('lists bans with their kind, store, person, reason, author and end', async () => {
-    renderPanel('/moderation/device-bans', bansApi());
-    expect(await screen.findByRole('heading', { name: 'Device bans' })).toBeTruthy();
-    const rows = (await screen.findAllByRole('row')).slice(1);
-    expect(within(rows[0]!).getByText('Device')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Cafe Bazaar')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Banned Person')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Ban evasion ring')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Mina Mod')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Permanent')).toBeTruthy();
-    expect(within(rows[0]!).getByText('Active')).toBeTruthy();
-    expect(within(rows[1]!).getByText('Phone number')).toBeTruthy();
-    expect(within(rows[1]!).getByText('Automatic')).toBeTruthy();
-    expect(within(rows[1]!).getByText('Expired')).toBeTruthy();
+/** The rows of the list, as they are read. */
+async function rows(): Promise<HTMLElement[]> {
+  const read = () => screen.getAllByRole('listitem').filter((item) => /^(Blocked|Was blocked):/.test(item.textContent ?? ''));
+  await waitFor(() => expect(read()).not.toHaveLength(0));
+  return read();
+}
+const box = () => within(screen.getByRole('search')).getByRole<HTMLInputElement>('textbox', { name: 'Phone number' });
+
+describe('blocked numbers and phones', () => {
+  it('has a row for each decision: whose and what, why, since when, until when and by whom', async () => {
+    const api = bansApi();
+    renderPanel('/moderation/device-bans', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Blocked numbers and phones' })).toBeTruthy();
+    const [ninas, typed, young, over, ...rest] = await rows();
+    expect(rest).toHaveLength(0);
+    // Three bans of one decision are one row, and two phones are "phone".
+    expect(ninas!.textContent).toContain('Blocked: Nina’s phone and phone number.');
+    expect(ninas!.textContent).toContain('Ban evasion ring');
+    expect(ninas!.textContent).toMatch(/Since Nov 20, 2026, for good.*Blocked by Mina Mod/);
+    expect(typed!.textContent).toContain('Blocked: a phone number.');
+    expect(typed!.textContent).toContain('From Nov 20, 2026 to Jan 8, 2027');
+    expect(young!.textContent).toContain('Blocked: a phone and a phone number.');
+    expect(young!.textContent).toContain('Under 18 at sign-up');
+    expect(young!.textContent).toContain('Blocked automatically');
+    expect(over!.textContent).toContain('Was blocked: a phone number.');
+    expect(api.of('GET /v1/admin/device-bans')[0]?.query).toEqual({ limit: '50' });
   });
 
-  it('filters by kind in the address, and looks a number up without putting it in the address', async () => {
+  it('keeps what is over without a way to open it, and what the server closed by itself for the owner', async () => {
+    const first = renderPanel('/moderation/device-bans', bansApi());
+    const [ninas, typed, young, over] = await rows();
+    expect(within(ninas!).getByRole('button', { name: 'Unblock' })).toBeTruthy();
+    expect(within(typed!).getByRole('button', { name: 'Unblock' })).toBeTruthy();
+    expect(within(young!).queryByRole('button')).toBeNull();
+    expect(young!.textContent).toContain('Only the owner can unblock it');
+    expect(within(over!).queryByRole('button')).toBeNull();
+    first.unmount();
+
+    signInAs(owner);
+    renderPanel('/moderation/device-bans', bansApi());
+    const again = await rows();
+    expect(within(again[2]!).getByRole('button', { name: 'Unblock' })).toBeTruthy();
+    expect(again[2]!.textContent).not.toContain('Only the owner');
+    expect(within(again[3]!).queryByRole('button')).toBeNull();
+  });
+
+  it('leads to the person for a role that reads people', async () => {
+    signInAs(peopleWriter);
+    renderPanel('/moderation/device-bans', bansApi());
+    const [ninas, typed] = await rows();
+    expect(within(ninas!).getByRole('link', { name: 'See their page' }).getAttribute('href')).toBe(`/users/${NINA.id}`);
+    expect(within(typed!).queryByRole('link')).toBeNull();
+  });
+
+  it('shows a reader the list with nothing to change', async () => {
+    signInAs(readOnly);
+    renderPanel('/moderation/device-bans', bansApi());
+    for (const row of await rows()) expect(within(row).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Block a number or a phone' })).toBeNull();
+  });
+
+  it('keeps bans apart that another decision made: another record, another end, another moment', () => {
+    expect(banCauses([ban('3'), ban('2', { actionId: '56' }), ban('1', { expiresAt: '2027-01-01T00:00:00.000Z' })])).toHaveLength(3);
+    const alone = (id: string, createdAt: string) => ban(id, { user: null, actionId: null, kind: 'phone', store: null, createdAt });
+    expect(banCauses([alone('3', '2026-11-20T10:00:00.000Z'), alone('2', '2026-11-20T10:00:01.000Z')])).toHaveLength(2);
+  });
+});
+
+describe('opening it again', () => {
+  it('opens all of it in one press, only with a reason', async () => {
+    const api = bansApi();
+    const user = userEvent.setup();
+    renderPanel('/moderation/device-bans', api);
+    await user.click(within((await rows())[0]!).getByRole('button', { name: 'Unblock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Unblock this?' });
+    expect(dialog.textContent).toContain('it can be used to sign in');
+    await user.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    expect(await within(dialog).findByText('Required.')).toBeTruthy();
+    expect(api.of('POST /v1/admin/device-bans/open')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText('Why is it unblocked?'), ' It was her sister. ');
+    await user.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/device-bans/open')).toHaveLength(1));
+    expect(api.of('POST /v1/admin/device-bans/open')[0]?.body).toEqual({ ids: ['11', '10', '9'], reason: 'It was her sister.' });
+    expect(await screen.findByText('Unblocked.')).toBeTruthy();
+    await waitFor(() => expect(api.of('GET /v1/admin/device-bans').length).toBeGreaterThan(1));
+  });
+
+  it('opens only what is ticked, and nothing when nothing is', async () => {
+    const api = bansApi();
+    const user = userEvent.setup();
+    renderPanel('/moderation/device-bans', api);
+    await user.click(within((await rows())[0]!).getByRole('button', { name: 'Unblock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Unblock this?' });
+    await user.type(within(dialog).getByLabelText('Why is it unblocked?'), 'Number sold.');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Phone' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Phone number' }));
+    const error = await within(dialog).findByText('Choose at least one.');
+    expect(within(dialog).getByRole('group', { name: 'Which ones?' }).getAttribute('aria-describedby')).toBe(error.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    expect(api.of('POST /v1/admin/device-bans/open')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Phone number' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/device-bans/open')).toHaveLength(1));
+    expect(api.of('POST /v1/admin/device-bans/open')[0]?.body).toEqual({ ids: ['9'], reason: 'Number sold.' });
+  });
+
+  it('asks for no choice where there is only one thing', async () => {
+    const user = userEvent.setup();
+    renderPanel('/moderation/device-bans', bansApi());
+    await user.click(within((await rows())[1]!).getByRole('button', { name: 'Unblock' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('checkbox')).toBeNull();
+  });
+});
+
+describe('looking a number up', () => {
+  it('takes it the way it is said, never into an address, and shows what is blocked of it', async () => {
     const api = bansApi();
     const user = userEvent.setup();
     const { router } = renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'phone');
-    await waitFor(() => expect(router.state.location.search).toBe('?kind=phone'));
-    await waitFor(() => expect(api.of('GET /v1/admin/device-bans').at(-1)?.query).toEqual({ kind: 'phone', limit: '50' }));
-    await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '+989121234567{Enter}');
-    expect(await screen.findByText('Typed number')).toBeTruthy();
+    await rows();
+    await user.type(box(), '۰۹۱۲ ۱۲۳ ۴۵۶۷{Enter}');
+    expect(await screen.findByText('Found by its number')).toBeTruthy();
+    expect(await rows()).toHaveLength(1);
     expect(api.of('POST /v1/admin/device-bans/search')[0]?.body).toEqual({ phone: '+989121234567' });
-    expect(router.state.location.search).not.toContain('98912');
-    expect(router.state.location.pathname).not.toContain('98912');
+    expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/moderation/device-bans');
     await user.click(screen.getByRole('button', { name: 'Clear the number' }));
-    expect(screen.queryByText('Typed number')).toBeNull();
+    expect(screen.queryByText('Found by its number')).toBeNull();
+    expect(await rows()).toHaveLength(4);
   });
 
-  it('says when a number is not one', async () => {
+  it.each([
+    ['0912 123 4567', '+989121234567'],
+    ['۰۹۱۲۱۲۳۴۵۶۷', '+989121234567'],
+    ['+98 912 123 4567', '+98 912 123 4567'],
+    // Not eleven digits, or another country's way: as it was typed.
+    ['0912 123', '0912 123'],
+    ['0532 123 45 67', '0532 123 45 67'],
+  ])('reads «%s» as %s', (typed, sent) => {
+    expect(fullNumber(typed)).toBe(sent);
+  });
+
+  it('says when a number is not one, by the field; one without its country code costs no lookup', async () => {
     const api = bansApi({ 'POST /v1/admin/device-bans/search': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/phone', code: 'phone_invalid', message: 'x' }] }) });
     const user = userEvent.setup();
     renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    const input = screen.getByRole('textbox', { name: 'Phone number' });
-    await user.type(input, '12{Enter}');
+    await rows();
+    await user.type(box(), '0532 123 45 67{Enter}');
     const message = await screen.findByText(PHONE_FORMAT);
-    // The reason is read with the field.
-    expect(input.getAttribute('aria-describedby')).toBe(message.id);
-    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(box().getAttribute('aria-describedby')).toBe(message.id);
+    expect(box().getAttribute('aria-invalid')).toBe('true');
+    expect(api.of('POST /v1/admin/device-bans/search')).toHaveLength(0);
+    await user.clear(box());
+    await user.type(box(), '12{Enter}');
+    expect(await screen.findByText(PHONE_FORMAT)).toBeTruthy();
     expect(api.of('POST /v1/admin/device-bans/search')).toHaveLength(1);
   });
 
-  it('asks for the country code of a number written the local way, without a lookup', async () => {
-    const api = bansApi();
+  it('says a number is not blocked, and offers to block that very number', async () => {
+    const api = bansApi({ 'POST /v1/admin/device-bans/search': () => ({ items: [] }) });
     const user = userEvent.setup();
     renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '0912 123 4567{Enter}');
-    expect(await screen.findByText(PHONE_FORMAT)).toBeTruthy();
-    await user.clear(screen.getByRole('textbox', { name: 'Phone number' }));
-    await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '۰۹۱۲۱۲۳۴۵۶۷{Enter}');
-    expect(await screen.findByText(PHONE_FORMAT)).toBeTruthy();
-    expect(api.of('POST /v1/admin/device-bans/search')).toHaveLength(0);
-  });
-
-  it('puts the search icon on the side the number is written from, in Persian too', async () => {
-    renderPanel('/moderation/device-bans', bansApi(), { locale: 'fa' });
-    const input = await screen.findByRole('textbox', { name: 'شماره تلفن' });
-    expect(input.getAttribute('dir')).toBe('ltr');
-    expect(input.className).toContain('pl-9');
-    expect(input.parentElement?.querySelector('svg')?.getAttribute('class')).toContain('left-3');
-  });
-
-  it('shows the whole list again after a new ban made while a lookup was shown', async () => {
-    const api = bansApi();
-    const user = userEvent.setup();
-    renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '+989121234567{Enter}');
-    expect(await screen.findByText('Typed number')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'New ban' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New ban' });
-    await user.click(within(dialog).getByRole('radio', { name: 'A phone number' }));
-    await user.type(within(dialog).getByLabelText('Phone number'), '+989121234567');
-    await user.type(within(dialog).getByLabelText('Reason'), 'Same number');
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
-    await waitFor(() => expect(screen.queryByText('Typed number')).toBeNull());
-    expect(await screen.findByText('Ban evasion ring')).toBeTruthy();
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Phone number' }).value).toBe('');
-  });
-
-  it('shows who a public id names before banning them, and bans no one it does not name', async () => {
-    signInAs(peopleWriter);
-    const api = bansApi({
-      [`GET /v1/admin/users/${SARA}`]: () => detail(),
-      'GET /v1/admin/users/nobodyaaaaaaa': () => problem(404, 'not_found'),
-    });
-    const user = userEvent.setup();
-    renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.click(screen.getByRole('button', { name: 'New ban' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New ban' });
-    const submit = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Ban' });
-    await user.type(within(dialog).getByLabelText('Public ID'), 'nobodyaaaaaaa');
-    expect(await within(dialog).findByText('No such person.')).toBeTruthy();
-    expect(submit.disabled).toBe(true);
-    await user.clear(within(dialog).getByLabelText('Public ID'));
-    await user.type(within(dialog).getByLabelText('Public ID'), SARA);
-    expect(await within(dialog).findByText('Sara Ahmadi')).toBeTruthy();
-    expect(submit.disabled).toBe(false);
-    await user.type(within(dialog).getByLabelText('Reason'), 'Ban evasion');
-    await user.click(submit);
+    await rows();
+    await user.type(box(), '09121234567{Enter}');
+    expect(await screen.findByText('This number is not blocked')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Block a number or a phone' });
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Phone number').value).toBe('09121234567');
+    await user.type(within(dialog).getByLabelText('Why?'), 'Calls at night');
+    await user.click(within(dialog).getByRole('button', { name: 'Block' }));
     await waitFor(() => expect(api.of('POST /v1/admin/device-bans')).toHaveLength(1));
-    expect(api.of('POST /v1/admin/device-bans')[0]?.body).toMatchObject({ from: 'user', user: SARA });
+    expect(api.of('POST /v1/admin/device-bans')[0]?.body).toEqual({ from: 'phone', phone: '+989121234567', reason: 'Calls at night' });
+    // The whole list again, and an empty box.
+    expect(await rows()).toHaveLength(4);
+    expect(box().value).toBe('');
   });
 
-  it('moves the choice of what to ban by with the arrow keys (one tab stop), and links the kinds error', async () => {
-    const api = bansApi();
-    const user = userEvent.setup();
-    renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.click(screen.getByRole('button', { name: 'New ban' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New ban' });
-    const person = within(dialog).getByRole('radio', { name: 'A person' });
-    const phone = within(dialog).getByRole('radio', { name: 'A phone number' });
-    expect([person.tabIndex, phone.tabIndex]).toEqual([0, -1]);
-    person.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(phone.getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(phone);
-    expect([person.tabIndex, phone.tabIndex]).toEqual([-1, 0]);
-    await user.keyboard('{Home}');
-    expect(person.getAttribute('aria-checked')).toBe('true');
-    for (const kind of ['Device', 'Phone number', 'Google account']) await user.click(within(dialog).getByRole('checkbox', { name: kind }));
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
-    const error = await within(dialog).findByText('Choose at least one.');
-    expect(within(dialog).getByRole('group', { name: 'What to ban' }).getAttribute('aria-describedby')).toBe(error.id);
-  });
-
-  it('takes the end day in the Persian calendar and shows it in full', async () => {
-    const user = userEvent.setup();
+  it('lies like every other search in a right-to-left page, with the digits left to right', async () => {
     renderPanel('/moderation/device-bans', bansApi(), { locale: 'fa' });
-    await user.click(await screen.findByRole('button', { name: 'مسدودسازی جدید' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مسدودسازی جدید' });
-    expect(within(dialog).getByRole('button', { name: 'مسدودسازی' })).toBeTruthy();
-    await user.selectOptions(within(dialog).getByLabelText('پایان'), 'date');
-    await user.type(within(dialog).getByLabelText('تاریخ'), '۱۴۰۶/۰۱/۰۱');
-    expect(await within(dialog).findByText('یکشنبه، ۱ فروردین ۱۴۰۶')).toBeTruthy();
+    const input = await screen.findByRole('textbox', { name: 'شماره‌ی تلفن' });
+    expect(input.getAttribute('dir')).toBe('ltr');
+    expect(input.className).toContain('rtl:text-right');
+    expect(input.parentElement?.querySelector('svg')?.getAttribute('class')).toContain('start-3.5');
   });
+});
 
-  it('bans what a person signs in with: nothing is sent before confirming, then the exact body', async () => {
-    const api = bansApi();
+describe('blocking', () => {
+  async function opened(api: ReturnType<typeof bansApi>) {
     const user = userEvent.setup();
     renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.click(screen.getByRole('button', { name: 'New ban' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New ban' });
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
-    expect(await within(dialog).findByText('Write a public ID (13 characters).')).toBeTruthy();
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'Block a number or a phone' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Block a number or a phone' });
+    return { user, dialog, press: () => user.click(within(dialog).getByRole('button', { name: 'Block' })) };
+  }
+
+  it('finds the person by name, then asks which of theirs and until when', async () => {
+    signInAs(peopleWriter);
+    const api = bansApi({ 'POST /v1/admin/users/search': () => ({ items: [NINA] }) });
+    const { user, dialog, press } = await opened(api);
+    // Nothing of theirs to choose before somebody is.
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    await press();
+    expect(await within(dialog).findByText('Choose somebody.')).toBeTruthy();
+    expect(within(dialog).getByText('Required.')).toBeTruthy();
     expect(api.of('POST /v1/admin/device-bans')).toHaveLength(0);
-    await user.type(within(dialog).getByLabelText('Public ID'), 'userbaaaaaaaa');
+    await user.type(within(dialog).getByLabelText('Who?'), 'Nin');
+    await user.click(await within(dialog).findByRole('button', { name: 'Nina' }));
     await user.click(within(dialog).getByRole('checkbox', { name: 'Google account' }));
-    await user.selectOptions(within(dialog).getByLabelText('Expires'), '30d');
-    await user.type(within(dialog).getByLabelText('Reason'), 'Ban evasion');
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
+    await user.click(within(dialog).getByRole('radio', { name: '30 days' }));
+    await user.type(within(dialog).getByLabelText('Why?'), 'Ban evasion');
+    await press();
     await waitFor(() => expect(api.of('POST /v1/admin/device-bans')).toHaveLength(1));
     const body = api.of('POST /v1/admin/device-bans')[0]?.body as Record<string, unknown>;
-    expect(body).toMatchObject({ from: 'user', user: 'userbaaaaaaaa', kinds: ['device', 'phone'], reason: 'Ban evasion' });
-    expect(Date.parse(String(body['expiresAt'])) - Date.now()).toBeGreaterThan(29 * 86_400_000);
-    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(body).toMatchObject({ from: 'user', user: NINA.id, kinds: ['device', 'phone'], reason: 'Ban evasion' });
+    const days = (Date.parse(String(body['expiresAt'])) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThanOrEqual(30);
+    expect(await screen.findByText('Blocked.')).toBeTruthy();
   });
 
-  it('bans a typed number, and shows the API’s refusals at their fields', async () => {
+  it('shows whom a typed ID names before anything of theirs is blocked, and blocks nobody it does not name', async () => {
+    signInAs(peopleWriter);
+    const api = bansApi({ [`GET /v1/admin/users/${SARA}`]: () => detail(), 'GET /v1/admin/users/nobodyaaaaaaa': () => problem(404, 'not_found') });
+    const { user, dialog, press } = await opened(api);
+    await user.type(within(dialog).getByLabelText('Why?'), 'Ban evasion');
+    await user.type(within(dialog).getByLabelText('Who?'), 'nobodyaaaaaaa');
+    expect(await within(dialog).findByText('Nobody has this ID.')).toBeTruthy();
+    await press();
+    expect(api.of('POST /v1/admin/device-bans')).toHaveLength(0);
+    await user.clear(within(dialog).getByLabelText('Who?'));
+    await user.type(within(dialog).getByLabelText('Who?'), SARA);
+    expect(await within(dialog).findByText('Sara Ahmadi')).toBeTruthy();
+    await press();
+    await waitFor(() => expect(api.of('POST /v1/admin/device-bans')).toHaveLength(1));
+    // For good, and all three, unless something else is chosen.
+    expect(api.of('POST /v1/admin/device-bans')[0]?.body).toEqual({ from: 'user', user: SARA, kinds: ['device', 'phone', 'google'], reason: 'Ban evasion' });
+  });
+
+  it('shows the API’s refusals at their fields, and keeps what was written', async () => {
     let answer: unknown = problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/phone', code: 'phone_invalid', message: 'x' }] });
     const api = bansApi({ 'POST /v1/admin/device-bans': () => answer });
-    const user = userEvent.setup();
-    renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.click(screen.getByRole('button', { name: 'New ban' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New ban' });
-    await user.click(within(dialog).getByRole('radio', { name: 'A phone number' }));
-    expect(within(dialog).getByLabelText('Phone number').getAttribute('placeholder')).toBe('+44 7700 900123');
-    // The local way is refused in the dialog, before anything is sent.
-    await user.type(within(dialog).getByLabelText('Phone number'), '0912 123 4567');
-    await user.type(within(dialog).getByLabelText('Reason'), 'Reported many times');
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
+    const { user, dialog, press } = await opened(api);
+    await user.click(within(dialog).getByRole('radio', { name: 'A number alone' }));
+    await user.type(within(dialog).getByLabelText('Why?'), 'Reported many times');
+    // Without its country code it is refused here, before anything is sent.
+    await user.type(within(dialog).getByLabelText('Phone number'), '0532 123 45 67');
+    await press();
     expect(await within(dialog).findByText(PHONE_FORMAT)).toBeTruthy();
     expect(api.of('POST /v1/admin/device-bans')).toHaveLength(0);
     await user.clear(within(dialog).getByLabelText('Phone number'));
     await user.type(within(dialog).getByLabelText('Phone number'), '+98 21 1234');
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
+    await press();
     await waitFor(() => expect(api.of('POST /v1/admin/device-bans')).toHaveLength(1));
     expect(await within(dialog).findByText(PHONE_FORMAT)).toBeTruthy();
-    expect(api.of('POST /v1/admin/device-bans')[0]?.body).toEqual({ from: 'phone', phone: '+98 21 1234', reason: 'Reported many times' });
+    expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Why?').value).toBe('Reported many times');
+
     answer = problem(404, 'not_found');
-    await user.click(within(dialog).getByRole('radio', { name: 'A person' }));
-    await user.type(within(dialog).getByLabelText('Public ID'), 'usernobodyaaa');
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Of a person' }));
+    await user.type(within(dialog).getByLabelText('Who?'), 'usernobodyaaa');
+    await press();
     expect(await within(dialog).findByText('No such person.')).toBeTruthy();
     answer = problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/kinds', code: 'nothing_to_ban', message: 'x' }] });
-    await user.click(within(dialog).getByRole('button', { name: 'Ban' }));
-    expect(await within(dialog).findByText('This person has nothing of these kinds to ban.')).toBeTruthy();
+    await press();
+    expect(await within(dialog).findByText('This person has none of these.')).toBeTruthy();
+    for (const kind of ['Phone', 'Phone number', 'Google account']) await user.click(within(dialog).getByRole('checkbox', { name: kind }));
+    await press();
+    expect(await within(dialog).findByText('Choose at least one.')).toBeTruthy();
+    expect(api.of('POST /v1/admin/device-bans')).toHaveLength(3);
   });
 
-  it('removes a ban after confirming; a reader sees no way to change anything', async () => {
-    const api = bansApi();
+  it('takes the last day in the Persian calendar and shows it in full', async () => {
     const user = userEvent.setup();
-    renderPanel('/moderation/device-bans', api);
-    await screen.findByText('Banned Person');
-    await user.click(screen.getByRole('button', { name: 'Actions for Device · Banned Person' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Remove this ban?' });
-    expect(within(confirm).getByText('Ban evasion ring')).toBeTruthy();
-    expect(api.of('DELETE /v1/admin/device-bans/9')).toHaveLength(0);
-    // A removal says why (kept in its audit row): nothing to send before.
-    expect(within(confirm).getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
-    await user.type(within(confirm).getByLabelText('Reason'), 'Entered by mistake.');
-    await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(api.of('DELETE /v1/admin/device-bans/9')).toHaveLength(1));
-    expect(api.of('DELETE /v1/admin/device-bans/9')[0]?.body).toEqual({ reason: 'Entered by mistake.' });
-    expect(await screen.findByText('Removed.')).toBeTruthy();
+    renderPanel('/moderation/device-bans', bansApi(), { locale: 'fa' });
+    await user.click(await screen.findByRole('button', { name: 'مسدود کردن شماره یا گوشی' }));
+    const dialog = await screen.findByRole('dialog', { name: 'مسدود کردن شماره یا گوشی' });
+    await user.click(within(dialog).getByRole('radio', { name: 'تاریخ دلخواه' }));
+    await user.type(within(dialog).getByLabelText('تا چه روزی'), '۱۴۰۶/۰۱/۰۱');
+    expect(await within(dialog).findByText('یکشنبه، ۱ فروردین ۱۴۰۶')).toBeTruthy();
+  });
+});
+
+describe('its words', () => {
+  it('reads as sentences in Persian', async () => {
+    renderPanel('/moderation/device-bans', bansApi(), { locale: 'fa' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'شماره‌ها و گوشی‌های مسدود' })).toBeTruthy();
+    await screen.findAllByRole('button', { name: 'باز کن' });
+    const text = screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(text.some((row) => row.includes('گوشی و شماره‌ی تلفن Nina مسدود است.'))).toBe(true);
+    expect(text.some((row) => row.includes('یک شماره‌ی تلفن مسدود بود.'))).toBe(true);
+    expect(text.some((row) => row.includes('هنگام ثبت‌نام زیر ۱۸ سال بود'))).toBe(true);
   });
 
-  it('shows a reader the list without anything to change', async () => {
-    signInAs(readOnly);
-    renderPanel('/moderation/device-bans', bansApi());
-    await screen.findByText('Banned Person');
-    expect(screen.queryByRole('button', { name: 'New ban' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
-  });
-
-  it('is in Turkish with the glossary’s words', async () => {
+  it('is in Turkish too', async () => {
     renderPanel('/moderation/device-bans', bansApi(), { locale: 'tr' });
-    expect(await screen.findByRole('heading', { name: 'Cihaz yasakları' })).toBeTruthy();
-    expect(await screen.findByText('Kalıcı')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Yeni yasak' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Engelli numaralar ve telefonlar' })).toBeTruthy();
+    expect((await screen.findAllByRole('button', { name: 'Engeli kaldır' })).length).toBe(2);
   });
 });

@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { MessageField, NOTE_MAX, ReasonField } from '@/components/moderation/ActionDialog';
+import { ChoiceChips } from '@/components/moderation/ChoiceChips';
 import { Fold } from '@/components/moderation/Fold';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -60,7 +61,7 @@ export function PenaltySheet({ report, kind, onSend, onClose }: { report: AdminR
   const words = WORDS[kind];
   const { endsAt } = endOf(form.until, form.date, openedAt);
   const ownDay = form.until === 'date';
-  const times = kind === 'shadowban' ? (['permanent', ...TIMES] as const) : TIMES;
+  const times: readonly Exclude<UntilChoice, ''>[] = kind === 'shadowban' ? ['permanent', ...TIMES] : TIMES;
   const change = (next: Partial<PenaltyForm>) => {
     setForm({ ...form, ...next });
     setProblems({});
@@ -95,20 +96,7 @@ export function PenaltySheet({ report, kind, onSend, onClose }: { report: AdminR
         <form className="grid gap-5" onSubmit={submit} noValidate>
           {(kind === 'suspend' || kind === 'shadowban') && (
             <div className="grid gap-2.5">
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">{t('report.howLong')}</legend>
-                <div className="flex flex-wrap gap-2">
-                  {times.map((choice) => (
-                    <label
-                      key={choice}
-                      className="inline-flex h-10 cursor-pointer items-center rounded-full border border-border-strong bg-card px-3.5 text-sm font-medium transition-colors duration-160 ease-standard hover:bg-accent has-checked:border-primary has-checked:bg-primary-soft has-checked:font-semibold has-checked:text-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
-                    >
-                      <input type="radio" name={`${id}-until`} value={choice} checked={form.until === choice} onChange={() => change({ until: choice })} className="sr-only" />
-                      {t(LENGTHS[choice])}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <ChoiceChips label={t('report.howLong')} value={form.until} options={times} text={(choice) => t(LENGTHS[choice])} onChange={(until) => change({ until })} />
               {ownDay && (
                 <Field id={`${id}-date`} label={t('action.date')} error={problems.date ? t(problems.date) : undefined}>
                   {(control) => <DayField {...control} value={form.date} min={todayDay()} onChange={(date) => change({ date })} />}

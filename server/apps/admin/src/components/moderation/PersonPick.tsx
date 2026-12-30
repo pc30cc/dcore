@@ -10,7 +10,7 @@ import { nameOf } from '@/lib/moderation';
 import type { PersonPicked } from '@/lib/personPick';
 
 /** Finding whom something is done to (`usePersonPick`): a box for the name, the people it finds, then the person alone. */
-export function PersonPick({ person, label, fact, error, fixed = false, onType }: { person: PersonPicked; label: string; fact: string; error?: string | undefined; fixed?: boolean; onType: () => void }) {
+export function PersonPick({ person, label, fact, error, fixed = false, onType }: { person: PersonPicked; label: string; fact?: string; error?: string | undefined; fixed?: boolean; onType: () => void }) {
   const { t } = useI18n();
   const id = useId();
   if (person.who)

@@ -123,7 +123,7 @@ describe('the menu', () => {
     signInRole('moderator');
     renderPanel('/moderation/photos', emptyApi(), { locale: 'fa' });
     const nav = await screen.findByRole('navigation', { name: 'بخش‌ها' });
-    for (const word of ['امروز', 'بررسی', 'آدم‌ها', 'آمار', 'آدم به آدم', 'عکس‌ها', 'شکایت‌ها', 'اعتراض‌ها', 'واژه‌های ممنوع', 'گوشی‌های مسدود']) expect(within(nav).getByText(word)).toBeTruthy();
+    for (const word of ['امروز', 'بررسی', 'آدم‌ها', 'آمار', 'آدم به آدم', 'عکس‌ها', 'شکایت‌ها', 'اعتراض‌ها', 'واژه‌های ممنوع', 'شماره‌ها و گوشی‌های مسدود']) expect(within(nav).getByText(word)).toBeTruthy();
   });
 });
 
