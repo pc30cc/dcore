@@ -96,13 +96,16 @@ export interface ReportRow {
   more: number;
 }
 
-/** One row a person, in the list's order: the most urgent complaint about them, and how many more there are. */
+/** One row a person, in the list's order: the most urgent complaint about them (one of danger, whatever its number), and how many more there are. */
 export function rowsByPerson(items: readonly AdminReportSummary[]): ReportRow[] {
   const rows = new Map<string, ReportRow>();
   for (const report of items) {
     const row = rows.get(report.reported.id);
-    if (row) row.more += 1;
-    else rows.set(report.reported.id, { report, more: 0 });
+    if (!row) rows.set(report.reported.id, { report, more: 0 });
+    else {
+      row.more += 1;
+      if (isDangerReport(report.reason) && !inDanger(row)) row.report = report;
+    }
   }
   return [...rows.values()];
 }

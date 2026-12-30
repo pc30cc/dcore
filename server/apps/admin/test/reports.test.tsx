@@ -53,6 +53,16 @@ describe('the list of complaints', () => {
     expect(api.of('GET /v1/admin/reports')[0]?.query).toMatchObject({ view: 'queue', limit: '25' });
   });
 
+  it('says the threat of somebody about whom something else has a higher number: danger does not hide behind «1 more»', async () => {
+    const same = { reported: person(1, 'Person 1') };
+    renderPanel('/moderation/reports', list([filed(1, MIN, { ...same, priority: 95, reason: 'under_18' }), filed(2, MIN, { ...same, priority: 85, reason: 'threat' }), filed(3, MIN, { priority: 60, reason: 'scam' })]));
+    await first(/Person 1/);
+    const urgent = screen.getByRole('heading', { name: 'These first: somebody may be in danger' }).closest('section')!;
+    expect(within(urgent).getAllByRole('link').map((row) => row.getAttribute('href'))).toEqual(['/moderation/reports/502']);
+    expect(rows().map((row) => row.getAttribute('href'))).toEqual(['/moderation/reports/502', '/moderation/reports/503']);
+    expect(rows()[0]!.textContent).toMatch(/threatened them.*1 more about them$/);
+  });
+
   it('puts first where somebody may be in danger, whatever its number, under its own heading', async () => {
     renderPanel('/moderation/reports', list([filed(1, MIN, { priority: 90, reason: 'under_18' }), filed(2, MIN, { priority: 80, reason: 'threat' }), filed(3, MIN, { priority: 60, reason: 'scam' })]));
     await first(/Person 2/);
