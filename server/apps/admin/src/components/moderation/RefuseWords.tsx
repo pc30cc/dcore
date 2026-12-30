@@ -74,7 +74,7 @@ export function RefuseWords({
                   </span>
                 </label>
                 {unread.includes(part) && accepted.includes(part) && (
-                  <WaitingText as="div" bare uid={uid} of={part} pieces={waiting(part)} seen={seen} className="gap-2 ps-[2.625rem] pe-3 pb-3 animate-in duration-240 ease-enter fade-in-0" />
+                  <WaitingText bare uid={uid} of={part} pieces={waiting(part)} seen={seen} className="gap-2 ps-[2.625rem] pe-3 pb-3 animate-in duration-240 ease-enter fade-in-0" />
                 )}
               </li>
             ))}

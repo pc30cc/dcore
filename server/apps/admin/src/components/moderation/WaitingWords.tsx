@@ -51,9 +51,12 @@ export function WaitingWords({ uid, pieces, seen, faded = false, large = false, 
   );
 }
 
-/** One of them (its `pieces` are judged together), read once its end stood in view: one longer than the screen is scrolled through. */
+/**
+ * One of them (its `pieces` are judged together), read once its end stood in
+ * view: one longer than the screen is scrolled through. `bare`: it stands
+ * under a row that names it, not in the list.
+ */
 export function WaitingText({
-  as: Tag = 'li',
   uid,
   of,
   pieces,
@@ -63,7 +66,6 @@ export function WaitingText({
   end,
   className,
 }: {
-  as?: 'li' | 'div';
   uid: string;
   of: WordPart;
   pieces: readonly WordPiece[];
@@ -73,6 +75,7 @@ export function WaitingText({
   end?: ReactNode;
   className?: string;
 }) {
+  const Tag = bare ? 'div' : 'li';
   const foot = useRef<HTMLSpanElement>(null);
   const voice = typeof of === 'number' ? voiceKey(uid, of) : undefined;
   const read = (key: string) =>
