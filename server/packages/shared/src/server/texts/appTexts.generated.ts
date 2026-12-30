@@ -993,6 +993,8 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   paywall_save: {"g":"paywall","main":{"en":"Save %1$s","fa":"%1$s کمتر","tr":"%1$s tasarruf"}},
   paywall_second_look: {"g":"paywall","main":{"en":"A second chance","fa":"یه فرصت دوباره","tr":"İkinci bir şans"}},
   paywall_second_look_line: {"g":"paywall","main":{"en":"You may have passed someone too soon.","fa":"شاید یکی رو زود رد کرده باشی.","tr":"Belki birini erken geçtin."}},
+  paywall_soon: {"g":"paywall","main":{"en":"Coming soon","fa":"به‌زودی","tr":"Yakında"}},
+  paywall_soon_line: {"g":"paywall","main":{"en":"Buying through %1$s hasn’t started yet.","fa":"خرید از %1$s هنوز شروع نشده.","tr":"%1$s üzerinden satış henüz başlamadı."}},
   paywall_step_pending: {"g":"paywall","main":{"en":"Your payment is pending.","fa":"پرداختت در انتظار تأییده.","tr":"Ödemen onay bekliyor."}},
   paywall_step_queued: {"g":"paywall","main":{"en":"Payment received. We’ll confirm it once you’re online.","fa":"پرداختت انجام شد؛ وصل که شدی تأییدش می‌کنیم.","tr":"Ödeme alındı. İnternete bağlanınca onaylayacağız."}},
   paywall_step_restoring: {"g":"paywall","main":{"en":"You bought this already. Restoring it…","fa":"قبلاً خریدیش؛ داریم برش می‌گردونیم…","tr":"Bunu zaten almıştın. Geri yükleniyor…"}},

@@ -62,6 +62,8 @@
     <string name="paywall_privacy">حریم خصوصی</string>
     <string name="paywall_option_current">اشتراک فعلی</string>
     <string name="paywall_none">فعلاً اشتراکی برای خرید نیست.</string>
+    <string name="paywall_soon">به‌زودی</string>
+    <string name="paywall_soon_line">خرید از %1$s هنوز شروع نشده.</string>
     <string name="paywall_locked">تا اشتراکت تموم نشده، نمی‌شه یکی دیگه گرفت.</string>
     <string name="paywall_held_elsewhere">اشتراکت روی یه حساب دیگه‌ی %1$sه.</string>
     <string name="paywall_check_again">دوباره بررسی کن</string>

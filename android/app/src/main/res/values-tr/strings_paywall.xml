@@ -62,6 +62,8 @@
     <string name="paywall_privacy">Gizlilik</string>
     <string name="paywall_option_current">Mevcut plan</string>
     <string name="paywall_none">Şu an satın alınacak bir şey yok.</string>
+    <string name="paywall_soon">Yakında</string>
+    <string name="paywall_soon_line">%1$s üzerinden satış henüz başlamadı.</string>
     <string name="paywall_locked">Bu plan bitince başka bir plan seçebilirsin.</string>
     <string name="paywall_held_elsewhere">Planın başka bir %1$s hesabında.</string>
     <string name="paywall_check_again">Tekrar kontrol et</string>

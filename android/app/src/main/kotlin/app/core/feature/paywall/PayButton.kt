@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.core.R
 import app.core.i18n.brandString
+import app.core.ui.components.ButtonTone
+import app.core.ui.components.PrimaryButton
 import app.core.ui.components.RollingPrice
 import app.core.ui.components.buttonShape
 import app.core.ui.components.largestFit
@@ -123,6 +125,17 @@ internal fun PayButton(
         }
     }
 }
+
+/** What stands in the button's place while this store sells nothing yet: as large, grey, and it says so. */
+@Composable
+internal fun SoonButton() {
+    PrimaryButton(brandString(R.string.paywall_soon), {}, enabled = false, tone = ButtonTone.Money)
+}
+
+/** The line under [SoonButton]: buying has not begun; null once something is sold. */
+@Composable
+internal fun soonLine(state: StoreUiState, storeName: String): String? =
+    if (state.preview) brandString(R.string.paywall_soon_line, storeName) else null
 
 /** How tall the button is, and its shape. */
 @Composable

@@ -656,7 +656,9 @@ internal fun Reveal(ready: Boolean, shapes: @Composable () -> Unit, content: @Co
  * being sold and while the plan is held on another store account. A plan
  * from this store ([storePlan]) keeps a way to that page whatever is chosen:
  * «مدیریت اشتراک» under the line when the button sells something else (on
- * Play, a plan change), or when the plan held is no longer sold.
+ * Play, a plan change), or when the plan held is no longer sold. Before the
+ * store sells anything ([StoreUiState.preview]) the page is the same, and the
+ * button and its line say that buying has not begun.
  */
 @Composable
 private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean, storeName: String, language: AppLanguage, actions: StoreActions) {
@@ -668,6 +670,7 @@ private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean,
     Reveal(group != null, shapes = { PayButtonShape() }) {
         when {
             manageButton -> SecondaryButton(brandString(R.string.manage_subscription), actions::manage)
+            state.preview -> SoonButton()
             option != null -> {
                 val price = StorePrices.display(option.product, language, currency)
                 // The purchase under way keeps its button in the accent, at work; anything else waits greyed.
@@ -687,7 +690,7 @@ private fun Purchase(state: StoreUiState, group: PlanGroup?, storePlan: Boolean,
         state,
         storeName,
         actions,
-        fallback = (option?.period ?: LIKELY_PERIOD.takeIf { group == null })?.let { renewalLine(it, storeName, language) },
+        fallback = soonLine(state, storeName) ?: (option?.period ?: LIKELY_PERIOD.takeIf { group == null })?.let { renewalLine(it, storeName, language) },
         plans = true,
         manage = storePlan && !manageButton,
         read = group != null,

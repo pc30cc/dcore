@@ -71,6 +71,8 @@
     <string name="paywall_privacy">Privacy</string>
     <string name="paywall_option_current">Current plan</string>
     <string name="paywall_none">Nothing to buy right now.</string>
+    <string name="paywall_soon">Coming soon</string>
+    <string name="paywall_soon_line">Buying through %1$s hasn’t started yet.</string>
     <string name="paywall_locked">You can choose another plan once this one ends.</string>
     <string name="paywall_held_elsewhere">Your plan is on another %1$s account.</string>
     <string name="paywall_check_again">Check again</string>

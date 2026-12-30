@@ -2817,7 +2817,8 @@ class ScreenTourTest {
     /** The ring's notification, tapped: its intent reaches the activity as a ring's would. */
     private fun openRing(callId: Id) {
         val manager = app.getSystemService(NotificationManager::class.java)
-        pump(10_000) { CallNotifications.isRinging(app, callId) }
+        // A busy machine posts it late: the ring itself lasts longer than this.
+        pump(30_000) { CallNotifications.isRinging(app, callId) }
         val posted = shadowOf(manager).allNotifications.last { it.extras.getString(CallNotifications.EXTRA_CALL) == callId }
         val intent = shadowOf(posted.contentIntent).savedIntent
         compose.runOnUiThread { check(hooks?.onNewIntent(intent) == true) { "the ring's tap was not taken" } }

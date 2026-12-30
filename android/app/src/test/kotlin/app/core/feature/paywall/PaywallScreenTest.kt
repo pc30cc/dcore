@@ -185,6 +185,39 @@ class PaywallScreenTest {
     private val cta: SemanticsMatcher = hasText("Continue for", substring = true) and hasClickAction()
 
     @Test
+    fun beforeTheStoreSellsAnythingThePlansAndPricesAreReadAndTheButtonSaysThatBuyingHasNotBegun() {
+        show(ready(c = designCatalogue.copy(preview = true), plan = "premium"))
+        // The page is the one that sells: what the plan gives, its periods and their prices, all to be looked through.
+        for (line in listOf("See who likes you", "Unlimited likes", "3 months", "450,000", "Our pick")) compose.onNodeWithText(line).assertExists()
+        compose.onNodeWithText("Platinum").performClick()
+        compose.onNode(hasText("1,200,000") and hasClickAction()).performClick()
+        assertEquals(listOf("plan:platinum", "select:${designCatalogue.plan("premium")!!.options.last().key}"), actions.calls)
+        // Nothing asks for money, and no terms are given for what is not sold.
+        assertTrue(compose.onAllNodes(cta).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Coming soon").assertIsDisplayed().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Buying through $storeName hasn’t started yet.").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Renews every", substring = true).fetchSemanticsNodes().isEmpty())
+        assertEquals("nothing is bought", 2, actions.calls.size)
+        // What was bought before a store closed its sales can still be brought back.
+        compose.onNodeWithText("Restore").assertIsEnabled()
+
+        // The first thing sold: the same page has its button again.
+        show(ready(c = designCatalogue, plan = "premium"))
+        compose.onNode(cta).assertIsEnabled()
+        assertTrue(compose.onAllNodesWithText("Coming soon").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun packsAreShownWithTheirPricesBeforeTheyAreSold() {
+        showPacks(packsState(c = designCatalogue.copy(preview = true)))
+        compose.onNodeWithContentDescription("15 super likes, 210,000 Toman, 14,000 Toman each").assertExists()
+        compose.onNodeWithText("Coming soon").assertIsDisplayed().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Buying through $storeName hasn’t started yet.").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("One-time payment, no renewal.").fetchSemanticsNodes().isEmpty())
+        assertTrue(actions.calls.isEmpty())
+    }
+
+    @Test
     fun thePlansAreTheServersWithWhatTheyGiveThePeriodsThePriceOnTheButtonTheStoreLineAndTheLinks() {
         show(ready(c = designCatalogue, plan = "premium"))
         compose.onNodeWithText("Choose a plan").assertIsDisplayed()

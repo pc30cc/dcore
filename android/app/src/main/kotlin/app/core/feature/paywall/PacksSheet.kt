@@ -239,12 +239,14 @@ private fun Packs(packs: List<PackOption>, chosen: PackOption, state: StoreUiSta
     Spacer(Modifier.height(PacksLayout.aboveButton))
 }
 
-/** The button that buys the [chosen] pack at its price (a shape while the packs are read), and the line under it. */
+/** The button that buys the [chosen] pack at its price (a shape while the packs are read; before the store sells anything, it says so), and the line under it. */
 @Composable
 private fun Buy(chosen: PackOption?, state: StoreUiState, storeName: String, language: AppLanguage, actions: StoreActions) {
     val step = state.step
     Reveal(chosen != null, shapes = { PayButtonShape() }) {
-        if (chosen != null) {
+        if (chosen != null && state.preview) {
+            SoonButton()
+        } else if (chosen != null) {
             val price = StorePrices.display(chosen.product, language, brandString(R.string.paywall_currency))
             // The purchase under way keeps its button in the accent, at work.
             val working = state.busy && step.target == chosen.key
@@ -261,7 +263,7 @@ private fun Buy(chosen: PackOption?, state: StoreUiState, storeName: String, lan
         }
     }
     Spacer(Modifier.height(PacksLayout.underButton))
-    StatusLine(state, storeName, actions, fallback = brandString(R.string.packs_terms), plans = false)
+    StatusLine(state, storeName, actions, fallback = soonLine(state, storeName) ?: brandString(R.string.packs_terms), plans = false)
 }
 
 /**
