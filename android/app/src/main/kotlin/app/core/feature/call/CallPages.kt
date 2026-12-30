@@ -101,8 +101,9 @@ internal fun FacePage(state: CallScreenState, now: () -> Instant, beat: CallBeat
             // The room is kept inside what scrolls, so nothing cuts the rings.
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(top = top).padding(horizontal = PageLayout.gutter),
             under = {
-                NoticeChips(state.notices())
+                // First what stays and can be pressed: the notices below it come and go.
                 state.degraded?.takeUnless { state.phase.isOver }?.let { Problem(it, onOpenSettings) }
+                NoticeChips(state.notices())
                 state.replied?.let { SentReply(it) }
             },
         ) {
@@ -327,13 +328,17 @@ internal enum class Notice(@param:StringRes val text: Int, val icon: ImageVector
     Muted(R.string.call_mic_off, AppIcons.MicOff),
 }
 
-/** What holds right now, the most pressing first. */
+/** What holds right now, the most pressing first. While another call has the sound, how this one sounds is no news. */
 internal fun CallScreenState.notices(): List<Notice> = buildList {
     if (phase.isOver) return@buildList
+    if (onHold) {
+        add(Notice.OnHold)
+        return@buildList
+    }
     val live = phase as? CallPhase.Live
-    if (onHold) add(Notice.OnHold)
     if (weakNetwork && live != null && !live.reconnecting) add(Notice.Weak)
-    if (relayWarning) add(Notice.Relay)
+    // Once they talk, nothing stood in the way.
+    if (relayWarning && (live == null || live.reconnecting)) add(Notice.Relay)
     // A microphone that did not start says so itself ([Problem]).
     if (muted && live != null && degraded == null) add(Notice.Muted)
 }

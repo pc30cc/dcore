@@ -285,20 +285,40 @@ class CallScreenTest {
     }
 
     @Test
-    fun noticesForAWeakLinkHoldRelayAndDegradation() {
-        show(
-            state(CallPhase.Live(since = at(0))).copy(
-                weakNetwork = true,
-                onHold = true,
-                relayWarning = true,
-                degraded = CallDegradation.NO_CAMERA,
-            ),
-        )
+    fun noticesForAWeakLinkHoldAndDegradation() {
+        var now by mutableStateOf(state(CallPhase.Live(since = at(0))).copy(weakNetwork = true, degraded = CallDegradation.NO_CAMERA))
+        compose.setContent { Screen(now) }
         compose.onNodeWithText("The sound is weak. Give it a moment.").assertIsDisplayed()
+        compose.onNodeWithText("Your camera couldn't start. The call goes on as voice.").assertIsDisplayed()
+        now = now.copy(onHold = true)
+        compose.waitForIdle()
         compose.onNodeWithText("On hold while another call uses the audio").assertIsDisplayed()
-        compose.onNodeWithText("Your camera couldn't start. The call goes on as voice.").assertExists()
-        compose.onNodeWithText("Your network may block calls. If it doesn't connect, try another network.").assertExists()
+        compose.onNodeWithText("The sound is weak. Give it a moment.").assertDoesNotExist()
         compose.onNodeWithContentDescription("Microphone").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aWeakLinkMovesNoButtonFromUnderAFinger() {
+        val quiet = state(CallPhase.Live(since = at(0))).copy(muted = true, degraded = CallDegradation.MICROPHONE_REFUSED)
+        var now by mutableStateOf(quiet)
+        compose.setContent { Screen(now) }
+        val settings = insideBounds(CallTags.NOTICE_SETTINGS)
+        now = quiet.copy(weakNetwork = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("The sound is weak. Give it a moment.").assertIsDisplayed()
+        assertEquals(settings, insideBounds(CallTags.NOTICE_SETTINGS))
+    }
+
+    @Test
+    fun aNetworkThatMayBlockCallsIsSaidOnlyUntilTheyTalk() {
+        val warning = "Your network may block calls. If it doesn't connect, try another network."
+        var phase: CallPhase by mutableStateOf(CallPhase.Connecting)
+        compose.setContent { Screen(state(phase).copy(relayWarning = true)) }
+        compose.onNodeWithText(warning).assertIsDisplayed()
+        phase = CallPhase.Live(since = at(0))
+        compose.waitForIdle()
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        status().assertTextEquals("01:05")
     }
 
     @Test
