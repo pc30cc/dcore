@@ -219,7 +219,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
       const { found, value } = await adminUserChats(app.pg, userId, { beforeId, limit: limit + 1, since });
       if (!found) throw noSuchUser();
       const scope = userReadScope(app, request);
-      const settings = { ...options(), streamComplete: pending.read === 'complete' };
+      const settings = { ...options(), streamComplete: pending.read === 'complete', reports: callerMay(app, request, 'reports.read') };
       reply.header('cache-control', 'no-store');
       return {
         ...pageOf(
@@ -266,13 +266,14 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
       const merged = mergeMessagePage(page.rows, ofConversation, { before: beforeId, limit, cutAt: pending.cutAt, unsends: pending.unsends });
       reply.header('cache-control', 'no-store');
       return {
-        conversation: page.conversation ? chatSummaryOf(app, page.conversation, ofConversation, scope, { ...options(), streamComplete: pending.read === 'complete' }) : null,
+        conversation: page.conversation ? chatSummaryOf(app, page.conversation, ofConversation, scope, { ...options(), streamComplete: pending.read === 'complete', reports: callerMay(app, request, 'reports.read') }) : null,
         items: merged.rows.map((row) => adminMessageOf(row, userId, scope, page.shadows)),
         nextCursor: merged.next === null ? null : nextPageCursor(merged.next, pending, ofConversation),
         stream: pending.read,
       };
     },
   );
+
   app.get(
     '/v1/admin/users/:id/chat-requests',
     {

@@ -72,7 +72,7 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { takeAdminLimit } from '../admin/limits.js';
-import { peopleOf, personFactsOf, seenOf } from '../admin/people.js';
+import { moneyOf, peopleOf, personFactsOf, productGivesOf, seenOf } from '../admin/people.js';
 import { reasonsOf } from '../admin/reasons.js';
 import {
   actionOf,
@@ -435,7 +435,10 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
           autoRenew: p.autoRenew,
           isTest: p.isTest,
           region: p.region,
+          gives: productGivesOf(p.gives),
+          paid: p.paid === null ? null : moneyOf(p.paid),
         })),
+        spent: value.spent.map(moneyOf),
       };
     },
   );

@@ -171,7 +171,7 @@ const planNow = (user: SqlFragment) => sql`(SELECT jsonb_build_object('key', pl.
 const homeCity = (user: SqlFragment) => sql`(SELECT l.home_city_id FROM user_locations l WHERE l.user_id = ${user})`;
 
 /** {@link adminPersonRowSchema} of `u` (users): the summary and three lookups by key. */
-const personRowSql = sql`admin_user_summary(u) || jsonb_build_object(
+export const adminPersonRowSql = sql`admin_user_summary(u) || jsonb_build_object(
   'birthDate', u.birth_date, 'gender', u.gender, 'cityId', ${homeCity(sql`u.id`)}, 'plan', ${planNow(sql`u.id`)})`;
 
 export type AdminUserListFilter = 'pending_review' | 'suspended' | 'banned' | 'shadowbanned' | 'test';
@@ -285,7 +285,7 @@ export interface AdminUserListOptions extends AdminPeopleFilter {
 /** The list's statement (exported for the plan checks of the tests). */
 export function adminUserListStatement(options: AdminUserListOptions): SqlFragment {
   const { from, where } = adminPeopleOf(options, { beforeId: options.beforeId ?? null });
-  return sql`SELECT ${personRowSql} AS s FROM ${from} WHERE ${where} ORDER BY u.id DESC LIMIT ${options.limit}`;
+  return sql`SELECT ${adminPersonRowSql} AS s FROM ${from} WHERE ${where} ORDER BY u.id DESC LIMIT ${options.limit}`;
 }
 
 /** Newest first, `limit` rows after `beforeId` (pass the page size + 1). */
@@ -325,7 +325,7 @@ export const adminUserSearchByPhone = defineQuery(
   async (db, hashes: readonly Buffer[]): Promise<AdminUserHit[]> => {
     const rows = await many<{ s: unknown }>(
       db,
-      sql`SELECT ${personRowSql} AS s
+      sql`SELECT ${adminPersonRowSql} AS s
             FROM auth_identities ai JOIN users u ON u.id = ai.user_id
            WHERE ai.provider = 1 AND ai.subject_hash = ANY(${[...hashes]}::bytea[]) AND u.status <> 8
            ORDER BY u.id DESC
@@ -364,7 +364,7 @@ export const adminUserSearchByText = defineQuery(
       db,
       sql`WITH m AS (${union}),
           best AS (SELECT DISTINCT ON (m.user_id) m.user_id, m.rank, m.d, m.by FROM m ORDER BY m.user_id, m.rank, m.d)
-          SELECT ${personRowSql} AS s, b.by
+          SELECT ${adminPersonRowSql} AS s, b.by
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
            ORDER BY b.rank, b.d, u.id DESC
@@ -413,7 +413,7 @@ export const adminUserSearchByDevice = defineQuery(
             SELECT DISTINCT ON (x.user_id) x.user_id, x.id, x.rank, x.last_used
               FROM used x
              ORDER BY x.user_id, x.rank, x.last_used DESC, x.id DESC)
-          SELECT ${personRowSql} AS s,
+          SELECT ${adminPersonRowSql} AS s,
                  jsonb_build_object('id', b.id::text, 'lastUsedAtMs', ${ms(sql`b.last_used`)}) AS device
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
@@ -551,6 +551,43 @@ export const adminUserActions = defineQuery(
   },
 );
 
+/** Money of one currency in micros (text, never a float); `estimated`: the catalogue's price is among it. */
+const moneyRow = z.object({ micros: z.string().regex(/^-?[0-9]{1,19}$/), currency: z.string(), estimated: z.boolean() });
+export type AdminMoneyRow = z.infer<typeof moneyRow>;
+
+/** What a purchase was for: its product's plan and period, or its item and how many of it one gives. */
+const purchaseGives = z.object({ plan: z.string().nullable(), period: z.string().nullable(), item: z.number().int().nullable(), each: z.number().int().nullable() });
+
+export const adminLastPurchaseRowSchema = z.object({
+  id,
+  atMs: epochMs,
+  store: z.number().int(),
+  state: z.number().int(),
+  quantity: z.number().int(),
+  isTest: z.boolean(),
+  gives: purchaseGives,
+  paid: moneyRow.nullable(),
+});
+export type AdminLastPurchaseRow = z.infer<typeof adminLastPurchaseRowSchema>;
+
+/** {@link purchaseGives} of the product `pr`. */
+const givesSql = (pr: SqlFragment) => sql`jsonb_build_object('plan', (SELECT gp.key FROM plans gp WHERE gp.id = ${pr}.plan_id), 'period', ${pr}.period, 'item', ${pr}.grant_item, 'each', ${pr}.grant_qty)`;
+
+/** Per currency: what the events of `where` paid, less what they gave back (event 10), the largest first. */
+const paidSql = (where: SqlFragment) => sql`SELECT e.currency, sum(CASE WHEN e.event = 10 THEN -e.amount_micros ELSE e.amount_micros END) AS micros, bool_or(e.amount_estimated) AS estimated
+     FROM store_events e WHERE ${where} AND e.amount_micros IS NOT NULL
+    GROUP BY e.currency ORDER BY micros DESC, e.currency`;
+const moneyJson = sql`jsonb_build_object('micros', y.micros::text, 'currency', y.currency, 'estimated', y.estimated)`;
+
+/** {@link adminLastPurchaseRowSchema} of a person's newest purchase (store_purchases_user_idx, store_events_purchase_idx); null without one. */
+export const adminLastPurchaseSql = (user: SqlFragment) => sql`(SELECT jsonb_build_object(
+      'id', sp.id::text, 'atMs', ${ms(sql`sp.purchased_at`)}, 'store', sp.store, 'state', sp.state, 'quantity', sp.quantity, 'isTest', sp.is_test,
+      'gives', ${givesSql(sql`pr`)}, 'paid', (SELECT ${moneyJson} FROM (${paidSql(sql`e.purchase_id = sp.id`)} LIMIT 1) y))
+     FROM store_purchases sp JOIN store_products pr ON pr.id = sp.product_ref
+    WHERE sp.user_id = ${user}
+    ORDER BY sp.id DESC
+    LIMIT 1)`;
+
 const purchasesRow = z.object({
   subscriptions: z.array(
     z.object({
@@ -576,16 +613,25 @@ const purchasesRow = z.object({
       autoRenew: z.boolean().nullable(),
       isTest: z.boolean(),
       region: z.string().nullable(),
+      gives: purchaseGives,
+      paid: moneyRow.nullable(),
     }),
   ),
+  spent: z.array(moneyRow),
 });
 export type AdminPurchasesRow = z.infer<typeof purchasesRow>;
 
-/** The person's subscriptions (one per source) and newest 50 purchases (store_purchases_user_idx); never a token. */
+/**
+ * The person's subscriptions (one per source), newest 50 purchases
+ * (store_purchases_user_idx) with what each was for and what was paid for
+ * it, and what they paid in all, test purchases left out; never a token.
+ */
 export const adminUserPurchases = defineQuery({ name: 'adminUsers.purchases', statements: 1 }, async (db, userId: string): Promise<Found<AdminPurchasesRow>> => {
-  const row = await one<{ found: boolean; subscriptions: unknown; items: unknown }>(
+  const row = await one<{ found: boolean; subscriptions: unknown; items: unknown; spent: unknown }>(
     db,
     sql`SELECT ${exists(userId)} AS found,
+               coalesce((SELECT jsonb_agg(${moneyJson})
+                           FROM (${paidSql(sql`e.purchase_id IN (SELECT sp.id FROM store_purchases sp WHERE sp.user_id = ${userId}::bigint AND NOT sp.is_test)`)}) y), '[]'::jsonb) AS spent,
                coalesce((SELECT jsonb_agg(jsonb_build_object(
                                   'store', s.store, 'plan', pl.key, 'status', s.status,
                                   'startedAtMs', ${ms(sql`s.started_at`)}, 'expiresAtMs', ${ms(sql`s.expires_at`)}, 'autoRenew', s.auto_renew)
@@ -597,13 +643,14 @@ export const adminUserPurchases = defineQuery({ name: 'adminUsers.purchases', st
                                           'id', sp.id::text, 'store', sp.store, 'productId', pr.product_id, 'kind', sp.kind,
                                           'state', sp.state, 'quantity', sp.quantity, 'purchasedAtMs', ${ms(sql`sp.purchased_at`)},
                                           'expiresAtMs', ${ms(sql`sp.expires_at`)}, 'orderId', sp.order_id, 'autoRenew', sp.auto_renew,
-                                          'isTest', sp.is_test, 'region', sp.region) AS item
+                                          'isTest', sp.is_test, 'region', sp.region, 'gives', ${givesSql(sql`pr`)},
+                                          'paid', (SELECT ${moneyJson} FROM (${paidSql(sql`e.purchase_id = sp.id`)} LIMIT 1) y)) AS item
                                    FROM store_purchases sp JOIN store_products pr ON pr.id = sp.product_ref
                                   WHERE sp.user_id = ${userId}::bigint
                                   ORDER BY sp.id DESC
                                   LIMIT 50) x), '[]'::jsonb) AS items`,
   );
-  return { found: row.found, value: purchasesRow.parse({ subscriptions: row.subscriptions, items: row.items }) };
+  return { found: row.found, value: purchasesRow.parse({ subscriptions: row.subscriptions, items: row.items, spent: row.spent }) };
 });
 
 const walletRow = z.object({

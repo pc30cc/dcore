@@ -10,7 +10,9 @@ import {
   adminTicketMessagesPageSchema,
   adminTicketPageSchema,
   adminTicketReplyResultSchema,
+  adminTicketSearchResultSchema,
   adminTicketUpdateResultSchema,
+  adminUserPurchasesSchema,
   encodeCursor,
   supportTicketBodySchema,
   type AdminTicketDetail,
@@ -143,6 +145,81 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     const read = await call(h, `/v1/support/tickets/${ticketId}/messages`, { token: user.token });
     expect(read.body).not.toContain('Checking the store.');
     expect(read.body).not.toContain(`Admin`);
+  });
+
+  it('says who writes at a glance, with the plan they have and the last thing they bought', async () => {
+    const user = await seedUser(h, { name: 'Mina' });
+    const ticketId = await filed(user);
+    expect(await detail(ticketId)).toMatchObject({ person: { id: user.publicUid, name: 'Mina', plan: null, age: expect.any(Number) as number }, lastPurchase: null });
+    const purchase = h.app.ids.nextId();
+    await db.sql.query(
+      `INSERT INTO store_purchases (id, user_id, purchased_at, product_ref, store, kind, state, token_hash, token, quantity)
+       SELECT $1, $2, now() - interval '3 days', id, 2, 2, 10, decode(md5($3) || md5($3), 'hex'), $3, 1 FROM store_products WHERE store = 2 AND product_id = 'cons.boost.5'`,
+      [purchase, user.id, 'bazaar-token-of-mina-0000000'],
+    );
+    for (const [event, amount] of [[1, 900_000_000], [10, 300_000_000]] as const) {
+      await db.sql.query(
+        `INSERT INTO store_events (id, purchase_id, user_id, occurred_at, amount_micros, currency, amount_estimated, store, event, source, state_to) VALUES (id_next(), $1, $2, now(), $3, 'IRR', $4, 2, $5, 1, 10)`,
+        [purchase, user.id, amount, event === 1, event],
+      );
+    }
+    await db.sql.query(
+      `INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status, auto_renew) SELECT $1, now(), now() + interval '9 days', id, 0, 1, false FROM plans WHERE key = 'plus'`,
+      [user.id],
+    );
+    const res = await as(agent, 'GET', `/v1/admin/tickets/${ticketId}`);
+    expect(statements(res)).toBe(1);
+    expect(adminTicketDetailSchema.parse(res.json())).toMatchObject({
+      person: { plan: { key: 'plus', renews: false } },
+      lastPurchase: { id: purchase, store: 'bazaar', state: 'consumed', gives: { item: 'boost', each: 5 }, paid: { micros: '600000000', currency: 'IRR', estimated: true }, isTest: false },
+    });
+    expect(res.body).not.toContain(user.id);
+    // The same on their page's purchases, with what they paid in all.
+    const bought = adminUserPurchasesSchema.parse((await as(agent, 'GET', `/v1/admin/users/${user.publicUid}/purchases`)).json());
+    expect(bought.items[0]).toMatchObject({ gives: { item: 'boost', each: 5 }, paid: { micros: '600000000' } });
+    expect(bought.spent).toEqual([{ micros: '600000000', currency: 'IRR', estimated: true }]);
+    // A role that answers requests but opens no person's page reads the request alone.
+    await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (61, 'answers_only', '{"en": "Answers only"}')`);
+    await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (61, 'support.read')`);
+    await h.app.adminAuth.roles.reload();
+    const alone = await detail(ticketId, await adminAs(h, 'answers_only'));
+    expect([alone.person, alone.lastPurchase]).toEqual([undefined, undefined]);
+    expect(alone.user.name).toBe('Mina');
+  });
+
+  it('counts how long somebody waits from their first message no answer followed', async () => {
+    const user = await seedUser(h, { name: 'Waiting' });
+    const ticketId = await filed(user);
+    const first = (await detail(ticketId)).createdAt;
+    expect((await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: user.token, body: { body: 'Hello?' } })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBe(first);
+    expect((await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Here we are.' })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBeUndefined();
+    const again = await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: user.token, body: { body: 'It still does not show.' } });
+    expect(again.statusCode).toBe(201);
+    const since = (await detail(ticketId)).waitingSince!;
+    expect(Date.parse(since)).toBeGreaterThan(Date.parse(first));
+    // An internal note is no answer.
+    expect((await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Asked the store.', kind: 'note' })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBe(since);
+  });
+
+  it('finds requests by part of a name, the open ones first, and never writes the name in a log', async () => {
+    const one = await seedUser(h, { name: 'Farideh Kamali' });
+    const two = await seedUser(h, { name: 'Kamal Other' });
+    const closed = await filed(one, 'billing', 'Closed one');
+    expect((await as(agent, 'PATCH', `/v1/admin/tickets/${closed}`, { rev: (await detail(closed)).rev, status: 'closed' })).statusCode).toBe(200);
+    const open = await filed(one, 'billing', 'Open one');
+    await filed(two, 'bug', 'Another person');
+    const start = h.logs.length;
+    const res = await as(agent, 'POST', '/v1/admin/tickets/search', { q: 'faride' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect([statements(res), res.headers['cache-control']]).toEqual([1, 'no-store']);
+    expect(adminTicketSearchResultSchema.parse(res.json()).items.map((t) => [t.id, t.status])).toEqual([[open, 'open'], [closed, 'closed']]);
+    expect(h.logs.slice(start).join('\n')).not.toMatch(/faride|Farideh/i);
+    expect(adminTicketSearchResultSchema.parse((await as(agent, 'POST', '/v1/admin/tickets/search', { q: 'qqqqwwww' })).json()).items).toEqual([]);
+    expect((await as(agent, 'POST', '/v1/admin/tickets/search', { q: ' ' })).statusCode).toBe(400);
+    expect((await as(await adminAs(h, 'finance'), 'POST', '/v1/admin/tickets/search', { q: 'faride' })).statusCode).toBe(403);
   });
 
   it('says failed when the person could not be reached, and keeps the reply', async () => {

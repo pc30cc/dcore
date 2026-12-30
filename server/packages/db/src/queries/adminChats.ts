@@ -47,6 +47,8 @@ export const adminChatRowSchema = z.object({
   storedSince: z.array(id).max(101),
   /** An active hold on the match or on either person. */
   held: z.boolean(),
+  /** A complaint of one of the two about the other names the match. */
+  reported: z.boolean(),
   subjectSeesOther: z.boolean(),
   otherSeesSubject: z.boolean(),
 });
@@ -78,6 +80,7 @@ const chatSummarySql = (subject: string, since: string | null) => sql`jsonb_buil
                             ORDER BY y.id DESC LIMIT ${ADMIN_CHAT_COUNT_CAP + 1}::integer))`
   },
   'held', legal_hold_active(p.user_lo, p.id) OR legal_hold_active(p.user_hi, NULL),
+  'reported', EXISTS (SELECT 1 FROM reports r WHERE r.target_id IN (p.user_lo, p.user_hi) AND r.match_id = p.id),
   'subjectSeesOther', can_see(${subject}::bigint, o.id, 2),
   'otherSeesSubject', can_see(o.id, ${subject}::bigint, 2))`;
 

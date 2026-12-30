@@ -51,6 +51,7 @@ function chatRow(extra: Partial<AdminChatRow> = {}): AdminChatRow {
     count: 0,
     storedSince: [],
     held: false,
+    reported: false,
     subjectSeesOther: true,
     otherSeesSubject: true,
     ...extra,

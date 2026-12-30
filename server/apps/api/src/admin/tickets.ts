@@ -82,6 +82,7 @@ export function ticketSummaryOf(app: FastifyInstance, row: AdminTicketRow): Admi
     createdAt: wireTime(row.createdAtMs),
     lastMessageAt: wireTime(row.lastMessageAtMs),
     ...(row.dueAtMs !== null ? { dueAt: wireTime(row.dueAtMs) } : {}),
+    ...(row.waitingSinceMs !== null ? { waitingSince: wireTime(row.waitingSinceMs) } : {}),
     ...(row.closedAtMs !== null ? { closedAt: wireTime(row.closedAtMs) } : {}),
     ...(closedReason !== undefined ? { closedReason } : {}),
     rev: row.rev,

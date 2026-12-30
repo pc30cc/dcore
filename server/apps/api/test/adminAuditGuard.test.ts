@@ -1378,8 +1378,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       .filter(([path]) => path.startsWith('/v1/admin/') && !path.startsWith(SIGN_IN_PREFIX))
       .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`))
       .filter((route) => /^(POST|PUT|PATCH|DELETE) /.test(route))
-      // A read that takes its search text in a body (no row is written).
-      .filter((route) => route !== 'POST /v1/admin/device-bans/search')
+      // Reads that take their search text in a body (no row is written): a phone, and part of a person's name in support.
+      .filter((route) => route !== 'POST /v1/admin/device-bans/search' && route !== 'POST /v1/admin/tickets/search')
       // A password check that answers a passkey's options (its challenge is kept in Valkey, no row is written).
       .filter((route) => route !== 'POST /v1/admin/me/passkeys/options')
       .sort();

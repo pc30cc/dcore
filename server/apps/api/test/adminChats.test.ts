@@ -258,6 +258,22 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       expect((await get(`/v1/admin/users/nope/chats`, token)).statusCode).toBe(400);
     });
 
+    it('marks the conversation somebody complained about, for who may read complaints', async () => {
+      const token = await reader();
+      const subject = await person('Marked Subject');
+      const other = await person('Marked Other');
+      const third = await person('Marked Third');
+      const m = await seedMatch(h, subject.id, other.id);
+      const quiet = await seedMatch(h, subject.id, third.id);
+      const marks = async () => new Map((await list(token, subject)).items.map((c) => [c.id, c.reported]));
+      expect([...(await marks()).values()]).toEqual([false, false]);
+      await db.sql.query(`INSERT INTO reports (id, target_id, reporter_id, match_id, context, reason) VALUES ($1, $2, $3, $4, 2, 2)`, [h.app.ids.nextId(), other.id, subject.id, m]);
+      expect((await marks()).get(m)).toBe(true);
+      expect((await marks()).get(quiet)).toBe(false);
+      const blind = await customRole(58, 'chats_only', ['users.read', 'users.chats']);
+      expect((await list(blind, subject)).items.map((c) => c.reported)).toEqual([undefined, undefined]);
+    });
+
     it('lists the message requests a person sent and received, in every state, newest first, as written', async () => {
       const token = await reader();
       const subject = await person('Requests Subject');

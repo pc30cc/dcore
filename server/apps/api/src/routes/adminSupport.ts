@@ -1,8 +1,9 @@
-import { adminTicketDetail, adminTicketList, adminTicketMessages, adminTicketReply, adminTicketUpdate, adminUserTickets, type AdminTicketRow, type TicketStateRow } from '@app/db';
+import { adminTicketDetail, adminTicketList, adminTicketMessages, adminTicketReply, adminTicketSearch, adminTicketUpdate, adminUserTickets, type AdminTicketRow, type TicketStateRow } from '@app/db';
 import {
   ADMIN_TICKET_HISTORY_MAX,
   ADMIN_TICKET_MESSAGES_PAGE,
   ADMIN_TICKET_OTHERS_MAX,
+  ADMIN_TICKET_SEARCH_MAX,
   adminTicketDetailSchema,
   adminTicketListQuerySchema,
   adminTicketMessagesPageSchema,
@@ -11,6 +12,8 @@ import {
   adminTicketParamsSchema,
   adminTicketReplyResultSchema,
   adminTicketReplySchema,
+  adminTicketSearchResultSchema,
+  adminTicketSearchSchema,
   adminTicketUpdateResultSchema,
   adminTicketUpdateSchema,
   encodeCursor,
@@ -35,8 +38,9 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { exactTimeKeySchema, pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, publishToUser, withIdLease } from '../admin/effects.js';
+import { lastPurchaseOf, peopleOf } from '../admin/people.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
-import { noSuchUser, readUserParam } from '../admin/refs.js';
+import { callerMay, noSuchUser, readUserParam, userReadScope } from '../admin/refs.js';
 import { noSuchTicket, ticketHistoryOf, ticketMessageOf, ticketSummaryOf } from '../admin/tickets.js';
 import { HttpProblem } from '../lib/problem.js';
 import { adminIdOf } from './adminAuth.js';
@@ -45,7 +49,9 @@ import { adminIdOf } from './adminAuth.js';
  * Support requests in the admin panel:
  *
  *   GET   /v1/admin/tickets?view=&category=&tag=     support.read   the inbox (queue, mine, unassigned, waiting, closed)
- *   GET   /v1/admin/tickets/{id}                     support.read   a request's page (messages and notes, the person's other requests, history)
+ *   POST  /v1/admin/tickets/search                   support.read   requests of people by part of a name (in the body, never an address or a log)
+ *   GET   /v1/admin/tickets/{id}                     support.read   a request's page (messages and notes, the person's other requests, history;
+ *                                                                   with users.read, who they are at a glance and their last purchase)
  *   GET   /v1/admin/tickets/{id}/messages?cursor=    support.read   older messages and notes
  *   POST  /v1/admin/tickets/{id}/messages            support.write  a reply ({ close: true }: send and close) or an internal note
  *   PATCH /v1/admin/tickets/{id}                     support.write  status, category, assignee, tags ({ rev })
@@ -154,6 +160,20 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.post(
+    '/v1/admin/tickets/search',
+    {
+      preHandler: read,
+      config: { pgBudget: 1, rateLimit: { max: SUPPORT_LIST_PER_MINUTE, timeWindow: 60_000 } },
+      schema: { tags, summary: 'Support requests of people by part of their name', body: adminTicketSearchSchema, response: { 200: adminTicketSearchResultSchema } },
+    },
+    async (request, reply) => {
+      const rows = await adminTicketSearch(app.pg, { q: request.body.q, limit: ADMIN_TICKET_SEARCH_MAX });
+      reply.header('cache-control', 'no-store');
+      return { items: rows.map((row) => ticketSummaryOf(app, row)) };
+    },
+  );
+
   app.get(
     '/v1/admin/tickets/:id',
     {
@@ -171,6 +191,9 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       if (!row) throw noSuchTicket();
       const messages = row.messages.slice(0, ADMIN_TICKET_MESSAGES_PAGE);
+      // What a person's own page shows is shown here to who may open that page.
+      const known = row.person.status !== 8 && callerMay(app, request, 'users.read');
+      const [person] = known ? await peopleOf(app, request, [row.person], userReadScope(app, request)) : [];
       reply.header('cache-control', 'no-store');
       return {
         ...ticketSummaryOf(app, row.ticket),
@@ -186,6 +209,7 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
         })),
         history: row.history.map(ticketHistoryOf),
         canReply: row.ticket.user.status !== 8,
+        ...(person ? { person, lastPurchase: lastPurchaseOf(row.lastPurchase) } : {}),
       };
     },
   );

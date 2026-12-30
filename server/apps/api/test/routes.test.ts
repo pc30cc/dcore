@@ -444,6 +444,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // support
   ['GET', '/v1/admin/tickets', '200', true],
+  ['POST', '/v1/admin/tickets/search', '200', true],
   ['GET', '/v1/admin/tickets/{id}', '200', true],
   ['PATCH', '/v1/admin/tickets/{id}', '200', true],
   ['GET', '/v1/admin/tickets/{id}/messages', '200', true],

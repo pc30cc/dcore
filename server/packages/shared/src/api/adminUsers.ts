@@ -396,6 +396,14 @@ export const adminActionPageSchema = pageSchema(adminActionSchema);
 /** The source of a subscription or balance: a store, or null for admin grants, gifts and rewards. */
 const sourceSchema = store.schema.nullable();
 
+/** Money of one currency, in micros as text (no float rounding); `estimated`: some of it is the catalogue's price, not what the store reported. */
+export const adminMoneySchema = z.object({ micros: z.string().regex(/^-?[0-9]{1,19}$/, 'must be decimal micros'), currency: z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 code'), estimated: z.boolean() });
+export type AdminMoney = z.infer<typeof adminMoneySchema>;
+
+/** What a product gives, for words instead of the store's sku: a plan for a period (`P1M`), or so many of an item. */
+export const adminProductGivesSchema = z.union([z.object({ plan: z.string(), period: z.string().nullable() }), z.object({ item: walletItem.schema, each: z.number().int().min(1) })]);
+export type AdminProductGives = z.infer<typeof adminProductGivesSchema>;
+
 export const adminUserPurchasesSchema = z.object({
   subscriptions: z.array(
     z.object({
@@ -423,8 +431,14 @@ export const adminUserPurchasesSchema = z.object({
       autoRenew: z.boolean().nullable(),
       isTest: z.boolean(),
       region: z.string().nullable(),
+      /** Absent from an API that predates it. */
+      gives: adminProductGivesSchema.optional(),
+      /** What was paid for it, renewals included and refunds taken off; null: nothing yet. Absent from an API that predates it. */
+      paid: adminMoneySchema.nullable().optional(),
     }),
   ),
+  /** What they have paid in all, per currency (test purchases left out, refunds taken off); absent from an API that predates it. */
+  spent: z.array(adminMoneySchema).optional(),
 });
 
 export type AdminUserPurchases = z.infer<typeof adminUserPurchasesSchema>;

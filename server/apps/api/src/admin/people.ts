@@ -1,5 +1,5 @@
-import type { AdminPersonRow } from '@app/db';
-import { gender, wireTime, type AdminPerson } from '@app/shared';
+import type { AdminLastPurchaseRow, AdminMoneyRow, AdminPersonRow } from '@app/db';
+import { gender, purchaseState, store, walletItem, wireTime, type AdminMoney, type AdminPerson, type AdminProductGives, type AdminTicketDetail } from '@app/shared';
 import { lastSeenOf } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ageOn } from '../services/me.js';
@@ -40,4 +40,29 @@ export function personFactsOf(app: FastifyInstance, row: FactsRow, seen: Readonl
 export async function peopleOf(app: FastifyInstance, request: FastifyRequest, rows: readonly AdminPersonRow[], scope: UserReadScope): Promise<AdminPerson[]> {
   const seen = await seenOf(app, request, rows.map((row) => row.id));
   return rows.map((row) => ({ ...userSummaryOf(app, row, scope), ...personFactsOf(app, row, seen) }));
+}
+
+// ─── What somebody bought ─────────────────────────────────────────────────
+
+export function moneyOf(row: AdminMoneyRow): AdminMoney {
+  return { micros: row.micros, currency: row.currency, estimated: row.estimated };
+}
+
+/** A product's plan and period, or its item: one of the two is always there (store_products_kind). */
+export function productGivesOf(row: AdminLastPurchaseRow['gives']): AdminProductGives {
+  return row.plan !== null || row.item === null ? { plan: row.plan ?? '', period: row.period } : { item: walletItem.name(row.item), each: row.each ?? 1 };
+}
+
+export function lastPurchaseOf(row: AdminLastPurchaseRow | null): NonNullable<AdminTicketDetail['lastPurchase']> | null {
+  if (!row) return null;
+  return {
+    id: row.id,
+    at: wireTime(row.atMs),
+    store: store.name(row.store),
+    state: purchaseState.name(row.state),
+    quantity: row.quantity,
+    gives: productGivesOf(row.gives),
+    paid: row.paid === null ? null : moneyOf(row.paid),
+    isTest: row.isTest,
+  };
 }

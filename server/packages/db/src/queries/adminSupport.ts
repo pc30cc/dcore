@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
-import { adminUserRefRowSchema } from './adminUsers.js';
+import { adminLastPurchaseRowSchema, adminLastPurchaseSql, adminPersonRowSchema, adminPersonRowSql, adminUserRefRowSchema, type AdminLastPurchaseRow, type AdminPersonRow } from './adminUsers.js';
 import { defineQuery } from './define.js';
 
 /**
@@ -25,7 +25,8 @@ const exactTime = (column: SqlFragment) => sql`to_char(${column} AT TIME ZONE 'U
  * A request as the inbox shows it (t: support_tickets, u: its users row, lm:
  * the newest message, never a note). `preview` and `staff` may be given
  * instead (a reply written in the same statement, which a lateral read of
- * the same statement does not see).
+ * the same statement does not see). `waitingSinceMs`: of an open request,
+ * the person's first message no answer followed.
  */
 function summarySql(t: SqlFragment, last?: { preview: SqlFragment; staff: SqlFragment }): SqlFragment {
   const preview = last?.preview ?? sql`(SELECT left(m.body, ${SUPPORT_PREVIEW_CHARS}::integer) FROM support_messages m WHERE m.ticket_id = ${t}.id AND m.kind = 1 ORDER BY m.id DESC LIMIT 1)`;
@@ -38,6 +39,11 @@ function summarySql(t: SqlFragment, last?: { preview: SqlFragment; staff: SqlFra
     'store', ${t}.store, 'locale', ${t}.locale,
     'createdAtMs', ${msOf(sql`id_time(${t}.id)`)}, 'lastMessageAtMs', ${msOf(sql`${t}.last_message_at`)},
     'dueAtMs', ${msOf(sql`${t}.due_at`)}, 'closedAtMs', ${msOf(sql`${t}.closed_at`)},
+    'waitingSinceMs', CASE WHEN ${t}.status = 1 THEN (
+      SELECT ${msOf(sql`id_time(m.id)`)} FROM support_messages m
+       WHERE m.ticket_id = ${t}.id AND m.kind = 1 AND m.author_admin IS NULL
+         AND m.id > coalesce((SELECT a.id FROM support_messages a WHERE a.ticket_id = ${t}.id AND a.kind = 1 AND a.author_admin IS NOT NULL ORDER BY a.id DESC LIMIT 1), 0)
+       ORDER BY m.id LIMIT 1) END,
     'closedReason', ${t}.closed_reason, 'rev', ${t}.rev)`;
 }
 
@@ -57,6 +63,7 @@ const ticketRow = z.object({
   createdAtMs: epochMs,
   lastMessageAtMs: epochMs,
   dueAtMs: epochMs.nullable(),
+  waitingSinceMs: epochMs.nullable(),
   closedAtMs: epochMs.nullable(),
   closedReason: z.number().int().nullable(),
   rev: z.number().int(),
@@ -150,6 +157,28 @@ export const adminTicketList = defineQuery({ name: 'adminSupport.tickets', state
   return rows.map((r) => ({ ticket: ticketRow.parse(r.item), key: r.k }));
 });
 
+/** People looked at for a name, and the newest requests of each: enough for a name many share. */
+const SEARCH_PEOPLE = 50;
+const SEARCH_EACH = 5;
+
+/**
+ * Requests of the people whose name is like `q` (admin_name_search of 0026,
+ * nearest first, then each one's newest by support_tickets_user_idx): the
+ * open ones first, then by the newest message.
+ */
+export const adminTicketSearch = defineQuery({ name: 'adminSupport.search', statements: 1 }, async (db, options: { q: string; limit: number }): Promise<AdminTicketRow[]> => {
+  const rows = await many<{ item: unknown }>(
+    db,
+    sql`SELECT ${summarySql(sql`t`)} AS item
+          FROM admin_name_search(${options.q}::text, ${SEARCH_PEOPLE}::integer) n
+          JOIN users u ON u.id = n.user_id AND u.status <> 8
+          CROSS JOIN LATERAL (SELECT s.* FROM support_tickets s WHERE s.user_id = u.id ORDER BY s.id DESC LIMIT ${SEARCH_EACH}::integer) t
+         ORDER BY t.status = 1 DESC, t.last_message_at DESC, t.id DESC
+         LIMIT ${options.limit}::integer`,
+  );
+  return rows.map((r) => ticketRow.parse(r.item));
+});
+
 /** The user page's tab: the person's requests, newest filed first (support_tickets_user_idx); null for an unknown or erased person. */
 export const adminUserTickets = defineQuery(
   { name: 'adminSupport.userTickets', statements: 1 },
@@ -194,20 +223,26 @@ export interface AdminTicketDetailRow {
   messages: AdminTicketMessageRow[];
   others: z.infer<typeof otherRow>[];
   history: AdminTicketHistoryRow[];
+  /** Who writes, and what they bought last (null: nothing). */
+  person: AdminPersonRow;
+  lastPurchase: AdminLastPurchaseRow | null;
 }
 
 /**
  * A request's page in one statement: the request and its person, its newest
  * `messages` messages and notes (support_messages_ticket_idx), the person's
- * newest other requests (support_tickets_user_idx) and the request's
- * newest audit rows (audit_log_target_idx).
+ * newest other requests (support_tickets_user_idx), the request's newest
+ * audit rows (audit_log_target_idx), and who the person is at a glance with
+ * their last purchase (each by key).
  */
 export const adminTicketDetail = defineQuery(
   { name: 'adminSupport.ticket', statements: 1 },
   async (db, ticketId: string, options: { messages: number; others: number; history: number }): Promise<AdminTicketDetailRow | null> => {
-    const row = await maybeOne<{ ticket: unknown; first: string | null; messages: unknown; others: unknown; history: unknown }>(
+    const row = await maybeOne<{ ticket: unknown; first: string | null; messages: unknown; others: unknown; history: unknown; person: unknown; last_purchase: unknown }>(
       db,
       sql`SELECT ${summarySql(sql`t`)} AS ticket,
+                 ${adminPersonRowSql} AS person,
+                 ${adminLastPurchaseSql(sql`t.user_id`)} AS last_purchase,
                  ${msOf(sql`t.first_response_at`)} AS first,
                  coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
                              FROM (SELECT m.id, ${messageSql(sql`m`)} AS item FROM support_messages m
@@ -243,6 +278,8 @@ export const adminTicketDetail = defineQuery(
       messages: z.array(messageRow).parse(row.messages),
       others: z.array(otherRow).parse(row.others),
       history: z.array(historyRow).parse(row.history),
+      person: adminPersonRowSchema.parse(row.person),
+      lastPurchase: adminLastPurchaseRowSchema.nullable().parse(row.last_purchase),
     };
   },
 );
