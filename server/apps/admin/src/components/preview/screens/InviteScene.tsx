@@ -1,4 +1,5 @@
 import type { ControlValues } from '@app/shared';
+import { brand } from '@/lib/brand';
 import { auroraStyle, type LookName } from '../look';
 import { Disc, Glyph, Spot, Words } from '../pieces';
 import { app, said, sample } from '../words';
@@ -71,8 +72,11 @@ function Ticket() {
         <path d={`M22,${height - stub}H${width - 22}`} stroke="rgb(255 255 255 / .55)" strokeWidth={3} strokeLinecap="round" strokeDasharray="0 9" />
       </svg>
       <div className="relative grid justify-items-center px-5.5 pt-4.5">
-        <span className="flex w-full items-center justify-between">
-          <Glyph name="heart" size={22} />
+        <span className="flex w-full items-center gap-2">
+          <Glyph name="heart" size={20} />
+          <Words role="label" ink="onphoto" className="flex-1">
+            {brand.appName}
+          </Words>
           <Words role="captionstrong" ink="onphoto2">
             {app.invite_ticket_label}
           </Words>
@@ -93,7 +97,7 @@ function Ticket() {
             {sample.code}
           </span>
         </span>
-        <Disc glyph="ticket" size={48} style={{ background: 'rgb(255 255 255 / .18)' }} />
+        <Disc glyph="copy" size={48} style={{ background: 'rgb(255 255 255 / .18)' }} />
       </div>
     </div>
   );
