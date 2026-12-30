@@ -170,7 +170,7 @@ function Plan({ plan, list, shop }: { plan: AdminPlan; list: PlanList; shop: Adm
 
           <Names plan={plan} draft={draft} problems={problems} locked={!mayChange} />
 
-          {mayChange && !free && old === null && <PutAway plan={plan} name={name} />}
+          {mayChange && !free && old === null && <PutAway plan={plan} name={name} next={next} />}
 
           <Fold icon={Wrench} title={t('tech.title')}>
             <div className="grid gap-3 p-4 sm:p-5">
@@ -394,9 +394,9 @@ function Kept({ plan, next }: { plan: AdminPlan; next: AdminPlan | null }) {
   );
 }
 
-/** Taken off sale for good, or brought back; whoever has it keeps it either way. */
-function PutAway({ plan, name }: { plan: AdminPlan; name: string }) {
-  const { t } = useI18n();
+/** Taken off sale for good, or brought back; whoever has it keeps it either way. `next`: the plan sold in its place, which goes on being sold beside it. */
+function PutAway({ plan, name, next }: { plan: AdminPlan; name: string; next: AdminPlan | null }) {
+  const { t, locale } = useI18n();
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -409,7 +409,7 @@ function PutAway({ plan, name }: { plan: AdminPlan; name: string }) {
     try {
       storePlan(await apiRequest<AdminPlan>(`/v1/admin/plans/${plan.key}/${archived ? 'unarchive' : 'archive'}`, { method: 'POST' }));
       void refreshShop();
-      showToast((t) => t(archived ? 'plan.back.done' : 'plan.away.done'));
+      showToast((t) => t(archived ? 'plan.back.done' : 'plan.away.done', { name }));
       setAsking(false);
     } catch (error) {
       const failure = asApiError(error);
@@ -434,7 +434,7 @@ function PutAway({ plan, name }: { plan: AdminPlan; name: string }) {
         onOpenChange={(open) => !busy && setAsking(open)}
         onCloseAutoFocus={(event) => (event.preventDefault(), button.current?.focus())}
         title={t(archived ? 'plan.back.title' : 'plan.away.title', { name })}
-        description={t(archived ? 'plan.back.body' : 'plan.away.body')}
+        description={archived && next !== null ? `${t('plan.back.body')} ${t('plan.back.beside', { name: planName(next, locale) })}` : t(archived ? 'plan.back.body' : 'plan.away.body')}
         confirmLabel={busy ? t('common.saving') : t(archived ? 'plan.back.do' : 'plan.away.do')}
         busy={busy}
         onConfirm={() => void run()}

@@ -444,8 +444,28 @@ describe('a plan’s page', () => {
     await waitFor(() => expect(document.activeElement).toBe(button));
     await user.click(button);
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Put away' }));
-    await screen.findByText('It is put away.');
+    await screen.findByText(wholeText('Plus is put away.'));
     expect(api.of('POST /v1/admin/plans/plus/archive')).toHaveLength(1);
+  });
+
+  it('says before it is brought back that the one sold in its place goes on being sold: two of one name would stand side by side', async () => {
+    const kept: AdminPlan = { ...plus, active: false, onSale: false, archivedAt: '2026-11-08T10:00:00.000Z', replacedBy: 'plus_2' };
+    const now: AdminPlan = { ...plusToCome, active: true, onSale: true };
+    const user = userEvent.setup();
+    const api = catalogue([free, kept, now, premium], { 'POST /v1/admin/plans/plus/unarchive': () => ({ ...kept, archivedAt: null, replacedBy: null, updatedAt: '2026-11-09T14:00:00.000Z' }) });
+    renderPanel('/revenue/plans/plus', api);
+    await user.click(await screen.findByRole('button', { name: 'Bring back' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Bring Plus back?' }));
+    expect(dialog.getByText('To sell it, turn on “Sold” first and then its prices. The new Plus goes on being sold; to have this one in its place, put that one away.')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Bring back' }));
+    await screen.findByText(wholeText('Plus is back.'));
+  });
+
+  it('has only its own prices to speak of when nothing is sold in its place', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/plans/legacy', catalogue());
+    await user.click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(within(await screen.findByRole('alertdialog', { name: 'Bring Legacy back?' })).getByText('To sell it, turn on “Sold” first and then its prices.')).toBeTruthy();
   });
 
   it('says the API’s refusals in the panel’s words, by their reason, never by the English detail', async () => {
