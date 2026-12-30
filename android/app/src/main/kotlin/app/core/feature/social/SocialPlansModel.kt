@@ -14,6 +14,7 @@ import app.core.model.PlanStatus
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.model.SocialPlan
+import app.core.net.ApiError
 import app.core.net.ServerApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -59,6 +60,8 @@ data class PlansUiState(
     /** Asks being answered (`planId:user`). */
     val deciding: Set<String> = emptySet(),
     val posting: Boolean = false,
+    /** The plan written last was taken: its sheet leaves and begins anew ([SocialPlansModel.postSeen]). */
+    val posted: Boolean = false,
     /** When the day's asks are there again, once they are used up. */
     val asksAgain: Instant? = null,
     val notice: SocialNotice? = null,
@@ -66,6 +69,8 @@ data class PlansUiState(
     val refused: PlanRefusal? = null,
     /** An answer said that the mode itself is not there any more; the page takes it from here ([SocialPlansModel.endSeen]). */
     val ended: ModeEnd? = null,
+    /** The plans are closed; whether the rest of the mode is too, the page asks itself. */
+    val closed: Boolean = false,
 )
 
 /**
@@ -83,6 +88,13 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
     val chats: Flow<Id> = _chats.receiveAsFlow()
 
     private var listJob: Job? = null
+    private var mineJob: Job? = null
+
+    /** How many times something was changed from here: a read that began before the last of them is already old ([current]). */
+    private var changes = 0
+
+    /** Posted, and no answer came: it may be there all the same. */
+    private var unsure: NewPlanBody? = null
 
     fun choosePurpose(purpose: Int?) {
         if (_state.value.purpose == purpose && _state.value.status != LoadStatus.Idle) return
@@ -117,7 +129,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         val purpose = _state.value.purpose
         repeat(BUILD_TRIES) { attempt ->
             val page = try {
-                api.socialPlans(purpose, null)
+                current { api.socialPlans(purpose, null) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -151,14 +163,26 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
 
     fun loadMine() {
         _state.update { it.copy(mineStatus = if (it.mine == null) LoadStatus.Loading else it.mineStatus) }
-        viewModelScope.launch {
-            runCatchingUnlessCancelled { api.myPlans() }
+        mineJob?.cancel()
+        mineJob = viewModelScope.launch {
+            runCatchingUnlessCancelled { current { api.myPlans() } }
                 .onSuccess { mine -> _state.update { it.copy(mine = mine, mineStatus = LoadStatus.Ready).answeredSince(mine) } }
                 .onFailure { failure -> _state.update { it.copy(mineStatus = if (it.mine == null) failure.failedStatus() else LoadStatus.Ready).ending(failure) } }
         }
     }
 
-    /** Posts a plan; true when it was taken. */
+    /** What [read] answers, asked once more where something was changed from here while it was on its way. */
+    private suspend fun <T> current(read: suspend () -> T): T {
+        val before = changes
+        val answer = read()
+        return if (changes == before) answer else read()
+    }
+
+    /**
+     * Posts a plan; true when it was taken. The server would take the same
+     * one twice, so after an answer that was lost it is looked for among the
+     * own plans before it is sent again.
+     */
     fun post(purpose: Int, title: String, note: String, startsAt: Instant, capacity: Int, done: (Boolean) -> Unit = {}) {
         if (_state.value.posting) return
         val body = NewPlanBody(
@@ -173,15 +197,18 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
             done(false)
             return
         }
-        _state.update { it.copy(posting = true, refused = null) }
+        _state.update { it.copy(posting = true, posted = false, refused = null) }
         viewModelScope.launch {
-            val posted = runCatchingUnlessCancelled { api.createPlan(body) }
+            val posted = runCatchingUnlessCancelled { thereAlready(body) ?: api.createPlan(body) }
+            unsure = body.takeIf { posted.exceptionOrNull()?.leavesUnsure() == true || (posted.isFailure && unsure == body) }
             posted.onSuccess { plan ->
+                changes++
                 _state.update { state ->
                     val mine = state.mine ?: MyPlans()
                     state.copy(
                         posting = false,
-                        mine = mine.copy(hosting = (mine.hosting + plan).sortedBy { it.startsAt }),
+                        posted = true,
+                        mine = mine.copy(hosting = (mine.hosting.filterNot { it.id == plan.id } + plan).sortedBy { it.startsAt }),
                         notice = SocialNotice.PlanPosted,
                     )
                 }
@@ -190,6 +217,18 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
             done(posted.isSuccess)
         }
     }
+
+    /** [body]'s own plan where the server has it already: known here, or read again when its answer was lost. */
+    private suspend fun thereAlready(body: NewPlanBody): SocialPlan? {
+        fun MyPlans.same() = hosting.firstOrNull { it.status != PlanStatus.Cancelled && it.purpose == body.purpose && it.title == body.title && it.startsAt == body.startsAt }
+        return _state.value.mine?.same() ?: if (unsure == body) api.myPlans().same() else null
+    }
+
+    /** No answer, or one the server gives after it may have done what it was asked. */
+    private fun Throwable.leavesUnsure(): Boolean = this !is ApiError.Http || status >= 500
+
+    /** The posted plan's sheet is gone. */
+    fun postSeen() = _state.update { it.copy(posted = false) }
 
     private fun PlansUiState.postFailed(failure: Throwable): PlansUiState {
         if (failure.modeEnd() != null) return ending(failure)
@@ -211,6 +250,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         _state.update { it.copy(busy = it.busy + plan.id) }
         viewModelScope.launch {
             val done = runCatchingUnlessCancelled { api.cancelPlan(plan.id) }
+            if (done.isSuccess) changes++
             _state.update { state ->
                 val next = state.copy(busy = state.busy - plan.id, requests = state.requests?.takeUnless { it.planId == plan.id })
                 val failure = done.exceptionOrNull() ?: return@update next.replace(plan.copy(status = PlanStatus.Cancelled, pending = 0)).copy(notice = SocialNotice.PlanCancelled)
@@ -227,6 +267,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         viewModelScope.launch {
             val asked = runCatchingUnlessCancelled { api.requestPlan(plan.id, text) }
             asked.onSuccess {
+                changes++
                 _state.update { state ->
                     val pending = plan.copy(myRequest = PlanRequestStatus.Pending)
                     val mine = state.mine
@@ -258,6 +299,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         _state.update { it.copy(busy = it.busy + plan.id) }
         viewModelScope.launch {
             val done = runCatchingUnlessCancelled { api.withdrawPlanRequest(plan.id) }
+            if (done.isSuccess) changes++
             val failure = done.exceptionOrNull()
             _state.update { state ->
                 val next = state.copy(busy = state.busy - plan.id)
@@ -291,7 +333,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
     fun openRequests(plan: SocialPlan) {
         _state.update { it.copy(requests = it.requests?.takeIf { open -> open.planId == plan.id && open.status == LoadStatus.Ready } ?: PlanRequestsState(plan.id)) }
         viewModelScope.launch {
-            val read = runCatchingUnlessCancelled { api.planRequests(plan.id) }
+            val read = runCatchingUnlessCancelled { current { api.planRequests(plan.id) } }
             _state.update { state ->
                 val open = state.requests?.takeIf { it.planId == plan.id } ?: return@update state
                 read.fold(
@@ -312,6 +354,7 @@ class SocialPlansModel(private val api: ServerApi, private val clock: Clock) : V
         viewModelScope.launch {
             val answer = runCatchingUnlessCancelled { api.decidePlanRequest(plan.id, user, accept) }
             answer.onSuccess { result ->
+                changes++
                 _state.update { state -> state.copy(deciding = state.deciding - key).answered(plan, user, accept) }
                 result.chat?.let { _chats.send(it.conversationId) }
             }
@@ -412,4 +455,4 @@ private fun PlansUiState.replace(plan: SocialPlan): PlansUiState = copy(
     },
 )
 
-private fun PlansUiState.ending(failure: Throwable): PlansUiState = failure.modeEnd()?.let { copy(ended = it) } ?: this
+private fun PlansUiState.ending(failure: Throwable): PlansUiState = failure.modeEnd()?.let { copy(ended = it, closed = closed || it == ModeEnd.Closed) } ?: this

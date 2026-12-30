@@ -4,6 +4,7 @@ import app.core.model.City
 import app.core.model.Distance
 import app.core.model.Id
 import app.core.model.MyPlans
+import app.core.model.NewPlanBody
 import app.core.model.PlanRequest
 import app.core.model.PlanRequestResult
 import app.core.model.PlanRequests
@@ -52,16 +53,27 @@ internal class FakeSocialApi(var profile: SocialProfile = SocialProfile(on = tru
     /** Who asked to come to a plan of [mine]. */
     var guests = emptyList<PlanRequest>()
     val calledOff = mutableListOf<Id>()
+    val posted = mutableListOf<NewPlanBody>()
+
+    /** The next post and the next save wait for these: the server is slow. */
+    var posting: CompletableDeferred<Unit>? = null
+    var saving: CompletableDeferred<Unit>? = null
+
+    /** Why the plans' or the people's lists are refused. */
+    var plansFail: Exception? = null
+    var peopleFail: Exception? = null
 
     override suspend fun socialProfile(): SocialProfile = profile
 
     override suspend fun updateSocialProfile(body: SocialProfileBody): SocialProfile {
         saved += body
+        saving?.await()
         return saves(body).also { profile = it }
     }
 
     override suspend fun socialPeople(cell: String?, purpose: Int?, cursor: String?, limit: Int): SocialPeoplePage {
         read += "people"
+        peopleFail?.let { throw it }
         narrowed = purpose
         return SocialPeoplePage(near)
     }
@@ -78,7 +90,15 @@ internal class FakeSocialApi(var profile: SocialProfile = SocialProfile(on = tru
 
     override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage {
         read += "plans"
+        narrowed = purpose
+        plansFail?.let { throw it }
         return SocialPlansPage(offers)
+    }
+
+    override suspend fun createPlan(body: NewPlanBody): SocialPlan {
+        posted += body
+        posting?.await()
+        return socialPlan("10").copy(title = body.title, mine = true)
     }
 
     override suspend fun requestPlan(id: Id, message: String?): PlanRequestResult = asks(id)

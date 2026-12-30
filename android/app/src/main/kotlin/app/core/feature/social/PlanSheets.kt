@@ -671,7 +671,6 @@ internal fun PlanSheets(
     }
     val draft = rememberPlanDraft(social)
     if (doors.new) {
-        var posted by remember { mutableStateOf(false) }
         // Of what the page is narrowed to, until its writer says otherwise.
         LaunchedEffect(Unit) { if (draft.purpose == null) draft.purpose = plans.purpose }
         // Words the rules do not take, and nobody says which: back to where they are all written.
@@ -680,17 +679,20 @@ internal fun PlanSheets(
             social = social,
             posting = plans.posting,
             inTime = model::startsInTime,
-            onPost = { purpose, title, note, startsAt, capacity -> model.post(purpose, title, note, startsAt, capacity) { posted = it } },
+            onPost = { purpose, title, note, startsAt, capacity -> model.post(purpose, title, note, startsAt, capacity) },
             onDismiss = {
                 model.clearRefusal()
-                if (posted) draft.startOver()
+                if (plans.posted) {
+                    draft.startOver()
+                    model.postSeen()
+                }
                 ways.onNew(false)
             },
             refused = plans.refused?.field?.takeIf { it != PlanField.Message },
             onEdit = model::clearRefusal,
             draft = draft,
             own = own,
-            posted = posted,
+            posted = plans.posted,
         )
     }
     if (doors.mine) {

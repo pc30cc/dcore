@@ -20,6 +20,7 @@ import app.core.model.SocialWaveResult
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.testing.unsupportedApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -101,7 +102,18 @@ class SocialPlansModelTest {
             return SocialPlansPage(plans = listOf(plan("1"), plan("2", status = PlanStatus.Full, going = 3)), nextCursor = next)
         }
 
-        override suspend fun myPlans(): MyPlans = MyPlans(hosting = listOf(plan("9", mine = true)))
+        /** What the server holds of this account's plans, and a slow line the next read of it takes: it was read before the wait. */
+        var hosting = listOf(plan("9", mine = true))
+        var slowMine: CompletableDeferred<Unit>? = null
+        var slowAsks: CompletableDeferred<Unit>? = null
+        var mineReads = 0
+
+        override suspend fun myPlans(): MyPlans {
+            mineReads++
+            val read = MyPlans(hosting = hosting)
+            slowMine?.also { slowMine = null }?.await()
+            return read
+        }
 
         override suspend fun createPlan(body: NewPlanBody): SocialPlan {
             posted += body
@@ -121,7 +133,11 @@ class SocialPlansModelTest {
             withdrawn += id
         }
 
-        override suspend fun planRequests(id: Id): PlanRequests = PlanRequests(asks)
+        override suspend fun planRequests(id: Id): PlanRequests {
+            val read = PlanRequests(asks)
+            slowAsks?.also { slowAsks = null }?.await()
+            return read
+        }
 
         override suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult {
             decided += Triple(id, user, accept)
@@ -472,5 +488,95 @@ class SocialPlansModelTest {
         model.removePerson("a")
         assertTrue(model.state.value.requests!!.requests.isEmpty())
         assertEquals(0, model.state.value.mine!!.hosting.single().pending)
+    }
+
+    /** The answer to a post may be lost on its way back: pressed again, the plan that is there already is the one meant. */
+    @Test
+    fun aPlanWhoseAnswerWasLostIsNotPostedTwice() = runTest(dispatcher) {
+        val at = now.plus(Duration.ofHours(3))
+        val api = Api()
+        api.postAnswer = { body ->
+            api.hosting += plan("10", mine = true).copy(title = body.title, startsAt = body.startsAt)
+            throw ApiError.Network(IOException("reset"))
+        }
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        advanceUntilIdle()
+        model.post(1, "Hike", "", at, 3)
+        advanceUntilIdle()
+        assertEquals(SocialNotice.Offline, model.state.value.notice)
+
+        var result: Boolean? = null
+        model.post(1, "Hike", "", at, 3) { result = it }
+        advanceUntilIdle()
+        assertEquals(true, result)
+        assertEquals(1, api.posted.size)
+        assertEquals(SocialNotice.PlanPosted, model.state.value.notice)
+        assertEquals(listOf("9", "10"), model.state.value.mine?.hosting?.map { it.id }?.sortedBy { it.toInt() })
+    }
+
+    @Test
+    fun aPlanThatNeverArrivedIsPostedWhenPressedAgain() = runTest(dispatcher) {
+        val at = now.plus(Duration.ofHours(3))
+        val api = Api().apply { postAnswer = { throw ApiError.Network(IOException("offline")) } }
+        val model = SocialPlansModel(api, clock)
+        model.post(1, "Hike", "", at, 3)
+        advanceUntilIdle()
+        api.postAnswer = null
+        model.post(1, "Hike", "", at, 3)
+        advanceUntilIdle()
+        assertEquals(2, api.posted.size)
+        assertEquals(SocialNotice.PlanPosted, model.state.value.notice)
+    }
+
+    /** Called off and wanted again, or refused by the rules: neither is a plan that is there already. */
+    @Test
+    fun aPlanCalledOffMayBePostedAgain() = runTest(dispatcher) {
+        val at = now.plus(Duration.ofHours(3))
+        val api = Api()
+        api.hosting = listOf(plan("9", mine = true, status = PlanStatus.Cancelled).copy(title = "Hike", startsAt = at))
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        advanceUntilIdle()
+        model.post(1, "Hike", "", at, 3)
+        advanceUntilIdle()
+        assertEquals(1, api.posted.size)
+    }
+
+    /** A read of the own plans that began before the post knows nothing of it. */
+    @Test
+    fun anOldReadDoesNotTakeAwayThePlanJustPosted() = runTest(dispatcher) {
+        val api = Api()
+        val line = CompletableDeferred<Unit>()
+        api.slowMine = line
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        api.postAnswer = { plan("10", mine = true).also { api.hosting += it } }
+        model.post(1, "Hike", "", now.plus(Duration.ofHours(3)), 3)
+        advanceUntilIdle()
+        line.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("9", "10"), model.state.value.mine?.hosting?.map { it.id }?.sortedBy { it.toInt() })
+    }
+
+    @Test
+    fun anOldReadDoesNotUndoTheAnswerJustGiven() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        advanceUntilIdle()
+        val mine = model.state.value.mine!!.hosting.single()
+        model.openRequests(mine)
+        advanceUntilIdle()
+        val line = CompletableDeferred<Unit>()
+        api.slowAsks = line
+        model.openRequests(mine)
+        advanceUntilIdle()
+        model.decide(mine, "b", accept = true)
+        advanceUntilIdle()
+        api.asks = api.asks.map { it.copy(status = PlanRequestStatus.Accepted) }
+        line.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(model.state.value.requests!!.requests.none { it.status == PlanRequestStatus.Pending })
     }
 }
