@@ -7,6 +7,9 @@ import app.core.cache.SendState
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
+import app.core.feature.hints.Beginnings
+import app.core.feature.hints.FirstWords
+import app.core.feature.hints.ThreadBeginning
 import app.core.feature.poem.PoetCouplet
 import app.core.media.PickedPhoto
 import app.core.media.VoiceCapture
@@ -48,6 +51,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -205,11 +210,20 @@ data class ChatUiState(
     val own: OwnProfile? = null,
     /** The couplet the two of a match share, at the head of their thread; null until it is read and while the panel keeps it off. */
     val couplet: PoetCouplet? = null,
+    /** The other's opening question, and the first words offered over the composer while [starts]. */
+    val begins: ThreadBeginning = ThreadBeginning(),
     val busy: Boolean = false,
     /** The conversation was left (unmatched, blocked): the screen closes. */
     val left: Boolean = false,
     val notice: ChatNotice? = null,
-)
+) {
+    /** Somebody wrote or called here. */
+    val spoken: Boolean get() = items.any { it is ChatItem.Bubble || it is ChatItem.Call }
+
+    /** Two who matched, and nobody wrote yet: there is something to begin with. */
+    val starts: Boolean
+        get() = conversation != null && first == null && !loading && !loadFailed && !ended && !gone && items.any { it is ChatItem.Intro } && !spoken
+}
 
 /**
  * One thread, local-first: the newest messages from the cache at once, the
@@ -239,6 +253,8 @@ class ChatViewModel(
     private val drafts: Drafts = Drafts(),
     /** The couplet of these two ([ChatUiState.couplet]). */
     private val couplet: Flow<PoetCouplet?> = flowOf(null),
+    /** What the thread begins with ([ChatUiState.begins]); null: with plain first words and no question. */
+    private val beginnings: Beginnings? = null,
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -334,6 +350,7 @@ class ChatViewModel(
         }
         readOwn()
         viewModelScope.launch { couplet.collect { theirs -> ui.update { it.copy(couplet = theirs) } } }
+        beginnings?.let(::begin)
         // Failed unsends and reactions are not left lying around: the target
         // shows as it was, and the person is told once.
         viewModelScope.launch {
@@ -345,6 +362,36 @@ class ChatViewModel(
             }
         }
         open()
+    }
+
+    /**
+     * How the thread starts while nobody has written in it: which first words
+     * are offered is decided once for this visit, the other's question comes
+     * when it comes. In a thread that is under way only a question this phone
+     * was shown already keeps its place; none is asked for.
+     */
+    private fun begin(with: Beginnings) {
+        ui.update { it.copy(begins = ThreadBeginning(words = FirstWords.None)) }
+        val peer = state.map { now -> now.conversation?.peer?.id?.takeIf { now.first == null && !now.loading && !now.ended && !now.gone } to now.starts }
+        viewModelScope.launch {
+            peer.distinctUntilChanged().flatMapLatest { (who, starts) -> if (who == null) flowOf(null) else with.question(who, asking = starts) }
+                .collect { question -> ui.update { it.copy(begins = it.begins.copy(question = question)) } }
+        }
+        viewModelScope.launch {
+            val since = state.first { it.starts }.conversation?.createdAt ?: return@launch
+            val words = with.words(conversationId, since)
+            val before = with.before(conversationId)
+            ui.update { it.copy(begins = it.begins.copy(words = words, before = before)) }
+        }
+        viewModelScope.launch {
+            state.first { it.spoken }
+            with.begun(conversationId)
+        }
+    }
+
+    /** These first [words] were offered here. */
+    fun offered(words: List<String>) {
+        viewModelScope.launch { beginnings?.offered(conversationId, words) }
     }
 
     /** Reads what may be missing (see [ChatSync.openThread]); "try again" calls it too. */

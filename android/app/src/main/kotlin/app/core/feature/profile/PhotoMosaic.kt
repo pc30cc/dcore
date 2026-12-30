@@ -105,7 +105,8 @@ import kotlin.math.roundToInt
  *
  * What is on its way up lies after the photos the server has, with how far
  * it is; one that did not get there is sent again with a tap. [main] marks
- * the main photo's place for a page that opens out of it.
+ * the main photo's place for a page that opens out of it; [least] places
+ * are there before the first photo is.
  */
 @Composable
 internal fun PhotoMosaic(
@@ -116,6 +117,7 @@ internal fun PhotoMosaic(
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
     main: PhotoOrigin? = null,
+    least: Int = MosaicGrid.LEAST,
 ) {
     val uploaded = photos.tiles.filterIsInstance<PhotoTile.Uploaded>()
     val keys = uploaded.map { it.key }
@@ -129,7 +131,7 @@ internal fun PhotoMosaic(
     val order = hand.order?.takeIf { it.toSet() == keys.toSet() } ?: keys
     val byKey = photos.tiles.associateBy { it.key }
     val filled = order.mapNotNull { byKey[it] } + photos.tiles.filter { it !is PhotoTile.Uploaded }
-    val slots = MosaicGrid.slots(filled.size, photos.max)
+    val slots = MosaicGrid.slots(filled.size, photos.max, least)
     val names = remember { TileNames() }
     val named = names.of(filled.map { it.key })
     // With a photo in the hand there are only photos: the crosses and the words come back when it is let go.

@@ -68,6 +68,12 @@
     <string name="photo_guide_tip_alone">Grup değil, kendi fotoğrafların; kimse hangisinin sen olduğunu tahmin etmek zorunda kalmasın.</string>
     <string name="photo_guide_tip_recent">Bugünkü haline benzeyen yeni fotoğraflar.</string>
     <string name="photo_guide_tip_doing">Sevdiğin şeyleri yaparken çekilmiş birkaç fotoğraf; sohbeti başlatırlar.</string>
+    <string name="photo_guide_good">İyi: %1$s</string>
+    <string name="photo_guide_bad">İyi değil: %1$s</string>
+    <string name="photo_guide_example_face">Net bir yüz</string>
+    <string name="photo_guide_example_doing">Hobilerin</string>
+    <string name="photo_guide_example_hidden">Gizli bir yüz</string>
+    <string name="photo_guide_example_group">Grup fotoğrafı</string>
 
     <string name="onboarding_crop_title">Kırp</string>
     <string name="onboarding_crop_count">%1$s/%2$s</string>
@@ -83,10 +89,28 @@
     <string name="onboarding_prompts_add">Bir tane daha</string>
     <string name="onboarding_prompts_pick">Bir soru seç</string>
     <string name="onboarding_prompts_answered">Yanıtlandı</string>
-    <string name="onboarding_prompts_choose">Seç</string>
     <string name="onboarding_prompts_answer">Yanıtın</string>
     <string name="onboarding_prompts_count">%1$s/%2$s</string>
     <string name="onboarding_prompts_remove">“%1$s” kaldır</string>
+    <string name="onboarding_example">Örneğin: %1$s</string>
+    <string name="onboarding_example_trip">Dağda üç gün; ne internet ne telaş.</string>
+    <string name="onboarding_example_day">Sabah erkenden yürüyüş, akşam dostlarla çay.</string>
+    <string name="onboarding_example_looking_for">Saatlerce konuşabileceğim biri.</string>
+    <string name="onboarding_example_simple">Yağmurdan sonra toprak kokusu.</string>
+    <string name="onboarding_example_weekend">Güzel bir film, annemin yemeği ve alarmsız bir uyku.</string>
+    <string name="onboarding_example_first_date">Ağaçların altında yürüyüş, sonunda dondurma.</string>
+    <string name="onboarding_example_food">Mantı; haftada üç kez bile az.</string>
+    <string name="onboarding_example_book">Küçük Prens; her seferinde yeni bir şey buluyorum.</string>
+    <string name="onboarding_example_unknown">Üç yıl piyano çaldım, hâlâ tek bir parça biliyorum.</string>
+    <string name="onboarding_example_habit">Kitabın son sayfasını önce okurum.</string>
+    <string name="onboarding_example_dream">Deniz kenarında küçük bir kafe.</string>
+    <string name="onboarding_example_get_along">Yürümeyi seviyor ve şakalarıma gülüyorsan.</string>
+    <string name="onboarding_example_skill">Gitar; sesi beni hep sakinleştirir.</string>
+    <string name="onboarding_example_advice">Acele etme ama başla.</string>
+    <string name="onboarding_example_friends">Yanlarında kendim olabilmem.</string>
+    <string name="onboarding_example_breakfast">Sıcak simit, peynir ve ceviz.</string>
+    <string name="onboarding_example_opinion">Çay kahveden çok daha iyi.</string>
+    <string name="onboarding_example_notice">Gülüşüm benden önce gelir.</string>
 
     <string name="onboarding_fields_title">Hakkında</string>
     <string name="onboarding_fields_height">%1$s cm</string>
@@ -125,9 +149,7 @@
     <string name="onboarding_rules_read_full">Kuralların tamamı</string>
 
     <string name="onboarding_done_title">Hazırsın, %1$s!</string>
-    <string name="onboarding_done_name">%1$s, %2$s</string>
     <string name="onboarding_done_go">Başlayalım</string>
-    <string name="onboarding_done_profile">Profilimi gör</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">En az %d fotoğraf gerekli. Önce bir tane daha ekle.</item>

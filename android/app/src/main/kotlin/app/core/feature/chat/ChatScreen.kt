@@ -7,12 +7,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -179,6 +175,9 @@ interface ChatActions {
     /** The thread is left with [text] in its composer: it waits there. */
     fun left(text: String) {}
 
+    /** These first [words] were offered in the empty thread, made from the other's profile. */
+    fun offered(words: List<String>) {}
+
     /** First messages: accepts theirs, declines them, or takes the account's own back ([ChatUiState.first]). */
     fun acceptFirst() {}
     fun declineFirst() {}
@@ -208,6 +207,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             knownCards = KnownCards.shared,
             drafts = Drafts.shared,
             couplet = graph.config.config.map { it?.poems?.couplet != false }.distinctUntilChanged().map { on -> if (on) graph.poems.shared(conversationId) else null },
+            beginnings = graph.beginnings,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -272,6 +272,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             }
             override fun openSafety() = safety()
             override fun left(text: String) = vm.left(text)
+            override fun offered(words: List<String>) = vm.offered(words)
         }
     }
     ChatScreen(
@@ -375,8 +376,6 @@ fun ChatScreen(
         onGif = if (gifs != null) ({ gifSheet = true }) else null,
         onPlan = if (live && state.first == null && state.conversation != null) ({ onSheet(ChatSheet.DateSafety) }) else null,
     )
-    // Nobody wrote yet: there is something to start with over the composer until there is a word in it.
-    val starts = live && !state.loading && state.first == null && state.conversation != null && state.items.any { it is ChatItem.Intro } && state.items.none { it is ChatItem.Bubble || it is ChatItem.Call }
 
     Box(modifier.fillMaxSize()) {
         ThreadFrame(
@@ -390,11 +389,10 @@ fun ChatScreen(
                         state.first?.full == true -> FootNote(null, brandString(R.string.request_full), glass)
                         else -> {
                             state.first?.let { FirstBar(it, state.busy, actions) }
-                            AnimatedVisibility(starts && draft.text.isEmpty() && recording == null, enter = fadeIn(tween(Motion.MEDIUM_MS)), exit = fadeOut(tween(Motion.SHORT_MS)) + shrinkVertically(tween(Motion.MEDIUM_MS))) {
-                                Openers(openers(state.peerCard, catalog), onPick = { text ->
-                                    put(text)
-                                    focus.requestFocus()
-                                })
+                            // Nobody wrote yet: there is something to begin with until there is a word in the composer.
+                            FirstWordsRow(state, catalog, shown = draft.text.isEmpty() && recording == null, onOffered = actions::offered) { text ->
+                                put(text)
+                                focus.requestFocus()
                             }
                             Composer(
                                 draft = draft,
@@ -420,7 +418,7 @@ fun ChatScreen(
         ) {
             Box(Modifier.fillMaxSize().glassSource(glass).threadGround()) {
                 CompositionLocalProvider(LocalChatPhotoFiles provides photoFiles) {
-                    ThreadPage(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace)
+                    ThreadPage(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace, onAnswer = focus::requestFocus)
                 }
             }
         }
@@ -533,6 +531,7 @@ private fun ThreadPage(
     onLink: (String) -> Unit,
     playback: VoicePlayback?,
     pace: Float?,
+    onAnswer: () -> Unit,
 ) {
     val part = when {
         state.gone -> ThreadPart.Gone
@@ -550,7 +549,7 @@ private fun ThreadPage(
                 room,
             )
             ThreadPart.Waiting -> TranscriptSkeleton(room)
-            ThreadPart.Lines -> Transcript(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace)
+            ThreadPart.Lines -> Transcript(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace, onAnswer = onAnswer)
         }
     }
 }

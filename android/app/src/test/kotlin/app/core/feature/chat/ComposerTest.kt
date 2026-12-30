@@ -10,6 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -242,13 +245,14 @@ class ComposerTest {
     @Test
     fun anEmptyThreadOffersWordsToBeginWith() {
         show(rows = emptyList())
-        val opener = "What are you up to this weekend?"
-        compose.onNodeWithText(opener).performClick()
+        firstWords().assertCountEquals(3)
+        val opener = firstWords()[1].fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        firstWords()[1].performClick()
         compose.waitForIdle()
         // In the composer, to be changed or sent; the others step aside.
         assertTrue(calls.isEmpty())
         compose.onNode(hasSetTextAction()).assertTextEquals(opener)
-        compose.onNodeWithText("What are you listening to lately?").assertDoesNotExist()
+        firstWords().assertCountEquals(0)
         compose.onNodeWithContentDescription("Send").performClick()
         assertEquals(listOf("text:$opener"), calls)
     }
@@ -256,9 +260,11 @@ class ComposerTest {
     @Test
     fun aThreadWithAMessageOffersNone() {
         show()
-        compose.onNodeWithText("What are you up to this weekend?").assertDoesNotExist()
+        firstWords().assertCountEquals(0)
         compose.onAllNodesWithTag(RECORD_TAG).assertCountEquals(1)
     }
+
+    private fun firstWords() = compose.onAllNodes(SemanticsMatcher("is a first word") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Put it in my message" })
 
     @Test
     fun halfAMessageIsThereAgainAndWaitsWhenTheThreadIsLeft() {

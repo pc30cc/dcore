@@ -2,7 +2,9 @@ package app.core.feature.call
 
 import app.core.model.CallToken
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The media half of a call, behind an interface.
@@ -63,6 +65,13 @@ interface CallRoom {
     val audioRoutes: StateFlow<AudioRoutes>
 
     /**
+     * How loud the other person is right now, 0 (not speaking) to 1: what the
+     * rings around their photo follow. Only ever read; a room that cannot
+     * tell stays at [Quiet].
+     */
+    val voice: StateFlow<Float> get() = Quiet
+
+    /**
      * Joins the room at [CallToken.wsUrl] with the token's TURN servers and
      * ICE policy. Cancelling the caller cancels the join and is never reported
      * as a [Result.Failed]: a call hung up while it connected ended because it
@@ -110,6 +119,9 @@ interface CallRoom {
     /** Hands the microphone, the camera and the audio focus back. Safe to call twice. */
     fun release()
 }
+
+/** Nobody speaks, or nobody can tell. */
+internal val Quiet: StateFlow<Float> = MutableStateFlow(0f).asStateFlow()
 
 /** One place the call's sound can go. */
 sealed interface AudioRoute {

@@ -1,16 +1,25 @@
 package app.core.feature.onboarding
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,47 +32,49 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
-import app.core.i18n.Numerals
 import app.core.i18n.brandString
-import app.core.i18n.screenLanguage
 import app.core.ui.components.AppIconButton
+import app.core.ui.components.AppRadio
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.overhangingTarget
+import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Scheme
 import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
+import kotlin.math.abs
 
 /**
- * Sign-up's own look (owner, 2026-12-28), over the app's template: rounder
- * buttons, cards and fields, and in the light template the accent for what
- * is chosen.
+ * Sign-up's own look, over the app's template: rounder buttons, cards and
+ * fields, and in the light template the accent for what is chosen.
  */
 @Composable
 internal fun SignUpTheme(content: @Composable () -> Unit) {
@@ -82,26 +93,27 @@ internal class StepOpening(val kicker: String, @param:DrawableRes val photo: Int
 
 /**
  * A step's photograph: faint, behind the top of the page, melting into the
- * page's own colour before the answers begin. [clear] (0..1, read while
- * drawing) is how much of it lies free above the title: the less, the
- * fainter. Made for this app by a model (Z-Image Turbo, Apache 2.0): the
- * people are nobody. Says nothing to a screen reader.
+ * page's own colour before the answers begin. Words that begin higher up take
+ * it along, so they stay on its pale part, and where they leave next to none
+ * of it free ([room]) it goes. [aside] is how far it is from its place on the
+ * way in or out (1 to the right, -1 to the left, read while drawing).
+ * Made for this app by a model (Z-Image Turbo, Apache 2.0): the people are
+ * nobody. Says nothing to a screen reader.
  */
 @Composable
-internal fun StepPhoto(@DrawableRes photo: Int, clear: () -> Float, scrolled: () -> Int, modifier: Modifier = Modifier) {
+internal fun StepPhoto(@DrawableRes photo: Int, room: PhotoRoom, aside: () -> Float, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     val bg = t.colors.bg
-    val still = LocalReducedMotion.current
-    val settle = remember { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(Unit) { settle.animateTo(1f, tween(SETTLE_MS)) }
+    val most = with(LocalDensity.current) { SignUpLook.photoRoom.toPx() }
     Box(
         modifier
             .fillMaxWidth()
             .height(SignUpLook.photoHeight)
             .clearAndSetSemantics {}
             .graphicsLayer {
-                translationY = -scrolled().toFloat()
-                alpha = settle.value * (0.12f + 0.88f * clear())
+                translationY = -room.scroll.value - (most - room.lead) * GOES_ALONG
+                alpha = FAINTEST + (1f - FAINTEST) * (room.lead / (most * ENOUGH)).coerceIn(0f, 1f)
+                clip = true
             },
     ) {
         Image(
@@ -110,9 +122,11 @@ internal fun StepPhoto(@DrawableRes photo: Int, clear: () -> Float, scrolled: ()
             contentScale = ContentScale.Crop,
             alpha = if (t.dark) 0.62f else 0.66f,
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = 1.08f - 0.08f * settle.value
+                // Larger on its way by just what the way would uncover at its edge.
+                val way = aside()
+                scaleX = 1f + ASIDE_ZOOM * abs(way)
                 scaleY = scaleX
-                clip = true
+                translationX = way * size.width * ASIDE_ZOOM / 2f
             },
         )
         Box(
@@ -123,30 +137,53 @@ internal fun StepPhoto(@DrawableRes photo: Int, clear: () -> Float, scrolled: ()
     }
 }
 
-/** The step's top: back in a round button, one short bar per step, and «رد شو» on an optional one. */
+/**
+ * The top row: back in a round button, the way so far ([StepsBar]) on a page
+ * that is counted, and «رد شو» on an optional one; the line gives way to that
+ * and takes its room back. Without [onBack] its place stays empty.
+ */
 @Composable
-internal fun SignUpHeader(chrome: StepChrome, onSkip: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val c = AppTheme.template.colors
-    val language = screenLanguage()
-    val spoken = brandString(R.string.ui_step_of, Numerals.format(chrome.position, language), Numerals.format(chrome.count, language))
-    val done by animateFloatAsState(chrome.position.toFloat(), tween(BAR_MS), label = "steps")
-    Row(
-        modifier.fillMaxWidth().height(SignUpLook.header).padding(start = Space.gutter, end = if (onSkip != null) SignUpLook.skipEnd else Space.gutter),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SignUpHeaderBack(chrome.onBack)
-        Row(
-            Modifier.weight(1f).padding(start = SignUpLook.barsStart).semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(if (chrome.count > 0) (chrome.position.toFloat() / chrome.count).coerceIn(0f, 1f) else 0f, 0f..1f)
-                stateDescription = spoken
-            },
-            horizontalArrangement = Arrangement.spacedBy(SignUpLook.barGap),
+internal fun SignUpHeader(steps: StepChrome?, onBack: (() -> Unit)?, onSkip: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val end by animateDpAsState(if (onSkip != null) SignUpLook.skipEnd else Space.gutter, tween(Motion.MEDIUM_MS, easing = Motion.Standard), label = "headerEnd")
+    val skip = remember { arrayOfNulls<() -> Unit>(1) }
+    if (onSkip != null) skip[0] = onSkip
+    Row(modifier.fillMaxWidth().height(SignUpLook.header).padding(start = Space.gutter, end = end), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) SignUpHeaderBack(onBack) else Spacer(Modifier.size(Space.minTouch))
+        if (steps != null) StepsBar(steps.position, steps.count, Modifier.weight(1f).padding(start = SignUpLook.barStart)) else Spacer(Modifier.weight(1f))
+        AnimatedVisibility(
+            onSkip != null,
+            enter = expandHorizontally(tween(Motion.MEDIUM_MS, easing = Motion.Standard)) + fadeIn(tween(Motion.MEDIUM_MS)),
+            exit = shrinkHorizontally(tween(Motion.MEDIUM_MS, easing = Motion.Standard)) + fadeOut(tween(Motion.INSTANT_MS)),
+            label = "skip",
         ) {
-            repeat(chrome.count) { index ->
-                Box(Modifier.weight(1f).height(SignUpLook.bar).background(lerp(c.text.copy(alpha = 0.16f), c.text, (done - index).coerceIn(0f, 1f)), CircleShape))
-            }
+            TextAction(brandString(R.string.onboarding_skip), { skip[0]?.invoke() }, kind = TextActionKind.Neutral)
         }
-        if (onSkip != null) TextAction(brandString(R.string.onboarding_skip), onSkip, kind = TextActionKind.Neutral)
+    }
+}
+
+/** What a line under a title can end with: a few words that lead somewhere. */
+internal class LineLink(val words: String, val onClick: () -> Unit)
+
+/**
+ * A quiet line, and [link] after it, set apart by a gap that grows with the
+ * text. The link's touch area is 48 dp tall; the line keeps its own height
+ * ([overhangingTarget]).
+ */
+@Composable
+internal fun LinkedLine(text: String, link: LineLink?, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val gap = with(LocalDensity.current) { (t.type.bodySm.fontSize * SignUpLook.LINK_GAP_EM).toDp() }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.weight(1f, fill = false))
+        if (link != null) {
+            Text(
+                link.words,
+                style = t.type.link,
+                color = t.colors.primary,
+                maxLines = 1,
+                modifier = Modifier.overhangingTarget(link.onClick).padding(start = gap, end = SignUpLook.linkEnd),
+            )
+        }
     }
 }
 
@@ -156,22 +193,23 @@ internal fun SignUpHeaderBack(onBack: () -> Unit) {
     Box(Modifier.background(AppTheme.template.colors.bg.copy(alpha = 0.76f), CircleShape)) { AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack) }
 }
 
-/** One answer: a face or an icon, the answer, a line about it, and the radio at the end. Chosen, it takes the accent. */
+/**
+ * One answer: a face or an icon, the answer, a line about it, and the radio
+ * at the end. It gives under the finger; chosen, it takes the accent and its
+ * check is written ([AppRadio]).
+ */
 @Composable
 internal fun AnswerCard(label: String, about: String?, selected: Boolean, onClick: () -> Unit, lead: @Composable () -> Unit) {
     val t = AppTheme.template
-    val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(SignUpLook.radius)
+    val haptics = rememberHaptics()
+    val touch = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SignUpLook.answer)
-            .clip(shape)
-            .background(if (selected) t.colors.primaryTint else t.colors.surfaceOption, shape)
-            .background(if (selected) Color.Transparent else t.colors.bg.copy(alpha = 0.6f), shape)
-            .then(if (selected) Modifier.border(2.dp, t.paints.primaryRing, shape) else Modifier.border(1.dp, t.colors.line, shape))
-            .selectable(selected = selected, role = Role.RadioButton) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            .answerCard(selected, touch)
+            .selectable(selected = selected, interactionSource = touch, indication = LocalIndication.current, role = Role.RadioButton) {
+                haptics(Touch.Select)
                 onClick()
             }
             .padding(horizontal = SignUpLook.answerPadX, vertical = SignUpLook.answerPadY),
@@ -183,12 +221,40 @@ internal fun AnswerCard(label: String, about: String?, selected: Boolean, onClic
             Text(label, style = t.type.h3, color = t.colors.text)
             if (about != null) Text(about, style = t.type.bodySm, color = t.colors.text2)
         }
-        if (selected) {
-            Box(Modifier.size(SignUpLook.radio).background(t.colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.CheckHeavy, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(SignUpLook.radioCheck))
-            }
-        } else {
-            Box(Modifier.size(SignUpLook.radio).border(1.6.dp, t.colors.lineStrong, CircleShape))
+        AppRadio(selected, size = SignUpLook.radio)
+    }
+}
+
+/** The card of something to choose: it gives under the finger ([touch]) and, once [chosen], takes the accent. */
+@Composable
+internal fun Modifier.answerCard(chosen: Boolean, touch: MutableInteractionSource): Modifier {
+    val pressed by touch.collectIsPressedAsState()
+    val scale = pressScale(pressed)
+    val share = animateFloatAsState(if (chosen) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "chosen")
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }.clip(RoundedCornerShape(SignUpLook.radius)).answerGround(share::value)
+}
+
+/** An answer's ground and frame, from the quiet ones to the accent's as it is [chosen] (0..1, read while drawing). */
+@Composable
+private fun Modifier.answerGround(chosen: () -> Float): Modifier {
+    val t = AppTheme.template
+    val quiet = t.colors.bg.copy(alpha = 0.6f).compositeOver(t.colors.surfaceOption)
+    return drawWithCache {
+        val corner = CornerRadius(SignUpLook.radius.toPx())
+        fun frame(width: Float) = Triple(Offset(width / 2f, width / 2f), Size(size.width - width, size.height - width), CornerRadius(corner.x - width / 2f))
+        val thin = 1.dp.toPx()
+        val thick = 2.dp.toPx()
+        val (thinAt, thinSize, thinCorner) = frame(thin)
+        val (thickAt, thickSize, thickCorner) = frame(thick)
+        onDrawBehind {
+            val at = chosen()
+            drawRoundRect(quiet, cornerRadius = corner, alpha = 1f - at)
+            drawRoundRect(t.colors.primaryTint, cornerRadius = corner, alpha = at)
+            if (at < 1f) drawRoundRect(t.colors.line, thinAt, thinSize, thinCorner, alpha = 1f - at, style = Stroke(thin))
+            if (at > 0f) drawRoundRect(t.paints.primaryRing, thickAt, thickSize, thickCorner, alpha = at, style = Stroke(thick))
         }
     }
 }
@@ -217,8 +283,15 @@ private fun Face(@DrawableRes face: Int, modifier: Modifier) {
     Image(painterResource(face), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(SignUpLook.lead).clip(CircleShape))
 }
 
-private const val SETTLE_MS = 700
-private const val BAR_MS = 350
+/** How much of the photograph is left where the words need the whole page, and the share of its room from which on nothing is taken from it. */
+private const val FAINTEST = 0.12f
+private const val ENOUGH = 0.6f
+
+/** How far the photograph follows words that begin higher up. */
+private const val GOES_ALONG = 0.5f
+
+/** How much larger a photograph is a whole step away from its place. */
+private const val ASIDE_ZOOM = 0.08f
 
 internal object SignUpLook {
     val radius = 22.dp
@@ -229,9 +302,8 @@ internal object SignUpLook {
     val photoRoom: Dp = 150.dp
     val header = 60.dp
     val skipEnd = 6.dp
-    val barsStart = 14.dp
+    val barStart = 14.dp
     val bar = 4.dp
-    val barGap = 5.dp
     val answer = 72.dp
     val answerPadX = 13.dp
     val answerPadY = 9.dp
@@ -240,5 +312,7 @@ internal object SignUpLook {
     val leadIcon = 24.dp
     val overlap = 24.dp
     val radio = 26.dp
-    val radioCheck = 15.dp
+    /** The space before a line's link, in the line's own text size. */
+    const val LINK_GAP_EM = 0.6f
+    val linkEnd = 4.dp
 }

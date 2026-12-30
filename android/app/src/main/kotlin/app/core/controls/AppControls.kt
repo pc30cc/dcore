@@ -1,5 +1,6 @@
 package app.core.controls
 
+import app.core.feature.auth.welcome.IntroPage
 import app.core.feature.card.MiddleChoice
 import app.core.feature.card.NamePart
 import app.core.feature.card.PhotoWords
@@ -12,6 +13,7 @@ import app.core.model.Control
 import app.core.model.LinksControl
 import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SentencesControl
 import app.core.model.SwitchControl
 import app.core.ui.theme.Effects
 
@@ -56,8 +58,33 @@ object AppControls {
     val CardFacts = OrderControl("discover.card_facts", PhotoWords.entries, later = true)
     val CardChips = NumberControl("discover.card_chips", own = 3, range = 1..3, later = true)
 
+    /** After how many seconds the name and the buttons leave a video call's picture. */
+    val CallVideoButtons = NumberControl("calls.video_buttons_seconds", 4, 3..15)
+
+    /** The short answers of «با یه پیام جواب بده» on a ringing call; none: the app's own three. */
+    val CallReplies = SentencesControl("calls.replies")
+
+    /** First words offered where a first message is written, made from the two profiles (`feature/hints`). */
+    val Hints = SwitchControl("chat.hints", own = true)
+
+    /** How many of them at once. */
+    val HintsCount = NumberControl("chat.hints_count", own = 3, range = 1..3)
+
+    /** A match this old without a word is offered the two best of them once more, and then none. */
+    val HintsAgainHours = NumberControl("chat.hints_again_hours", own = 24, range = 6..72)
+
+    /** What is offered where two profiles give nothing to begin with. */
+    val HintSentences = SentencesControl("chat.hint_sentences")
+
     /** What a plan's lines say, first to last; one the plan does not give is never written. */
     val PaidBenefits = OrderControl("paid.benefits", Benefit.entries, later = true)
+
+    /** The pages a phone's first run opens with. */
+    val WelcomePages = OrderControl("signup.welcome", IntroPage.entries, later = true)
+
+    /** Whether the questions of sign-up can be passed over, and how many stand ready before one is taken. */
+    val AnswersSkip = SwitchControl("signup.answers_skip", own = true)
+    val AnswersReady = NumberControl("signup.answers_ready", own = 3, range = 1..5, later = true)
 
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
@@ -72,7 +99,10 @@ object AppControls {
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
+        CallVideoButtons, CallReplies,
+        Hints, HintsCount, HintsAgainHours, HintSentences,
         PaidBenefits,
+        WelcomePages, AnswersSkip, AnswersReady,
         HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
     )
 }

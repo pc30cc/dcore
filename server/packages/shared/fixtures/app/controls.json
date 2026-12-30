@@ -113,6 +113,40 @@
     "min": 1,
     "max": 3
   },
+  "calls.video_buttons_seconds": {
+    "kind": "number",
+    "takes": "now",
+    "own": 4,
+    "min": 3,
+    "max": 15
+  },
+  "calls.replies": {
+    "kind": "sentences",
+    "takes": "now"
+  },
+  "chat.hints": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "chat.hints_count": {
+    "kind": "number",
+    "takes": "now",
+    "own": 3,
+    "min": 1,
+    "max": 3
+  },
+  "chat.hints_again_hours": {
+    "kind": "number",
+    "takes": "now",
+    "own": 24,
+    "min": 6,
+    "max": 72
+  },
+  "chat.hint_sentences": {
+    "kind": "sentences",
+    "takes": "now"
+  },
   "paid.benefits": {
     "kind": "order",
     "takes": "later",
@@ -136,6 +170,29 @@
     ],
     "off": [],
     "keep": []
+  },
+  "signup.welcome": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "near",
+      "intentions",
+      "safe"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "signup.answers_skip": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "signup.answers_ready": {
+    "kind": "number",
+    "takes": "later",
+    "own": 3,
+    "min": 1,
+    "max": 5
   },
   "home.parts": {
     "kind": "order",

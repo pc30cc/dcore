@@ -176,12 +176,23 @@ export const controls = {
   // ─── Calls and chats ─────────────────────────────────────────────────────
   'calls.voice': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'audio' } },
   'calls.video': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'video' } },
+  /** After how many seconds the buttons of a video call leave the picture free. */
+  'calls.video_buttons_seconds': { kind: 'number', screen: 'chats', takes: 'now', own: 4, min: 3, max: 15, under: 'calls.video' },
+  /** The three messages to answer a ring with instead of picking up. */
+  'calls.replies': { kind: 'sentences', screen: 'chats', takes: 'now', content: true, min: 3, max: 3, length: 80 },
   'chat.gif': { kind: 'switch', screen: 'chats', takes: 'now', own: false, setting: { key: 'chat.gif', at: 'enabled' } },
   'chat.view_once_days': { kind: 'number', screen: 'chats', takes: 'now', own: 14, min: 1, max: 30, setting: { key: 'chat.view_once_days' } },
   'chat.nudge': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'chat.nudge', at: 'enabled' } },
   'chat.nudge_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, under: 'chat.nudge', setting: { key: 'chat.nudge', at: 'afterHours' } },
   /** The couplet the two of a match share. */
   'poem.couplet': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'app.poems', at: 'couplet' } },
+  /** First words the phone makes from two profiles: at a match, in the letter and in a chat nobody has written in yet. */
+  'chat.hints': { kind: 'switch', screen: 'chats', takes: 'now', own: true },
+  'chat.hints_count': { kind: 'number', screen: 'chats', takes: 'now', own: 3, min: 1, max: 3, under: 'chat.hints' },
+  /** A match nobody has written in for this long is offered the two best of them once more. */
+  'chat.hints_again_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, under: 'chat.hints' },
+  /** What two people with nothing in common are offered; other ones every day. */
+  'chat.hint_sentences': { kind: 'sentences', screen: 'chats', takes: 'now', min: 3, max: 12, length: 80, content: true, under: 'chat.hints' },
 
   // ─── The profile ─────────────────────────────────────────────────────────
   'profile.instagram': { kind: 'switch', screen: 'profile', takes: 'now', own: true, setting: { key: 'profile.links', at: 'instagram' } },
@@ -205,6 +216,12 @@ export const controls = {
   // ─── Signing up ──────────────────────────────────────────────────────────
   /** New people wait in a line instead of coming in at once. */
   'signup.waitlist': { kind: 'switch', screen: 'signup', takes: 'now', own: false, ask: true, setting: { key: 'onboarding.waitlist', at: 'enabled' } },
+  /** The pages the app opens with on a phone's first run, over the two buttons. */
+  'signup.welcome': { kind: 'order', screen: 'signup', takes: 'later', parts: ['near', 'intentions', 'safe'], min: 1 },
+  /** Whether the questions of the profile can be passed over on the way in. */
+  'signup.answers_skip': { kind: 'switch', screen: 'signup', takes: 'now', own: true },
+  /** How many of them stand ready before one is taken; the rest is a tap away. */
+  'signup.answers_ready': { kind: 'number', screen: 'signup', takes: 'later', own: 3, min: 1, max: 5 },
 
   // ─── Home ────────────────────────────────────────────────────────────────
   /** The festivals and the quiet days of the Persian year. */

@@ -240,7 +240,7 @@ class MatchMomentKeyboardTest {
         const val LEAST_PHOTOS_DP = 170
         const val LEAST_FACES_DP = 90
 
-        /** What [matchOpeners] gives for the test profile: two answers as questions, then the plain one. */
+        /** Three first words of one line each. */
         val THREE_OPENERS = listOf("A trip north with no plan?", "A long Friday breakfast?", "Tea or coffee?")
     }
 }

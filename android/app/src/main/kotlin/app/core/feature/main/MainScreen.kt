@@ -111,7 +111,8 @@ enum class MainTab(override val wire: String, @StringRes val label: Int, val ico
  * [settings]. A thread opens over the
  * tabs ([onOpenChat]; [onOpenFirst] with someone not matched yet); a match's
  * first message goes out through [LocalMatchMessages] and then opens its
- * thread. A notification that names a tab selects it ([tabRequests]).
+ * thread. A notification that names a tab selects it ([tabRequests]); one
+ * named before the tabs are on screen is the first they show ([firstTab]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -119,6 +120,7 @@ fun MainRoute(
     onOpenChat: (Id) -> Unit = {},
     onOpenFirst: (Id) -> Unit = {},
     tabRequests: Flow<MainTab> = emptyFlow(),
+    firstTab: () -> MainTab? = { null },
     onOpenEdit: () -> Unit = {},
     onOpenInvite: () -> Unit = {},
     onOpenPoem: () -> Unit = {},
@@ -130,7 +132,7 @@ fun MainRoute(
     val bar = rememberControl(AppControls.TabsOrder)
     // The tab the app opens with, and the last one Back comes to.
     val start = rememberControl(AppControls.TabsFirst).takeIf { it in bar } ?: bar.first()
-    var chosen by rememberSaveable { mutableStateOf<MainTab?>(null) }
+    var chosen by rememberSaveable { mutableStateOf(firstTab()) }
     val tab = chosen ?: start
     // Likes opened from Home's «views» tile starts on who viewed the profile.
     var viewsFirst by rememberSaveable { mutableStateOf(false) }
@@ -218,6 +220,10 @@ fun MainRoute(
 
             override fun met(their: ProfileCard) {
                 graph.chat.sync.account.value?.let { me -> KnownCards.shared.keep(me, their) }
+            }
+
+            override fun offered(conversationId: Id, words: List<String>) {
+                graph.appScope.launch { graph.quietMatches.keep(conversationId, words) }
             }
         }
     }

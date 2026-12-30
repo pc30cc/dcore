@@ -47,7 +47,7 @@ describe('the control centre', () => {
   it('shows a place of the app at a time, and sends nothing before it is published', async () => {
     const api = controlsApi();
     renderPanel('/control/chats', api);
-    await screen.findByRole('tab', { name: 'Chats, 7 controls', selected: true });
+    await screen.findByRole('tab', { name: 'Chats, 13 controls', selected: true });
     expect(document.getElementById(rowId('seasons'))).toBeNull();
     expect(capsule()).toBeNull();
 
@@ -56,7 +56,7 @@ describe('the control centre', () => {
     expect(row('calls.video').getByText(/^On/).textContent).toBe('OnOff');
     expect(capsule()?.textContent).toContain('1 change');
     // A place with something waiting says so.
-    expect(screen.getByRole('tab', { name: 'Chats, 7 controls (not published yet)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Chats, 13 controls (not published yet)' })).toBeTruthy();
     expect(api.sent()).toEqual([]);
 
     const dialog = await review();
@@ -349,9 +349,24 @@ describe('the phone beside the page', () => {
     expect(marked()).toEqual([['discover.card_facts', 'facts']]);
   });
 
+  it('gets a call while a control of the calls’ own is looked at, with the answers of this page', () => {
+    const spot = (values: Partial<Record<ControlId, ControlValue>>, id: ControlId, looked: ControlId = id) => {
+      const view = phone('chats', values, { id: looked });
+      const text = view.container.querySelector(`[data-control="${id}"]`)?.textContent ?? null;
+      view.unmount();
+      return text;
+    };
+    expect(spot({}, 'calls.replies')).toContain('می‌شه پیام بدی؟');
+    expect(spot({ 'calls.replies': ['تو جلسه‌ام', 'شب زنگ می‌زنم', 'پیام بده'] }, 'calls.replies')).toContain('تو جلسه‌امشب زنگ می‌زنمپیام بده');
+    // Nothing of it otherwise, and no call of a kind that is off.
+    expect(spot({}, 'calls.replies', 'chat.gif')).toBeNull();
+    expect(spot({ 'calls.video': false }, 'calls.video_buttons_seconds')).toBeNull();
+    expect(spot({ 'calls.voice': false, 'calls.video': false }, 'calls.replies')).toBeNull();
+  });
+
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
-  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'profile.face_check_gift', 'rating.ask'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
     return render(
@@ -392,6 +407,27 @@ describe('the phone beside the page', () => {
     const places: readonly ControlScreen[] = ['discover', 'likes', 'chats', 'profile'];
     expect(places.map((it) => badges(it, true) > 0)).toEqual([true, true, true, true]);
     expect(places.map((it) => badges(it, false))).toEqual([0, 0, 0, 0]);
+  });
+
+  it('goes back to the beginning of a chat while the first words are looked at, with what this page says of them', () => {
+    const words = (id: ControlId, values: Partial<Record<ControlId, ControlValue>> = {}) => {
+      const view = phone('chats', values, { id });
+      const row = view.container.querySelector(`[data-control="${id}"]`);
+      const seen = { row: row === null ? null : [...row.querySelectorAll('[data-flow]')].map((chip) => chip.getAttribute('data-flow')), all: view.container.textContent };
+      view.unmount();
+      return seen;
+    };
+    expect(words('chat.hints').row).toHaveLength(3);
+    expect(words('chat.hints', { 'chat.hints': false }).row).toBeNull();
+    expect(words('chat.hints_count', { 'chat.hints_count': 1 }).row).toHaveLength(1);
+    // The best two of a silent match, and since when it is one.
+    expect(words('chat.hints_again_hours').row).toHaveLength(2);
+    expect(words('chat.hints_again_hours').all).toContain('دیروز مچ شدین24 hours');
+    expect(words('chat.hints_again_hours', { 'chat.hints_again_hours': 6 }).all).toContain('امروز مچ شدین6 hours');
+    expect(words('chat.hints_again_hours', { 'chat.hints_again_hours': 72 }).all).toContain('۳ روز پیش مچ شدین72 hours');
+    // The sentences of this page, else the app's own.
+    expect(words('chat.hint_sentences').row).toEqual(['چای یا قهوه؟', 'کوه یا دریا؟', 'آخر هفته چی‌کاره‌ای؟']);
+    expect(words('chat.hint_sentences', { 'chat.hint_sentences': ['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟', 'اهل کجایی؟'] }).row).toEqual(['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟']);
   });
 
   it('opens with the page the app opens with, and orders its bar', () => {

@@ -21,11 +21,15 @@ import app.core.feature.announce.AnnouncementMarks
 import app.core.feature.announce.Announcements
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
+import app.core.feature.hints.Beginnings
+import app.core.feature.hints.OpeningQuestions
+import app.core.feature.hints.QuietMatches
 import app.core.feature.poem.DailyPoem
 import app.core.feature.poem.PoemBook
 import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
 import app.core.feature.likes.LikesFeed
+import app.core.feature.onboarding.SignUpDrafts
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
 import app.core.media.BlobTransport
@@ -66,6 +70,7 @@ import app.core.billing.PurchaseSyncWorker
 import app.core.billing.Purchases
 import app.core.billing.ServerStoreApi
 import app.core.feature.paywall.PaywallController
+import app.core.model.Controls
 import app.core.model.DistanceUnit
 import app.core.model.SettingsPatch
 import app.core.model.SwipeOutcome
@@ -106,6 +111,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Everything the app holds once, for the life of the process (plain
@@ -252,6 +258,15 @@ class AppGraph(private val app: Application) {
 
     val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, { Arranged.read(app) }, ::language) }
 
+    /** What the people somebody is about to write to ask of whoever writes to them, while the app runs. */
+    val openingQuestions by lazy {
+        OpeningQuestions(ask = { api.openerOf(it)?.text }, config.config, turnedOff = { config.refresh() })
+    }
+
+    /** Matches nobody has written in yet, and the first words each was offered. */
+    val quietMatches by lazy { QuietMatches(secureStore) }
+    val beginnings by lazy { Beginnings(openingQuestions, quietMatches, { config.config.value?.controls ?: Controls.Own }, clock) }
+
     /** The store this build was made for: Cafe Bazaar or Google Play, from the flavor's `StoreModule`. */
     val store: StoreServices by lazy { StoreModule.create(app, diag) }
 
@@ -271,9 +286,19 @@ class AppGraph(private val app: Application) {
                 support.clear()
                 referrals.clear()
                 safetyCheckIns.clear()
+                openingQuestions.clear()
+                quietMatches.clear()
+            })
+            // On its own, so that nothing failing above keeps them here: what was typed in sign-up, and the pictures sent from this phone.
+            gate.onSignOut(after = {
+                signUpDrafts.forget()
+                withContext(Dispatchers.IO) { photoCache.clear() }
             })
         }
     }
+
+    /** What somebody has typed in sign-up and not sent yet (feature/onboarding). */
+    val signUpDrafts: SignUpDrafts by lazy { SignUpDrafts(secureStore) }
 
     /** The privacy notice and terms accepted on this install, before an account exists. */
     val legal: LegalAcceptance by lazy { LegalAcceptance(secureStore, clock) }

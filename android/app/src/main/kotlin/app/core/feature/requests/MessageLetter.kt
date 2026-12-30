@@ -14,7 +14,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -61,7 +60,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -73,6 +71,13 @@ import app.core.feature.auth.brandPlural
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.feature.card.whenAgain
+import app.core.feature.chat.WholeWords
+import app.core.feature.hints.AskedLine
+import app.core.feature.hints.HintRow
+import app.core.feature.hints.HintTones
+import app.core.feature.hints.MAX_HINTS
+import app.core.feature.hints.lastOf
+import app.core.feature.hints.roomFor
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
@@ -328,12 +333,13 @@ private fun SentNotice(motion: LetterMotion, glass: GlassBackdrop?) {
 }
 
 /**
- * The sheet's content: whom it is for with one fact, openers that fit them,
- * the capsule, and one quiet line (the messages left, the room left in a
- * long text, or the answer's words when it was not sent). Out of messages,
- * more can be bought here; where nothing more can be written, one button
- * leads on. On a short page the openers and the fact give their room to the
- * photo while the keyboard is up.
+ * The sheet's content: whom it is for with one fact, their own question if
+ * they ask one, openers that fit them, the capsule, and one quiet line (the
+ * messages left, the room left in a long text, or the answer's words when it
+ * was not sent). Out of messages, more can be bought here; where nothing
+ * more can be written, one button leads on. Where the page is short, over
+ * the keyboard or in large type, the openers go first and then the fact;
+ * the question stays over what answers it.
  */
 @Composable
 private fun LetterForm(
@@ -357,26 +363,39 @@ private fun LetterForm(
     val out = result as? RequestSendResult.OutOfQuota
     val none = out != null || (facts.left == 0 && result == null)
     val over = result == RequestSendResult.AlreadySent || result == RequestSendResult.Full || result == RequestSendResult.Unavailable || result == RequestSendResult.AlreadyMatched
-    val roomy = roomyForMore()
+    // Whom it is for, one fact, their question or the openers, and two lines of one's own.
+    val roomy = roomFor(lines = 8)
+    val both = roomFor(lines = 12)
+    val asked = lastOf(facts.question)
+    val focus = remember { FocusRequester() }
+    // Someone who has not answered yet is greeted by name. It goes into the message itself, so it carries no direction marks.
+    val greeted = facts.openers.associateWith { brandString(R.string.letter_opener, card.name.trim(), it) }
     Column(modifier.fillMaxWidth().padding(bottom = SheetLayout.pad)) {
         GlassGrabber(onClose)
         Heading(card, title, facts.fact.takeIf { roomy }, showPhoto)
-        AnimatedVisibility(
-            roomy && !over && !none && facts.openers.isNotEmpty(),
-            enter = expandVertically(tween(Motion.SHORT_MS)) + fadeIn(tween(Motion.SHORT_MS)),
-            exit = shrinkVertically(tween(Motion.SHORT_MS)) + fadeOut(tween(Motion.INSTANT_MS)),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = SheetLayout.pad, end = SheetLayout.pad, top = LetterLayout.overOpeners),
-                horizontalArrangement = Arrangement.spacedBy(LetterLayout.betweenOpeners),
-            ) {
-                facts.openers.forEach { opener ->
-                    GlassOpener(opener, chosen = opener == text, enabled = !sending) {
-                        touch(Touch.Select)
-                        onText(opener)
-                    }
+        // The sheet stands on its foot: what comes in here later lifts only the heading.
+        Comes(!over && !none && facts.question != null) {
+            asked?.let {
+                AskedLine(card.name, it, Modifier.padding(start = SheetLayout.pad, end = SheetLayout.pad, top = LetterLayout.overOpeners), short = !roomy, enabled = !sending) {
+                    touch(Touch.Select)
+                    focus.requestFocus()
                 }
             }
+        }
+        Comes((if (facts.question == null) roomy else both) && !over && !none && facts.openers.isNotEmpty()) {
+            HintRow(
+                facts.openers.take(if (facts.question == null) MAX_HINTS else MAX_HINTS - 1),
+                HintTones.onPhoto(),
+                onChoose = {
+                    touch(Touch.Select)
+                    onText(greeted[it] ?: it)
+                },
+                modifier = Modifier.padding(top = LetterLayout.overOpeners),
+                side = SheetLayout.pad,
+                chosen = greeted.entries.firstOrNull { it.value == text }?.key,
+                enabled = !sending,
+                soft = true,
+            )
         }
         // Out of messages and nothing written yet: there is nothing to write into, only the way to more.
         if (!over && !(none && text.isBlank())) {
@@ -394,7 +413,8 @@ private fun LetterForm(
                     .weight(1f, fill = false)
                     .padding(start = SheetLayout.pad, end = SheetLayout.pad, top = LetterLayout.overCapsule)
                     .onGloballyPositioned { capsulePlaced(it.boundsInRoot()) }
-                    .graphicsLayer { alpha = capsuleShown() },
+                    .graphicsLayer { alpha = capsuleShown() }
+                    .focusRequester(focus),
             )
         }
         QuietLine(card, text, max, facts, result, none, roomy)
@@ -411,14 +431,14 @@ private fun LetterForm(
     }
 }
 
-/** Whether the page has room for more than the capsule: always, except with the keyboard up on a short one. */
+/** What the sheet opens for and closes over again. */
 @Composable
-private fun roomyForMore(): Boolean {
-    val density = LocalDensity.current
-    val ime = WindowInsets.ime
-    val height = LocalWindowInfo.current.containerSize.height
-    val room = with(density) { LetterLayout.roomy.roundToPx() * density.fontScale.coerceIn(1f, 1.4f) }
-    return remember(density, ime, height) { derivedStateOf { ime.getBottom(density) == 0 || height - ime.getBottom(density) >= room } }.value
+private fun Comes(shown: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        shown,
+        enter = expandVertically(tween(Motion.SHORT_MS)) + fadeIn(tween(Motion.SHORT_MS)),
+        exit = shrinkVertically(tween(Motion.SHORT_MS)) + fadeOut(tween(Motion.INSTANT_MS)),
+    ) { content() }
 }
 
 /** «به مهسا بنویس» with one fact under it; their photo beside it where the page behind does not show it. */
@@ -432,8 +452,8 @@ private fun Heading(card: ProfileCard, title: String, fact: String?, showPhoto: 
     ) {
         if (showPhoto) Avatar(LetterLayout.photo, photo = card.photos.firstOrNull()?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
         Column(Modifier.weight(1f)) {
-            Text(title, style = t.type.h2, color = t.colors.onPhoto, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            if (fact != null) Text(fact, style = t.type.bodySm, color = t.colors.onPhoto2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            WholeWords(title, t.type.h2, t.colors.onPhoto, Modifier.semantics { heading() }, lines = 2)
+            if (fact != null) WholeWords(fact, t.type.bodySm, t.colors.onPhoto2)
         }
     }
 }
@@ -554,14 +574,11 @@ private object LetterLayout {
     /** How far the back gesture pulls the sheet before it is let go. */
     val backPull = 72.dp
 
-    /** Over the keyboard, a page at least this tall has room for the openers and the fact too. */
-    val roomy = 440.dp
     const val LINES = 5
     val headingIn = 6.dp
     val photo = 52.dp
     val photoGap = 12.dp
     val overOpeners = 10.dp
-    val betweenOpeners = 8.dp
     val overCapsule = 12.dp
     val overLine = 10.dp
     val lineGap = 8.dp

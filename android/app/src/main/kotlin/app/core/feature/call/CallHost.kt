@@ -34,6 +34,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.isolate
 import app.core.feature.chat.ReportSheet
+import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
 import app.core.model.CallKind
 import app.core.model.Catalog
@@ -47,6 +48,8 @@ import app.core.push.IncomingCallLink
 import app.core.realtime.RealtimeCoordinator
 import app.core.ui.theme.BarIcons
 import app.core.ui.theme.SystemBarsOverride
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -183,16 +186,19 @@ fun CallHost(hooks: CallActivityHooks?) {
     // Observed, not read once: the id can arrive with nothing else about the call changing.
     val id by current.callIdFlow.collectAsStateWithLifecycle()
     val safety = rememberCallSafety(id)
-    val state = rememberCallScreenState(current, safety.done)
+    val replied = rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val state = rememberCallScreenState(current, safety.done).copy(replied = replied.value)
     val room = current.room as? LiveKitRoom
     val none = remember { MutableStateFlow<io.livekit.android.room.track.VideoTrack?>(null) }
     val remote by (room?.remoteVideo ?: none).collectAsStateWithLifecycle()
     val local by (room?.localVideo ?: none).collectAsStateWithLifecycle()
-    val actions = rememberCallActions(current, calls, hooks, safety)
+    val actions = rememberCallActions(current, calls, hooks, safety, onReplied = { replied.value = it })
+    CallFelt(state.phase, placedHere = !state.incoming)
 
     // The picture-in-picture window: a video call placed or answered and not over.
     val pip = hooks?.pictureInPicture
     val aspect = rememberVideoAspect(remote)
+    val pictures = CallPictures(theirs = rememberTrackPicture(remote, room, seen = aspect != null), own = rememberTrackPicture(local, room))
     val windowed = state.video && !state.ringingHere && !state.phase.isOver
     // The screen turning re-measures where the window grows from.
     val screen = LocalWindowInfo.current.containerSize
@@ -207,13 +213,13 @@ fun CallHost(hooks: CallActivityHooks?) {
     val away = pip?.inWindow == true || minimised
     LaunchedEffect(away) { if (away) safety.sheet = null }
     if (pip?.inWindow == true) {
-        PipCallView(state, room, remote)
+        PipCallView(state, pictures.theirs)
         LaunchedEffect(state.phase.isOver) { if (state.phase.isOver) pip.close() }
         return
     }
 
     if (minimised) {
-        FloatingCallBubble(state, room, remote, onOpen = controller::expand)
+        FloatingCallBubble(state, pictures.theirs, onOpen = controller::expand)
         return
     }
     // The call is dark in every template: light bar icons while it covers the app.
@@ -226,7 +232,7 @@ fun CallHost(hooks: CallActivityHooks?) {
             else -> actions.unlockThen(then = controller::minimise)
         }
     }
-    CallScreen(state, actions, room = room, remoteVideo = remote, localVideo = local)
+    CallScreen(state, actions, pictures = pictures, voice = current.room.voice)
     val graph = LocalAppGraph.current
     val config by graph.config.config.collectAsStateWithLifecycle()
     CallSafetySheets(
@@ -311,18 +317,17 @@ internal fun rememberCallSafety(callId: Id?, toastMs: Long = recommendedToastMil
     return safety
 }
 
-/** [SAFETY_TOAST_MS] as the accessibility settings would have a text stay (Android 10+). */
+/** [SAFETY_TOAST_MS] as the accessibility settings would have a text stay. */
 @Composable
 internal fun recommendedToastMillis(): Long {
     val context = LocalContext.current
-    return remember(context) {
-        val manager = context.getSystemService(AccessibilityManager::class.java)
-        if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            manager.getRecommendedTimeoutMillis(SAFETY_TOAST_MS.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT).toLong()
-        } else {
-            SAFETY_TOAST_MS
-        }
-    }
+    return remember(context) { context.recommendedMillis(SAFETY_TOAST_MS, AccessibilityManager.FLAG_CONTENT_TEXT) }
+}
+
+/** How long something that leaves by itself after [millis] stays for this phone's reader: longer where the accessibility settings ask for it (Android 10+). */
+internal fun Context.recommendedMillis(millis: Long, flags: Int): Long {
+    val manager = getSystemService(AccessibilityManager::class.java)
+    return if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) manager.getRecommendedTimeoutMillis(millis.toInt(), flags).toLong() else millis
 }
 
 /**
@@ -337,6 +342,32 @@ internal fun LockScreenRule(session: MatchCallSession?, minimised: Boolean, show
     val off = session == null || minimised || ended
     val show by rememberUpdatedState(showOverLockScreen)
     LaunchedEffect(off) { if (off) show(false) }
+}
+
+/**
+ * What becomes of a call without a touch here is felt, on its page, in the
+ * bubble and in the window alike: whoever has the phone at the ear sees
+ * nothing of it. What the call was already as this began is no news.
+ */
+@Composable
+internal fun CallFelt(phase: CallPhase, placedHere: Boolean) {
+    val haptics = rememberHaptics()
+    val was = remember { arrayOf(phase) }
+    LaunchedEffect(phase) {
+        feltAs(was[0], phase, placedHere)?.let { haptics(it) }
+        was[0] = phase
+    }
+}
+
+/**
+ * How the step from [before] to [now] is felt: the two are connected, or it
+ * is over and nobody here ended it. Null where there is nothing to feel; a
+ * ring that stops has shaken the phone enough.
+ */
+internal fun feltAs(before: CallPhase, now: CallPhase, placedHere: Boolean): Touch? = when {
+    now is CallPhase.Live && before !is CallPhase.Live -> Touch.Success
+    now is CallPhase.Ended && !before.isOver && now.end != CallEnd.HUNG_UP && (placedHere || before is CallPhase.Live) -> Touch.Refuse
+    else -> null
 }
 
 /**
@@ -451,6 +482,7 @@ internal fun rememberCallScreenState(session: MatchCallSession, done: CallSafety
     val degraded by session.degraded.collectAsStateWithLifecycle()
     val weak by session.weakNetwork.collectAsStateWithLifecycle()
     val onHold by session.onHold.collectAsStateWithLifecycle()
+    val talked by session.talked.collectAsStateWithLifecycle()
     return CallScreenState(
         phase = phase,
         incoming = session.direction == MatchCallSession.Direction.INCOMING,
@@ -467,6 +499,7 @@ internal fun rememberCallScreenState(session: MatchCallSession, done: CallSafety
         onHold = onHold,
         safety = callId != null && peer.reportable,
         toast = callSafetyText(done, peer.name),
+        talked = talked,
     )
 }
 
@@ -482,10 +515,12 @@ private fun rememberCallActions(
     calls: CallGraph,
     hooks: CallActivityHooks?,
     safety: CallSafety,
+    onReplied: (String) -> Unit,
 ): HostCallActions {
     val context = LocalContext.current
     val controller = calls.controller
-    val links = LocalAppGraph.current.push.links
+    val graph = LocalAppGraph.current
+    val links = graph.push.links
     val hold = { hooks?.pictureInPicture?.holdForPermission() ?: Unit }
     val toggleMic = rememberPermissionToggle(
         CallPermissions.MICROPHONE,
@@ -550,6 +585,29 @@ private fun rememberCallActions(
                 }
             }
 
+            override fun reply(text: String) {
+                val conversationId = session.peer.value.conversationId
+                session.callId?.let(calls::silenceRing)
+                // The chat's own outbox: it goes out as any message of theirs, once there is a network.
+                if (conversationId.isNotBlank()) {
+                    graph.appScope.launch { graph.chat.sync.send(conversationId, text) }
+                    onReplied(text)
+                }
+                session.hangUp()
+            }
+
+            override fun safety() = unlockThen {
+                if (session.phase.value.isOver) controller.dismiss() else controller.minimise()
+                links.open(OpenTarget.Safety)
+            }
+
+            override fun seePlans() {
+                controller.dismiss()
+                graph.paywall.plans(PaywallEntry.GENERAL)
+            }
+
+            override fun hold(on: Boolean) = if (on) controller.holdEnded() else if (!safety.busy) controller.releaseEnded() else Unit
+
             override fun report() = askSafety(CallSafetySheet.Report)
             override fun block() = askSafety(CallSafetySheet.Block)
 
@@ -565,11 +623,12 @@ private fun rememberCallActions(
 
 /**
  * Asks for what the pending request needs (the microphone, the camera for
- * video; never Bluetooth). Placing asks before anybody is rung, and without
- * the microphone rings nobody. Answering has sent the accept already
+ * video; never Bluetooth). Placing says first what it is for
+ * ([CallPermissionSheet]), asks before anybody is rung, and without the
+ * microphone rings nobody. Answering has sent the accept already
  * ([CallController.requestAnswer]) and asks while the call connects: the
- * other person is waiting, so a refused microphone leaves the call muted,
- * with the screen saying so.
+ * other person is waiting, so the phone's own question comes at once, and a
+ * refused microphone leaves the call muted, with the screen saying so.
  */
 @Composable
 private fun CallPermissionFlow(calls: CallGraph, hooks: CallActivityHooks?) {
@@ -589,20 +648,28 @@ private fun CallPermissionFlow(calls: CallGraph, hooks: CallActivityHooks?) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         controller.pending.value?.let { proceed(it, results) }
     }
+    fun ask(request: CallRequest, missing: List<String>) {
+        hooks?.pictureInPicture?.holdForPermission()
+        runCatching { launcher.launch(missing.toTypedArray()) }.onFailure { proceed(request, emptyMap()) }
+    }
+    val missing = remember(pending) { pending?.let { CallPermissions.missing(it.needs, ::granted) }.orEmpty() }
     LaunchedEffect(pending) {
         val request = pending ?: return@LaunchedEffect
-        val needed = when (request) {
-            is CallRequest.Place -> CallPermissions.needed(request.kind, withVideo = true)
-            is CallRequest.Grant -> request.permissions
-        }
-        val missing = CallPermissions.missing(needed, ::granted)
-        if (missing.isEmpty()) {
-            proceed(request, emptyMap())
-        } else {
-            hooks?.pictureInPicture?.holdForPermission()
-            runCatching { launcher.launch(missing.toTypedArray()) }.onFailure { proceed(request, emptyMap()) }
-        }
+        if (missing.isEmpty()) proceed(request, emptyMap()) else if (request is CallRequest.Grant) ask(request, missing)
     }
+    val place = pending as? CallRequest.Place ?: return
+    val need = CallNeed.of(missing) ?: return
+    // The phone's question is up (this outlives the activity being made again under it): the sheet has done its part.
+    var asked by rememberSaveable(place) { mutableStateOf(false) }
+    if (asked) return
+    CallPermissionSheet(
+        need,
+        onAgree = {
+            asked = true
+            ask(place, missing)
+        },
+        onDismiss = controller::clearPending,
+    )
 }
 
 /**

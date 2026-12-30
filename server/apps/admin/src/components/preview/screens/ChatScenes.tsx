@@ -1,4 +1,4 @@
-import type { ControlValues } from '@app/shared';
+import { ownValue, type ControlId, type ControlValues } from '@app/shared';
 import { useContext, type ReactNode } from 'react';
 import me from '@/assets/preview/poster.webp';
 import her from '@/assets/preview/small-c.webp';
@@ -15,14 +15,18 @@ import { Disc, Flow, Glyph, Shot, Spot, Verified, Words } from '../pieces';
 import { TabBar } from '../TabBar';
 import { app, digits, said, sample } from '../words';
 
+/** The controls of the first words: what they turn shows only before anybody has written. */
+const FIRST_WORDS = ['chat.hints', 'chat.hints_count', 'chat.hints_again_hours', 'chat.hint_sentences'] as const satisfies readonly ControlId[];
+
 /**
  * A chat of two who matched: everything a control of the chats turns is on
  * this one screen, the tray of what can be sent open under it. The reminder
  * comes down over it only while its own controls are looked at, as it would
- * on a phone that is doing something else.
+ * on a phone that is doing something else; so does the chat as it began.
  */
-export function ThreadScene({ values, look, amount }: { values: ControlValues; look: LookName; amount: (id: 'chat.view_once_days' | 'chat.nudge_hours') => string }) {
+export function ThreadScene({ values, look, amount }: { values: ControlValues; look: LookName; amount: (id: 'chat.view_once_days' | 'chat.nudge_hours' | 'chat.hints_again_hours') => string }) {
   const looked = useContext(LookedContext);
+  const beginning = FIRST_WORDS.find((id) => id === looked?.id);
   const reminder = looked?.id === 'chat.nudge' || looked?.id === 'chat.nudge_hours';
   const tray = [
     { id: 'photo', glyph: 'image', tint: 'tintviolet', name: app.chat_photo },
@@ -73,13 +77,7 @@ export function ThreadScene({ values, look, amount }: { values: ControlValues; l
 
       <Flow className="absolute inset-x-3.5 bottom-[84px] grid content-end gap-2.5">
         <div data-flow="match" className="grid justify-items-center gap-1 pb-1">
-          <span className="relative flex">
-            <Face src={me} />
-            <Face src={her} className="-ms-4" />
-            <span className="absolute start-1/2 bottom-[-7px] grid size-7 translate-x-1/2 place-items-center rounded-full text-white" style={{ background: 'var(--l-likefill)', boxShadow: '0 0 0 3px var(--l-surface2)' }}>
-              <Glyph name="heart" size={14} />
-            </span>
-          </span>
+          <Matched />
           <Words role="bodystrong" className="mt-2">
             {app.chat_matched_today}
           </Words>
@@ -87,14 +85,7 @@ export function ThreadScene({ values, look, amount }: { values: ControlValues; l
         {values['poem.couplet'] !== false && (
           <div data-flow="couplet" className="px-3">
             <Spot id="poem.couplet" round={18}>
-              <div className="grid justify-items-center gap-0.5 rounded-[18px] px-3 py-3 text-center" style={{ background: 'linear-gradient(180deg, #FBF3DF, #F5E7C6)', boxShadow: 'inset 0 0 0 1px #E2C98F, 0 8px 18px -14px rgb(90 60 10 / .5)', color: '#3A2A12' }}>
-                <span className="text-[12px] leading-[19px] font-bold text-[#8A5A12]">{app.poem_shared_title}</span>
-                {sample.couplet.map((half) => (
-                  <span key={half} className="block" style={{ font: '500 17px/33px "Poem Nastaliq", var(--font-ui)' }}>
-                    {half}
-                  </span>
-                ))}
-              </div>
+              <Couplet />
             </Spot>
           </div>
         )}
@@ -140,8 +131,10 @@ export function ThreadScene({ values, look, amount }: { values: ControlValues; l
         </div>
       </Flow>
 
+      {beginning && <Beginning id={beginning} values={values} amount={() => amount('chat.hints_again_hours')} />}
+
       <div className="absolute inset-x-3 bottom-4 flex h-13 items-center gap-2 rounded-full pe-4.5 ps-1.5" style={{ background: 'var(--l-surfacesheet)', boxShadow: 'var(--l-tabbarshadow)', color: 'var(--l-text)' }}>
-        <Disc glyph="close" size={38} icon={20} style={{ background: 'var(--l-primarytint)', color: 'var(--l-primary)' }} />
+        <Disc glyph={beginning ? 'plus' : 'close'} size={38} icon={20} style={{ background: 'var(--l-primarytint)', color: 'var(--l-primary)' }} />
         <Words ink="text3" className="flex-1">
           {app.chat_composer_hint}
         </Words>
@@ -172,8 +165,90 @@ export function ThreadScene({ values, look, amount }: { values: ControlValues; l
   );
 }
 
+/**
+ * The same chat before anybody has written in it: the first words over the
+ * field, made of the two profiles, or the plain sentences where these have
+ * nothing in common. A match that stayed silent for the hours beside its day
+ * is offered the best two once more.
+ */
+function Beginning({ id, values, amount }: { id: (typeof FIRST_WORDS)[number]; values: ControlValues; amount: () => string }) {
+  const number = (of: 'chat.hints_count' | 'chat.hints_again_hours') => Number(values[of] ?? ownValue(of));
+  const again = id === 'chat.hints_again_hours';
+  const plain = id === 'chat.hint_sentences';
+  const days = again ? Math.floor(number('chat.hints_again_hours') / 24) : 0;
+  const sentences = (values['chat.hint_sentences'] as readonly string[] | null | undefined) ?? app.hint_plain;
+  const words: readonly { known?: string; asks: string }[] = plain ? sentences.map((asks) => ({ asks })) : sample.firstWords;
+  const shown = Math.min(number('chat.hints_count'), again ? 2 : 3);
+  return (
+    <div className="absolute inset-0 animate-in duration-240 ease-enter fade-in-0" style={{ background: 'var(--l-surface2)' }}>
+      <div className="absolute inset-x-6 top-24 bottom-38 grid content-center justify-items-center gap-1">
+        <Matched />
+        <span className="mt-2 flex items-center gap-2">
+          <Words role="bodystrong" className="whitespace-nowrap">
+            {days === 0 ? app.chat_matched_today : days === 1 ? app.chat_matched_yesterday : said.chat_matched_days(days)}
+          </Words>
+          {again && <Note>{amount()}</Note>}
+        </span>
+        {!plain && (
+          <Words role="bodysm" ink="text2">
+            {said.chat_shared_into(sample.interests[1])}
+          </Words>
+        )}
+        {values['poem.couplet'] !== false && (
+          <div className="mt-4 w-full">
+            <Couplet />
+          </div>
+        )}
+      </div>
+      {values['chat.hints'] !== false && (
+        <Spot id={id} round={24} className="absolute inset-x-3 bottom-[78px] w-auto">
+          <Flow className="flex gap-2 overflow-hidden rounded-[24px]">
+            {words.slice(0, shown).map(({ known, asks }) => (
+              <div key={asks} data-flow={asks} className="grid min-h-12 max-w-80 shrink-0 content-center rounded-[24px] px-4 py-[9px]" style={{ background: 'var(--l-surfacesheet)', boxShadow: 'var(--l-segshadow)' }}>
+                {known && (
+                  <Words role="bodysm" ink="text2">
+                    {known}
+                  </Words>
+                )}
+                <Words role="labelsm">{asks}</Words>
+              </div>
+            ))}
+          </Flow>
+        </Spot>
+      )}
+    </div>
+  );
+}
+
+/** The two who matched, with the heart between them. */
+function Matched() {
+  return (
+    <span className="relative flex">
+      <Face src={me} />
+      <Face src={her} className="-ms-4" />
+      <span className="absolute start-1/2 bottom-[-7px] grid size-7 translate-x-1/2 place-items-center rounded-full text-white" style={{ background: 'var(--l-likefill)', boxShadow: '0 0 0 3px var(--l-surface2)' }}>
+        <Glyph name="heart" size={14} />
+      </span>
+    </span>
+  );
+}
+
+/** The couplet the two of a match share. */
+function Couplet() {
+  return (
+    <div className="grid justify-items-center gap-0.5 rounded-[18px] px-3 py-3 text-center" style={{ background: 'linear-gradient(180deg, #FBF3DF, #F5E7C6)', boxShadow: 'inset 0 0 0 1px #E2C98F, 0 8px 18px -14px rgb(90 60 10 / .5)', color: '#3A2A12' }}>
+      <span className="text-[12px] leading-[19px] font-bold text-[#8A5A12]">{app.poem_shared_title}</span>
+      {sample.couplet.map((half) => (
+        <span key={half} className="block" style={{ font: '500 17px/33px "Poem Nastaliq", var(--font-ui)' }}>
+          {half}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** What the phone itself does not say: a control's number, beside the thing it is about. */
-function Note({ children }: { children: ReactNode }) {
+export function Note({ children }: { children: ReactNode }) {
   return (
     <span className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5" style={{ background: 'var(--l-tintsand)', color: 'var(--l-tintsand-ink)' }}>
       <Glyph name="clock" size={14} />

@@ -1,38 +1,56 @@
 package app.core.feature.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.card.intentionLabel
+import app.core.feature.hints.FirstWords
+import app.core.feature.hints.HintRow
+import app.core.feature.hints.HintTones
+import app.core.feature.hints.OwnProfileRead
+import app.core.feature.hints.TheirQuestion
+import app.core.feature.hints.keyboardUp
+import app.core.feature.hints.lastOf
+import app.core.feature.hints.rememberHints
+import app.core.feature.hints.rememberOwnProfileRead
+import app.core.feature.hints.roomFor
+import app.core.feature.hints.softEnds
 import app.core.feature.match.MatchPhoto
-import app.core.feature.match.matchOpeners
 import app.core.feature.match.ownMatchPhoto
 import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
@@ -48,38 +66,93 @@ import app.core.ui.components.AvatarFocus
 import app.core.ui.components.HeartSeal
 import app.core.ui.components.TextAction
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
 import app.core.ui.theme.outerShadow
+import app.core.ui.theme.rememberHaptics
 import java.time.Instant
 
 /**
  * A thread nobody has written in yet: the two of them, when they matched and
  * one true thing they share, as far as this phone knows the other's profile
- * (where it does not, the way to it), and the couplet that is theirs. The
- * first message takes its place; the couplet stays at the head of the thread.
+ * (where it does not, the way to it), and the couplet that is theirs.
+ *
+ * Where the other asks something, their question is the large thing on the
+ * page: it stands for what they share, the couplet under it is small, and
+ * while it is being answered nothing else is there ([onAnswer] leads from it
+ * to the composer). The first message takes the page's place; the question
+ * and the couplet stay at the head of the thread.
  */
 @Composable
-internal fun ThreadStart(intro: ChatItem.Intro, state: ChatUiState, catalog: Catalog, room: ThreadRoom, onProfile: () -> Unit, now: Instant = rememberMinuteNow()) {
+internal fun ThreadStart(
+    intro: ChatItem.Intro,
+    state: ChatUiState,
+    catalog: Catalog,
+    room: ThreadRoom,
+    onProfile: () -> Unit,
+    now: Instant = rememberMinuteNow(),
+    onAnswer: () -> Unit = {},
+) {
     val t = AppTheme.template
     val card = state.peerCard
-    Box(Modifier.fillMaxSize().padding(remember(room) { room.lines(StartLayout.edge) }), contentAlignment = Alignment.Center) {
-        Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            TwoFaces(state, StartLayout.face)
-            Text(
-                introWords(intro, rememberChatClock(), now),
-                style = t.type.h3,
-                color = t.colors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = Space.md).semantics { heading() },
-            )
-            val shared = remember(card, state.own, catalog) { if (card != null && state.own != null) sharedOf(state.own, card, catalog) else null }
-            if (shared != null) {
-                Text(sharedWords(shared, catalog), style = t.type.body, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+    val question = state.begins.question
+    val asked = lastOf(question)
+    val answering = question != null && keyboardUp()
+    val lift by animateFloatAsState(if (answering) -1f else 0f, if (LocalReducedMotion.current) snap() else tween(Motion.MEDIUM_MS), label = "start")
+    BoxWithConstraints(Modifier.fillMaxSize().padding(remember(room) { room.lines(StartLayout.edge) }), contentAlignment = BiasAlignment(0f, lift)) {
+        // Who it is stands in the bar as well; the question is nowhere else, so on a short page the faces make room for it.
+        val faces = question == null || (!answering && maxHeight >= StartLayout.roomy * ((1f + LocalDensity.current.fontScale) / 2f))
+        val scroll = rememberScrollState()
+        Column(Modifier.softEnds(scroll).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+            Comes(faces) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TwoFaces(state, StartLayout.face)
+                    Text(
+                        introWords(intro, rememberChatClock(), now),
+                        style = t.type.h3,
+                        color = t.colors.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = Space.md).semantics { heading() },
+                    )
+                    val shared = remember(card, state.own, catalog) { if (card != null && state.own != null) sharedOf(state.own, card, catalog) else null }
+                    Comes(shared != null && question == null) {
+                        if (shared != null) Text(sharedWords(shared, catalog), style = t.type.body, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+                    }
+                    if (card == null && !state.ended) TextAction(brandString(R.string.chat_start_profile), onProfile, enabled = !state.profileLoading)
+                }
             }
-            if (card == null && !state.ended) TextAction(brandString(R.string.chat_start_profile), onProfile, enabled = !state.profileLoading)
-            SharedCoupletCard(state.couplet, Modifier.padding(top = Space.xl))
+            Comes(question != null) {
+                if (asked != null) {
+                    TheirQuestion(
+                        state.conversation?.peer?.name.orEmpty(),
+                        asked,
+                        Modifier.padding(top = if (faces) Space.lg else 0.dp).widthIn(max = StartLayout.widest),
+                        onAnswer.takeIf { !answering },
+                    )
+                }
+            }
+            Comes(state.couplet != null && !answering) {
+                SharedCoupletCard(state.couplet, if (question == null) Modifier.padding(top = Space.xl) else Modifier.padding(top = Space.md).widthIn(max = smallCouplet()))
+            }
         }
     }
+}
+
+/** How wide the couplet is under a question: small, and in large type as wide as a half line of it needs to stay whole. */
+@Composable
+internal fun smallCouplet(): Dp = StartLayout.smallCouplet * LocalDensity.current.fontScale.coerceAtLeast(1f)
+
+/** What the page opens for, and closes over again. */
+@Composable
+private fun Comes(shown: Boolean, content: @Composable () -> Unit) {
+    val still = LocalReducedMotion.current
+    AnimatedVisibility(
+        shown,
+        enter = if (still) fadeIn(tween(Motion.REDUCED_MS)) else expandVertically(tween(Motion.MEDIUM_MS)) + fadeIn(tween(Motion.MEDIUM_MS)),
+        exit = if (still) fadeOut(tween(Motion.REDUCED_MS)) else shrinkVertically(tween(Motion.MEDIUM_MS)) + fadeOut(tween(Motion.SHORT_MS)),
+    ) { content() }
 }
 
 /**
@@ -132,46 +205,47 @@ internal fun TwoFaces(state: ChatUiState, face: Dp, modifier: Modifier = Modifie
 }
 
 /**
- * First messages to begin with, over the composer: questions out of the
- * other's own answers when their profile is known here, then plain ones. A
- * tap puts one in the composer, to be sent or changed.
+ * First words over the composer of a thread nobody has written in yet: a tap
+ * puts one in the composer, to be sent or changed. All of them in a new
+ * match, the best two once more when it has been silent for a day, and then
+ * none ([FirstWords]). They come from the other's profile as this phone was
+ * shown it; when the app has forgotten it since, they are the ones it made
+ * of it then. [onOffered] hears of those worth remembering. Over the
+ * keyboard of a short page they leave the room to the other's own question,
+ * where there is one.
  */
 @Composable
-internal fun openers(card: ProfileCard?, catalog: Catalog): List<String> {
-    val plain = listOf(brandString(R.string.match_opener_plain), brandString(R.string.chat_opener_weekend), brandString(R.string.chat_opener_song))
-    val own = if (card == null) emptyList() else matchOpeners(card, catalog)
-    return (own + plain).distinct().take(OPENERS)
-}
-
-private const val OPENERS = 3
-
-@Composable
-internal fun Openers(texts: List<String>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun FirstWordsRow(state: ChatUiState, catalog: Catalog, shown: Boolean, onOffered: (List<String>) -> Unit, onPick: (String) -> Unit) {
     val t = AppTheme.template
-    val ink = threadInk()
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg),
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        for (text in texts) {
-            Box(
-                Modifier.clip(CircleShape).clickable(role = Role.Button) { onPick(text) }.heightIn(min = Space.minTouch),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text,
-                    style = t.type.bodyStrong.copy(textDirection = TextDirection.Content),
-                    color = t.colors.text,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .outerShadow(CircleShape, t.shadows.segShadow)
-                        .background(ink.capsule, CircleShape)
-                        .padding(horizontal = StartLayout.chipPadH, vertical = StartLayout.chipPadV),
-                )
-            }
-        }
+    val touch = rememberHaptics()
+    val words = firstWords(state, catalog)
+    val offered by rememberUpdatedState(onOffered)
+    LaunchedEffect(words) { if (state.peerCard != null && words.isNotEmpty()) offered(words) }
+    val row = lastOf(words.takeIf { it.isNotEmpty() }?.let { if (state.begins.words == FirstWords.Best) it.take(BEST_WORDS) else it })
+    val room = state.begins.question == null || roomFor(lines = 8)
+    AnimatedVisibility(shown && room && words.isNotEmpty(), enter = fadeIn(tween(Motion.MEDIUM_MS)), exit = fadeOut(tween(Motion.SHORT_MS)) + shrinkVertically(tween(Motion.MEDIUM_MS))) {
+        HintRow(
+            row.orEmpty(),
+            HintTones.onPage(threadInk().capsule, t.shadows.segShadow),
+            onChoose = {
+                touch(Touch.Select)
+                onPick(it)
+            },
+        )
     }
 }
+
+/** What the thread of [state] offers to begin with; nothing is read or made for one that has begun. */
+@Composable
+private fun firstWords(state: ChatUiState, catalog: Catalog): List<String> {
+    if (!state.starts || state.begins.words == FirstWords.None) return emptyList()
+    val stored = rememberOwnProfileRead()
+    val made = rememberHints(state.peerCard, catalog, state.own?.let { OwnProfileRead.Done(it) } ?: stored)
+    return if (state.peerCard == null && state.begins.before.isNotEmpty()) state.begins.before.take(made.size) else made
+}
+
+/** How many a silent match is offered once more. */
+private const val BEST_WORDS = 2
 
 /** One thing two people have in common; [names] at most two of its kind, as the catalogue words them. */
 internal data class Shared(val kind: SharedKind, val names: List<String>)
@@ -233,14 +307,16 @@ private fun sharedWords(shared: Shared, catalog: Catalog): String {
     return brandString(sentence, names)
 }
 
-private object StartLayout {
+internal object StartLayout {
     val edge = 16.dp
+    /** As wide as the couplet under it. */
+    val widest = 360.dp
+    /** From this tall on, half of it type, the page holds the faces over a question and the couplet under it. */
+    val roomy = 480.dp
+    val smallCouplet = 264.dp
     val face = 84.dp
     val overlap = 26.dp
     val ring = 4.dp
     val heart = 34.dp
     val heartRing = 3.dp
-
-    val chipPadH = 16.dp
-    val chipPadV = 9.dp
 }

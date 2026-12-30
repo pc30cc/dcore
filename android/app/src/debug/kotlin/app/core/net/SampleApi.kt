@@ -58,6 +58,7 @@ import app.core.model.CallLine
 import app.core.model.CallOutcome
 import app.core.model.CallRole
 import app.core.model.CallState
+import app.core.model.CallSwitches
 import app.core.model.CallToken
 import app.core.model.CallsAllowed
 import app.core.model.City
@@ -957,6 +958,7 @@ class SampleApi(
             social = SampleSocial.config(locale),
             gif = GifConfig(enabled = true, attribution = SampleGifs.ATTRIBUTION),
             legal = config.legal.copy(versions = legalVersions),
+            calls = callSwitches ?: config.calls,
         )
     }
 
@@ -2609,8 +2611,21 @@ class SampleApi(
         return call
     }
 
+    /** Calls are not part of the account's plan. */
+    @Volatile var callsNeedPlan: Boolean = false
+
+    /** What the panel has on of calls, once it changed it ([switchCalls]); the seeded switches until then. */
+    @Volatile private var callSwitches: CallSwitches? = null
+
+    /** The panel turns a kind of call on or off: the configuration's version moves, so the next read is a change. */
+    suspend fun switchCalls(on: CallSwitches) = route("sample.calls") {
+        callSwitches = on
+        configVersion++
+    }
+
     override suspend fun placeCall(conversationId: Id, kind: CallKind): Call = route("calls.place") {
         active(snoozedOk = true)
+        if (callsNeedPlan) fail(403, ProblemCodes.CALLS_NOT_ALLOWED, "reason" to "plan")
         val thread = liveThread(conversationId)
         if (thread.conversation.state != ConversationState.Active) fail(404, ProblemCodes.NOT_FOUND)
         if (kind == CallKind.Unknown) fail(422, ProblemCodes.FIELD_INVALID)

@@ -183,6 +183,84 @@ class OnboardingPlanTest {
         assertEquals(count, OnboardingPlan.progress(OnboardingStep.Guidelines, f).first)
     }
 
+    // MARK: - Steps from other parts of the app
+
+    private val aheadOfPhotos = GuestStop("ahead", before = OnboardingStep.Photos)
+    private val atTheEnd = GuestStop("end")
+
+    /** An account that has answered everything before the photos. */
+    private fun atPhotos() = facts(
+        me(step = OnboardingCodes.PHOTOS, name = "Sara", birth = LocalDate.of(1995, 4, 2), gender = Gender.Woman, interested = listOf(Gender.Man), intention = Intention.Serious),
+    )
+
+    private fun OnboardingFacts.asking(vararg guests: GuestStop, passed: Set<String> = emptySet()) = copy(guests = guests.toList(), guestsPassed = passed)
+
+    @Test
+    fun `a step from outside stands where it was put, and the way is one longer`() {
+        val own = facts(me())
+        // In whatever order they were handed in.
+        val asking = own.asking(atTheEnd, aheadOfPhotos)
+        val way = OnboardingPlan.visible(asking)
+        assertEquals(OnboardingPlan.visible(own).size + 2, way.size)
+        assertEquals(aheadOfPhotos, way[way.indexOf(OnboardingStep.Photos) - 1])
+        assertEquals(atTheEnd, way.last())
+        // Every step after it is one further on; the ones before stay.
+        assertEquals(OnboardingPlan.progress(OnboardingStep.Name, own).first, OnboardingPlan.progress(OnboardingStep.Name, asking).first)
+        assertEquals(OnboardingPlan.progress(OnboardingStep.Photos, own).first + 1, OnboardingPlan.progress(OnboardingStep.Photos, asking).first)
+        assertEquals(way.size to way.size, OnboardingPlan.progress(atTheEnd, asking))
+        // With nothing handed in, the way is sign-up's own.
+        assertEquals(OnboardingPlan.visible(own), OnboardingPlan.visible(own.asking()))
+    }
+
+    @Test
+    fun `sign-up stops at it once, and never leads back to one that was answered`() {
+        val waiting = atPhotos().asking(aheadOfPhotos)
+        assertEquals(aheadOfPhotos, OnboardingPlan.next(OnboardingStep.Intention, waiting))
+        assertEquals(aheadOfPhotos, OnboardingPlan.resume(waiting))
+        assertEquals(OnboardingStep.Intention, OnboardingPlan.previous(aheadOfPhotos, waiting))
+        assertEquals(OnboardingStep.Photos, OnboardingPlan.next(aheadOfPhotos, waiting.copy(guestsPassed = setOf("ahead"))))
+
+        val answered = atPhotos().asking(aheadOfPhotos, passed = setOf("ahead"))
+        assertEquals(OnboardingStep.Photos, OnboardingPlan.next(OnboardingStep.Intention, answered))
+        assertEquals("back from the photos goes to the step before it", OnboardingStep.Intention, OnboardingPlan.previous(OnboardingStep.Photos, answered))
+        // The line does not shrink under somebody who has answered.
+        assertEquals(OnboardingPlan.visible(waiting).size, OnboardingPlan.visible(answered).size)
+    }
+
+    @Test
+    fun `somebody already past its place is not led back to it`() {
+        val past = facts(
+            me(
+                step = OnboardingCodes.PROMPTS, name = "Sara", birth = LocalDate.of(1995, 4, 2), gender = Gender.Woman,
+                interested = listOf(Gender.Man), intention = Intention.Serious, photos = listOf(PhotoStatus.Approved, PhotoStatus.Approved),
+            ),
+        ).asking(aheadOfPhotos)
+        assertEquals(OnboardingStep.Prompts, OnboardingPlan.resume(past))
+        assertEquals(OnboardingStep.Photos, OnboardingPlan.previous(OnboardingStep.Prompts, past))
+    }
+
+    @Test
+    fun `one that is not on the way any more lets the way go on from its place`() {
+        val gone = atPhotos()
+        assertEquals(OnboardingStep.Photos, OnboardingPlan.next(aheadOfPhotos, gone))
+        assertEquals(OnboardingStep.Intention, OnboardingPlan.previous(aheadOfPhotos, gone))
+        assertEquals(OnboardingPlan.progress(OnboardingStep.Photos, gone), OnboardingPlan.progress(aheadOfPhotos, gone))
+    }
+
+    @Test
+    fun `a person who left stands where they were, unless something before it is missing or it is answered for good`() {
+        val f = atPhotos().asking(aheadOfPhotos)
+        assertTrue("an answer being changed", OnboardingPlan.canStandAt(OnboardingStep.Name, f))
+        assertTrue(OnboardingPlan.canStandAt(aheadOfPhotos, f))
+        assertFalse("the question before it is still open", OnboardingPlan.canStandAt(OnboardingStep.Photos, f))
+        assertFalse("set once", OnboardingPlan.canStandAt(OnboardingStep.Gender, f))
+        assertFalse("not on the way", OnboardingPlan.canStandAt(atTheEnd, f))
+        // The birth date goes to the server with the gender: until then this phone's word for it is enough.
+        val named = facts(me(step = OnboardingCodes.BIRTH_DATE, name = "Sara"))
+        assertFalse(OnboardingPlan.canStandAt(OnboardingStep.Gender, named))
+        assertTrue(OnboardingPlan.canStandAt(OnboardingStep.Gender, named, kept = setOf(OnboardingStep.BirthDate)))
+    }
+
     @Test
     fun `each step stores the next one's number when passed, the last one DONE`() {
         assertEquals(OnboardingCodes.BIRTH_DATE, OnboardingStep.Name.passedCode)
