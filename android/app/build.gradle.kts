@@ -330,6 +330,9 @@ android {
             signingConfig = releaseKey("bazaar")
             // Poolakey ships no consumer rules of its own.
             proguardFile("proguard-bazaar.pro")
+            // Only the native code phones have: x86 is emulators and a few old
+            // tablets.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
             buildConfigField("String", "STORE", literal("bazaar"))
             buildConfigField("String", "API_BASE_URL", literal(apiBaseUrlFor("bazaar")))
@@ -482,6 +485,18 @@ android {
                 ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("externalTestFiles")
             }
         }
+    }
+}
+
+// MARK: - The Cafe Bazaar build is as small as it can be downloaded
+//
+// Its people pay for their mobile data, and an APK handed on from phone to
+// phone is downloaded as it is: the native libraries are packed (the phone
+// unpacks them when it installs). Play compresses what it serves by itself and
+// keeps them as they are.
+androidComponents {
+    onVariants(selector().withFlavor("store" to "bazaar")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
 }
 
