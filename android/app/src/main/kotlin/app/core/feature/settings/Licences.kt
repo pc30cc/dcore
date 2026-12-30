@@ -3,13 +3,8 @@
 package app.core.feature.settings
 
 import android.content.res.Resources
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,6 +42,7 @@ import app.core.i18n.brandString
 import app.core.ui.LocalIoDispatcher
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.SheetBody
+import app.core.ui.components.Unfolding
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
@@ -127,12 +123,7 @@ private fun CreditRow(credit: Credit, first: Boolean) {
         }
         Icon(AppIcons.ChevronDown, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(LicenceLayout.chevron).graphicsLayer { rotationZ = turned.value })
     }
-    val ms = if (reduced) Motion.REDUCED_MS else Motion.MEDIUM_MS
-    AnimatedVisibility(
-        open,
-        enter = if (reduced) fadeIn(tween(ms)) else fadeIn(tween(ms)) + expandVertically(tween(ms, easing = Motion.Standard)),
-        exit = if (reduced) fadeOut(tween(ms)) else fadeOut(tween(ms)) + shrinkVertically(tween(ms, easing = Motion.Standard)),
-    ) {
+    Unfolding(open) {
         Column(Modifier.fillMaxWidth().padding(bottom = Space.lg)) {
             credit.text.forEach { block ->
                 when (block) {

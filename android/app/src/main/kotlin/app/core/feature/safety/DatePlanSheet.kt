@@ -2,12 +2,6 @@
 
 package app.core.feature.safety
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -56,11 +50,10 @@ import app.core.ui.components.SectionLabel
 import app.core.ui.components.SegmentedControl
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
+import app.core.ui.components.Unfolding
 import app.core.ui.components.reaching
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.LocalReducedMotion
-import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import java.time.Duration
 import java.time.Instant
@@ -101,7 +94,6 @@ fun DatePlanSheet(
         append(brandString(R.string.safety_share_text, name, dayText, clock.time(starts), plan.place))
         if (checkInAt != null) append("\n").append(brandString(R.string.safety_share_checkin, clock.time(checkInAt)))
     }
-    val still = LocalReducedMotion.current
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag(DATE_PLAN_TAG)) {
         SheetBody(title = brandString(R.string.safety_plan_title), body = brandString(R.string.safety_plan_intro, name), scrollable = false) {
             val close = LocalSheetClose.current
@@ -148,7 +140,7 @@ fun DatePlanSheet(
                     tint = t.tints.mint,
                     modifier = Modifier.padding(top = Space.sm).testTag(DATE_CHECKIN_TAG),
                 )
-                Unfold(checkIn, still) {
+                Unfolding(checkIn) {
                     SegmentedControl(
                         options = DatePlan.CHECK_IN_HOURS.map { brandString(R.string.safety_checkin_hours, Numerals.format(it, language)) },
                         selected = DatePlan.CHECK_IN_HOURS.indexOf(checkInHours).coerceAtLeast(0),
@@ -156,7 +148,7 @@ fun DatePlanSheet(
                         modifier = Modifier.padding(top = Space.sm),
                     )
                 }
-                Unfold(plan.place.isNotEmpty(), still) { Preview(text, Modifier.padding(top = PlanLayout.section)) }
+                Unfolding(plan.place.isNotEmpty()) { Preview(text, Modifier.padding(top = PlanLayout.section)) }
                 QuietActions(Modifier.padding(top = Space.md)) {
                     QuietAction(brandString(R.string.safety_emergency), { close(onEmergency) }, icon = AppIcons.Phone)
                 }
@@ -178,16 +170,6 @@ private fun Choices(state: ScrollState, content: @Composable () -> Unit) {
     Row(
         Modifier.reaching(reach).fillMaxWidth().horizontalScroll(state).padding(horizontal = reach).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
-    ) { content() }
-}
-
-/** [content] while it is wanted, opening and closing in its place. */
-@Composable
-private fun Unfold(shown: Boolean, still: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = shown,
-        enter = if (still) fadeIn(tween(Motion.REDUCED_MS)) else expandVertically(tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate)) + fadeIn(tween(Motion.MEDIUM_MS)),
-        exit = if (still) fadeOut(tween(Motion.REDUCED_MS)) else shrinkVertically(tween(Motion.SHORT_MS, easing = Motion.Standard)) + fadeOut(tween(Motion.SHORT_MS)),
     ) { content() }
 }
 

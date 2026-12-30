@@ -15,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +37,7 @@ import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.FailedState
+import app.core.ui.components.FoldingRows
 import app.core.ui.components.IconTile
 import app.core.ui.components.QuietAction
 import app.core.ui.components.SheetBody
@@ -141,10 +141,8 @@ internal fun DevicesSheet(
                     FailedState(offline = state.problem == DevicesProblem.Offline, onRetry = onRetry)
                 } else {
                     Column {
-                        devices.forEachIndexed { index, device ->
-                            key(device.id) {
-                                DeviceRow(device, lastUsed, busy = state.ending == device.id, enabled = state.ending == null, divider = index > 0, onSignOut = { onSignOut(device) })
-                            }
+                        FoldingRows(devices, id = { it.id }) { device, first, going ->
+                            DeviceRow(device, lastUsed, busy = going || state.ending == device.id, enabled = state.ending == null, divider = !first, onSignOut = { onSignOut(device) })
                         }
                         if (state.problem != null) {
                             Text(

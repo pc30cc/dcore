@@ -2,22 +2,20 @@
 
 package app.core.feature.support
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -97,6 +93,7 @@ import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.Unfolding
 import app.core.ui.components.pressScale
 import app.core.ui.components.reaching
 import app.core.ui.components.rowLine
@@ -226,9 +223,7 @@ private fun Questions(document: HelpDocument, list: LazyListState, onContact: ()
             item(key = "starts") {
                 Column {
                     SectionLabel(brandString(R.string.help_start), Modifier.padding(start = Space.gutter, end = Space.gutter, top = HelpLayout.sectionTop, bottom = HelpLayout.labelBottom))
-                    LazyRow(contentPadding = PaddingValues(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                        items(starts, key = { it.second.id }) { (topic, article) -> StartCard(topic, article) { reading = article.id } }
-                    }
+                    Starts(starts) { reading = it.id }
                 }
             }
         }
@@ -271,9 +266,20 @@ private fun Questions(document: HelpDocument, list: LazyListState, onContact: ()
 internal fun HelpDocument.starts(): List<Pair<HelpTopicKind, HelpArticle>> =
     if (topics.sumOf { it.articles.size } < LONG_DOCUMENT) emptyList() else topics.mapNotNull { topic -> topic.articles.firstOrNull()?.let { topic.topic to it } }.take(STARTS_MOST)
 
+/** The questions to start with, on cards side by side, each as tall as the tallest. */
+@Composable
+private fun Starts(starts: List<Pair<HelpTopicKind, HelpArticle>>, onOpen: (HelpArticle) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max).padding(horizontal = Space.gutter),
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        starts.forEach { (topic, article) -> StartCard(topic, article, Modifier.fillMaxHeight()) { onOpen(article) } }
+    }
+}
+
 /** A question to start with, on a card of its own; a tap reads its answer. */
 @Composable
-private fun StartCard(topic: HelpTopicKind, article: HelpArticle, onClick: () -> Unit) {
+private fun StartCard(topic: HelpTopicKind, article: HelpArticle, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = AppTheme.template
     val look = helpTopicLook(topic)
     val shape = RoundedCornerShape(t.radii.card)
@@ -281,7 +287,7 @@ private fun StartCard(topic: HelpTopicKind, article: HelpArticle, onClick: () ->
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed)
     Column(
-        Modifier
+        modifier
             .testTag(HELP_START_TAG)
             .width(HelpLayout.start)
             .graphicsLayer {
@@ -294,13 +300,16 @@ private fun StartCard(topic: HelpTopicKind, article: HelpArticle, onClick: () ->
             .padding(Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        IconTile(look.icon, look.tint, size = HelpLayout.startTile)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconTile(look.icon, look.tint, size = HelpLayout.startTile)
+            Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(HelpLayout.chevron))
+        }
         Text(
             article.question,
             style = t.type.bodyStrong.copy(textDirection = TextDirection.Content),
             color = t.colors.text,
             minLines = START_LINES,
-            maxLines = START_LINES,
+            maxLines = START_LINES_MOST,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -376,13 +385,7 @@ private fun ArticleRow(article: HelpArticle, expanded: Boolean, divider: Boolean
             )
             Icon(AppIcons.ChevronDown, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(HelpLayout.chevron).graphicsLayer { rotationZ = turn.value })
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = if (still) fadeIn(tween(Motion.REDUCED_MS)) else expandVertically(tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate)) + fadeIn(tween(Motion.MEDIUM_MS)),
-            exit = if (still) fadeOut(tween(Motion.REDUCED_MS)) else shrinkVertically(tween(Motion.SHORT_MS, easing = Motion.Standard)) + fadeOut(tween(Motion.SHORT_MS)),
-        ) {
-            Answer(article.answer, Modifier.padding(bottom = HelpLayout.answerBottom))
-        }
+        Unfolding(expanded) { Answer(article.answer, Modifier.padding(bottom = HelpLayout.answerBottom)) }
     }
 }
 
@@ -483,7 +486,8 @@ private const val SEARCH_MAX = 80
 /** From this many questions on, the page offers a few to start with, at most this many. */
 private const val LONG_DOCUMENT = 7
 private const val STARTS_MOST = 5
-private const val START_LINES = 3
+private const val START_LINES = 2
+private const val START_LINES_MOST = 3
 
 /** A question's card at the page's start, for tests. */
 internal const val HELP_START_TAG = "help.start"
@@ -509,6 +513,6 @@ internal object HelpLayout {
     val contactTop = 28.dp
     val start = 178.dp
     val startTile = 36.dp
-    val startWait = 146.dp
+    val startWait = 124.dp
     val team = 48.dp
 }

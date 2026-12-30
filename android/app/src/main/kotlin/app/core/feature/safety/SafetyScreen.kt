@@ -81,11 +81,13 @@ import app.core.model.EmergencyNumber
 import app.core.model.Id
 import app.core.push.OpenTarget
 import app.core.ui.components.AppBarTitle
+import app.core.ui.components.FoldingRows
 import app.core.ui.components.IconTile
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
+import app.core.ui.components.Unfolding
 import app.core.ui.components.pressScale
 import app.core.ui.components.rowLine
 import app.core.ui.components.templateCard
@@ -195,9 +197,11 @@ fun SafetyScreen(
             )
             EmergencyCard(numbers, onDial)
             ThreatCard(onThreatened, Modifier.padding(top = SafetyLayout.gap))
-            if (checkIns.isNotEmpty()) {
-                SectionLabel(brandString(R.string.safety_checkins), Modifier.padding(top = SafetyLayout.section, bottom = SafetyLayout.labelBottom))
-                CheckInsCard(checkIns, onCancelCheckIn)
+            Unfolding(checkIns.isNotEmpty()) {
+                Column {
+                    SectionLabel(brandString(R.string.safety_checkins), Modifier.padding(top = SafetyLayout.section, bottom = SafetyLayout.labelBottom))
+                    CheckInsCard(checkIns, onCancelCheckIn)
+                }
             }
             SectionLabel(brandString(R.string.safety_tips), Modifier.padding(top = SafetyLayout.section, bottom = SafetyLayout.labelBottom))
             Tips()
@@ -303,14 +307,14 @@ private fun CheckInsCard(checkIns: List<CheckIn>, onCancel: (Id) -> Unit) {
     val clock = rememberChatClock()
     val today = remember { LocalDate.now() }
     SettingsGroup {
-        checkIns.sortedBy { it.atMillis }.forEachIndexed { index, checkIn ->
+        FoldingRows(checkIns.sortedBy { it.atMillis }, id = { it.conversationId }) { checkIn, first, going ->
             val at = Instant.ofEpochMilli(checkIn.atMillis)
             val title = brandString(R.string.safety_checkin_with, checkIn.name)
             val cancel = brandString(R.string.safety_checkin_cancel)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (index > 0) Modifier.rowLine(t.colors.line, SafetyLayout.tile + Space.md) else Modifier)
+                    .then(if (!first) Modifier.rowLine(t.colors.line, SafetyLayout.tile + Space.md) else Modifier)
                     .heightIn(min = SafetyLayout.checkIn)
                     .padding(vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -321,7 +325,7 @@ private fun CheckInsCard(checkIns: List<CheckIn>, onCancel: (Id) -> Unit) {
                     Text(title, style = t.type.bodyStrong.copy(textDirection = TextDirection.Content), color = t.colors.text)
                     Text(brandString(R.string.safety_checkin_at, dayWord(clock, clock.date(at), today), clock.time(at)), style = t.type.bodySm, color = t.colors.text3)
                 }
-                SecondaryButton(cancel, { onCancel(checkIn.conversationId) }, small = true, fullWidth = false, modifier = Modifier.semantics { contentDescription = "$cancel، $title" })
+                SecondaryButton(cancel, { onCancel(checkIn.conversationId) }, small = true, fullWidth = false, enabled = !going, modifier = Modifier.semantics { contentDescription = "$cancel، $title" })
             }
         }
     }

@@ -1,5 +1,8 @@
 package app.core.feature.safety
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,12 +57,15 @@ import app.core.ui.components.AppDialog
 import app.core.ui.components.Avatar
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.EmptyState
+import app.core.ui.components.FoldingRows
 import app.core.ui.components.LocalRowReach
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.reaching
 import app.core.ui.components.rowLine
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import java.time.Instant
 import java.time.LocalDate
@@ -146,7 +151,7 @@ fun BlockedRoute(onBack: () -> Unit) {
 
 /**
  * The page: one row per person, the last blocked first (their picture and
- * name, and when); a tap asks before unblocking («{name} رو آنبلاک کنی؟»),
+ * name, and when); a tap asks before unblocking («{name} رو آنبلاک می‌کنی؟»),
  * saying what it means: people who never matched may see each other again,
  * an ended conversation stays ended. Under the list, that a blocked person
  * is never told.
@@ -173,33 +178,14 @@ fun BlockedScreen(
         waiting = listOf(BlockedLayout.row * 3),
         under = { scroll.value > 0 },
     ) {
-        if (state.items.isEmpty()) {
-            PageMiddle {
-                EmptyState(title = brandString(R.string.blocked_empty_title), body = brandString(R.string.blocked_empty_body), photo = R.drawable.empty_calm)
-            }
-        } else {
-            val clock = rememberChatClock()
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scroll)
-                    .navigationBarsPadding()
-                    .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
-                verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
-            ) {
-                SettingsGroup {
-                    state.items.forEachIndexed { index, blocked ->
-                        key(blocked.user.id) {
-                            PersonRow(
-                                blocked,
-                                since = brandString(R.string.blocked_row_meta, listTime(clock, blocked.blockedAt, today, now, hoursToday = true)),
-                                enabled = blocked.user.id !in state.unblocking,
-                                divider = index > 0,
-                            ) { asking = blocked.user.id }
-                        }
-                    }
+        val ms = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
+        Crossfade(state.items.isEmpty(), animationSpec = tween(ms), label = "blocked") { nobody ->
+            if (nobody) {
+                PageMiddle {
+                    EmptyState(title = brandString(R.string.blocked_empty_title), body = brandString(R.string.blocked_empty_body), photo = R.drawable.empty_calm)
                 }
-                PageNote(brandString(R.string.blocked_note), AppIcons.Lock)
+            } else {
+                People(state, scroll, now, today) { asking = it }
             }
         }
     }
@@ -231,6 +217,32 @@ fun BlockedScreen(
             onDismiss = onFailureShown,
             destructive = false,
         )
+    }
+}
+
+/** Everyone blocked, on one card, and under it that they are not told. */
+@Composable
+private fun People(state: BlockedState, scroll: ScrollState, now: Instant, today: LocalDate, onAsk: (PublicUid) -> Unit) {
+    val clock = rememberChatClock()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .navigationBarsPadding()
+            .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
+        verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
+    ) {
+        SettingsGroup {
+            FoldingRows(state.items, id = { it.user.id }) { blocked, first, going ->
+                PersonRow(
+                    blocked,
+                    since = brandString(R.string.blocked_row_meta, listTime(clock, blocked.blockedAt, today, now, hoursToday = true)),
+                    enabled = !going && blocked.user.id !in state.unblocking,
+                    divider = !first,
+                ) { onAsk(blocked.user.id) }
+            }
+        }
+        PageNote(brandString(R.string.blocked_note), AppIcons.Lock)
     }
 }
 
