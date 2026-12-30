@@ -12,6 +12,8 @@
     <string name="me_step_photo">یه عکس دیگه اضافه کن</string>
     <string name="me_step_prompt">به یه سؤال جواب بده</string>
     <string name="me_step_job">شغلت رو بنویس</string>
+    <string name="edit_next_step">یه قدم تا %1$s</string>
+    <string name="edit_complete">پروفایلت کامله</string>
     <string name="me_plan">اشتراک</string>
     <string name="me_plan_renews">تمدید خودکار در %1$s</string>
     <string name="me_plan_ends">پایان در %1$s</string>
@@ -25,8 +27,13 @@
     <string name="me_boost_minutes">%1$s دقیقه</string>
 
     <string name="edit_photos">عکس‌ها</string>
+    <string name="edit_photos_hint">هر عکس رو نگه دار و بکش تا جاش عوض بشه</string>
     <string name="edit_prompts">سؤال‌ها</string>
     <string name="edit_about">درباره‌ی من</string>
+    <string name="edit_meets">آشنایی با</string>
+    <string name="edit_choose">انتخاب کن</string>
+    <string name="edit_add">اضافه کن</string>
+    <string name="edit_more_facts">این‌ها رو هم می‌تونی بگی</string>
     <string name="edit_answer_placeholder">جوابت رو بنویس…</string>
     <string name="edit_count">%1$s از %2$s</string>
     <string name="edit_work">کار</string>
@@ -98,7 +105,7 @@
     <string name="restricted_until_value">%1$s، ساعت %2$s</string>
     <string name="restricted_billing">اشتراکت تو این مدت هم تمدید می‌شه.</string>
     <string name="edit_links">لینک‌ها</string>
-    <string name="edit_links_note">فقط کسانی که با آن‌ها گفتگو داری می‌بینند.</string>
+    <string name="edit_links_note">فقط کسایی می‌بیننش که باهاشون گفتگو داری.</string>
     <string name="edit_sensitive">اطلاعات حساس</string>
     <string name="edit_sensitive_note">فقط با اجازهٔ خودت نگه داشته می‌شن. هر وقت بخوای همین‌جا اجازه رو پس بگیر تا این جواب‌ها پاک بشن.</string>
     <string name="edit_sensitive_ask_title">اطلاعات حساس رو به اشتراک می‌ذاری؟</string>
@@ -197,20 +204,23 @@
     <string name="invite_retry">دوباره امتحان کن</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">ویدیو</string>
-    <string name="edit_video_add">افزودن ویدیوی کوتاه</string>
+    <string name="edit_video_add">یه ویدیوی کوتاه بذار</string>
     <string name="edit_video_hint">تا %1$s ثانیه. بعد از بررسی، بعد از عکس اولت نشون داده می‌شه.</string>
     <string name="edit_video_record">ضبط</string>
     <string name="edit_video_choose">انتخاب</string>
-    <string name="edit_video_replace">عوض کردن</string>
+    <string name="edit_video_replace">عوضش کن</string>
     <string name="edit_video_delete">حذف</string>
     <string name="edit_video_yours">ویدیوی تو</string>
-    <string name="edit_video_processing">در حال آماده‌سازی…</string>
+    <string name="edit_video_processing">داره آماده می‌شه…</string>
     <string name="edit_video_review">در انتظار بررسی</string>
     <string name="edit_video_approved">روی پروفایلته</string>
     <string name="edit_video_rejected">تأیید نشد: %1$s</string>
     <string name="edit_video_rejected_plain">تأیید نشد. عوضش کن تا دوباره بررسی بشه.</string>
     <string name="edit_video_preparing">داریم ویدیوت رو آماده می‌کنیم…</string>
-    <string name="edit_video_uploading">در حال فرستادن… %1$s</string>
+    <string name="edit_video_uploading">داره فرستاده می‌شه… %1$s</string>
+    <string name="edit_video_goes_on">می‌تونی از این صفحه بری، خودش ادامه می‌ده.</string>
+    <string name="edit_video_after_review">وقتی تأیید بشه، همه می‌بیننش.</string>
+    <string name="edit_video_on_card">بعد از عکس اولت، بی‌صدا پخش می‌شه.</string>
     <string name="edit_video_retry">دوباره امتحان کن</string>
     <string name="edit_video_discard">بی‌خیال</string>
     <string name="edit_video_failed">ویدیوت فرستاده نشد.</string>

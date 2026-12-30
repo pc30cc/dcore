@@ -12,6 +12,8 @@
     <string name="me_step_photo">bir fotoğraf daha ekle</string>
     <string name="me_step_prompt">bir soruyu yanıtla</string>
     <string name="me_step_job">işini ekle</string>
+    <string name="edit_next_step">%1$s için bir adım</string>
+    <string name="edit_complete">Profilin tamam</string>
     <string name="me_plan">Abonelik</string>
     <string name="me_plan_renews">%1$s tarihinde yenilenir</string>
     <string name="me_plan_ends">%1$s tarihinde biter</string>
@@ -25,8 +27,13 @@
     <string name="me_boost_minutes">%1$s dk</string>
 
     <string name="edit_photos">Fotoğraflar</string>
+    <string name="edit_photos_hint">Yerini değiştirmek için basılı tutup sürükle</string>
     <string name="edit_prompts">Sorular</string>
     <string name="edit_about">Hakkımda</string>
+    <string name="edit_meets">Tanışmak istediğin</string>
+    <string name="edit_choose">Seç</string>
+    <string name="edit_add">Ekle</string>
+    <string name="edit_more_facts">Bunları da anlatabilirsin</string>
     <string name="edit_answer_placeholder">Cevabını yaz…</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
@@ -211,6 +218,9 @@
     <string name="edit_video_rejected_plain">Onaylanmadı. Yeniden denemek için değiştir.</string>
     <string name="edit_video_preparing">Videon hazırlanıyor…</string>
     <string name="edit_video_uploading">Yükleniyor… %1$s</string>
+    <string name="edit_video_goes_on">Bu sayfadan çıkabilirsin, kendi kendine devam eder.</string>
+    <string name="edit_video_after_review">Onaylanınca herkes görür.</string>
+    <string name="edit_video_on_card">İlk fotoğrafından sonra sessizce oynar.</string>
     <string name="edit_video_retry">Tekrar dene</string>
     <string name="edit_video_discard">Vazgeç</string>
     <string name="edit_video_failed">Videon yüklenemedi.</string>

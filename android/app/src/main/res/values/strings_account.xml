@@ -13,6 +13,8 @@
     <string name="me_step_photo">add another photo</string>
     <string name="me_step_prompt">answer a prompt</string>
     <string name="me_step_job">add your job</string>
+    <string name="edit_next_step">One step to %1$s</string>
+    <string name="edit_complete">Your profile is complete</string>
     <string name="me_plan">Subscription</string>
     <string name="me_plan_renews">Renews %1$s</string>
     <string name="me_plan_ends">Ends %1$s</string>
@@ -27,8 +29,13 @@
 
     <!-- Edit profile -->
     <string name="edit_photos">Photos</string>
+    <string name="edit_photos_hint">Hold one and drag it to another place</string>
     <string name="edit_prompts">Questions</string>
     <string name="edit_about">About me</string>
+    <string name="edit_meets">Open to meeting</string>
+    <string name="edit_choose">Choose</string>
+    <string name="edit_add">Add</string>
+    <string name="edit_more_facts">You could tell these too</string>
     <string name="edit_answer_placeholder">Write your answer…</string>
     <!-- %1$s of %2$s: how many there are, and the most there may be. -->
     <string name="edit_count">%1$s of %2$s</string>
@@ -225,6 +232,9 @@
     <string name="edit_video_rejected_plain">Not approved. Replace it to try again.</string>
     <string name="edit_video_preparing">Preparing your video…</string>
     <string name="edit_video_uploading">Uploading… %1$s</string>
+    <string name="edit_video_goes_on">You can leave this page. It carries on by itself.</string>
+    <string name="edit_video_after_review">Everyone sees it once it’s approved.</string>
+    <string name="edit_video_on_card">It plays after your first photo, without sound.</string>
     <string name="edit_video_retry">Try again</string>
     <string name="edit_video_discard">Discard</string>
     <string name="edit_video_failed">Your video didn’t upload.</string>

@@ -259,6 +259,11 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 suggest = { JobTitles.suggest(it, language) },
             ) { saveThen { model.saveJob(it) } }
         }
+        EditSheet.Goal -> GoalSheet(profile.intention, catalog, saving, error, dismiss) { goal -> saveThen { model.saveIntention(goal) } }
+        EditSheet.Meets -> {
+            val state by model.state.collectAsStateWithLifecycle()
+            MeetsSheet(state.meets, saving, error, dismiss) { genders -> saveThen { model.saveMeets(genders) } }
+        }
         EditSheet.About -> TextSheet(
             brandString(R.string.edit_about),
             profile.about.orEmpty(),
