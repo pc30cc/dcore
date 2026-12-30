@@ -146,6 +146,16 @@ const REFUSED = [
   'شوگرمامی',
   'شوگر مامان',
   'شگر ددی',
+  // The words run together: the first ends in a letter that never joins the next, so nobody sees the difference.
+  'شگرددی',
+  'شگربیبی',
+  'شگرمامی',
+  'شوگرممی',
+  'شوگرمامان',
+  'عقدموقت',
+  'شوهرموقت',
+  'سایت همسر یاب',
+  'همسر‌یاب',
   'sigheh',
   'Sighe mikham',
   'SIQE',
@@ -160,6 +170,16 @@ const REFUSED = [
   'looking for a sugar baby',
   'your sugar mommy',
   'shugar dadi',
+  'hamsar yab',
+  'sugardady',
+  'sugardadi',
+  'sugardaddies only',
+  'sugarbabies',
+  'sugarmommies',
+  'sugarmama',
+  'sugarmami',
+  'a sugarmom',
+  'shugardaddy',
 ];
 
 const rulesOf = STARTER_TERMS.flatMap((entry) =>
