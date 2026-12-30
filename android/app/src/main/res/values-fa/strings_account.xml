@@ -186,7 +186,7 @@
     <!-- Invite friends (Profile → Invite friends) -->
     <string name="invite_row">دعوت از دوستان</string>
     <string name="invite_title">دعوت از دوستان</string>
-    <string name="invite_reward_both">هر دوتون %1$s می‌گیرید</string>
+    <string name="invite_reward_both">هر دوتون %1$s می‌گیرین</string>
     <string name="invite_reward_each">تو %1$s می‌گیری، دوستت %2$s</string>
     <string name="invite_reward_you">برای هر دوستی که بیاد %1$s می‌گیری</string>
     <!-- In place of the number when the reward is a single one: «یه بوست». -->

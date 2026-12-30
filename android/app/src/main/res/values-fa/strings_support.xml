@@ -35,12 +35,12 @@
     <string name="support_close_failed">بسته نشد. دوباره امتحان کن.</string>
     <string name="support_sending">در حال فرستادن</string>
     <string name="support_not_sent">فرستاده نشد. دوباره امتحان کن.</string>
-    <string name="support_category_account">حساب کاربری</string>
+    <string name="support_category_account">حسابم</string>
     <string name="support_category_billing">پرداخت و اشتراک</string>
-    <string name="support_category_safety">ایمنی</string>
-    <string name="support_category_bug">مشکل در اپ</string>
+    <string name="support_category_safety">امنیت و مزاحمت</string>
+    <string name="support_category_bug">یه مشکل توی اپ</string>
     <string name="support_category_privacy">حریم خصوصی و اطلاعاتم</string>
-    <string name="support_category_feedback">پیشنهاد و نظر</string>
+    <string name="support_category_feedback">نظر و پیشنهاد</string>
     <string name="support_category_other">یه موضوع دیگه</string>
 
     <!-- The reports this account filed (Settings → Help): they name nobody. -->
@@ -62,7 +62,7 @@
     <string name="blocked_row_meta">از %1$s</string>
     <string name="blocked_unblock">رفع مسدودی</string>
     <string name="blocked_confirm_title">مسدودی %1$s رو برمی‌داری؟</string>
-    <string name="blocked_confirm_body">اگه مچ نشده بودید، ممکنه دوباره همدیگه رو ببینید. گفتگوی تموم‌شده برنمی‌گرده.</string>
+    <string name="blocked_confirm_body">اگه مچ نشده بودین، ممکنه دوباره همدیگه رو ببینین. گفتگوی تموم‌شده برنمی‌گرده.</string>
     <string name="blocked_empty_title">کسی رو مسدود نکردی</string>
     <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی مسدودش کنی.</string>
     <string name="blocked_note">از مسدود شدن یا رفعش خبردار نمی‌شن.</string>

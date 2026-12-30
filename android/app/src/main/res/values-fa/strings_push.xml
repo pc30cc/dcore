@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="push_channel_messages">پیام‌ها</string>
-    <string name="push_channel_messages_about">پیام‌های تازه، درخواست‌های پیام و تماس‌های بی‌پاسخ.</string>
+    <string name="push_channel_messages_about">پیام‌های تازه، اولین پیام‌ها و تماس‌های بی‌پاسخ.</string>
     <string name="push_channel_matches">مچ‌ها</string>
     <string name="push_channel_matches_about">وقتی با کسی مچ می‌شی.</string>
     <string name="push_channel_likes">لایک‌ها</string>
@@ -21,13 +21,13 @@
     <string name="push_match_body">تا داغه سلام کن.</string>
     <string name="push_like_title">یکی لایکت کرده</string>
     <string name="push_like_body">برای دیدن لایک‌هات بزن.</string>
-    <string name="push_request_title">درخواست پیام تازه</string>
-    <string name="push_request_body">یکی می‌خواد باهات حرف بزنه.</string>
+    <string name="push_request_title">یکی برات نوشته</string>
+    <string name="push_request_body">می‌خواد باهات حرف بزنه.</string>
     <string name="push_call_missed_title">تماس بی‌پاسخ</string>
     <string name="push_call_missed_body">برای زنگ زدن دوباره بزن.</string>
     <string name="push_account_title">حسابت</string>
     <string name="push_account_body">یه خبر درباره‌ی حسابت هست.</string>
-    <string name="push_support_title">پشتیبانی پاسخ داد</string>
+    <string name="push_support_title">پشتیبانی جواب داد</string>
     <string name="push_support_body">برای خوندن جواب بزن.</string>
     <string name="push_offer_title">یه پیشنهاد برای تو</string>
     <string name="push_offer_body">برای دیدنش بزن.</string>
@@ -36,11 +36,11 @@
     <string name="push_channel_safety">یادآوری‌های قرار</string>
     <string name="push_channel_safety_about">یادآوری برای خبر دادن وسط قراری که برنامه‌اش رو ریختی.</string>
     <string name="push_social_wave_title">یه نفر برات دست تکون داد</string>
-    <string name="push_social_wave_body">تو هم دست تکون بده تا گپ بزنید.</string>
+    <string name="push_social_wave_body">تو هم دست تکون بده تا گپ بزنین.</string>
     <string name="push_social_plan_request_title">یه نفر می‌خواد بیاد برنامه‌ات</string>
     <string name="push_social_plan_request_body">ببین کیه و جواب بده.</string>
     <string name="push_social_plan_accepted_title">قبول شدی</string>
-    <string name="push_social_plan_accepted_body">میزبان قبول کرد. جزئیات رو توی گفتگو هماهنگ کنید.</string>
+    <string name="push_social_plan_accepted_body">میزبان قبول کرد. جزئیات رو توی گفتگو هماهنگ کنین.</string>
     <string name="push_social_plan_cancelled_title">یه برنامه لغو شد</string>
     <string name="push_social_plan_cancelled_body">میزبان برنامه‌ای که قرار بود بری رو لغو کرد.</string>
     <string name="push_referral_reward_title">دعوتت جواب داد</string>
@@ -48,7 +48,7 @@
     <!-- A report this account filed was decided; it names nobody and never says which action. -->
     <string name="push_report_title">گزارشت بررسی شد</string>
     <string name="push_report_actioned_body">ممنون که گزارش دادی. بررسی کردیم و اقدام کردیم.</string>
-    <string name="push_report_reviewed_body">ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی بلاکش کنی.</string>
+    <string name="push_report_reviewed_body">ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی کاری کنی که دیگه نبینیش.</string>
     <string name="push_nudge_turn_title">یه گفتگو منتظر توئه</string>
     <string name="push_nudge_turn_body">نوبت توئه که جواب بدی.</string>
     <string name="push_nudge_match_title">یه سلام کافیه</string>

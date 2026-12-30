@@ -138,7 +138,7 @@
     <string name="match_opener_plain">چای یا قهوه؟</string>
 
     <!-- Older states the likes list still shows -->
-    <string name="deck_loading">در حال پیدا کردن آدم‌ها برای شما</string>
+    <string name="deck_loading">داریم آدم‌ها رو برات پیدا می‌کنیم</string>
 
     <!-- The likes list -->
     <string name="likes_count">%1$s نفر لایکت کردن</string>
@@ -249,10 +249,10 @@
     <string name="social_closed">بخش دوستی فعلاً بسته‌ست.</string>
     <string name="social_retry">دوباره امتحان کن</string>
     <string name="social_line_rejected">این جمله قابل استفاده نیست. با کلمه‌های دیگه بنویس.</string>
-    <string name="social_line_removed">تیم پشتیبانی جمله‌ات را برداشت: %1$s</string>
+    <string name="social_line_removed">تیم پشتیبانی جمله‌ات رو برداشت: %1$s</string>
     <string name="social_line_removed_edit">ویرایش</string>
     <string name="social_waves_used_up">دست‌تکون‌های امروزت تموم شد. فردا دوباره.</string>
-    <string name="social_wave_sent">دست تکون دادی. اگه جواب بده می‌تونید گپ بزنید.</string>
+    <string name="social_wave_sent">دست تکون دادی. اگه جواب بده می‌تونین گپ بزنین.</string>
     <string name="social_map_zoom_in">بزرگ‌نمایی</string>
     <string name="social_map_zoom_out">کوچک‌نمایی</string>
     <string name="social_map_cell">تعداد آدم‌های اینجا: %1$s</string>
@@ -275,7 +275,7 @@
     <string name="social_plan_ask">درخواست بده که بیای</string>
     <string name="social_plan_message_label">یه پیام برای %1$s (اختیاری)</string>
     <string name="social_plan_withdraw">درخواستم رو پس بگیر</string>
-    <string name="social_plan_accepted_body">جای قرار رو توی گفتگو با %1$s هماهنگ کنید.</string>
+    <string name="social_plan_accepted_body">جای قرار رو توی گفتگو با %1$s هماهنگ کنین.</string>
     <string name="social_plan_declined_body">این بار جا نشد.</string>
     <string name="social_plan_full_body">این برنامه تکمیله.</string>
     <string name="social_plan_place_note">توی برنامه جای قرار نمیاد؛ میزبان توی گفتگو به کسایی که میان می‌گه.</string>
@@ -295,7 +295,7 @@
     <string name="social_plan_requests_empty">هنوز درخواستی نیومده.</string>
     <string name="social_plan_accept">قبول</string>
     <string name="social_plan_decline">رد</string>
-    <string name="social_plan_accepted_host">میاد؛ می‌تونید گپ بزنید</string>
+    <string name="social_plan_accepted_host">میاد؛ می‌تونین گپ بزنین</string>
     <string name="social_plan_declined_host">رد شد</string>
     <string name="social_plan_cancel">لغو برنامه</string>
     <string name="social_plan_cancel_title">این برنامه لغو بشه؟</string>

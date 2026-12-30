@@ -132,7 +132,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect(audits[0]).toMatchObject({ ip: ADMIN_IP, detail: { videoId: video, reason: 'nudity', before: { status: 'review' }, after: { status: 'rejected', rejectReason: 'nudity' } } });
     expect(jobs.jobs.find((job) => job.id === profileVideoJobIds.sweep(video, 'rejected'))).toMatchObject({ queue: 'video', name: 'video-sweep', data: { userId: u.id, videoId: video, reason: 'rejected' } });
     const event = events(u, 'profile').at(-1);
-    expect(realtimePayloads.profile.parse(event?.d)).toEqual({ video: { id: video, status: 'rejected', rejectReason: 'برهنگی یا محتوای جنسی مجاز نیست.' } });
+    expect(realtimePayloads.profile.parse(event?.d)).toEqual({ video: { id: video, status: 'rejected', rejectReason: 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.' } });
     expect((await send(`/v1/admin/moderation/videos?limit=50`)).json()).not.toMatchObject({ items: [expect.objectContaining({ id: video })] });
   });
 

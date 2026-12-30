@@ -793,7 +793,7 @@ describe.skipIf(!hasInfrastructure)('admin: actions on people', () => {
       const body = adminTextDecisionSchema.parse(res.json());
       expect(body.texts).toMatchObject({ about: { state: 'rejected' }, textRejectReason: 'contact_details' });
       expect(body.texts.prompts.map((p) => [p.position, p.status, p.rejectReason ?? null])).toEqual([[0, 'rejected', 'contact_details'], [2, 'approved', null]]);
-      const fa = 'راه تماس، پیوند و نام کاربری شبکه‌های اجتماعی در پروفایل مجاز نیست.';
+      const fa = 'توی پروفایل نمی‌شه شماره، لینک یا آیدی گذاشت.';
       expect(realtimePayloads.profile.parse(events(u, 'profile').at(-1)!.d)).toEqual({
         textState: 'rejected',
         textRejectReason: fa,

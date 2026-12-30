@@ -74,36 +74,36 @@ describe('push texts', () => {
   });
 
   it('words a match as the app does, naming the other person only with previews on', () => {
-    expect(matchText('fa', false, 'Negar Ahmadi')).toEqual({ title: 'مچ تازه دارید', body: 'تا داغ است سلام کنید.' });
-    expect(matchText('fa', true, 'Negar Ahmadi')).toEqual({ title: 'مچ تازه دارید', body: 'شما و Negar مچ شدید.' });
+    expect(matchText('fa', false, 'Negar Ahmadi')).toEqual({ title: 'مچ تازه داری', body: 'تا داغه سلام کن.' });
+    expect(matchText('fa', true, 'Negar Ahmadi')).toEqual({ title: 'مچ تازه داری', body: 'تو و Negar مچ شدین.' });
     expect(matchText('en', false, 'Negar')).toEqual({ title: 'You have a new match', body: "Say hello while it's fresh." });
     expect(matchText('en', true, 'Negar')).toEqual({ title: 'You have a new match', body: 'You and Negar matched.' });
     expect(matchText('tr', false, 'Negar')).toEqual({ title: 'Yeni bir eşleşmen var', body: 'Sıcakken bir merhaba de.' });
     expect(matchText('tr', true, 'Negar')).toEqual({ title: 'Yeni bir eşleşmen var', body: 'Sen ve Negar eşleştiniz.' });
     // A name that is not plainly a name falls back to the generic text.
-    expect(matchText('fa', true, '0912 345 6789').body).toBe('تا داغ است سلام کنید.');
+    expect(matchText('fa', true, '0912 345 6789').body).toBe('تا داغه سلام کن.');
   });
 
   it('counts likes in the language’s own digits and never names a liker', () => {
-    expect(likeText('fa', 1)).toEqual({ title: 'لایک تازه', body: 'کسی شما را لایک کرده.' });
-    expect(likeText('fa', 12)).toEqual({ title: 'لایک تازه', body: '۱۲ نفر شما را لایک کرده‌اند.' });
+    expect(likeText('fa', 1)).toEqual({ title: 'لایک تازه', body: 'یکی لایکت کرده.' });
+    expect(likeText('fa', 12)).toEqual({ title: 'لایک تازه', body: '۱۲ نفر لایکت کردن.' });
     expect(likeText('en', 1)).toEqual({ title: 'New like', body: 'Someone likes you.' });
     expect(likeText('en', 1_200)).toEqual({ title: 'New like', body: '1,200 people like you.' });
     expect(likeText('tr', 3)).toEqual({ title: 'Yeni beğeni', body: '3 kişi seni beğendi.' });
   });
 
   it('keeps a message generic without previews, and a message request always', () => {
-    expect(messageText('fa', false, 'Negar', 'سلام')).toEqual({ title: 'پیام تازه', body: 'یک پیام تازه دارید.' });
+    expect(messageText('fa', false, 'Negar', 'سلام')).toEqual({ title: 'پیام تازه', body: 'یه پیام تازه داری.' });
     expect(messageText('fa', true, 'Negar Ahmadi', 'سلام')).toEqual({ title: 'Negar', body: 'سلام' });
-    expect(messageText('fa', true, 'Negar', undefined)).toEqual({ title: 'Negar', body: 'برایتان پیام فرستاد.' });
+    expect(messageText('fa', true, 'Negar', undefined)).toEqual({ title: 'Negar', body: 'برات پیام فرستاد.' });
     expect(messageText('en', false, 'Negar', 'hi')).toEqual({ title: 'New message', body: 'You have a new message.' });
     expect(messageText('tr', true, 'Negar', 'https://example.com')).toEqual({ title: 'Negar', body: 'Sana bir mesaj gönderdi.' });
-    expect(requestText('fa')).toEqual({ title: 'درخواست پیام تازه', body: 'کسی می‌خواهد با شما گفتگو کند.' });
+    expect(requestText('fa')).toEqual({ title: 'یکی برات نوشته', body: 'می‌خواد باهات حرف بزنه.' });
     expect(requestText('en')).toEqual({ title: 'New message request', body: 'Someone wants to talk to you.' });
     expect(requestText('tr')).toEqual({ title: 'Yeni mesaj isteği', body: 'Biri seninle konuşmak istiyor.' });
     // A support answer: the app's own fallback words, never the answer.
     expect(supportText('en')).toEqual({ title: 'Support replied', body: 'Tap to read the answer.' });
-    expect(supportText('fa')).toEqual({ title: 'پشتیبانی پاسخ داد', body: 'برای خوندن جواب بزن.' });
+    expect(supportText('fa')).toEqual({ title: 'پشتیبانی جواب داد', body: 'برای خوندن جواب بزن.' });
     expect(supportText('tr')).toEqual({ title: 'Destek yanıtladı', body: 'Yanıtı okumak için dokun.' });
     // An invite's reward: the app's own words, naming nobody.
     expect(referralRewardText('en')).toEqual({ title: 'Your invite worked', body: 'Someone joined with your invite. Your reward is in your wallet.' });
@@ -141,7 +141,7 @@ describe('push texts', () => {
     expect(reportOutcomeText('fa', 'actioned')).toEqual({ title: 'گزارشت بررسی شد', body: 'ممنون که گزارش دادی. بررسی کردیم و اقدام کردیم.' });
     expect(reportOutcomeText('fa', 'reviewed')).toEqual({
       title: 'گزارشت بررسی شد',
-      body: 'ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می\u200cتونی بلاکش کنی.',
+      body: 'ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می\u200cتونی کاری کنی که دیگه نبینیش.',
     });
     expect(reportOutcomeText('tr', 'actioned')).toEqual({ title: 'Bildirimin incelendi', body: 'Bildirdiğin için teşekkürler. İnceledik ve gerekeni yaptık.' });
     expect(reportOutcomeText('tr', 'reviewed')).toEqual({
@@ -169,8 +169,8 @@ describe('push texts', () => {
   });
 
   it('titles a missed call as the app’s call notification does', () => {
-    expect(missedCallText('fa', 'audio', false, 'Negar')).toEqual({ title: 'تماس صوتی بی‌پاسخ', body: 'یک تماس بی‌پاسخ دارید.' });
-    expect(missedCallText('fa', 'video', true, 'Negar')).toEqual({ title: 'تماس تصویری بی‌پاسخ', body: 'Negar با شما تماس گرفت.' });
+    expect(missedCallText('fa', 'audio', false, 'Negar')).toEqual({ title: 'تماس صوتی بی‌پاسخ', body: 'یه تماس بی‌پاسخ داری.' });
+    expect(missedCallText('fa', 'video', true, 'Negar')).toEqual({ title: 'تماس تصویری بی‌پاسخ', body: 'Negar بهت زنگ زد.' });
     expect(missedCallText('en', 'audio', false, 'Negar')).toEqual({ title: 'Missed voice call', body: 'You missed a call.' });
     expect(missedCallText('en', 'video', true, 'Negar')).toEqual({ title: 'Missed video call', body: 'Negar called you.' });
     expect(missedCallText('tr', 'audio', false, 'Negar')).toEqual({ title: 'Cevapsız sesli arama', body: 'Bir aramayı kaçırdın.' });

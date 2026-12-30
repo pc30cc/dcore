@@ -211,7 +211,7 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
       expect(audits[0]).toMatchObject({ ip: ADMIN_IP, detail: { photoId: photo, reason: 'nudity', before: { status: 'review' }, after: { status: 'rejected', rejectReason: 'nudity' } } });
       expect(audits[0]?.admin_id).not.toBeNull();
       const event = events(u, 'profile').at(-1);
-      expect(realtimePayloads.profile.parse(event?.d)).toEqual({ photo: { id: photo, status: 'rejected', rejectReason: 'برهنگی یا محتوای جنسی مجاز نیست.' } });
+      expect(realtimePayloads.profile.parse(event?.d)).toEqual({ photo: { id: photo, status: 'rejected', rejectReason: 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.' } });
     });
 
     it('answers 409 for a photo another admin decided since it was seen, keeping their decision and writing nothing', async () => {

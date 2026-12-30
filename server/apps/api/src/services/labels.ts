@@ -21,47 +21,47 @@ export const intentionLabels: Readonly<Record<string, Texts>> = {
 
 export const reportReasonLabels: Readonly<Record<string, Texts>> = {
   fake: { en: 'Fake profile', fa: 'پروفایل جعلی', tr: 'Sahte profil' },
-  harassment: { en: 'Harassment', fa: 'آزار و مزاحمت', tr: 'Taciz' },
-  inappropriate: { en: 'Inappropriate content', fa: 'محتوای نامناسب', tr: 'Uygunsuz içerik' },
-  scam: { en: 'Scam or fraud', fa: 'کلاهبرداری', tr: 'Dolandırıcılık' },
-  under_18: { en: 'May be under 18', fa: 'احتمالاً زیر ۱۸ سال', tr: '18 yaşından küçük olabilir' },
-  threat: { en: 'Threat or danger', fa: 'تهدید یا خطر', tr: 'Tehdit veya tehlike' },
-  spam: { en: 'Spam', fa: 'هرزنامه', tr: 'Spam' },
-  child_safety: { en: 'A child may be at risk', fa: 'ممکن است کودکی در خطر باشد', tr: 'Bir çocuk risk altında olabilir' },
-  other: { en: 'Something else', fa: 'موضوعی دیگر', tr: 'Başka bir şey' },
+  harassment: { en: 'Harassment', fa: 'آزار یا مزاحمت', tr: 'Taciz' },
+  inappropriate: { en: 'Inappropriate content', fa: 'پیام یا عکس نامناسب', tr: 'Uygunsuz içerik' },
+  scam: { en: 'Scam or fraud', fa: 'کلاه‌برداری یا درخواست پول', tr: 'Dolandırıcılık' },
+  under_18: { en: 'May be under 18', fa: 'به نظر زیر ۱۸ ساله', tr: '18 yaşından küçük olabilir' },
+  threat: { en: 'Threat or danger', fa: 'تهدید یا خشونت', tr: 'Tehdit veya tehlike' },
+  spam: { en: 'Spam', fa: 'تبلیغ یا پیام تکراری', tr: 'Spam' },
+  child_safety: { en: 'A child may be at risk', fa: 'یه بچه ممکنه در خطر باشه', tr: 'Bir çocuk risk altında olabilir' },
+  other: { en: 'Something else', fa: 'یه موضوع دیگه', tr: 'Başka bir şey' },
 };
 
 export const deletionReasonLabels: Readonly<Record<string, Texts>> = {
-  break: { en: 'I need a break', fa: 'به استراحت نیاز دارم', tr: 'Ara vermem gerekiyor' },
+  break: { en: 'I need a break', fa: 'یه مدت استراحت می‌خوام', tr: 'Ara vermem gerekiyor' },
   met_someone: { en: 'I met someone', fa: 'با کسی آشنا شدم', tr: 'Biriyle tanıştım' },
-  not_useful: { en: 'It is not what I was looking for', fa: 'آن چیزی نبود که دنبالش بودم', tr: 'Aradığım şey değildi' },
-  privacy: { en: 'Privacy concerns', fa: 'نگرانی درباره‌ی حریم خصوصی', tr: 'Gizlilik endişeleri' },
-  bad_experience: { en: 'A bad experience', fa: 'تجربه‌ی بد', tr: 'Kötü bir deneyim' },
-  other: { en: 'Something else', fa: 'دلیلی دیگر', tr: 'Başka bir neden' },
+  not_useful: { en: 'It is not what I was looking for', fa: 'چیزی نبود که دنبالش بودم', tr: 'Aradığım şey değildi' },
+  privacy: { en: 'Privacy concerns', fa: 'نگران حریم خصوصی‌ام', tr: 'Gizlilik endişeleri' },
+  bad_experience: { en: 'A bad experience', fa: 'تجربه‌ی خوبی نداشتم', tr: 'Kötü bir deneyim' },
+  other: { en: 'Something else', fa: 'یه دلیل دیگه', tr: 'Başka bir neden' },
 };
 
 /** What a support request is about (support_tickets.category), as the app offers it. */
 export const supportCategoryLabels: Readonly<Record<string, Texts>> = {
-  account: { en: 'Account', fa: 'حساب کاربری', tr: 'Hesap' },
+  account: { en: 'Account', fa: 'حسابم', tr: 'Hesap' },
   billing: { en: 'Payments and subscriptions', fa: 'پرداخت و اشتراک', tr: 'Ödemeler ve abonelik' },
-  safety: { en: 'Safety', fa: 'ایمنی', tr: 'Güvenlik' },
-  bug: { en: 'A problem in the app', fa: 'مشکل در اپ', tr: 'Uygulamada bir sorun' },
+  safety: { en: 'Safety', fa: 'امنیت و مزاحمت', tr: 'Güvenlik' },
+  bug: { en: 'A problem in the app', fa: 'یه مشکل توی اپ', tr: 'Uygulamada bir sorun' },
   privacy: { en: 'Privacy and my data', fa: 'حریم خصوصی و اطلاعاتم', tr: 'Gizlilik ve verilerim' },
-  feedback: { en: 'Feedback', fa: 'پیشنهاد و نظر', tr: 'Geri bildirim' },
-  other: { en: 'Something else', fa: 'موضوعی دیگر', tr: 'Başka bir konu' },
+  feedback: { en: 'Feedback', fa: 'نظر و پیشنهاد', tr: 'Geri bildirim' },
+  other: { en: 'Something else', fa: 'یه موضوع دیگه', tr: 'Başka bir konu' },
 };
 
 /** Photo rejection reasons (photos.reject_reason, 1-30); codes without their own text use `0`. */
 export const photoRejectLabels: Readonly<Record<number, Texts>> = {
   0: { en: 'This photo was not approved.', fa: 'این عکس تأیید نشد.', tr: 'Bu fotoğraf onaylanmadı.' },
-  1: { en: 'A face must be visible.', fa: 'چهره باید دیده شود.', tr: 'Yüz görünür olmalı.' },
-  2: { en: 'Nudity or sexual content is not allowed.', fa: 'برهنگی یا محتوای جنسی مجاز نیست.', tr: 'Çıplaklık veya cinsel içerik yasaktır.' },
-  3: { en: 'Violent content is not allowed.', fa: 'محتوای خشونت‌آمیز مجاز نیست.', tr: 'Şiddet içeren içerik yasaktır.' },
-  4: { en: 'Text, contact details or links are not allowed in photos.', fa: 'متن، راه تماس یا پیوند در عکس مجاز نیست.', tr: 'Fotoğraflarda yazı, iletişim bilgisi veya bağlantı olamaz.' },
-  5: { en: 'This photo seems to belong to someone else.', fa: 'به نظر می‌رسد این عکس متعلق به شخص دیگری است.', tr: 'Bu fotoğraf başka birine ait görünüyor.' },
-  6: { en: 'The photo is too blurry or too small.', fa: 'عکس بیش از حد تار یا کوچک است.', tr: 'Fotoğraf çok bulanık veya çok küçük.' },
-  7: { en: 'Only adults may appear in photos.', fa: 'در عکس‌ها فقط بزرگسالان می‌توانند باشند.', tr: 'Fotoğraflarda yalnızca yetişkinler yer alabilir.' },
-  8: { en: 'This file could not be read as a photo. Try another one.', fa: 'این فایل به‌عنوان عکس خوانده نشد. عکس دیگری را امتحان کنید.', tr: 'Bu dosya fotoğraf olarak okunamadı. Başka bir tane deneyin.' },
+  1: { en: 'A face must be visible.', fa: 'صورتت باید توی عکس دیده بشه.', tr: 'Yüz görünür olmalı.' },
+  2: { en: 'Nudity or sexual content is not allowed.', fa: 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.', tr: 'Çıplaklık veya cinsel içerik yasaktır.' },
+  3: { en: 'Violent content is not allowed.', fa: 'صحنه‌ی خشن نمی‌شه گذاشت.', tr: 'Şiddet içeren içerik yasaktır.' },
+  4: { en: 'Text, contact details or links are not allowed in photos.', fa: 'توی عکس نباید نوشته، شماره، آیدی یا لینک باشه.', tr: 'Fotoğraflarda yazı, iletişim bilgisi veya bağlantı olamaz.' },
+  5: { en: 'This photo seems to belong to someone else.', fa: 'به نظر می‌رسه این عکس مال یکی دیگه‌ست.', tr: 'Bu fotoğraf başka birine ait görünüyor.' },
+  6: { en: 'The photo is too blurry or too small.', fa: 'عکس خیلی تار یا خیلی کوچیکه.', tr: 'Fotoğraf çok bulanık veya çok küçük.' },
+  7: { en: 'Only adults may appear in photos.', fa: 'توی عکس نباید بچه‌ای باشه.', tr: 'Fotoğraflarda yalnızca yetişkinler yer alabilir.' },
+  8: { en: 'This file could not be read as a photo. Try another one.', fa: 'این فایل به‌عنوان عکس باز نشد. یکی دیگه رو امتحان کن.', tr: 'Bu dosya fotoğraf olarak okunamadı. Başka bir tane deneyin.' },
   9: { en: 'This photo was not approved.', fa: 'این عکس تأیید نشد.', tr: 'Bu fotoğraf onaylanmadı.' },
   10: {
     en: 'This photo does not fit the rules of the app. Please add one in everyday clothes.',
@@ -76,15 +76,15 @@ export const photoRejectLabels: Readonly<Record<number, Texts>> = {
  */
 export const videoRejectLabels: Readonly<Record<number, Texts>> = {
   0: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
-  2: { en: 'Nudity or sexual content is not allowed.', fa: 'برهنگی یا محتوای جنسی مجاز نیست.', tr: 'Çıplaklık veya cinsel içerik yasaktır.' },
-  3: { en: 'Violent content is not allowed.', fa: 'محتوای خشونت‌آمیز مجاز نیست.', tr: 'Şiddet içeren içerik yasaktır.' },
-  4: { en: 'Text, contact details or links are not allowed in videos.', fa: 'متن، راه تماس یا پیوند در ویدیو مجاز نیست.', tr: 'Videolarda yazı, iletişim bilgisi veya bağlantı olamaz.' },
-  5: { en: 'This video seems to belong to someone else.', fa: 'به نظر می‌رسد این ویدیو متعلق به شخص دیگری است.', tr: 'Bu video başka birine ait görünüyor.' },
-  6: { en: 'The video is too blurry or too small.', fa: 'ویدیو بیش از حد تار یا کوچک است.', tr: 'Video çok bulanık veya çok küçük.' },
-  7: { en: 'Only adults may appear in videos.', fa: 'در ویدیوها فقط بزرگسالان می‌توانند باشند.', tr: 'Videolarda yalnızca yetişkinler yer alabilir.' },
+  2: { en: 'Nudity or sexual content is not allowed.', fa: 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.', tr: 'Çıplaklık veya cinsel içerik yasaktır.' },
+  3: { en: 'Violent content is not allowed.', fa: 'صحنه‌ی خشن نمی‌شه گذاشت.', tr: 'Şiddet içeren içerik yasaktır.' },
+  4: { en: 'Text, contact details or links are not allowed in videos.', fa: 'توی ویدیو نباید نوشته، شماره، آیدی یا لینک باشه.', tr: 'Videolarda yazı, iletişim bilgisi veya bağlantı olamaz.' },
+  5: { en: 'This video seems to belong to someone else.', fa: 'به نظر می‌رسه این ویدیو مال یکی دیگه‌ست.', tr: 'Bu video başka birine ait görünüyor.' },
+  6: { en: 'The video is too blurry or too small.', fa: 'ویدیو خیلی تار یا خیلی کوچیکه.', tr: 'Video çok bulanık veya çok küçük.' },
+  7: { en: 'Only adults may appear in videos.', fa: 'توی ویدیو نباید بچه‌ای باشه.', tr: 'Videolarda yalnızca yetişkinler yer alabilir.' },
   8: {
     en: 'This file could not be read as a video, or it is too long. Try another one.',
-    fa: 'این فایل به‌عنوان ویدیو خوانده نشد یا بیش از حد طولانی است. ویدیوی دیگری را امتحان کنید.',
+    fa: 'این فایل به‌عنوان ویدیو باز نشد یا خیلی طولانیه. یکی دیگه رو امتحان کن.',
     tr: 'Bu dosya video olarak okunamadı veya çok uzun. Başka bir tane deneyin.',
   },
   9: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
@@ -116,14 +116,14 @@ export const faceRejectLabels: Readonly<Record<number, Texts>> = {
 export const textRejectLabels: Readonly<Record<number, Texts>> = {
   1: {
     en: 'Contact details, links and social handles are not allowed in your profile.',
-    fa: 'راه تماس، پیوند و نام کاربری شبکه‌های اجتماعی در پروفایل مجاز نیست.',
+    fa: 'توی پروفایل نمی‌شه شماره، لینک یا آیدی گذاشت.',
     tr: 'Profilinizde iletişim bilgisi, bağlantı ve sosyal medya kullanıcı adı olamaz.',
   },
-  2: { en: 'Offensive or hateful language is not allowed.', fa: 'زبان توهین‌آمیز یا نفرت‌آمیز مجاز نیست.', tr: 'Saldırgan veya nefret içeren dil yasaktır.' },
-  3: { en: 'Sexual content is not allowed in your profile.', fa: 'محتوای جنسی در پروفایل مجاز نیست.', tr: 'Profilinizde cinsel içerik olamaz.' },
-  4: { en: 'Advertising and selling are not allowed.', fa: 'تبلیغ و فروش مجاز نیست.', tr: 'Reklam ve satış yasaktır.' },
-  5: { en: 'Do not present yourself as someone else.', fa: 'خود را به‌جای شخص دیگری معرفی نکنید.', tr: 'Kendinizi başka biri olarak tanıtmayın.' },
-  6: { en: 'This text was not approved.', fa: 'این متن تأیید نشد.', tr: 'Bu metin onaylanmadı.' },
+  2: { en: 'Offensive or hateful language is not allowed.', fa: 'توهین و نفرت‌پراکنی اینجا جایی نداره.', tr: 'Saldırgan veya nefret içeren dil yasaktır.' },
+  3: { en: 'Sexual content is not allowed in your profile.', fa: 'توی پروفایل نمی‌شه چیز جنسی نوشت.', tr: 'Profilinizde cinsel içerik olamaz.' },
+  4: { en: 'Advertising and selling are not allowed.', fa: 'اینجا جای تبلیغ و فروش نیست.', tr: 'Reklam ve satış yasaktır.' },
+  5: { en: 'Do not present yourself as someone else.', fa: 'خودت رو جای یکی دیگه معرفی نکن.', tr: 'Kendinizi başka biri olarak tanıtmayın.' },
+  6: { en: 'This text was not approved.', fa: 'این نوشته تأیید نشد.', tr: 'Bu metin onaylanmadı.' },
 };
 
 /**
@@ -134,35 +134,35 @@ export const textRejectLabels: Readonly<Record<number, Texts>> = {
 export const moderationReasonLabels: Readonly<Record<number, Texts>> = {
   1: {
     en: 'Your profile does not appear to represent a real person.',
-    fa: 'به نظر نمی‌رسد پروفایل شما متعلق به یک شخص واقعی باشد.',
+    fa: 'به نظر نمی‌رسه پروفایلت مال یه آدم واقعی باشه.',
     tr: 'Profiliniz gerçek bir kişiyi temsil ediyor görünmüyor.',
   },
-  2: { en: 'You harassed or bullied other members.', fa: 'شما دیگر کاربران را آزار داده‌اید یا مزاحمشان شده‌اید.', tr: 'Diğer üyeleri taciz ettiniz veya rahatsız ettiniz.' },
+  2: { en: 'You harassed or bullied other members.', fa: 'بقیه رو آزار دادی یا مزاحمشون شدی.', tr: 'Diğer üyeleri taciz ettiniz veya rahatsız ettiniz.' },
   3: {
     en: 'You shared content that breaks our community guidelines.',
-    fa: 'شما محتوایی منتشر کرده‌اید که با قوانین جامعه مغایر است.',
+    fa: 'چیزی گذاشتی که با قوانین اینجا نمی‌خونه.',
     tr: 'Topluluk kurallarımıza aykırı içerik paylaştınız.',
   },
-  4: { en: 'Your account was used for scams or fraud.', fa: 'از حساب شما برای کلاهبرداری استفاده شده است.', tr: 'Hesabınız dolandırıcılık için kullanıldı.' },
+  4: { en: 'Your account was used for scams or fraud.', fa: 'از حسابت برای کلاه‌برداری استفاده شده.', tr: 'Hesabınız dolandırıcılık için kullanıldı.' },
   5: {
     en: 'You must be 18 or older to use this app.',
-    fa: 'برای استفاده از این برنامه باید دست‌کم ۱۸ سال داشته باشید.',
+    fa: 'برای استفاده از این اپ باید حداقل ۱۸ سالت باشه.',
     tr: 'Bu uygulamayı kullanmak için en az 18 yaşında olmalısınız.',
   },
-  6: { en: 'You threatened or endangered other members.', fa: 'شما دیگر کاربران را تهدید کرده‌اید یا به خطر انداخته‌اید.', tr: 'Diğer üyeleri tehdit ettiniz veya tehlikeye attınız.' },
+  6: { en: 'You threatened or endangered other members.', fa: 'بقیه رو تهدید کردی یا به خطر انداختی.', tr: 'Diğer üyeleri tehdit ettiniz veya tehlikeye attınız.' },
   7: {
     en: 'Your account sent spam or unwanted promotion.',
-    fa: 'از حساب شما پیام‌های ناخواسته یا تبلیغاتی فرستاده شده است.',
+    fa: 'از حسابت پیام تبلیغاتی یا مزاحم فرستاده شده.',
     tr: 'Hesabınızdan istenmeyen mesaj veya reklam gönderildi.',
   },
-  8: { en: 'Your account broke our child safety rules.', fa: 'حساب شما قوانین ایمنی کودکان را نقض کرده است.', tr: 'Hesabınız çocuk güvenliği kurallarımızı ihlal etti.' },
-  9: { en: 'You used hateful or abusive language.', fa: 'شما از زبان نفرت‌آمیز یا توهین‌آمیز استفاده کرده‌اید.', tr: 'Nefret içeren veya hakaret eden bir dil kullandınız.' },
+  8: { en: 'Your account broke our child safety rules.', fa: 'حسابت قانون‌های مربوط به ایمنی بچه‌ها رو زیر پا گذاشته.', tr: 'Hesabınız çocuk güvenliği kurallarımızı ihlal etti.' },
+  9: { en: 'You used hateful or abusive language.', fa: 'حرف‌های توهین‌آمیز یا نفرت‌پراکن زدی.', tr: 'Nefret içeren veya hakaret eden bir dil kullandınız.' },
   10: {
     en: 'This account was created to get around an earlier restriction.',
-    fa: 'این حساب برای دور زدن یک محدودیت قبلی ساخته شده است.',
+    fa: 'این حساب برای دور زدن یه محدودیت قبلی ساخته شده.',
     tr: 'Bu hesap önceki bir kısıtlamayı aşmak için açıldı.',
   },
-  99: { en: 'Your account broke our community guidelines.', fa: 'حساب شما قوانین جامعه را نقض کرده است.', tr: 'Hesabınız topluluk kurallarımızı ihlal etti.' },
+  99: { en: 'Your account broke our community guidelines.', fa: 'حسابت قوانین اینجا رو زیر پا گذاشته.', tr: 'Hesabınız topluluk kurallarımızı ihlal etti.' },
 };
 
 export function label(texts: Texts | undefined, locale: Locale, fallback: string): string {

@@ -239,7 +239,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       fcm.requests.length = 0;
       await settled(standIn(messagePush(ben, conv.id, { senderName: 'Ava', preview: 'call me 0912 345 6789' })));
       const shown = fcm.requests.map((r) => (r.body.message.android as { notification: Record<string, unknown> }).notification['body']);
-      expect(shown.sort()).toEqual(['Sana bir mesaj gönderdi.', 'برایتان پیام فرستاد.'].sort());
+      expect(shown.sort()).toEqual(['Sana bir mesaj gönderdi.', 'برات پیام فرستاد.'].sort());
       // The number as written or as digits only (a bare '0912' can be part of a snowflake id in the payload).
       expect(JSON.stringify(fcm.requests)).not.toMatch(/0912 345 6789|09123456789/);
     });
@@ -364,7 +364,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       expect(await sendPushJob(standIn({ type: 'request', userId: cleo, requestId }), context)).toMatchObject({ outcome: 'sent', devices: 1 });
       const sent = fcm.requests[0]!.body.message;
       expect(sent.data).toEqual({ type: 'request', requestId });
-      expect(notificationOf()).toMatchObject({ title: 'درخواست پیام تازه', body: 'کسی می‌خواهد با شما گفتگو کند.', channel_id: 'messages', tag: `r:${requestId}`, visibility: 'PRIVATE' });
+      expect(notificationOf()).toMatchObject({ title: 'یکی برات نوشته', body: 'می‌خواد باهات حرف بزنه.', channel_id: 'messages', tag: `r:${requestId}`, visibility: 'PRIVATE' });
     });
   });
 
@@ -384,7 +384,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       // Tagged by request: a later answer replaces the notification, and the app clears it when the request is opened.
       expect(texts).toEqual(
         expect.arrayContaining([
-          { title: 'پشتیبانی پاسخ داد', body: 'برای خوندن جواب بزن.', channel: 'account', tag: `support:${ticketId}` },
+          { title: 'پشتیبانی جواب داد', body: 'برای خوندن جواب بزن.', channel: 'account', tag: `support:${ticketId}` },
           { title: 'Destek yanıtladı', body: 'Yanıtı okumak için dokun.', channel: 'account', tag: `support:${ticketId}` },
         ]),
       );
@@ -502,7 +502,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       expect(texts).toEqual(
         expect.arrayContaining([
           { title: 'Biri sana el salladı', body: 'Sohbet için sen de el salla.', channel: 'matches', tag: 'social:waves', visibility: 'PRIVATE' },
-          { title: 'یه نفر برات دست تکون داد', body: 'تو هم دست تکون بده تا گپ بزنید.', channel: 'matches', tag: 'social:waves', visibility: 'PRIVATE' },
+          { title: 'یه نفر برات دست تکون داد', body: 'تو هم دست تکون بده تا گپ بزنین.', channel: 'matches', tag: 'social:waves', visibility: 'PRIVATE' },
         ]),
       );
 
