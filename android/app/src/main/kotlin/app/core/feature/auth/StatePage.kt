@@ -186,7 +186,9 @@ internal fun StatePage(
                     )
                 }
                 if (snackbar != null) {
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter)) { data -> AppSnackbar(data.visuals.message) }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter, vertical = StatePageLayout.overDock)) { data ->
+                        AppSnackbar(data.visuals.message)
+                    }
                 }
             }
             if (docked) {
@@ -567,6 +569,9 @@ internal object StatePageLayout {
     val waitWidth = 220.dp
     val waitHeight = 14.dp
     val overLeaving = 4.dp
+
+    /** Between what the page says for a moment and the button under it. */
+    val overDock = 12.dp
 
     /** The links' own 48 dp already leave room under the words. */
     val dockUnderLinks = 14.dp

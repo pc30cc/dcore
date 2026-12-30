@@ -94,6 +94,7 @@ import app.core.i18n.screenLanguage
 import app.core.model.ReferralInfo
 import app.core.model.ReferralReward
 import app.core.model.WalletItem
+import app.core.net.ApiError
 import app.core.ui.components.AppTextField
 import app.core.ui.components.EmptyState
 import app.core.ui.components.LogoMark
@@ -130,6 +131,8 @@ import kotlinx.coroutines.launch
 data class InviteState(
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** It [failed] for want of a connection. */
+    val offline: Boolean = false,
     val info: ReferralInfo? = null,
     val claiming: Boolean = false,
     /** The last claim's answer: null none yet, "" claimed, else the server's refusal code (or [OFFLINE]). */
@@ -145,10 +148,11 @@ class InviteModel(private val referrals: Referrals) : ViewModel() {
     val state: StateFlow<InviteState> = _state.asStateFlow()
 
     fun load() {
-        _state.update { it.copy(loading = it.info == null, failed = false) }
+        _state.update { it.copy(loading = it.info == null, failed = false, offline = false) }
         viewModelScope.launch {
-            val info = runCatchingUnlessCancelled { referrals.info() }.getOrNull()
-            _state.update { if (info != null) it.copy(loading = false, info = info) else it.copy(loading = false, failed = it.info == null) }
+            runCatchingUnlessCancelled { referrals.info() }
+                .onSuccess { info -> _state.update { it.copy(loading = false, info = info) } }
+                .onFailure { e -> _state.update { it.copy(loading = false, failed = it.info == null, offline = e is ApiError.Network) } }
         }
     }
 
@@ -217,7 +221,7 @@ fun InviteScreen(
         title = brandString(R.string.invite_title),
         loaded = info != null,
         failed = state.failed,
-        offline = false,
+        offline = state.offline,
         onBack = onBack,
         onRetry = onRetry,
         waiting = { WaitingInvitation() },

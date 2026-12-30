@@ -128,4 +128,12 @@ class InviteScreenTest {
         press("Try again")
         assertEquals(listOf("retry"), calls)
     }
+
+    @Test
+    fun withoutAConnectionItSaysThat() {
+        show(InviteState(loading = false, failed = true, offline = true))
+        compose.onAllNodes(hasText("You’re offline")).assertCountEquals(1)
+        press("Try again")
+        assertEquals(listOf("retry"), calls)
+    }
 }

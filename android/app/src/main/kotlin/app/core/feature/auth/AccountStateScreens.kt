@@ -81,6 +81,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,9 +132,9 @@ class AccountStateViewModel(private val api: ServerApi, private val gate: AuthGa
         viewModelScope.launch { gate.reviews.collect { review -> _state.update { it.copy(review = review) } } }
     }
 
-    fun refresh() {
+    fun refresh(): Job {
         _state.update { it.copy(loading = it.status == AccountStatus.Unknown, checking = true, error = null) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             runCatchingUnlessCancelled {
                 val me = api.me().value
                 val action = if (me.status.isRestricted) {
@@ -163,6 +164,13 @@ class AccountStateViewModel(private val api: ServerApi, private val gate: AuthGa
                 if (_state.value.action?.revokedAt != null) recheckLifted()
             }
         }
+    }
+
+    /** «دوباره ببین»: reads again, and answers whether the profile still waits for its review (not when the read failed: its line says that). */
+    suspend fun stillWaiting(): Boolean {
+        refresh().join()
+        val now = _state.value
+        return now.error == null && (now.review == null || now.review.state == ReviewState.Waiting)
     }
 
     fun appeal(body: String) {
@@ -664,22 +672,14 @@ fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, onSupport: (
     // The changes are made in the editor: back from it, sending them is the next thing to do.
     var edited by rememberSaveable(state.review?.decidedAt) { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    var asked by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val still = brandString(R.string.review_still)
-    LaunchedEffect(asked, state.checking) {
-        if (!asked || state.checking) return@LaunchedEffect
-        asked = false
-        if (state.error == null && (state.review == null || state.review?.state == ReviewState.Waiting)) snackbar.showSnackbar(still)
-    }
     ReviewPage(
         review = state.review,
         loading = state.loading,
         busy = state.busy,
         error = stepErrorTextLocal(state.error),
-        onCheck = {
-            model.refresh()
-            asked = true
-        },
+        onCheck = { scope.launch(start = CoroutineStart.UNDISPATCHED) { if (model.stillWaiting()) snackbar.showSnackbar(still) } },
         onEdit = {
             edited = true
             onEdit()
@@ -831,16 +831,20 @@ fun MaintenanceScreen(message: String?, deleteUrl: String?) {
     val graph = LocalAppGraph.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    var checking by rememberSaveable { mutableStateOf(false) }
+    // Not kept over a new activity: the question it stands for is not either, and the button would turn for ever.
+    var checking by remember { mutableStateOf(false) }
     MaintenancePage(
         message = message,
         checking = checking,
         onRetry = {
             checking = true
             scope.launch {
-                val fresh = graph.config.refresh()
-                if (fresh != null && !fresh.maintenance.enabled) graph.auth.maintenanceOver()
-                checking = false
+                try {
+                    val fresh = graph.config.refresh()
+                    if (fresh != null && !fresh.maintenance.enabled) graph.auth.maintenanceOver()
+                } finally {
+                    checking = false
+                }
             }
         },
         onDelete = deleteUrl?.let { url -> { runCatching { uri.openUri(url) } } },
