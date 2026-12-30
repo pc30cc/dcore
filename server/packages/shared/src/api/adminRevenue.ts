@@ -74,9 +74,17 @@ export const adminPurchaseSummarySchema = z.object({
 });
 export type AdminPurchaseSummary = z.infer<typeof adminPurchaseSummarySchema>;
 
-/** `store`: one store's; `state`: one state only; `person` (a public id): everything one person bought, of every store. Newest first. */
+/** One state, or several with commas between them ("active,canceled,grace"), as {@link purchaseStatesOf} reads them. */
+const purchaseStatesSchema = z
+  .string()
+  .max(200)
+  .refine((text) => text.split(',').every((name) => purchaseState.schema.safeParse(name).success), 'states of a purchase, with commas between them');
+/** The states such a text names, each once. */
+export const purchaseStatesOf = (text: string): AdminPurchaseSummary['state'][] => [...new Set(text.split(',') as AdminPurchaseSummary['state'][])];
+
+/** `store`: one store's; `state`: these states only; `person` (a public id): everything one person bought, of every store. Newest first. */
 export const adminPurchaseListQuerySchema = pageQuerySchema
-  .extend({ store: appStoreSchema.optional(), state: purchaseState.schema.optional(), person: publicUidSchema.optional() })
+  .extend({ store: appStoreSchema.optional(), state: purchaseStatesSchema.optional(), person: publicUidSchema.optional() })
   .refine((query) => query.store !== undefined || query.person !== undefined, { path: ['store'], message: 'a store or a person is required' });
 export type AdminPurchaseListQuery = z.infer<typeof adminPurchaseListQuerySchema>;
 /**

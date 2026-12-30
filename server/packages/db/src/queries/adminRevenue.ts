@@ -14,8 +14,8 @@ import { adminUserRefRowSchema } from './adminUsers.js';
  * Every list is keyset-paged from an index with `LIMIT n + 1`; nothing is
  * counted:
  * - a store's purchases newest first: `store_purchases_store_idx` (store, id),
- *   with a state `store_purchases_store_state_idx` (store, state, id); one
- *   person's of every store: `store_purchases_user_idx` (user_id);
+ *   of some states `store_purchases_store_state_idx` (store, state, id) once
+ *   for each; one person's of every store: `store_purchases_user_idx` (user_id);
  * - a purchase's events: `store_events_purchase_idx` (purchase_id, id);
  * - its admin history: `audit_log_target_idx` (target_type 5, target_id, id);
  * - grants: the primary key, `entitlement_grants_user_id_idx` (user_id, id),
@@ -88,15 +88,15 @@ function purchaseRows(rows: { item: unknown }[]): AdminPurchaseRow[] {
   return rows.map((row) => adminPurchaseRowSchema.parse(row.item));
 }
 
-/** One person's purchases of every store, newest first, optionally in one state (`store_purchases_user_idx`), and who they are (null: no such account). */
+/** One person's purchases of every store, newest first, optionally in some states only (`store_purchases_user_idx`), and who they are (null: no such account). */
 export const adminPersonPurchases = defineQuery(
   { name: 'adminRevenue.personPurchases', statements: 1 },
   async (
     db,
-    q: { userId: string; store?: number | undefined; state?: number | undefined; beforeId?: string | null | undefined; limit: number },
+    q: { userId: string; store?: number | undefined; states?: readonly number[] | undefined; beforeId?: string | null | undefined; limit: number },
   ): Promise<{ person: z.infer<typeof adminUserRefRowSchema> | null; rows: AdminPurchaseRow[] }> => {
     const store = q.store === undefined ? sql`` : sql` AND p.store = ${q.store}::smallint`;
-    const state = q.state === undefined ? sql`` : sql` AND p.state = ${q.state}::smallint`;
+    const state = q.states === undefined ? sql`` : sql` AND p.state = ANY(${q.states}::smallint[])`;
     const before = q.beforeId ? sql` AND p.id < ${q.beforeId}::bigint` : sql``;
     const row = await one<{ person: unknown; items: unknown[] }>(
       db,
@@ -116,20 +116,27 @@ export const adminPersonPurchases = defineQuery(
   },
 );
 
-/** One store's purchases newest first, optionally in one state (`store_purchases_store_idx` / `_store_state_idx`). */
+/**
+ * One store's purchases newest first (`store_purchases_store_idx`),
+ * optionally in some states only: the newest of each state, asked for one by
+ * one so that a rare state is still read from
+ * `store_purchases_store_state_idx`, then the newest of them all.
+ */
 export const adminPurchaseList = defineQuery(
   { name: 'adminRevenue.purchases', statements: 1 },
-  async (db, q: { store: number; state?: number | undefined; beforeId?: string | null | undefined; limit: number }): Promise<AdminPurchaseRow[]> => {
-    const state = q.state === undefined ? sql`` : sql` AND p.state = ${q.state}::smallint`;
-    const before = q.beforeId ? sql` AND p.id < ${q.beforeId}::bigint` : sql``;
+  async (db, q: { store: number; states?: readonly number[] | undefined; beforeId?: string | null | undefined; limit: number }): Promise<AdminPurchaseRow[]> => {
+    const before = q.beforeId ? sql` AND x.id < ${q.beforeId}::bigint` : sql``;
+    const newest = (state: SqlFragment) => sql`(SELECT x.id FROM store_purchases x WHERE x.store = ${q.store}::smallint${state}${before} ORDER BY x.id DESC LIMIT ${q.limit})`;
+    const branches = q.states === undefined ? [newest(sql``)] : q.states.map((state) => newest(sql` AND x.state = ${state}::smallint`));
+    if (branches.length === 0) return [];
+    const ids = branches.reduce((union, next) => sql`${union} UNION ALL ${next}`);
     const rows = await many<{ item: unknown }>(
       db,
       sql`SELECT ${purchaseJson} AS item
-            FROM store_purchases p
+            FROM (SELECT n.id FROM (${ids}) n ORDER BY n.id DESC LIMIT ${q.limit}) page
+            JOIN store_purchases p ON p.id = page.id
             ${purchaseJoins}
-           WHERE p.store = ${q.store}::smallint${state}${before}
-           ORDER BY p.id DESC
-           LIMIT ${q.limit}`,
+           ORDER BY p.id DESC`,
     );
     return purchaseRows(rows);
   },

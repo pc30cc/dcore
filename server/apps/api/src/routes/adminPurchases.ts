@@ -31,6 +31,7 @@ import {
   idSchema,
   pageQuerySchema,
   purchaseState,
+  purchaseStatesOf,
   storeEventSource,
   store as storeCodes,
   type AdminPurchaseActionResult,
@@ -81,7 +82,7 @@ import { HttpProblem } from '../lib/problem.js';
 /**
  * The purchases of both stores in the admin panel:
  *
- *   GET  /v1/admin/purchases?store=&state=     a store's purchases newest first, without order ids (billing.read)
+ *   GET  /v1/admin/purchases?store=&state=     a store's purchases newest first, of one state or several (`state=active,canceled`), without order ids (billing.read)
  *   GET  /v1/admin/purchases?person=           everything one person (public id) bought, of every store (billing.read)
  *   POST /v1/admin/purchases/search            purchase id, public id, order id or token, in the body (billing.read);
  *                                              a hit by order id or token is audited and metered (120/h per admin)
@@ -143,11 +144,11 @@ export const adminPurchaseRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: read,
       config: { pgBudget: 1 },
-      schema: { tags, summary: "A store's or one person's purchases, newest first (optionally in one state)", querystring: adminPurchaseListQuerySchema, response: { 200: adminPurchaseListSchema } },
+      schema: { tags, summary: "A store's or one person's purchases, newest first (optionally in some states only)", querystring: adminPurchaseListQuerySchema, response: { 200: adminPurchaseListSchema } },
     },
     async (request) => {
       const { store, state, person, limit, cursor } = request.query;
-      const page = { state: state === undefined ? undefined : purchaseState.code(state), beforeId: readCursor(cursor), limit: limit + 1 };
+      const page = { states: state === undefined ? undefined : purchaseStatesOf(state).map((name) => purchaseState.code(name)), beforeId: readCursor(cursor), limit: limit + 1 };
       const listOf = (rows: AdminPurchaseRow[]) => pageOf(rows, limit, (row) => purchaseListItemOf(app, row), (row) => ({ id: row.id }));
       if (person !== undefined) {
         const theirs = await adminPersonPurchases(app.pg, { ...page, userId: readUserParam(app, person), store: store === undefined ? undefined : storeCodes.code(store) });

@@ -114,6 +114,14 @@ describe.skipIf(!hasInfrastructure)('admin: purchases', () => {
       const expired = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired')).json());
       expect(expired.items.every((p) => p.state === 'expired')).toBe(true);
       expect(expired.items.map((p) => p.id)).toContain(c.id);
+      // Several states in one list are still one list: newest first, page by page.
+      const several = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired,active,expired&limit=100')).json());
+      expect(new Set(several.items.map((p) => p.state))).toEqual(new Set(['expired', 'active']));
+      expect(several.items.map((p) => BigInt(p.id))).toEqual([...several.items].map((p) => BigInt(p.id)).sort((x, y) => (x < y ? 1 : -1)));
+      const first = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired,active&limit=1')).json());
+      const second = adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?store=play&state=expired,active&limit=1&cursor=${first.nextCursor}`)).json());
+      expect([...first.items, ...second.items].map((p) => p.id)).toEqual(several.items.slice(0, 2).map((p) => p.id));
+      for (const unknown of ['bought', 'active,', 'active,bought']) expect((await as(finance).get(`/v1/admin/purchases?store=play&state=${unknown}`)).statusCode, unknown).toBe(400);
       // The store's connection is read on every call: one taken away reads as "not connected".
       const verifiers = h.app.store.verifiers;
       delete verifiers.bazaar;
@@ -173,6 +181,7 @@ describe.skipIf(!hasInfrastructure)('admin: purchases', () => {
       const narrow = async (query: string) => adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?person=${u.publicUid}${query}`)).json()).items.map((p) => p.id);
       expect(await narrow('&store=bazaar')).toEqual([second.id]);
       expect(await narrow('&state=expired')).toEqual([third.id]);
+      expect(await narrow('&state=canceled,expired')).toEqual([third.id]);
       expect([...(await narrow('')), ...rest.items.map((p) => p.id)]).not.toContain(stranger.id);
       // Somebody who bought nothing has a name and no rows; nobody is a 404.
       const none = adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?person=${(await person()).publicUid}`)).json());
