@@ -17,6 +17,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -28,6 +29,9 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,11 +39,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /** What the funnel tells the app about, outside any one request. */
 sealed interface ApiEvent {
@@ -74,20 +80,27 @@ class Answer<T>(val value: T, val status: Int, val headers: Headers) {
  * into [ApiError], token refresh and retries are in one place, and nothing
  * else in the app builds a URL.
  *
- * **Sessions.** The access token lives 15 minutes. It is renewed shortly
- * before its deadline, and once more after any 401 (one refresh, one replay,
- * then the session is over). Refreshes are single-flight: requests that find
- * the token renewed while they waited use the new one instead of rotating it
- * again. A 401 ends the session only when it was sent with the session in
- * hand; one sent before a sign-out and a new sign-in says nothing about the
- * session there is now.
+ * **Sessions.** The access token lives an hour. It is renewed shortly before
+ * its deadline, and once more after any 401 (one refresh, one replay, then
+ * the session is over). Refreshes are single-flight: requests that find the
+ * token renewed while they waited use the new one instead of rotating it
+ * again. A refresh whose answer was lost is asked for again: the server gives
+ * the same answer until its pair is used, so a bad network signs nobody out.
+ * A 401 ends the session only when it was sent with the session in hand; one
+ * sent before a sign-out and a new sign-in says nothing about the session
+ * there is now.
  *
  * **Few requests, cheap requests.** A read that names a cache key is stored
  * with its `ETag`; the next one asks `If-None-Match`, and a 304 is answered
  * from the stored body, decided on the server without its database.
  *
  * **Retries.** Only what cannot do something twice ([Idempotency]) is
- * retried, and only after no answer or a gateway failure ([RetryPolicy]).
+ * retried, and only after no answer or a gateway failure ([RetryPolicy]). A
+ * read is given up after [READ_BUDGET_MS] in all: a screen that says so and
+ * offers another try is better than one that loads for ever.
+ *
+ * **Threads.** A request is made, and its answer read, away from the
+ * caller's thread, which is the screen's.
  *
  * **Hosts.** Requests go to the [ApiHosts] the signed origins list names. A
  * host that gives no answer, or whose edge answers for it (502, 503, 520-526
@@ -120,8 +133,15 @@ class ApiClient(
     private val pause: suspend (Long) -> Unit = { delay(it) },
     /** Where requests go: the origins list's API hosts; [baseUrl] alone by default. */
     private val hosts: ApiHosts = ApiHosts.fixed(baseUrl),
+    /** Where requests are made and answers read. */
+    private val work: CoroutineDispatcher = Dispatchers.Default,
+    /** How long a request has been going on: the phone's clock may jump. */
+    private val time: TimeSource = TimeSource.Monotonic,
 ) {
-    private val http = HttpClient(engine) {
+    /** Built by the first request, on its thread: a launch asks who is signed in before it asks the server anything. */
+    private val http by lazy { httpClient(engine) }
+
+    private fun httpClient(engine: HttpClientEngine) = HttpClient(engine) {
         expectSuccess = false
         // A redirect could take the session or a body to a host nobody
         // signed for. The API never redirects.
@@ -129,8 +149,8 @@ class ApiClient(
         install(HttpTimeout) {
             // A hung request is worse than a failed one: fail fast enough to
             // show a retry.
-            requestTimeoutMillis = 20_000
-            connectTimeoutMillis = 15_000
+            requestTimeoutMillis = REQUEST_TIMEOUT_MS
+            connectTimeoutMillis = CONNECT_TIMEOUT_MS
             socketTimeoutMillis = 30_000
         }
         val sink = debugLog
@@ -303,9 +323,26 @@ class ApiClient(
         val authenticated: Boolean,
         val idempotency: Idempotency,
         val ifNoneMatch: String? = null,
+        /** What one try may take. */
+        val timeoutMs: Long = REQUEST_TIMEOUT_MS,
+        /** The API's refusals are handed back like its other answers, not thrown. */
+        val refusalsToo: Boolean = false,
     )
 
     private class Incoming(val status: Int, val body: String, val headers: Headers)
+
+    /** How long a request goes on: a read [READ_BUDGET_MS] in all, anything else as long as its tries take. */
+    private inner class Patience(private val out: Outgoing) {
+        private val started = time.markNow()
+
+        private fun left(): Long = READ_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
+
+        /** Whether a try [wait] from now has the time to be answered. */
+        fun allows(wait: Long = 0): Boolean = out.idempotency != Idempotency.SAFE || left() - wait >= LEAST_TRY_MS
+
+        /** What the next try may take. */
+        fun nextTry(): Long = if (out.idempotency == Idempotency.SAFE) left().coerceIn(LEAST_TRY_MS, out.timeoutMs) else out.timeoutMs
+    }
 
     private suspend fun exchange(out: Outgoing): Incoming {
         // One id for the request across its retries and its replay after a
@@ -314,22 +351,23 @@ class ApiClient(
         var failures = 0
         var renewed = false
         val walk = HostWalk()
+        val patience = Patience(out)
         while (true) {
             val session = if (out.authenticated) sessionFor(out.route) else null
             val base = walk.next()
             val reply = try {
-                transmit(base, out, session?.access, requestId)
+                transmit(base, out, session?.access, requestId, patience.nextTry())
             } catch (e: ApiError.Network) {
                 walk.failed(base)
                 // Another host at once: what may be sent again, and anything
                 // at all that never left the phone.
-                if ((out.idempotency.retryable || e.unsent) && walk.moveOn()) {
+                if ((out.idempotency.retryable || e.unsent) && patience.allows() && walk.moveOn()) {
                     diag.info(AREA, "${out.route}: no answer (${e.cause?.javaClass?.simpleName}); trying another host")
                     continue
                 }
                 failures++
                 val wait = if (out.idempotency.retryable) retry.delayBefore(failures, null, random) else null
-                if (wait == null) {
+                if (wait == null || !patience.allows(wait)) {
                     diag.info(AREA, "${out.route}: no answer (${e.cause?.javaClass?.simpleName}), not retried")
                     throw e
                 }
@@ -365,12 +403,13 @@ class ApiClient(
             if (isGatewayFailure(status, problem) && out.idempotency.retryable) {
                 failures++
                 val wait = retry.delayBefore(failures, problem.retryAfterSeconds, random)
-                if (wait != null) {
+                if (wait != null && patience.allows(wait)) {
                     diag.info(AREA, "${out.route}: $status, attempt $failures, retry in ${wait}ms")
                     pause(wait)
                     continue
                 }
             }
+            if (out.refusalsToo) return reply
             throw failure(out.route, status, problem)
         }
     }
@@ -397,9 +436,14 @@ class ApiClient(
         val current = tokens.tokens() ?: throw ApiError.Unauthorized(null)
         // Renewed while this one waited for the lock: use the new token.
         if (current.access != used.access) return current
+        // To its end, also when whoever asked goes away: a pair nobody reads
+        // would be one this phone never stored.
+        withContext(NonCancellable) { rotate(current) }
+    }
 
-        // Never retried: a refresh rotates the token, so a lost answer is
-        // reported rather than replayed into a reuse.
+    private suspend fun rotate(current: StoredTokens): StoredTokens {
+        // The refresh token is the key: asked again with it, the server gives
+        // the pair it gave before, as long as nobody used that pair.
         val out = Outgoing(
             route = REFRESH_ROUTE,
             method = HttpMethod.Post,
@@ -407,9 +451,11 @@ class ApiClient(
             query = emptyList(),
             body = Wire.json.encodeToString(RefreshRequest.serializer(), RefreshRequest(current.refresh)),
             authenticated = false,
-            idempotency = Idempotency.NONE,
+            idempotency = Idempotency.KEYED,
+            timeoutMs = RENEW_TIMEOUT_MS,
+            refusalsToo = true,
         )
-        val reply = transmitOnce(out, token = null, requestId = requestId())
+        val reply = exchange(out)
         val receivedAt = clock.nowMillis()
         if (reply.status in 200..299) {
             val pair = decode(reply.body, TokenPair.serializer())
@@ -474,24 +520,7 @@ class ApiClient(
         }
     }
 
-    /** A request that is never sent twice: it moves to another host only while nothing of it left the phone. */
-    private suspend fun transmitOnce(out: Outgoing, token: String?, requestId: String): Incoming {
-        val walk = HostWalk()
-        while (true) {
-            val base = walk.next()
-            val reply = try {
-                transmit(base, out, token, requestId)
-            } catch (e: ApiError.Network) {
-                walk.failed(base)
-                if (e.unsent && walk.moveOn()) continue
-                throw e
-            }
-            if (isEdgeFailure(reply)) walk.failed(base) else hosts.reached(base)
-            return reply
-        }
-    }
-
-    private suspend fun transmit(base: String, out: Outgoing, token: String?, requestId: String): Incoming {
+    private suspend fun transmit(base: String, out: Outgoing, token: String?, requestId: String, timeoutMs: Long): Incoming = withContext(work) {
         // Never past the list and the build, whatever handed the host over.
         if (!hosts.trusted(base)) throw ApiError.Network(UntrustedHostException())
         val url = buildString {
@@ -503,9 +532,10 @@ class ApiClient(
                 append(out.query.joinToString("&") { (k, v) -> "${k.encodeURLParameter()}=${v.encodeURLParameter()}" })
             }
         }
-        return try {
+        try {
             val response = http.request(url) {
                 method = out.method
+                timeout { requestTimeoutMillis = timeoutMs }
                 header(HttpHeaders.Accept, ContentType.Application.Json.toString())
                 header(HttpHeaders.AcceptLanguage, language())
                 header(CLIENT_HEADER, clientHeader)
@@ -555,17 +585,21 @@ class ApiClient(
         return ApiError.Http(status, problem)
     }
 
-    private fun <T> decode(text: String, serializer: KSerializer<T>): T =
+    private suspend fun <T> decode(text: String, serializer: KSerializer<T>): T =
         try {
-            Wire.json.decodeFromString(serializer, text)
+            parse(text, serializer)
         } catch (e: SerializationException) {
             throw ApiError.Decoding(e)
         } catch (e: IllegalArgumentException) {
             throw ApiError.Decoding(e)
         }
 
-    private fun <T> decodeOrNull(text: String, serializer: KSerializer<T>): T? =
-        runCatching { Wire.json.decodeFromString(serializer, text) }.getOrNull()
+    private suspend fun <T> decodeOrNull(text: String, serializer: KSerializer<T>): T? =
+        runCatchingUnlessCancelled { parse(text, serializer) }.getOrNull()
+
+    /** A few lines are read where they are; a page of people would cost the screen a frame. */
+    private suspend fun <T> parse(text: String, serializer: KSerializer<T>): T =
+        if (text.length <= SHORT_ANSWER) Wire.json.decodeFromString(serializer, text) else withContext(work) { Wire.json.decodeFromString(serializer, text) }
 
     private suspend fun readCache(key: String): CachedResponse? =
         runCatchingUnlessCancelled { cache.read(key) }.getOrElse {
@@ -589,6 +623,20 @@ class ApiClient(
 
         /** Renew this long before the deadline, so a request in flight does not carry a token that lapses on the way. */
         const val RENEW_AHEAD_MS = 60_000L
+
+        private const val REQUEST_TIMEOUT_MS = 20_000L
+        private const val CONNECT_TIMEOUT_MS = 8_000L
+
+        /** A refresh is small and everything waits for it: a try that hangs is soon another try. */
+        private const val RENEW_TIMEOUT_MS = 8_000L
+
+        /** A read is given up after this long, whatever tries it had left. */
+        const val READ_BUDGET_MS = 24_000L
+
+        /** A try with less time than this is not worth making. */
+        const val LEAST_TRY_MS = 4_000L
+
+        private const val SHORT_ANSWER = 2_048
 
         internal const val REFRESH_ROUTE = "auth.refresh"
         internal const val REFRESH_PATH = "v1/auth/refresh"

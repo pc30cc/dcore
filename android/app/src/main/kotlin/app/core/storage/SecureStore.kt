@@ -2,6 +2,7 @@ package app.core.storage
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -12,11 +13,15 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.core.common.Diag
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -70,6 +75,11 @@ private val Context.appStore by preferencesDataStore(
  * another process, and DataStore runs an edit's transform in the caller's
  * context while it holds the file's write lock, so an edit launched from a
  * screen's scope would otherwise wait on that screen's dispatcher.
+ *
+ * That other process is busy or restarting now and then (after a boot, on a
+ * weak phone), and a read that failed for it would show a signed-in person
+ * the sign-in screen: reads and writes are tried a few times, and only a
+ * write ever makes a key.
  */
 class SecureStore(
     private val context: Context,
@@ -84,6 +94,9 @@ class SecureStore(
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
         const val IV_BYTES = 12
+
+        /** The waits between tries: a busy Keystore is back within a second. */
+        val TRY_AGAIN_MS = longArrayOf(60, 250, 700)
     }
 
     // Inside the IO block, not around it: a caller cancelled mid-read must
@@ -91,23 +104,48 @@ class SecureStore(
     // as this run's answer and show a signed-in person the sign-in screen.
     override suspend fun readSecret(name: String): String? = read(name)?.let { sealed ->
         withContext(Dispatchers.IO) {
-            runCatching { decrypt(sealed) }
+            triedAgain(whileTrue = { !it.isFinal() }) { decrypt(sealed) }
                 .onFailure {
                     // The key is gone: the app was reinstalled, or the lock
                     // screen changed in a way that invalidated it. Nobody is
                     // signed in; an ordinary answer, not a bug.
-                    diag.info(AREA, "a stored credential could not be decrypted; treating it as absent")
+                    diag.info(AREA, "a stored credential could not be decrypted (${it.javaClass.simpleName}); treating it as absent")
                 }
                 .getOrNull()
         }
     }
+
+    /** [block], again after a short wait while it fails in a way [whileTrue] says may pass. */
+    private suspend fun <T> triedAgain(whileTrue: (Throwable) -> Boolean = { true }, block: () -> T): Result<T> {
+        var result = runCatching(block)
+        for (wait in TRY_AGAIN_MS) {
+            val failure = result.exceptionOrNull() ?: break
+            if (!whileTrue(failure)) break
+            delay(wait)
+            result = runCatching(block)
+        }
+        return result
+    }
+
+    /** The key or the value is gone for good: asking again changes nothing. */
+    private fun Throwable.isFinal(): Boolean =
+        this is NoKeyException || this is KeyPermanentlyInvalidatedException || this is AEADBadTagException || this is IllegalArgumentException
 
     override suspend fun writeSecret(name: String, value: String?) {
         if (value == null) {
             remove(name)
             return
         }
-        val sealed = withContext(Dispatchers.IO) { runCatching { encrypt(value) } }
+        val sealed = withContext(Dispatchers.IO) {
+            triedAgain { encrypt(value) }.recoverCatching {
+                // A key that never works again would ask for a sign-in at
+                // every launch: a new one takes its place. What the old one
+                // sealed could not be read any more either.
+                diag.warn(AREA, "the key does not work (${it.javaClass.simpleName}); making another")
+                keyStore().deleteEntry(KEY_ALIAS)
+                encrypt(value)
+            }
+        }
         sealed.mapCatching { write(name, it) }.onFailure {
             // Logged, not thrown: the app keeps working on the copy in memory
             // and the next launch asks for a sign-in, with this line to say why.
@@ -132,9 +170,11 @@ class SecureStore(
 
     private fun key(name: String): DataStorePreferences.Key<String> = stringPreferencesKey(name)
 
-    private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+    private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+
+    private fun storedKey(): SecretKey? = (keyStore().getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+
+    private fun newKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -151,7 +191,7 @@ class SecureStore(
     /** `base64(iv ‖ ciphertext)`: the IV is not a secret and travels with it. */
     private fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, storedKey() ?: newKey())
         val iv = cipher.iv
         check(iv.size == IV_BYTES) { "unexpected GCM IV length ${iv.size}" }
         val sealed = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
@@ -162,10 +202,15 @@ class SecureStore(
         val bytes = Base64.decode(stored, Base64.NO_WRAP)
         require(bytes.size > IV_BYTES) { "sealed value too short" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(GCM_TAG_BITS, bytes, 0, IV_BYTES))
+        // Never a new key here: it could not open this, and would lock out what the old one sealed.
+        val key = storedKey() ?: if (keyStore().containsAlias(KEY_ALIAS)) throw UnrecoverableKeyException() else throw NoKeyException()
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, bytes, 0, IV_BYTES))
         return String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
     }
 }
+
+/** The Keystore answered, and holds no key of the app's. */
+private class NoKeyException : GeneralSecurityException("no key")
 
 /** In memory, for JVM tests and as a stand-in nothing persists through. */
 class MemorySecretStore : SecretStore {

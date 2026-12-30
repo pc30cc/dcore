@@ -19,6 +19,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +38,9 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApiClientTest {
@@ -59,6 +63,7 @@ class ApiClientTest {
 
     private fun TestScope.client(
         retry: RetryPolicy = RetryPolicy(),
+        time: TimeSource = TimeSource.Monotonic,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): ApiClient {
         val engine = MockEngine { request ->
@@ -77,6 +82,7 @@ class ApiClientTest {
             retry = retry,
             random = Random(7),
             pause = { waits += it },
+            time = time,
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { api.events.collect { events += it } }
         return api
@@ -296,7 +302,47 @@ class ApiClientTest {
         }
         assertEquals("rt-1", session.tokens()?.refresh)
         assertTrue(events.isEmpty())
-        assertEquals("the refresh is never retried", 1, requests.count { it.path() == "/v1/auth/refresh" })
+        assertEquals("asked a few times, then left for the next request", 3, requests.count { it.path() == "/v1/auth/refresh" })
+    }
+
+    @Test
+    fun aLostAnswerToARefreshIsAskedForAgain() = runTest {
+        signIn()
+        val lost = AtomicInteger(2)
+        val api = client { request ->
+            when {
+                request.path() == "/v1/auth/refresh" -> if (lost.getAndDecrement() > 0) throw IOException("reset") else ok(tokenPair)
+                request.bearer() == "at-1" -> problem(HttpStatusCode.Unauthorized, ProblemCodes.TOKEN_EXPIRED)
+                else -> ok("""{"n":4}""")
+            }
+        }
+        assertEquals(4, api.get("me", "v1/me", Doc.serializer()).value.n)
+        val asked = requests.filter { it.path() == "/v1/auth/refresh" }
+        assertEquals("the same question, so the server gives the same answer", listOf("""{"refreshToken":"rt-1"}"""), asked.map { it.bodyText() }.distinct())
+        assertEquals(3, asked.size)
+        assertEquals("rt1.1287390234923401.YmFy", session.tokens()?.refresh)
+    }
+
+    @Test
+    fun aScreenThatClosesDoesNotLoseThePairOnItsWay() = runTest {
+        signIn()
+        val answering = CompletableDeferred<Unit>()
+        val asked = CompletableDeferred<Unit>()
+        val api = client { request ->
+            if (request.path() == "/v1/auth/refresh") {
+                asked.complete(Unit)
+                answering.await()
+                ok(tokenPair)
+            } else {
+                problem(HttpStatusCode.Unauthorized, ProblemCodes.TOKEN_EXPIRED)
+            }
+        }
+        val screen = launch { api.get("me", "v1/me", Doc.serializer()) }
+        asked.await()
+        screen.cancel()
+        answering.complete(Unit)
+        screen.join()
+        assertEquals("rt1.1287390234923401.YmFy", session.tokens()?.refresh)
     }
 
     @Test
@@ -447,6 +493,28 @@ class ApiClientTest {
             assertEquals(502, e.status)
         }
         assertEquals(RetryPolicy().maxAttempts, requests.size)
+    }
+
+    @Test
+    fun aReadIsGivenUpOnceItsTimeIsOver() = runTest {
+        val time = TestTimeSource()
+        // Each try hangs for as long as it may.
+        val api = client(time = time) {
+            time += 20.seconds
+            throw IOException("timeout")
+        }
+        try {
+            api.get("config", "v1/config", Doc.serializer(), authenticated = false)
+            fail("expected Network")
+        } catch (expected: ApiError.Network) {
+        }
+        assertEquals("a second try would have had no time left", 1, requests.size)
+
+        requests.clear()
+        runCatching {
+            api.send("message", HttpMethod.Post, "v1/m", Note("a"), Note.serializer(), Doc.serializer(), Idempotency.KEYED, authenticated = false)
+        }
+        assertEquals("what is being sent keeps its tries", 3, requests.size)
     }
 
     @Test
