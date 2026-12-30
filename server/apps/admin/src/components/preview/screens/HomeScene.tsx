@@ -293,14 +293,24 @@ function Store({ look, middle }: { look: LookName; middle: readonly Middle[] }) 
   );
 }
 
+/** A ticket on its side, with a notch above and below where its stub tears off. */
 function Invite() {
+  const notch = (y: string) => `radial-gradient(circle at 92px ${y}, transparent 8px, #000 8.5px)`;
   return (
-    <div className="flex h-16 items-center gap-3 px-3" style={{ borderRadius: 'var(--l-rcard)', background: 'var(--l-surface1)', boxShadow: 'var(--l-cardshadow)' }}>
-      <Disc glyph="people" size={42} icon={21} className="rounded-[14px]" style={{ background: 'var(--l-tintviolet)', color: 'var(--l-tintviolet-ink)' }} />
-      <Words role="bodystrong" className="flex-1">
-        {app.invite_title}
-      </Words>
-      <Glyph name="chevron" size={20} style={{ color: 'var(--l-text3)' }} />
+    <div
+      className="relative flex min-h-24 items-center ps-5 pe-27"
+      style={{ borderRadius: 'var(--l-rcard)', background: 'linear-gradient(255deg, var(--l-tintviolet), var(--l-tintrose))', maskImage: `${notch('0')}, ${notch('100%')}`, maskComposite: 'intersect', WebkitMaskImage: `${notch('0')}, ${notch('100%')}`, WebkitMaskComposite: 'source-in' }}
+    >
+      <span className="grid gap-0.5">
+        <Words role="h3">{app.invite_row}</Words>
+        <Words role="bodysm" ink="text2">
+          {app.invite_row_line}
+        </Words>
+      </span>
+      <span aria-hidden="true" className="absolute inset-y-3 start-[calc(100%-93.5px)] w-[3px]" style={{ background: 'radial-gradient(circle, var(--l-tintrose-ink) 1.3px, transparent 1.6px) 0 0 / 3px 8px', opacity: 0.5 }} />
+      <span aria-hidden="true" className="absolute end-5 grid size-[54px] -rotate-12 place-items-center rounded-full border-[2.4px] border-dotted" style={{ borderColor: 'var(--l-tintrose-ink)', color: 'var(--l-tintrose-ink)' }}>
+        <Glyph name="heart" size={26} />
+      </span>
     </div>
   );
 }

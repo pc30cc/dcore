@@ -41,6 +41,7 @@ import app.core.model.SocialProfileBody
 import app.core.model.SocialWaveChat
 import app.core.model.SocialWaveResult
 import app.core.model.ReferralInfo
+import app.core.model.ReferralMonth
 import app.core.model.ReferralReward
 import app.core.model.ReferralRewards
 import app.core.model.AppEvent
@@ -957,7 +958,7 @@ class SampleApi(
             minVersion = MinVersion(required = requiredVersion, recommended = maxOf(requiredVersion, config.minVersion.recommended)),
             maintenance = Maintenance(enabled = maintenanceMessage != null, message = maintenanceMessage),
             announcements = announcements,
-            referral = ReferralConfig(enabled = true),
+            referral = ReferralConfig(enabled = invitesOpen),
             social = SampleSocial.config(locale),
             gif = GifConfig(enabled = true, attribution = SampleGifs.ATTRIBUTION),
             legal = config.legal.copy(versions = legalVersions),
@@ -976,6 +977,12 @@ class SampleApi(
         configVersion++
     }
 
+    /** The panel's switch of the invitation. */
+    @Volatile private var invitesOpen = true
+
+    /** The panel opens invites or closes them: while they are closed every code is unknown, and none can be given. */
+    suspend fun setInvites(open: Boolean) = route("sample.invites") {
+        invitesOpen = open
     /** The panel's switch of the list of numbers somebody is hidden from. */
     private var hidingOn = true
 
@@ -3225,19 +3232,21 @@ class SampleApi(
     override suspend fun referral(): ReferralInfo = route("me.referral") {
         full()
         ReferralInfo(
-            enabled = true,
+            enabled = invitesOpen,
             code = SAMPLE_REFERRAL_CODE,
             link = "https://link.example.com/i/$SAMPLE_REFERRAL_CODE",
             invited = referralInvited,
             rewarded = referralRewarded,
+            waiting = referralInvited - referralRewarded,
             rewards = ReferralRewards(ReferralReward(WalletItem.Boost, 1), ReferralReward(WalletItem.Boost, 1)),
-            claimUntil = if (referralClaimed == null) java.time.Instant.ofEpochMilli(nowMs() + 7L * 86_400_000) else null,
+            month = ReferralMonth(limit = 10, given = referralRewarded),
+            claimUntil = if (invitesOpen && referralClaimed == null) java.time.Instant.ofEpochMilli(nowMs() + 7L * 86_400_000) else null,
         )
     }
 
     override suspend fun claimReferral(code: String) = route("me.referral.claim") {
         full()
-        val normalized = ReferralCodes.normalize(code) ?: fail(404, "referral_code_unknown")
+        val normalized = ReferralCodes.normalize(code).takeIf { invitesOpen } ?: fail(404, "referral_code_unknown")
         if (normalized == SAMPLE_REFERRAL_CODE) fail(422, "referral_self")
         if (referralClaimed != null) fail(409, "referral_claimed")
         if (normalized !in SAMPLE_OTHER_CODES) fail(404, "referral_code_unknown")

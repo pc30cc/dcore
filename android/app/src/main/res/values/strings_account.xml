@@ -213,28 +213,6 @@
     <string name="edit_voice_elapsed">%1$s of %2$s</string>
     <string name="edit_voice_too_short">Too short. Record at least a second.</string>
     <string name="edit_voice_mic_refused">To record, allow the microphone in your phone’s settings.</string>
-    <!-- Invite friends (Profile → Invite friends) -->
-    <string name="invite_row">Invite friends</string>
-    <string name="invite_title">Invite friends</string>
-    <string name="invite_reward_both">You both get %1$s</string>
-    <string name="invite_reward_each">You get %1$s, your friend gets %2$s</string>
-    <string name="invite_reward_you">You get %1$s for each friend who joins</string>
-    <!-- In place of the number when the reward is a single one: "a boost". -->
-    <string name="invite_reward_single">a</string>
-    <string name="invite_share">Send your invitation</string>
-    <string name="invite_copy">Copy link</string>
-    <string name="invite_copied">Copied</string>
-    <string name="invite_share_title">Invite a friend</string>
-    <string name="invite_share_text">I found a good app for meeting people. Come along: %1$s\nMy invitation code: %2$s</string>
-    <string name="invite_joined">Friends who joined</string>
-    <string name="invite_rewarded">Rewards received</string>
-    <string name="invite_code_label">Have an invite code?</string>
-    <string name="invite_code_placeholder">For example K7M2Q9TX</string>
-    <string name="invite_code_apply">Apply code</string>
-    <string name="invite_code_unknown">This code isn’t valid.</string>
-    <string name="invite_code_self">That’s your own code.</string>
-    <string name="invite_claimed">Code saved. Your reward comes once your profile is approved.</string>
-    <string name="invite_closed">Invites aren’t open right now</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Add a short video</string>
@@ -307,9 +285,4 @@
         <item quantity="one">%1$s day left</item>
         <item quantity="other">%1$s days left</item>
     </plurals>
-    <string name="invite_when">When a friend joins with your invitation and their profile is approved.</string>
-    <string name="invite_your_code">Your code</string>
-    <string name="invite_copy_code">Copy your code</string>
-    <string name="invite_code_until">You can enter it until %1$s.</string>
-    <string name="invite_closed_line">When it opens again, your ticket will be here.</string>
 </resources>

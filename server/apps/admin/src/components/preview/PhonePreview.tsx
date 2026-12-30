@@ -6,12 +6,13 @@ import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 import { effectsOf } from './effects';
 import { lookStyle, type LookName } from './look';
-import { BadgesContext, callShown, LookedContext, type Looked } from './looked';
+import { BadgesContext, callShown, deckOver, inviteShown, LookedContext, type Looked } from './looked';
 import './preview.css';
 import { CallScene } from './screens/CallScene';
 import { ChatListScene, ThreadScene } from './screens/ChatScenes';
 import { DiscoverScene } from './screens/DiscoverScene';
 import { HomeScene } from './screens/HomeScene';
+import { InviteScene } from './screens/InviteScene';
 import { LikesScene } from './screens/LikesScene';
 import { MoneyScene } from './screens/MoneyScene';
 import { PrivacyScene } from './screens/PrivacyScene';
@@ -47,6 +48,7 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
   const glass = useRef<HTMLDivElement>(null);
   const place = looked ? `${looked.id}/${looked.part ?? ''}` : null;
   const call = screen === 'chats' ? callShown(looked, values) : null;
+  const invite = screen === 'home' && inviteShown(looked);
   const amount = (id: NumberControlId) => amountOf(t, id, numberOf(values, id));
 
   // What is being looked at comes into the phone's own view.
@@ -85,8 +87,10 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
                 <BadgesContext value={values['profile.face_check'] === true}>
                   <Scene screen={screen} values={values} look={look} amount={amount} />
                   {call && <CallScene shown={call} values={values} amount={amount} />}
+                  {invite && <InviteScene values={values} look={look} />}
                 </BadgesContext>
               </LookedContext>
+              <StatusBar light={call !== null || invite || (screen === 'discover' && !deckOver(looked)) || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
               <StatusBar light={call !== null || screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>

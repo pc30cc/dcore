@@ -246,7 +246,8 @@ describe('the control centre', () => {
     place(/^Home/);
     const open = controlIds.filter((id) => controlOf(id).screen === 'home' && permissionOf(id) === 'content.write');
     expect(open.length).toBeGreaterThan(0);
-    for (const id of open) expect(row(id).queryAllByRole('switch').length).toBeGreaterThan(0);
+    // Its hand is there: sentences begin with a button, whatever goes on and off with a switch.
+    for (const id of open) expect(row(id).queryAllByRole(controlOf(id).kind === 'sentences' ? 'button' : 'switch').length).toBeGreaterThan(0);
   });
 
   it('keeps what waits while another page is open, and forgets it at a sign-out', async () => {
@@ -469,6 +470,7 @@ describe('the phone beside the page', () => {
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip', 'invite.deck_line'];
   const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip', 'safety.hide', 'hide.signup'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
@@ -531,6 +533,39 @@ describe('the phone beside the page', () => {
     // The sentences of this page, else the app's own.
     expect(words('chat.hint_sentences').row).toEqual(['چای یا قهوه؟', 'کوه یا دریا؟', 'آخر هفته چی‌کاره‌ای؟']);
     expect(words('chat.hint_sentences', { 'chat.hint_sentences': ['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟', 'اهل کجایی؟'] }).row).toEqual(['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟']);
+  });
+
+  it('opens the invitation while its sentences are looked at, with every one this page has, else the app’s own', () => {
+    const page = (values: Partial<Record<ControlId, ControlValue>>, looked: ControlId) => {
+      const view = phone('home', values, { id: looked });
+      const spot = view.container.querySelector('[data-control="invite.words"]');
+      const seen = { sentences: spot?.textContent ?? null, page: view.container.textContent };
+      view.unmount();
+      return seen;
+    };
+    const own = page({}, 'invite.words');
+    expect(own.sentences).toContain('یه اپ خوب برای آشنایی پیدا کردم. تو هم بیا.');
+    expect(own.page).toContain('بلیتت رو بفرست');
+    const written = page({ 'invite.words': ['بیا اینجا رو ببین', 'این بلیت مال خودته'] }, 'invite.words');
+    expect(written.sentences).toContain('بیا اینجا رو ببیناین بلیت مال خودته');
+    expect(written.sentences).not.toContain('یه اپ خوب');
+    // Home itself has the way to it, and nothing of the page.
+    const home = page({}, 'home.parts');
+    expect(home.sentences).toBeNull();
+    expect(home.page).toContain('یه بلیت به اسم خودت داری؛ بفرست براشون.');
+    expect(home.page).not.toContain('بلیتت رو بفرست');
+  });
+
+  it('goes to Discover’s last page while the line that stands there is looked at', () => {
+    const line = (looked: ControlId, on = true) => {
+      const view = phone('discover', { 'invite.deck_line': on }, { id: looked });
+      const seen = [view.container.textContent.includes('فعلاً همه رو دیدی'), view.container.textContent.includes('هنوز اول راهیم؛ دوستات رو دعوت کن')];
+      view.unmount();
+      return seen;
+    };
+    expect(line('invite.deck_line')).toEqual([true, true]);
+    expect(line('invite.deck_line', false)).toEqual([true, false]);
+    expect(line('discover.rewind')).toEqual([false, false]);
   });
 
   it('opens with the page the app opens with, and orders its bar', () => {

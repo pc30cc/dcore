@@ -27,3 +27,9 @@ export function callShown(looked: Looked | null, values: ControlValues): 'video'
   if (looked?.id === 'calls.replies' && (values['calls.voice'] !== false || values['calls.video'] !== false)) return 'ring';
   return null;
 }
+
+/** The page of the invitation: only while what goes along with it is looked at, as it lies behind a card of Home. */
+export const inviteShown = (looked: Looked | null): boolean => looked?.id === 'invite.words';
+
+/** Discover's last page, when everybody near has been seen: only while the line that stands there is looked at. */
+export const deckOver = (looked: Looked | null): boolean => looked?.id === 'invite.deck_line';

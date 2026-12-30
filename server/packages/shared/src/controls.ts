@@ -259,6 +259,11 @@ export const controls = {
   /** After how long it is offered there again, once it was sent away. */
   'verify.home_days': { kind: 'number', screen: 'home', takes: 'now', own: 7, min: 1, max: 60, under: 'verify.home' },
 
+  // ─── The invitation ──────────────────────────────────────────────────────
+  /** What goes along with somebody's ticket, as if they had written it: they are offered these one after the other. */
+  'invite.words': { kind: 'sentences', screen: 'home', takes: 'now', min: 1, max: 6, length: 120, content: true },
+  /** The quiet line to the invitation where Discover has nobody left. Never there while invites are off. */
+  'invite.deck_line': { kind: 'switch', screen: 'discover', takes: 'now', own: true },
   // ─── Hidden from people one knows ────────────────────────────────────────
   /** The list of numbers that must not see somebody, among the privacy settings. Off, who is on a list stays hidden. */
   'safety.hide': { kind: 'switch', screen: 'everywhere', takes: 'now', own: true, setting: { key: 'safety.hide', at: 'enabled' } },

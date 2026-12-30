@@ -5,6 +5,7 @@ package app.core.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import java.time.Instant
+import java.util.Locale
 
 /**
  * `GET /v1/me/referral`: the account's invite link and how it went. The code
@@ -20,7 +21,12 @@ data class ReferralInfo(
     val invited: Int = 0,
     /** Of those, the ones whose reward was given. */
     val rewarded: Int = 0,
+    /** Of those, the ones who have yet to qualify ([qualify]); null from a server that does not count them. */
+    val waiting: Int? = null,
+    val qualify: ReferralQualify = ReferralQualify.Approved,
     val rewards: ReferralRewards = ReferralRewards(),
+    /** How much of the inviter's own part the last 30 days had; null from a server that does not say. */
+    val month: ReferralMonth? = null,
     val claimUntil: Instant? = null,
 )
 
@@ -37,17 +43,34 @@ data class ReferralReward(
     val quantity: Int = 0,
 )
 
+/** At most [limit] rewards in any 30 days: how many the last 30 had and, once that is all of them, when there is room for the next. */
+@Serializable
+data class ReferralMonth(
+    val limit: Int = 0,
+    val given: Int = 0,
+    val opensAt: Instant? = null,
+) {
+    /** A friend who comes now still gets theirs, and the one who invited them nothing. */
+    val full: Boolean get() = limit > 0 && given >= limit
+}
+
 /** `POST /v1/me/referral/claim`: the code of the person who invited this account. */
 @Serializable
 data class ReferralClaimBody(val code: String)
 
 object ReferralCodes {
-    /** As the server makes them: 8 of Crockford's base32 without the letters that read as others. */
-    private val CODE = Regex("^[2-9A-HJKMNP-TV-Z]{8}$")
+    /** Letters and digits of every code. */
+    const val LENGTH = 8
+
+    /** As the server makes them: Crockford's base32 without the letters and digits that read as others. */
+    private const val LETTERS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+    /** Whether [char] can stand in a code. */
+    fun has(char: Char): Boolean = char in LETTERS
 
     /** [text] as a code (spaces and dashes dropped, upper case), or null when it cannot be one. */
     fun normalize(text: String): String? =
-        text.filterNot { it == ' ' || it == '-' }.uppercase(java.util.Locale.ROOT).takeIf { CODE.matches(it) }
+        text.filterNot { it.isWhitespace() || it == '-' }.uppercase(Locale.ROOT).takeIf { it.length == LENGTH && it.all(::has) }
 
     /** The code in an invite link's path (`/i/<code>`), or null. */
     fun fromLinkPath(path: String?): String? {

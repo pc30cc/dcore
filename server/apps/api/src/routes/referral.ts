@@ -10,8 +10,9 @@ import { requireScope, sessionOf } from '../services/session.js';
 /**
  * The account's invite:
  *
- *   GET  /v1/me/referral         the code (made on the first read), the link, the counts, the rewards, and while the
- *                                account may still claim someone's code, until when
+ *   GET  /v1/me/referral         the code (made on the first read), the link, the counts, the rewards and how many of
+ *                                them the last 30 days had, and while the account may still claim someone's code,
+ *                                until when
  *   POST /v1/me/referral/claim   {code}: 204; 404 referral_code_unknown, 409 referral_claimed, 410 referral_too_late,
  *                                422 referral_self
  *
@@ -58,7 +59,9 @@ export const referralRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const session = sessionOf(app, request);
       const settings = app.cfg.get().app['referral.settings'];
-      const view = await scrubbed(() => referralView(app.pg, session.userId));
+      const view = await scrubbed(() =>
+        referralView(app.pg, session.userId, { pendingDays: settings.pending_days, cap: settings.cap_per_30_days, windowDays: REFERRAL_LIMITS.capWindowDays }),
+      );
       const code = view.code ?? (await makeCode(app, request, session.userId));
       const claimUntilMs = idTime(session.userId).getTime() + settings.claim_days * DAY_MS;
       const body: ReferralInfo = {
@@ -67,7 +70,10 @@ export const referralRoutes: FastifyPluginAsyncZod = async (app) => {
         link: `https://${referralLinkHost(app)}/i/${code}`,
         invited: view.invited,
         rewarded: view.rewarded,
+        waiting: view.waiting,
+        qualify: settings.qualify,
         rewards: { inviter: referralRewardOf(settings.inviter_reward), invitee: referralRewardOf(settings.invitee_reward) },
+        month: { limit: settings.cap_per_30_days, given: view.recent, ...(view.roomAtMs === null ? {} : { opensAt: wireTime(view.roomAtMs) }) },
         ...(settings.enabled && !view.claimed && Date.now() < claimUntilMs ? { claimUntil: wireTime(claimUntilMs) } : {}),
       };
       reply.header('cache-control', 'no-store');

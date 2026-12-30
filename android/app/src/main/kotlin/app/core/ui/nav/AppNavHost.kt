@@ -205,9 +205,10 @@ fun AppNavHost(config: Config?) {
     // A tab asked for before the tabs are on screen (the root just moved to them) waits here until they take it.
     val tabs = remember { kotlinx.coroutines.channels.Channel<MainTab>(kotlinx.coroutines.channels.Channel.CONFLATED) }
     val tabRequests = remember(tabs) { tabs.receiveAsFlow() }
-    // An invite code kept on the phone is claimed once the account is in (sign-up finished).
+    // An invite code kept on the phone is claimed once the account is in (sign-up finished) and invites are open.
     val referralKept by graph.referrals.kept.collectAsStateWithLifecycle()
-    LaunchedEffect(root, referralKept) { if (root == Root.Main) graph.referrals.claimPending() }
+    val invitesOpen = config?.referral?.enabled == true
+    LaunchedEffect(root, referralKept, invitesOpen) { if (root == Root.Main && invitesOpen) graph.referrals.claimPending() }
     LaunchedEffect(root) {
         if (root != Root.Main && root != Root.Restricted && root != Root.Review) return@LaunchedEffect
         fun openCampaignDestination(destination: CampaignDestination) {

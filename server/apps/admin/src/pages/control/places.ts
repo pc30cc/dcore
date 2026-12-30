@@ -10,7 +10,7 @@ export const appPlaces = controlScreens.filter((screen) => screen !== 'brakes');
  * has to know which part of the menu a thing lies in.
  */
 const pages: Readonly<Record<ControlScreen, readonly string[]>> = {
-  home: ['growth/announcements', 'content/pictures'],
+  home: ['growth/announcements', 'content/pictures', 'growth/referrals'],
   discover: ['growth/deck', 'content/explore', 'content/collections', 'growth/social'],
   likes: ['revenue/plans', 'growth/deck'],
   chats: ['growth/campaigns', 'moderation/terms'],

@@ -10,6 +10,7 @@ import {
   type ErrorCode,
 } from '@app/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { scopeOf } from '../src/auth/sessions.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { drawReferralCodes, normalizeReferralCode, REFERRAL_ALPHABET } from '../src/services/referrals.js';
 import { call, migratedDatabase, row, rows, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -104,7 +105,7 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     expect(first.statusCode).toBe(200);
     expect(statements(first)).toBe(2);
     const info = referralInfoSchema.parse(first.json());
-    expect(info).toMatchObject({ enabled: false, invited: 0, rewarded: 0, rewards: { inviter: { item: 'boost', quantity: 1 }, invitee: { item: 'boost', quantity: 1 } } });
+    expect(info).toMatchObject({ enabled: false, invited: 0, rewarded: 0, waiting: 0, qualify: 'approved', month: { limit: 10, given: 0 }, rewards: { inviter: { item: 'boost', quantity: 1 }, invitee: { item: 'boost', quantity: 1 } } });
     expect(info.link).toBe(`https://link.example.com/i/${info.code}`);
     expect(info.claimUntil).toBeUndefined();
     expect(first.headers['cache-control']).toBe('no-store');
@@ -166,12 +167,26 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
 
     // The invitee's own window closed with the claim; the inviter's counts moved.
     expect(referralInfoSchema.parse((await readInvite(invitee)).json()).claimUntil).toBeUndefined();
-    expect(referralInfoSchema.parse((await readInvite(inviter)).json())).toMatchObject({ invited: 1, rewarded: 0 });
+    expect(referralInfoSchema.parse((await readInvite(inviter)).json())).toMatchObject({ invited: 1, rewarded: 0, waiting: 1 });
 
     // Off: every code is unknown.
     await setAppConfig(h, 'referral.settings', { ...SETTINGS, enabled: false });
     expect((await claim(await seedUser(h), code)).statusCode).toBe(404);
     await setAppConfig(h, 'referral.settings', SETTINGS);
+  });
+
+  it('takes a code from someone who has not finished signing up: the app asks for it as the last question', async () => {
+    await setAppConfig(h, 'referral.settings', SETTINGS);
+    const inviter = await seedUser(h);
+    const code = await codeOf(inviter);
+    // With the session such an account gets when it signs in.
+    const newcomer = await seedUser(h, { status: 1, scope: scopeOf(1)! });
+    const info = referralInfoSchema.parse((await readInvite(newcomer)).json());
+    expect(info).toMatchObject({ enabled: true, rewards: { invitee: { item: 'boost', quantity: 1 } } });
+    expect(info.claimUntil).toBeDefined();
+    expect((await claim(newcomer, code)).statusCode).toBe(204);
+    expect(await row(db, `SELECT status, refuse_reason FROM referrals WHERE invitee_id = $1`, [newcomer.id])).toEqual({ status: 1, refuse_reason: null });
+    expect(referralInfoSchema.parse((await readInvite(inviter)).json())).toMatchObject({ invited: 1, rewarded: 0, waiting: 1 });
   });
 
   it('accepts a claim from the inviter’s own device and stores it refused (same device), queueing nothing', async () => {
@@ -191,6 +206,25 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
       decided: true,
     });
     expect(referralInfoSchema.parse((await readInvite(inviter)).json())).toMatchObject({ invited: 1, rewarded: 0 });
+  });
+
+  it('says how many of the month’s rewards were given and, once all are, when there is room again', async () => {
+    await setAppConfig(h, 'referral.settings', { ...SETTINGS, cap_per_30_days: 1, qualify: 'verified' });
+    const inviter = await seedUser(h);
+    const code = await codeOf(inviter);
+    const invitee = await seedUser(h);
+    expect((await claim(invitee, code)).statusCode).toBe(204);
+    const waits = referralInfoSchema.parse((await readInvite(inviter)).json());
+    expect(waits).toMatchObject({ waiting: 1, qualify: 'verified' });
+    expect(waits.month).toEqual({ limit: 1, given: 0 });
+
+    await h.db.sql.query(`UPDATE referrals SET status = 2, decided_at = now() - interval '3 days', created_at = now() - interval '4 days' WHERE invitee_id = $1`, [invitee.id]);
+    const res = await readInvite(inviter);
+    expect(statements(res)).toBe(1);
+    const full = referralInfoSchema.parse(res.json());
+    expect(full).toMatchObject({ invited: 1, rewarded: 1, waiting: 0, month: { limit: 1, given: 1 } });
+    expect(Math.abs(Date.parse(full.month.opensAt!) - (Date.now() + 27 * DAY))).toBeLessThan(60_000);
+    await setAppConfig(h, 'referral.settings', SETTINGS);
   });
 
   it('allows ten claims an hour per account', async () => {

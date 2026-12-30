@@ -4,9 +4,12 @@
   "link": "https://link.example.com/i/K7M2Q9TX",
   "invited": 2,
   "rewarded": 1,
+  "waiting": 1,
+  "qualify": "approved",
   "rewards": {
     "inviter": { "item": "boost", "quantity": 1 },
     "invitee": { "item": "superlike", "quantity": 3 }
   },
+  "month": { "limit": 10, "given": 1 },
   "claimUntil": "2026-12-18T09:30:00.000Z"
 }
