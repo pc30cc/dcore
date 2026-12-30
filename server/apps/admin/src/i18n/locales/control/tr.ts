@@ -159,6 +159,7 @@ export const tr = {
   'brakes.left': 'açılmasına kalan',
   'brakes.until': 'Kendiliğinden açılır: {time}',
   'brakes.until.open': 'Siz açana kadar kapalı kalır',
+  'brakes.until.open.other': 'Biri açana kadar kapalı kalır',
 
   // Closing one
   'brakes.ask': '“{name}” kapatılsın mı?',

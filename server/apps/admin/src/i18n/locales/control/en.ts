@@ -157,6 +157,7 @@ export const en = {
   'brakes.left': 'until it opens',
   'brakes.until': 'Opens by itself {time}',
   'brakes.until.open': 'Stays closed until you open it',
+  'brakes.until.open.other': 'Stays closed until somebody opens it',
 
   // Closing one
   'brakes.ask': 'Close “{name}”?',

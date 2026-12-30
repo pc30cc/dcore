@@ -96,11 +96,11 @@ export function BrakeRow({
       {shut && (
         <div className="flex basis-full flex-wrap items-center gap-x-5 gap-y-3 sm:ps-[50px]">
           {shut.leftMs === null || shut.untilMs === null ? (
-            <p className="min-w-0 flex-1 basis-52 text-sm leading-6 font-semibold text-destructive">{t('brakes.until.open')}</p>
+            <p className="min-w-0 flex-1 basis-52 text-sm leading-6 font-semibold text-destructive">{t(may ? 'brakes.until.open' : 'brakes.until.open.other')}</p>
           ) : (
             <div className="grid min-w-0 flex-1 basis-52 gap-1">
               <p aria-hidden="true" className="flex items-baseline gap-2 text-destructive">
-                <Countdown leftMs={shut.leftMs} className="text-[1.75rem] leading-none font-bold" />
+                <Countdown leftMs={shut.leftMs} className="text-[1.75rem] leading-none font-bold tracking-tight" />
                 <span className="text-[0.8125rem] font-medium">{t('brakes.left')}</span>
               </p>
               <p className="text-[0.8125rem] leading-[1.7] text-secondary-foreground">{t('brakes.until', { time: momentText(t, shut.untilMs, nowMs, locale) })}</p>

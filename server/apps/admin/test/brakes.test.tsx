@@ -201,13 +201,15 @@ describe('the brakes', () => {
 
   it('are only looked at by who may not change the settings: no button, and no dialog by a link', async () => {
     signInAs(adminWith(['config.read', 'dashboard.read'], ['viewer']));
-    const api = brakesApi({ 'open.sales': shut(HOUR) });
+    const api = brakesApi({ 'open.sales': shut(HOUR), 'open.pushes': shut(null) });
     renderPanel('/control/brakes?close=open.uploads', api);
     await there();
     for (const id of brakeIds) expect(inRow(id).queryAllByRole('button'), id).toEqual([]);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('You can look at the brakes. Closing and opening needs another role.')).toBeTruthy();
     expect(row('open.sales').textContent).toContain('1:00:00');
+    // Not «until you open it» to somebody who cannot.
+    expect(row('open.pushes').textContent).toContain('Stays closed until somebody opens it');
     expect(within(strip()!).queryByRole('button')).toBeNull();
   });
 

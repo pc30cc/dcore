@@ -159,6 +159,7 @@ export const fa = {
   'brakes.left': 'تا باز شدن',
   'brakes.until': '{time} خودش باز می‌شود',
   'brakes.until.open': 'تا خودتان باز نکنید بسته می‌ماند',
+  'brakes.until.open.other': 'تا کسی بازش نکند بسته می‌ماند',
 
   // Closing one
   'brakes.ask': '{name} بسته شود؟',

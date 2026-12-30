@@ -1,5 +1,5 @@
 import { controlOf, ownValue, type AdminChange, type AdminChangePart, type ControlId, type ControlValue } from '@app/shared';
-import { ArrowRight, ChevronRight, Undo2 } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronRight, Undo2 } from 'lucide-react';
 import { createElement, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -23,9 +23,10 @@ export const changeRowId = (id: string) => `change-${id}`;
  * One publish of the history: what happened in a sentence (under the name
  * somebody gave it), who and when, what each part was and became, and
  * «برگردان» where it can go back and this admin may do so. A part that
- * cannot says why. On a wide page the values and the buttons have columns
- * of their own, the same in every line; on a narrow one the values stand
- * under both the sentence and the button, with room to be read in one go.
+ * cannot says why, and one that was changed since leads to where. On a wide
+ * page the values and the buttons have columns of their own, the same in
+ * every line; on a narrow one the values stand under both the sentence and
+ * the button, with room to be read in one go.
  */
 export function ChangeLine({
   change,
@@ -52,12 +53,7 @@ export function ChangeLine({
   const [only] = parts;
   const single = parts.length === 1 ? only : undefined;
   const back = parts.filter((part) => mayGoBack(me, part)).map((part) => part.id);
-  const values = (part: AdminChangePart) => (
-    <div className={cn('grid min-w-0 gap-0.5 max-lg:col-span-2 max-lg:col-start-2', part.back !== 'yes' && 'lg:col-span-2')}>
-      {isLong(part.id) ? <BeforeAfter part={part} /> : <FromTo part={part} nowMs={nowMs} />}
-      <Why part={part} newer={newerOf(part.id)} nowMs={nowMs} onLook={onLook} />
-    </div>
-  );
+  const end = (part: AdminChangePart) => <PartEnd part={part} newer={newerOf(part.id)} busy={busy} onBack={() => onBack([part.id])} onLook={onLook} />;
   return (
     <li
       id={changeRowId(change.id)}
@@ -75,9 +71,9 @@ export function ChangeLine({
           <By change={change}>{clockText(Date.parse(change.at), locale)}</By>
         </p>
       </div>
-      {single && !mended && values(single)}
+      {single && !mended && <PartMiddle part={single} newer={newerOf(single.id)} nowMs={nowMs} className="max-lg:col-span-2 max-lg:col-start-2" />}
       <div className={cn('justify-self-end empty:hidden lg:col-start-4', single ? 'max-lg:col-start-3 max-lg:row-start-1' : '')}>
-        {single && back.length > 0 && <BackButton name={controlTitle(t, single.id)} busy={busy} onClick={() => onBack(back)} />}
+        {single && !mended && end(single)}
         {!single && back.length > 1 && (
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onBack(back)}>
             <Undo2 aria-hidden="true" className="rtl:-scale-x-100" />
@@ -91,15 +87,8 @@ export function ChangeLine({
           {parts.map((part) => (
             <li key={part.id} className="col-span-full grid grid-cols-subgrid items-center gap-y-0.5 border-t py-2.5 last:pb-0">
               <p className="min-w-0 text-sm leading-6 font-medium">{controlTitle(t, part.id)}</p>
-              <div className={cn('grid min-w-0 gap-0.5 max-lg:col-span-full max-lg:row-start-2', part.back !== 'yes' && 'lg:col-span-2')}>
-                {isLong(part.id) ? <BeforeAfter part={part} /> : <FromTo part={part} nowMs={nowMs} />}
-                <Why part={part} newer={newerOf(part.id)} nowMs={nowMs} onLook={onLook} />
-              </div>
-              {mayGoBack(me, part) && (
-                <div className="justify-self-end max-lg:col-start-2 max-lg:row-start-1">
-                  <BackButton name={controlTitle(t, part.id)} busy={busy} onClick={() => onBack([part.id])} />
-                </div>
-              )}
+              <PartMiddle part={part} newer={newerOf(part.id)} nowMs={nowMs} className="max-lg:col-span-full max-lg:row-start-2" />
+              <div className="justify-self-end empty:hidden max-lg:col-start-2 max-lg:row-start-1">{end(part)}</div>
             </li>
           ))}
         </ul>
@@ -185,6 +174,31 @@ function BackButton({ name, busy, onClick }: { name: string; busy: boolean; onCl
   );
 }
 
+/** What a part was and became, and why it stays; with nothing beside it to press it takes that room too. */
+function PartMiddle({ part, newer, nowMs, className }: { part: AdminChangePart; newer: AdminChange | undefined; nowMs: number; className: string }) {
+  return (
+    <div className={cn('grid min-w-0 gap-0.5', className, part.back !== 'yes' && !newer && 'lg:col-span-2')}>
+      {isLong(part.id) ? <BeforeAfter part={part} /> : <FromTo part={part} nowMs={nowMs} />}
+      <Why part={part} newer={newer} nowMs={nowMs} />
+    </div>
+  );
+}
+
+/** What can be done about one part: take it back, or look at what came after it, further up the list. */
+function PartEnd({ part, newer, busy, onBack, onLook }: { part: AdminChangePart; newer: AdminChange | undefined; busy: boolean; onBack: () => void; onLook: (change: AdminChange) => void }) {
+  const { t } = useI18n();
+  const { me } = useSession();
+  const name = controlTitle(t, part.id);
+  if (part.back === 'yes') return mayGoBack(me, part) && <BackButton name={name} busy={busy} onClick={onBack} />;
+  if (part.back !== 'changed' || !newer) return null;
+  return (
+    <Button type="button" variant="ghost" size="sm" onClick={() => onLook(newer)} aria-label={t('changes.look.for', { name })} className="-me-2 text-primary">
+      {t('changes.look')}
+      <ArrowUp aria-hidden="true" className="size-3.5" />
+    </Button>
+  );
+}
+
 /** A change that is not of controls is looked at, and changed again, on its own page. */
 function PageLink({ change }: { change: AdminChange }) {
   const { t } = useI18n();
@@ -254,7 +268,7 @@ function LongValue({ id, stored }: { id: ControlId; stored: ControlValue | null 
 }
 
 /** Why a part has no way back; nothing when it has one, whoever may take it. */
-function Why({ part, newer, nowMs, onLook }: { part: AdminChangePart; newer: AdminChange | undefined; nowMs: number; onLook: (change: AdminChange) => void }) {
+function Why({ part, newer, nowMs }: { part: AdminChangePart; newer: AdminChange | undefined; nowMs: number }) {
   const { t } = useI18n();
   if (part.back === 'yes') return null;
   if (part.back !== 'changed' || !newer) return <p className="text-[0.8125rem] leading-[1.7] text-muted-foreground">{t(`changes.way.${part.back}`)}</p>;
@@ -265,10 +279,7 @@ function Why({ part, newer, nowMs, onLook }: { part: AdminChangePart; newer: Adm
           const time = momentText(t, Date.parse(newer.at), nowMs, locale);
           return newer.by === null ? t('changes.way.changed.self', { time }) : t('changes.way.changed.by', { name: newer.by.displayName, time });
         }}
-      />{' '}
-      <button type="button" onClick={() => onLook(newer)} aria-label={t('changes.look.for', { name: controlTitle(t, part.id) })} className="rounded-sm font-medium text-primary underline-offset-4 hover:underline max-sm:px-1 max-sm:py-2.5">
-        {t('changes.look')}
-      </button>
+      />
     </p>
   );
 }
