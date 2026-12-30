@@ -35,7 +35,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,6 +122,7 @@ internal fun StatePage(
     val scroll = rememberScrollState()
     val typing = WindowInsets.isImeVisible
     val docked = action != null || (leaving != null && !typing)
+    TopForNews(title, scroll)
     Box(
         modifier
             .fillMaxSize()
@@ -196,6 +201,18 @@ internal fun StatePage(
     }
 }
 
+/** Back to the page's top when what it says ([title]) has changed: a decision that arrives is said there. */
+@Composable
+private fun TopForNews(title: String, scroll: ScrollState) {
+    val still = LocalReducedMotion.current
+    var said by rememberSaveable { mutableStateOf(title) }
+    LaunchedEffect(title) {
+        if (title == said) return@LaunchedEffect
+        said = title
+        if (still) scroll.scrollTo(0) else scroll.animateScrollTo(0)
+    }
+}
+
 /** What scrolls out at the top pales over its last few dp instead of being cut there: the page's own light stays behind it. */
 private fun Modifier.palingAtTop(scroll: ScrollState): Modifier = this
     .graphicsLayer { compositingStrategy = if (scroll.value > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
@@ -243,13 +260,7 @@ internal fun StatePortrait(photo: OwnPhoto?, badge: ImageVector, badgeTint: Tint
         modifier
             .size(size)
             .clearAndSetSemantics {}
-            .drawBehind {
-                // As far as the page's own room over the picture, or the scroll would cut it.
-                val edge = this.size.minDimension / 2f
-                val reach = edge + StatePageLayout.top.toPx()
-                drawCircle(Brush.radialGradient(edge / reach to glow.copy(alpha = 0.2f), 1f to glow.copy(alpha = 0f), center = center, radius = reach), reach)
-                drawCircle(t.colors.bg, this.size.minDimension / 2f)
-            },
+            .ringLight(glow, t.colors.bg),
         contentAlignment = Alignment.Center,
     ) {
         val line = StatePageLayout.ring
@@ -287,26 +298,39 @@ internal fun StatePortrait(photo: OwnPhoto?, badge: ImageVector, badgeTint: Tint
         Box(Modifier.size(inside).clip(CircleShape).background(t.colors.photoPlaceholder), contentAlignment = Alignment.Center) {
             if (photo != null) OwnPhotoImage(photo, Modifier.fillMaxSize(), alignment = AvatarFocus) else PersonSilhouette(inside)
         }
-        // Its middle on the ring, at the lower end corner.
-        val out = (size - line) / 2 * DIAGONAL
-        Box(
-            Modifier
-                .offset(x = out, y = out)
-                .size(StatePageLayout.badge)
-                .background(t.colors.bg, CircleShape)
-                .padding(StatePageLayout.badgeEdge)
-                .background(badgeTint.fill, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(badge, contentDescription = null, tint = badgeTint.ink, modifier = Modifier.size(StatePageLayout.badgeIcon))
-        }
+        RingBadge(badge, badgeTint, middle = (size - line) / 2)
+    }
+}
+
+/** The soft light round a ring, in the page's mood ([glow]), and the page's own [ground] inside it. */
+private fun Modifier.ringLight(glow: Color, ground: Color): Modifier = drawBehind {
+    // As far as the page's own room over the picture, or the scroll would cut it.
+    val edge = size.minDimension / 2f
+    val reach = edge + StatePageLayout.top.toPx()
+    drawCircle(Brush.radialGradient(edge / reach to glow.copy(alpha = 0.2f), 1f to glow.copy(alpha = 0f), center = center, radius = reach), reach)
+    drawCircle(ground, edge)
+}
+
+/** What is going on, in one mark on the edge of a ring of the radius [middle], at its lower end corner. */
+@Composable
+private fun RingBadge(icon: ImageVector, tint: Tint, middle: Dp) {
+    Box(
+        Modifier
+            .offset(x = middle * DIAGONAL, y = middle * DIAGONAL)
+            .size(StatePageLayout.badge)
+            .background(AppTheme.template.colors.bg, CircleShape)
+            .padding(StatePageLayout.badgeEdge)
+            .background(tint.fill, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.size(StatePageLayout.badgeIcon))
     }
 }
 
 /**
  * How many [days] are left of [of], as a ring that has run out as far as
- * they have, the number in its middle over [label] («روز مونده»). TalkBack
- * hears both as one.
+ * they have, the number in its middle over [label] («روز مونده») and a heart
+ * on its edge: everything is still there. TalkBack hears the two as one.
  */
 @Composable
 internal fun DaysRing(days: Int, of: Int, label: String, modifier: Modifier = Modifier, size: Dp = spotHeight()) {
@@ -317,24 +341,27 @@ internal fun DaysRing(days: Int, of: Int, label: String, modifier: Modifier = Mo
     val still = LocalReducedMotion.current
     val shown = remember { Animatable(if (still) share else 0f) }
     LaunchedEffect(share, still) { if (still) shown.snapTo(share) else shown.animateTo(share, tween(Motion.CELEBRATE_MS, easing = Motion.EmphasizedDecelerate)) }
-    Column(
+    val colours = listOf(t.colors.primary, t.tints.rose.ink)
+    Box(
         modifier
             .size(size)
             .clearAndSetSemantics { contentDescription = "$number $label" }
+            .ringLight(t.colors.primary, t.colors.bg)
             .drawBehind {
                 val stroke = StatePageLayout.days.toPx()
                 val corner = Offset(stroke / 2f, stroke / 2f)
                 val box = Size(this.size.width - stroke, this.size.height - stroke)
-                drawCircle(t.colors.bg, this.size.minDimension / 2f)
                 drawArc(t.colors.surface3, 0f, 360f, false, corner, box, style = Stroke(stroke))
                 val turn = if (layoutDirection == LayoutDirection.Rtl) -360f else 360f
-                drawArc(t.paints.primaryRing, -90f, turn * shown.value, false, corner, box, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(Brush.linearGradient(colours), -90f, turn * shown.value, false, corner, box, style = Stroke(stroke, cap = StrokeCap.Round))
             },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Text(number, style = t.type.display, color = t.colors.text, maxLines = 1)
-        Text(label, style = t.type.labelSm, color = t.colors.text2, maxLines = 1)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(number, style = t.type.display, color = t.colors.text, maxLines = 1)
+            Text(label, style = t.type.labelSm, color = t.colors.text2, maxLines = 1)
+        }
+        RingBadge(AppIcons.Heart, t.tints.rose, middle = (size - StatePageLayout.days) / 2)
     }
 }
 
@@ -391,7 +418,9 @@ private fun StepRow(step: StateStep, after: StateStep?, last: Boolean) {
                 style = t.type.bodyStrong,
                 color = if (step.stands == StepStands.Next && step.tint == null) t.colors.text2 else t.colors.text,
             )
-            if (step.line != null) Text(step.line, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.padding(top = StatePageLayout.stepLine))
+            if (step.line != null) {
+                Text(step.line, style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text2, modifier = Modifier.padding(top = StatePageLayout.stepLine))
+            }
         }
     }
 }
@@ -501,7 +530,7 @@ internal object StatePageLayout {
     val badge = 42.dp
     val badgeEdge = 3.dp
     val badgeIcon = 20.dp
-    val days = 9.dp
+    val days = 7.dp
 
     /** What stands under the words: a card, and what follows it. */
     val overCard = 24.dp
