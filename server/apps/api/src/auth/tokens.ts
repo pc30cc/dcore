@@ -8,8 +8,8 @@ import type { ApiConfig, SigningKeyConfig } from '../config.js';
  *
  * The API verifies them on every request with a key it holds in memory, and
  * never reads the database to do so: signature, issuer, audience, type and
- * expiry are the whole check. That is why they are short-lived (15 minutes by
- * default); revocation takes effect at the next refresh.
+ * expiry are the whole check. That is why they are short-lived (an hour by
+ * default), and why a revocation reads the deny list below.
  *
  * App tokens also carry `did` (the device row), `st` (the store code of
  * the session, 1 play or 2 bazaar) and `scope` (`full`, `restricted` for a

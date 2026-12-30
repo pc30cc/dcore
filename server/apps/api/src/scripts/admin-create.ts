@@ -42,7 +42,7 @@ const env = z
     ADMIN_BOOTSTRAP_PASSWORD: z.string().min(1).optional(),
     REDIS_URL: z.string().regex(/^rediss?:\/\//).optional(),
     REDIS_KEY_PREFIX: z.string().default('app:'),
-    AUTH_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3_600).default(900),
+    AUTH_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3_600).default(3_600),
     AUTH_CLOCK_SKEW_SECONDS: z.coerce.number().int().min(0).max(300).default(30),
     REALTIME_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86_400).default(3_600),
   })

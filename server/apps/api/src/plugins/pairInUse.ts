@@ -19,12 +19,12 @@ export const pairInUsePlugin = fp<PairInUsePluginOptions>(
     app.addHook('onRequest', async (request) => {
       const principal = request.principal;
       if (principal?.kind !== 'app') return;
-      const token = `${principal.sessionId}:${principal.issuedAt.getTime()}`;
-      if (noted.has(token)) return;
+      // By its own id: two tokens of one session may be signed in the same second.
+      if (noted.has(principal.tokenId)) return;
       if (noted.size >= cap) noted = new Set();
-      noted.add(token);
+      noted.add(principal.tokenId);
       app.refreshGrace.used(principal.sessionId, principal.issuedAt).catch((error: unknown) => {
-        noted.delete(token);
+        noted.delete(principal.tokenId);
         request.log.debug({ err: error }, 'pair in use: not noted');
       });
     });

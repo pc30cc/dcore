@@ -57,7 +57,7 @@ describe('access tokens', () => {
     const tokens = await createAccessTokens({ ...hsConfig(), clockSkewSeconds: 0 });
     const { token } = await tokens.issue({ kind: 'app', subject: 'u_1', sessionId: 's_1' });
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 16 * 60 * 1_000);
+    vi.setSystemTime(Date.now() + 61 * 60 * 1_000);
     expect(await reason(tokens.verify(token))).toBe('expired');
   });
 
@@ -135,7 +135,7 @@ describe('auth plugin', () => {
     expect(malformed.headers['www-authenticate']).toBe('Bearer error="invalid_token"');
 
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 60 * 60 * 1_000);
+    vi.setSystemTime(Date.now() + 61 * 60 * 1_000);
     const expired = await instance.inject({ method: 'GET', url: '/test/me', headers: { authorization: `Bearer ${token}` } });
     expect(expired.statusCode).toBe(401);
     expect(expired.json()).toMatchObject({ code: 'token_expired' });

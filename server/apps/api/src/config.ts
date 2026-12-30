@@ -157,7 +157,8 @@ const envSchema = z
 
     AUTH_JWT_ALG: z.enum(['EdDSA', 'HS256']).default('EdDSA'),
     AUTH_JWT_ISSUER: z.string().min(1),
-    AUTH_ACCESS_TOKEN_TTL_SECONDS: envInt(900, { min: 60, max: 3_600 }),
+    /** An hour: a phone on a weak network asks for a new one once in a while, not every quarter; the deny list ends one at once. */
+    AUTH_ACCESS_TOKEN_TTL_SECONDS: envInt(3_600, { min: 60, max: 3_600 }),
     AUTH_CLOCK_SKEW_SECONDS: envInt(30, { min: 0, max: 300 }),
     /** Names the signing key in each token's header, so keys can rotate. */
     AUTH_JWT_KID: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).default('k1'),
