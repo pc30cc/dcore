@@ -79,6 +79,7 @@
     <string name="like_item_photo_title">Like %1$s’s photo</string>
     <string name="like_item_prompt_title">Like %1$s’s answer</string>
     <string name="like_item_comment_label">Note (optional)</string>
+    <string name="like_item_comment_hint">For example: where was this?</string>
     <string name="like_item_counter">%1$s/%2$s</string>
     <string name="like_item_send">Send like</string>
     <string name="like_item_super">Send a super like, you have %1$s</string>
@@ -303,4 +304,6 @@
     <string name="birthday_today_long">It’s their birthday today! 🎂</string>
     <string name="birthday_congratulate">Say happy birthday</string>
     <string name="birthday_wish">Happy birthday! 🎉</string>
+    <string name="deck_fact_both">Both: %1$s</string>
+    <string name="deck_exhausted_body">When someone new joins, you will see them right here.</string>
 </resources>

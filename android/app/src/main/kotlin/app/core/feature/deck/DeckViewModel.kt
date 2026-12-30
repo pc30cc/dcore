@@ -7,7 +7,6 @@ import app.core.feature.card.LikeTarget
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
 import app.core.feature.match.ownMatchPhoto
-import app.core.media.PhotoPreloader
 import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.ProblemCodes
@@ -28,7 +27,6 @@ import app.core.model.SettingsPatch
 import app.core.model.SwipeAction
 import app.core.model.profileReport
 import app.core.net.ApiError
-import app.core.sync.DeckQueue
 import app.core.sync.DeckRepository
 import app.core.sync.DeckState
 import app.core.sync.DeckStatus
@@ -107,6 +105,8 @@ data class DeckUiState(
     val message: DeckMessage? = null,
     /** The account's country (ISO), when known: the filters name it («هر جای ایران»). */
     val country: String? = null,
+    /** This account's own face, once read: the end of the deck shows whom the search goes on for. */
+    val myPhoto: MatchPhoto? = null,
 ) {
     /**
      * Super likes the account can still send: null when the plan has no limit
@@ -138,7 +138,7 @@ class DeckViewModel(
     private val deck: DeckRepository,
     private val entitlements: EntitlementRepository,
     private val services: DeckServices,
-    private val preloader: PhotoPreloader,
+    photoFetcher: PhotoFetcher,
     /** Opens the packs when no boost is left to start, and the plans for a rewind without the feature. */
     private val paywall: PaywallLauncher = PaywallLauncher.None,
     private val now: () -> Instant = Instant::now,
@@ -164,13 +164,17 @@ class DeckViewModel(
             saving = l.saving,
             message = l.message,
             country = l.country,
+            myPhoto = l.myPhoto,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DeckUiState(deck = deck.state.value, entitlements = entitlements.entitlements.value))
 
+    private val ahead = PhotosAhead(photoFetcher)
+    private val unmetered = MutableStateFlow(false)
+
     init {
+        viewModelScope.launch { ahead.run() }
         viewModelScope.launch {
-            // The top card and the next three, with all their photos, are always on their way.
-            deck.state.map { DeckQueue.preloadPhotos(it.cards) }.distinctUntilChanged().collect(preloader::preload)
+            combine(deck.state.map { it.cards }.distinctUntilChanged(), unmetered) { cards, free -> photosAhead(cards, free) }.distinctUntilChanged().collect(ahead::want)
         }
         viewModelScope.launch {
             // The end of the deck offers to widen the filters: it needs their current values.
@@ -185,6 +189,11 @@ class DeckViewModel(
     fun stop() = deck.onBackground()
 
     fun retry() = deck.retry()
+
+    /** What the network costs the reader: more is fetched ahead where it costs nothing. */
+    fun network(unmetered: Boolean) {
+        this.unmetered.value = unmetered
+    }
 
     /** The network came back while the deck could not load. */
     fun online() {
@@ -474,6 +483,7 @@ class DeckViewModel(
 
 /** How the end of the deck widens the filters: one step at a time, within the server's bounds. */
 object Widening {
+    const val MIN_DISTANCE_KM = 2
     const val MAX_DISTANCE_KM = 300
     const val MIN_AGE = 18
     const val MAX_AGE = 99

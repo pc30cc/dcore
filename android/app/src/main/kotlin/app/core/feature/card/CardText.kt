@@ -15,6 +15,7 @@ import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import java.util.Locale
 
@@ -34,12 +35,12 @@ fun rememberNumbers(): (Int) -> String {
     }
 }
 
-/** A time of day in the reader's style ("18:40", "6:40 PM"), in the phone's zone. */
+/** A time of day in the reader's style and digits ("18:40", "6:40 PM", «۱۸:۴۰»), in the phone's zone. */
 @Composable
 fun rememberTimeOfDay(): (Instant) -> String {
     val locale = currentLocale()
     return remember(locale) {
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withDecimalStyle(DecimalStyle.of(locale))
         val write: (Instant) -> String = { instant -> formatter.format(instant.atZone(ZoneId.systemDefault())) }
         write
     }

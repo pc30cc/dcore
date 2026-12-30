@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
@@ -57,12 +58,14 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +106,7 @@ import app.core.feature.chat.GIF_TAG as CHAT_GIF
 import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
 import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
 import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
+import app.core.feature.card.LocalOwnProfile
 import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
@@ -1249,8 +1253,17 @@ class ScreenTourTest {
         waitFor(end, timeoutMs = 20_000)
         capture("m02-deck-empty")
 
-        // The same pane when the deck cannot be shown: offline, a server failure, snoozed.
+        // Asked once more, the page at the end waits for the answer itself.
         val sample = app.graph.api as SampleApi
+        val again = hasText(str(R.string.deck_check_again))
+        sample.deckOutage = SampleApi.DeckOutage.Slow
+        compose.onNode(again).performClick()
+        waitFor(again and hasStateDescription(str(R.string.ui_loading)), unmerged = false)
+        capture("m02-asked-again")
+        sample.deckOutage = null
+        waitFor(again and isEnabled(), timeoutMs = 20_000, unmerged = false)
+
+        // The same pane when the deck cannot be shown: offline, a server failure, snoozed.
         val paneButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and onDeck
         sample.deckOutage = SampleApi.DeckOutage.Offline
@@ -1270,10 +1283,147 @@ class ScreenTourTest {
         compose.waitForIdle()
     }
 
+    @Test @Config(qualifiers = "+fa") fun deckMomentsPersianLight() = deckMoments()
+    @Test @Config(qualifiers = "+fa-night") fun deckMomentsPersianDark() = deckMoments()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi", fontScale = 1.5f) fun deckMomentsSmallPhonePersianLargeText() = deckMoments()
+
+    /**
+     * The deck under a finger: the first card waited for, what the next
+     * photos tell, the card on its way to a like, a pass and a super like, the
+     * like button's hearts, a card going and coming back, a boost asked for
+     * and running, the filters to their end with one of them open over them,
+     * and the day without super likes.
+     */
+    private fun deckMoments() {
+        flow = "m"
+        TourPhotos.photoAliases = deckFaces + mapOf(
+            "9112" to "people/p-elnaz.jpg",
+            "9121" to "people/p-sara.jpg",
+            "9122" to "photos/hd-1623577840329-201565179c92.jpg",
+            "9051" to "people/p-parya.jpg",
+            "9061" to "people/p-kiana.jpg",
+        )
+        start(signedIn = true)
+        val details = str(R.string.deck_action_details)
+        val card = SemanticsMatcher("the top card") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
+        }
+        // Glass that was up before its photo is drawn a frame after it, and a picture is a single frame: the moment is drawn once before it is taken.
+        fun drawn() {
+            if (outDir != null) compose.onAllNodes(isRoot())[0].captureToImage()
+        }
+        fun picture(name: String) {
+            drawn()
+            capture(name)
+        }
+        val sample = app.graph.api as SampleApi
+        sample.deckOutage = SampleApi.DeckOutage.Slow
+        waitFor(hasText(str(R.string.tab_discover)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        tab(R.string.tab_discover)
+        waitFor(hasContentDescription(str(R.string.ui_loading)))
+        picture("waiting")
+        sample.deckOutage = null
+        openDeck()
+        waitFor(card)
+        compose.waitForIdle()
+        picture("card")
+        repeat(3) { photo ->
+            compose.onNode(card).performCustomAccessibilityActionWithLabel(str(R.string.deck_action_next_photo))
+            compose.waitForIdle()
+            picture("photo-${photo + 2}")
+        }
+
+        // On its way, and let go before it means anything.
+        fun held(name: String, x: Float, y: Float) {
+            compose.onNode(card).performTouchInput {
+                down(Offset(width * 0.6f, height * 0.4f))
+                repeat(8) { moveBy(Offset(width * x / 8, height * y / 8)) }
+            }
+            compose.waitForIdle()
+            picture(name)
+            compose.onNode(card).performTouchInput { cancel() }
+            compose.waitForIdle()
+        }
+        held("to-like", 0.44f, 0.03f)
+        held("to-pass", -0.3f, 0.02f)
+        held("to-superlike", 0.02f, -0.24f)
+
+        // A pass and a like by their buttons, caught as the card leaves.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasContentDescription(str(R.string.deck_action_pass)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(96)
+        picture("pass-flies")
+        compose.mainClock.advanceTimeBy(2_000)
+        // The rewind, which a plan opens: back in from the side it left, and passed again.
+        runBlocking {
+            sample.stageRewind()
+            app.graph.entitlements.refresh()
+        }
+        compose.onNodeWithContentDescription(str(R.string.ui_rewind)).performClick()
+        repeat(40) {
+            compose.waitForIdle()
+            if (compose.onAllNodes(card and hasContentDescription("مهسا", substring = true)).fetchSemanticsNodes().isEmpty()) compose.mainClock.advanceTimeByFrame()
+        }
+        compose.mainClock.advanceTimeBy(112)
+        picture("comes-back")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNode(hasContentDescription(str(R.string.deck_action_pass)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNode(hasContentDescription(str(R.string.deck_action_like)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(128)
+        picture("like-flies")
+        compose.mainClock.advanceTimeBy(144)
+        picture("like-hearts")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        // A boost: what it does is said before it is spent, and its time left stands around the bolt.
+        val onDeck = !hasAnyAncestor(isDialog())
+        runBlocking {
+            sample.stageWallet(superlikes = 0, boosts = 2)
+            app.graph.entitlements.refresh()
+        }
+        waitFor(card)
+        compose.onNode(hasContentDescription(str(R.string.ui_boost)) and onDeck).performClick()
+        waitFor(hasText(str(R.string.ui_boost)) and hasAnyAncestor(isDialog()))
+        drawn()
+        captureWithDialog("boost-asks")
+        compose.onNode(hasText(str(R.string.ui_boost)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        waitFor(hasContentDescription(str(R.string.deck_boost_active, "").trim().substringBefore(" "), substring = true), timeoutMs = 10_000)
+        picture("boost-runs")
+
+        // The filters to their end, and one of them open over them.
+        compose.onNodeWithContentDescription(str(R.string.deck_filters)).performClick()
+        waitFor(hasText(str(R.string.filters_apply)))
+        drawn()
+        captureWithSheet("filters")
+        compose.onNodeWithText(str(R.string.filters_more)).performScrollTo()
+        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        captureWithSheet("filters-end")
+        compose.onNodeWithText(str(R.string.filters_looking_for)).performClick()
+        waitFor(hasText(str(R.string.action_ok)))
+        captureWithSheet("filters-intents")
+        dismissSheet()
+        dismissSheet()
+
+        // The week's super like goes, then there are none.
+        repeat(2) {
+            waitFor(card)
+            compose.onNode(card).performCustomAccessibilityActionWithLabel(str(R.string.deck_action_superlike))
+            compose.waitForIdle()
+        }
+        waitFor(hasText(str(R.string.deck_out_of_superlikes_title)), timeoutMs = 10_000)
+        drawn()
+        captureWithSheet("out-of-superlikes")
+        dismissSheet()
+    }
+
     /** Closes the bottom sheet in front, as dragging it down would (its grabber's dismiss action). */
     private fun dismissSheet() {
         val grabber = hasContentDescription(str(R.string.action_close)) and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
-        compose.onAllNodes(grabber)[0].performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onAllNodes(grabber).onLast().performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitForIdle()
     }
 
@@ -2351,6 +2501,7 @@ class ScreenTourTest {
                     // Robolectric's resources are only safe to read on the main thread (a raw file read on the IO
                     // pool sometimes never returns there).
                     LocalIoDispatcher provides Dispatchers.Main,
+                    LocalOwnProfile provides { graph.api.cachedMe()?.profile },
                 ) {
                     if (calls) {
                         // As MainActivity draws it: the call over everything.

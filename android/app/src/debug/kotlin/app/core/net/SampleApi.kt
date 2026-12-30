@@ -879,6 +879,12 @@ class SampleApi(
         bumpEntitlements()
     }
 
+    /** The account with the rewind of a paid plan, and nothing else of it. */
+    suspend fun stageRewind() = route("sample.stage") {
+        entitlements = entitlements.copy(features = entitlements.features.copy(rewind = true))
+        bumpEntitlements()
+    }
+
     /** A spoken answer to [promptId] at [position] (no text): it holds its place among the written ones. */
     suspend fun stageVoiceAnswer(promptId: Int, position: Int) = route("sample.stage") {
         profile = profile.copy(
@@ -1809,17 +1815,23 @@ class SampleApi(
 
     // MARK: - Deck and swipes
 
-    /** What the deck answers while set: no network, or a server failure (screenshots of those states). */
-    enum class DeckOutage { Offline, Failed }
+    /** What the deck answers while set: no network, a server failure, or nothing yet (screenshots of those states). */
+    enum class DeckOutage { Offline, Failed, Slow }
 
     @Volatile var deckOutage: DeckOutage? = null
 
-    override suspend fun deck(limit: Int): DeckPage = route("deck") {
+    override suspend fun deck(limit: Int): DeckPage {
+        // Outside the route, which answers one request at a time.
+        while (deckOutage == DeckOutage.Slow) delay(50)
+        return deckNow(limit)
+    }
+
+    private suspend fun deckNow(limit: Int): DeckPage = route("deck") {
         active()
         when (deckOutage) {
             DeckOutage.Offline -> throw ApiError.Network(java.io.IOException("sample: no network"))
             DeckOutage.Failed -> fail(500, ProblemCodes.INTERNAL)
-            null -> Unit
+            DeckOutage.Slow, null -> Unit
         }
         val ids = deckQueue.filter { it !in blocked && it !in swiped }
         // City names in the request's language, as the server writes them.

@@ -2,7 +2,6 @@ package app.core.feature.deck
 
 import app.core.common.FakeClock
 import app.core.feature.paywall.PaywallLauncher
-import app.core.media.PhotoPreloader
 import app.core.model.BoostStarted
 import app.core.model.DeckPage
 import app.core.model.DiscoveryPreferences
@@ -75,7 +74,7 @@ class DeckQuickPassTest {
             clock = FakeClock(),
         )
         val entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) })
-        val vm = DeckViewModel(deck, entitlements, services, PhotoPreloader.None, PaywallLauncher.None, now = { now }, quickPassMs = { threshold })
+        val vm = DeckViewModel(deck, entitlements, services, PhotoFetcher.None, PaywallLauncher.None, now = { now }, quickPassMs = { threshold })
         vm.start()
         return vm to deck
     }

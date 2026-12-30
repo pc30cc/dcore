@@ -89,7 +89,7 @@ class EditProfileModelTest {
         // The photos come from the same answer.
         assertEquals(profile?.photos?.size, model.photos.state.value.uploaded.size)
         // Sensitive fields are not offered here (they need a consent this screen does not ask for).
-        assertEquals(listOf(1, 5, 2, 3), model.fields().map { it.id })
+        assertEquals(listOf(1, 5, 2, 3, 8), model.fields().map { it.id })
         model.viewModelScope.cancel()
     }
 

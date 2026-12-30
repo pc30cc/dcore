@@ -72,6 +72,7 @@ import app.core.R
 import app.core.feature.auth.brandPlural
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
+import app.core.feature.card.rememberTimeOfDay
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
@@ -442,7 +443,7 @@ private fun Heading(card: ProfileCard, title: String, fact: String?, showPhoto: 
 private fun QuietLine(card: ProfileCard, text: String, max: Int, facts: LetterFacts, result: RequestSendResult?, none: Boolean, roomy: Boolean) {
     val t = AppTheme.template
     val number = rememberNumbers()
-    val time = rememberClock()
+    val time = rememberTimeOfDay()
     val refused = refusal(result, isolate(card.name), time)
     val words = when {
         refused != null -> refused

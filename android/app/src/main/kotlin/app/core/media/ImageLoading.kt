@@ -176,44 +176,6 @@ enum class PhotoUse(internal val share: Float) {
 }
 
 /**
- * Fetches photos before they are on screen (as wide as it), so the next card
- * never shows a placeholder for long. Remembers what it already asked for (a
- * bounded set), so calling it on every state change costs nothing.
- */
-fun interface PhotoPreloader {
-    fun preload(photos: List<Photo>)
-
-    companion object {
-        val None = PhotoPreloader { }
-    }
-}
-
-class CoilPhotoPreloader(context: Context) : PhotoPreloader {
-    private val context = context.applicationContext
-    private val asked = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean = size > MAX_REMEMBERED
-    }
-
-    override fun preload(photos: List<Photo>) {
-        if (photos.isEmpty()) return
-        val loader = ImageLoading.loader(context)
-        synchronized(asked) {
-            for (photo in photos) {
-                val url = ImageLoading.variant(context, photo, PhotoUse.Screen)
-                val key = ImageLoading.cacheKey(url)
-                if (asked.containsKey(key)) continue
-                asked[key] = Unit
-                loader.enqueue(ImageLoading.request(context, url))
-            }
-        }
-    }
-
-    private companion object {
-        const val MAX_REMEMBERED = 200
-    }
-}
-
-/**
  * Whether composables fetch photos over the network. Off in previews and in
  * screen tests, which then show the BlurHash placeholders only.
  */

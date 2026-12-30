@@ -204,12 +204,13 @@ internal object SampleData {
         // the match screen offers to open with.
         card(
             "mroya4gh7jkle", "مهسا", 27, Gender.Woman, 112931, 4, 9111, 4, about = "", likesYou = true,
-            verified = true, activeRecently = true,
+            verified = true, activeRecently = true, intention = Intention.Serious,
             prompts = listOf(
                 ProfilePrompt(1, "دماوند، تابستون پارسال"),
                 ProfilePrompt(5, "عکاسی با فیلم هنوز بهتره"),
                 ProfilePrompt(4, "چای و نون سنگک"),
             ),
+            fields = listOf(ProfileFieldValue(1, number = 170), ProfileFieldValue(8, options = listOf(81, 84, 85, 86))),
         ),
         // Further away: a deck within 50 km runs out, and widening the distance brings these in.
         card(
@@ -225,6 +226,7 @@ internal object SampleData {
                 ProfileFieldValue(5, option = 53),
                 ProfileFieldValue(3, options = listOf(31, 33)),
                 ProfileFieldValue(2, option = 21),
+                ProfileFieldValue(8, options = listOf(82, 83, 86, 87)),
             ),
         ),
         card("oleyla6mw3pzb", "Leyla", 29, Gender.Woman, 113646, 86, 9131, 3, intention = Intention.Serious, job = "Mimar"),
@@ -275,7 +277,7 @@ internal object SampleData {
             OwnPrompt(1, position = 0, answer = "A night train with a good book", status = TextState.Approved),
             OwnPrompt(4, position = 1, answer = "Sunday pancakes", status = TextState.Checking),
         ),
-        fields = listOf(ProfileFieldValue(1, number = 181), ProfileFieldValue(2, option = 22), ProfileFieldValue(3, options = listOf(31, 33))),
+        fields = listOf(ProfileFieldValue(1, number = 181), ProfileFieldValue(2, option = 22), ProfileFieldValue(3, options = listOf(31, 33)), ProfileFieldValue(8, options = listOf(83, 84))),
         completeness = 78,
         birthDate = LocalDate.of(1996, 9, 14),
         settings = Settings(acceptCalls = true, template = "default"),
@@ -367,6 +369,19 @@ internal object SampleData {
                         maxChoices = 3,
                     ),
                     FieldDef(4, "religion", t("دین", "Religion", "Din"), "text", isPrivate = true, sensitive = true),
+                    FieldDef(
+                        8, "interests", t("علاقه‌مندی‌ها", "Interests", "İlgi alanları"), "multi",
+                        options = listOf(
+                            FieldOption(81, t("سفر", "Travel", "Seyahat")),
+                            FieldOption(82, t("موسیقی", "Music", "Müzik")),
+                            FieldOption(83, t("کتاب", "Books", "Kitap")),
+                            FieldOption(84, t("قهوه", "Coffee", "Kahve")),
+                            FieldOption(85, t("عکاسی", "Photography", "Fotoğrafçılık")),
+                            FieldOption(86, t("طبیعت", "Nature", "Doğa")),
+                            FieldOption(87, t("آشپزی", "Cooking", "Yemek yapmak")),
+                        ),
+                        maxChoices = 10,
+                    ),
                 ) + listOfNotNull(
                     FieldDef(6, "workplace", t("محل کار", "Workplace", "İş yeri"), "text", isPrivate = true).takeIf { privateTextField },
                 ),

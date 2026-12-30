@@ -1,6 +1,5 @@
 package app.core.sync
 
-import app.core.model.Photo
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
 
@@ -107,25 +106,8 @@ class DeckQueue(
         add(saved)
     }
 
-    /** The photos worth fetching before they are on screen ([preloadPhotos]). */
-    fun photosToPreload(ahead: Int = PRELOAD_AHEAD): List<Photo> = preloadPhotos(cards, ahead)
-
     companion object {
-        /** Ask for more while 5 are left: 3 preloaded behind the top always stay ready. */
+        /** Ask for more while 5 are left: the three behind the top, fetched ahead, always stay ready. */
         const val REFILL_AT = 5
-
-        /** The next 3 cards (and the top one) are always loaded ahead. */
-        const val PRELOAD_AHEAD = 3
-
-        /**
-         * The first photos of the top card and the [ahead] after it, then the
-         * rest of the top card's: the others' wait until their card is on top,
-         * so a slow or paid network carries what will be looked at.
-         */
-        fun preloadPhotos(cards: List<ProfileCard>, ahead: Int = PRELOAD_AHEAD): List<Photo> {
-            val firsts = cards.take(ahead + 1).mapNotNull { it.photos.firstOrNull() }
-            val rest = cards.firstOrNull()?.photos.orEmpty().drop(1)
-            return (firsts + rest).filter { it.url.isNotBlank() }
-        }
     }
 }

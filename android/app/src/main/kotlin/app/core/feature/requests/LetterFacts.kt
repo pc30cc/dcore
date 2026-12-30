@@ -10,7 +10,6 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.chipSections
 import app.core.feature.card.cityText
-import app.core.feature.card.currentLocale
 import app.core.feature.card.jobLine
 import app.core.feature.chat.messagesLeft
 import app.core.feature.match.MAX_OPENERS
@@ -20,10 +19,6 @@ import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.ProfileCard
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.DecimalStyle
-import java.time.format.FormatStyle
 
 /**
  * What the letter gives the writer besides an empty capsule: first messages
@@ -83,14 +78,3 @@ private const val INTERESTS = "interests"
 
 /** Longer than this, the question about it would not fit a chip. */
 private const val LIKED_MAX = 16
-
-/** A time of day in the reader's style and in their digits («۲۰:۳۰»), in the phone's zone. */
-@Composable
-internal fun rememberClock(): (Instant) -> String {
-    val locale = currentLocale()
-    return remember(locale) {
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withDecimalStyle(DecimalStyle.of(locale))
-        val write: (Instant) -> String = { instant -> formatter.format(instant.atZone(ZoneId.systemDefault())) }
-        write
-    }
-}

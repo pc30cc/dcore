@@ -74,6 +74,7 @@
     <string name="like_item_photo_title">%1$s adlı kişinin fotoğrafını beğen</string>
     <string name="like_item_prompt_title">%1$s adlı kişinin yanıtını beğen</string>
     <string name="like_item_comment_label">Not (isteğe bağlı)</string>
+    <string name="like_item_comment_hint">Örneğin: Burası neresi?</string>
     <string name="like_item_counter">%1$s/%2$s</string>
     <string name="like_item_send">Beğeniyi gönder</string>
     <string name="like_item_super">Süper beğeni gönder, %1$s tane var</string>
@@ -300,4 +301,6 @@
     <string name="birthday_today_long">Bugün onun doğum günü! 🎂</string>
     <string name="birthday_congratulate">Kutla</string>
     <string name="birthday_wish">Doğum günün kutlu olsun! 🎉</string>
+    <string name="deck_fact_both">İkiniz de: %1$s</string>
+    <string name="deck_exhausted_body">Yeni biri gelince onu burada göreceksin.</string>
 </resources>
