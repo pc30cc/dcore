@@ -126,6 +126,9 @@ data class StoreUiState(
 ) {
     val catalogue: Catalogue? get() = (load as? StoreLoad.Ready)?.catalogue
 
+    /** Nothing can be bought here yet: what is shown is what will be ([Catalogue.preview]), and the button says so. */
+    val preview: Boolean get() = catalogue?.preview == true
+
     /** A purchase is under way: the buttons wait. */
     val busy: Boolean
         get() = restoring || step is PurchaseStep.Connecting || step is PurchaseStep.InStore ||
@@ -241,7 +244,7 @@ class StoreViewModel(
     }
 
     private fun sellsPlans(load: StoreLoad): Boolean =
-        request is PaywallRequest.Plans && load is StoreLoad.Ready && load.catalogue.plans.isNotEmpty()
+        request is PaywallRequest.Plans && load is StoreLoad.Ready && load.catalogue.plans.isNotEmpty() && !load.catalogue.preview
 
     private suspend fun refreshOwned() {
         val owned = purchases.ownedSubscriptions()
@@ -318,7 +321,7 @@ class StoreViewModel(
     /** Buys the period or pack [key]: the store's sheet over [activity], then the server. */
     fun buy(activity: ComponentActivity, key: String) {
         val catalogue = state.value.catalogue ?: return
-        if (busy()) return
+        if (busy() || catalogue.preview) return
         local.update { it.copy(restoreNotice = null) }
         val target = catalogue.option(key)?.let { PurchaseTarget.Subscription(it) }
             ?: catalogue.pack(key)?.let { PurchaseTarget.Pack(it) }

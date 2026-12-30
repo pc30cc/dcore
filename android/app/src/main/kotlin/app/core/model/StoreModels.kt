@@ -7,8 +7,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import java.time.Instant
 
-// Products, purchases, restore and boosts (/v1/store/*, /v1/boosts). Prices
-// are never on the wire: the app shows the store SDK's own price.
+// Products, purchases, restore and boosts (/v1/store/*, /v1/boosts). What is
+// on sale has no price on the wire: the app shows the store SDK's own.
 
 /**
  * Plans are named by string keys the admin panel makes (`plus`, `gold_summer`):
@@ -76,6 +76,10 @@ data class StorePlan(
     val quotas: PlanQuotas = PlanQuotas(),
 )
 
+/** What a product is going to cost, by the server's price list: ISO 4217 minor units of [currency]. A preview's only. */
+@Serializable
+data class ListPrice(val amountMinor: Long = 0, val currency: String = "")
+
 @Serializable
 data class SubscriptionProduct(
     val productId: String,
@@ -86,6 +90,7 @@ data class SubscriptionProduct(
     val period: BillingPeriod = BillingPeriod.Unknown,
     val badge: String? = null,
     val sort: Int = 0,
+    val listPrice: ListPrice? = null,
 )
 
 @Serializable
@@ -95,6 +100,15 @@ data class ConsumableProduct(
     val quantity: Int = 1,
     val badge: String? = null,
     val sort: Int = 0,
+    val listPrice: ListPrice? = null,
+)
+
+/** What the session's store is going to sell, each product with its list price. */
+@Serializable
+data class StorePreview(
+    val plans: List<StorePlan> = emptyList(),
+    val subscriptions: List<SubscriptionProduct> = emptyList(),
+    val consumables: List<ConsumableProduct> = emptyList(),
 )
 
 /** The catalogue for the session's store only. */
@@ -106,6 +120,8 @@ data class StoreProducts(
     val plans: List<StorePlan> = emptyList(),
     val subscriptions: List<SubscriptionProduct> = emptyList(),
     val consumables: List<ConsumableProduct> = emptyList(),
+    /** Only while nothing at all can be bought in this store. Never bought from. */
+    val preview: StorePreview? = null,
 )
 
 @Serializable

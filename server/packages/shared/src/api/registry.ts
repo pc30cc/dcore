@@ -145,6 +145,7 @@ export const responseSchemas = {
   'export-started': exportStartedSchema,
   'export-status': exportStatusSchema,
   'store-products': storeProductsSchema,
+  'store-preview': storeProductsSchema,
   'purchase-result': purchaseResultSchema,
   'purchase-pending': purchasePendingSchema,
   'restore-result': restoreResultSchema,

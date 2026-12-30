@@ -330,8 +330,9 @@ class Purchases(
      * list comes first: when it sells nothing here (no product, or the store
      * not set up on the server) the catalogue is empty and the store is not
      * asked at all, so a phone without the store app reads "nothing on sale",
-     * not "install the store". Otherwise a store that cannot sell is said
-     * before any price is asked for.
+     * not "install the store"; what it is going to sell is shown in its place
+     * when the server says it ([Catalogue.preview]). Otherwise a store that
+     * cannot sell is said before any price is asked for.
      */
     suspend fun catalogue(): CatalogueLoad {
         val server = try {
@@ -347,7 +348,7 @@ class Purchases(
         lastServerCatalogue = server
         val query = CatalogueJoin.query(server)
         if (query.subscriptions.isEmpty() && query.consumables.isEmpty()) {
-            return CatalogueLoad.Ready(CatalogueJoin.join(billing.store, server, emptyList(), emptyList()))
+            return CatalogueLoad.Ready(CatalogueJoin.preview(billing.store, server) ?: CatalogueJoin.join(billing.store, server, emptyList(), emptyList()))
         }
         when (val availability = billing.connect()) {
             BillingAvailability.Ready -> Unit
@@ -390,10 +391,12 @@ class Purchases(
 
     /**
      * Buys [target] with [catalogue]'s `billingRef`, one purchase at a time,
-     * and returns where it ended (also in [step]).
+     * and returns where it ended (also in [step]). Nothing is bought from a
+     * [Catalogue.preview].
      */
     suspend fun buy(activity: ComponentActivity, catalogue: Catalogue, target: PurchaseTarget): PurchaseStep = buyLock.withLock {
         val key = target.key
+        if (catalogue.preview) return@withLock PurchaseStep.Idle
         attempt++
         stepToken = null
         val me = account() ?: return@withLock finish(PurchaseStep.Failed(key, PurchaseFailure.SIGNED_OUT))

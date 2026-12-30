@@ -105,6 +105,7 @@ class SharedFixturesTest {
         "export-started" to ExportStarted.serializer(),
         "export-status" to ExportStatus.serializer(),
         "store-products" to StoreProducts.serializer(),
+        "store-preview" to StoreProducts.serializer(),
         "purchase-result" to PurchaseResult.serializer(),
         "purchase-pending" to PurchaseResult.serializer(),
         "restore-result" to RestoreResult.serializer(),
