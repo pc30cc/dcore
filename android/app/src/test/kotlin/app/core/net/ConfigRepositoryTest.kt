@@ -3,8 +3,11 @@ package app.core.net
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.i18n.TextOverrides
+import app.core.controls.AppControls
 import app.core.model.Config
+import app.core.model.Controls
 import app.core.testing.unsupportedApi
+import app.core.feature.main.MainTab
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -56,7 +59,61 @@ class ConfigRepositoryTest {
         TextOverrides.current = TextOverrides.Empty
     }
 
-    private fun TestScope.repository(api: Api) = ConfigRepository(api, backgroundScope, Diag.Silent, clock) { language }
+    private fun TestScope.repository(api: Api, arranged: () -> Arranged? = { null }) = ConfigRepository(api, backgroundScope, Diag.Silent, clock, arranged) { language }
+
+    /** What the panel said on the day of the build, as the asset holds it. */
+    private val dayOfTheBuild = Arranged.parse(
+        """{"controls":{"tabs.first":"discover"},"strings":{"en":{"deck_filters":"Built filters"},"fa":{"deck_filters":"فیلترهای روز ساخت"}}}""",
+    )!!
+
+    @Test
+    fun aPhoneThatNeverHeardFromTheServerStartsAsThePanelHadItOnTheDayOfTheBuild() = runTest {
+        val api = Api().apply { offline = true }
+        val config = repository(api) { dayOfTheBuild }
+        assertEquals("nothing before the start", Controls.Own, config.builtControls.value)
+        config.start()
+        runCurrent()
+        assertEquals(MainTab.DISCOVER, config.builtControls.value[AppControls.TabsFirst])
+        assertEquals("Built filters", config.overrides.value.text("deck_filters"))
+        assertEquals("Built filters", TextOverrides.current.text("deck_filters"))
+        assertNull("it is no copy of the server's", config.config.value)
+
+        // A language with no copy of its own starts the same way, and the server's words take its place.
+        language = "fa"
+        config.start()
+        runCurrent()
+        assertEquals("فیلترهای روز ساخت", config.overrides.value.text("deck_filters"))
+        api.offline = false
+        api.serverStrings = { mapOf("deck_filters" to "فیلترها") }
+        config.refreshIfStale()
+        runCurrent()
+        assertEquals("فیلترها", config.overrides.value.text("deck_filters"))
+        assertEquals(Controls.Own, config.config.value?.controls)
+    }
+
+    @Test
+    fun aStoredCopySpeaksAndNotTheDayOfTheBuild() = runTest {
+        val api = Api().apply {
+            offline = true
+            stored["en"] = Config(v = 3)
+        }
+        var read = 0
+        val config = repository(api) { dayOfTheBuild.also { read++ } }
+        config.start()
+        runCurrent()
+        assertEquals(3L, config.config.value?.v)
+        assertNull(config.overrides.value.text("deck_filters"))
+        assertEquals(0, read)
+    }
+
+    @Test
+    fun aBuildWithoutOneOrWithABrokenOneIsAsItIsWritten() {
+        assertNull(Arranged.parse("not json"))
+        assertNull(Arranged.parse("[]"))
+        val empty = Arranged.parse("{\"of_tomorrow\":1}")!!
+        assertEquals(Controls.Own, empty.controls)
+        assertEquals(emptyMap<String, Map<String, String>>(), empty.strings)
+    }
 
     @Test
     fun theStoredCopysOverridesApplyAtOnceThenTheServers() = runTest {

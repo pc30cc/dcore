@@ -39,6 +39,7 @@ class RememberControlsTest {
     private val clock = FakeClock()
     private val phone = Phone()
     private var said by mutableStateOf<Controls?>(null)
+    private var built by mutableStateOf(Controls.Own)
 
     private fun off() = Controls(JsonObject(mapOf("now" to JsonPrimitive(false), "later" to JsonPrimitive(false))))
 
@@ -46,7 +47,7 @@ class RememberControlsTest {
         compose.runOnUiThread { phone.lifecycle.currentState = Lifecycle.State.RESUMED }
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides phone) {
-                CompositionLocalProvider(LocalControls provides rememberControls(said, clock)) {
+                CompositionLocalProvider(LocalControls provides rememberControls(said, clock, built)) {
                     Text("${rememberControl(now)} ${rememberControl(later)}", Modifier.testTag("says"))
                 }
             }
@@ -70,6 +71,19 @@ class RememberControlsTest {
         compose.runOnUiThread { said = off() }
         compose.waitForIdle()
         says(now = false, later = false)
+    }
+
+    @Test
+    fun theDayOfTheBuildStandsInUntilTheFirstCopy() {
+        show()
+        says(now = true, later = true)
+        // Read a moment after the start: nothing was drawn from the app's own yet.
+        compose.runOnUiThread { built = off() }
+        compose.waitForIdle()
+        says(now = false, later = false)
+        compose.runOnUiThread { said = Controls.Own }
+        compose.waitForIdle()
+        says(now = true, later = true)
     }
 
     @Test

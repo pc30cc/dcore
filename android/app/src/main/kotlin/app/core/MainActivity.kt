@@ -101,7 +101,8 @@ class MainActivity : ComponentActivity() {
             // The festival or the quiet day it is, by Tehran's calendar.
             val season = rememberSeason(config?.seasons.orEmpty(), graph.clock)
             // What the panel's control centre says about the app's order, buttons, pictures and ways.
-            val controls = rememberControls(config?.controls, graph.clock)
+            val builtControls by graph.config.builtControls.collectAsStateWithLifecycle()
+            val controls = rememberControls(config?.controls, graph.clock, builtControls)
             // Taken over when the app is opened anew: nothing changes its way of moving while it moves.
             val effects = remember(controls.turn) { controls.now[AppControls.LookEffects] }
 

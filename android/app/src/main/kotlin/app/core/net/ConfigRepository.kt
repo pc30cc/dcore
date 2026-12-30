@@ -5,6 +5,7 @@ import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
 import app.core.i18n.TextOverrides
 import app.core.model.Config
+import app.core.model.Controls
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,6 +26,8 @@ import kotlin.random.Random
  * (`If-None-Match`) refreshes it. An unchanged document costs the server a 304
  * and nothing more. A failed refresh keeps the stored copy (or, on a first
  * launch offline, the build's defaults): nothing on screen waits for it.
+ * Until there is a copy, the app is arranged and worded as the panel had it
+ * on the day of the build ([arranged], [builtControls]).
  *
  * The copy follows the language: a switch recreates the activity, whose
  * [start] then reads the document of the new language (its stored copy
@@ -39,6 +42,7 @@ class ConfigRepository(
     private val scope: CoroutineScope,
     private val diag: Diag,
     private val clock: Clock = Clock.System,
+    private val arranged: () -> Arranged? = { null },
     private val locale: () -> String,
 ) {
     private val _config = MutableStateFlow<Config?>(null)
@@ -53,7 +57,12 @@ class ConfigRepository(
 
     private val _overrides = MutableStateFlow(TextOverrides.Empty)
 
-    /** The panel's text overrides of the copy in [config], in that copy's language; empty until a copy names some. */
+    private val _builtControls = MutableStateFlow(Controls.Own)
+
+    /** What the control centre said on the day of the build, for a phone without a copy; the app's own while it is not needed. */
+    val builtControls: StateFlow<Controls> = _builtControls.asStateFlow()
+
+    /** The panel's text overrides of the copy in [config], in that copy's language (before there is one, those of the day of the build); empty until some are named. */
     val overrides: StateFlow<TextOverrides> = _overrides.asStateFlow()
 
     private val started = AtomicBoolean(false)
@@ -150,9 +159,12 @@ class ConfigRepository(
         answeredAt = null
         loading?.cancel()
         loading = scope.launch {
-            runCatchingUnlessCancelled { api.cachedConfig(language) }.getOrNull()?.let {
-                adopt(it, language, fresh = false)
+            val stored = runCatchingUnlessCancelled { api.cachedConfig(language) }.getOrNull()
+            if (stored != null) {
+                adopt(stored, language, fresh = false)
                 first.complete(Unit)
+            } else {
+                beginAsBuilt(language)
             }
             fetch(language)
             first.complete(Unit)
@@ -168,17 +180,28 @@ class ConfigRepository(
             }
     }
 
+    /** The day of the build speaks until the server does: for a phone's first start, and for a language it has no copy of. */
+    private fun beginAsBuilt(language: String) {
+        val built = arranged() ?: return
+        if (language != locale()) return
+        _builtControls.value = built.controls
+        say(TextOverrides(language, built.strings[language].orEmpty(), _config.value?.appName))
+    }
+
     /** [config], read in [language]; a copy of a language no longer on screen is dropped (a newer read is on its way). */
     private fun adopt(config: Config, language: String, fresh: Boolean) {
         if (language != locale()) return
         _config.value = config
-        val texts = TextOverrides(language, config.strings, config.appName)
-        TextOverrides.current = texts
-        _overrides.value = texts
+        say(TextOverrides(language, config.strings, config.appName))
         if (fresh) {
             _fresh.value = config
             answeredAt = clock.nowMillis()
         }
+    }
+
+    private fun say(texts: TextOverrides) {
+        TextOverrides.current = texts
+        _overrides.value = texts
     }
 
     companion object {

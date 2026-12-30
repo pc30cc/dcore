@@ -29,12 +29,13 @@ fun <T> rememberControl(control: Control<T>): T {
 }
 
 /**
- * [said] (the configuration's; null until a copy is known) with its turns: a
- * new one begins when the first copy comes in, and whenever the app comes
- * back to the front after [AWAY_MS] or more.
+ * [said] (the configuration's; null until a copy is known, when [built], what
+ * was said on the day of the build, stands in for it) with its turns: a new
+ * one begins when the first copy comes in, and whenever the app comes back to
+ * the front after [AWAY_MS] or more.
  */
 @Composable
-fun rememberControls(said: Controls?, clock: Clock): ControlsHere {
+fun rememberControls(said: Controls?, clock: Clock, built: Controls = Controls.Own): ControlsHere {
     var returns by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, clock) {
@@ -49,8 +50,9 @@ fun rememberControls(said: Controls?, clock: Clock): ControlsHere {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val turn = returns to (said != null)
-    return remember(said, turn) { ControlsHere(said ?: Controls.Own, turn) }
+    // The day of the build is known a moment after the start, and then only once.
+    val turn = returns to (if (said == null) built else null)
+    return remember(said, turn) { ControlsHere(said ?: built, turn) }
 }
 
 /** After this long somewhere else, a screen is opened anew in the person's eyes too. */

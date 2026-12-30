@@ -43,6 +43,7 @@ import app.core.media.TransformerClips
 import app.core.media.ProfileVoiceUploads
 import app.core.media.VoicePromptUploads
 import app.core.media.VoiceRecorder
+import app.core.net.Arranged
 import app.core.net.AndroidDeviceIdentity
 import app.core.net.ApiClient
 import app.core.net.Backend
@@ -245,7 +246,7 @@ class AppGraph(private val app: Application) {
         )
     }
 
-    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, ::language) }
+    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, { Arranged.read(app) }, ::language) }
 
     /** The store this build was made for: Cafe Bazaar or Google Play, from the flavor's `StoreModule`. */
     val store: StoreServices by lazy { StoreModule.create(app, diag) }

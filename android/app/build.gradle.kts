@@ -1,3 +1,4 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.net.URI
 import java.util.Base64
@@ -638,6 +639,64 @@ for (store in listOf("bazaar", "play")) {
     tasks.matching { it.name == "pre${variant}Build" }.configureEach { dependsOn(check) }
 }
 
+// MARK: - What the panel says on the day of the build
+//
+// `arranged.json` in the brand's folder is optional: the control centre's
+// values and the panel's words for the app's texts, read from the brand's own
+// server (tools/arrange.py writes it; run it before a release). Each build
+// carries those of its own store, in the brand's languages, as
+// `brand/arranged.json` in the assets: a phone starts with them until it has
+// its first answer from the server (net/Arranged).
+
+val brandArrangedFile = brandDir.file("arranged.json")
+
+/** Writes a store's part of the brand's arranged.json into a generated assets folder; nothing when the brand has none. */
+abstract class BrandArranged : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val arranged: ConfigurableFileCollection
+
+    @get:Input abstract val store: Property<String>
+
+    @get:Input abstract val locales: ListProperty<String>
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val root = outputDir.get().asFile.resolve("brand")
+        root.deleteRecursively()
+        root.mkdirs()
+        val file = arranged.files.firstOrNull { it.isFile } ?: return
+        val whole = JsonSlurper().parse(file) as? Map<*, *>
+        val controls = whole?.get("controls") as? Map<*, *>
+        val strings = whole?.get("strings") as? Map<*, *>
+        if (controls == null || strings == null) throw GradleException("$file must hold 'controls' and 'strings' (tools/arrange.py writes it)")
+        val said = (strings[store.get()] as? Map<*, *>).orEmpty().filterKeys { it in locales.get() }
+        root.resolve("arranged.json").writeText(JsonOutput.toJson(mapOf("controls" to controls, "strings" to said)))
+    }
+}
+
+/** A release that starts as the app is written, whatever the panel says by then: allowed, but said. */
+abstract class CheckArranged : DefaultTask() {
+    @get:Input abstract val there: Property<Boolean>
+    @get:Input abstract val brand: Property<String>
+
+    @TaskAction
+    fun check() {
+        if (!there.get()) logger.warn("w: brands/${brand.get()}/arranged.json is not there: a new phone starts with the app's own order and words until the server answers (tools/arrange.py)")
+    }
+}
+
+for (store in listOf("bazaar", "play")) {
+    val variant = "${store.replaceFirstChar { it.uppercase() }}Release"
+    val check = tasks.register<CheckArranged>("check${variant}Arranged") {
+        there.set(brandArrangedFile.asFile.isFile)
+        brand.set(brandId)
+    }
+    tasks.matching { it.name == "pre${variant}Build" }.configureEach { dependsOn(check) }
+}
+
 // MARK: - Fonts: the brand's own files, else the bundled open ones
 //
 // `fonts.persianFiles` ({ regular, medium, bold }) and `fonts.latinFiles`
@@ -804,6 +863,12 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(brandWelcomeAssets, BrandWelcomeAssets::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(brandFonts, BrandFonts::outputDir)
         val variantTitle = variant.name.replaceFirstChar { it.uppercase() }
+        val arranged = tasks.register<BrandArranged>("brand${variantTitle}Arranged") {
+            arranged.from(brandArrangedFile)
+            store.set(variant.flavorName)
+            locales.set(brandLocales)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(arranged, BrandArranged::outputDir)
         val fields = variant.buildConfigFields
         val check = tasks.register<CheckBuildConfigNames>("check${variantTitle}BuildConfigNames") {
             variantName.set(variant.name)
