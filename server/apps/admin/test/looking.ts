@@ -1,10 +1,12 @@
 import { act, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 /**
  * Looking at things, which jsdom cannot do: an IntersectionObserver the test
  * drives (`look` brings an element into view, `lookAway` takes it out), a
  * picture that loads, a clip that is played to its end or jumped through.
+ * And a finger, which presses at a place of the screen: jsdom has none.
  */
 
 class View {
@@ -75,3 +77,12 @@ export function endClip(clip: HTMLMediaElement, played = 10): void {
   Object.defineProperty(clip, 'played', { configurable: true, value: { length: 1, start: () => 0, end: () => played } });
   act(() => void fireEvent.ended(clip));
 }
+
+/** A finger presses `target`, always at the same place of the screen: a second press right after is the half of a double one. */
+export const pressAt = (target: Element) => userEvent.pointer({ keys: '[TouchA]', target, coords: { clientX: 200, clientY: 700 } });
+export async function pressTwice(target: Element): Promise<void> {
+  await pressAt(target);
+  await pressAt(target);
+}
+/** Long enough after a press for the next one not to be its other half. */
+export const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 420)));

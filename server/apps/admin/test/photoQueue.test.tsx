@@ -6,7 +6,7 @@ import { todayDay } from '../src/lib/format';
 import { approvedDayOf, photoReasons, videoReasons } from '../src/lib/moderation';
 import { queryClient, queryKeys } from '../src/lib/queries';
 import { configList, configSaved, v } from './appFixtures';
-import { look, pictures, stubLooking } from './looking';
+import { look, pictures, pressAt, pressTwice, settle, stubLooking } from './looking';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call, type Handler } from './panel';
 import { MOD, moderator, page, queuePhoto, reader } from './moderationFixtures';
 import { live } from './statsFixtures';
@@ -116,6 +116,58 @@ describe('the photo queue', () => {
     expect(within(pane()).getByText('Person 3')).toBeTruthy();
     await leave();
     expect(posts(api)).toHaveLength(1);
+  });
+
+  it('takes a double press for one: the next photo is not approved, though it was looked at before', async () => {
+    const api = queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('12', 2), photo('13', 3), photo('14', 4)]) });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    key('KeyJ', 'j');
+    await see();
+    key('KeyK', 'k');
+    await see();
+    await pressTwice(approve());
+    expect(await within(pane()).findByText('Person 3')).toBeTruthy();
+    expect(screen.getByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    // A moment later it is a press of its own.
+    await settle();
+    await pressAt(approve());
+    expect(await within(pane()).findByText('Person 4')).toBeTruthy();
+    await leave();
+    expect(posts(api).map((call) => call.path)).toEqual(['/v1/admin/moderation/photos/12/approve', '/v1/admin/moderation/photos/13/approve']);
+  });
+
+  it('gives no reason by a double press on «Reject»: the sheet rises under the finger and stays', async () => {
+    const api = queueApi();
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    await pressAt(within(pane()).getByRole('button', { name: /^Reject/ }));
+    const reason = await screen.findByRole('button', { name: /^Violence/ });
+    await pressAt(reason);
+    expect(screen.getByRole('dialog', { name: 'Reject a photo of Person 1' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Last decision' })).toBeNull();
+    // Nor does it close by the second half beside it.
+    await pressAt(document.querySelector('[data-state="open"][aria-hidden="true"]') ?? document.body);
+    expect(screen.getByRole('dialog', { name: 'Reject a photo of Person 1' })).toBeTruthy();
+    await settle();
+    await pressAt(reason);
+    expect(await screen.findByText('Photo of Person 1 rejected: Violence Photo 1 of 2', LIVE)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('walks two on when «next» is pressed twice, and takes back one decision when «Undo» is', async () => {
+    renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('12', 2), photo('13', 3), photo('14', 4)]) }));
+    await screen.findByText('Photo 1 of 3', LIVE);
+    await pressTwice(within(pane()).getByRole('button', { name: 'Next photo' }));
+    expect(await screen.findByText('Photo 3 of 3', LIVE)).toBeTruthy();
+    await see();
+    key('KeyA', 'a');
+    await see();
+    key('KeyA', 'a');
+    expect(await screen.findByText(/Photo 1 of 1/, LIVE)).toBeTruthy();
+    await pressTwice(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/of 2/, LIVE)).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Last decision' })).toBeTruthy();
   });
 
   it('says that nothing waits only when there is no next page, and asks for a refused one no more than it is pressed for', async () => {

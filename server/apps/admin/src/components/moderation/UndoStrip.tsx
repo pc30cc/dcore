@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Worded } from '@/i18n/Worded';
 import { useI18n } from '@/i18n/useI18n';
 import { holdDecisions, UNDO_MS, undoLast, useDecisions, type WaitingDecision } from '@/lib/decisions';
+import { useSinglePresses } from '@/lib/doublePress';
 import { formatNumber } from '@/lib/format';
 
 /** The ring round the arrow empties as the ten seconds pass; it stands still while the clock does. */
@@ -34,10 +35,12 @@ function Clock({ decision }: { decision: WaitingDecision }) {
  * sent: over the decision bar on a phone, at the foot of a wide screen. A
  * page of a review queue draws it once, whatever else it shows: the last
  * item's decision waits over an empty queue too. When it is taken back, the
- * one before it (if that still waits) takes its place.
+ * one before it (if that still waits) takes its place. Wherever it is
+ * drawn, a double press decides once.
  */
 export function UndoStrip() {
   const { t, locale } = useI18n();
+  useSinglePresses();
   const waiting = useDecisions().filter((decision) => decision.state === 'waiting');
   const last = waiting.at(-1);
   const shown = last !== undefined;

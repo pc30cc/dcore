@@ -8,6 +8,7 @@ import { I18nProvider } from '../src/i18n/I18nProvider';
 import { useI18n } from '../src/i18n/useI18n';
 import { resetAuthForTests } from '../src/lib/auth';
 import { resetDecisionsForTests } from '../src/lib/decisions';
+import { resetPressesForTests } from '../src/lib/doublePress';
 import { setFetchForTests } from '../src/lib/http';
 import { queryClient } from '../src/lib/queries';
 import { setRuntimeConfigForTests } from '../src/lib/runtimeConfig';
@@ -97,6 +98,7 @@ export function resetPanel(): void {
   resetSessionForTests();
   resetAuthForTests();
   resetDecisionsForTests();
+  resetPressesForTests();
   queryClient.clear();
 }
 

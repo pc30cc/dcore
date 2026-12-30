@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendDecisions } from '../src/lib/decisions';
-import { endClip, endOf, look, passBy, pictures, stubLooking } from './looking';
+import { endClip, endOf, look, passBy, pictures, pressAt, pressTwice, settle, stubLooking } from './looking';
 import { MOD, reader } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { clipPart, decided, doorPart, facePart, peoplePage, photoPart, reasons, reviewed, wordsPart } from './reviewFixtures';
@@ -229,6 +229,37 @@ describe('a person judged once', () => {
     await userEvent.click(all());
     await leave();
     expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'approve' }], [{ kind: 'text', id: '42', decision: 'approve' }]]);
+  });
+
+  it('takes a double press for one: whoever comes next was not on the screen yet', async () => {
+    // Nothing of the second one has to be looked at first: only the door waits.
+    const door = reviewed(2, [doorPart('52')]);
+    const { api } = open([simple(1), door, simple(3)]);
+    await card();
+    pictures();
+    await look(shot('11'));
+    await pressTwice(all());
+    await card(2);
+    await settle();
+    await pressAt(all());
+    await card(3);
+    await leave();
+    expect(sent(api, simple(1))).toHaveLength(1);
+    expect(sent(api, door)).toHaveLength(1);
+  });
+
+  it('takes a key pressed twice at once for one, too', async () => {
+    const door = reviewed(2, [doorPart('52')]);
+    const { api } = open([simple(1), door]);
+    await card();
+    pictures();
+    await look(shot('11'));
+    key('KeyA');
+    key('KeyA');
+    await card(2);
+    await leave();
+    expect(sent(api, simple(1))).toHaveLength(1);
+    expect(sent(api, door)).toEqual([]);
   });
 
   it('shows somebody once who comes again with a later page, as they are now, and walks past them', async () => {

@@ -64,6 +64,7 @@ const settled = new Map<string, number>();
 const timers = new Map<number, number>();
 const listeners = new Set<() => void>();
 let next = 1;
+let turns = 0;
 let held = false;
 let over: number | undefined;
 
@@ -107,6 +108,7 @@ async function sendOne(id: number): Promise<void> {
 export function decideLater(decision: Decision): void {
   // Whoever decides the next one is done with «Undo», though the focus may still be on it.
   holdDecisions(false);
+  turns++;
   const id = next++;
   change([...decisions, { ...decision, id, state: 'waiting', leftMs: UNDO_MS, since: Date.now() }]);
   startClock(id, UNDO_MS);
@@ -116,6 +118,7 @@ export function decideLater(decision: Decision): void {
 
 function takeBack(decision: WaitingDecision | undefined): void {
   if (!decision) return;
+  turns++;
   stopClock(decision.id);
   change(decisions.filter((it) => it !== decision));
   decision.onUndo?.();
@@ -126,6 +129,9 @@ export const undoLast = (): void => takeBack(decisions.findLast((it) => it.state
 
 /** Takes back the decision on one thing (its own «Undo», where it stands). */
 export const undo = (key: string): void => takeBack(decisions.findLast((it) => it.state === 'waiting' && it.covers.includes(key)));
+
+/** How often something was decided or taken back so far. */
+export const decisionTurns = (): number => turns;
 
 /** The clocks stand still while a finger or the focus is on «Undo». */
 export function holdDecisions(on: boolean): void {

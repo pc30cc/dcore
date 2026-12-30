@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '../src/i18n/messages';
 import { sendDecisions } from '../src/lib/decisions';
-import { lookAway, stubLooking } from './looking';
+import { lookAway, pressAt, settle, stubLooking } from './looking';
 import { hold, MOD, moderator, page, reader, reportDetail, reportSummary } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
 import { action, reasons } from './userFixtures';
@@ -576,6 +576,19 @@ describe('a complaint: the answers', () => {
     expect(posts(api)).toEqual([]);
     await act(() => router.navigate('/moderation/appeals'));
     await waitFor(() => expect(posts(api)).toEqual([['dismiss', { resolution: 'no_violation' }]]));
+  });
+
+  it('takes a double press for one: the list it leads to opens nothing, and the answer waits its ten seconds', async () => {
+    const { api, router } = await open();
+    await pressAt(await answer('Give a warning'));
+    const next = await screen.findByRole('link', { name: /Somebody Else/ });
+    await pressAt(next);
+    expect(router.state.location.pathname).toBe('/moderation/reports');
+    expect(screen.getByRole('group', { name: 'Last decision' }).textContent).toContain('Reported One was warned');
+    expect(posts(api)).toEqual([]);
+    await settle();
+    await pressAt(next);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/moderation/reports/309'));
   });
 
   it('warns with one press, in the words that stand there, in the language they read', async () => {

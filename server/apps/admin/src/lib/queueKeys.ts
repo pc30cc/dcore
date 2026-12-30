@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { decisionTurns } from '@/lib/decisions';
 import { singleKeysOn } from '@/lib/singleKeys';
 
 /**
@@ -11,9 +12,9 @@ import { singleKeysOn } from '@/lib/singleKeys';
  * A key does nothing while typing (a text field, a select, an editable
  * region), with Ctrl, Meta or Alt held, when something else handled it
  * already, while a dialog or menu is open (those keep their own keys), or
- * when it repeats from being held down: one press decides one item. None
- * act while the admin has turned the single-key shortcuts off (account
- * menu, `singleKeys`).
+ * when it repeats from being held down: one press decides one item, and so
+ * does an A pressed twice at once. None act while the admin has turned the
+ * single-key shortcuts off (account menu, `singleKeys`).
  */
 
 export interface QueueKeyHandlers {
@@ -26,6 +27,8 @@ export interface QueueKeyHandlers {
   enabled?: boolean;
 }
 
+/** Two presses of a key closer than this are one. */
+const TWICE_MS = 250;
 const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
@@ -44,12 +47,18 @@ export function useQueueKeys(handlers: QueueKeyHandlers): void {
     latest.current = handlers;
   });
   useEffect(() => {
+    let approved = { at: -Infinity, turns: 0 };
     function onKey(event: KeyboardEvent) {
       const current = latest.current;
       if (current.enabled === false || !singleKeysOn() || queueKeyIgnored(event)) return;
       const action = { KeyA: current.onApprove, KeyR: current.onReject, KeyJ: current.onNext, KeyK: current.onPrevious, KeyZ: current.onUndo }[event.code];
       if (!action) return;
       event.preventDefault();
+      if (event.code === 'KeyA') {
+        const twice = event.timeStamp - approved.at < TWICE_MS && decisionTurns() !== approved.turns;
+        approved = { at: event.timeStamp, turns: decisionTurns() };
+        if (twice) return;
+      }
       action();
     }
     window.addEventListener('keydown', onKey);
