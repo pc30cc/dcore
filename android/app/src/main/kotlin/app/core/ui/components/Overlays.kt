@@ -98,8 +98,11 @@ fun SheetGrabber(modifier: Modifier = Modifier) {
  * closes the sheet at its end, at most one short line under it, then
  * [content] (rows), then at most one primary action.
  * The content scrolls when the sheet would be taller than the window (a long
- * catalogue, many chips, large text); the title and the action stay in
- * place. [scrollable] false leaves the scrolling to the content itself.
+ * catalogue, many chips, large text), paling where it goes on ([SoftScroll]);
+ * the title and the action stay in place. Without an action it runs on to
+ * the sheet's end, the room under its last row with it: a row cut there says
+ * that more follows. [scrollable] false leaves the scrolling to the content
+ * itself.
  * [actionLoading] shows the action at work (and keeps it from a second tap).
  */
 @Composable
@@ -115,7 +118,8 @@ fun SheetBody(
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val t = AppTheme.template
-    Column(modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = SHEET_BOTTOM)) {
+    val runsOn = scrollable && (action == null || onAction == null)
+    Column(modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = if (runsOn) 0.dp else SHEET_BOTTOM)) {
         Row(Modifier.fillMaxWidth().heightIn(min = Space.minTouch), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
             SheetCloseDisc()
@@ -126,7 +130,10 @@ fun SheetBody(
         Spacer(Modifier.height(SHEET_CONTENT_TOP))
         CompositionLocalProvider(LocalRowReach provides Space.gutter) {
             if (scrollable) {
-                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+                SoftScroll(t.colors.surfaceSheet, Modifier.fillMaxWidth().weight(1f, fill = false), reach = Space.gutter) {
+                    content()
+                    if (runsOn) Spacer(Modifier.height(SHEET_BOTTOM))
+                }
             } else {
                 content()
             }
@@ -348,6 +355,7 @@ fun DialogCard(
 ) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.dialog)
+    val scroll = rememberScrollState()
     Column(
         modifier
             .widthIn(max = DialogLayout.most)
@@ -357,7 +365,7 @@ fun DialogCard(
             .padding(DialogLayout.pad),
     ) {
         Column(
-            if (scrolls) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier,
+            if (scrolls) Modifier.weight(1f, fill = false).softEdges(scroll, t.colors.surfaceDialog).verticalScroll(scroll) else Modifier,
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.semantics { heading() })

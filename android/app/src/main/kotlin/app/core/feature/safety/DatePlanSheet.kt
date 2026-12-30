@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +51,7 @@ import app.core.ui.components.SectionLabel
 import app.core.ui.components.SegmentedControl
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
+import app.core.ui.components.SoftScroll
 import app.core.ui.components.Unfolding
 import app.core.ui.components.reaching
 import app.core.ui.icons.AppIcons
@@ -99,8 +99,8 @@ fun DatePlanSheet(
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag(DATE_PLAN_TAG)) {
         SheetBody(title = brandString(R.string.safety_plan_title), body = brandString(R.string.safety_plan_intro, name), scrollable = false) {
             val close = LocalSheetClose.current
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                SectionLabel(brandString(R.string.safety_plan_day), Modifier.padding(bottom = PlanLayout.label))
+            SoftScroll(t.colors.surfaceSheet, Modifier.fillMaxWidth().weight(1f, fill = false), reach = Space.gutter) {
+                SectionLabel(brandString(R.string.safety_plan_day), Modifier.padding(top = PlanLayout.first, bottom = PlanLayout.label))
                 Choices(rememberScrollState()) {
                     for (offset in 0 until DatePlan.DAYS) {
                         ChoiceChip(
@@ -202,6 +202,8 @@ internal const val DATE_CHECKIN_TAG = "safety.plan.checkin"
 internal const val DATE_SHARE_TAG = "safety.plan.share"
 
 private object PlanLayout {
+    /** Over the first label, so it is not read as the end of the words above it. */
+    val first = 8.dp
     val label = 6.dp
     val section = 16.dp
     val button = 14.dp

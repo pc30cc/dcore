@@ -68,6 +68,7 @@ import app.core.ui.components.aurora
 import app.core.ui.components.evenLines
 import app.core.ui.components.passingLight
 import app.core.ui.components.raised
+import app.core.ui.components.softEdges
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -300,8 +301,14 @@ fun AnnouncementDialog(item: Announcement, hasLink: Boolean, onAction: () -> Uni
                     .clip(shape),
             ) {
                 NewsHead(announcementIcon(item))
+                val scroll = rememberScrollState()
                 Column(
-                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = Space.xl, end = Space.xl, top = Space.xl),
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .softEdges(scroll, t.colors.surfaceDialog)
+                        .verticalScroll(scroll)
+                        .padding(start = Space.xl, end = Space.xl, top = Space.xl),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {

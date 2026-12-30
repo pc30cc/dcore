@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -91,10 +89,8 @@ internal fun LicencesSheet(onDismiss: () -> Unit) {
     val all by produceState<List<Credit>>(emptyList(), resources) { value = withContext(io) { credits(resources) } }
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     AppBottomSheet(onDismissRequest = onDismiss) {
-        SheetBody(title = brandString(R.string.settings_licences), scrollable = false) {
-            Column(Modifier.fillMaxWidth().heightIn(max = height * LicenceLayout.HEIGHT).verticalScroll(rememberScrollState())) {
-                all.forEachIndexed { index, credit -> CreditRow(credit, first = index == 0) }
-            }
+        SheetBody(title = brandString(R.string.settings_licences), Modifier.heightIn(max = height * LicenceLayout.HEIGHT)) {
+            all.forEachIndexed { index, credit -> CreditRow(credit, first = index == 0) }
         }
     }
 }
@@ -199,8 +195,8 @@ private const val RULE_MIN = 3
 private const val HEADING_MAX = 40
 
 private object LicenceLayout {
-    /** The list's share of the window's height at most; the rest shows the page behind. */
-    const val HEIGHT = 0.7f
+    /** The sheet's share of the window's height at most, also with licences unfolded; the rest shows the page behind. */
+    const val HEIGHT = 0.8f
     val row = 60.dp
     val chevron = 20.dp
     val paragraphGap = 8.dp
