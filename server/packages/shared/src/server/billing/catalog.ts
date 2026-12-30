@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { planBadge, productBadge, store as storeCodes, walletItem, type AppStore } from '../../codes.js';
 import type { Locale } from '../../locale.js';
 import { FREE_PLAN_KEY, localizedText, planDisplayName, planFlags, planQuotas } from '../../plans.js';
-import type { ConsumableProduct, StorePlan, SubscriptionProduct } from '../../api/store.js';
+import type { ConsumableProduct, ProductListPrice, StorePlan, SubscriptionProduct } from '../../api/store.js';
 
 /**
  * The store catalogue in process memory (`store_products` and `plans`,
@@ -10,13 +10,15 @@ import type { ConsumableProduct, StorePlan, SubscriptionProduct } from '../../ap
  * `cfg:changed`): request paths look products and plans up without a
  * statement. Inactive rows stay in the lookups (a product no longer sold
  * still names what its buyers hold) and out of the listing apps get.
- * Prices are not here: apps show the store SDK's.
+ * Prices are not in the listing: apps show the store SDK's.
  *
  * A plan is on sale when it is active, not archived and not the free plan;
  * a subscription row is listed when it is active, its plan is on sale and
  * its period is one the apps know; a plan is listed (with its names in the
  * session's language, badge, switches and quotas) when at least one of its
- * subscriptions is.
+ * subscriptions is. The preview is the same list of the rows with a list
+ * price, active or not, and with that price: what a store that sells nothing
+ * yet is going to.
  */
 
 export interface StoreProductRow {
@@ -70,6 +72,13 @@ export function planOnSale(plan: Pick<CatalogPlan, 'key' | 'active' | 'archivedA
   return plan.active && plan.archivedAtMs === null && plan.key !== FREE_PLAN_KEY;
 }
 
+/** A row's list price, when the panel holds one. */
+function listPriceOf(row: StoreProductRow): ProductListPrice | undefined {
+  return row.listPriceMinor !== null && row.listPriceMinor > 0 && row.listCurrency !== null
+    ? { amountMinor: row.listPriceMinor, currency: row.listCurrency }
+    : undefined;
+}
+
 export class StoreCatalog {
   readonly rows: readonly StoreProductRow[];
   /** Moves whenever any row, any plan field or the brand's plan names change (part of the products ETag). */
@@ -79,6 +88,7 @@ export class StoreCatalog {
   private readonly plans: ReadonlyMap<number, CatalogPlan>;
   private readonly planNames: CatalogOptions['planNames'];
   private readonly listings = new Map<string, CatalogListing>();
+  private readonly previews = new Map<string, CatalogListing>();
 
   constructor(rows: readonly StoreProductRow[], plans: readonly CatalogPlan[], options: CatalogOptions = {}) {
     this.rows = rows;
@@ -126,19 +136,34 @@ export class StoreCatalog {
     const key = `${code}:${locale}`;
     let built = this.listings.get(key);
     if (!built) {
-      built = this.build(code, locale);
+      built = this.build(code, locale, false);
       this.listings.set(key, built);
     }
     return built;
   }
 
-  private build(code: number, locale: Locale): CatalogListing {
-    const active = this.rows.filter((r) => r.store === code && r.active).sort((a, b) => a.sort - b.sort || a.id - b.id);
+  /** What the store is going to sell, while {@link listing} has nothing; undefined when no row has a list price. */
+  preview(name: AppStore, locale: Locale): CatalogListing | undefined {
+    const code = storeCodes.code(name);
+    const key = `${code}:${locale}`;
+    let built = this.previews.get(key);
+    if (!built) {
+      built = this.build(code, locale, true);
+      this.previews.set(key, built);
+    }
+    return built.subscriptions.length + built.consumables.length > 0 ? built : undefined;
+  }
+
+  private build(code: number, locale: Locale, preview: boolean): CatalogListing {
+    const rows = this.rows
+      .filter((r) => r.store === code && (preview ? listPriceOf(r) !== undefined : r.active))
+      .sort((a, b) => a.sort - b.sort || a.id - b.id);
     const subscriptions: SubscriptionProduct[] = [];
     const consumables: ConsumableProduct[] = [];
     const sold = new Set<number>();
-    for (const row of active) {
+    for (const row of rows) {
       const badge = row.badge > 0 ? productBadge.nameOrUndefined(row.badge) : undefined;
+      const listPrice = preview ? listPriceOf(row) : undefined;
       if (row.kind === 1) {
         const plan = row.planId === null ? undefined : this.plans.get(row.planId);
         if (!plan || !planOnSale(plan) || row.period === null || !PERIODS.has(row.period)) continue;
@@ -150,11 +175,19 @@ export class StoreCatalog {
           period: row.period as SubscriptionProduct['period'],
           ...(badge && badge !== 'none' ? { badge } : {}),
           sort: row.sort,
+          ...(listPrice ? { listPrice } : {}),
         });
       } else {
         const item = walletItem.nameOrUndefined(row.item);
         if (!item || row.quantity === null) continue;
-        consumables.push({ productId: row.productId, item, quantity: row.quantity, ...(badge && badge !== 'none' ? { badge } : {}), sort: row.sort });
+        consumables.push({
+          productId: row.productId,
+          item,
+          quantity: row.quantity,
+          ...(badge && badge !== 'none' ? { badge } : {}),
+          sort: row.sort,
+          ...(listPrice ? { listPrice } : {}),
+        });
       }
     }
     const plans = [...this.plans.values()]

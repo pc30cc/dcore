@@ -295,7 +295,7 @@ export const en = {
   'plan.unarchived': 'Plan brought back (not on sale yet).',
 
   'products.title': 'Store products',
-  'products.intro': 'What the stores sell: subscriptions to a plan and packs of items. The app always shows the store’s own price; the list price here is for revenue reports only.',
+  'products.intro': 'What the stores sell: subscriptions to a plan and packs of items. The app shows the store’s own price; the list price here is for revenue reports, and for the preview of the plans while nothing is on sale yet.',
   'products.new': 'New product',
   'products.store.play': 'Google Play: a subscription product has one base plan per period. Make it in Play Console first, then add the same ids here.',
   'products.store.bazaar': 'Cafe Bazaar: one product id per period, no base plans and no weekly period. Make it in the Bazaar developer panel first.',
@@ -343,7 +343,7 @@ export const en = {
   'product.listPrice': 'List price',
   'product.listPrice.amount': 'List price amount',
   'product.listPrice.currency': 'Currency (ISO 4217 code)',
-  'product.listPrice.hint': 'For revenue reports only, e.g. 4.99 USD.',
+  'product.listPrice.hint': 'For revenue reports and the preview before sales start, e.g. 4.99 USD.',
   'product.status': 'Status',
   'product.on': 'On',
   'product.off': 'Off',

@@ -292,7 +292,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'plan.unarchived': 'پلن بازگردانده شد (هنوز در فروش نیست).',
 
   'products.title': 'محصولات فروشگاه',
-  'products.intro': 'آنچه فروشگاه‌ها می‌فروشند: اشتراک یک پلن و بسته‌های اقلام. اپ همیشه قیمت خود فروشگاه را نشان می‌دهد؛ قیمت فهرست این‌جا فقط برای گزارش درآمد است.',
+  'products.intro': 'آنچه فروشگاه‌ها می‌فروشند: اشتراک یک پلن و بسته‌های اقلام. اپ قیمت خود فروشگاه را نشان می‌دهد؛ قیمت فهرست این‌جا برای گزارش درآمد است و برای پیش‌نمایش پلن‌ها تا وقتی هنوز چیزی فروخته نمی‌شود.',
   'products.new': 'محصول جدید',
   'products.store.play': 'گوگل‌پلی: هر محصول اشتراکی برای هر دوره یک طرح پایه (در Play Console: Base plan) دارد. اول آن را در Play Console بسازید، بعد همان شناسه‌ها را این‌جا وارد کنید.',
   'products.store.bazaar': 'کافه‌بازار: برای هر دوره یک شناسه‌ی محصول، بدون طرح پایه و بدون دوره‌ی هفتگی. اول آن را در پنل توسعه‌دهندگان بازار بسازید.',
@@ -340,7 +340,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'product.listPrice': 'قیمت فهرست',
   'product.listPrice.amount': 'مبلغ قیمت فهرست',
   'product.listPrice.currency': 'ارز (کد ISO 4217)',
-  'product.listPrice.hint': 'فقط برای گزارش درآمد؛ مثلاً ۴٫۹۹ و USD.',
+  'product.listPrice.hint': 'برای گزارش درآمد و پیش‌نمایش پیش از فروش؛ مثلاً ۴٫۹۹ و USD.',
   'product.status': 'وضعیت',
   'product.on': 'روشن',
   'product.off': 'خاموش',

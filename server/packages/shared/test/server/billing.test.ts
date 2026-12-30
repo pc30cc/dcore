@@ -241,7 +241,7 @@ describe('the catalogue in memory', () => {
     expect(catalog.find(1, 'sub.nope', null)).toBeUndefined();
   });
 
-  it('lists the active products of one store in order, without prices, with any plan on sale and none off sale', () => {
+  it('lists the active products of one store in order, with any plan on sale and none off sale', () => {
     const listing = catalog.listing('play', 'en');
     expect(listing.subscriptions).toEqual([
       { productId: 'sub.plus', basePlanId: 'w1', plan: 'plus', period: 'P1W', badge: 'popular', sort: 9 },
@@ -251,6 +251,29 @@ describe('the catalogue in memory', () => {
     expect(listing.consumables).toEqual([{ productId: 'cons.boost.5', item: 'boost', quantity: 5, badge: 'best_value', sort: 40 }]);
     expect(catalog.listing('bazaar', 'en').subscriptions.map((s) => s.period)).toEqual(['P12M']);
     expect(catalog.listing('bazaar', 'en').plans.map((p) => p.key)).toEqual(['plus']);
+  });
+
+  it('previews what a store is going to sell: the rows with a list price, active or not, of the plans on sale', () => {
+    // No list price anywhere: nothing to say.
+    expect(catalog.preview('play', 'en')).toBeUndefined();
+    const priced = new StoreCatalog(
+      catalog.rows.map((r) => {
+        if (r.id === 1) return { ...r, active: false, listPriceMinor: 89_000_000, listCurrency: 'IRR' };
+        if (r.id === 5) return { ...r, active: false, listPriceMinor: 499, listCurrency: 'USD' };
+        // A plan nobody can buy any more, and a price of nothing.
+        if (r.id === 7) return { ...r, listPriceMinor: 1_000, listCurrency: 'IRR' };
+        if (r.id === 6) return { ...r, listPriceMinor: 0, listCurrency: 'IRR' };
+        return r;
+      }),
+      [plan({ id: 2, key: 'plus', names: { en: 'Plus' } }), plan({ id: 9, key: 'gold' }), plan({ id: 7, key: 'old', active: false })],
+    );
+    const preview = priced.preview('play', 'en')!;
+    expect(preview.plans.map((p) => p.key)).toEqual(['plus']);
+    expect(preview.subscriptions).toEqual([{ productId: 'sub.plus', basePlanId: 'm1', plan: 'plus', period: 'P1M', sort: 10, listPrice: { amountMinor: 89_000_000, currency: 'IRR' } }]);
+    expect(preview.consumables).toEqual([{ productId: 'cons.boost.5', item: 'boost', quantity: 5, badge: 'best_value', sort: 40, listPrice: { amountMinor: 499, currency: 'USD' } }]);
+    expect(priced.preview('bazaar', 'en')).toBeUndefined();
+    // What is not active is still not on sale.
+    expect(priced.listing('play', 'en').subscriptions.map((s) => s.basePlanId)).toEqual(['w1', 'x1']);
   });
 
   it('describes each plan on sale in the asked language, then Persian, then English, with every switch and quota', () => {

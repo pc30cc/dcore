@@ -143,7 +143,7 @@ export const adminPlanRanksSchema = z.strictObject({ order: z.array(planKeySchem
 // ─── Store products ───────────────────────────────────────────────────────
 
 export const listPriceSchema = z.strictObject({
-  /** ISO 4217 minor units of `currency` (IRR: rials × 100). An estimate for revenue reports; never sent to apps. */
+  /** ISO 4217 minor units of `currency` (IRR: rials × 100): what revenue reports reckon with, and what apps show of a product before anything is on sale. */
   amountMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   currency: z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 code'),
 });

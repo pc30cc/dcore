@@ -5,8 +5,8 @@ import { basePlanIdSchema, boostKindSchema, entitlementsSchema, idSchema, planKe
 
 /**
  * The store routes (§3.12): the catalogue of the session's store, purchases
- * sent for verification, restore, and boosts. Prices are never on the wire:
- * the app shows the store SDK's own price. Purchases are granted only after
+ * sent for verification, restore, and boosts. What is on sale carries no
+ * price: the app shows the store SDK's own. Purchases are granted only after
  * the server verified them with the store.
  */
 
@@ -21,6 +21,16 @@ export const purchaseTokenSchema = z.string().min(8).max(4096).regex(/^[\x21-\x7
 /** `billingRef`: a keyed permutation of the account id, sent as Play's obfuscatedAccountId and Bazaar's payload. Never the user id. */
 export const billingRefSchema = z.string().regex(/^[a-z2-7]{13}$/, 'must be a billing reference');
 
+/**
+ * What a product is going to cost, by the panel's price list: ISO 4217 minor
+ * units of `currency` (IRR: a toman is 1,000). In a preview only.
+ */
+export const productListPriceSchema = z.object({
+  amountMinor: z.number().int().min(1),
+  currency: z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 code'),
+});
+export type ProductListPrice = z.infer<typeof productListPriceSchema>;
+
 export const subscriptionProductSchema = z.object({
   productId: productIdSchema,
   /** Play only: the tier's base plan. */
@@ -29,6 +39,7 @@ export const subscriptionProductSchema = z.object({
   period: billingPeriodSchema,
   badge: productBadgeSchema.optional(),
   sort: z.number().int(),
+  listPrice: productListPriceSchema.optional(),
 });
 export type SubscriptionProduct = z.infer<typeof subscriptionProductSchema>;
 
@@ -38,6 +49,7 @@ export const consumableProductSchema = z.object({
   quantity: z.number().int().min(1).max(1_000),
   badge: productBadgeSchema.optional(),
   sort: z.number().int(),
+  listPrice: productListPriceSchema.optional(),
 });
 export type ConsumableProduct = z.infer<typeof consumableProductSchema>;
 
@@ -65,14 +77,24 @@ export const storePlanSchema = z.object({
 });
 export type StorePlan = z.infer<typeof storePlanSchema>;
 
-/** `GET /v1/store/products`: the plans on sale and the active products of the session's store. */
-export const storeProductsSchema = z.object({
-  store: z.enum(appStores),
-  billingRef: billingRefSchema,
+const catalogueParts = {
   /** The plans with at least one subscription listed below, by `sort`. */
   plans: z.array(storePlanSchema),
   subscriptions: z.array(subscriptionProductSchema),
   consumables: z.array(consumableProductSchema),
+};
+
+/** `GET /v1/store/products`: the plans on sale and the active products of the session's store. */
+export const storeProductsSchema = z.object({
+  store: z.enum(appStores),
+  billingRef: billingRefSchema,
+  ...catalogueParts,
+  /**
+   * Only while nothing at all can be bought in this store: what it is going
+   * to sell, with its list prices, so the pages about the plans can say what
+   * they give and cost. A client never starts a purchase from it.
+   */
+  preview: z.object(catalogueParts).optional(),
 });
 export type StoreProducts = z.infer<typeof storeProductsSchema>;
 

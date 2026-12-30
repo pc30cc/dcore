@@ -292,7 +292,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'plan.unarchived': 'Plan geri getirildi (henüz satışta değil).',
 
   'products.title': 'Mağaza ürünleri',
-  'products.intro': 'Mağazaların sattıkları: bir plana abonelikler ve öğe paketleri. Uygulama her zaman mağazanın kendi fiyatını gösterir; buradaki liste fiyatı yalnızca gelir raporları içindir.',
+  'products.intro': 'Mağazaların sattıkları: bir plana abonelikler ve öğe paketleri. Uygulama mağazanın kendi fiyatını gösterir; buradaki liste fiyatı gelir raporları ve henüz satış yokken planların önizlemesi içindir.',
   'products.new': 'Yeni ürün',
   'products.store.play': 'Google Play: bir abonelik ürününün her dönem için bir temel planı (Play Console’da: Base plan) vardır. Önce Play Console’da oluşturun, sonra aynı kimlikleri buraya ekleyin.',
   'products.store.bazaar': 'Cafe Bazaar: her dönem için bir ürün kimliği; temel plan ve haftalık dönem yok. Önce Bazaar geliştirici panelinde oluşturun.',
@@ -340,7 +340,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'product.listPrice': 'Liste fiyatı',
   'product.listPrice.amount': 'Liste fiyatı tutarı',
   'product.listPrice.currency': 'Para birimi (ISO 4217 kodu)',
-  'product.listPrice.hint': 'Yalnızca gelir raporları için, örn. 4.99 USD.',
+  'product.listPrice.hint': 'Gelir raporları ve satış öncesi önizleme için, örn. 4.99 USD.',
   'product.status': 'Durum',
   'product.on': 'Açık',
   'product.off': 'Kapalı',
