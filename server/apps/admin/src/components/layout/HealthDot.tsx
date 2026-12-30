@@ -32,7 +32,7 @@ export function HealthDot() {
       <span className={cn('text-[0.8125rem] font-medium', health === 'ok' ? 'sr-only min-[90rem]:not-sr-only' : 'max-lg:sr-only text-foreground')}>{words}</span>
     </>
   );
-  const box = 'flex h-9 min-w-9 items-center justify-center gap-2.5 rounded-full px-2 text-secondary-foreground';
+  const box = 'flex h-9 min-w-9 items-center justify-center gap-2.5 rounded-full px-2 text-secondary-foreground max-lg:h-10 max-lg:min-w-10';
   return can(me, 'system.read') ? (
     <Link to="/system/jobs" title={words} className={cn(box, 'transition-colors duration-160 ease-standard hover:bg-accent')}>
       {inside}

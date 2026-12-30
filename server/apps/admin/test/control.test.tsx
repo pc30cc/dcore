@@ -1,4 +1,4 @@
-import { controlIds, controlOf, controlScreens, ownValue, type AdminControlChange, type ControlId, type ControlScreen, type ControlValue, type Locale } from '@app/shared';
+import { CONTROL_NOTE_MAX, controlIds, controlOf, controlScreens, ownValue, type AdminControlChange, type ControlId, type ControlScreen, type ControlValue, type Locale } from '@app/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,9 @@ import { messages } from '../src/i18n/messages';
 import { translate, type Translate } from '../src/i18n/translate';
 import { changeControl, controlDraft, draftedValues, dropDraft } from '../src/lib/controls';
 import { signedOut } from '../src/lib/session';
-import { controlItem as item, controlsApi, permissionOf } from './controlFixtures';
+import { resetToastsForTests } from '../src/lib/toast';
+import { changeOf, partOf } from './brakeFixtures';
+import { centreIds, controlItem as item, controlsApi, permissionOf } from './controlFixtures';
 import { adminWith, problem, renderPanel, resetPanel, signInAs, wholeText } from './panel';
 
 /**
@@ -39,7 +41,9 @@ beforeEach(() => {
   signInAs(adminWith(['config.read', 'config.write', 'content.read', 'content.write']));
 });
 afterEach(() => {
+  act(() => resetToastsForTests());
   dropDraft();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -95,7 +99,7 @@ describe('the control centre', () => {
         return problem(409, 'conflict', { reason: 'settings_changed' });
       }
       const { changes } = call.body as { changes: AdminControlChange[] };
-      return { items: changes.map((change) => item(change.id, { value: change.value, changed: true, version: 'v10' })) };
+      return { items: changes.map((change) => item(change.id, { value: change.value, changed: true, version: 'v10' })), change: '900' };
     });
     renderPanel('/control/chats', api);
     await loaded('calls.voice');
@@ -130,6 +134,105 @@ describe('the control centre', () => {
     expect(pressable(dialog.getByRole('button', { name: 'Publish' }))).toBe(false);
     fireEvent.click(dialog.getByRole('checkbox'));
     expect(pressable(dialog.getByRole('button', { name: 'Publish' }))).toBe(true);
+  });
+
+  it('is published under a name, and one press in the notice takes all of it back', async () => {
+    const undone = changeOf('901', [partOf('chat.gif', { before: true, after: false }), partOf('chat.view_once_days', { before: 15, after: 14 })], { undoes: '900' });
+    const api = controlsApi({}, undefined, { 'POST /v1/admin/changes/900/undo': () => ({ change: undone }) });
+    renderPanel('/control/chats', api);
+    await loaded('chat.gif');
+    fireEvent.click(row('chat.gif').getByRole('switch'));
+    fireEvent.click(row('chat.view_once_days').getByRole('button', { name: 'More' }));
+    const dialog = await review();
+    const name = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Give it a name (optional)' });
+    expect(name.maxLength).toBe(CONTROL_NOTE_MAX);
+    expect(dialog.getByText('You find it under this name in “Changes”.')).toBeTruthy();
+    fireEvent.change(name, { target: { value: '  For the holidays ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(capsule()).toBeNull());
+    expect((api.of('PUT /v1/admin/controls')[0]!.body as { note?: string }).note).toBe('For the holidays');
+    const notice = within(screen.getByRole('status', { name: '' }));
+    await notice.findByText('2 changes are out.');
+    fireEvent.click(notice.getByRole('button', { name: 'Take back' }));
+    await notice.findByText('2 changes taken back.');
+    expect(api.of('POST /v1/admin/changes/900/undo').map((call) => call.body)).toEqual([{ ids: ['chat.gif', 'chat.view_once_days'] }]);
+    // The settings are read again: the page says what stands now.
+    await waitFor(() => expect(api.of('GET /v1/admin/controls').length).toBeGreaterThan(1));
+  });
+
+  it('says in the notice’s place why it could not be taken back, with the way to look', async () => {
+    const at = new Date().toISOString();
+    const api = controlsApi({}, undefined, {
+      'POST /v1/admin/changes/900/undo': () => problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'chat.gif', admin: 'Sam', at } }),
+      'GET /v1/admin/changes': () => ({ items: [], nextCursor: null }),
+    });
+    const { router } = renderPanel('/control/chats', api);
+    await loaded('chat.gif');
+    fireEvent.click(row('chat.gif').getByRole('switch'));
+    fireEvent.click((await review()).getByRole('button', { name: 'Publish' }));
+    const notice = within(screen.getByRole('status', { name: '' }));
+    fireEvent.click(await notice.findByRole('button', { name: 'Take back' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: '' }).textContent).toMatch(/^Sam changed it again today at .*Taking it back would undo that too, so have a look first\./));
+    fireEvent.click(notice.getByRole('button', { name: 'Look' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/control/changes'));
+  });
+
+  it('may end by itself, a switch only: at midnight or at a day and a time of Tehran’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T14:00:00.000Z') });
+    const api = controlsApi();
+    renderPanel('/control/chats', api);
+    await loaded('chat.gif');
+    fireEvent.click(row('chat.gif').getByRole('switch'));
+    fireEvent.click(row('calls.video').getByRole('switch'));
+    fireEvent.click(row('chat.nudge').getByRole('switch'));
+    fireEvent.click(row('chat.view_once_days').getByRole('button', { name: 'More' }));
+    const dialog = await review();
+    const until = (id: ControlId) => dialog.queryByRole('combobox', { name: `Until when: ${controlTitle(translator('en'), id)}` });
+    // For good, unless somebody says otherwise; a number has no end.
+    expect((until('chat.gif') as HTMLSelectElement).value).toBe('always');
+    expect(until('chat.view_once_days')).toBeNull();
+    fireEvent.change(until('chat.gif')!, { target: { value: 'midnight' } });
+    fireEvent.change(until('calls.video')!, { target: { value: 'at' } });
+    expect(dialog.getAllByText('After that it is as the app came with it again, by itself.')).toHaveLength(2);
+    // Tomorrow at nine, as it stands; earlier than now is no end.
+    const day = dialog.getByLabelText<HTMLInputElement>('Day');
+    const time = dialog.getByLabelText<HTMLSelectElement>('Time');
+    expect([day.value, time.value]).toEqual(['2026-12-31', '09:00']);
+    fireEvent.change(day, { target: { value: '2026-12-30' } });
+    expect(dialog.getByText('That time is over. Choose a later one.')).toBeTruthy();
+    expect(pressable(dialog.getByRole('button', { name: 'Publish' }))).toBe(false);
+    fireEvent.change(day, { target: { value: '' } });
+    expect(dialog.getByText('Choose a day and a time.')).toBeTruthy();
+    fireEvent.change(day, { target: { value: '2027-01-02' } });
+    fireEvent.change(time, { target: { value: '18:30' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(api.sent()).toHaveLength(1));
+    expect(Object.fromEntries(api.sent()[0]!.map(({ id, until: end }) => [id, end]))).toEqual({
+      'chat.gif': '2026-12-30T20:30:00.000Z',
+      'calls.video': '2027-01-02T15:00:00.000Z',
+      'chat.nudge': undefined,
+      'chat.view_once_days': undefined,
+    });
+    // Without a name there is none in the history either.
+    expect(api.of('PUT /v1/admin/controls')[0]!.body).not.toHaveProperty('note');
+  });
+
+  it('says until when a switch stays, and reads it again the moment it goes back by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-12-30T14:00:00.000Z') });
+    const api = controlsApi({ 'calls.video': { value: false, changed: true, until: '2026-12-30T14:05:00.000Z' } });
+    renderPanel('/control/chats', api);
+    await loaded('calls.video');
+    expect(row('calls.video').getByText('Goes back by itself today at 5:35 PM')).toBeTruthy();
+    const { length } = api.of('GET /v1/admin/controls');
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+    expect(api.of('GET /v1/admin/controls')).toHaveLength(length);
+    api.kept.set('calls.video', item('calls.video', { version: 'v2' }));
+    await act(() => vi.advanceTimersByTimeAsync(62_000));
+    await waitFor(() => expect(row('calls.video').getByRole('switch').getAttribute('aria-checked')).toBe('true'));
+    expect(row('calls.video').queryByText(/^Goes back by itself/)).toBeNull();
+    // Nothing ends any more: no timer goes on.
+    await act(() => vi.advanceTimersByTimeAsync(3 * 60_000));
+    expect(api.of('GET /v1/admin/controls')).toHaveLength(length + 1);
   });
 
   it('is for looking without the permission a control needs, control by control', async () => {
@@ -299,7 +402,7 @@ describe('finding a control', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Changed' }));
     await waitFor(() => expect(shown()).toEqual(['chat.view_once_days']));
     fireEvent.click(screen.getByRole('radio', { name: 'Off' }));
-    await waitFor(() => expect(shown()).toEqual(controlIds.filter((id) => ownValue(id) === false)));
+    await waitFor(() => expect(shown()).toEqual(centreIds.filter((id) => ownValue(id) === false)));
   });
 
   it('is led to by a link, and leads on to the pages of a place', async () => {
@@ -378,14 +481,14 @@ describe('the phone beside the page', () => {
     );
   }
 
-  it.each(controlIds.filter((id) => !NO_SPOT.includes(id)))('shows where %s is', (id) => {
+  it.each(centreIds.filter((id) => !NO_SPOT.includes(id)))('shows where %s is', (id) => {
     const on = Object.fromEntries(controlIds.filter((it) => controlOf(it).kind === 'switch').map((it) => [it, true]));
     const { container } = phone(controlOf(id).screen, on, { id, part: controlOf(id).kind === 'order' ? (ownValue(id) as { order: string[] }).order[1] : undefined });
     const spots = container.querySelectorAll('[data-looked]');
     expect(spots.length).toBeGreaterThan(0);
   });
 
-  it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
+  it.each(centreIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
     const { screen: shown } = controlOf(id);
     const looked: Looked | null = LOOKED_AT.includes(id) ? { id } : null;
     const seen = (value: boolean) => {

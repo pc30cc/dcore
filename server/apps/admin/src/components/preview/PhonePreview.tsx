@@ -120,6 +120,8 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
       return <SignupScene values={values} look={look} />;
     case 'money':
       return <MoneyScene values={values} look={look} />;
+    // The brakes have a page of their own, and no phone beside it.
+    case 'brakes':
     case 'everywhere':
       return <WholeApp values={values} look={look} />;
   }

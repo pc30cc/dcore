@@ -52,7 +52,7 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
 
   const readsPeople = can(me, 'users.read');
   const typed = query.trim();
-  const entries = useMemo(() => entriesOf(places, t, can(me, 'config.read')), [places, t, me]);
+  const entries = useMemo(() => entriesOf(places, t, can(me, 'config.read'), can(me, 'config.write')), [places, t, me]);
   const people = usePeople(query, readsPeople);
   const shown = useMemo<Found[]>(() => {
     const known = find(entries, query);

@@ -1,4 +1,4 @@
-import { adminControlListSchema, configSchema, controlIds, ownValue, type AdminControl, type ControlId, type ControlValue, type OrderValue } from '@app/shared';
+import { adminControlListSchema, adminControlsResultSchema, configSchema, controlIds, controlOf, ownValue, type AdminControl, type ControlId, type ControlValue, type OrderValue } from '@app/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { stableJson } from '../src/admin/configRules.js';
 import { migratedDatabase, row, statements, type TestDatabase } from './accountSupport.js';
@@ -66,8 +66,10 @@ describe.skipIf(!hasInfrastructure)('admin: the control centre', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(statements(res)).toBe(1);
     const items = await all();
-    expect(Object.keys(items)).toEqual(controlIds);
-    for (const id of controlIds) expect(items[id].changed, id).toBe(false);
+    // What is nothing but a brake has a page and routes of its own (adminBrakes.test.ts).
+    const listed = controlIds.filter((id) => controlOf(id).screen !== 'brakes');
+    expect(Object.keys(items)).toEqual(listed);
+    for (const id of listed) expect(items[id].changed, id).toBe(false);
     expect(items['tabs.order']).toMatchObject({ value: ownValue('tabs.order'), write: 'config.write', updatedAt: null, updatedBy: null });
     expect(items['poem.daily'].write).toBe('content.write');
     expect((await read(support)).statusCode).toBe(403);
@@ -79,9 +81,10 @@ describe.skipIf(!hasInfrastructure)('admin: the control centre', () => {
     const tabs: OrderValue = { order: ['discover', 'home', 'chats', 'likes', 'settings'], off: ['likes'] };
     const res = await put({ 'tabs.order': tabs, 'tabs.first': 'discover', 'calls.video': false });
     expect(res.statusCode, res.body).toBe(200);
+    // The controls' lock, the rows, the values, the audit rows, the end of a call that is closed now, and the answer.
     expect(statements(res)).toBeLessThanOrEqual(6);
     // Both parts of the calls' setting are answered: they share its version.
-    const answered = adminControlListSchema.parse(res.json()).items;
+    const { items: answered, change } = adminControlsResultSchema.parse(res.json());
     expect(answered.map((item) => item.id).sort()).toEqual(['calls.video', 'calls.voice', 'tabs.first', 'tabs.order']);
     const now = await all();
     expect(now['tabs.order']).toMatchObject({ value: tabs, changed: true, updatedBy: { id: String(superadmin.account.id) } });
@@ -90,7 +93,10 @@ describe.skipIf(!hasInfrastructure)('admin: the control centre', () => {
     // One line in the history for each row that moved.
     expect(await audits()).toBe(before + 3);
     const line = await row<{ detail: unknown }>(db, `SELECT detail FROM audit_log WHERE action = 'config.update' AND detail->>'key' = 'control.tabs.order' ORDER BY id DESC LIMIT 1`);
-    expect(line.detail).toEqual({ key: 'control.tabs.order', before: null, after: tabs });
+    // They belong together: the history shows them as the one publish they were.
+    expect(line.detail).toEqual({ key: 'control.tabs.order', before: null, after: tabs, batch: change });
+    const together = await row<{ n: number }>(db, `SELECT count(*)::int AS n FROM audit_log WHERE action = 'config.update' AND detail->>'batch' = '${change}'`);
+    expect(together.n).toBe(3);
 
     await served((c) => c.controls['tabs.order'], tabs);
     const document = await config();
@@ -139,6 +145,39 @@ describe.skipIf(!hasInfrastructure)('admin: the control centre', () => {
     expect((await admin(h, '/v1/admin/controls', { changes: [twice, twice] }, { token: superadmin.accessToken, method: 'PUT' })).statusCode).toBe(422);
     expect((await admin(h, '/v1/admin/controls', { changes: [{ ...twice, id: 'tabs.colour' }] }, { token: superadmin.accessToken, method: 'PUT' })).statusCode).toBeGreaterThanOrEqual(400);
     expect(await audits()).toBe(before);
+  });
+
+  it('lets a switch go back by itself at a time that is named with it, and no other control', async () => {
+    const versions = await all();
+    const { version } = versions['chat.nudge'];
+    const write = (change: Record<string, unknown>, note?: string) =>
+      admin(h, '/v1/admin/controls', { changes: [change], ...(note !== undefined && { note }) }, { token: superadmin.accessToken, method: 'PUT' });
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const field = (res: { json: () => unknown }) => (res.json() as { errors?: { pointer: string; code: string }[] }).errors?.[0];
+    // In the past, on the app's own value, or on what is no switch: refused at its place.
+    expect(field(await write({ id: 'chat.nudge', value: false, baseVersion: version, until: new Date(Date.now() - 1_000).toISOString() }))).toMatchObject({ pointer: '/changes/0/until', code: 'ends_in_past' });
+    expect(field(await write({ id: 'chat.nudge', value: null, baseVersion: version, until }))).toMatchObject({ pointer: '/changes/0/until', code: 'invalid' });
+    expect(field(await write({ id: 'chat.nudge_hours', value: 30, baseVersion: versions['chat.nudge_hours'].version, until }))).toMatchObject({ pointer: '/changes/0/until', code: 'invalid' });
+
+    const res = await write({ id: 'chat.nudge', value: false, baseVersion: version, until }, '  Quiet for an hour  ');
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await all())['chat.nudge']).toMatchObject({ value: false, changed: true, until: new Date(until).toISOString() });
+    const line = await row<{ detail: Record<string, unknown> }>(db, `SELECT detail FROM audit_log WHERE action = 'config.update' ORDER BY id DESC LIMIT 1`);
+    expect(line.detail).toMatchObject({ key: 'chat.nudge', note: 'Quiet for an hour', ends: { 'chat.nudge': { after: new Date(until).toISOString() } } });
+
+    // Saved again without a time it stands, until somebody changes it.
+    const now = await all();
+    expect((await write({ id: 'chat.nudge', value: false, baseVersion: now['chat.nudge'].version })).statusCode).toBe(200);
+    expect((await all())['chat.nudge']).not.toHaveProperty('until');
+    expect(await stored('until.chat.nudge')).toBeNull();
+
+    // Over: the page shows the app's own, and saving from there is no conflict.
+    await write({ id: 'chat.nudge', value: false, baseVersion: (await all())['chat.nudge'].version, until });
+    await db.sql.query(`UPDATE app_config SET value = jsonb_set(value, '{until}', to_jsonb(now() - interval '1 second')) WHERE key = 'until.chat.nudge'`);
+    const over = await all();
+    expect(over['chat.nudge']).toMatchObject({ value: true, changed: false });
+    expect((await write({ id: 'chat.nudge', value: false, baseVersion: over['chat.nudge'].version })).statusCode).toBe(200);
+    expect((await all())['chat.nudge']).toMatchObject({ value: false, changed: true });
   });
 
   it('serves the configuration whatever a stored control says', async () => {

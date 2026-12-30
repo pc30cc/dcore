@@ -149,7 +149,7 @@ function CampaignTable({ rows }: { rows: readonly AdminCampaignSummary[] }) {
               </span>
             </TableCell>
             <TableCell className="py-3.5 align-top">
-              <CampaignStatusBadge status={campaign.status} />
+              <CampaignStatusBadge status={campaign.status} hold={campaign.hold} />
             </TableCell>
             <TableCell className="hidden py-3.5 align-top text-[0.8125rem] sm:table-cell">
               <When campaign={campaign} />

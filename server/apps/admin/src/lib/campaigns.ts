@@ -208,6 +208,11 @@ export function cancelCampaign(id: string, baseRev: number, language: Locale): P
   return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/cancel`, { method: 'POST', body: { baseRev }, language });
 }
 
+/** One a brake had stopped goes on from where it stood. */
+export function resumeCampaign(id: string, baseRev: number, language: Locale): Promise<CampaignResult> {
+  return apiRequest<CampaignResult>(`/v1/admin/campaigns/${id}/resume`, { method: 'POST', body: { baseRev }, language });
+}
+
 export function sendCampaignTest(id: string, user: string): Promise<{ queued: true }> {
   return apiRequest<{ queued: true }>(`/v1/admin/campaigns/${id}/test`, { method: 'POST', body: { user } });
 }

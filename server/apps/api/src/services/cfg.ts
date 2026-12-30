@@ -21,6 +21,7 @@ import {
   planDisplayName,
   readControls,
   reportReason,
+  rowsAt,
   store as storeCodes,
   storageCopies,
   storageKind,
@@ -35,6 +36,8 @@ import {
   type Brand,
   type Config,
   type ConfigAnnouncement,
+  type ControlEnd,
+  type ControlId,
   type ControlValues,
   type GifAdapter,
   type Locale,
@@ -46,12 +49,13 @@ import {
   isServerFlag,
   OPENER_MAX,
 } from '@app/shared';
-import { appTextDefault, appTexts, flagNeedsPlan, mergeStrings, type KeyBuilder } from '@app/shared/server';
+import { ConfigPublisher, appTextDefault, appTexts, flagNeedsPlan, mergeStrings, noteConfigSeen, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { FastifyBaseLogger } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { clientPolicyFromConfig, type ClientPolicyHolder } from '../plugins/client.js';
 import { BannedTerms } from './bannedTerms.js';
+import { pausedParts } from './brakes.js';
 import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, supportCategoryLabels } from './labels.js';
 import { GIF_ATTRIBUTION } from './gif/index.js';
 import { socialConfigOf } from './socialMode.js';
@@ -75,9 +79,16 @@ import { welcomeFor } from './welcome.js';
  * `cfg:v` moves. Until the first load succeeds the routes that need the
  * snapshot answer 503.
  *
+ * A switch that was set for a time (a brake that is closed for three hours)
+ * goes back at that moment, in every process, from the rows it already
+ * holds: a timer builds the snapshot anew, and a read that comes first does
+ * it itself ({@link ConfigService.peek}). Nothing else has to run for that.
+ *
  * `GET /v1/config` documents are built once per load, for each store and
- * locale, with their ETag (the version and a hash of the body), so serving
- * and revalidating one costs no work beyond a map lookup.
+ * locale, with their ETag, so serving and revalidating one costs no work
+ * beyond a map lookup. The ETag is a hash of what the document says, the
+ * version left out: a save of something the phones do not read leaves it as
+ * it was, and they hear of no such save either ({@link noteConfigSeen}).
  */
 
 export interface FieldOptionDef {
@@ -173,6 +184,12 @@ export interface ConfigSnapshot {
   app: AppConfig;
   /** What the control centre says, every control (`@app/shared` controls). */
   controls: ControlValues;
+  /** The ends of what is set for a time (or until somebody changes it), by their control. */
+  ends: ReadonlyMap<ControlId, ControlEnd>;
+  /** Controls that stand on the app's own because what is stored for them cannot be read. */
+  unread: readonly ControlId[];
+  /** When something set for a time goes back next, epoch ms; null: nothing does. This snapshot counts until then. */
+  nextEndMs: number | null;
   brand: EffectiveBrand;
   /** Panel strings per locale (the active brand's over the shared ones). */
   strings: ReadonlyMap<Locale, Readonly<Record<string, string>>>;
@@ -191,6 +208,8 @@ export interface ConfigSnapshot {
   /** The visual templates offered and the default (app_config `ui.templates`, ids this build knows). */
   ui: UiSettings;
   documents: ReadonlyMap<string, ConfigDocument>;
+  /** Moves only when something the phones read moved. */
+  publicHash: string;
   /** The keys of app_config this build does not know (a newer panel); the provider entries are not among them. */
   unknownKeys: readonly string[];
   /** The panel's provider entries (`providers.<kind>`, raw, secrets sealed), for the provider runtime. */
@@ -278,13 +297,6 @@ export interface ConfigServiceOptions {
 
 export function documentKey(store: AppStore, locale: Locale): string {
   return `${store}:${locale}`;
-}
-
-/** What the admin panel calls after saving: a new `cfg:v`, announced to every process. */
-export async function publishConfigChange(redis: Redis, keys: KeyBuilder): Promise<number> {
-  const version = await redis.incr(keys.configVersion());
-  await redis.publish(keys.configChannel(), String(version));
-  return version;
 }
 
 /** A catalogue text in `locale`, else English, else Persian (a catalogue written in Persian only shows in Turkish too), else `fallback`. */
@@ -453,9 +465,17 @@ export function documentAnnouncements(live: readonly LiveAnnouncement[], store: 
   return out;
 }
 
+/** A document's ETag: what it says, and what its readers go and fetch when it moves (the hosts of `GET /v1/origins`). */
+function etagOf(document: Config, hosts: AppConfig['origins.hosts']): string {
+  const said = JSON.stringify([{ ...document, v: 0 }, hosts]);
+  return `"c-${createHash('sha256').update(said).digest('base64url').slice(0, 16)}"`;
+}
+
 export interface BuiltSnapshotInput {
   rows: ConfigSnapshotRows;
   version: number;
+  /** The moment the rows are judged at (default: now). */
+  nowMs?: number | undefined;
   brand: Brand;
   googleSignIn: boolean;
   log: FastifyBaseLogger;
@@ -464,11 +484,13 @@ export interface BuiltSnapshotInput {
 }
 
 /** Turns the loaded rows into a snapshot (pure; throws on an app_config value that does not parse). */
-export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdapter }: BuiltSnapshotInput): ConfigSnapshot {
+export function buildSnapshot({ rows: loaded, version, nowMs = Date.now(), brand, googleSignIn, log, gifAdapter }: BuiltSnapshotInput): ConfigSnapshot {
+  const { rows: appConfig, ends, refused, nextEndMs } = rowsAt(loaded.appConfig, nowMs);
+  const rows = { ...loaded, appConfig };
   const { config: app, unknown: unknownAll } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
   // providers.<kind> (the panel's credentials) and providers.rtc are read by their own holders, the controls right here.
   const unknown = unknownAll.filter((key) => !key.startsWith('providers.') && controlOfKey(key) === null);
-  const { values: controls, refused } = readControls(rows.appConfig);
+  const { values: controls } = readControls(rows.appConfig);
   if (refused.length > 0) log.warn({ controls: refused }, 'config: stored controls that do not fit are passed over (the app keeps its own)');
   const providers = Object.fromEntries(providerConfigKeys.filter((key) => rows.appConfig[key] !== undefined).map((key) => [key, rows.appConfig[key]]));
   // GIFs are offered while the switch is on and a provider is applied (its line credits it).
@@ -507,12 +529,14 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
   const announcements = liveAnnouncementsOf(rows.announcements, log);
 
   const documents = new Map<string, ConfigDocument>();
+  const closedUntil = ends.get('app.closed')?.untilMs ?? null;
   for (const store of appStores) {
     const versions = app['app.min_version'][store === 'play' ? 'google_play' : 'cafe_bazaar'];
     for (const locale of locales) {
       const own = strings.get(locale) ?? {};
       const message = app['app.maintenance'].message[locale];
       const welcome = welcomeFor(brand.welcome, app['brand.welcome'], locale);
+      const paused = pausedParts(controls, ends, own, locale);
       const document: Config = {
         v: version,
         appName: effective.appName,
@@ -523,7 +547,8 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
           plans.filter((plan) => plan.key !== FREE_PLAN_KEY).map((plan) => [plan.key, planDisplayName(plan.key, plan.names, effective.planNames, locale)]),
         ),
         minVersion: { required: versions.required, recommended: versions.recommended },
-        maintenance: { enabled: app['app.maintenance'].enabled, ...(message ? { message } : {}) },
+        maintenance: { enabled: app['app.maintenance'].enabled, ...(message ? { message } : {}), ...(closedUntil !== null && { until: wireTime(closedUntil) }) },
+        ...(paused.length > 0 && { paused }),
         auth: { otpLength: app['auth.otp'].length, methods: store === 'play' && googleSignIn ? ['phone', 'google'] : ['phone'] },
         catalog: {
           fields: fields
@@ -597,15 +622,13 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
           checkMinutes: app['news.settings'].check_minutes,
           live: app['news.settings'].enabled && app['news.settings'].live,
         },
-        seasons: configSeasons(app['app.seasons'], locale, zonedDate(Date.now())),
+        seasons: configSeasons(app['app.seasons'], locale, zonedDate(nowMs)),
         poems: { daily: app['app.poems'].daily, couplet: app['app.poems'].couplet },
         controls: controlsForApp(controls),
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.
       const checked = configSchema.parse(document);
-      const body = JSON.stringify(checked);
-      const hash = createHash('sha256').update(body).digest('base64url').slice(0, 16);
-      documents.set(documentKey(store, locale), { body, etag: `"c${version}-${hash}"`, document: checked });
+      documents.set(documentKey(store, locale), { body: JSON.stringify(checked), etag: etagOf(checked, app['origins.hosts']), document: checked });
     }
   }
 
@@ -616,6 +639,9 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
     loadedAt: new Date(),
     app,
     controls,
+    ends,
+    unread: refused,
+    nextEndMs,
     brand: effective,
     strings,
     fields,
@@ -630,6 +656,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
     storeProducts: rows.storeProducts,
     ui,
     documents,
+    publicHash: createHash('sha256').update([...documents.values()].map(({ etag }) => etag).join()).digest('base64url').slice(0, 16),
     unknownKeys: unknown,
     providers,
     providersHash: providersHash(providers),
@@ -641,8 +668,15 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
 /** The photo minimum of discovery (`discovery_sync()` counts two approved photos). */
 export const PHOTOS_MIN = 2;
 
+/** The longest one timer waits; a moment further away is waited for in steps. */
+const TURN_WAIT_MS = 6 * 3_600_000;
+
 export class ConfigService {
   private current: ConfigSnapshot | null = null;
+  /** The rows `current` was built from: what goes back by itself is judged again without the database. */
+  private rows: ConfigSnapshotRows | null = null;
+  /** Fires when something set for a time goes back. */
+  private turn: NodeJS.Timeout | null = null;
   private loading: Promise<void> | null = null;
   /** The one more load asked for while a load runs (it reads what was committed before the ask). */
   private queued: Promise<void> | null = null;
@@ -651,26 +685,74 @@ export class ConfigService {
   private retry: NodeJS.Timeout | null = null;
   private stopped = false;
   private failures = 0;
-  private announceTimer: NodeJS.Timeout | null = null;
-  private announceFailures = 0;
-  private announcePending = false;
+  private readonly publisher: ConfigPublisher;
   private readonly listeners: ((snapshot: ConfigSnapshot) => void)[] = [];
   private readonly options: ConfigServiceOptions;
 
   constructor(options: ConfigServiceOptions) {
     this.options = options;
+    this.publisher = new ConfigPublisher(options);
   }
 
   /** The loaded snapshot; 503 until the first load succeeded. */
   get(): ConfigSnapshot {
-    if (this.current === null) {
+    const snapshot = this.peek();
+    if (snapshot === null) {
       throw new HttpProblem('service_unavailable', { detail: 'Configuration is not loaded yet.', headers: { 'retry-after': '5' } });
     }
+    return snapshot;
+  }
+
+  /** The loaded snapshot as it counts now, null until the first load: what was set for a time that is over has gone back. */
+  peek(): ConfigSnapshot | null {
+    const end = this.current?.nextEndMs ?? null;
+    if (end !== null && Date.now() >= end) this.goBack();
     return this.current;
   }
 
-  peek(): ConfigSnapshot | null {
-    return this.current;
+  /** Builds the snapshot anew from the rows in hand, some of whose time is over. No statement. */
+  private goBack(): void {
+    const { current, rows } = this;
+    if (current === null || rows === null) return;
+    try {
+      this.adopt(this.build(rows, current.version), rows);
+      this.options.log.info({ version: current.version }, 'config: something set for a time went back');
+    } catch (error) {
+      // The same rows built a snapshot before, so this does not happen; if it does, the rows are read again and nothing loops.
+      this.current = { ...current, nextEndMs: null };
+      this.options.log.error({ err: error }, 'config: what was set for a time did not go back; loading again');
+      statementCounter.detached(() => void this.reload());
+    }
+  }
+
+  private build(rows: ConfigSnapshotRows, version: number): ConfigSnapshot {
+    const { brand, googleSignIn, log, gifAdapter } = this.options;
+    return buildSnapshot({ rows, version, brand, googleSignIn: googleSignIn(), log, gifAdapter });
+  }
+
+  /** Makes `snapshot` the one every read sees, with the settings that follow it, until its next moment. */
+  private adopt(snapshot: ConfigSnapshot, rows: ConfigSnapshotRows): void {
+    this.current = snapshot;
+    this.rows = rows;
+    this.options.clientPolicy.set(clientPolicyFromConfig(snapshot.app, snapshot.ends.get('app.closed')?.untilMs));
+    for (const listener of this.listeners) this.notify(listener, snapshot);
+    this.waitForTurn();
+  }
+
+  private waitForTurn(): void {
+    if (this.turn) clearTimeout(this.turn);
+    this.turn = null;
+    const at = this.current?.nextEndMs;
+    if (this.stopped || at === null || at === undefined) return;
+    this.turn = setTimeout(
+      () => {
+        this.turn = null;
+        this.peek();
+        if (this.turn === null) this.waitForTurn();
+      },
+      Math.min(TURN_WAIT_MS, Math.max(1, at - Date.now())),
+    );
+    this.turn.unref();
   }
 
   /** Called after every load (and now, when one is loaded): other in-memory settings follow the snapshot. */
@@ -690,6 +772,7 @@ export class ConfigService {
   /** Loads once (waiting at most `startTimeoutMs`), then follows `cfg:changed` and polls `cfg:v`. */
   async start(): Promise<void> {
     this.stopped = false;
+    this.publisher.start();
     const first = this.reload();
     const timeoutMs = this.options.startTimeoutMs ?? 5_000;
     let timer: NodeJS.Timeout | undefined;
@@ -705,13 +788,14 @@ export class ConfigService {
     this.stopped = true;
     if (this.poll) clearInterval(this.poll);
     if (this.retry) clearTimeout(this.retry);
-    if (this.announceTimer) clearTimeout(this.announceTimer);
-    if (this.announcePending) {
+    if (this.turn) clearTimeout(this.turn);
+    this.publisher.stop();
+    if (this.publisher.pending) {
       this.options.log.error('config: stopping with a saved change not yet announced; other processes load it at the next change or restart');
     }
     this.poll = null;
     this.retry = null;
-    this.announceTimer = null;
+    this.turn = null;
     const subscriber = this.subscriber;
     this.subscriber = null;
     if (subscriber) {
@@ -734,45 +818,10 @@ export class ConfigService {
    * announcement is still pending.
    */
   async announce(): Promise<boolean> {
-    try {
-      await publishConfigChange(this.options.redis, this.options.keys);
-      // A change still pending is covered too: every process loads everything again.
-      this.announcePending = false;
-      return true;
-    } catch (error) {
-      this.options.log.error({ err: error }, 'config: a saved change was not announced; this process loads it now and the announcement is retried');
-      // Outside the request that saved: neither the load nor the retries count against its statement budget.
-      statementCounter.detached(() => {
-        this.announcePending = true;
-        void this.reload();
-        this.scheduleAnnounce();
-      });
-      return false;
-    }
-  }
-
-  private scheduleAnnounce(): void {
-    if (this.stopped || this.announceTimer) return;
-    const delay = Math.min(30_000, 500 * 2 ** Math.min(this.announceFailures, 6));
-    this.announceTimer = setTimeout(() => {
-      this.announceTimer = null;
-      void this.announceAgain();
-    }, delay);
-    this.announceTimer.unref();
-  }
-
-  private async announceAgain(): Promise<void> {
-    if (this.stopped || !this.announcePending) return;
-    try {
-      const version = await publishConfigChange(this.options.redis, this.options.keys);
-      this.announcePending = false;
-      this.announceFailures = 0;
-      this.options.log.info({ version }, 'config: the pending change is announced');
-    } catch (error) {
-      this.announceFailures += 1;
-      this.options.log.warn({ err: error, failures: this.announceFailures }, 'config: announcing the pending change failed again; retrying');
-      this.scheduleAnnounce();
-    }
+    if (await this.publisher.announce()) return true;
+    // Outside the request that saved: the load does not count against its statement budget.
+    statementCounter.detached(() => void this.reload());
+    return false;
   }
 
   /**
@@ -821,7 +870,7 @@ export class ConfigService {
   }
 
   private async load(): Promise<void> {
-    const { pool, brand, googleSignIn, log, clientPolicy, gifAdapter } = this.options;
+    const { pool, redis, keys, log } = this.options;
     // The version is read before the rows: a save that lands in between is picked up by its message.
     let version: number;
     try {
@@ -831,10 +880,10 @@ export class ConfigService {
       version = this.current?.version ?? 0;
     }
     const rows = await configSnapshot(pool);
-    const snapshot = buildSnapshot({ rows, version, brand, googleSignIn: googleSignIn(), log, gifAdapter });
-    this.current = snapshot;
-    clientPolicy.set(clientPolicyFromConfig(snapshot.app));
-    for (const listener of this.listeners) this.notify(listener, snapshot);
+    const snapshot = this.build(rows, version);
+    this.adopt(snapshot, rows);
+    // Whether the phones are to hear of this version; without a word every version counts as news to them.
+    void noteConfigSeen(redis, keys, version, snapshot.publicHash).catch((error: unknown) => log.warn({ err: error, version }, 'config: what the phones read in this version was not noted'));
     if (snapshot.unknownKeys.length > 0) log.info({ keys: snapshot.unknownKeys }, 'config: app_config keys this build does not use');
     log.info({ version }, 'config: loaded');
   }

@@ -28,7 +28,7 @@ export function TopBar({ here, deeper, onSearch }: { here: { place: Place; secti
   // Under its place's name a page goes by its short one: «پشتیبانی ‹ درخواست‌ها».
   const page = here && t((many && here.section.short) || here.section.label);
   return (
-    <header className="sticky top-0 z-30 flex h-(--shell-head) items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md backdrop-saturate-115 sm:gap-3 sm:px-6 lg:px-10">
+    <header className="sticky top-0 z-30 flex h-(--shell-bar) items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md backdrop-saturate-115 sm:gap-3 sm:px-6 lg:px-10">
       {here && deeper && (
         <Button variant="ghost" size="icon" asChild className="-ms-2 lg:hidden">
           <Link to={`/${here.section.path}`} aria-label={t('frame.back', { name: page ?? '' })}>
@@ -78,7 +78,7 @@ export function TopBar({ here, deeper, onSearch }: { here: { place: Place; secti
       </nav>
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {/* The full search field from 1280 wide; below that its icon, so the page's name keeps its room. */}
-        <Button variant="outline" className="hidden h-[38px] w-[300px] justify-between px-3 font-normal text-muted-foreground has-[>svg]:px-3 xl:flex" onClick={onSearch}>
+        <Button variant="outline" className="hidden h-[38px] min-w-[300px] justify-between gap-4 px-3 font-normal text-muted-foreground has-[>svg]:px-3 xl:flex" onClick={onSearch}>
           <span className="flex items-center gap-2.5">
             <Search aria-hidden="true" />
             {t('palette.open')}

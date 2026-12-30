@@ -1,5 +1,6 @@
 export * from './account.js';
 export * from './admin.js';
+export * from './adminChanges.js';
 export * from './adminPasskeys.js';
 export * from './adminChats.js';
 export * from './adminModeration.js';

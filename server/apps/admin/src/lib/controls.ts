@@ -1,9 +1,11 @@
-import { controlIds, controlOf, ownValue, type AdminControl, type AdminControlChange, type AdminControlList, type ControlId, type ControlValue, type ControlValues, type LinksValue, type OrderValue } from '@app/shared';
+import { controlIds, controlOf, isBrakeId, ownValue, sameControl, type AdminControl, type AdminControlChange, type AdminControlList, type AdminControlsResult, type ControlId, type ControlValue, type ControlValues } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { apiRequest } from './api';
+import { CHANGES_KEY } from './changes';
 import { queryClient } from './queries';
 import { sessionState, subscribeSession } from './session';
+import { statsKeys } from './stats';
 
 /**
  * The control centre's data: every control with what the phones follow now
@@ -13,28 +15,25 @@ import { sessionState, subscribeSession } from './session';
  */
 
 export const CONTROLS_KEY = ['app', 'controls'] as const;
+/** Not more often than this, whatever this machine's clock says. */
+const END_READ_MIN_MS = 30_000;
+const DAY_MS = 86_400_000;
 
 export function useControls(enabled = true) {
   return useQuery({
     queryKey: CONTROLS_KEY,
     enabled,
     queryFn: ({ signal }) => apiRequest<AdminControlList>('/v1/admin/controls', { signal }),
+    // One that goes back by itself is read again when its time is up; without one there is no timer.
+    refetchInterval: ({ state }) => {
+      const ends = (state.data?.items ?? []).flatMap(({ until }) => (until ? [Date.parse(until)] : []));
+      return ends.length > 0 && Math.min(DAY_MS, Math.max(END_READ_MIN_MS, Math.min(...ends) - Date.now() + 1_000));
+    },
+    refetchIntervalInBackground: true,
   });
 }
 
 // ─── Values ─────────────────────────────────────────────────────────────────
-
-const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
-const isOrder = (value: OrderValue | LinksValue): value is OrderValue => Array.isArray(value['order']);
-
-/** Whether two values of a control say the same (the parts left out have no order of their own). */
-export function sameControl(a: ControlValue | null, b: ControlValue | null): boolean {
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && sameList(a, b);
-  if (isOrder(a) && isOrder(b)) return sameList(a.order, b.order) && sameList([...a.off].sort(), [...b.off].sort());
-  const [one, other] = [Object.entries(a), new Map(Object.entries(b))];
-  return one.length === other.size && one.every(([page, address]) => other.get(page) === address);
-}
 
 /** Whether a value is what the app does by itself. */
 export function isOwn(id: ControlId, value: ControlValue | null): boolean {
@@ -118,12 +117,31 @@ export function changesOf(items: readonly AdminControl[], from: ControlDraft): A
   return items.flatMap((item) => (from.has(item.id) ? [{ id: item.id, value: from.get(item.id) ?? null, baseVersion: item.version }] : []));
 }
 
-/** Publishes changes, all or none; what was published leaves the draft, and every page that shows one of the settings reads it again. */
-export async function publishControls(changes: readonly AdminControlChange[]): Promise<void> {
-  const { items } = await apiRequest<AdminControlList>('/v1/admin/controls', { method: 'PUT', body: { changes } });
+/**
+ * Publishes changes, all or none, under a name if somebody gave one; what
+ * was published leaves the draft, and every page that shows one of the
+ * settings reads it again. Answers the change's place in the history.
+ */
+export async function publishControls(changes: readonly AdminControlChange[], note = ''): Promise<string | null> {
+  const named = note.trim();
+  const result = await apiRequest<AdminControlsResult>('/v1/admin/controls', { method: 'PUT', body: { changes, ...(named !== '' && { note: named }) } });
+  dropDraft(changes.map((change) => change.id));
+  return settled(result);
+}
+
+/** Puts controls whose stored value cannot be read back to the app's own. */
+export async function mendControls(ids: readonly ControlId[]): Promise<string | null> {
+  const change = settled(await apiRequest<AdminControlsResult>('/v1/admin/controls/mend', { method: 'POST', body: { ids } }));
+  void queryClient.invalidateQueries({ queryKey: statsKeys.live });
+  return change;
+}
+
+function settled({ items, change }: AdminControlsResult): string | null {
   const saved = new Map(items.map((item) => [item.id, item]));
   queryClient.setQueryData<AdminControlList>(CONTROLS_KEY, (list) => list && { items: list.items.map((item) => saved.get(item.id) ?? item) });
-  dropDraft(changes.map((change) => change.id));
-  // The controls themselves are answered above; what stands under their key (the last changes) and every other page of the app's settings are read again.
-  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => (queryKey[0] === CONTROLS_KEY[0] && (queryKey[1] !== CONTROLS_KEY[1] || queryKey.length > CONTROLS_KEY.length)) || queryKey[0] === 'content' });
+  // The controls themselves are answered above; the history and every other page of the app's settings are read again.
+  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => (queryKey[0] === CONTROLS_KEY[0] && queryKey[1] !== CONTROLS_KEY[1]) || queryKey[0] === 'content' });
+  void queryClient.invalidateQueries({ queryKey: CHANGES_KEY });
+  if (items.some((item) => isBrakeId(item.id))) void queryClient.invalidateQueries({ queryKey: statsKeys.live });
+  return change;
 }

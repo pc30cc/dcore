@@ -20,6 +20,7 @@ import {
   faceRejectLabels,
   intentionLabels,
   moderationReasonLabels,
+  pausedLabels,
   photoRejectLabels,
   reportReasonLabels,
   supportCategoryLabels,
@@ -134,6 +135,7 @@ function buildEntries(): TextEntry[] {
   out.push(...labelled('face.reject', 'reasons', faceRejectLabels, Object.keys(faceRejectLabels)));
   out.push(...labelled('text.reject', 'reasons', textRejectLabels, Object.keys(textRejectLabels)));
   out.push(...labelled('moderation.reason', 'reasons', moderationReasonLabels, Object.keys(moderationReasonLabels)));
+  out.push(...labelled('paused', 'general', pausedLabels, Object.keys(pausedLabels)));
   const order = new Map(appTextGroups.map((group, index) => [group, index]));
   return out.sort((a, b) => order.get(a.group)! - order.get(b.group)! || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

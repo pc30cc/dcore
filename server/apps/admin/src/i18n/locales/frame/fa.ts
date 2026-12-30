@@ -30,11 +30,14 @@ export const fa = {
 
   'search.kind.control': 'کنترل',
   'search.kind.person': 'آدم',
+  'search.brake.close': '{name} را ببند',
   'search.people': 'جست‌وجوی «{query}» میان آدم‌ها',
 
   // Words people use for a page besides its name: the search finds it by them.
   'search.page.today': 'داشبورد، خانه، صفحه‌ی اول، چه خبر',
   'search.page.control': 'تنظیمات، دکمه‌ها، تب‌ها، ترتیب، روشن کردن، خاموش کردن، کلیدها',
+  'search.page.control.brakes': 'ببند، بستن، تعطیل، تعمیر، متوقف، خراب شده، باز کن',
+  'search.page.control.changes': 'برگردان، برگشت، پشیمان، کی عوض کرد، چه کسی عوض کرد، تاریخچه، قبلی',
   'search.page.content.pictures': 'تصویرها، پوستر، عکس‌های اپ، بنر، بارگذاری',
   'search.page.content.i18n': 'متن‌ها، جمله‌ها، نوشته‌ها، ترجمه، اسم دکمه‌ها، کلمه‌ها',
   'search.page.app.appearance': 'رنگ، تم، قالب، تاریک، روشن، ظاهر',

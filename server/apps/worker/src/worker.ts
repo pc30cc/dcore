@@ -4,9 +4,11 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { WorkerConfig } from './config.js';
+import { deckSettingsOf } from './deck/settings.js';
 import { defaultQueues, type JobContext, type QueueDefinition } from './queues/index.js';
 import { createWorkerRedis } from './redis.js';
 import { ConfigAnnouncer, type ConfigAnnouncerOptions } from './ops/configAnnouncer.js';
+import { EndTidier } from './ops/ends.js';
 import { attachRunRecorder } from './ops/runs.js';
 import { WorkerProviders, type WorkerProvidersOptions } from './providers.js';
 import { createWorkerServices, type WorkerServices } from './services.js';
@@ -217,6 +219,12 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         })
       : null;
   announcer?.start();
+  // The run-time settings as this process judges them: what is closed, and what went back by itself since.
+  const settings = deckSettingsOf(services, shared, logger);
+  const ends = owned
+    ? new EndTidier({ pg: services.pg, redis: shared, keys: services.keys, settings, nextId: () => services.ids.nextId(), log: logger.child({ component: 'ends' }) })
+    : null;
+  ends?.start();
   // Alerts: once a minute here and in every API process; the lease holder checks, any process says kv_down. Its
   // database read has a pool of its own (one connection), so busy jobs never make it time out into a db_down.
   const alertPool = createAlertReadPool({
@@ -235,6 +243,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
     queuePrefix: config.queuePrefix,
     role: 'worker',
     readDb: async (nowMs) => alertDbReadsOf(await alertReads(alertPool, nowMs)),
+    brakes: async () => (await settings.get()).closed,
     log: logger.child({ component: 'alerts' }),
     ...options.alerts,
   });
@@ -274,6 +283,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
 
         // system
         await announcer?.stop();
+        await ends?.stop();
         await alerts.stop();
         await alertPool.end().catch(() => undefined);
 

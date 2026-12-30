@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useQueueKeys } from '../src/lib/queueKeys';
 import { setSingleKeys } from '../src/lib/singleKeys';
@@ -114,5 +114,20 @@ describe('the queue keys', () => {
     fireEvent.keyDown(window, { code: 'KeyR', key: 'r', repeat: true });
     expect(h.onApprove).toHaveBeenCalledTimes(1);
     expect(h.onReject).not.toHaveBeenCalled();
+  });
+
+  it('do what the page shows from the moment it shows it', () => {
+    const yes = vi.fn();
+    function Page({ there }: { there: boolean }) {
+      useQueueKeys({ onApprove: there ? yes : undefined });
+      // A hand as fast as the screen.
+      useLayoutEffect(() => {
+        if (there) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a' }));
+      }, [there]);
+      return null;
+    }
+    const { rerender } = render(<Page there={false} />);
+    rerender(<Page there />);
+    expect(yes).toHaveBeenCalledTimes(1);
   });
 });

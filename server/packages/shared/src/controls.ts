@@ -23,8 +23,8 @@ import type { AppConfigKey } from './appConfig.js';
  * deleting the account. No zod here: the panel's search reads this file.
  */
 
-/** The parts of the app the panel sorts its controls by. */
-export const controlScreens = ['home', 'discover', 'likes', 'chats', 'profile', 'signup', 'money', 'everywhere'] as const;
+/** The parts of the app the panel sorts its controls by; the brakes have a page of their own. */
+export const controlScreens = ['home', 'discover', 'likes', 'chats', 'profile', 'signup', 'money', 'everywhere', 'brakes'] as const;
 export type ControlScreen = (typeof controlScreens)[number];
 
 interface ControlBase {
@@ -43,6 +43,14 @@ interface ControlBase {
   readonly ask?: true;
   /** The switch it lies under: while that one is off, this one changes nothing. */
   readonly under?: string;
+  /** The server alone goes by it: it is no part of what the app reads in `controls`. */
+  readonly server?: true;
+  /**
+   * A brake: closed (that is, not on its own value) for a time that is chosen
+   * beforehand, written at once, and shown on every page of the panel while
+   * it is closed.
+   */
+  readonly brake?: true;
 }
 
 export interface SwitchControl extends ControlBase {
@@ -174,8 +182,8 @@ export const controls = {
   'discover.card_chips': { kind: 'number', screen: 'discover', takes: 'later', own: 3, min: 1, max: 3 },
 
   // ─── Calls and chats ─────────────────────────────────────────────────────
-  'calls.voice': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'audio' } },
-  'calls.video': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'video' } },
+  'calls.voice': { kind: 'switch', screen: 'chats', takes: 'now', own: true, brake: true, setting: { key: 'calls.enabled', at: 'audio' } },
+  'calls.video': { kind: 'switch', screen: 'chats', takes: 'now', own: true, brake: true, setting: { key: 'calls.enabled', at: 'video' } },
   /** After how many seconds the buttons of a video call leave the picture free. */
   'calls.video_buttons_seconds': { kind: 'number', screen: 'chats', takes: 'now', own: 4, min: 3, max: 15, under: 'calls.video' },
   /** The three messages to answer a ring with instead of picking up. */
@@ -250,6 +258,21 @@ export const controls = {
   'verify.home': { kind: 'switch', screen: 'home', takes: 'now', own: true, under: 'profile.face_check' },
   /** After how long it is offered there again, once it was sent away. */
   'verify.home_days': { kind: 'number', screen: 'home', takes: 'now', own: 7, min: 1, max: 60, under: 'verify.home' },
+  // ─── The brakes ──────────────────────────────────────────────────────────
+  /** The whole app: every phone shows a quiet page instead of it. */
+  'app.closed': { kind: 'switch', screen: 'brakes', takes: 'now', own: false, brake: true, setting: { key: 'app.maintenance', at: 'enabled' } },
+  /** New accounts. Whoever has one comes in as ever. */
+  'open.signups': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
+  /** New photos, profile videos and face clips. What is there stays. */
+  'open.uploads': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
+  /** Letters before a match. The matched write to each other as ever. */
+  'open.first_messages': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
+  /** Buying. What was paid for is always given. */
+  'open.sales': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
+  /** Campaigns: none starts, and one on its way stops before its next batch. */
+  'open.campaigns': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
+  /** Every push but messages, calls, support's answers and news of the account. */
+  'open.pushes': { kind: 'switch', screen: 'brakes', takes: 'now', own: true, brake: true, server: true },
 } as const satisfies Readonly<Record<string, ControlDefinition>>;
 
 export type ControlId = keyof typeof controls;
@@ -274,8 +297,27 @@ export function controlOfKey(key: string): ControlId | null {
   const id = key.startsWith(KEY) ? key.slice(KEY.length) : '';
   return isControlId(id) && !controlOf(id).setting ? id : null;
 }
-/** The controls the app reads in `controls`: those that are no part of another setting. */
-export const appControlIds = controlIds.filter((id) => controlOf(id).setting === undefined);
+/** The controls the app reads in `controls`: those that are no part of another setting, and that the server does not keep to itself. */
+export const appControlIds = controlIds.filter((id) => controlOf(id).setting === undefined && controlOf(id).server === undefined);
+
+/** The brakes, the whole app first: what the panel can stop in ten seconds. */
+export type BrakeId = { [Id in ControlId]: (typeof controls)[Id] extends { readonly brake: true } ? Id : never }[ControlId];
+export const brakeIds = ['app.closed', 'open.signups', 'open.uploads', 'open.first_messages', 'calls.voice', 'calls.video', 'open.sales', 'open.campaigns', 'open.pushes'] as const satisfies readonly BrakeId[];
+
+export function isBrakeId(id: string): id is BrakeId {
+  return (brakeIds as readonly string[]).includes(id);
+}
+
+const END_KEY = 'until.';
+/** The `app_config` row that says when a switch goes back to the app's own by itself (controlEnds.ts). */
+export function controlEndKey(id: ControlId): string {
+  return `${END_KEY}${id}`;
+}
+/** The switch such a row belongs to, if this build has it. */
+export function controlOfEndKey(key: string): ControlId | null {
+  const id = key.startsWith(END_KEY) ? key.slice(END_KEY.length) : '';
+  return isControlId(id) && controlOf(id).kind === 'switch' ? id : null;
+}
 
 /** What the app does with a control nobody touched; null: its own picture, its own sentences, no page elsewhere. */
 export function ownValue(id: ControlId): ControlValue | null {
@@ -292,6 +334,24 @@ export function ownValue(id: ControlId): ControlValue | null {
     case 'links':
       return null;
   }
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** Whether two values of a control say the same (the parts left out have no order of their own). */
+export function sameControl(a: ControlValue | null, b: ControlValue | null): boolean {
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && sameList(a, b);
+  if (isOrder(a) && isOrder(b)) return sameList(a.order, b.order) && sameList([...a.off].sort(), [...b.off].sort());
+  const [one, other] = [Object.entries(a), new Map(Object.entries(b))];
+  return one.length === other.size && one.every(([page, address]) => other.get(page) === address);
+}
+
+const isOrder = (value: object): value is OrderValue => 'order' in value && Array.isArray(value.order);
+
+/** Whether a brake is closed: it stands on something else than the app's own. */
+export function isClosed(id: BrakeId, values: ControlValues): boolean {
+  return values[id] !== ownValue(id);
 }
 
 /** Why a value cannot be a control's: the panel says it before the save, the API refuses it. */

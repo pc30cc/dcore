@@ -661,11 +661,11 @@ describe('the pages', () => {
  */
 const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
-  'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
-  'consentKind.', 'control.', 'controls.filter.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.', 'evidence.from.',
+  'banKind.', 'brakes.about.', 'brakes.for.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'changes.day.', 'changes.say.', 'changes.side.', 'changes.way.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
+  'consentKind.', 'control.', 'controls.filter.', 'controls.review.until.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.', 'evidence.from.',
   'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
-  'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.',
+  'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'moment.', 'permission.', 'permissionArea.',
   'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
   'report.event.', 'reportContext.', 'reportReason.', 'reports.view.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',

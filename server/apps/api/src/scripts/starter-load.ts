@@ -14,12 +14,11 @@
  * Exit codes: 0 done, 64 usage, 1 error.
  */
 import { createPool, insertAuditRows, withTransaction, type PoolClient } from '@app/db';
-import { createKeys } from '@app/shared/server';
+import { createKeys, publishConfigChange } from '@app/shared/server';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { AuditTrail } from '../admin/audit.js';
 import { addStarterCatalogue, addStarterTerms } from '../admin/starter.js';
-import { publishConfigChange } from '../services/cfg.js';
 
 function fail(message: string, code: number): never {
   process.stderr.write(`starter-load: ${message}\n`);

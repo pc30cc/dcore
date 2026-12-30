@@ -12,7 +12,7 @@ import { placeholders } from './locale.js';
  *   A sentence with a number has its words for any number there, and those for
  *   one under `app.<name>__one` where the language words them another way.
  * - `app.<store>.<name>`: the same resource in that store's build only; it wins over `app.<name>` there.
- * - `push.*`, `catalog.*`, `photo.reject.*`, `video.reject.*`, `face.reject.*`, `text.reject.*`, `moderation.reason.*`: the server's own texts.
+ * - `push.*`, `catalog.*`, `photo.reject.*`, `video.reject.*`, `face.reject.*`, `text.reject.*`, `moderation.reason.*`, `paused.*`: the server's own texts.
  */
 
 /** The groups the panel files texts under (app strings by their resource file, server texts by kind). */
@@ -70,7 +70,7 @@ export function parseTextKey(key: string): ParsedTextKey | null {
 }
 
 /** The namespaces of the server's own texts. */
-export const serverTextPrefixes = ['push.', 'catalog.', 'photo.reject.', 'video.reject.', 'face.reject.', 'text.reject.', 'moderation.reason.'] as const;
+export const serverTextPrefixes = ['push.', 'catalog.', 'photo.reject.', 'video.reject.', 'face.reject.', 'text.reject.', 'moderation.reason.', 'paused.'] as const;
 
 /**
  * Texts the panel never overrides: what people accept or rely on when they

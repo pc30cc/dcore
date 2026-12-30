@@ -28,6 +28,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { nextId } from '../auth/sessions.js';
 import { scrubbed } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
+import { refuseUploadWhileClosed } from '../services/brakes.js';
 import { sessionOf, requireScope, unauthorized, type AppSession } from '../services/session.js';
 import { drawFacePrompts, onlyWhileFaceCheckOn, verificationOf } from '../services/verification.js';
 import { meContextOf } from './me.js';
@@ -156,7 +157,8 @@ export const faceCheckRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       const session = sessionOf(app, request);
-      // A check is never started without a place to send its clip.
+      // A check is never started without a place to send its clip, nor while clips are not taken.
+      await refuseUploadWhileClosed(app, request, session.userId);
       media();
       const checkId = nextId(app);
       const prompts = drawFacePrompts();
@@ -192,6 +194,7 @@ export const faceCheckRoutes: FastifyPluginAsyncZod = async (app) => {
       const { checkId } = request.params;
       const { bytes } = request.body;
       if (bytes > FACE_CHECK_MAX_BYTES) throw tooLarge();
+      await refuseUploadWhileClosed(app, request, session.userId);
       const store = media();
       const until = await scrubbed(() => faceCheckSendUntil(app.pg, session.userId, checkId));
       const left = until === null ? 0 : Math.floor((until - Date.now()) / 1_000) - FACE_CHECK_UPLOAD_MARGIN_SECONDS;

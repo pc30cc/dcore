@@ -20,11 +20,13 @@ const STATUS_VARIANT: Readonly<Record<CampaignStatus, 'muted' | 'info' | 'warnin
   failed: 'destructive',
 };
 
-export function CampaignStatusBadge({ status, className }: { status: AdminCampaign['status']; className?: string }) {
+/** `hold`: a brake stopped it, which its state alone does not say. */
+export function CampaignStatusBadge({ status, hold, className }: { status: AdminCampaign['status']; hold?: AdminCampaign['hold']; className?: string }) {
   const { t } = useI18n();
+  const paused = hold === 'paused';
   return (
-    <Badge variant={STATUS_VARIANT[status]} dot className={className}>
-      {t(`campaignStatus.${status}`)}
+    <Badge variant={paused ? 'warning' : STATUS_VARIANT[status]} dot className={className}>
+      {t(paused ? 'campaignStatus.paused' : `campaignStatus.${status}`)}
     </Badge>
   );
 }

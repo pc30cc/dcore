@@ -77,9 +77,13 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   flag_exists: 'flags.error.keyTaken',
   announcement_locked: 'announcement.error.locked',
   too_many: 'announcement.error.tooMany',
+  brake_closed: 'campaign.error.brakeClosed',
 
   // app
   settings_changed: 'settings.conflict',
+  changed_since: 'changes.way.changed',
+  time_over: 'changes.way.over',
+  value_gone: 'changes.way.gone',
   brand_mismatch: 'brand.mismatch',
   storage_changed: 'storage.error.storage_changed',
   walk_running: 'storage.error.walk_running',

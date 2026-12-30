@@ -26,6 +26,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { nextId } from '../auth/sessions.js';
 import { scrubbed } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
+import { refuseUploadWhileClosed } from '../services/brakes.js';
 import { JobsUnavailableError } from '../services/jobs.js';
 import { ownVideoOf } from '../services/me.js';
 import { requireScope, sessionOf } from '../services/session.js';
@@ -120,6 +121,7 @@ export const profileVideoRoutes: FastifyPluginAsyncZod = async (app) => {
       const session = sessionOf(app, request);
       const setting = settings();
       if (!setting.enabled) throw switchedOff();
+      await refuseUploadWhileClosed(app, request, session.userId);
       const { bytes, durationMs } = request.body;
       const maxMs = profileVideoMaxMs(setting.maxSeconds);
       if (durationMs > maxMs) {

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Preferences } from '../src/components/layout/Preferences';
 import { Toaster } from '../src/components/layout/Toaster';
 import { I18nProvider } from '../src/i18n/I18nProvider';
@@ -112,6 +112,63 @@ describe('the toaster', () => {
     pick(messages.fa['language.label'], 'en');
     expect(document.documentElement.dir).toBe('ltr');
     expect(notices().map((text) => text.textContent)).toEqual([messages.en['common.saved']]);
+  });
+});
+
+describe('a notice that can be acted on', () => {
+  const seconds = (n: number) =>
+    act(() => {
+      vi.advanceTimersByTime(n * 1_000);
+    });
+  const shown = () => notices().map((text) => text.textContent);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stays eight seconds, twice as long as one that only says something', () => {
+    vi.useFakeTimers();
+    renderToaster();
+    act(() => showToast((t) => t('common.saved')));
+    act(() => showToast((t) => t('controls.published', { n: 1 }), 'success', undefined, { text: (t) => t('changes.back'), run: () => undefined }));
+    seconds(3.9);
+    expect(shown()).toEqual(['Saved.', '1 change is out.']);
+    seconds(0.2);
+    expect(shown()).toEqual(['1 change is out.']);
+    seconds(3.8);
+    expect(shown()).toEqual(['1 change is out.']);
+    seconds(0.2);
+    expect(shown()).toEqual([]);
+  });
+
+  it('waits while the pointer or the keyboard is on it, and has its time again after', () => {
+    vi.useFakeTimers();
+    renderToaster();
+    act(() => showToast((t) => t('controls.published', { n: 1 }), 'success', undefined, { text: (t) => t('changes.back'), run: () => undefined }));
+    const button = screen.getByRole('button', { name: 'Take back' });
+    const notice = button.parentElement!;
+    fireEvent.pointerEnter(notice);
+    seconds(60);
+    expect(shown()).toHaveLength(1);
+    // The pointer goes while the keyboard is still there.
+    act(() => button.focus());
+    fireEvent.pointerLeave(notice);
+    seconds(60);
+    expect(shown()).toHaveLength(1);
+    act(() => button.blur());
+    seconds(7.9);
+    expect(shown()).toHaveLength(1);
+    seconds(0.2);
+    expect(shown()).toEqual([]);
+  });
+
+  it('does its one thing once, and is gone with it', () => {
+    renderToaster();
+    const run = vi.fn();
+    act(() => showToast((t) => t('controls.published', { n: 1 }), 'success', undefined, { text: (t) => t('changes.back'), run }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take back' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual([]);
   });
 });
 

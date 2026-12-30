@@ -1,6 +1,7 @@
 import { Redis, ReplyError } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALERT_BRAKE_REMINDER_MS,
   ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
@@ -18,7 +19,9 @@ import {
   RESTORE_DRILL_LATE_MS,
   alertKinds,
   backupOutcome,
+  brakeIds,
   restoreDrillOutcome,
+  type ClosedBrake,
 } from '../../src/index.js';
 import {
   ALERT_CLEAR_AFTER_CHECKS,
@@ -34,6 +37,7 @@ import {
   alertDbReadsOf,
   appCrashVerdict,
   backupVerdict,
+  brakeStep,
   countNewCrash,
   createKeys,
   dbDownVerdict,
@@ -447,6 +451,45 @@ describe('a kind\'s step', () => {
   });
 });
 
+describe('the reminder of what is closed', () => {
+  const none = { remindedAt: null, closed: {} };
+  const sales = (untilMs: number | null, sinceMs: number | null = T0): ClosedBrake => ({ id: 'open.sales', untilMs, sinceMs, by: 1 });
+
+  it('is due an hour after the closing and every hour after that, and never says who', () => {
+    const start = brakeStep(none, [sales(null)], T0, false);
+    expect(start).toMatchObject({ remind: null, opened: [] });
+    expect(brakeStep(start.seen, [sales(null)], T0 + ALERT_BRAKE_REMINDER_MS - 1, false).remind).toBeNull();
+    const first = brakeStep(start.seen, [sales(null)], T0 + ALERT_BRAKE_REMINDER_MS, false);
+    expect(first.remind).toEqual({ kind: 'brake', closed: [{ id: 'open.sales', forMs: ALERT_BRAKE_REMINDER_MS, leftMs: null }] });
+    const told = { ...first.seen, remindedAt: T0 + HOUR };
+    expect(brakeStep(told, [sales(null)], T0 + 2 * HOUR - 1, false).remind).toBeNull();
+    expect(brakeStep(told, [sales(null)], T0 + 2 * HOUR, false).remind).not.toBeNull();
+  });
+
+  it('counts from when it was first seen closed where nobody noted the time', () => {
+    const start = brakeStep(none, [sales(null, null)], T0, false);
+    expect(brakeStep(start.seen, [sales(null, null)], T0 + HOUR - 1, false).remind).toBeNull();
+    expect(brakeStep(start.seen, [sales(null, null)], T0 + HOUR, false).remind).not.toBeNull();
+  });
+
+  it('says once what opened because its time was over, and nothing of what somebody opened', () => {
+    const { seen } = brakeStep(none, [sales(T0 + HOUR), { id: 'open.uploads', untilMs: null, sinceMs: T0, by: 1 }], T0, false);
+    expect(brakeStep(seen, [], T0 + HOUR, false).opened).toEqual(['open.sales']);
+    // Opened by hand, before its time.
+    expect(brakeStep(seen, [], T0 + HOUR - 1, false).opened).toEqual([]);
+    // Longer closed than it was to be.
+    expect(brakeStep(seen, [sales(T0 + 3 * HOUR)], T0 + HOUR, false).opened).toEqual([]);
+  });
+
+  it('is silent while muted, and does not catch up later', () => {
+    const { seen } = brakeStep(none, [sales(T0 + 2 * HOUR)], T0, false);
+    expect(brakeStep(seen, [sales(T0 + 2 * HOUR)], T0 + HOUR, true).remind).toBeNull();
+    const over = brakeStep(seen, [], T0 + 2 * HOUR, true);
+    expect(over.opened).toEqual([]);
+    expect(brakeStep(over.seen, [], T0 + 2 * HOUR + MIN, false).opened).toEqual([]);
+  });
+});
+
 // ─── The texts ────────────────────────────────────────────────────────────────
 
 describe('the alert texts', () => {
@@ -542,6 +585,34 @@ describe('the alert texts', () => {
     for (const locale of alertLocales) {
       const titles = new Set([alertMessage(locale, refusing(0.9), 'firing', T0).title, alertMessage(locale, 'kv_down', 'firing', T0).title]);
       expect(titles.size, locale).toBe(2);
+    }
+  });
+
+  it('name everything that is closed, each on a line of its own, with how long and until when', () => {
+    const closed = [
+      { id: 'open.signups' as const, forMs: 2 * HOUR + 5 * MIN, leftMs: 40 * MIN },
+      { id: 'open.sales' as const, forMs: HOUR, leftMs: null },
+    ];
+    const text = (locale: 'fa' | 'en' | 'tr') => alertText(locale, alertMessage(locale, { kind: 'brake', closed }, 'firing', T0)).split('\n');
+    expect(text('en')).toEqual([
+      'Alert: Part of the app is still closed',
+      'new sign-ups: closed for 2 h, opens by itself in 40 min',
+      'sales: closed for 60 min, until somebody opens it',
+      'Time: 14/12/2026, 10:00 UTC',
+    ]);
+    expect(text('fa')[1]).toBe('ثبت\u200cنام تازه: ۲ ساعت است که بسته است و ۴۰ دقیقه دیگر خودش باز می\u200cشود');
+    expect(text('tr')).toHaveLength(4);
+    expect(alertText('fa', alertMessage('fa', { kind: 'brake', opened: ['open.signups', 'open.sales'] }, 'cleared', T0)).split('\n')[0]).toBe('برطرف شد: ثبت\u200cنام تازه، فروش دوباره باز شد؛ زمانش تمام شده بود');
+    // A campaign that stopped stays so, and nobody was there to read it on the page.
+    const again = (id: (typeof brakeIds)[number]) => alertText('fa', alertMessage('fa', { kind: 'brake', opened: [id] }, 'cleared', T0)).split('\n')[0];
+    expect(again('open.campaigns')).toBe('برطرف شد: اعلان به مردم دوباره باز شد؛ زمانش تمام شده بود. اعلانی که ایستاده بود تا نگویید ادامه نمی\u200cدهد');
+    expect(again('open.pushes')).toMatch(/ادامه نمی\u200cدهد$/);
+    expect(again('open.sales')).not.toContain('ایستاده');
+    // All of them at once still fits a message.
+    for (const locale of alertLocales) {
+      const all = alertText(locale, alertMessage(locale, { kind: 'brake', closed: brakeIds.map((id) => ({ id, forMs: 30 * HOUR, leftMs: 9 * HOUR })) }, 'firing', T0));
+      expect(all.split('\n')).toHaveLength(brakeIds.length + 2);
+      expect(all.length).toBeLessThan(1_200);
     }
   });
 
@@ -817,6 +888,65 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(await minutes(a, 1)).toEqual([[]]);
     expect(texts(calls)).toEqual(['Alert: Partition upkeep is behind', 'Alert: Partition upkeep is behind', 'Resolved: Partition upkeep is behind']);
     expect((await a.status(clock)).kinds.find((k) => k.kind === 'partitions')!.state).toBe('fine');
+  });
+
+  it('reminds of what is closed every hour until somebody opens it, and says once when it opened by itself', async () => {
+    let closed: ClosedBrake[] | null = [{ id: 'open.signups', untilMs: T0 + 90 * MIN, sinceMs: T0, by: 4 }];
+    const { checker: a, calls } = checker({ brakes: () => closed });
+    const run = async (minute: number) => {
+      clock = T0 + minute * MIN;
+      await beat();
+      return (await a.tick()).sent;
+    };
+    expect(await run(0)).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'brake')).toMatchObject({ state: 'firing', since: new Date(T0).toISOString(), lastSentAt: null });
+    expect(await run(59)).toEqual([]);
+    expect(await run(60)).toEqual([{ kind: 'brake', state: 'firing', delivered: true }]);
+    expect(await run(61)).toEqual([]);
+    expect(String(calls[0]!.body['text'])).toContain('new sign-ups: closed for 60 min, opens by itself in 30 min');
+    // Nobody can say what is closed: nothing changes.
+    closed = null;
+    expect(await run(80)).toEqual([]);
+    closed = [];
+    expect(await run(90)).toEqual([{ kind: 'brake', state: 'cleared', delivered: true }]);
+    expect(texts(calls)[1]).toBe('Resolved: open again, the time was over: new sign-ups');
+    expect(await run(91)).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'brake')).toMatchObject({ state: 'fine', since: null, lastSentAt: new Date(T0 + 90 * MIN).toISOString() });
+
+    // The next one is opened by hand: not a word.
+    closed = [{ id: 'open.sales', untilMs: null, sinceMs: clock, by: 4 }];
+    expect(await run(92)).toEqual([]);
+    closed = [];
+    expect(await run(93)).toEqual([]);
+  });
+
+  it('says what opened by itself again on the next check when no channel took it, beside a reminder of the rest', async () => {
+    const sales: ClosedBrake = { id: 'open.sales', untilMs: null, sinceMs: T0, by: null };
+    let closed: ClosedBrake[] = [sales, { id: 'open.uploads', untilMs: T0 + HOUR, sinceMs: T0, by: null }];
+    let up = false;
+    const sentTexts: string[] = [];
+    const fetch: Fetch = (_url, init) => {
+      sentTexts.push((JSON.parse(init?.body as string) as { text: string }).text);
+      return Promise.resolve(new Response('{}', { status: up ? 200 : 502 }));
+    };
+    const { checker: a } = checker({ brakes: () => closed, fetch });
+    await a.tick();
+    closed = [sales];
+    clock = T0 + HOUR;
+    await beat();
+    expect((await a.tick()).sent).toEqual([
+      { kind: 'brake', state: 'cleared', delivered: false },
+      { kind: 'brake', state: 'firing', delivered: false },
+    ]);
+    up = true;
+    expect(await minutes(a, 2)).toEqual([
+      [
+        { kind: 'brake', state: 'cleared', delivered: true },
+        { kind: 'brake', state: 'firing', delivered: true },
+      ],
+      [],
+    ]);
+    expect(sentTexts.at(-1)).toContain('sales: closed for 61 min, until somebody opens it');
   });
 
   it('writes the clear in the language ALERT_LOCALE names', async () => {

@@ -328,20 +328,32 @@
 
 @layer base {
   :root {
-    /* What the panel's frame takes of the screen: the bar over a page, and on a phone the bar of places at its foot. */
-    --shell-head: 60px;
+    /*
+     * What the panel's frame takes of the screen: the bar over a page (`--shell-bar`), with the red line under it while
+     * something is closed (`--shell-head`), and on a phone the bar of places at its foot, with that line over it.
+     */
+    --shell-bar: 60px;
+    --shell-head: var(--shell-bar);
     --shell-foot: 0px;
+  }
+  @media (width >= 64rem) {
+    :root:has([data-slot='brake-strip']) {
+      --shell-head: calc(var(--shell-bar) + 2.75rem);
+    }
   }
   @media (width < 64rem) {
     :root:has([data-slot='phone-bar']) {
-      --shell-head: 52px;
+      --shell-bar: 52px;
       --shell-foot: 76px;
+    }
+    :root:has([data-slot='brake-strip']) {
+      --shell-foot: calc(76px + 3.5rem);
     }
     /* The keyboard is up: the bar of places steps aside, and what stands at the foot of the page comes down. */
     :root:has(:is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
       --shell-foot: 0px;
-      & [data-slot='phone-bar'] {
-        display: none;
+      & :is([data-slot='phone-bar'], [data-slot='brake-strip']) {
+        visibility: hidden;
       }
     }
   }
@@ -403,6 +415,13 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* What stands beside a long page and stays in view under the top bar stays clear of the red line under that too. */
+@media (width >= 64rem) {
+  :root:has([data-slot='brake-strip']) .lg\:top-20 {
+    top: calc(var(--shell-head) + 1.25rem);
   }
 }
 

@@ -1,3 +1,4 @@
+import { brakeIds } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { translate, type Translate } from '../src/i18n/translate';
 import { entriesOf, find, type Found } from '../src/lib/search';
@@ -43,6 +44,11 @@ const MEANT: readonly [string, readonly string[]][] = [
   ['لوگو', ['/app/brand']],
   ['سرور', ['/system/jobs', '/hosts']],
   ['حجاب', ['/moderation/photos']],
+  ['ببند', ['/control/brakes']],
+  ['تعطیل', ['/control/brakes']],
+  ['ترمز', ['/control/brakes']],
+  ['برگردان', ['/control/changes']],
+  ['کی عوض کرد', ['/control/changes']],
 ];
 
 describe('the search over the panel', () => {
@@ -80,6 +86,22 @@ describe('the search over the panel', () => {
   it('offers no control to someone who may not read them', () => {
     const only = find(entriesOf(places, inLocale('fa'), false), 'حافظ');
     expect(only.filter((it) => it.kind === 'control')).toEqual([]);
+  });
+
+  it('offers what can be closed as something to do, to who may, and leads where it asks for how long', () => {
+    const offered = (query: string, canClose = true) => find(entriesOf(places, inLocale('fa'), true, canClose), query).map((it) => (it.kind === 'control' ? it.to : it.kind === 'page' ? `/${it.section.path}` : it.kind));
+    // The thing by its name, and its closing first.
+    expect(offered('ثبت‌نام')[0]).toBe('/control/brakes?close=open.signups');
+    expect(offered('ثبت‌نام را ببند')[0]).toBe('/control/brakes?close=open.signups');
+    expect(offered('عکس').slice(0, NEAR)).toContain('/control/brakes?close=open.uploads');
+    expect(offered('فروش')).toContain('/control/brakes?close=open.sales');
+    // A word for all of them: their page first, then each.
+    const all = offered('ببند');
+    expect(all[0]).toBe('/control/brakes');
+    expect(brakeIds.filter((id) => all.includes(`/control/brakes?close=${id}`))).toEqual([...brakeIds]);
+    // Who only reads finds the rows, and nothing to press.
+    expect(offered('ثبت‌نام', false).filter((to) => to.includes('close='))).toEqual([]);
+    expect(offered('ثبت‌نام', false)).toContain('/control/brakes#open.signups');
   });
 
   it('says the words people use for every page, in every language', () => {

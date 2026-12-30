@@ -1,52 +1,56 @@
-import { controlIds, controlKey, readControls, type AuditEntry, type ControlId, type ControlValue } from '@app/shared';
-import { useQuery } from '@tanstack/react-query';
+import { isBrakeId, type AdminChange, type AdminChangePage, type AdminChangePart, type AdminChangeUndoResult, type AdminMe, type ControlId } from '@app/shared';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
-import { CONTROLS_KEY, sameControl } from './controls';
+import { queryClient } from './queries';
+import { can } from './session';
+import { statsKeys } from './stats';
 
 /**
- * What was changed in the control centre, from the record every write of it
- * leaves (`config.update`, with the setting before and after): read back as
- * the controls themselves, so each can be put back.
+ * What was changed in the app, by whom and when (`/v1/admin/changes`), and
+ * the way back. The server says of each part whether it can go back; what
+ * is refused all the same, because somebody was faster, is said with who
+ * and when, and the list is read again.
  */
 
-export interface ControlChange {
-  key: string;
-  id: ControlId;
-  before: ControlValue | null;
-  after: ControlValue | null;
-  at: string;
-  by: string | null;
-}
+export const CHANGES_KEY = ['changes'] as const;
+/** Enough for a week of an ordinary app on one page. */
+const PAGE = 30;
 
-/** As many records as fill a short list: one write may have changed settings that are not controls. */
-const RECORDS = 20;
+const read = (query: Record<string, string>, signal: AbortSignal) => apiRequest<AdminChangePage>(`/v1/admin/changes?${new URLSearchParams(query).toString()}`, { signal });
 
-/** The controls one record changed; a record of another setting names none. */
-export function changesIn({ id: record, detail, at, admin }: Pick<AuditEntry, 'id' | 'detail' | 'at' | 'admin'>): ControlChange[] {
-  const key = detail?.key;
-  if (typeof key !== 'string') return [];
-  const ids = controlIds.filter((id) => controlKey(id) === key);
-  if (ids.length === 0) return [];
-  const said = (value: unknown) => readControls(value === null || value === undefined ? {} : { [key]: value }, ids).values;
-  const before = said(detail?.before);
-  const after = said(detail?.after);
-  return ids.filter((id) => !sameControl(before[id], after[id])).map((id) => ({ key: `${record}-${id}`, id, before: before[id], after: after[id], at, by: admin?.displayName ?? null }));
-}
-
-/** The newest changes of controls (`audit.read`). Under the controls' own key, so publishing reads them again. */
-export function useLastChanges(enabled: boolean, count: number) {
-  return useQuery({
-    queryKey: [...CONTROLS_KEY, 'changes'],
-    enabled,
-    queryFn: async ({ signal }) => {
-      const { items } = await apiRequest<{ items: AuditEntry[] }>(`/v1/admin/audit?action=config.update&limit=${RECORDS}`, { signal });
-      return items.flatMap(changesIn);
-    },
-    select: (changes) => changes.slice(0, count),
+/** The whole history, newest first, a page at a time. */
+export function useChanges() {
+  return useInfiniteQuery({
+    queryKey: [...CHANGES_KEY, 'all'],
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminChangePage) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => read({ limit: String(PAGE), ...(pageParam && { cursor: pageParam }) }, signal),
   });
 }
 
-/** Whether a change can be put back with one press: the control still says what it was changed to. */
-export function canGoBack(change: ControlChange, now: ControlValue | null): boolean {
-  return sameControl(change.after, now) && !sameControl(change.before, now);
+/** The newest few, for a card. */
+export function useLastChanges(count: number) {
+  return useQuery({
+    queryKey: [...CHANGES_KEY, 'last', count],
+    queryFn: async ({ signal }) => (await read({ limit: String(count) }, signal)).items,
+  });
+}
+
+/** Whether this admin may take a part back now: it can go back, and what it changes is theirs to change. */
+export function mayGoBack(me: AdminMe | null, part: AdminChangePart): boolean {
+  return part.back === 'yes' && part.write !== null && can(me, part.write);
+}
+
+/** Takes parts of a change back, all or none; answers the change that did it, which can be taken back too. */
+export async function undoChange(id: string, ids: readonly ControlId[]): Promise<AdminChange> {
+  try {
+    const { change } = await apiRequest<AdminChangeUndoResult>(`/v1/admin/changes/${id}/undo`, { method: 'POST', body: { ids } });
+    // Every page that shows one of the settings reads it again, and the bar on every page what is closed.
+    void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'app' || queryKey[0] === 'content' });
+    if (ids.some(isBrakeId)) void queryClient.invalidateQueries({ queryKey: statsKeys.live });
+    return change;
+  } finally {
+    // Refused or not, the list says something else now.
+    void queryClient.invalidateQueries({ queryKey: CHANGES_KEY });
+  }
 }

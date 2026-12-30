@@ -93,6 +93,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let termsEditor: AdminSession;
   /** The profile video and face check decisions' own session: the superadmin's requests per minute are spent by the rest. */
   let videoEditor: AdminSession;
+  /** The brakes' and the history's own admin, for the same reason. */
+  let brakeEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -119,6 +121,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     reviewEditor = await adminAs(h, 'superadmin');
     termsEditor = await adminAs(h, 'moderator');
     videoEditor = await adminAs(h, 'moderator');
+    brakeEditor = await adminAs(h, 'admin');
     await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
     await installTableDigest(db);
   }, 120_000);
@@ -300,8 +303,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     return published.json<{ article: { id: string; rev: number } }>().article;
   }
 
-  async function campaign(): Promise<{ id: string; rev: number }> {
-    const res = await send('POST', '/v1/admin/campaigns', {
+  async function campaign(editor = superadmin): Promise<{ id: string; rev: number }> {
+    const res = await as(editor, 'POST', '/v1/admin/campaigns', {
       name: unique('Guard campaign '),
       message: { en: { title: 'Hello', body: 'Come back' } },
       timing: { mode: 'now' },
@@ -800,6 +803,16 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       },
       unchanged: async () => ({ due: await h.redis.zrange(`${h.prefix}cmp:due`, '0', '-1', 'WITHSCORES'), cancelled: await h.redis.keys(`${h.prefix}cmp:*:x`) }),
     },
+    'POST /v1/admin/campaigns/{id}/resume': {
+      actions: ['campaign.resume'],
+      prepare: async () => {
+        const c = await campaign(brakeEditor);
+        const res = await as(brakeEditor, 'POST', `/v1/admin/campaigns/${c.id}/schedule`, { baseRev: c.rev })();
+        await h.redis.hset(h.app.keys.campaignHold(), c.id, 'paused');
+        return as(brakeEditor, 'POST', `/v1/admin/campaigns/${c.id}/resume`, { baseRev: res.json<{ campaign: { rev: number } }>().campaign.rev });
+      },
+      unchanged: () => h.redis.hgetall(h.app.keys.campaignHold()),
+    },
     'POST /v1/admin/campaigns/{id}/test': {
       actions: ['campaign.test'],
       prepare: async () => {
@@ -1007,6 +1020,35 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         const first = read.items.find((item) => item.id === 'tabs.first')!;
         return as(bulkEditor, 'PUT', '/v1/admin/controls', { changes: [{ id: first.id, value: first.value === 'home' ? 'discover' : 'home', baseVersion: first.version }] });
       },
+    },
+    'POST /v1/admin/controls/mend': {
+      actions: ['config.update'],
+      prepare: async () => {
+        await db.sql.query(`INSERT INTO app_config (key, value) VALUES ('control.tabs.order', '"none of these"') ON CONFLICT (key) DO NOTHING`);
+        return as(brakeEditor, 'POST', '/v1/admin/controls/mend', { ids: ['tabs.order'] });
+      },
+      unchanged: () => h.redis.get(h.app.keys.configVersion()),
+    },
+    'POST /v1/admin/brakes/close': {
+      actions: ['config.update'],
+      prepare: async () => as(brakeEditor, 'POST', '/v1/admin/brakes/close', { ids: ['open.first_messages'], for: 'hour' }),
+      unchanged: () => h.redis.get(h.app.keys.configVersion()),
+    },
+    'POST /v1/admin/brakes/open': {
+      actions: ['config.update'],
+      prepare: async () => {
+        await as(brakeEditor, 'POST', '/v1/admin/brakes/close', { ids: ['open.first_messages'], for: 'open' })();
+        return as(brakeEditor, 'POST', '/v1/admin/brakes/open', { ids: ['open.first_messages'] });
+      },
+      unchanged: () => h.redis.get(h.app.keys.configVersion()),
+    },
+    'POST /v1/admin/changes/{id}/undo': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const closed = await as(brakeEditor, 'POST', '/v1/admin/brakes/close', { ids: ['open.campaigns'], for: 'three_hours' })();
+        return as(brakeEditor, 'POST', `/v1/admin/changes/${closed.json<{ change: string }>().change}/undo`, { ids: ['open.campaigns'] });
+      },
+      unchanged: () => h.redis.get(h.app.keys.configVersion()),
     },
     'PUT /v1/admin/config/{key}': {
       actions: ['config.update'],

@@ -1,8 +1,9 @@
-import { ownValue, statsAddDays, type AdminStatsLive, type AuditEntry } from '@app/shared';
+import { statsAddDays, type AdminChange, type AdminStatsLive } from '@app/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropDraft } from '../src/lib/controls';
 import { statsRange } from '../src/lib/stats';
+import { changeOf, partOf } from './brakeFixtures';
 import { controlItem, controlsApi } from './controlFixtures';
 import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { signInRole } from './roles';
@@ -15,17 +16,10 @@ import { live, liveWaiting, series, statsHandlers } from './statsFixtures';
  * light. Each part only for an admin who may read it.
  */
 
-const RECORD: AuditEntry = {
-  id: '71',
-  at: '2026-11-26T08:00:00.000Z',
-  admin: { id: '1', displayName: 'Mina' },
-  action: 'config.update',
-  targetType: 'config',
-  targetRef: null,
-  ip: null,
-  detail: { key: 'chat.nudge', before: null, after: { enabled: false, afterHours: 24 } },
-};
-const records = (items: AuditEntry[] = []) => ({ 'GET /v1/admin/audit': () => ({ items, nextCursor: null }) });
+const NUDGE = 'Reminder of a message left unanswered';
+/** Somebody switched that reminder off. */
+const CHANGE = changeOf('71', [partOf('chat.nudge')]);
+const records = (items: AdminChange[] = []) => ({ 'GET /v1/admin/changes': () => ({ items, nextCursor: null }) });
 
 /** The day the statistics end on, whenever the test runs. */
 const yesterday = () => statsRange(14).to;
@@ -227,40 +221,88 @@ describe('the switches at hand', () => {
     await screen.findByRole('region', { name: 'Online now' });
     expect(screen.queryByRole('heading', { name: 'At hand' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Last changes' })).toBeNull();
-    expect(api.calls.filter((call) => /controls|audit/.test(call.path))).toHaveLength(0);
+    expect(api.calls.filter((call) => /controls|changes|audit/.test(call.path))).toHaveLength(0);
   });
 });
 
 describe('the last changes', () => {
-  it('say what became what, when and by whom, and put a change back through the same review', async () => {
-    const api = controlsApi({ 'chat.nudge': controlItem('chat.nudge', { value: false, changed: true, version: 'v7' }) }, undefined, { ...statsHandlers, ...records([RECORD]) });
+  it('say what became what, when and by whom, and go back with one press', async () => {
+    const back = changeOf('72', [partOf('chat.nudge', { before: false, after: true })], { undoes: '71' });
+    const api = controlsApi({ 'chat.nudge': controlItem('chat.nudge', { value: false, changed: true, version: 'v7' }) }, undefined, {
+      ...statsHandlers,
+      ...records([CHANGE]),
+      'POST /v1/admin/changes/71/undo': () => ({ change: back }),
+    });
     renderPanel('/', api);
     const list = await card('Last changes');
-    const row = within((await list.findByText('Reminder of a message left unanswered')).closest('li')!);
-    expect(row.getByText(/Mina/)).toBeTruthy();
-    fireEvent.click(row.getByRole('button', { name: 'Put Reminder of a message left unanswered back' }));
-    // Nothing is written before the look.
-    const dialog = within(await screen.findByRole('dialog', { name: 'Have a look before it goes out' }));
+    expect(list.getByRole('link', { name: 'All changes' }).getAttribute('href')).toBe('/control/changes');
+    const row = (await list.findByText(`Switched off: ${NUDGE}`)).closest('li')!;
+    expect(row.textContent).toContain('Mina');
+    expect(row.textContent).toContain('OnOff');
+    const { length } = api.of('GET /v1/admin/changes');
+    fireEvent.click(within(row).getByRole('button', { name: `Take back: Switched off: ${NUDGE}` }));
+    await waitFor(() => expect(screen.getByRole('status', { name: '' }).textContent).toContain(`Taken back: ${NUDGE}.`));
+    expect(api.of('POST /v1/admin/changes/71/undo').map((call) => call.body)).toEqual([{ ids: ['chat.nudge'] }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The list and the switches are read again after it.
+    await waitFor(() => expect(api.of('GET /v1/admin/changes').length).toBeGreaterThan(length));
     expect(api.sent()).toEqual([]);
-    fireEvent.click(dialog.getByRole('button', { name: /^Publish/ }));
-    // It said the app's own value before, so it is given back to the app: no value of the panel's stays.
-    expect(ownValue('chat.nudge')).toBe(true);
-    await waitFor(() => expect(api.sent()).toEqual([[{ id: 'chat.nudge', value: null, baseVersion: 'v7' }]]));
-    // Read again after it.
-    await waitFor(() => expect(api.of('GET /v1/admin/audit').length).toBeGreaterThan(1));
   });
 
-  it('offer no way back once something newer came after', async () => {
-    const api = controlsApi({}, undefined, { ...statsHandlers, ...records([RECORD]) });
+  it('offer no way back once something newer came after, or where another page holds it', async () => {
+    const api = controlsApi({}, undefined, { ...statsHandlers, ...records([changeOf('71', [partOf('chat.nudge', { back: 'changed' })]), changeOf('70', [], { kind: 'plans' })]) });
     renderPanel('/', api);
     const list = await card('Last changes');
-    expect(await list.findByText('Reminder of a message left unanswered')).toBeTruthy();
-    expect(list.queryByRole('button', { name: /^Put/ })).toBeNull();
+    expect(await list.findByText(`Switched off: ${NUDGE}`)).toBeTruthy();
+    expect(list.queryByRole('button')).toBeNull();
+    expect(list.getByRole('link', { name: 'Look at Plans' }).getAttribute('href')).toBe('/revenue/plans');
   });
 
   it('say when there are none', async () => {
     renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records() }));
-    expect(await (await card('Last changes')).findByText('Nothing changed yet')).toBeTruthy();
+    expect(await (await card('Last changes')).findByText('Nothing was changed yet')).toBeTruthy();
+  });
+});
+
+describe('something broke', () => {
+  it('is one press away from the brakes', async () => {
+    renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records() }));
+    const hand = await card('At hand');
+    expect(hand.getByRole('link', { name: 'Something broke? The brakes' }).getAttribute('href')).toBe('/control/brakes');
+  });
+
+  it('says that a stored value cannot be read, closes nothing by it, and puts the app’s own back', async () => {
+    let unread: AdminStatsLive['unread'] = ['open.sales'];
+    const api = controlsApi({}, undefined, {
+      ...statsHandlers,
+      ...records(),
+      'GET /v1/admin/stats/live': () => live({ unread }),
+      'POST /v1/admin/controls/mend': () => {
+        unread = undefined;
+        return { items: [], change: '73' };
+      },
+    });
+    renderPanel('/', api);
+    const row = (await screen.findByText(/“Sales”/)).closest<HTMLElement>('[role="status"]')!;
+    expect(row.textContent).toBe('What was saved for “Sales” cannot be read. Until it is mended, the app’s own counts.Back to the app’s own');
+    expect(document.querySelector('[data-slot="brake-strip"]')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Back to the app’s own' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/controls/mend').map((call) => call.body)).toEqual([{ ids: ['open.sales'] }]));
+    await waitFor(() => expect(screen.queryByText(/cannot be read/)).toBeNull());
+  });
+
+  it('says so without a hand on it to who only reads the settings, and not at all to anyone else', async () => {
+    const answers = { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ unread: ['open.sales'] }) };
+    signInAs(adminWith(['dashboard.read', 'config.read'], ['viewer']));
+    const view = renderPanel('/', controlsApi({}, undefined, answers));
+    expect(await screen.findByText(/cannot be read/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to the app’s own' })).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInRole('analyst');
+    renderPanel('/', fakeApi(answers));
+    await screen.findByRole('region', { name: 'Online now' });
+    expect(screen.queryByText(/cannot be read/)).toBeNull();
   });
 });
 

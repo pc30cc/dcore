@@ -26,7 +26,8 @@ describe.skipIf(!hasInfrastructure)('configuration', () => {
     expect(statements(first)).toBe(0);
     expect(first.headers['cache-control']).toBe('public, max-age=300');
     const etag = String(first.headers.etag);
-    expect(etag).toMatch(/^"c\d+-[A-Za-z0-9_-]{16}"$/);
+    // Of what it says and not of its version: a save that changes nothing here costs no phone a download.
+    expect(etag).toMatch(/^"c-[A-Za-z0-9_-]{16}"$/);
     const doc = configSchema.strict().parse(first.json());
     expect(doc.auth).toEqual({ otpLength: 6, methods: ['phone'] });
     expect(doc.legal.versions).toEqual({ terms: 1, privacy: 1, guidelines: 1 });

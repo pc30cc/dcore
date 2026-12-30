@@ -30,11 +30,14 @@ export const en = {
 
   'search.kind.control': 'Control',
   'search.kind.person': 'Person',
+  'search.brake.close': 'Close: {name}',
   'search.people': 'Look for “{query}” among the people',
 
   // Words people use for a page besides its name: the search finds it by them.
   'search.page.today': 'dashboard, home, what waits, start',
   'search.page.control': 'settings, switches, buttons, tabs, order, turn on, turn off',
+  'search.page.control.brakes': 'brake, close, shut, stop, pause, maintenance, broken, open again',
+  'search.page.control.changes': 'undo, take back, put back, who changed it, history, before',
   'search.page.content.pictures': 'photos of the app, poster, images, upload',
   'search.page.content.i18n': 'words, wording, sentences, translation, labels',
   'search.page.app.appearance': 'colours, theme, look, dark, light, template',

@@ -95,6 +95,15 @@ export const storeProductsSchema = z.object({
    * they give and cost. A client never starts a purchase from it.
    */
   preview: z.object(catalogueParts).optional(),
+  /**
+   * The team closed selling for a while: nothing is on sale and nothing is
+   * shown ahead. What was paid for is still taken and given, and what was
+   * bought before comes back. `message` says so to the person; `until`: when
+   * it opens again by itself (absent: nobody said when).
+   */
+  paused: z.literal(true).optional(),
+  message: z.string().min(1).optional(),
+  until: timeSchema.optional(),
 });
 export type StoreProducts = z.infer<typeof storeProductsSchema>;
 

@@ -74,6 +74,7 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   store_ack: 'jobs.alerts.kind.store_ack',
   partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
   app_crash: 'jobs.alerts.kind.app_crash',
+  brake: 'jobs.alerts.kind.brake',
 };
 
 const MINUTE_MS = 60_000;
@@ -141,6 +142,8 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
     }
     case 'app_crash':
       return t('jobs.alerts.line.app_crash', { count: ALERT_CRASH_LINE });
+    case 'brake':
+      return t('jobs.alerts.line.brake');
     default:
       return '';
   }

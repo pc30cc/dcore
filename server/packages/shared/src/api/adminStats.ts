@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { appStoreSchema } from '../codes.js';
 import { providerHealthNames, signupStageKeys, statsInstallSources, statsSeriesMetrics } from '../stats.js';
 import { adminIdSchema } from './admin.js';
+import { brakeIdSchema, controlIdSchema } from './adminControls.js';
 import { countrySchema, dateSchema, timeSchema } from './common.js';
 import { adminStorageLiveSchema } from './adminStorage.js';
 
@@ -141,6 +142,10 @@ export const adminStatsLiveSchema = z.object({
   revenueToday: z.array(z.object({ currency: currencySchema, amountMicros: microsSchema, estimated: z.boolean() })).optional(),
   /** Only for the owner: pending storage deletes past a day, the deployment store's notices and recent storage changes. */
   storage: adminStorageLiveSchema.optional(),
+  /** What a brake holds closed now, and until when (null: until somebody opens it): the strip on every page. */
+  closed: z.array(z.object({ id: brakeIdSchema, until: timeSchema.nullable() })).optional(),
+  /** Controls that stand on the app's own because what is stored for them cannot be read. */
+  unread: z.array(controlIdSchema).optional(),
 });
 export type AdminStatsLive = z.infer<typeof adminStatsLiveSchema>;
 

@@ -116,6 +116,8 @@ export const places: readonly Place[] = [
     SlidersVertical,
     [
       'control',
+      'control/brakes',
+      'control/changes',
       // What the app looks like and says.
       'content/pictures',
       'content/i18n',

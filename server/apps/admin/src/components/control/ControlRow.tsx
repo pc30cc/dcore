@@ -1,13 +1,15 @@
 import { controlOf, controlProblem, shownParts, type AdminControl, type ControlId, type ControlValue, type ControlValues, type LinksValue, type OrderValue } from '@app/shared';
-import { ArrowRight, Lock, RotateCcw } from 'lucide-react';
+import { ArrowRight, Hourglass, Lock, RotateCcw } from 'lucide-react';
 import { lazy, Suspense, useId } from 'react';
 import { PictureField } from '@/components/form/PictureField';
 import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
+import { useNow } from '@/lib/clock';
 import { drafted, isOwn, switchedOffAbove, type ControlDraft } from '@/lib/controls';
 import { formatDateTime } from '@/lib/format';
+import { momentText } from '@/lib/moments';
 import { cn } from '@/lib/utils';
 import { controlIcons } from './icons';
 import { LinksPart } from './LinksPart';
@@ -57,6 +59,7 @@ export function ControlRow({
   const changed = draft.has(id);
   const above = switchedOffAbove(id, values);
   const problem = value === null ? null : controlProblem(id, value);
+  const nowMs = useNow(false);
   const Icon = controlIcons[id];
   const titleId = `${baseId}-title`;
   const handId = `${baseId}-hand`;
@@ -132,6 +135,12 @@ export function ControlRow({
         {problem !== null && !locked && (
           <p role="status" className="text-[0.8125rem] leading-[1.7] font-medium text-destructive">
             {problemWords(t, locale, id, problem)}
+          </p>
+        )}
+        {!changed && item.until && (
+          <p className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-[1.7] font-medium text-warning">
+            <Hourglass className="size-3.5 shrink-0" aria-hidden="true" />
+            {t('controls.until', { time: momentText(t, Date.parse(item.until), nowMs, locale) })}
           </p>
         )}
         {!compact && !changed && item.changed && item.updatedAt !== null && item.updatedBy !== null && (

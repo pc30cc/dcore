@@ -145,8 +145,12 @@ export const campaignTimingSchema = z.discriminatedUnion('mode', [
 ]);
 export type CampaignTiming = z.infer<typeof campaignTimingSchema>;
 
-/** Why a scheduled campaign has not started yet although its time came. */
-export const campaignHoldSchema = z.enum(['busy', 'daily_limit', 'memory']);
+/**
+ * Why a scheduled campaign has not started yet although its time came.
+ * `paused` (a campaign on its way too): a brake stopped it, and it goes on
+ * only when somebody says so on its page, never because the brake opened.
+ */
+export const campaignHoldSchema = z.enum(['busy', 'daily_limit', 'memory', 'paused']);
 export type CampaignHold = z.infer<typeof campaignHoldSchema>;
 
 export const campaignResultsSchema = z.object({
@@ -210,6 +214,8 @@ export const adminCampaignSummarySchema = z.object({
   /** A local-time campaign's own date and wall time (each person's zone): `startsAt` is that time at UTC+14. */
   local: z.object({ date: dateSchema, time: wallTimeSchema }).optional(),
   updatedAt: timeSchema,
+  /** `paused` only: a brake stopped it, and it waits for somebody. */
+  hold: campaignHoldSchema.extract(['paused']).optional(),
   results: z.object({ sent: count, opened: count }).nullable(),
 });
 export type AdminCampaignSummary = z.infer<typeof adminCampaignSummarySchema>;

@@ -6,6 +6,7 @@ import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
 import { OPENER_IDEAS_COUNT, OPENER_MAX, openerSwitchSchema } from '../opener.js';
 import { POEMS_DEFAULT } from '../poems.js';
+import { pausedParts } from '../problem.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
 import { configSeasonsSchema } from '../seasons.js';
@@ -184,7 +185,15 @@ export const configSchema = z.object({
   planNames: z.record(z.string(), z.string()),
   /** Version codes of the store in the query: below `required` the app cannot be used. */
   minVersion: z.object({ required: z.number().int().nonnegative(), recommended: z.number().int().nonnegative() }),
-  maintenance: z.object({ enabled: z.boolean(), message: z.string().optional() }),
+  /** `until`: when the app opens again by itself, so that a closed page can say it and open; absent: nobody said when. */
+  maintenance: z.object({ enabled: z.boolean(), message: z.string().optional(), until: timeSchema.optional() }),
+  /**
+   * What the team closed for a while: the sentence for it (absent: the app
+   * has its own) and the moment it opens again by itself (absent: nobody
+   * said when). Absent: nothing is closed. The routes refuse it with
+   * `paused` whatever a copy of this document says.
+   */
+  paused: z.array(z.object({ part: z.enum(pausedParts), text: z.string().min(1).optional(), until: timeSchema.optional() })).optional(),
   auth: z.object({
     otpLength: z.number().int().min(4).max(8),
     methods: z.array(z.enum(['phone', 'google'])).min(1),
