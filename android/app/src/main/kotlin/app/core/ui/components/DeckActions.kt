@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -94,9 +93,10 @@ fun DeckActions(
     clear: Boolean = false,
     liked: Int = 0,
 ) {
+    val strength by animateFloatAsState(if (enabled) 1f else DISABLED_ALPHA, tween(Motion.MEDIUM_MS), label = "enabled")
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            modifier = modifier.fillMaxWidth().padding(horizontal = Space.gutter).alpha(if (enabled) 1f else DISABLED_ALPHA),
+            modifier = modifier.fillMaxWidth().padding(horizontal = Space.gutter).graphicsLayer { alpha = strength },
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -111,7 +111,7 @@ private const val DISABLED_ALPHA = 0.45f
 
 /**
  * One deck action at its size: a round lens of liquid glass
- * ([liquidGlass]) over the photo ([clear]). Pass is clear, the message in
+ * ([liquidGlass]) over the photo ([clear]). Pass is smoked, the message in
  * the brand's violet, like in the heart's own gradient (`--like-fill`); all
  * three let the photo glow through and keep white icons. Off the photo
  * they turn solid: pass and super like on `--act-fill` with their own
@@ -163,6 +163,7 @@ fun DeckActionButton(
         DeckAction.Message -> SolidColor(c.iconGrad1)
         else -> null
     }
+    val smoked = if (action == DeckAction.SuperLike) ActionLayout.smokedForGold else ActionLayout.smoked
     val glass = if (lit != null) {
         LiquidStyle(
             fill = lit,
@@ -176,8 +177,8 @@ fun DeckActionButton(
         )
     } else {
         LiquidStyle(
-            fill = lerp(Color.White.copy(alpha = 0.12f), if (c.actFill.alpha < 1f) c.surface3 else c.actFill, solid),
-            solid = lerp(Color(0x7A100E16), if (c.actFill.alpha < 1f) c.surface3 else c.actFill, solid),
+            fill = lerp(smoked, if (c.actFill.alpha < 1f) c.surface3 else c.actFill, solid),
+            solid = lerp(smoked, if (c.actFill.alpha < 1f) c.surface3 else c.actFill, solid),
             blur = DeckGlass.blur,
             bend = DeckGlass.bend,
             strength = DeckGlass.strength,
@@ -336,6 +337,10 @@ private object ActionLayout {
 
     /** How much of the message's and the like's colour lies over the photo. */
     const val LIT = 0.82f
+
+    /** Over the photo under the pass and the super like: the white cross and the gold star read on a white wall too (3:1). */
+    val smoked = Color(0x75100E16)
+    val smokedForGold = Color(0x90100E16)
 
     /** Under the finger; chosen by a drag; while another one is. */
     const val SQUASH = 0.82f
