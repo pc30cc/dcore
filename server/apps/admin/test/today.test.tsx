@@ -264,6 +264,48 @@ describe('the last changes', () => {
   });
 });
 
+describe('something broke', () => {
+  it('is one press away from the brakes', async () => {
+    renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records() }));
+    const hand = await card('At hand');
+    expect(hand.getByRole('link', { name: 'Something broke? The brakes' }).getAttribute('href')).toBe('/control/brakes');
+  });
+
+  it('says that a stored value cannot be read, closes nothing by it, and puts the app’s own back', async () => {
+    let unread: AdminStatsLive['unread'] = ['open.sales'];
+    const api = controlsApi({}, undefined, {
+      ...statsHandlers,
+      ...records(),
+      'GET /v1/admin/stats/live': () => live({ unread }),
+      'POST /v1/admin/controls/mend': () => {
+        unread = undefined;
+        return { items: [], change: '73' };
+      },
+    });
+    renderPanel('/', api);
+    const row = (await screen.findByText(/“Sales”/)).closest<HTMLElement>('[role="status"]')!;
+    expect(row.textContent).toBe('What was saved for “Sales” cannot be read. Until it is mended, the app’s own counts.Back to the app’s own');
+    expect(document.querySelector('[data-slot="brake-strip"]')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Back to the app’s own' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/controls/mend').map((call) => call.body)).toEqual([{ ids: ['open.sales'] }]));
+    await waitFor(() => expect(screen.queryByText(/cannot be read/)).toBeNull());
+  });
+
+  it('says so without a hand on it to who only reads the settings, and not at all to anyone else', async () => {
+    const answers = { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ unread: ['open.sales'] }) };
+    signInAs(adminWith(['dashboard.read', 'config.read'], ['viewer']));
+    const view = renderPanel('/', controlsApi({}, undefined, answers));
+    expect(await screen.findByText(/cannot be read/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to the app’s own' })).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInRole('analyst');
+    renderPanel('/', fakeApi(answers));
+    await screen.findByRole('region', { name: 'Online now' });
+    expect(screen.queryByText(/cannot be read/)).toBeNull();
+  });
+});
+
 describe('the server’s line', () => {
   it('says what each part does, and leads to its page only for who reads it', async () => {
     const view = renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records() }));

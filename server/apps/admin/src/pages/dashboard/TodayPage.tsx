@@ -1,4 +1,4 @@
-import type { Locale } from '@app/shared';
+import type { ControlId, Locale } from '@app/shared';
 import { ChevronRight, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -21,6 +21,7 @@ import { HealthLine } from './today/HealthLine';
 import { LastChangesCard } from './today/LastChangesCard';
 import { OnlineHero } from './today/OnlineHero';
 import { tasksOf, workPagesOf, type Task } from './today/tasks';
+import { UnreadRows } from './today/UnreadRows';
 import { WaitingCard } from './today/WaitingCard';
 
 /** The admin's own day («چهارشنبه، ۹ دی»). */
@@ -52,6 +53,10 @@ export function TodayPage() {
   const work = useMemo(() => workPagesOf(placesOf(me)), [me]);
   const tasks = tasksOf(data, work, t, locale);
   const waiting = items.filter((item) => draft.has(item.id)).length;
+  const mayMend = (id: ControlId) => {
+    const write = items.find((item) => item.id === id)?.write ?? 'config.write';
+    return can(me, write);
+  };
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
@@ -74,6 +79,7 @@ export function TodayPage() {
         <LoadError error={live.error} onRetry={() => void live.refetch()} />
       ) : (
         <>
+          {seesControls && data.unread && data.unread.length > 0 && <UnreadRows ids={data.unread} may={mayMend} />}
           <div className={cn('grid grid-cols-1 gap-4 sm:gap-5', work.size > 1 && 'xl:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]')}>
             {/* On a phone, and for who has one kind of work, that comes first; beside each other the picture opens the page. */}
             {work.size > 0 && <WaitingCard tasks={tasks} kinds={work.size} counted={data.queues !== null} className={cn(work.size > 1 && 'xl:order-2')} />}
