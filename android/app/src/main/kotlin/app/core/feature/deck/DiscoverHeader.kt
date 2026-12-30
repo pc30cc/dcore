@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -70,15 +71,15 @@ fun DiscoverHeader(
             .height(DeckLayout.header),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Two sides of one width, so the switch keeps the middle whatever they hold.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        // Two sides of one width, two buttons each, so the switch keeps the middle whatever they hold.
+        Row(Modifier.width(DeckLayout.headerButtons), verticalAlignment = Alignment.CenterVertically) {
             LocalProfileButton.current?.invoke()
             if (onRewind != null) {
                 AppIconButton(AppIcons.Rewind, brandString(R.string.ui_rewind), onRewind, kind = kind, size = 40.dp, iconSize = 20.dp, backdrop = backdrop)
             }
         }
-        DiscoverSwitch(exploring, onExploring, glass, backdrop)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { DiscoverSwitch(exploring, onExploring, glass, backdrop) }
+        Row(Modifier.width(DeckLayout.headerButtons), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (onSocial != null) {
                 AppIconButton(AppIcons.People, brandString(R.string.social_title), onSocial, Modifier.testTag(SOCIAL_TAG), kind = kind, backdrop = backdrop)
             }
@@ -95,8 +96,8 @@ private fun DiscoverSwitch(exploring: Boolean, onExploring: (Boolean) -> Unit, g
     val words: @Composable () -> Unit = {
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_TEXT))) {
             Row(Modifier.height(DeckLayout.header).selectableGroup()) {
-                SwitchWord(brandString(R.string.discover_for_you), !exploring, glass) { onExploring(false) }
-                SwitchWord(brandString(R.string.tab_explore), exploring, glass) { onExploring(true) }
+                SwitchWord(brandString(R.string.discover_for_you), !exploring, glass, Modifier.weight(1f, fill = false)) { onExploring(false) }
+                SwitchWord(brandString(R.string.tab_explore), exploring, glass, Modifier.weight(1f, fill = false)) { onExploring(true) }
             }
         }
     }
@@ -109,12 +110,12 @@ private fun DiscoverSwitch(exploring: Boolean, onExploring: (Boolean) -> Unit, g
 
 /** One word of the switch: its touch is the header's full height, the chosen one's pill is not. */
 @Composable
-private fun SwitchWord(label: String, on: Boolean, glass: Boolean, onClick: () -> Unit) {
+private fun SwitchWord(label: String, on: Boolean, glass: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val t = AppTheme.template
     val c = t.colors
     val thumb = if (glass) c.onPhoto.copy(alpha = 0.24f) else c.segThumb
     Box(
-        Modifier
+        modifier
             .fillMaxHeight()
             .clip(CircleShape)
             .selectable(selected = on, role = Role.Tab, onClick = onClick),

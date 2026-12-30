@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
@@ -103,8 +102,6 @@ fun DeckActionButton(
     enabled: Boolean = true,
     highlight: () -> Float = { 0f },
     description: String? = null,
-    /** Another size than the action's own. */
-    size: Dp? = null,
     /** It rests on a photo: clear glass with white icons, whatever the template. */
     clear: Boolean = false,
 ) {
@@ -113,14 +110,13 @@ fun DeckActionButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed && enabled, if (action == DeckAction.Like) 0.90f else 0.94f)
-    val (own, icon, label) = when (action) {
+    val (side, icon, label) = when (action) {
         DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.Close, R.string.ui_pass)
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
         DeckAction.Like -> Triple(DeckActionTokens.like, AppIcons.Heart, R.string.ui_like)
         DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
-    val side = size ?: own
     val iconSize = if (side >= 80.dp) 36.dp else if (side >= 68.dp) 30.dp else 24.dp
     // Neon's own actions are glass already.
     val glassy = clear && c.actFill.alpha == 1f

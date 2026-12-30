@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,6 +102,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.HeroStyle
 import app.core.ui.theme.Space
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 
 /**
  * One's own profile (m16), over the tabs: the account as its holder sees it, by the
@@ -128,12 +131,16 @@ fun ProfileRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, onOpenEdit: () 
     val state by model.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
-    // Each time the tab comes into view (back from editing, too): the read is revalidated, so it is cheap.
+    // Each time the page comes into view (back from editing, too): the read is revalidated, so it is cheap.
     LaunchedEffect(Unit) { model.refresh() }
     // A photo or a text the team decided on shows its new state at once; so does what changed while the app was away.
     LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
-    LaunchedEffect(graph) { graph.entitlements.ensure() }
+    val scope = rememberCoroutineScope()
+    // The store's counts too: what was sent since, a new day's messages, a purchase elsewhere.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        model.refresh()
+        scope.launch { graph.entitlements.refresh() }
+    }
     var preview by rememberSaveable { mutableStateOf(false) }
 
     val me = state.me
@@ -439,7 +446,7 @@ private fun Store(entitlements: Entitlements?, planNames: Map<String, String>, b
             horizontalArrangement = Arrangement.spacedBy(Space.md),
         ) {
             Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(brandString(R.string.me_plan), style = t.type.h2, color = c.onLike)
                     planValue(entitlements, planNames)?.let { Text(it, style = t.type.label, color = c.onLike) }
                 }

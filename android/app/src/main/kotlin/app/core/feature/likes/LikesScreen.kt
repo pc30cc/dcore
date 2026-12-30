@@ -255,7 +255,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
         LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden)
         LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden)
         LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden)
-        // The Likes tab never shows an Explore list (that is its own tab).
+        // The Likes tab never shows an Explore list (that is Discover's).
         LikesSource.Likes, LikesSource.Explore -> {
             // The other lists, while they hold someone.
             val sections = listOfNotNull(
@@ -289,7 +289,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
 
 private const val SECOND_LOOK_KEY = "likes.second-look"
 private const val QUICK_KEY = "likes.quick-passes"
-internal const val VIEWS_KEY = "likes.views"
+private const val VIEWS_KEY = "likes.views"
 
 /** The screen's actions on [vm]; [onPassed] hears a pass from an open profile, [hideCaution] a caution put away. */
 internal fun likesActions(

@@ -3,6 +3,7 @@ package app.core.feature.boost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,11 +31,13 @@ import app.core.model.BoostStarted
 import app.core.model.Entitlements
 import app.core.model.PlanKey
 import app.core.model.ProblemCodes
+import app.core.model.Quota
 import app.core.model.WalletItem
 import app.core.net.ApiError
 import app.core.sync.EntitlementRepository
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
+import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.snackbarBottomPadding
 import app.core.ui.theme.Space
 import java.time.Instant
@@ -55,7 +58,7 @@ internal fun Entitlements.superlikesLeft(): Int? = quotas.superlikes.leftWith(wa
 /** First messages it can send: null when the plan has no limit. */
 internal fun Entitlements.messagesLeft(): Int? = quotas.dm.leftWith(wallet.dm)
 
-private fun app.core.model.Quota?.leftWith(wallet: Int): Int? = if (this?.unlimited == true) null else (this?.left ?: 0) + wallet
+private fun Quota?.leftWith(wallet: Int): Int? = if (this?.unlimited == true) null else (this?.left ?: 0) + wallet
 
 enum class BoostAsk { Confirm, Choice }
 
@@ -84,16 +87,21 @@ class BoostViewModel(
     private var job: Job? = null
 
     fun ask() = work {
-        val e = entitlements.ensure()
+        // None left by this phone's copy may be an old one (a new month, a gift): the server's is asked for before anything else.
+        val known = entitlements.ensure()
+        val e = if (known == null || known.nothingToStart()) entitlements.refresh() else known
         val end = e?.boostEndsAt?.takeIf { it.isAfter(now()) }
         when {
             end != null -> _state.update { it.copy(news = BoostNews.Started(end, e.boostKind ?: BoostKind.Boost)) }
-            (e?.wallet?.spotlight ?: 0) > 0 -> _state.update { it.copy(ask = BoostAsk.Choice) }
-            e != null && e.boostsLeft() != 0 -> _state.update { it.copy(ask = BoostAsk.Confirm) }
-            // Nothing to spend (or not known): the server's answer says whether there is something to buy.
+            e != null && e.wallet.spotlight > 0 -> _state.update { it.copy(ask = BoostAsk.Choice) }
+            e == null -> _state.update { it.copy(news = BoostNews.Offline) }
+            e.boostsLeft() != 0 -> _state.update { it.copy(ask = BoostAsk.Confirm) }
+            // Nothing to spend: the server's answer says whether there is something to buy.
             else -> run(BoostKind.Boost)
         }
     }
+
+    private fun Entitlements.nothingToStart() = boostsLeft() == 0 && wallet.spotlight == 0 && boostEndsAt?.isAfter(now()) != true
 
     fun start(kind: BoostKind) {
         dismiss()
@@ -165,13 +173,18 @@ fun BoostHost(modifier: Modifier = Modifier, content: @Composable BoxScope.(Boos
     }
     LaunchedEffect(news) {
         if (text != null) {
-            snackbar.showSnackbar(text)
-            vm.newsShown()
+            // Left halfway, it was still said: it does not come up again on the way back.
+            try {
+                snackbar.showSnackbar(text)
+            } finally {
+                vm.newsShown()
+            }
         }
     }
     Box(modifier.fillMaxSize()) {
         content(BoostButton(boostMinutesLeft(entitlements?.boostEndsAt), entitlements?.boostKind == BoostKind.Spotlight, vm::ask))
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) {
+        val above = if (LocalTabBarSpace.current != null) Modifier.padding(bottom = snackbarBottomPadding) else Modifier.navigationBarsPadding().padding(bottom = Space.gutter)
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).then(above).padding(horizontal = Space.gutter)) {
             AppSnackbar(it.visuals.message)
         }
     }

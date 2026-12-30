@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The account's own screens: the Profile tab, editing the profile, settings, deleting the account. Every key is also in values-fa and values-tr. -->
+<!-- The account's own screens: one's own profile, editing the profile, settings, deleting the account. Every key is also in values-fa and values-tr. -->
 <resources>
-    <!-- Profile tab -->
+    <!-- One's own profile -->
     <string name="me_edit">Edit profile</string>
     <string name="me_preview">Preview</string>
     <string name="me_complete">Profile completion</string>

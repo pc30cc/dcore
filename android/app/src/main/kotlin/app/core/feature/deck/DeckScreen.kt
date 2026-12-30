@@ -817,11 +817,13 @@ internal object DeckLayout {
     /** The design's status bar; a phone's own is used when it is taller. */
     val statusBar = 32.dp
     val header = 48.dp
-    val headerTopBleed = 14.dp
+    val headerTopBleed = 18.dp
     val headerSide = 14.dp
+    /** Each side of the header: two 48 dp targets. */
+    val headerButtons = 96.dp
     /** The switch's track inside the header's 48 dp, and the room beside each of its words. */
     val switchInset = 5.dp
-    val switchWord = 14.dp
+    val switchWord = 10.dp
     val headerTopCard = 8.dp
     val storyBelowStatus = 8.dp
     val storyInset = 12.dp

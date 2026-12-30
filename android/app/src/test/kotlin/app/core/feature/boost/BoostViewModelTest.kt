@@ -83,6 +83,17 @@ class BoostViewModelTest {
     }
 
     @Test
+    fun anOldZeroIsReadAgainAndTheNewMonthsBoostIsStillAskedAbout() = runTest(dispatcher) {
+        val repo = EntitlementRepository(fetch = { Fetched(Entitlements(plan = "plus", quotas = Quotas(boosts = Quota(limit = 1))), changed = true) })
+        repo.apply(Entitlements(plan = "plus", quotas = Quotas(boosts = Quota(limit = 1, used = 1))))
+        val vm = BoostViewModel(repo, { sent += it; answer(it) }, PaywallLauncher { opened += it }, { now })
+        vm.ask()
+        advanceUntilIdle()
+        assertEquals(BoostAsk.Confirm, vm.state.value.ask)
+        assertEquals(emptyList<BoostKind>(), sent)
+    }
+
+    @Test
     fun noneLeftOpensThePacksWhenTheyAreSoldElseThePlans() = runTest(dispatcher) {
         val vm = model(Entitlements())
         answer = spent(canBuy = true)

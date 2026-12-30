@@ -38,7 +38,7 @@ const plans: PlanLike[] = [
   { id: 3, key: 'premium', rank: 2, features: { daily_likes: -1, weekly_superlikes: -1, daily_dm: -1, monthly_boosts: 4, see_likes: true, travel_mode: true } },
 ];
 
-const use: QuotaCounters = { likes: 3, superlikes: 1, dm: 0, boosts: 0, boostEndsMs: null, boostKind: null, version: 4, walletVersion: 7 };
+const use: QuotaCounters = { likes: 3, superlikes: 1, dm: 0, dmGift: 0, boosts: 0, boostEndsMs: null, boostKind: null, version: 4, walletVersion: 7 };
 
 function sub(store: number, planId: number, days = 30): EntitlementRowsLike['subs'][number] {
   return { store, planId, status: store === 0 ? 4 : 1, autoRenew: store !== 0, startedAtMs: NOW - DAY, expiresAtMs: NOW + days * DAY, productId: store === 0 ? null : 'sub.plus', basePlanId: store === 1 ? 'm1' : null };
@@ -112,6 +112,20 @@ describe('entitlements', () => {
     expect(free).toMatchObject({ plan: 'free', quotas: { likes: { limit: 25 }, dm: { limit: 0 } } });
     expect(free.planExpiresAt).toBeUndefined();
     expect(free.source).toBeUndefined();
+  });
+
+  it("counts the week's gift with the day's first messages, each within its own limit", () => {
+    const dm = (features: PlanLike['features'], used: Partial<QuotaCounters>) =>
+      buildEntitlements({ base: entitlementBase({ subs: [], wallet: [] }, 2, false, 0, 0, NOW), plans: [{ ...plans[0]!, features }], use: { ...use, ...used }, now: NOW }).quotas.dm;
+    const week = '2026-11-16T00:00:00.000Z';
+    expect(dm({ daily_dm: 0, weekly_dm_gift: 1 }, {})).toEqual({ limit: 1, used: 0, resetsAt: week });
+    expect(dm({ daily_dm: 0, weekly_dm_gift: 1 }, { dmGift: 1 })).toEqual({ limit: 1, used: 1, resetsAt: week });
+    // A day used on a larger plan takes nothing from the gift.
+    expect(dm({ daily_dm: 0, weekly_dm_gift: 1 }, { dm: 7 })).toEqual({ limit: 1, used: 0, resetsAt: week });
+    expect(dm({ daily_dm: 3, weekly_dm_gift: 2 }, { dm: 3, dmGift: 1 })).toEqual({ limit: 5, used: 4, resetsAt: '2026-11-10T00:00:00.000Z' });
+    expect(dm({ daily_dm: -1, weekly_dm_gift: 1 }, { dm: 4 })).toMatchObject({ limit: -1, used: 4 });
+    const base = entitlementBase({ subs: [], wallet: [] }, 2, false, 0, 0, NOW);
+    expect(entitlementsEtag(base, 'c', { ...use, dmGift: 1 }, NOW)).not.toBe(entitlementsEtag(base, 'c', use, NOW));
   });
 
   it('names what runs beside its end, and neither once it ended or when nothing runs', () => {

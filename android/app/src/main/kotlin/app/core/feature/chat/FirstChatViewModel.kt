@@ -3,6 +3,7 @@ package app.core.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.cache.SendState
+import app.core.feature.boost.messagesLeft
 import app.core.model.Conversation
 import app.core.model.ConversationPeer
 import app.core.model.ConversationSource
@@ -333,11 +334,8 @@ class FirstChatViewModel(
     }
 }
 
-/** How many first messages the account can send now: today's and the wallet's; null when unlimited or not known. */
-internal fun messagesLeft(ent: Entitlements?): Int? {
-    val dm = ent?.quotas?.dm ?: return null
-    return if (dm.unlimited) null else dm.left + ent.wallet.dm
-}
+/** How many first messages the account can send now: the free ones and the wallet's; null when unlimited or not known. */
+internal fun messagesLeft(ent: Entitlements?): Int? = ent?.takeIf { it.quotas.dm != null }?.messagesLeft()
 
 /** The thread's header and rules, as a conversation would have them. */
 private fun asConversation(talk: FirstTalk) = Conversation(

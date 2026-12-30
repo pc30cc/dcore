@@ -1076,7 +1076,6 @@ private object DetailsLayout {
     val chromeButton = 48.dp
     /** How far a finger goes sideways to turn the photo. */
     val swipe = 36.dp
-    /** Writing to them: the largest of the three buttons. */
     val headerBelowStatus = 8.dp
     val headerSide = 8.dp
     val photoBelowHeader = 4.dp
