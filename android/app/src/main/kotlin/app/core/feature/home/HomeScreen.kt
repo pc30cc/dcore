@@ -1,12 +1,15 @@
 package app.core.feature.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -93,11 +96,16 @@ import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.poem.DailyPoem
 import app.core.feature.poem.PoemCard
+import app.core.feature.profile.NextStep
 import app.core.feature.profile.OwnProfileModel
 import app.core.feature.profile.OwnProfileUi
 import app.core.feature.profile.asSeenByOthers
 import app.core.feature.profile.nextStep
 import app.core.feature.season.SeasonHead
+import app.core.feature.verify.FaceOffer
+import app.core.feature.verify.FaceStrip
+import app.core.feature.verify.LocalFaceCheckWay
+import app.core.feature.verify.rememberFaceOffer
 import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.Entitlements
@@ -112,6 +120,7 @@ import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.IconTile
 import app.core.ui.components.LocalPhotoOrigins
+import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.ToTopOnTabAgain
 import app.core.ui.components.listBottomPadding
@@ -161,6 +170,7 @@ fun HomeRoute(
     val scope = rememberCoroutineScope()
     val model: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api, graph.api::cachedMe) } })
     val own by model.state.collectAsStateWithLifecycle()
+    val face = rememberFaceOffer(own.me?.profile)
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
     val poem by graph.dailyPoem.state.collectAsStateWithLifecycle()
@@ -236,6 +246,8 @@ fun HomeRoute(
                 onPeople = onPeople,
                 onPerson = { people?.open(it) },
                 onPoem = onPoem,
+                onFace = LocalFaceCheckWay.current.takeIf { LocalVerifiedBadges.current },
+                onFaceLater = { scope.launch { graph.faceCheck.later() } },
                 onRetry = model::refresh,
                 onRefresh = {
                     model.refresh()
@@ -254,6 +266,7 @@ fun HomeRoute(
             people = peopleState ?: LikesUiState(source = LikesSource.Explore).takeIf { exploreState.status == ExploreStatus.Loading },
             peopleTitle = shelf?.label.orEmpty(),
             poem = poem.takeIf { config?.poems?.daily != false },
+            face = face,
             refreshing = likesState.refreshing || viewsState.refreshing,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) { data ->
@@ -308,6 +321,10 @@ class HomeActions(
     val onPerson: (LikeItem) -> Unit = {},
     /** The day's ghazal: the wish, or the page once it is open. */
     val onPoem: () -> Unit = {},
+    /** The face check; null while it is off. */
+    val onFace: (() -> Unit)? = null,
+    /** Not now: the face check leaves Home for a while. */
+    val onFaceLater: () -> Unit = {},
     val onRetry: () -> Unit = {},
     /** The page pulled down: everything on it is read again. */
     val onRefresh: () -> Unit = {},
@@ -338,10 +355,11 @@ fun HomeScreen(
     peopleTitle: String = "",
     /** The day's ghazal; null while it is read, and while it is taken off. */
     poem: DailyPoem.Today? = null,
+    /** What the face check has to say here; null for nothing. */
+    face: FaceOffer? = null,
     /** Whether the page is being read again after a pull. */
     refreshing: Boolean = false,
 ) {
-    val t = AppTheme.template
     val profile = own.me?.profile
     val scroll = rememberScrollState()
     val entrance = rememberHomeEntrance()
@@ -354,12 +372,13 @@ fun HomeScreen(
     }
     ToTopOnTabAgain { scroll.animateScrollTo(0) }
     val season = LocalSeason.current
-    val step = profile?.takeIf { it.completeness < 100 }?.let { nextStep(it, fields) }
+    val points = profile?.takeIf { it.completeness < 100 }?.let { nextStep(it, fields) }
+    val step = if (profile != null && face == FaceOffer.Try) nextStep(profile, fields, face = true) else points
     val somebody = people != null && (people.status == LikesStatus.Loading || people.items.any { it.liker != null })
     val parts = rememberControl(AppControls.HomeParts).filter {
         when (it) {
             HomePart.Season -> season?.greeting != null
-            HomePart.NextStep -> step != null || (profile == null && own.loading)
+            HomePart.NextStep -> step != null || face == FaceOffer.Yes || (profile == null && own.loading)
             HomePart.Poem -> poem != null
             HomePart.Shelf -> somebody
             HomePart.Invite -> actions.onInvite != null
@@ -378,16 +397,16 @@ fun HomeScreen(
                 Column(Modifier.fillMaxWidth()) {
                     parts.forEachIndexed { index, part ->
                         key(part) {
-                            Spacer(Modifier.height(HomeLayout.gap(parts.getOrNull(index - 1), part)))
+                            val gap = HomeLayout.gap(parts.getOrNull(index - 1), part)
+                            // The next step folds away with its gap.
+                            if (part != HomePart.NextStep) Spacer(Modifier.height(gap))
                             val place = entrance.part(index + 1).then(if (part == HomePart.Shelf) Modifier else inset)
                             when (part) {
                                 HomePart.Season -> season?.let { SeasonHead(it, place) }
                                 HomePart.Poster -> Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
-                                    HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview)
+                                    HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview, onBadge = actions.onFace)
                                 }
-                                HomePart.NextStep ->
-                                    if (step != null && profile != null) NextStepStrip(profile.completeness, step, actions.onEdit, place)
-                                    else Box(place.fillMaxWidth().height(HeroLayout.strip).skeleton(RoundedCornerShape(t.radii.card)))
+                                HomePart.NextStep -> NextUp(profile, step, face, alone = points == null, actions, Modifier.padding(top = gap).then(place))
                                 HomePart.Interests -> Interests(likes, newLikes, views, actions, place)
                                 HomePart.Poem -> poem?.let { PoemCard(it, actions.onPoem, place) }
                                 HomePart.Shelf -> people?.let { Shelf(peopleTitle, it, actions, place) }
@@ -420,6 +439,35 @@ private fun Poster(own: OwnProfileUi, height: Dp, onRetry: () -> Unit, modifier:
             read == Own.Failed -> Unread(stepErrorText(own.error) ?: brandString(R.string.error_generic), onRetry)
             read == Own.Loading || profile == null -> Box(Modifier.fillMaxWidth().height(height).skeleton(RoundedCornerShape(HeroLayout.radius)))
             else -> hero(profile)
+        }
+    }
+}
+
+/**
+ * The one thing to do next: a yes that came, the face check, or the
+ * profile's own next step ([step]); its place until the account is read.
+ * Sent away, the face check gives way to the step behind it, and folds up
+ * where there is none ([alone]).
+ */
+@Composable
+private fun NextUp(profile: OwnProfile?, step: NextStep?, face: FaceOffer?, alone: Boolean, actions: HomeActions, modifier: Modifier) {
+    val offer = face.takeIf { it == FaceOffer.Yes || step?.kind == NextStep.Kind.Face }
+    val time = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.SHORT_MS
+    val there = remember { MutableTransitionState(true) }
+    if (!there.targetState && there.isIdle) LaunchedEffect(Unit) { actions.onFaceLater() }
+    AnimatedVisibility(there, exit = fadeOut(tween(time)) + shrinkVertically(tween(time, easing = Motion.EmphasizedDecelerate))) {
+        AnimatedContent(
+            targetState = offer to step,
+            contentKey = { (offer, step) -> offer ?: (step != null) },
+            transitionSpec = { fadeIn(tween(time)) togetherWith fadeOut(tween(time)) },
+            label = "next",
+            modifier = modifier,
+        ) { (offer, step) ->
+            when {
+                offer != null -> FaceStrip(offer, { actions.onFace?.invoke() }, { if (alone) there.targetState = false else actions.onFaceLater() })
+                step != null && profile != null -> NextStepStrip(profile.completeness, step, actions.onEdit)
+                else -> Box(Modifier.fillMaxWidth().height(HeroLayout.strip).skeleton(RoundedCornerShape(AppTheme.template.radii.card)))
+            }
         }
     }
 }

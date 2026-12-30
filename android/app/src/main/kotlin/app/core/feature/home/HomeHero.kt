@@ -59,6 +59,8 @@ import app.core.R
 import app.core.feature.likes.InkOnWhite
 import app.core.feature.profile.NextStep
 import app.core.feature.profile.mainPhoto
+import app.core.feature.verify.FaceIcons
+import app.core.feature.verify.MissingBadge
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -88,9 +90,22 @@ import app.core.ui.theme.Space
  * ([origin]); without one (every photo refused) a camera stands there and a
  * tap leads to the editor. It lingers while the page scrolls ([lingers]);
  * [past] is how far the page has run since the poster stood at its head.
+ * Without the badge its empty place stands after the name, and leads to it
+ * ([onBadge]; null while there is none to get).
  */
 @Composable
-internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, past: () -> Float, origin: PhotoOrigin, ring: () -> Float, onEdit: () -> Unit, onPreview: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeHero(
+    me: Me?,
+    profile: OwnProfile,
+    height: Dp,
+    past: () -> Float,
+    origin: PhotoOrigin,
+    ring: () -> Float,
+    onEdit: () -> Unit,
+    onPreview: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBadge: (() -> Unit)? = null,
+) {
     val t = AppTheme.template
     val c = t.colors
     val language = screenLanguage()
@@ -131,7 +146,10 @@ internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, past: () -> Floa
                 }
                 .padding(start = HeroLayout.inset, end = HeroLayout.inset, bottom = HeroLayout.inset, top = HeroLayout.wordsTop),
         ) {
-            NameLine(profile.name, profile.age?.let { Numerals.format(it, language) }, verified = profile.verified)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NameLine(profile.name, profile.age?.let { Numerals.format(it, language) }, Modifier.weight(1f, fill = false), verified = profile.verified)
+                if (onBadge != null && !profile.verified) MissingBadge(onBadge)
+            }
             if (meta.isNotBlank()) Text(meta, style = t.type.body, color = c.onPhoto2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(Space.md))
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -220,10 +238,31 @@ private fun CompletionRing(percent: Int, filled: () -> Float, backdrop: GlassBac
  */
 @Composable
 internal fun NextStepStrip(completeness: Int, step: NextStep, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val target = Numerals.percent((completeness + step.gain).coerceAtMost(100), screenLanguage())
+    StepStrip(brandString(stepText(step.kind)), brandString(R.string.home_step_gain, target), onClick, modifier, lead = { StepSign(stepIcon(step.kind)) })
+}
+
+/** The disc a [StepStrip] begins with. */
+@Composable
+internal fun StepSign(icon: ImageVector) {
+    val tint = AppTheme.template.tints.violet
+    Box(Modifier.size(HeroLayout.stepSign).background(tint.ink, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint.fill, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** A strip under the photo with the one thing to do next: [lead], what it is, what it brings, and [end], usually the way there. */
+@Composable
+internal fun StepStrip(
+    title: String,
+    line: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    lead: @Composable () -> Unit,
+    end: @Composable () -> Unit = { Icon(AppIcons.ChevronEnd, contentDescription = null, tint = AppTheme.template.tints.violet.ink, modifier = Modifier.size(20.dp)) },
+) {
     val t = AppTheme.template
     val tint = t.tints.violet
-    val language = screenLanguage()
-    val target = Numerals.percent((completeness + step.gain).coerceAtMost(100), language)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed)
@@ -242,15 +281,13 @@ internal fun NextStepStrip(completeness: Int, step: NextStep, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Box(Modifier.size(44.dp).background(tint.ink, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(stepIcon(step.kind), contentDescription = null, tint = tint.fill, modifier = Modifier.size(22.dp))
-        }
+        lead()
         Column(Modifier.weight(1f)) {
             // Where a line breaks it breaks in two even halves, not one long and a word.
-            Text(brandString(stepText(step.kind)), style = t.type.bodyStrong.copy(lineBreak = LineBreak.Heading), color = t.colors.text)
-            Text(brandString(R.string.home_step_gain, target), style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text2)
+            Text(title, style = t.type.bodyStrong.copy(lineBreak = LineBreak.Heading), color = t.colors.text)
+            Text(line, style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text2)
         }
-        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = tint.ink, modifier = Modifier.size(20.dp))
+        end()
     }
 }
 
@@ -259,6 +296,7 @@ private fun stepText(kind: NextStep.Kind): Int = when (kind) {
     NextStep.Kind.Fields -> R.string.me_step_fields
     NextStep.Kind.Intention -> R.string.me_step_intention
     NextStep.Kind.Photo -> R.string.me_step_photo
+    NextStep.Kind.Face -> R.string.verify_title
     NextStep.Kind.Prompt -> R.string.me_step_prompt
     NextStep.Kind.Job -> R.string.me_step_job
 }
@@ -268,6 +306,7 @@ private fun stepIcon(kind: NextStep.Kind) = when (kind) {
     NextStep.Kind.Fields -> AppIcons.Rows
     NextStep.Kind.Intention -> AppIcons.Compass
     NextStep.Kind.Photo -> AppIcons.Camera
+    NextStep.Kind.Face -> FaceIcons.Seal
     NextStep.Kind.Prompt -> AppIcons.Quote
     NextStep.Kind.Job -> AppIcons.Profile
 }
@@ -313,4 +352,5 @@ internal object HeroLayout {
     const val RING_GROWS = 1.25f
     val ringLine = 4.dp
     val strip = 68.dp
+    val stepSign = 44.dp
 }

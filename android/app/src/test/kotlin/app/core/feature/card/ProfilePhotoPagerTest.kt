@@ -151,12 +151,12 @@ class ProfilePhotoPagerTest {
         assertEquals(ScreenTestData.negar.photos[2].id, target.item.ref)
     }
 
-    /** The words open the profile on the deck's card; here, in the same place, they lead on to it. */
+    /** The words open the profile on the deck's card; here, in the same place, they lead on to it (the badge at their end answers for itself). */
     @Test
     fun aTapOnTheWordsLeadsOnToWhatTheySay() {
         show(neon = false, direction = LayoutDirection.Ltr)
         val name = compose.onNodeWithContentDescription("Negar\u2069, 27", substring = true).fetchSemanticsNode().boundsInRoot
-        pager.performTouchInput { click(name.center) }
+        pager.performTouchInput { click(name.centerLeft + Offset(2f, 0f)) }
         compose.waitForIdle()
         compose.onNodeWithText("Looking for").assertIsDisplayed()
         assertEquals("the photo stays", "Photo 1 of 4", position())

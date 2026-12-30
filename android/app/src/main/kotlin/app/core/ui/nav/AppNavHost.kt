@@ -67,6 +67,7 @@ import app.core.feature.support.HelpRoute
 import app.core.feature.support.SupportRoute
 import app.core.feature.support.SupportThreadRoute
 import app.core.feature.verify.FaceCheckRoute
+import app.core.feature.verify.LocalFaceCheckWay
 import app.core.model.Config
 import app.core.push.CampaignDestination
 import app.core.push.CampaignLink
@@ -284,8 +285,9 @@ fun AppNavHost(config: Config?) {
 
     // The paywall and the packs sheets open over whatever screen asked for them; the store's prompts ride along.
     val bottomBar = remember { BottomBarRoom() }
+    val toFaceCheck = remember(backStack) { { backStack.goTo(FaceCheckKey) } }
     PaywallHost(config) {
-        CompositionLocalProvider(LocalBottomBarRoom provides bottomBar) {
+        CompositionLocalProvider(LocalBottomBarRoom provides bottomBar, LocalFaceCheckWay provides toFaceCheck) {
             Box(Modifier.fillMaxSize()) {
                 NavDisplay(
                     backStack = backStack,
