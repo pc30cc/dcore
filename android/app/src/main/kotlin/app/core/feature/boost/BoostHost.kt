@@ -29,9 +29,9 @@ import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.Entitlements
 import app.core.model.PlanKey
+import app.core.model.ProblemCodes
 import app.core.model.WalletItem
 import app.core.net.ApiError
-import app.core.net.ProblemCodes
 import app.core.sync.EntitlementRepository
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
