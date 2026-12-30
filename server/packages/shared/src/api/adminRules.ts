@@ -294,6 +294,7 @@ export const auditActions = [
   'storage.held_restore',
 
   // support
+  'ticket.start',
   'ticket.reply',
   'ticket.note',
   'ticket.update',

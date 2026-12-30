@@ -450,6 +450,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/tickets/{id}/messages', '200', true],
   ['POST', '/v1/admin/tickets/{id}/messages', '201', true],
   ['GET', '/v1/admin/users/{id}/tickets', '200', true],
+  ['POST', '/v1/admin/users/{id}/tickets', '201', true],
   ['GET', '/v1/admin/support/settings', '200', true],
   ['PUT', '/v1/admin/support/settings', '200', true],
   ['GET', '/v1/admin/support/replies', '200', true],

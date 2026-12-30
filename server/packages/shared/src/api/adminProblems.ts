@@ -157,6 +157,8 @@ export const adminConflictReasons = [
   'ticket_changed',
   /** A reply to a closed request (reopen it first). */
   'ticket_closed',
+  /** The person has a request that is not closed: the team writes there. */
+  'ticket_open',
   /** The person's account is erased: no reply reaches them. */
   'account_purged',
   /** support.settings was saved by someone else since it was read (`baseVersion`). */

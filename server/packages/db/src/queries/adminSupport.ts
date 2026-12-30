@@ -419,6 +419,69 @@ export const adminTicketReply = defineQuery({ name: 'adminSupport.reply', statem
   return { outcome: 'raced' };
 });
 
+// ─── The team writes first ────────────────────────────────────────────────
+
+export interface AdminTicketStartInput {
+  userId: string;
+  ticketId: string;
+  messageId: string;
+  adminId: number | null;
+  category: number;
+  /** The request's title by the person's app language ({"fa": …}). */
+  subjects: Record<string, string>;
+  body: string;
+  clientId: string;
+}
+
+export type AdminTicketStartOutcome =
+  | { outcome: 'missing' }
+  /** The account is being deleted or was erased: nothing reaches it. */
+  | { outcome: 'leaving' }
+  /** A request of theirs is not closed: the team writes there. */
+  | { outcome: 'open' }
+  | { outcome: 'raced' }
+  | { outcome: 'replay' | 'written'; ticket: AdminTicketRow; messageId: string };
+
+/**
+ * A request the team begins, with its first message, in one statement:
+ * waiting for the person, unread by them, held by the admin who wrote. One
+ * talk at a time (support_tickets_user_open_idx); a client id used for the
+ * person before answers that request.
+ */
+export const adminTicketStart = defineQuery({ name: 'adminSupport.start', statements: 1 }, async (db, input: AdminTicketStartInput): Promise<AdminTicketStartOutcome> => {
+  const row = await one<Record<string, unknown>>(
+    db,
+    sql`WITH u AS (SELECT x.* FROM users x WHERE x.id = ${input.userId}::bigint),
+        dup AS (SELECT s.* FROM support_tickets s WHERE s.user_id = ${input.userId}::bigint AND s.client_id = ${input.clientId}::uuid),
+        busy AS (SELECT 1 FROM support_tickets s WHERE s.user_id = ${input.userId}::bigint AND s.status <> 3 LIMIT 1),
+        t AS (
+          INSERT INTO support_tickets (id, user_id, category, subject, locale, status, due_at, last_message_at, unread_by_staff, unread_by_user, assigned_to, client_id)
+          SELECT ${input.ticketId}::bigint, u.id, ${input.category}::smallint, said.subject, said.locale, 2, NULL, now(), false, true, ${input.adminId}::integer, ${input.clientId}::uuid
+            FROM u CROSS JOIN LATERAL (
+              SELECT p.key AS locale, p.value AS subject FROM jsonb_each_text(${JSON.stringify(input.subjects)}::jsonb) p
+               ORDER BY p.key = left(u.locale, 2) DESC, p.key = 'en' DESC LIMIT 1) said
+           WHERE u.status NOT IN (7, 8) AND NOT EXISTS (SELECT 1 FROM dup) AND NOT EXISTS (SELECT 1 FROM busy)
+          ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
+          RETURNING *),
+        m AS (
+          INSERT INTO support_messages (id, ticket_id, author_admin, kind, body, client_id)
+          SELECT ${input.messageId}::bigint, t.id, ${input.adminId}::integer, 1, ${input.body}::text, ${input.clientId}::uuid FROM t
+          RETURNING id)
+        SELECT (SELECT u.status FROM u) AS status,
+               EXISTS (SELECT 1 FROM busy) AS busy,
+               (SELECT m.id::text FROM m) AS message_id,
+               (SELECT ${summarySql(sql`t`, { preview: sql`left(${input.body}::text, ${SUPPORT_PREVIEW_CHARS}::integer)`, staff: sql`true` })} FROM t JOIN u ON u.id = t.user_id) AS written,
+               (SELECT ${summarySql(sql`dup`)} FROM dup JOIN u ON u.id = dup.user_id) AS dup,
+               (SELECT x.id::text FROM support_messages x WHERE x.ticket_id = (SELECT dup.id FROM dup) AND x.kind = 1 ORDER BY x.id LIMIT 1) AS dup_message`,
+  );
+  if (row['written']) return { outcome: 'written', ticket: ticketRow.parse(row['written']), messageId: String(row['message_id']) };
+  if (row['dup']) return { outcome: 'replay', ticket: ticketRow.parse(row['dup']), messageId: String(row['dup_message']) };
+  const status = row['status'] === null ? null : Number(row['status']);
+  if (status === null || status === 8) return { outcome: 'missing' };
+  if (status === 7) return { outcome: 'leaving' };
+  return { outcome: row['busy'] ? 'open' : 'raced' };
+});
+
 // ─── Changes ──────────────────────────────────────────────────────────────
 
 export interface AdminTicketUpdateInput {

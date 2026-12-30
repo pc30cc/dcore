@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { adminChatPassSchema, problemSchemaFor, type AdminChatPass } from '@app/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CHAT_PASSES_PER_HOUR } from '../src/routes/adminUserChats.js';
-import { migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { seedMatch } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -10,7 +11,7 @@ import { hasInfrastructure } from './support.js';
 /**
  * A person's private chats are closed until an admin opens them: every read
  * is refused without a pass, however it is asked for; a complaint about that
- * person or a request of theirs opens them (open, or closed within a month),
+ * person or a request they began opens them (open, or closed within a month),
  * a written reason only for the owner; the pass is that admin's, about that
  * person, for thirty minutes, and it is the audit row itself: when the row
  * cannot be written nothing opens.
@@ -139,6 +140,21 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
     const ticketId = await ticket(subject, { closedDaysAgo: 29 });
     expect((await send(adminRole, door(subject), { why: 'ticket', ref: ticketId })).statusCode).toBe(201);
     expect((await send(adminRole, readsOf(subject, matchId)[0]!)).statusCode).toBe(200);
+  });
+
+  it('never opens them from a request the team began, the person’s answer to it included', async () => {
+    const { subject, matchId } = await pair('Team');
+    const begun = await send(adminRole, `/v1/admin/users/${subject.publicUid}/tickets`, { body: 'Is everything fine?', clientId: randomUUID() });
+    expect(begun.statusCode, begun.body).toBe(201);
+    const ticketId = begun.json<{ ticket: { id: string } }>().ticket.id;
+    for (const when of ['begun', 'answered']) {
+      expect(passOf(await send(adminRole, door(subject))).tickets, when).toEqual([]);
+      const res = await send(adminRole, door(subject), { why: 'ticket', ref: ticketId });
+      expect([res.statusCode, res.json<{ errors: { code: string }[] }>().errors.map((e) => e.code)], when).toEqual([422, ['not_their_report']]);
+      if (when === 'begun') expect((await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: subject.token, body: { body: 'Yes, thanks' } })).statusCode).toBe(201);
+    }
+    await refused(adminRole, subject, matchId, 'after writing to them');
+    expect(await auditRows(db, { action: 'user.view_chats', targetType: USER, targetId: subject.id })).toEqual([]);
   });
 
   it('takes a written reason from the owner alone, and keeps it', async () => {

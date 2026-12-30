@@ -1191,6 +1191,11 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => send('POST', `/v1/admin/tickets/${await ticket()}/messages`, { body: 'Refunded.' }),
       unchanged: async () => supportEffects(),
     },
+    'POST /v1/admin/users/{id}/tickets': {
+      actions: ['ticket.start'],
+      prepare: async () => as(peopleEditor, 'POST', `/v1/admin/users/${(await person()).publicUid}/tickets`, { body: 'Is everything fine?', clientId: randomUUID() }),
+      unchanged: async () => supportEffects(),
+    },
     'PATCH /v1/admin/tickets/{id}': {
       actions: ['ticket.update'],
       prepare: async () => send('PATCH', `/v1/admin/tickets/${await ticket()}`, { rev: 0, status: 'closed', category: 'bug' }),

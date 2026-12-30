@@ -195,6 +195,16 @@ export const adminTicketReplyResultSchema = z.object({
 });
 export type AdminTicketReplyResult = z.infer<typeof adminTicketReplyResultSchema>;
 
+/**
+ * The team writes to a person first: a request of theirs begins with the
+ * team's message, and waits for them. `clientId`: sent again, the same
+ * request comes back and nothing is written twice.
+ */
+export const adminTicketStartSchema = z.strictObject({ body: supportTextSchema(SUPPORT_BODY_MAX), clientId: z.uuid() });
+export type AdminTicketStart = z.infer<typeof adminTicketStartSchema>;
+export const adminTicketStartResultSchema = z.object({ ticket: adminTicketSummarySchema, sideEffects: sideEffectsSchema });
+export type AdminTicketStartResult = z.infer<typeof adminTicketStartResultSchema>;
+
 export const adminTicketUpdateSchema = z
   .strictObject({
     rev: revSchema,

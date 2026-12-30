@@ -11,16 +11,19 @@ import {
   adminTicketPageSchema,
   adminTicketReplyResultSchema,
   adminTicketSearchResultSchema,
+  adminTicketStartResultSchema,
   adminTicketUpdateResultSchema,
   adminUserPurchasesSchema,
   encodeCursor,
+  supportMessagesPageSchema,
   supportTicketBodySchema,
+  supportTicketsPageSchema,
   type AdminTicketDetail,
 } from '@app/shared';
 import { FakeRealtimePublisher } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SUPPORT_LIST_PER_MINUTE, SUPPORT_TICKET_READS_PER_MINUTE } from '../src/routes/adminSupport.js';
+import { SUPPORT_LIST_PER_MINUTE, SUPPORT_TICKET_READS_PER_MINUTE, TICKET_STARTS_PER_HOUR } from '../src/routes/adminSupport.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, lastAudit, seedAdmin, signIn, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
@@ -145,6 +148,64 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     const read = await call(h, `/v1/support/tickets/${ticketId}/messages`, { token: user.token });
     expect(read.body).not.toContain('Checking the store.');
     expect(read.body).not.toContain(`Admin`);
+  });
+
+  it('writes to a person first: they read it in the app as any answer, once however often it is sent, and one talk at a time', async () => {
+    const user = await seedUser(h, { name: 'Mina' });
+    await db.sql.query(`UPDATE users SET locale = 'fa' WHERE id = $1`, [user.id]);
+    const writer = await adminAs(h, 'support');
+    const url = `/v1/admin/users/${user.publicUid}/tickets`;
+    const queued = jobs.jobs.length;
+    const clientId = randomUUID();
+    const res = await as(writer, 'POST', url, { body: 'Your photo is a little dark.', clientId });
+    expect([res.statusCode, statements(res)], res.body).toEqual([201, 2]);
+    const { ticket, sideEffects } = adminTicketStartResultSchema.parse(res.json());
+    expect(ticket).toMatchObject({ status: 'answered', category: 'other', subject: 'پیام پشتیبانی', locale: 'fa', lastFrom: 'staff', preview: 'Your photo is a little dark.', assignee: { id: String(writer.account.id) } });
+    expect([ticket.dueAt, ticket.waitingSince, sideEffects]).toEqual([undefined, undefined, 'done']);
+    const mine = supportTicketsPageSchema.parse((await call(h, '/v1/support/tickets', { token: user.token })).json());
+    expect(mine).toMatchObject({ anyUnread: true, items: [{ id: ticket.id, status: 'answered', subject: 'پیام پشتیبانی', unread: 1 }] });
+    const thread = supportMessagesPageSchema.parse((await call(h, `/v1/support/tickets/${ticket.id}/messages`, { token: user.token })).json());
+    expect(thread.items.map((m) => [m.author, m.body])).toEqual([['staff', 'Your photo is a little dark.']]);
+    const push = jobs.jobs.slice(queued).filter((job) => job.queue === 'push');
+    expect(push.map((job) => job.data)).toEqual([{ type: 'support', userId: user.id, ticketId: ticket.id }]);
+    expect(JSON.stringify(jobs.jobs.slice(queued))).not.toContain('dark');
+    const audit = await lastAudit(db, { action: 'ticket.start', targetType: 9, targetId: ticket.id });
+    expect(audit?.detail).toEqual({ messageId: expect.any(String) as string, chars: 28 });
+
+    // The same sending again: the same request, no second row.
+    const again = await as(writer, 'POST', url, { body: 'Your photo is a little dark.', clientId });
+    expect([again.statusCode, adminTicketStartResultSchema.parse(again.json()).ticket.id]).toEqual([200, ticket.id]);
+    expect(await auditRows(db, { action: 'ticket.start', targetType: 9, targetId: ticket.id })).toHaveLength(1);
+    // While that talk is open the next word goes there.
+    const second = await as(writer, 'POST', url, { body: 'And one more thing.', clientId: randomUUID() });
+    expect([second.statusCode, code(second).reason]).toEqual([409, 'ticket_open']);
+    // The person answers as on any request, and then it is the team's turn.
+    expect((await call(h, `/v1/support/tickets/${ticket.id}/messages`, { method: 'POST', token: user.token, body: { body: 'Thank you' } })).statusCode).toBe(201);
+    expect(await detail(ticket.id, writer)).toMatchObject({ status: 'open', lastFrom: 'user', firstResponseAt: null, dueAt: expect.any(String) as string });
+    // Closed, a new one may begin.
+    await db.sql.query(`UPDATE support_tickets SET status = 3, closed_at = now(), closed_reason = 1, due_at = NULL WHERE id = $1`, [ticket.id]);
+    expect((await as(writer, 'POST', url, { body: 'And one more thing.', clientId: randomUUID() })).statusCode).toBe(201);
+    expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = $1', [user.id])).n).toBe(2);
+  });
+
+  it('writes to nobody who is gone or leaving, nor for an admin without the right, and only to so many in an hour', async () => {
+    const writer = await adminAs(h, 'support');
+    const start = (session: AdminSession, user: SeededUser) => as(session, 'POST', `/v1/admin/users/${user.publicUid}/tickets`, { body: 'Hello', clientId: randomUUID() });
+    const [leaving, gone, banned] = [await seedUser(h), await seedUser(h), await seedUser(h, { name: 'Banned' })];
+    await db.sql.query(`UPDATE users SET status = 7, deleted_at = now() WHERE id = $1`, [leaving.id]);
+    await db.sql.query(`UPDATE users SET status = 8, deleted_at = now(), birth_date = NULL, gender = NULL, country = NULL WHERE id = $1`, [gone.id]);
+    await db.sql.query(`UPDATE users SET status = 6 WHERE id = $1`, [banned.id]);
+    expect(await start(writer, leaving).then((r) => [r.statusCode, code(r).reason])).toEqual([409, 'account_purged']);
+    expect((await start(writer, gone)).statusCode).toBe(404);
+    expect((await start(await adminAs(h, 'moderator'), banned)).statusCode).toBe(403);
+    expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = ANY($1::bigint[])', [[leaving.id, gone.id, banned.id]])).n).toBe(0);
+    // Somebody banned still reads what the team writes.
+    expect((await start(writer, banned)).statusCode).toBe(201);
+    // A refusal counts for nothing; a full hour writes to nobody more.
+    const hour = h.app.keys.signInIpLimit('ticket-start', String(writer.account.id));
+    expect(await h.redis.get(hour)).toBe('1');
+    await h.redis.set(hour, String(TICKET_STARTS_PER_HOUR), 'PX', 60_000);
+    expect((await start(writer, await seedUser(h))).statusCode).toBe(429);
   });
 
   it('says who writes at a glance, with the plan they have and the last thing they bought', async () => {

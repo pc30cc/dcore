@@ -308,6 +308,9 @@ export type AdminChatPassSource = z.infer<typeof passSource>;
 const reportOpens = (days: number) => sql`(r.status IN (1, 2) OR r.resolved_at > now() - make_interval(days => ${days}::integer))`;
 const ticketOpens = (days: number) => sql`(t.status <> 3 OR t.closed_at > now() - make_interval(days => ${days}::integer))`;
 
+/** A request the person began themselves. One the team began opens nothing: writing to somebody must not be a way into their chats. */
+const theirTicket = sql`NOT coalesce((SELECT m.author_admin IS NOT NULL FROM support_messages m WHERE m.ticket_id = t.id AND m.kind = 1 ORDER BY m.id LIMIT 1), false)`;
+
 /** What opens a person's chats: complaints about them and requests of theirs, newest first, up to `limit` each (`reports_target_idx`, `support_tickets_user_idx`). */
 export const adminChatPassSources = defineQuery(
   { name: 'adminChats.passSources', statements: 1 },
@@ -321,7 +324,7 @@ export const adminChatPassSources = defineQuery(
                                     ORDER BY r.id DESC LIMIT ${options.limit}::integer) x), '[]'::jsonb) AS reports,
                  coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id::text, 'code', x.category, 'atMs', ${msOf(sql`id_time(x.id)`)}, 'open', x.open) ORDER BY x.id DESC)
                              FROM (SELECT t.id, t.category, t.status <> 3 AS open FROM support_tickets t
-                                    WHERE t.user_id = ${userId}::bigint AND ${ticketOpens(options.closedDays)}
+                                    WHERE t.user_id = ${userId}::bigint AND ${ticketOpens(options.closedDays)} AND ${theirTicket}
                                     ORDER BY t.id DESC LIMIT ${options.limit}::integer) x), '[]'::jsonb) AS tickets`,
     );
     return { found: row.found, value: { reports: z.array(passSource).parse(row.reports), tickets: z.array(passSource).parse(row.tickets) } };
@@ -336,7 +339,7 @@ export const adminChatPassSourceFits = defineQuery(
       db,
       source.kind === 'report'
         ? sql`SELECT ${reportOpens(closedDays)} AS fits FROM reports r WHERE r.id = ${source.id}::bigint AND r.target_id = ${userId}::bigint`
-        : sql`SELECT ${ticketOpens(closedDays)} AS fits FROM support_tickets t WHERE t.id = ${source.id}::bigint AND t.user_id = ${userId}::bigint`,
+        : sql`SELECT ${ticketOpens(closedDays)} AS fits FROM support_tickets t WHERE t.id = ${source.id}::bigint AND t.user_id = ${userId}::bigint AND ${theirTicket}`,
     );
     if (!row) return 'missing';
     return row.fits ? 'fits' : 'closed';
