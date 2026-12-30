@@ -229,12 +229,17 @@ export const faceCheckFilesDue = defineQuery({ name: 'faceChecks.filesDue', stat
   );
 });
 
-/** The files of these checks are deleted: nothing of them is due any more. */
+/**
+ * The files of these checks are deleted. One started within the last day is due once more a day after its start: an
+ * upload begun in its link's last second may land after the first delete. Of the others nothing is due any more.
+ */
 export const faceCheckFilesGone = defineQuery({ name: 'faceChecks.filesGone', statements: 1 }, async (db, ids: readonly string[]): Promise<number> => {
   if (ids.length === 0) return 0;
   return execute(
     db,
-    sql`UPDATE verifications v SET media_purge_at = NULL WHERE v.id = ANY (${[...ids]}::bigint[]) AND v.status NOT IN (1, 2) AND v.media_purge_at <= now()`,
+    sql`UPDATE verifications v
+           SET media_purge_at = CASE WHEN id_time(v.id) > now() - interval '1 day' THEN id_time(v.id) + interval '1 day' END
+         WHERE v.id = ANY (${[...ids]}::bigint[]) AND v.status NOT IN (1, 2) AND v.media_purge_at <= now()`,
   );
 });
 

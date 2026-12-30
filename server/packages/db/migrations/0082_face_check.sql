@@ -65,7 +65,7 @@ COMMENT ON COLUMN verifications.decided_at IS
 COMMENT ON COLUMN verifications.reject_reason IS
   'Set while status is 4: 1 not the same person, 2 the movements were not made, 3 too dark or unclear, 4 more than one person, 5 unreadable file (the worker''s own, not counted among the starts of a day), 6 other.';
 COMMENT ON COLUMN verifications.media_purge_at IS
-  'When the clip''s files are due to be deleted (the worker''s sweep deletes them and empties the column): an hour after the start while nothing is sent, profile.face_check keep_days after it was sent while nobody decided, and at once after a decision, though not before the last upload link stops taking a file. Under a legal hold files and column stay.';
+  'When the clip''s files are due to be deleted (the worker''s sweep deletes them and empties the column, or looks once more a day after the start): an hour after the start while nothing is sent, profile.face_check keep_days after it was sent while nobody decided, and at once after a decision, though not before the last upload link stops taking a file. Under a legal hold files and column stay.';
 
 -- One open check per account.
 CREATE UNIQUE INDEX IF NOT EXISTS verifications_open_key ON verifications (user_id) WHERE status IN (1, 2);

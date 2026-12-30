@@ -595,7 +595,15 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
       expect(await expireFaceChecks(pool, 100)).toEqual([]);
       expect(await faceCheckFilesGone(pool, [ids.yes, ids.no])).toBe(2);
       expect(await faceCheckFilesDue(pool, 100)).toEqual([]);
+      // Once more a day after the start, for an upload that was on its way; then never again.
+      expect(await value<boolean>(`SELECT bool_and(media_purge_at = id_time(id) + interval '1 day') FROM verifications WHERE id = ANY ($1)`, [[ids.yes, ids.no]])).toBe(true);
+      for (const key of ['yes', 'no'] as const) {
+        ids[key] = await value<string>(`UPDATE verifications SET id = id_floor(id_time(id) - interval '1 day') + (id & 1023), media_purge_at = now() WHERE id = $1 RETURNING id::text`, [ids[key]]);
+      }
+      expect((await faceCheckFilesDue(pool, 100)).map((d) => d.id).sort()).toEqual([ids.yes, ids.no].sort());
+      expect(await faceCheckFilesGone(pool, [ids.yes, ids.no])).toBe(2);
       expect((await row(ids.yes)).purge).toBeNull();
+      expect((await row(ids.no)).purge).toBeNull();
 
       // An hour later the one never sent, a week later the one nobody looked at.
       await client.query(`UPDATE verifications SET media_purge_at = media_purge_at - interval '1 hour'`);

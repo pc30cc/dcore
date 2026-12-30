@@ -51,6 +51,8 @@ import type { JobContext } from './types.js';
  *   within `keep_days`; that person hears that they may start again), then
  *   the files of every check that is over are deleted and only then is the
  *   row's `media_purge_at` emptied, so a file whose delete failed stays due.
+ *   One started within the last day is looked at once more a day after its
+ *   start: an upload begun in its link's last second may land after that.
  *   Rows go {@link FACE_CHECK_ROW_DAYS} days after the check ended, starts
  *   that sent nothing after {@link FACE_CHECK_UNSENT_DAYS}.
  *
@@ -130,8 +132,8 @@ export async function faceProcessJob(job: Job, context: JobContext): Promise<Fac
   const clipKey = faceCheckClipKey(owner, checkId);
 
   const row = await faceCheckToPrepare(services.pg, checkId);
-  if (row?.userId !== userId) return { outcome: 'skipped', reason: 'no_row' };
-  if (row.status === FACE_CHECK_STATUS.started) {
+  const known = row?.userId === userId;
+  if (known && row.status === FACE_CHECK_STATUS.started) {
     const durationMs = await withTempDir(async (dir): Promise<number | null> => {
       const upload = await readUpload(media, uploadKey);
       if (!upload) {
@@ -168,14 +170,16 @@ export async function faceProcessJob(job: Job, context: JobContext): Promise<Fac
     }
   }
 
-  // Finished by another run, or over since: the upload goes, and a clip that nobody is to look at.
+  // Finished by another run, over since, or gone with its account after a run that was stopped: the upload goes, and
+  // a clip that nobody is to look at. Both keys are the job's own account's, never another's; a check that was not
+  // sent keeps its upload.
   const { status, held } = await faceCheckFileState(services.pg, userId, checkId);
   const waiting = status === FACE_CHECK_STATUS.review;
-  if (!held) {
+  if (!held && status !== FACE_CHECK_STATUS.started) {
     await media.storage.deleteObject(media.privateBucket, uploadKey);
     if (!waiting) await media.storage.deleteObject(media.privateBucket, clipKey);
   }
-  return { outcome: 'skipped', reason: waiting ? 'finished' : 'over' };
+  return { outcome: 'skipped', reason: !known ? 'no_row' : waiting ? 'finished' : 'over' };
 }
 
 /** Runs `step` until it finds less than a batch, at most `most` times; what it did in all. */

@@ -409,13 +409,34 @@ describe.skipIf(!hasDatabase || !hasRedis || !withFfmpeg)('the face check\'s job
     expect(await process(purged.id, gone)).toEqual({ outcome: 'skipped', reason: 'over' });
     expect(stored(purged.id)).toEqual([]);
 
-    // Another person's id in the job, or a check nobody sent: nothing is read or written.
+    // Stopped after it had written the clip; by the time the queue runs it again the account and its row are gone.
+    const swept = await person();
+    const lost = await sent(swept, files.small);
+    storage.onPut = async (key) => {
+      if (key.startsWith('fc/')) throw new Error('the worker was stopped');
+    };
+    await expect(process(swept.id, lost)).rejects.toThrow(/stopped/);
+    expect(stored(swept.id)).toHaveLength(2);
+    await db.admin.query(`DELETE FROM verifications WHERE id = $1`, [lost]);
+    expect(await process(swept.id, lost)).toEqual({ outcome: 'skipped', reason: 'no_row' });
+    expect(stored(swept.id)).toEqual([]);
+
+    // Another person's id in the job, or a check nobody sent: nothing of theirs is read, written or deleted.
     storage.onPut = null;
     const other = await person();
     const theirs = await sent(other, files.small);
     expect(await process(purged.id, theirs)).toEqual({ outcome: 'skipped', reason: 'no_row' });
     expect(await process(other.id, ids.nextId())).toEqual({ outcome: 'skipped', reason: 'no_row' });
     expect(stored(other.id)).toEqual([faceCheckUploadKey(owner(other.id), theirs)]);
+    const filming = await person();
+    const unsent = await idAt(MINUTE);
+    await db.admin.query(
+      `INSERT INTO verifications (id, user_id, photo_id, method, status, prompts, media_purge_at) VALUES ($1, $2, $3, 2, 1, '{2,4}', now() + interval '59 minutes')`,
+      [unsent, filming.id, filming.photo],
+    );
+    await storage.putObject('uploads', faceCheckUploadKey(owner(filming.id), unsent), Buffer.from('a face'), { contentType: 'video/mp4' });
+    expect(await process(filming.id, unsent)).toEqual({ outcome: 'skipped', reason: 'no_row' });
+    expect(stored(filming.id)).toEqual([faceCheckUploadKey(owner(filming.id), unsent)]);
   }, 120_000);
 
   it('comes back when storage is not there, and fails for the queue to try again when it does not answer', async () => {
@@ -492,8 +513,28 @@ describe.skipIf(!hasDatabase || !hasRedis || !withFfmpeg)('the face check\'s job
     await storage.putObject('uploads', faceCheckUploadKey(owner(user.id), started), Buffer.from('a face'), { contentType: 'video/mp4' });
     expect(await sweep()).toMatchObject({ unseen: 0, unsent: 1, cleared: 1 });
     expect(stored(user.id)).toEqual([]);
-    expect(await checkRow(started)).toMatchObject({ status: 5, decided_at: null, media_purge_at: null });
+    expect(await checkRow(started)).toMatchObject({ status: 5, decided_at: null, media_purge_at: expect.any(Date) as unknown });
     expect(events(user.id)).toEqual([]);
+  });
+
+  it('looks once more a day after the start, for an upload that was still on its way when it came', async () => {
+    const user = await person();
+    const started = await idAt(61 * MINUTE);
+    await db.admin.query(
+      `INSERT INTO verifications (id, user_id, photo_id, method, status, prompts, media_purge_at) VALUES ($1, $2, $3, 2, 1, '{2,4}', now() - interval '1 minute')`,
+      [started, user.id, user.photo],
+    );
+    expect(await sweep()).toMatchObject({ unsent: 1, cleared: 1 });
+    // Begun in the link's last second over a slow line, it lands after the delete.
+    await storage.putObject('uploads', faceCheckUploadKey(owner(user.id), started), Buffer.from('a face'), { contentType: 'video/mp4' });
+    expect(await sweep()).toMatchObject({ cleared: 0 });
+    const again = (await checkRow(started))!.media_purge_at;
+    expect(again).toBeInstanceOf(Date);
+    expect(again!.getTime() - Date.now()).toBeGreaterThan(22 * 60 * MINUTE);
+    expect(again!.getTime() - Date.now()).toBeLessThan(23 * 60 * MINUTE);
+    await db.admin.query(`UPDATE verifications SET media_purge_at = now() WHERE id = $1`, [started]);
+    expect(await sweep()).toMatchObject({ cleared: 1 });
+    expect(stored(user.id)).toEqual([]);
   });
 
   it('deletes what a decision could not: the clip after a yes and after a no, and a file sent to the link afterwards', async () => {
@@ -506,7 +547,7 @@ describe.skipIf(!hasDatabase || !hasRedis || !withFfmpeg)('the face check\'s job
       expect(stored(user.id)).toHaveLength(1);
       expect(await sweep(), String(reason)).toMatchObject({ cleared: 1, unseen: 0 });
       expect(stored(user.id), String(reason)).toEqual([]);
-      expect(await checkRow(checkId)).toMatchObject({ status: reason === null ? 3 : 4, media_purge_at: null });
+      expect(await checkRow(checkId)).toMatchObject({ status: reason === null ? 3 : 4, media_purge_at: expect.any(Date) as unknown });
     }
 
     // Decided while the link still takes a file: looked at again once it does not.
