@@ -81,6 +81,7 @@ export function PhotosCard({ user }: { user: AdminUserDetail }) {
 
   return (
     <SectionCard icon={Images} title={t('user.section.photos')}>
+      {photos.isError && <LoadError error={photos.error} onRetry={() => void photos.refetch()} />}
       {photos.isPending ? (
         <div className={GRID} aria-busy="true">
           <span className="sr-only">{t('common.loading')}</span>
@@ -88,9 +89,7 @@ export function PhotosCard({ user }: { user: AdminUserDetail }) {
             <Skeleton key={i} className="aspect-[4/5] rounded-xl" />
           ))}
         </div>
-      ) : photos.isError ? (
-        <LoadError error={photos.error} onRetry={() => void photos.refetch()} />
-      ) : items.length === 0 ? (
+      ) : !photos.data ? null : items.length === 0 ? (
         <EmptyState compact icon={ImageOff} title={t('user.noPhotos')} />
       ) : (
         <ul className={GRID}>

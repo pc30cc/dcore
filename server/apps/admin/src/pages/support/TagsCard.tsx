@@ -49,7 +49,7 @@ export function TagsCard({ manager }: { manager: boolean }) {
       >
         {tags.isPending ? (
           <TableSkeleton rows={2} />
-        ) : tags.isError ? (
+        ) : tags.isError && !tags.data ? (
           <div className="p-4">
             <LoadError error={tags.error} onRetry={() => void tags.refetch()} />
           </div>

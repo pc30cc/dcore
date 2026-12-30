@@ -97,6 +97,22 @@ describe('the user page', () => {
     for (const part of ['moderation', 'stats', 'purchases', 'wallet', 'devices', 'sessions', 'consents', 'audit', 'reports']) expect(api.of(`${PERSON}/${part}`), part).toHaveLength(0);
   });
 
+  it('keeps the photos when reading them again fails, says so and reads them again on a press', async () => {
+    let late = false;
+    const photo = { id: '7', position: 0, status: 'review', modFlags: [], hasFace: true, width: 1080, height: 1350, uploadedAt: '2026-11-20T10:00:00.000Z', decidedAt: null, decidedBy: null };
+    const api = pageApi({ [`${PERSON}/photos`]: () => (late ? problem(429, 'rate_limited') : { items: [photo] }) });
+    renderPanel(`/users/${SARA}`, api);
+    const card = (await screen.findByRole('heading', { name: 'Photos' })).closest('section')!;
+    expect(await within(card).findByRole('button', { name: /^Look at photo 1/ })).toBeTruthy();
+    late = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.userTab(SARA, 'photos') }));
+    expect(await within(card).findByRole('alert')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: /^Look at photo 1/ })).toBeTruthy();
+    late = false;
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(card).queryByRole('alert')).toBeNull());
+  });
+
   it('opens a photo large by a press, and decides there with the state the page shows', async () => {
     const api = pageApi({ 'POST /v1/admin/moderation/photos/8/approve': () => ({ photo: {}, sideEffects: 'done' }) });
     const user = userEvent.setup();
@@ -648,6 +664,25 @@ describe('the user page’s money', () => {
     const left = screen.getByRole('heading', { name: 'What is left' }).closest('section')!;
     expect(within(left).getByText('Super likes').closest('li')!.textContent).toMatch(/^Super likes8/);
     expect(within(left).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the plan, what is left and the days given when reading them again fails, and says so of each', async () => {
+    signInAs(adminWith([...FINANCE]));
+    let late = false;
+    const orLate =
+      (answer: () => unknown): Handler =>
+      () =>
+        late ? problem(429, 'rate_limited') : answer();
+    renderPanel(`/users/${SARA}?tab=money`, moneyApi({ [`${PERSON}/purchases`]: orLate(purchases), [`${PERSON}/wallet`]: orLate(wallet), 'GET /v1/admin/grants': orLate(grants) }));
+    const card = (name: string) => screen.getByRole('heading', { name }).closest('section')!;
+    expect(await screen.findByText('Paid so far')).toBeTruthy();
+    expect((await within((await screen.findByRole('heading', { name: 'Subscription days given to them' })).closest('section')!).findAllByText(/Outage/)).length).toBeGreaterThan(0);
+    late = true;
+    await act(() => Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.user(SARA) }), queryClient.invalidateQueries({ queryKey: ['grants'] })]));
+    for (const name of ['Subscription', 'What is left', 'Subscription days given to them']) expect(await within(card(name)).findByRole('alert'), name).toBeTruthy();
+    expect(within(card('Subscription')).getByText('Paid so far')).toBeTruthy();
+    expect(within(card('What is left')).getByText('Super likes').closest('li')!.textContent).toMatch(/^Super likes8/);
+    expect(within(card('Subscription days given to them')).getAllByText(/Outage/).length).toBeGreaterThan(0);
   });
 
   it('shows what was bought, but no link, no plan days and no buttons to a role without billing', async () => {

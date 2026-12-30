@@ -84,18 +84,21 @@ function PlanCard({ user, read }: { user: AdminUserDetail; read: { data: AdminUs
   const spent = data?.spent?.filter((money) => money.micros !== '0') ?? [];
   return (
     <SectionCard icon={Gem} title={t('purchases.subscriptions')} flush>
-      {read.isError ? (
+      {read.isError && (
         <div className="p-4">
           <LoadError error={read.error} onRetry={() => void read.refetch()} />
         </div>
-      ) : !data ? (
-        <div className="flex min-h-17 items-center justify-between gap-4 px-4 sm:px-5" aria-busy="true">
-          <span className="grid gap-2">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-3 w-32" />
-          </span>
-          <Skeleton className="h-6 w-20 rounded-full" />
-        </div>
+      )}
+      {!data ? (
+        !read.isError && (
+          <div className="flex min-h-17 items-center justify-between gap-4 px-4 sm:px-5" aria-busy="true">
+            <span className="grid gap-2">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-3 w-32" />
+            </span>
+            <Skeleton className="h-6 w-20 rounded-full" />
+          </div>
+        )
       ) : data.subscriptions.length === 0 ? (
         <p className="px-4 py-5 text-sm text-muted-foreground sm:px-5">{t('purchases.noSubscription')}</p>
       ) : (
@@ -152,11 +155,12 @@ function WalletCard({ user, balances, error, onRetry }: { user: AdminUserDetail;
         )
       }
     >
-      {error !== null ? (
+      {error !== null && (
         <div className="p-4">
           <LoadError error={error} onRetry={onRetry} />
         </div>
-      ) : (
+      )}
+      {(balances !== undefined || error === null) && (
         <ul className="grid flex-1 grid-cols-2 gap-px bg-border" aria-busy={balances === undefined}>
           {walletItems.map((item) => {
             const parts = of(item);
@@ -246,15 +250,12 @@ function GivenDays({ user }: { user: AdminUserDetail }) {
   if (grants.isSuccess && rows.length === 0) return null;
   return (
     <SectionCard icon={Gift} title={t('user.purchases.grants')} flush>
-      {grants.isPending ? (
-        <GrantsLoading rows={1} />
-      ) : grants.isError && !grants.isFetchNextPageError ? (
+      {grants.isError && !grants.isFetchNextPageError && (
         <div className="p-4">
           <LoadError error={grants.error} onRetry={() => void grants.refetch()} />
         </div>
-      ) : (
-        <GrantRows rows={rows} showPerson={false} canEnd={mayCorrect(me)} />
       )}
+      {grants.isPending ? <GrantsLoading rows={1} /> : rows.length > 0 && <GrantRows rows={rows} showPerson={false} canEnd={mayCorrect(me)} />}
       {grants.isFetchNextPageError && <PageError error={grants.error} />}
       <More show={grants.hasNextPage} busy={grants.isFetchingNextPage} onMore={() => void grants.fetchNextPage()} />
     </SectionCard>

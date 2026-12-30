@@ -55,7 +55,8 @@ export function TimesCard({ manager }: { manager: boolean }) {
         <TableSkeleton rows={3} />
       </div>
     );
-  if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
+  // Read once, they stay with what is being typed when reading them again fails.
+  if (settings.isError && !settings.data) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
   // A new version (a save here, a read again after a conflict) starts the form again from it.
   return <Times key={settings.data.version} settings={settings.data} manager={manager} />;
 }

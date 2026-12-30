@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { queryClient } from '../src/lib/queries';
+import { supportKeys } from '../src/lib/support';
 import { resetToastsForTests } from '../src/lib/toast';
 import { fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { agent, MINA, reader, replyOf, settingsOf, tagOf, TAGS, writer } from './supportFixtures';
@@ -162,6 +164,29 @@ describe('the times', () => {
     expect(await screen.findByText('The times had changed meanwhile. Look at them as they are now and change them again.')).toBeTruthy();
     await waitFor(async () => expect((await number(HOURS)).value).toBe('36 hours'));
     expect((await number(OPEN)).value).toBe('3 requests');
+  });
+
+  it('stay with what is being typed, and so do the ready answers and the tags, when reading them again fails', async () => {
+    let late = false;
+    const orLate =
+      (answer: () => unknown): Handler =>
+      () =>
+        late ? problem(429, 'rate_limited') : answer();
+    const fake = api({
+      'GET /v1/admin/support/settings': orLate(() => settingsOf()),
+      'GET /v1/admin/support/replies': orLate(() => ({ items: [REFUND, THANKS, HELP] })),
+      'GET /v1/admin/support/tags': orLate(() => ({ items: TAGS })),
+    });
+    renderPanel('/support/settings', fake);
+    put(await number(OPEN), '5');
+    await userEvent.setup().click(await main().findByRole('button', { name: /^Tags/ }));
+    expect(await main().findByText('urgent')).toBeTruthy();
+    late = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: ['support'] }));
+    for (const key of [supportKeys.settings, supportKeys.replies, supportKeys.tags]) expect(queryClient.getQueryState(key)?.status).toBe('error');
+    expect((await number(OPEN)).value).toBe('5 requests');
+    expect(rows()).toHaveLength(3);
+    expect(main().getByText('urgent')).toBeTruthy();
   });
 });
 

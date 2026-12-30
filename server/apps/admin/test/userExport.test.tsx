@@ -1,8 +1,10 @@
 import type { AdminChatPass, AdminUserExportStatus } from '@app/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSignedLink } from '../src/lib/download';
+import { queryClient } from '../src/lib/queries';
+import { exportKey } from '../src/lib/userExport';
 import { adminWith, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { ADMIN, CHATS_ADMIN, chooseMore, detail, fullAdmin, openMore, personApi, SARA } from './userFixtures';
 
@@ -241,6 +243,18 @@ describe('the export on the Profile tab', () => {
     expect(within(shown).getByText('Included')).toBeTruthy();
     expect(within(shown).getByText('It holds the complaints they made: only a role that reads complaints can download it.')).toBeTruthy();
     expect(within(shown).queryByRole('button', { name: 'Download' })).toBeNull();
+  });
+
+  it('stays “Preparing” when one of the looks at it fails', async () => {
+    signInAs(exporter);
+    let late = false;
+    renderPanel(`/users/${SARA}`, api(() => (late ? problem(429, 'rate_limited') : state('pending'))));
+    expect(await within(await card()).findByText('Preparing')).toBeTruthy();
+    late = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: exportKey(SARA) }));
+    expect(queryClient.getQueryState(exportKey(SARA))?.status).toBe('error');
+    expect(within(await card()).getByText('Preparing')).toBeTruthy();
+    expect(within(await card()).queryByRole('alert')).toBeNull();
   });
 
   it('failed: Try again asks for a new one', async () => {

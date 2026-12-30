@@ -56,7 +56,8 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
   }
 
   if (state.isPending) return null;
-  if (state.isError) {
+  // One look of the many at a copy being made that fails says nothing of the copy.
+  if (state.isError && !state.data) {
     return (
       <SectionCard icon={FileArchive} title={t('user.export.title')}>
         <LoadError error={state.error} onRetry={() => void state.refetch()} />

@@ -49,7 +49,7 @@ export function SupportSettingsPage() {
           </div>
           {replies.isPending ? (
             <TableSkeleton rows={4} />
-          ) : replies.isError ? (
+          ) : replies.isError && !replies.data ? (
             <div className="p-4">
               <LoadError error={replies.error} onRetry={() => void replies.refetch()} />
             </div>

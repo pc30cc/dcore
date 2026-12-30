@@ -86,6 +86,14 @@ describe('correcting a birth date or a gender', () => {
     expect(head.textContent).toContain('1 hour ago');
   });
 
+  it('calls somebody without a name as every other sheet does, not by the letters of their id', async () => {
+    signInAs(supportAdmin);
+    const api = pageApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ name: null }), [`GET /v1/admin/users/${SARA}/tickets`]: () => ({ items: [], nextCursor: null }) });
+    renderPanel(`/users/${SARA}`, api);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Correct the birth date' }));
+    expect(await screen.findByRole('dialog', { name: 'Correct the birth date of No name yet' })).toBeTruthy();
+  });
+
   it('refuses an under-age date, the same date, and a short reason before sending', async () => {
     signInAs(supportAdmin);
     const api = pageApi({ [`GET /v1/admin/users/${SARA}/tickets`]: () => ({ items: [], nextCursor: null }) });

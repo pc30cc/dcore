@@ -50,7 +50,7 @@ export function BasicsDialog({
   const [ticketId, setTicketId] = useState('');
   const [error, setError] = useState<Problems>({});
   const [busy, setBusy] = useState(false);
-  const name = user.name ?? user.id;
+  const name = user.name ?? t('users.noName');
   const latest = latestBirthDate(user.createdAt);
 
   function check(): Problems {
