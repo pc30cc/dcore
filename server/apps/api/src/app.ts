@@ -41,6 +41,7 @@ import { apiLatencyPlugin, type ApiLatencyPluginOptions } from './plugins/apiLat
 import { ApiLogController, errorsPlugin } from './plugins/errors.js';
 import { openapiPlugin } from './plugins/openapi.js';
 import { originsPlugin, type OriginsOptions } from './plugins/origins.js';
+import { pairInUsePlugin } from './plugins/pairInUse.js';
 import { pgBudgetPlugin } from './plugins/pgBudget.js';
 import { rateLimitPlugin } from './plugins/rateLimit.js';
 import { securityPlugin } from './plugins/security.js';
@@ -370,6 +371,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   });
   await app.register(originsPlugin, deps.origins ?? {});
   await app.register(authServicesPlugin, deps.authServices ?? {});
+  await app.register(pairInUsePlugin);
   await app.register(adminAuthPlugin, deps.adminAuth ?? {});
   // system
   await app.register(callsPlugin, deps.calls ?? {});

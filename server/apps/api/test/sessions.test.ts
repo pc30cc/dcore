@@ -96,10 +96,23 @@ describe.skipIf(!hasInfrastructure)('sessions, Google sign-in and the under-18 r
       expect(statements(late)).toBe(0);
     });
 
-    it('revokes the session when a rotated token comes back after the grace', async () => {
+    it('gives a lost answer again however late, while its pair was never used', async () => {
+      h = await authApp(db, { refreshGraceMs: 300 });
+      const first = (await signInWithPhone(h, phone('ir'))).json<Pair>();
+      const lost = (await refresh(first.refreshToken)).json<Pair>();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const again = await refresh(first.refreshToken);
+      expect(again.statusCode).toBe(200);
+      expect(again.json<Pair>().refreshToken).toBe(lost.refreshToken);
+      expect(statements(again)).toBe(0);
+      expect((await refresh(lost.refreshToken)).statusCode).toBe(200);
+    });
+
+    it('revokes the session when a rotated token comes back after its successor was used and the grace is over', async () => {
       h = await authApp(db, { refreshGraceMs: 1_000 });
       const first = (await signInWithPhone(h, phone('ir'))).json<Pair>();
       const second = (await refresh(first.refreshToken)).json<Pair>();
+      await me(second.accessToken);
       await new Promise((resolve) => setTimeout(resolve, 1_200));
       const reuse = await refresh(first.refreshToken);
       expect(reuse.statusCode).toBe(401);

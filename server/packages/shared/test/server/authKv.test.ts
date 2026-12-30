@@ -260,6 +260,25 @@ describe.skipIf(!hasRedis)('sign-in state in Valkey (Lua, prefixed keys)', () =>
       expect(await grace.claim(sid, h, limit)).toEqual({ state: 'claimed' });
     });
 
+    it('keeps an answer until its pair is used, then only the grace longer', async () => {
+      const grace = new RefreshGrace({ redis, keys, graceMs: 200, keepMs: 60_000 });
+      const free = { count: false, cap: 1, windowMs: 1_000 };
+      const sid = '1287390234923401003';
+      const h = 'a'.repeat(64);
+      await grace.claim(sid, h, free);
+      await grace.complete(sid, h, 'sealed', { untilUsed: true });
+      const answered = Date.now();
+      // A token signed well before the answer says nothing about it.
+      await grace.used(sid, new Date(answered - 30_000));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(await grace.claim(sid, h, free)).toEqual({ state: 'done', answer: 'sealed' });
+      await grace.used(sid, new Date(Math.floor(answered / 1_000) * 1_000));
+      expect(await grace.claim(sid, h, free)).toEqual({ state: 'done', answer: 'sealed' });
+      expect(await redis.pttl(keys.refreshGrace(sid))).toBeLessThanOrEqual(200);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(await grace.claim(sid, h, free)).toEqual({ state: 'claimed' });
+    });
+
     it('expires answers and stale claims by their own deadline, and limits refreshes per session', async () => {
       const grace = new RefreshGrace({ redis, keys, graceMs: 200, inFlightMs: 200 });
       const sid = '1287390234923401001';

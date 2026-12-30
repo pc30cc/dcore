@@ -335,8 +335,9 @@ function openAnswer(app: FastifyInstance, sealed: string): RefreshAnswer | null 
 
 /**
  * Rotates a refresh token: 1 statement. A second refresh with the same
- * token within 30 s (two parts of the app at once, a retried request) gets
- * the first one's answer from `rtg:<sid>` and costs nothing; one after that
+ * token (two parts of the app at once, an answer lost on a weak network)
+ * gets the first one's answer from `rtg:<sid>` and costs nothing, until 30 s
+ * after the new pair was first used (`plugins/pairInUse.ts`); one after that
  * revokes the session (`refresh_reused`). When Valkey cannot be asked the
  * rotation still works, without the grace (and without the per-session
  * limit, which is not one that must fail closed).
@@ -417,7 +418,9 @@ export async function refresh(app: FastifyInstance, request: FastifyRequest, tok
       ? { status: 403, body: problem.toProblem(request.id, request.url.split('?')[0]) }
       : { status: 200, body: pair };
     if (claimed && graceUp) {
-      await grace.complete(sessionId, tokenHash, sealAnswer(app, answer)).catch((error: unknown) => request.log.warn({ err: error }, 'refresh grace not stored'));
+      await grace
+        .complete(sessionId, tokenHash, sealAnswer(app, answer), { untilUsed: true })
+        .catch((error: unknown) => request.log.warn({ err: error }, 'refresh grace not stored'));
       claimed = false;
     }
     return answer;
