@@ -2,6 +2,8 @@ package app.core.feature.profile
 
 import androidx.compose.runtime.Composable
 import app.core.R
+import app.core.feature.card.currentLocale
+import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -51,17 +53,29 @@ private const val PROMPTS_COUNTED = 3
 @Composable
 fun nextStepText(completeness: Int, step: NextStep?): String? {
     if (step == null || completeness >= 100) return null
-    val language = screenLanguage()
-    val target = Numerals.percent((completeness + step.gain).coerceAtMost(100), language)
-    val action = brandString(
-        when (step.kind) {
-            NextStep.Kind.About -> R.string.me_step_about
-            NextStep.Kind.Fields -> R.string.me_step_fields
-            NextStep.Kind.Intention -> R.string.me_step_intention
-            NextStep.Kind.Photo -> R.string.me_step_photo
-            NextStep.Kind.Prompt -> R.string.me_step_prompt
-            NextStep.Kind.Job -> R.string.me_step_job
-        },
-    )
-    return brandString(R.string.me_next_step, target, action)
+    return brandString(R.string.me_next_step, nextStepShare(completeness, step, screenLanguage()), nextStepAction(step.kind))
 }
+
+/** [nextStepAction] on a line of its own, where the languages that have capitals start with one. */
+@Composable
+internal fun nextStepTitle(kind: NextStep.Kind): String {
+    val locale = currentLocale()
+    return nextStepAction(kind).replaceFirstChar { it.titlecase(locale) }
+}
+
+/** What [kind] of step asks for: «چند خط درباره‌ی خودت بنویس». */
+@Composable
+private fun nextStepAction(kind: NextStep.Kind): String = brandString(
+    when (kind) {
+        NextStep.Kind.About -> R.string.me_step_about
+        NextStep.Kind.Fields -> R.string.me_step_fields
+        NextStep.Kind.Intention -> R.string.me_step_intention
+        NextStep.Kind.Photo -> R.string.me_step_photo
+        NextStep.Kind.Prompt -> R.string.me_step_prompt
+        NextStep.Kind.Job -> R.string.me_step_job
+    },
+)
+
+/** How complete the page is with [step] done: «۸۵٪». */
+internal fun nextStepShare(completeness: Int, step: NextStep, language: AppLanguage): String =
+    Numerals.percent((completeness + step.gain).coerceAtMost(100), language)

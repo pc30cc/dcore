@@ -27,6 +27,7 @@
     <string name="edit_photos">عکس‌ها</string>
     <string name="edit_prompts">سؤال‌ها</string>
     <string name="edit_about">درباره‌ی من</string>
+    <string name="edit_answer_placeholder">جوابت رو بنویس…</string>
     <string name="edit_count">%1$s از %2$s</string>
     <string name="edit_work">کار</string>
     <string name="edit_job_incomplete">عنوان شغلت رو کامل بنویس</string>
@@ -96,7 +97,6 @@
     <string name="restricted_body_banned">کسی پروفایلت رو نمی‌بینه.</string>
     <string name="restricted_until_value">%1$s، ساعت %2$s</string>
     <string name="restricted_billing">اشتراکت تو این مدت هم تمدید می‌شه.</string>
-    <string name="edit_bio">بیو</string>
     <string name="edit_links">لینک‌ها</string>
     <string name="edit_links_note">فقط کسانی که با آن‌ها گفتگو داری می‌بینند.</string>
     <string name="edit_sensitive">اطلاعات حساس</string>
@@ -164,10 +164,12 @@
     <string name="edit_text_rejected">بیو یا شغلت تأیید نشد: %1$s. ویرایشش کن تا دوباره بررسی بشه.</string>
     <string name="edit_text_rejected_plain">بیو یا شغلت تأیید نشد. ویرایشش کن تا دوباره بررسی بشه.</string>
     <string name="edit_voice_hint">با صدای خودت جواب بده، تا ۳۰ ثانیه. بعد از بررسی روی پروفایلت نشون داده می‌شه.</string>
+    <string name="edit_voice_ready">هر وقت آماده‌ای</string>
+    <string name="edit_voice_recording">داره ضبط می‌شه…</string>
+    <string name="edit_voice_heard">این‌جوری شنیده می‌شه</string>
     <string name="edit_voice_record">ضبط</string>
     <string name="edit_voice_stop">توقف</string>
     <string name="edit_voice_again">دوباره ضبط کن</string>
-    <string name="edit_voice_listen">گوش بده</string>
     <string name="edit_voice_elapsed">%1$s از %2$s</string>
     <string name="edit_voice_too_short">خیلی کوتاه بود. دست‌کم یه ثانیه ضبط کن.</string>
     <string name="edit_voice_mic_refused">برای ضبط، از تنظیمات گوشی اجازهٔ میکروفون رو بده.</string>
@@ -223,7 +225,7 @@
     <string name="edit_video_delete_title">ویدیوت حذف بشه؟</string>
     <string name="edit_video_delete_body">از پروفایلت برداشته می‌شه.</string>
     <string name="edit_video_trim_title">%1$s ثانیه رو انتخاب کن</string>
-    <string name="edit_video_trim_body">ویدیوت از %1$s ثانیه بلندتره. بکش و قسمتی رو که می‌خوای بمونه انتخاب کن.</string>
+    <string name="edit_video_trim_body">ویدیوت از %1$s ثانیه بلندتره. قاب رو ببر روی قسمتی که می‌خوای بمونه.</string>
     <string name="edit_video_trim_start">شروع قسمت</string>
     <string name="edit_video_trim_range">از %1$s تا %2$s</string>
     <string name="edit_video_trim_use">همین قسمت</string>

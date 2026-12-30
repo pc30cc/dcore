@@ -57,18 +57,22 @@ data class EditProfileUi(
 
 /**
  * A voice answer being made in its sheet: recording (its length so far and
- * the microphone's level), or a [take] to listen to and save. [tooShort]: the
- * last recording was too short and was thrown away.
+ * what the microphone [heard], a level for each time it was asked), or a
+ * [take] to listen to and save. [tooShort]: the last recording was too short
+ * and was thrown away.
  */
 data class VoiceDraft(
     val recording: Boolean = false,
     val elapsedMs: Long = 0,
-    val level: Float = 0f,
+    val heard: List<Float> = emptyList(),
     val take: VoiceTake? = null,
     val tooShort: Boolean = false,
     /** The microphone did not open (in use by a call). */
     val micBusy: Boolean = false,
-)
+) {
+    /** How loud it is now, 0 to 1. */
+    val level: Float get() = heard.lastOrNull() ?: 0f
+}
 
 /** The microphone and the way up for voice answers; null where the editor offers none. */
 class VoiceAnswers(val capture: VoiceCapture, val uploads: VoicePromptUploads)
@@ -284,7 +288,8 @@ class EditProfileModel(
         _draft.value = VoiceDraft(recording = true)
         draftTicker = viewModelScope.launch {
             while (true) {
-                _draft.update { if (it.recording) it.copy(elapsedMs = tools.capture.elapsedMs(), level = tools.capture.level()) else it }
+                val level = tools.capture.level()
+                _draft.update { if (it.recording) it.copy(elapsedMs = tools.capture.elapsedMs(), heard = it.heard + level) else it }
                 delay(RECORD_TICK_MS)
             }
         }
@@ -297,7 +302,7 @@ class EditProfileModel(
         if (!tools.capture.recording) return
         stopTicker()
         val take = tools.capture.stop()
-        _draft.value = if (take != null) VoiceDraft(take = take) else VoiceDraft(tooShort = true)
+        _draft.value = if (take != null) VoiceDraft(take = take, heard = _draft.value.heard) else VoiceDraft(tooShort = true)
     }
 
     /** Throws away what is being recorded or was recorded (the sheet closed, or recording again). */

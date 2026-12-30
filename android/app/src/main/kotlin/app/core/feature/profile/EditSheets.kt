@@ -2,51 +2,68 @@
 
 package app.core.feature.profile
 
-import app.core.feature.card.heightFact
-import app.core.feature.card.LocalDistanceUnit
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.R
+import app.core.feature.card.CardTint
+import app.core.feature.card.Distances
+import app.core.feature.card.LocalDistanceUnit
+import app.core.feature.card.answerTints
+import app.core.feature.card.goalTint
+import app.core.feature.card.heightFact
+import app.core.feature.card.of
 import app.core.feature.onboarding.FieldAnswer
 import app.core.feature.onboarding.OnboardingViewModel
 import app.core.feature.onboarding.PromptPickSheet
 import app.core.feature.onboarding.atChoiceLimit
 import app.core.feature.onboarding.choicesHint
-import app.core.feature.onboarding.withinLimit
 import app.core.feature.onboarding.numberText
+import app.core.feature.onboarding.withinLimit
 import app.core.i18n.AppLanguage
+import app.core.i18n.Countries
+import app.core.i18n.JobTitles
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.media.LocalProfileVoice
 import app.core.model.Catalog
 import app.core.model.FieldDef
+import app.core.model.Intention
 import app.core.model.OwnProfile
 import app.core.model.ProfileFieldValue
 import app.core.ui.components.AppBottomSheet
-import app.core.ui.components.AppSlider
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.AppTextField
 import app.core.ui.components.ChipRow
@@ -54,26 +71,12 @@ import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.HelperLine
 import app.core.ui.components.SheetBody
-import app.core.ui.components.SliderLabel
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
-import app.core.i18n.Countries
-import app.core.i18n.JobTitles
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Tint
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** A field's answer as the editor lists it: «۱۷۸ سانت», an option's label, several joined, a text; null when not answered. */
 @Composable
@@ -145,9 +148,13 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
             val replacing = sheet.position?.let { p -> prompts.firstOrNull { it.position == p } }
             // A question the catalogue no longer offers: its answer can be read, changed to another question or removed.
             val question = questions.firstOrNull { it.id == sheet.promptId }?.text
+            // The card it has on the page, or the next one's.
+            val place = replacing?.let(prompts::indexOf) ?: prompts.size
+            val tint = ownTints(profile.intention, voice = model.voicePrompts().isNotEmpty(), written = prompts.size + 1)[place]
             AnswerSheet(
                 question = question ?: brandString(R.string.edit_prompt_retired),
                 retired = question == null,
+                tint = AppTheme.template.tints.of(tint),
                 initial = replacing?.takeIf { it.promptId == sheet.promptId }?.answer.orEmpty(),
                 existing = replacing != null,
                 saving = saving,
@@ -187,7 +194,6 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 takeFile = model::takeFile,
                 onRecord = { model.startVoice() },
                 onStop = model::stopVoice,
-                onAgain = model::discardVoice,
                 onSave = {
                     player?.stop()
                     saveThen { model.saveVoicePrompt(sheet.promptId, replacing) }
@@ -253,9 +259,16 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 suggest = { JobTitles.suggest(it, language) },
             ) { saveThen { model.saveJob(it) } }
         }
-        EditSheet.About -> TextSheet(brandString(R.string.edit_bio), profile.about.orEmpty(), model.aboutMax(), area = true, saving = saving, error = error, onDismiss = dismiss) {
-            saveThen { model.saveAbout(it) }
-        }
+        EditSheet.About -> TextSheet(
+            brandString(R.string.edit_about),
+            profile.about.orEmpty(),
+            model.aboutMax(),
+            area = true,
+            saving = saving,
+            error = error,
+            onDismiss = dismiss,
+            placeholder = nextStepTitle(NextStep.Kind.About),
+        ) { saveThen { model.saveAbout(it) } }
         EditSheet.Instagram -> LinkSheet(
             title = brandString(R.string.edit_link_instagram),
             initial = profile.links?.instagram?.let { "@$it" }.orEmpty(),
@@ -277,17 +290,22 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
     }
 }
 
+/** The tints of [written] answers on their page, after the voice's violet or the card of what they look for. */
+internal fun ownTints(intention: Intention?, voice: Boolean, written: Int): List<CardTint> =
+    answerTints(if (voice) CardTint.Violet else intention?.let(::goalTint), written)
+
 /** Why a save did not go through, under what was written (`--error`). */
 @Composable
-private fun SaveError(error: String?) {
+internal fun SaveError(error: String?) {
     if (error != null) HelperLine(error, Modifier.padding(top = EditSheetLayout.errorTop), error = true)
 }
 
-/** A question's answer: the question as the title, the answer, «عوض کن» and «حذف» for one already there, «ذخیره». */
+/** A question's answer: the question as the title, the answer on its card, «عوض کن» and «حذف» for one already there, «ذخیره». */
 @Composable
 private fun AnswerSheet(
     question: String,
     retired: Boolean,
+    tint: Tint,
     initial: String,
     existing: Boolean,
     saving: Boolean,
@@ -306,7 +324,7 @@ private fun AnswerSheet(
             actionEnabled = !retired && text.isNotBlank(),
             actionLoading = saving,
         ) {
-            AppTextArea(text, { text = it }, maxLength = EditProfileModel.PROMPT_MAX, placeholder = question, enabled = !retired, minHeight = EditSheetLayout.answerHeight)
+            AnswerField(question, text, { text = it }, EditProfileModel.PROMPT_MAX, tint, Modifier.typedFirst(nothing = initial.isEmpty() && !retired), enabled = !retired)
             SaveError(error)
             if (existing) {
                 Row(Modifier.fillMaxWidth().padding(top = EditSheetLayout.actionsTop), horizontalArrangement = Arrangement.spacedBy(EditSheetLayout.actionsGap)) {
@@ -318,7 +336,6 @@ private fun AnswerSheet(
     }
 }
 
-/** One catalogue field: a slider for a number, chips for choices (several for a multiple one), a field for a text; «ذخیره». */
 /** A consent asked or withdrawn: what it means, and the one action. */
 @Composable
 private fun ConsentSheet(title: String, body: String, action: String, saving: Boolean, error: String?, onDismiss: () -> Unit, onAction: () -> Unit) {
@@ -329,11 +346,13 @@ private fun ConsentSheet(title: String, body: String, action: String, saving: Bo
     }
 }
 
+/** One catalogue field: a ruler for a number, chips for choices (several for a multiple one), a field for a text; «ذخیره». */
 @Composable
 private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (FieldAnswer) -> Unit) {
     val language = screenLanguage()
     val separator = brandString(R.string.profile_list_separator)
-    var number by rememberSaveable(field.id) { mutableStateOf(value?.number) }
+    // The ruler always stands at a number, and what it shows is what is saved.
+    var number by rememberSaveable(field.id) { mutableStateOf(value?.number ?: field.usual().takeIf { field.kind == "number" }) }
     var option by rememberSaveable(field.id) { mutableStateOf(value?.option) }
     var options by rememberSaveable(field.id) { mutableStateOf(value?.options.orEmpty()) }
     var text by rememberSaveable(field.id) { mutableStateOf(value?.text.orEmpty()) }
@@ -347,22 +366,7 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
             actionLoading = saving,
         ) {
             when (field.kind) {
-                "number" -> {
-                    val min = field.min ?: 0
-                    val max = (field.max ?: (min + 100)).coerceAtLeast(min + 1)
-                    val shown = fieldValueText(field, ProfileFieldValue(field.id, number = number), language, separator)
-                    SliderLabel(field.label, shown.orEmpty())
-                    AppSlider(
-                        value = (number ?: (min + max) / 2).toFloat(),
-                        onValueChange = { number = it.roundToInt() },
-                        valueRange = min.toFloat()..max.toFloat(),
-                        filled = number != null,
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentDescription = field.label
-                            stateDescription = shown.orEmpty()
-                        },
-                    )
-                }
+                "number" -> NumberChoice(field, number ?: field.usual(), language, separator) { number = it }
                 "single", "multi" -> {
                     val multi = field.kind == "multi"
                     choicesHint(field, language)?.let { HelperLine(it, Modifier.padding(bottom = EditSheetLayout.hintBottom)) }
@@ -382,6 +386,29 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
             }
             SaveError(error)
         }
+    }
+}
+
+/** Where the ruler of a number field starts and ends. */
+private fun FieldDef.numbers(): IntRange {
+    val first = min ?: 0
+    return first..(max ?: (first + 100)).coerceAtLeast(first + 1)
+}
+
+/** The number the ruler stands at before there is an answer: the middle of what can be. */
+private fun FieldDef.usual(): Int = numbers().let { (it.first + it.last) / 2 }
+
+/** A number field: the answer in large figures, and the ruler it is chosen on. */
+@Composable
+private fun NumberChoice(field: FieldDef, value: Int, language: AppLanguage, separator: String, onValue: (Int) -> Unit) {
+    val t = AppTheme.template
+    val shown = fieldValueText(field, ProfileFieldValue(field.id, number = value), language, separator).orEmpty()
+    // A height told in feet has no use for the ruler's centimetres.
+    val plain = !field.isCentimetres() || !Distances.miles(LocalDistanceUnit.current)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The ruler says it to TalkBack, as a slider does.
+        Text(shown, style = t.type.display, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = EditSheetLayout.numberPad).clearAndSetSemantics { })
+        NumberRuler(value, field.numbers(), onValue, name = field.label, said = shown, mark = if (plain) ({ Numerals.format(it, language) }) else null)
     }
 }
 
@@ -435,16 +462,18 @@ private fun TextSheet(
     saving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
+    placeholder: String = title,
     suggest: ((String) -> List<String>)? = null,
     onSave: (String) -> Unit,
 ) {
     var text by rememberSaveable(title) { mutableStateOf(initial) }
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
         SheetBody(title = title, action = brandString(R.string.edit_save), onAction = { onSave(text) }, actionLoading = saving) {
+            val first = Modifier.typedFirst(nothing = initial.isBlank())
             if (area) {
-                AppTextArea(text, { text = it }, maxLength = maxLength, placeholder = title)
+                AppTextArea(text, { text = it }, maxLength = maxLength, placeholder = placeholder, modifier = first)
             } else {
-                AppTextField(value = text, onValueChange = { text = it }, maxLength = maxLength, placeholder = title)
+                AppTextField(value = text, onValueChange = { text = it }, maxLength = maxLength, placeholder = placeholder, modifier = first)
             }
             if (suggest != null) {
                 val options = remember(text) { suggest(text).filter { it.length <= maxLength } }
@@ -525,7 +554,7 @@ private fun CountryChoice(selected: String, language: AppLanguage, onChange: (St
 
 /** The sheets on the design's phone (dp). */
 private object EditSheetLayout {
-    val answerHeight = 96.dp
+    val numberPad = 12.dp
     val hintBottom = 8.dp
     val actionsTop = 8.dp
     val actionsGap = 4.dp
