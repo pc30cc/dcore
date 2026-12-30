@@ -287,6 +287,11 @@ export function updateSupportReply(id: string, body: Record<string, unknown>): P
   return apiRequest<{ reply: AdminSupportReply }>(`/v1/admin/support/replies/${id}`, { method: 'PATCH', body });
 }
 
+/** The ready answers in another order: the id of every one of them, first to last. */
+export function orderSupportReplies(order: readonly string[]): Promise<AdminSupportReplyList> {
+  return apiRequest<AdminSupportReplyList>('/v1/admin/support/replies/order', { method: 'PUT', body: { order } });
+}
+
 export function deleteSupportReply(id: string): Promise<void> {
   return apiRequest<void>(`/v1/admin/support/replies/${id}`, { method: 'DELETE' });
 }
@@ -302,6 +307,11 @@ export function updateSupportTag(id: number, body: { name?: string; active?: boo
 /** Ready answers in their order (as the API lists them): by order, then title, then id. */
 export function sortReplies(items: readonly AdminSupportReply[]): AdminSupportReply[] {
   return [...items].sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title) || Number(BigInt(a.id) - BigInt(b.id)));
+}
+
+/** The place of a new one: after all there are. */
+export function lastPlace(items: readonly AdminSupportReply[]): number {
+  return items.length === 0 ? 0 : Math.min(1_000, Math.max(...items.map((reply) => reply.sort)) + 1);
 }
 
 export function storeReply(reply: AdminSupportReply): void {
@@ -395,11 +405,15 @@ export function replyText(reply: Pick<AdminSupportReply, 'body'>, locale: Locale
   return null;
 }
 
+/** What stands for the person's name in a ready answer, as it is kept. Its editor shows it in the panel's language (`nameMark`). */
+export const NAME_TOKEN = '{name}';
+export const nameMark = (t: Translate): string => `{${t('supportReplies.token')}}`;
+
 /** `{name}` replaced with the person's name; without a name the token goes, and the spaces it leaves are tidied. */
 export function fillName(text: string, name: string | null): string {
-  if (name) return text.replaceAll('{name}', name);
+  if (name) return text.replaceAll(NAME_TOKEN, name);
   return text
-    .replaceAll('{name}', '')
+    .replaceAll(NAME_TOKEN, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.!?،؛؟])/g, '$1')
     .replace(/^[ \t]+|[ \t]+$/gm, '');

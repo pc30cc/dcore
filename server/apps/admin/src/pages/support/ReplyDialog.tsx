@@ -1,94 +1,115 @@
 import { SUPPORT_BODY_MAX, SUPPORT_REPLY_TITLE_MAX, textDirection, type AdminSupportReply, type Locale, type SupportCategory } from '@app/shared';
-import { Trash2, TriangleAlert } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { Languages, Trash2, TriangleAlert, UserPlus } from 'lucide-react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { focusFirstInput } from '@/lib/dialogFocus';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { localeNames } from '@/i18n/localeNames';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
-import { inDigitsOf, typedNumber } from '@/lib/appConfigForm';
-import { formatPlain, languageName } from '@/lib/format';
+import { focusContent, focusFirstInput } from '@/lib/dialogFocus';
+import { languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { createSupportReply, deleteSupportReply, dropReply, isSupportCategory, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
+import { createSupportReply, deleteSupportReply, dropReply, fillName, isSupportCategory, NAME_TOKEN, nameMark, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
 interface ReplyForm {
   title: string;
   category: SupportCategory | null;
-  sort: string;
   body: Record<Locale, string>;
 }
 
-const SORT = { min: -1_000, max: 1_000 };
+/** The counter shows in the last 400 characters of what a message may hold. */
+const COUNTER_FROM = SUPPORT_BODY_MAX - 400;
+const FIRST = replyLocales[0] ?? 'fa';
 
-function formOf(reply: AdminSupportReply | null, locale: Locale): ReplyForm {
-  return {
-    title: reply?.title ?? '',
-    category: reply?.category ?? null,
-    sort: formatPlain(reply?.sort ?? 0, locale),
-    body: { fa: reply?.body.fa ?? '', en: reply?.body.en ?? '', tr: reply?.body.tr ?? '' },
-  };
-}
+const formOf = (reply: AdminSupportReply | null): ReplyForm => ({
+  title: reply?.title ?? '',
+  category: reply?.category ?? null,
+  body: { fa: reply?.body.fa ?? '', en: reply?.body.en ?? '', tr: reply?.body.tr ?? '' },
+});
 
 /** The texts that are written, trimmed (an empty language is left out). */
 function bodyOf(form: ReplyForm): Partial<Record<Locale, string>> {
   return Object.fromEntries(replyLocales.flatMap((code) => (form.body[code].trim() ? [[code, form.body[code].trim()]] : [])));
 }
 
-/** A saved reply: its title, the category it is offered on, its place in the list and its text per language; read-only without `support.manage`. */
-export function ReplyDialog({ reply, manager, onClose }: { reply: AdminSupportReply | null; manager: boolean; onClose: () => void }) {
-  const { t, locale } = useI18n();
+/** What an edit sends: only what is different now. */
+function changes(reply: AdminSupportReply, form: ReplyForm): Record<string, unknown> {
+  const title = form.title.trim();
+  const body = bodyOf(form);
+  return {
+    ...(title === reply.title ? {} : { title }),
+    ...(form.category === reply.category ? {} : { category: form.category }),
+    ...(JSON.stringify(body) === JSON.stringify(bodyOf(formOf(reply))) ? {} : { body }),
+  };
+}
+
+/**
+ * A ready answer: the name on its button, its words, and the topic it is
+ * offered on. The person's name is put in with a press, and under the words
+ * stands how they will reach somebody. The other languages come when they
+ * are asked for, or are written already. A new one goes to the end of the
+ * list (`place`). To be read only without `support.manage`.
+ */
+export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSupportReply | null; place: number; manager: boolean; onClose: () => void }) {
+  const { t, dir, locale } = useI18n();
   const id = useId();
-  const [form, setForm] = useState<ReplyForm>(() => formOf(reply, locale));
-  const [tab, setTab] = useState<Locale>(() => replyLocales.find((code) => reply?.body[code]) ?? 'fa');
-  const [problems, setProblems] = useState<{ title?: boolean; sort?: boolean; body?: boolean }>({});
+  const area = useRef<HTMLTextAreaElement>(null);
+  const [form, setForm] = useState<ReplyForm>(() => formOf(reply));
+  const [language, setLanguage] = useState<Locale>(() => replyLocales.find((code) => reply?.body[code]) ?? FIRST);
+  const [many, setMany] = useState(() => replyLocales.some((code) => code !== FIRST && reply?.body[code]));
+  const [problems, setProblems] = useState<{ title?: boolean; body?: boolean }>({});
   const [notice, setNotice] = useWording();
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const readOnly = !manager;
 
+  // The person's name is a mark in the panel's language while it is written, and one and the same token once it is kept.
+  const mark = nameMark(t);
+  const text = form.body[language];
+  const shown = text.replaceAll(NAME_TOKEN, mark);
+  function write(typed: string) {
+    setProblems((current) => ({ ...current, body: false }));
+    setForm((current) => ({ ...current, body: { ...current.body, [language]: typed.replaceAll(mark, NAME_TOKEN).slice(0, SUPPORT_BODY_MAX) } }));
+  }
+
+  /** The mark goes in at the cursor, a space on each side that touches a word. */
+  function addName() {
+    const field = area.current;
+    const start = field?.selectionStart ?? shown.length;
+    const end = field?.selectionEnd ?? shown.length;
+    const before = shown.slice(0, start);
+    const after = shown.slice(end);
+    const put = `${/\S$/.test(before) ? ' ' : ''}${mark}${/^[\p{L}\p{N}]/u.test(after) ? ' ' : ''}`;
+    write(before + put + after);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + put.length, start + put.length);
+    });
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || readOnly) return;
-    const title = form.title.trim();
-    const sortText = form.sort.trim();
-    const sort = typedNumber(sortText.replace(/^[-−]/, ''));
-    const signed = sort === null ? null : /^[-−]/.test(sortText) ? -sort : sort;
-    const body = bodyOf(form);
-    const found = { title: !title, sort: signed === null || signed < SORT.min || signed > SORT.max, body: Object.keys(body).length === 0 };
+    const full = { title: form.title.trim(), category: form.category, body: bodyOf(form) };
+    const found = { title: !full.title, body: Object.keys(full.body).length === 0 };
     setProblems(found);
-    if (found.title || found.sort || found.body) {
-      if (found.body && !found.title && !found.sort) setTab(replyLocales.find((code) => !form.body[code].trim()) ?? 'fa');
-      return;
-    }
-    const full = { title, category: form.category, sort: signed!, body };
-    // An edit sends only what changed (nothing changed: nothing is sent).
-    const patch: Record<string, unknown> = {};
-    if (reply) {
-      if (full.title !== reply.title) patch['title'] = full.title;
-      if (full.category !== reply.category) patch['category'] = full.category;
-      if (full.sort !== reply.sort) patch['sort'] = full.sort;
-      if (JSON.stringify(full.body) !== JSON.stringify(bodyOf(formOf(reply, 'en')))) patch['body'] = full.body;
-      if (Object.keys(patch).length === 0) {
-        onClose();
-        return;
-      }
-    }
+    if (found.title || found.body) return document.getElementById(`${id}-${found.title ? 'title' : 'text'}`)?.focus();
     setBusy(true);
     setNotice(null);
     try {
-      const result = reply ? await updateSupportReply(reply.id, patch) : await createSupportReply(full);
+      const result = reply ? await updateSupportReply(reply.id, changes(reply, form)) : await createSupportReply({ ...full, sort: place });
       storeReply(result.reply);
       showToast((t) => t('common.saved'));
       onClose();
@@ -117,77 +138,102 @@ export function ReplyDialog({ reply, manager, onClose }: { reply: AdminSupportRe
     }
   }
 
-  const title = reply === null ? t('supportReplies.add') : readOnly ? t('supportReplies.view') : t('supportReplies.edit');
+  const sample = t('supportReplies.sample');
+  const changed = reply === null || Object.keys(changes(reply, form)).length > 0;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent wide className="max-h-[90dvh]" onOpenAutoFocus={focusFirstInput}>
+      {/* One that is opened to be read does not bring a phone's keyboard with it. */}
+      <DialogContent wide aria-describedby={undefined} className="max-h-[90dvh] outline-none" onOpenAutoFocus={reply === null ? focusFirstInput : focusContent}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{t(reply === null ? 'supportReplies.add' : readOnly ? 'supportReplies.view' : 'supportReplies.edit')}</DialogTitle>
         </DialogHeader>
         <form className="grid min-w-0 gap-5" onSubmit={(event) => void submit(event)} noValidate>
           <fieldset disabled={readOnly || busy} className="grid min-w-0 gap-5">
-            <Field id={`${id}-title`} label={t('supportReplies.col.title')} error={problems.title ? t('form.required') : undefined}>
-              {(control) => <Input {...control} dir="auto" maxLength={SUPPORT_REPLY_TITLE_MAX} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} />}
+            <Field id={`${id}-title`} label={t('supportReplies.name')} hint={t('supportReplies.name.hint')} error={problems.title ? t('form.required') : undefined}>
+              {(control) => (
+                <Input
+                  {...control}
+                  dir="auto"
+                  maxLength={SUPPORT_REPLY_TITLE_MAX}
+                  value={form.title}
+                  onChange={(event) => {
+                    setProblems((current) => ({ ...current, title: false }));
+                    setForm((current) => ({ ...current, title: event.target.value }));
+                  }}
+                />
+              )}
             </Field>
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_8rem]">
-              <Field id={`${id}-category`} label={t('supportReplies.col.category')}>
-                {(control) => (
-                  <NativeSelect {...control} value={form.category ?? ''} onChange={(event) => setForm((current) => ({ ...current, category: isSupportCategory(event.target.value) ? event.target.value : null }))}>
-                    <option value="">{t('supportReplies.anyCategory')}</option>
-                    {supportCategories.map((code) => (
-                      <option key={code} value={code}>
-                        {t(`supportCategory.${code}`)}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                )}
-              </Field>
-              <Field id={`${id}-sort`} label={t('supportReplies.col.order')} error={problems.sort ? t('supportSettings.range', SORT) : undefined}>
-                {(control) => <Input {...control} inputMode="numeric" autoComplete="off" value={form.sort} onChange={(event) => setForm((current) => ({ ...current, sort: inDigitsOf(event.target.value, locale) }))} />}
-              </Field>
-            </div>
             <div className="grid gap-2">
-              <span className="text-sm font-medium">{t('supportReplies.text')}</span>
-              <Tabs value={tab} onValueChange={(value) => setTab(value as Locale)} className="gap-3">
-                <TabsList aria-label={t('supportReplies.text')}>
-                  {replyLocales.map((code) => (
-                    <TabsTrigger key={code} value={code} className="gap-1.5">
-                      {localeNames[code]}
-                      {/* A dot on a language that is written. */}
-                      <span className={cn('size-1.5 rounded-full', form.body[code].trim() ? 'bg-primary' : 'bg-transparent')} aria-hidden="true" />
-                      {form.body[code].trim() && <span className="sr-only">{t('supportReplies.written')}</span>}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                {replyLocales.map((code) => (
-                  <TabsContent key={code} value={code} className="grid gap-1.5">
-                    <Textarea
-                      id={`${id}-body-${code}`}
-                      aria-label={t('supportReplies.textIn', { language: languageName(code, locale) })}
-                      aria-invalid={problems.body}
-                      aria-describedby={problems.body ? `${id}-body-error` : `${id}-body-hint`}
-                      lang={code}
-                      dir={textDirection(code)}
-                      rows={7}
-                      maxLength={SUPPORT_BODY_MAX}
-                      value={form.body[code]}
-                      onChange={(event) => setForm((current) => ({ ...current, body: { ...current.body, [code]: event.target.value } }))}
-                      className="max-h-80 min-h-40"
-                    />
-                    <span className="text-end text-xs text-muted-foreground tabular-nums">{t('form.counter', { count: form.body[code].length, max: SUPPORT_BODY_MAX })}</span>
-                  </TabsContent>
-                ))}
-              </Tabs>
-              {problems.body ? (
-                <p id={`${id}-body-error`} role="alert" className="text-sm text-destructive">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor={`${id}-text`}>{many ? t('supportReplies.textIn', { language: languageName(language, locale) }) : t('supportReplies.text')}</Label>
+                {many && (
+                  <Tabs value={language} onValueChange={(value) => setLanguage(value as Locale)} dir={dir}>
+                    <TabsList aria-label={t('supportReplies.text')}>
+                      {replyLocales.map((code) => (
+                        <TabsTrigger key={code} value={code} className="gap-1.5">
+                          {localeNames[code]}
+                          {/* A dot on a language that is written. */}
+                          <span className={cn('size-1.5 rounded-full', form.body[code].trim() ? 'bg-primary' : 'bg-transparent')} aria-hidden="true" />
+                          {form.body[code].trim() && <span className="sr-only">{t('supportReplies.written')}</span>}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                )}
+              </div>
+              <Textarea
+                ref={area}
+                id={`${id}-text`}
+                aria-invalid={problems.body === true}
+                aria-describedby={problems.body ? `${id}-text-error` : undefined}
+                lang={language}
+                dir={textDirection(language)}
+                rows={6}
+                value={shown}
+                onChange={(event) => write(event.target.value)}
+                className="max-h-72 min-h-36"
+              />
+              {problems.body && (
+                <p id={`${id}-text-error`} role="alert" className="text-sm text-destructive">
                   {t('supportReplies.needsText')}
                 </p>
-              ) : (
-                <p id={`${id}-body-hint`} className="text-xs text-muted-foreground">
-                  {t('supportReplies.placeholders', { token: '{name}' })}
-                </p>
+              )}
+              {!readOnly && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={addName}>
+                    <UserPlus aria-hidden="true" />
+                    {t('supportReplies.addName')}
+                  </Button>
+                  {!many && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setMany(true)}>
+                      <Languages aria-hidden="true" />
+                      {t('supportReplies.otherLanguage')}
+                    </Button>
+                  )}
+                  {text.length > COUNTER_FROM && <span className="ms-auto text-xs text-muted-foreground tabular-nums">{t('form.counter', { count: text.length, max: SUPPORT_BODY_MAX })}</span>}
+                </div>
+              )}
+              {text.includes(NAME_TOKEN) && (
+                <figure className="mt-1 grid gap-1.5 rounded-xl bg-muted px-4 py-3">
+                  <figcaption className="text-xs text-muted-foreground">{t('supportReplies.preview', { name: sample })}</figcaption>
+                  <p lang={language} dir={textDirection(language)} className="max-h-40 overflow-y-auto text-sm leading-[1.8] break-words whitespace-pre-wrap">
+                    {fillName(text, sample).trim()}
+                  </p>
+                </figure>
               )}
             </div>
+            <Field id={`${id}-category`} label={t('supportReplies.category')}>
+              {(control) => (
+                <NativeSelect {...control} value={form.category ?? ''} onChange={(event) => setForm((current) => ({ ...current, category: isSupportCategory(event.target.value) ? event.target.value : null }))}>
+                  <option value="">{t('supportReplies.anyCategory')}</option>
+                  {supportCategories.map((code) => (
+                    <option key={code} value={code}>
+                      {t(`supportCategory.${code}`)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
           </fieldset>
           {notice && (
             <Alert variant="destructive">
@@ -198,24 +244,23 @@ export function ReplyDialog({ reply, manager, onClose }: { reply: AdminSupportRe
             </Alert>
           )}
           <DialogFooter className="sm:justify-between">
-            {reply && manager ? (
-              <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleting(true)} disabled={busy}>
-                <Trash2 aria-hidden="true" />
-                {t('supportReplies.delete')}
+            {readOnly ? (
+              <Button type="button" variant="outline" onClick={onClose}>
+                {t('common.close')}
               </Button>
             ) : (
-              <span />
-            )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-                {readOnly ? t('common.close') : t('common.cancel')}
-              </Button>
-              {!readOnly && (
-                <Button type="submit" disabled={busy}>
-                  {busy ? t('common.saving') : t('form.save')}
+              <>
+                {reply && (
+                  <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleting(true)} disabled={busy}>
+                    <Trash2 aria-hidden="true" />
+                    {t('supportReplies.delete')}
+                  </Button>
+                )}
+                <Button type="submit" gradient size="lg" disabled={busy || !changed} className="ms-auto max-sm:order-first max-sm:h-12 max-sm:w-full sm:min-w-32">
+                  {busy ? t('common.saving') : t('settings.save')}
                 </Button>
-              )}
-            </div>
+              </>
+            )}
           </DialogFooter>
         </form>
         {deleting && reply && (

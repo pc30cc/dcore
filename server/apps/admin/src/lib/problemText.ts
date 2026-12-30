@@ -95,6 +95,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   ticket_closed: 'ticket.error.closed',
   account_purged: 'ticket.error.purged',
   support_settings_changed: 'supportSettings.conflict',
+  support_replies_changed: 'supportReplies.changed',
   tag_exists: 'supportTags.exists',
 
   // system

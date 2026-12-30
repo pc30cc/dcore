@@ -29,10 +29,6 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
       setProblem((t) => t('form.required'));
       return;
     }
-    if (tag?.name === value) {
-      onClose();
-      return;
-    }
     setBusy(true);
     setProblem(null);
     try {
@@ -42,7 +38,7 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
       onClose();
     } catch (error) {
       const failure = asApiError(error);
-      // The list's cap is the tags' own sentence (the shared code words the saved replies' cap).
+      // The list's cap is the tags' own sentence (the shared code words the ready answers' cap).
       if (failure.code === 'field_invalid' && failure.errors?.some((e) => e.code === 'support_full')) setProblem((t) => t('supportTags.full'));
       else setProblem((t, lang) => problemText(failure, t, lang));
     } finally {
@@ -80,11 +76,8 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? t('common.saving') : t('form.save')}
+            <Button type="submit" gradient size="lg" disabled={busy || name.trim() === (tag?.name ?? '')} className="max-sm:h-12 max-sm:w-full sm:min-w-32">
+              {busy ? t('common.saving') : t('settings.save')}
             </Button>
           </DialogFooter>
         </form>

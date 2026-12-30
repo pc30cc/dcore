@@ -120,17 +120,13 @@ function TicketRow({ ticket, now, state, tags, team, mixed }: { ticket: AdminTic
           </span>
         </span>
         <span className="grid min-w-0 text-[0.8125rem] leading-[1.7] md:flex md:gap-x-2.5">
-          {title && (
-            <span className="truncate font-medium text-secondary-foreground md:max-w-[45%] md:shrink-0">
-              <bdi>{title}</bdi>
-            </span>
-          )}
+          {/* Each line in its own direction and from the panel's side: what does not fit goes at its end, never its first words. */}
+          {title && <bdi className="max-w-full justify-self-start truncate font-medium text-secondary-foreground md:max-w-[45%] md:shrink-0">{title}</bdi>}
           {ticket.preview && (
-            // The panel's direction for the line, the message's own inside it: a word before it never changes its order.
-            <span className="truncate text-muted-foreground">
-              {ticket.lastFrom === 'staff' && <span>{t('support.preview.staffPrefix')} </span>}
-              <bdi>{ticket.preview}</bdi>
-            </span>
+            <bdi className="max-w-full justify-self-start truncate text-muted-foreground">
+              {ticket.lastFrom === 'staff' && <bdi>{t('support.preview.staffPrefix')} </bdi>}
+              {ticket.preview}
+            </bdi>
           )}
         </span>
       </span>
