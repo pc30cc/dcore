@@ -28,6 +28,13 @@
     <string name="chat_day_today">Bugün</string>
     <string name="chat_day_yesterday">Dün</string>
 
+    <string name="chats_tray_matches">Yeni eşleşmeler</string>
+    <string name="chats_tray_likes">Seni beğenenler</string>
+    <string name="chats_filter_my_turn">Sıra sende</string>
+    <string name="chats_my_turn_none">Herkese cevap verdin.</string>
+    <string name="chats_none_written">Henüz mesaj yok. Eşleşmelerinden birine selam ver.</string>
+    <string name="chat_row_actions">Sohbet seçenekleri</string>
+
     <!-- Previews in the list -->
     <string name="chat_preview_you">Sen: %1$s</string>
     <string name="chat_preview_message">Mesaj</string>
@@ -102,6 +109,27 @@
     <string name="chat_not_sent_photo_unreadable">Gönderilemedi: bu fotoğraf okunamadı. Başka bir tane dene.</string>
     <string name="chat_message_actions">Mesaj seçenekleri</string>
     <string name="chat_list_separator">", "</string>
+
+    <string name="chat_attach">Fotoğraf, GIF ve dahası</string>
+    <string name="chat_voice_slide_cancel">İptal için kaydır</string>
+    <string name="chat_voice_speed">Oynatma hızı: %1$s×</string>
+    <string name="chat_voice_forward">İleri sar</string>
+    <string name="chat_voice_back">Geri sar</string>
+    <string name="chat_link_title">Bu bağlantı açılsın mı?</string>
+    <string name="chat_link_open">Bağlantıyı aç</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">İkiniz de seviyorsunuz: %1$s</string>
+    <string name="chat_shared_food">En sevdiğiniz mutfak aynı: %1$s</string>
+    <string name="chat_shared_pet">İkinizin de evcil hayvanı var: %1$s</string>
+    <string name="chat_shared_language">İkiniz de %1$s biliyorsunuz</string>
+    <string name="chat_shared_month">İkiniz de %1$s burcusunuz</string>
+    <string name="chat_shared_city">Aynı şehirdesiniz: %1$s</string>
+    <string name="chat_shared_intention">İkiniz de aynı şeyi arıyorsunuz: %1$s</string>
+    <string name="chat_shared_two">%1$s ve %2$s</string>
+    <string name="chat_start_profile">Profiline bak</string>
+    <string name="chat_opener_weekend">Hafta sonu ne yapıyorsun?</string>
+    <string name="chat_opener_song">Bu aralar ne dinliyorsun?</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">Kopyala</string>

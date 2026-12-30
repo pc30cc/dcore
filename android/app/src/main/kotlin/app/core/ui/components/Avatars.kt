@@ -79,7 +79,7 @@ fun Avatar(
             .then(if (described.isNotEmpty()) Modifier.semantics { this.contentDescription = described } else Modifier),
     ) {
         if (newMatch) {
-            Box(Modifier.fillMaxSize().background(t.paints.ringFill, CircleShape).padding(ring).background(t.colors.bg, CircleShape))
+            Box(Modifier.fillMaxSize().background(t.paints.likeFill, CircleShape).padding(ring).background(t.colors.bg, CircleShape))
         }
         Box(
             Modifier

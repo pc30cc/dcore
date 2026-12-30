@@ -6,7 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -52,6 +54,10 @@ class ConversationsScreenTest {
         override fun refresh() { calls += "refresh" }
         override fun nearEnd() { calls += "end" }
         override fun dismissPushNotice() { calls += "dismissPush" }
+        override fun openLikes() { calls += "likes" }
+        override fun setMuted(conversation: app.core.model.Conversation, muted: Boolean) { calls += "muted:${conversation.id}:$muted" }
+        override fun unmatch(conversation: app.core.model.Conversation) { calls += "unmatch:${conversation.id}" }
+        override fun block(peer: String) { calls += "block:$peer" }
     }
 
     private val actions = Recorder()
@@ -109,11 +115,26 @@ class ConversationsScreenTest {
     }
 
     @Test
-    fun aNewMatchIsARowOfTheListAndOpensItsThread() {
-        show(ready(newMatch))
-        compose.onNodeWithText("New matches").assertDoesNotExist()
+    fun aNewMatchWaitsInTheTrayOverTheChatsAndOpensItsThread() {
+        show(ready(newMatch, talking))
+        compose.onNodeWithText("New matches").assertIsDisplayed()
+        // One place only: a match nobody has written to is not a row of the list too.
+        compose.onAllNodes(hasContentDescription("Elif, Verified, Online, You matched", substring = true)).assertCountEquals(1)
         compose.onNode(hasContentDescription("Elif, Verified, Online, You matched", substring = true)).assertIsDisplayed().performClick()
         assertEquals("open:2001", actions.calls.last())
+    }
+
+    @Test
+    fun withoutNewMatchesOrHiddenLikesThereIsNoTray() {
+        show(ready(talking))
+        compose.onNodeWithText("New matches").assertDoesNotExist()
+    }
+
+    @Test
+    fun likesTheAccountCannotSeeOpenTheTrayAndLeadToLikes() {
+        show(ready(newMatch, talking).copy(hiddenLikes = app.core.feature.likes.LikesTotal(7)))
+        compose.onNode(hasContentDescription("7 people", substring = true)).assertIsDisplayed().performClick()
+        assertEquals("likes", actions.calls.last())
     }
 
     @Test
@@ -175,6 +196,43 @@ class ConversationsScreenTest {
         compose.onNode(hasContentDescription("Dana, ", substring = true)).assertDoesNotExist()
         compose.onNode(hasText("All")).performClick()
         compose.onNode(hasContentDescription("Sara, ", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    fun theTurnFilterKeepsOnlyWhoWaitsForAnAnswer() {
+        val answered = talking.copy(id = "2004", unread = 0)
+        show(ready(answered, mineLast))
+        compose.onNode(hasText("Your turn", substring = true)).performClick()
+        compose.onNode(hasContentDescription("Negar, ", substring = true)).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Sara, ", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aLongPressOffersWhatCanBeDoneWithAConversation() {
+        show(ready(talking, mineLast))
+        compose.onNode(hasContentDescription("Negar, ", substring = true)).performTouchInput { longClick() }
+        compose.onNodeWithText("Report").assertIsDisplayed()
+        compose.onNodeWithText("Block").assertIsDisplayed()
+        compose.onNodeWithText("Unmatch").assertIsDisplayed()
+        compose.onNodeWithText("Mute notifications").performClick()
+        compose.waitForIdle()
+        assertEquals("muted:2002:true", actions.calls.last())
+        compose.onNodeWithText("Unmatch").assertDoesNotExist()
+    }
+
+    @Test
+    fun theEndOfAMatchIsAskedBeforeItHappens() {
+        show(ready(talking, mineLast))
+        compose.onNode(hasContentDescription("Sara, ", substring = true)).performTouchInput { longClick() }
+        // Sara's sounds are off already.
+        compose.onNodeWithText("Unmute notifications").assertIsDisplayed()
+        compose.onNodeWithText("Unmatch").performClick()
+        compose.waitForIdle()
+        assertTrue("asked first: ${actions.calls}", actions.calls.none { it.startsWith("unmatch") })
+        compose.onNodeWithText("Unmatch?").assertIsDisplayed()
+        compose.onNodeWithText("Unmatch").performClick()
+        compose.waitForIdle()
+        assertEquals("unmatch:2003", actions.calls.last())
     }
 
     @Test
@@ -273,9 +331,11 @@ class ConversationsScreenTest {
     @Test
     fun firstMessagesAreRowsAmongTheChatsNewestFirst() {
         val state = ready(newMatch, talking, mineLast, received = listOf(first("1", "Lena", 1)), written = listOf(first("2", "Dana", 10)))
-        assertEquals(listOf("first:p1", "2002", "first:p2"), chatRows(state, "", unreadOnly = false).map { it.key }.filter { it != "2001" && it != "2003" })
-        assertEquals(listOf("first:p1", "2002"), chatRows(state, "", unreadOnly = true).map { it.key })
-        assertEquals(listOf("first:p2"), chatRows(state, "dan", unreadOnly = false).map { it.key })
+        // The new match is the tray's; the search finds it all the same.
+        assertEquals(listOf("first:p1", "2002", "first:p2", "2003"), chatRows(state, "", ChatFilter.All).map { it.key })
+        assertEquals(listOf("first:p1", "2002"), chatRows(state, "", ChatFilter.Unread).map { it.key })
+        assertEquals(listOf("first:p2"), chatRows(state, "dan", ChatFilter.All).map { it.key })
+        assertEquals(listOf("2001"), chatRows(state, "eli", ChatFilter.All, newMatches = true).map { it.key })
         show(state)
         // Theirs is unread; the account's own reads "You:".
         compose.onNode(hasContentDescription("Lena, 1 unread, \u2068Hello from Lena\u2069", substring = true)).assertIsDisplayed().performClick()
@@ -288,9 +348,9 @@ class ConversationsScreenTest {
     fun aPersonsFirstMessagesAreOneRowThatStopsCountingOnceSeen() {
         val lena = first("1", "Lena", 9).let { it.copy(texts = listOf(app.core.model.RequestText("11", "Are you there?", at = minutesAgo(2)))) }
         val one = ready(received = listOf(lena))
-        assertEquals(listOf("first:p1"), chatRows(one, "", unreadOnly = true).map { it.key })
+        assertEquals(listOf("first:p1"), chatRows(one, "", ChatFilter.Unread).map { it.key })
         val seen = setOf(app.core.sync.firstSeenKey("1"), app.core.sync.firstSeenKey("11"))
-        assertTrue(chatRows(ready(received = listOf(lena), seen = seen), "", unreadOnly = true).isEmpty())
+        assertTrue(chatRows(ready(received = listOf(lena), seen = seen), "", ChatFilter.Unread).isEmpty())
         show(one)
         compose.onNode(hasContentDescription("Lena, 2 unread, \u2068Are you there?\u2069", substring = true)).assertIsDisplayed()
     }

@@ -354,7 +354,9 @@ fun ChatScreen(
     Box(modifier.fillMaxSize().background(t.colors.bg)) {
         Column(Modifier.fillMaxSize()) {
             ChatTopBar(state, actions, onSheet = { sheet = it })
-            ConnectionLine(state.connection, state.offline && !state.loadFailed)
+            connectionWords(state.connection, state.offline && !state.loadFailed)?.let { words ->
+                Text(words, style = t.type.caption, color = t.colors.text2, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.sm))
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.gone -> EmptyState(
@@ -519,7 +521,7 @@ fun ChatScreen(
 
 /** What a notice says. */
 @Composable
-private fun noticeText(notice: ChatNotice): String =
+internal fun noticeText(notice: ChatNotice): String =
     when (notice) {
         is ChatNotice.ActionFailed -> brandString(if (notice.offline) R.string.chat_action_offline else R.string.chat_action_failed)
         is ChatNotice.Reported -> brandString(if (notice.blocked) R.string.report_sent_blocked else R.string.report_sent)

@@ -33,6 +33,13 @@
     <string name="chat_day_today">Today</string>
     <string name="chat_day_yesterday">Yesterday</string>
 
+    <string name="chats_tray_matches">New matches</string>
+    <string name="chats_tray_likes">They like you</string>
+    <string name="chats_filter_my_turn">Your turn</string>
+    <string name="chats_my_turn_none">You’ve answered everyone.</string>
+    <string name="chats_none_written">No messages yet. Say hi to one of your matches.</string>
+    <string name="chat_row_actions">Chat options</string>
+
     <!-- Previews in the list -->
     <string name="chat_preview_you">You: %1$s</string>
     <string name="chat_preview_message">Message</string>
@@ -107,6 +114,27 @@
     <string name="chat_not_sent_photo_unreadable">Not sent: this photo couldn’t be read. Try another one.</string>
     <string name="chat_message_actions">Message options</string>
     <string name="chat_list_separator">", "</string>
+
+    <string name="chat_attach">Photo, GIF and more</string>
+    <string name="chat_voice_slide_cancel">Slide to cancel</string>
+    <string name="chat_voice_speed">Playback speed: %1$s×</string>
+    <string name="chat_voice_forward">Skip ahead</string>
+    <string name="chat_voice_back">Go back</string>
+    <string name="chat_link_title">Open this link?</string>
+    <string name="chat_link_open">Open link</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">You’re both into %1$s</string>
+    <string name="chat_shared_food">Same favourite food: %1$s</string>
+    <string name="chat_shared_pet">You both have a pet: %1$s</string>
+    <string name="chat_shared_language">You both speak %1$s</string>
+    <string name="chat_shared_month">You’re both %1$s</string>
+    <string name="chat_shared_city">You both live in %1$s</string>
+    <string name="chat_shared_intention">You’re both looking for the same thing: %1$s</string>
+    <string name="chat_shared_two">%1$s and %2$s</string>
+    <string name="chat_start_profile">See their profile</string>
+    <string name="chat_opener_weekend">What are you up to this weekend?</string>
+    <string name="chat_opener_song">What are you listening to lately?</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">Copy</string>

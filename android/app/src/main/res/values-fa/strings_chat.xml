@@ -28,6 +28,13 @@
     <string name="chat_day_today">امروز</string>
     <string name="chat_day_yesterday">دیروز</string>
 
+    <string name="chats_tray_matches">مچ‌های تازه</string>
+    <string name="chats_tray_likes">لایکت کردن</string>
+    <string name="chats_filter_my_turn">نوبت تو</string>
+    <string name="chats_my_turn_none">به همه جواب دادی.</string>
+    <string name="chats_none_written">هنوز پیامی نیست. به یکی از مچ‌هات سلام کن.</string>
+    <string name="chat_row_actions">گزینه‌های گفتگو</string>
+
     <!-- Previews in the list -->
     <string name="chat_preview_you">تو: %1$s</string>
     <string name="chat_preview_message">پیام</string>
@@ -102,6 +109,27 @@
     <string name="chat_not_sent_photo_unreadable">فرستاده نشد: این عکس خونده نشد. یه عکس دیگه رو امتحان کن.</string>
     <string name="chat_message_actions">گزینه‌های پیام</string>
     <string name="chat_list_separator">"، "</string>
+
+    <string name="chat_attach">عکس، گیف و بیشتر</string>
+    <string name="chat_voice_slide_cancel">برای لغو بکش</string>
+    <string name="chat_voice_speed">سرعت پخش: %1$s برابر</string>
+    <string name="chat_voice_forward">جلوتر برو</string>
+    <string name="chat_voice_back">عقب‌تر برو</string>
+    <string name="chat_link_title">این لینک باز بشه؟</string>
+    <string name="chat_link_open">باز کردن لینک</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">هر دوتون اهل %1$s هستین</string>
+    <string name="chat_shared_food">غذای محبوب هر دوتون یکیه: %1$s</string>
+    <string name="chat_shared_pet">هر دوتون %1$s دارین</string>
+    <string name="chat_shared_language">هر دوتون %1$s بلدین</string>
+    <string name="chat_shared_month">هر دوتون متولد %1$s هستین</string>
+    <string name="chat_shared_city">هر دوتون توی %1$s زندگی می‌کنین</string>
+    <string name="chat_shared_intention">هر دوتون دنبال یه چیزین: %1$s</string>
+    <string name="chat_shared_two">%1$s و %2$s</string>
+    <string name="chat_start_profile">پروفایلش رو ببین</string>
+    <string name="chat_opener_weekend">آخر هفته چی‌کاره‌ای؟</string>
+    <string name="chat_opener_song">این روزا چی گوش می‌دی؟</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">کپی</string>
