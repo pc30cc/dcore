@@ -175,6 +175,7 @@ fun MainRoute(
     val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else chosen = MainTab.CHATS }
     // An updated text to accept: a card over everything, the account's deletion still within reach.
     TermsUpdateGate(onDeleteAccount)
+    HomeFollowsPhone()
     WarningNotice(onOpenStanding)
 
     val t = AppTheme.template

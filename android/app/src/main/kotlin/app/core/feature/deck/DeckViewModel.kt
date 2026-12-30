@@ -87,9 +87,10 @@ enum class DeckNotice {
     LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, SpotlightStarted, SpotlightNone,
     FiltersFailed, FiltersLimit, SnoozeFailed,
     Reported, Blocked, SafetyFailed,
+    Moved,
 }
 
-/** [name] is whom it is about (a block). */
+/** [name] is whom it is about (a block), or the city the person is in now. */
 data class DeckMessage(val notice: DeckNotice, val id: Long, val at: Instant? = null, val name: String? = null)
 
 data class DeckUiState(
@@ -296,6 +297,9 @@ class DeckViewModel(
     fun dismissMatch() = local.update { it.copy(match = null) }
 
     fun messageShown(id: Long) = local.update { if (it.message?.id == id) it.copy(message = null) else it }
+
+    /** The person moved to [city]: the deck starts over with the people there, and says so. */
+    fun movedTo(city: String) = notice(DeckNotice.Moved, name = city)
 
     /** Saves [patch] and starts the deck again with it. */
     fun applyFilters(patch: PreferencesPatch) {

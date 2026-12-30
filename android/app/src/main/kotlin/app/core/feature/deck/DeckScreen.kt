@@ -207,6 +207,14 @@ fun DeckRoute(
     }
     val unmetered = LocalUnmeteredNetwork.current ?: rememberUnmetered()
     LaunchedEffect(vm, unmetered) { vm.network(unmetered) }
+    // The person is in another city now: why the deck starts over is said once.
+    val movedTo by graph.homeFollows.moved.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, movedTo) {
+        movedTo?.let {
+            vm.movedTo(it.name)
+            graph.homeFollows.said()
+        }
+    }
 
     val open by rememberUpdatedState(onOpenChat)
     val profile by rememberUpdatedState(onOpenProfile)
@@ -711,6 +719,7 @@ private fun noticeText(message: DeckMessage, time: (Instant) -> String): String 
     DeckNotice.Reported -> brandString(R.string.deck_reported)
     DeckNotice.Blocked -> brandString(R.string.deck_blocked, isolate(message.name.orEmpty()))
     DeckNotice.SafetyFailed -> brandString(R.string.deck_safety_failed)
+    DeckNotice.Moved -> brandString(R.string.deck_moved, isolate(message.name.orEmpty()))
 }
 
 /**

@@ -166,6 +166,8 @@
     <string name="units_imperial">Miles and feet</string>
     <string name="settings_location_home">My city</string>
     <string name="settings_location_none">Not set</string>
+    <string name="settings_location_follows">Changes when you move to another city.</string>
+    <string name="settings_location_by_hand">You picked it yourself, so it stays.</string>
     <string name="settings_location_finding">Finding you…</string>
     <string name="settings_location_pick">Pick my city</string>
     <string name="settings_location_pick_hint">A city you pick yourself can change once a week.</string>

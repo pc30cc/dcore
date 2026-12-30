@@ -29,6 +29,7 @@ import app.core.feature.poem.PoemBook
 import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
 import app.core.feature.likes.LikesFeed
+import app.core.feature.onboarding.CoarseLocation
 import app.core.feature.onboarding.SignUpDrafts
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
@@ -82,6 +83,7 @@ import app.core.store.StoreBilling
 import app.core.store.StoreModule
 import app.core.store.StoreServices
 import app.core.store.UpdatePacing
+import app.core.places.HomeFollows
 import app.core.push.CampaignOpens
 import app.core.push.PushGraph
 import app.core.push.SupportPushHandler
@@ -288,6 +290,7 @@ class AppGraph(private val app: Application) {
                 safetyCheckIns.clear()
                 openingQuestions.clear()
                 quietMatches.clear()
+                homeFollows.clear()
             })
             // On its own, so that nothing failing above keeps them here: what was typed in sign-up, and the pictures sent from this phone.
             gate.onSignOut(after = {
@@ -373,6 +376,19 @@ class AppGraph(private val app: Application) {
             store = CachedDeckSnapshotStore(responseCache, diag),
             onQuotas = { result -> entitlements.applyQuotas(result.quotas) },
             clock = clock,
+            diag = diag,
+        )
+    }
+
+    /** Somebody who moves is shown where they are, without a visit to the settings (places/). */
+    val homeFollows: HomeFollows by lazy {
+        HomeFollows(
+            api = api,
+            preferences = preferences,
+            permitted = { CoarseLocation.permitted(app) },
+            find = { CoarseLocation.current(app, HomeFollows.FIND_MS) },
+            clock = clock,
+            onMoved = { deck.filtersChanged() },
             diag = diag,
         )
     }

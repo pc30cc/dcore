@@ -71,6 +71,7 @@
     <string name="deck_reported">گزارشت رسید.</string>
     <string name="deck_blocked">%1$s دیگه نمی‌تونه پیدات کنه.</string>
     <string name="deck_safety_failed">یه مشکلی پیش اومد. دوباره امتحان کن.</string>
+    <string name="deck_moved">حالا توی %1$s هستی؛ آدم‌های همین‌جا رو می‌بینی.</string>
     <string name="upsell_plans_generic">تو اشتراک‌های پولی هست.</string>
 
     <!-- A like on one photo or one answer -->

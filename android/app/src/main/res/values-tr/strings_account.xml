@@ -152,6 +152,8 @@
     <string name="units_imperial">Mil ve fit</string>
     <string name="settings_location_home">Şehrim</string>
     <string name="settings_location_none">Seçilmedi</string>
+    <string name="settings_location_follows">Başka bir şehre gidersen kendiliğinden değişir.</string>
+    <string name="settings_location_by_hand">Kendin seçtin, değişmez.</string>
     <string name="settings_location_finding">Konumun bulunuyor…</string>
     <string name="settings_location_pick">Şehrimi seç</string>
     <string name="settings_location_pick_hint">Kendin seçtiğin şehir haftada bir değiştirilebilir.</string>

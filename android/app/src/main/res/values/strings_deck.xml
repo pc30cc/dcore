@@ -76,6 +76,8 @@
     <string name="deck_reported">Report sent.</string>
     <string name="deck_blocked">%1$s can’t find you anymore.</string>
     <string name="deck_safety_failed">Something went wrong. Try again.</string>
+    <!-- The city changed by itself: the person is somewhere else now. %1$s is the city. -->
+    <string name="deck_moved">You’re in %1$s now. Here are the people around you.</string>
     <string name="upsell_plans_generic">Included with a paid plan.</string>
 
     <!-- A like on one photo or one answer -->

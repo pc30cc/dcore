@@ -35,6 +35,7 @@ import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.model.City
+import app.core.model.LocationSource
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
 import app.core.model.Settings
@@ -258,6 +259,11 @@ internal fun LocationSheet(
                 tint = tints.violet,
                 // Nothing is said about a home that is not read yet.
                 value = location?.let { it.city?.name ?: brandString(R.string.settings_location_none) },
+                subtitle = when (location?.source) {
+                    LocationSource.Gps, LocationSource.Network -> brandString(R.string.settings_location_follows)
+                    LocationSource.City -> brandString(R.string.settings_location_by_hand)
+                    else -> null
+                },
                 end = RowEnd.None,
                 minHeight = SettingsLayout.row,
             )

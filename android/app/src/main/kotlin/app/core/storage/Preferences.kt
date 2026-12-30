@@ -18,6 +18,7 @@ class Preferences(private val store: SecretStore) {
         const val UNITS = "prefs.units"
         const val INTRO_SEEN = "prefs.introSeen"
         const val POEM_OPENED = "prefs.poemOpened"
+        const val PLACE_TOLD = "prefs.placeTold"
     }
 
     /** The person's units choice (`auto`, `metric`, `imperial`); null until one was made here. */
@@ -39,6 +40,13 @@ class Preferences(private val store: SecretStore) {
 
     suspend fun setPoemOpened(day: Long) {
         store.write(POEM_OPENED, day.toString())
+    }
+
+    /** When (epoch ms) the phone's place was last told to the server on its own; never the place. */
+    suspend fun placeTold(): Long? = store.read(PLACE_TOLD)?.toLongOrNull()
+
+    suspend fun setPlaceTold(at: Long?) {
+        if (at == null) store.remove(PLACE_TOLD) else store.write(PLACE_TOLD, at.toString())
     }
 
     /**

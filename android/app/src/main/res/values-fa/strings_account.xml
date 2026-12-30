@@ -152,6 +152,8 @@
     <string name="units_imperial">مایل و فوت</string>
     <string name="settings_location_home">شهر من</string>
     <string name="settings_location_none">انتخاب نشده</string>
+    <string name="settings_location_follows">اگه بری یه شهر دیگه، خودش عوض می‌شه.</string>
+    <string name="settings_location_by_hand">خودت انتخابش کردی و همین می‌مونه.</string>
     <string name="settings_location_finding">داریم جات رو پیدا می‌کنیم…</string>
     <string name="settings_location_pick">انتخاب شهر</string>
     <string name="settings_location_pick_hint">شهرت رو هفته‌ای یه بار می‌تونی خودت عوض کنی.</string>

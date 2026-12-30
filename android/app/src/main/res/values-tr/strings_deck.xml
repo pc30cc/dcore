@@ -71,6 +71,7 @@
     <string name="deck_reported">Raporun alındı.</string>
     <string name="deck_blocked">%1$s artık seni bulamaz.</string>
     <string name="deck_safety_failed">Bir sorun çıktı. Tekrar dene.</string>
+    <string name="deck_moved">Artık buradasın: %1$s. Çevrendeki insanları görüyorsun.</string>
     <string name="upsell_plans_generic">Ücretli bir planla birlikte gelir.</string>
 
     <!-- A like on one photo or one answer -->
