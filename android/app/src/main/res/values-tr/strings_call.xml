@@ -38,11 +38,14 @@
     <string name="call_end_no_microphone">Aramalar için mikrofon gerekiyor</string>
     <string name="call_end_connection_lost">Arama koptu</string>
     <string name="call_end_failed">Arama bağlanamadı</string>
+    <string name="call_end_microphone_ready">Mikrofonun hazır</string>
     <string name="call_end_no_microphone_body">Telefonun ayarlarından mikrofona izin ver, sonra tekrar ara.</string>
     <!-- Under how it ended: one kind line, never a reproach -->
     <string name="call_end_no_answer_body">Belki şu an müsait değildir.</string>
     <string name="call_end_declined_body">Başka bir zaman tekrar ara.</string>
     <string name="call_end_missed_body">Sorun değil. İstediğin zaman geri ara.</string>
+    <string name="call_end_failed_body">Bağlantı zayıf olabilir. Tekrar dene.</string>
+    <string name="call_end_dropped_body">Konuşurken bağlantı koptu.</string>
     <string name="call_end_needs_plan_audio_body">Abonelikle eşleşmelerini arayabilirsin.</string>
     <string name="call_end_needs_plan_video_body">Abonelikle eşleşmelerinle görüntülü konuşabilirsin.</string>
     <!-- How long the two talked, once it is over (%1$s the amount, %2$s the first name) -->

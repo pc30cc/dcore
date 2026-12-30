@@ -779,7 +779,7 @@ class MatchCallSession(
         if (_phase.value.isOver) return
         _talked.value = (_phase.value as? CallPhase.Live)?.let { Duration.between(it.since, clock.now()).seconds.coerceAtLeast(0) }
         _phase.value = CallPhase.Ended(end, detail)
-        diag.info(AREA, "ended ${Diag.id(callId)}: ${end.name.lowercase()}")
+        diag.info(AREA, "ended ${Diag.id(callId)}: ${listOfNotNull(end.name.lowercase(), detail).joinToString(" ")}")
         ringback.stop()
         foreground.stop()
         callJob?.cancel()

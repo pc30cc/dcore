@@ -177,10 +177,13 @@ fun CallHost(hooks: CallActivityHooks?) {
     LaunchedEffect(current == null) { if (current == null) hooks?.pictureInPicture?.update(null) }
     if (current == null) return
 
-    // Back from the phone's settings with the microphone allowed: it turns on in the call that was waiting for it.
+    // Back from the phone's settings with the microphone allowed: it turns on in the call that was waiting for it, and
+    // a call that was never placed for want of it can be placed.
     val context = LocalContext.current
+    var microphoneAllowed by remember(current) { mutableStateOf(false) }
     LifecycleResumeEffect(current) {
-        if (current.microphone.value != MicrophoneAccess.GRANTED && context.holds(CallPermissions.MICROPHONE)) current.microphonePermission(true)
+        microphoneAllowed = context.holds(CallPermissions.MICROPHONE)
+        if (current.microphone.value != MicrophoneAccess.GRANTED && microphoneAllowed) current.microphonePermission(true)
         onPauseOrDispose {}
     }
 
@@ -188,7 +191,12 @@ fun CallHost(hooks: CallActivityHooks?) {
     val id by current.callIdFlow.collectAsStateWithLifecycle()
     val safety = rememberCallSafety(id)
     val replied = rememberSaveable(id) { mutableStateOf<String?>(null) }
-    val state = rememberCallScreenState(current, safety.done).copy(replied = replied.value)
+    val config by LocalAppGraph.current.config.config.collectAsStateWithLifecycle()
+    val state = rememberCallScreenState(current, safety.done).copy(
+        replied = replied.value,
+        microphoneAllowed = microphoneAllowed,
+        offered = config?.calls?.callBack(current.kind) == current.kind,
+    )
     val room = current.room as? LiveKitRoom
     val none = remember { MutableStateFlow<io.livekit.android.room.track.VideoTrack?>(null) }
     val remote by (room?.remoteVideo ?: none).collectAsStateWithLifecycle()
@@ -236,7 +244,6 @@ fun CallHost(hooks: CallActivityHooks?) {
     // It opens over whatever is being touched: a tap meant for that answers nobody.
     CallScreen(state, actions, Modifier.takesNoHurriedTap(Unit, opening = true), pictures, current.room.voice)
     val graph = LocalAppGraph.current
-    val config by graph.config.config.collectAsStateWithLifecycle()
     CallSafetySheets(
         session = current,
         safety = safety,
@@ -662,7 +669,11 @@ private fun CallPermissionFlow(calls: CallGraph, hooks: CallActivityHooks?) {
         if (missing.isEmpty()) proceed(request, emptyMap()) else if (request is CallRequest.Grant) ask(request, missing)
     }
     val place = pending as? CallRequest.Place ?: return
-    val need = CallNeed.of(missing) ?: return
+    // Turned off by the panel while it waited: the phone is not asked, and nobody is called.
+    val config by LocalAppGraph.current.config.config.collectAsStateWithLifecycle()
+    val off = config?.calls?.callBack(place.kind) != place.kind
+    LaunchedEffect(off) { if (off) controller.clearPending() }
+    val need = CallNeed.of(missing)?.takeUnless { off } ?: return
     // The phone's question is up (this outlives the activity being made again under it): the sheet has done its part.
     var asked by rememberSaveable(place) { mutableStateOf(false) }
     if (asked) return

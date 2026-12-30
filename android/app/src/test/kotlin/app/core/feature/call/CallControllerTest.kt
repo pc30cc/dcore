@@ -253,6 +253,27 @@ class CallControllerTest {
         assertEquals(CallRequest.Place(peer, CallKind.Audio), app.controller.pending.value)
     }
 
+    @Test
+    fun callAgainWithNothingLeftToAskTakesTheOldCallsPlaceAtOnce() = runTest {
+        val app = App(this)
+        app.granted += CallPermissions.MICROPHONE
+        app.controller.place(peer, CallKind.Audio, microphone = true, camera = false)
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(state = CallState.Missed))
+        runCurrent()
+        val old = app.controller.session.value!!
+        app.controller.retry()
+        val new = app.controller.session.value
+        assertTrue("there is a call on screen all along", new != null && new !== old)
+        assertEquals(CallPhase.Placing, new?.phase?.value)
+        assertNull("the phone is not asked again", app.controller.pending.value)
+        runCurrent()
+        assertTrue("the old call let go of its room", app.rooms.first().released)
+        assertEquals(listOf("place", "place"), app.api.log)
+        app.controller.dismiss()
+        runCurrent()
+    }
+
     // MARK: - Who the call is with, and how long its ended screen stays
 
     private val stored: suspend (Id) -> ConversationPeer? = { id -> ConversationPeer("bcached0000001", "Negar", null).takeIf { id == "500" } }

@@ -404,6 +404,28 @@ class CallScreenTest {
     }
 
     @Test
+    fun aTalkThatWasCutOffSaysThatNobodyHungUp() {
+        var end by mutableStateOf(CallEnd.CONNECTION_LOST)
+        compose.setContent { Screen(state(CallPhase.Ended(end)).copy(talked = 742)) }
+        status().assertTextEquals("12-minute call with \u2068Negar\u2069")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertTextEquals("The connection dropped while you were talking.")
+        compose.onNodeWithTag(CallTags.RETRY).assertIsDisplayed()
+        // One of the two hung up: nothing to explain.
+        end = CallEnd.PEER_ENDED
+        compose.waitForIdle()
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailureIsSaidInWordsNeverInACode() {
+        show(state(CallPhase.Ended(CallEnd.FAILED, detail = "join_timeout")))
+        status().assertTextEquals("Couldn't connect the call")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertTextEquals("The connection may be weak. Try again.")
+        compose.onNodeWithText("join_timeout", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Call again").assertIsDisplayed()
+    }
+
+    @Test
     fun anUnansweredOrRefusedCallBlamesNobody() {
         var end by mutableStateOf(CallEnd.DECLINED)
         compose.setContent { Screen(state(CallPhase.Ended(end))) }
@@ -432,6 +454,29 @@ class CallScreenTest {
         compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open settings").performClick()
         assertEquals(listOf("settings"), actions.calls)
+    }
+
+    @Test
+    fun withTheMicrophoneAllowedTheScreenOffersTheCall() {
+        show(state(CallPhase.Ended(CallEnd.NO_MICROPHONE)).copy(microphoneAllowed = true))
+        status().assertTextEquals("Your microphone is ready")
+        compose.onNodeWithTag(CallTags.DETAIL, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag(CallTags.SETTINGS).assertDoesNotExist()
+        compose.onNodeWithText("Call again").performClick()
+        compose.onNodeWithText("Back to the chat").performClick()
+        assertEquals(listOf("retry", "message"), actions.calls)
+    }
+
+    @Test
+    fun turnedOffMeanwhileThereIsNoCallingAgain() {
+        var end by mutableStateOf(CallEnd.NO_ANSWER)
+        compose.setContent { Screen(state(CallPhase.Ended(end)).copy(offered = false, microphoneAllowed = true)) }
+        for (each in CallEnd.entries.filter { it.retryable || it == CallEnd.NO_MICROPHONE }) {
+            end = each
+            compose.waitForIdle()
+            compose.onNodeWithTag(CallTags.RETRY).assertDoesNotExist()
+            compose.onNodeWithTag(CallTags.MESSAGE).assertIsDisplayed()
+        }
     }
 
     @Test

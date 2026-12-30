@@ -38,11 +38,14 @@
     <string name="call_end_no_microphone">برای تماس، میکروفون لازمه</string>
     <string name="call_end_connection_lost">تماس قطع شد</string>
     <string name="call_end_failed">تماس وصل نشد</string>
+    <string name="call_end_microphone_ready">میکروفونت آماده‌ست</string>
     <string name="call_end_no_microphone_body">تو تنظیمات گوشی اجازه‌ی میکروفون رو بده و دوباره زنگ بزن.</string>
     <!-- Under how it ended: one kind line, never a reproach -->
     <string name="call_end_no_answer_body">شاید الان دستش بنده.</string>
     <string name="call_end_declined_body">یه وقت دیگه دوباره بهش زنگ بزن.</string>
     <string name="call_end_missed_body">اشکالی نداره؛ هر وقت خواستی بهش زنگ بزن.</string>
+    <string name="call_end_failed_body">شاید اینترنت ضعیفه؛ دوباره امتحان کن.</string>
+    <string name="call_end_dropped_body">وسط حرفتون ارتباط قطع شد.</string>
     <string name="call_end_needs_plan_audio_body">با اشتراک می‌تونی به مچ‌هات زنگ بزنی.</string>
     <string name="call_end_needs_plan_video_body">با اشتراک می‌تونی با مچ‌هات تصویری حرف بزنی.</string>
     <!-- How long the two talked, once it is over (%1$s the amount, %2$s the first name) -->

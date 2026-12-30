@@ -19,10 +19,12 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
@@ -35,6 +37,8 @@ import app.core.feature.paywall.PaywallRequest
 import app.core.i18n.LocalAppName
 import app.core.media.LocalRemoteImages
 import app.core.model.CallKind
+import app.core.model.CallOutcome
+import app.core.model.CallState
 import app.core.model.CallSwitches
 import app.core.model.Conversation
 import app.core.net.Backend
@@ -162,6 +166,22 @@ class CallWalkTest {
         }
     }
 
+    /** The call on screen rings out: the server says so. */
+    private fun nobodyPicksUp() {
+        val call = runBlocking { sample.call(controller.session.value?.callId.orEmpty()) }
+        compose.runOnUiThread {
+            app.graph.calls.signals.onRealtimeCall(call.copy(state = CallState.Missed, outcome = CallOutcome.Missed, endReason = "ring_timeout"))
+        }
+        until("nobody picked up") { controller.session.value?.phase?.value == CallPhase.Ended(CallEnd.NO_ANSWER) }
+    }
+
+    /** Away to another page of the phone, and back. */
+    private fun comeBack() {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+    }
+
     /** The cross; a sheet's own handle says the same. */
     private fun putAway() {
         compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
@@ -223,6 +243,44 @@ class CallWalkTest {
     }
 
     @Test
+    fun backFromTheSettingsWithTheMicrophoneTheCallIsOneTapAway() {
+        call(CallKind.Audio)
+        compose.onNodeWithText("OK, go on").performClick()
+        compose.waitForIdle()
+        answerThePhone(emptySet())
+        compose.seen()
+        compose.onNodeWithTag(CallTags.RETRY).assertDoesNotExist()
+        compose.onNodeWithText("Open settings").performClick()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
+        comeBack()
+        // Nothing allowed there: the way to the settings is still what is needed.
+        compose.onNodeWithTag(CallTags.SETTINGS).assertIsDisplayed()
+        compose.onNodeWithText("Open settings").performClick()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        comeBack()
+        assertFalse("nobody is called without a tap", "calls.place" in asked())
+        compose.onNodeWithTag(CallTags.SETTINGS).assertDoesNotExist()
+        compose.onNodeWithTag(CallTags.RETRY).assertIsDisplayed().performClick()
+        until("the call is placed") { "calls.place" in asked() }
+        compose.onNodeWithTag(CallTags.NEEDS).assertDoesNotExist()
+    }
+
+    @Test
+    fun turnedOffWhileThePhoneIsAboutToBeAskedNobodyIsCalled() {
+        call(CallKind.Video)
+        compose.onNodeWithTag(CallTags.NEEDS).assertIsDisplayed()
+        panelHas(CallSwitches(audio = true, video = false))
+        compose.onNodeWithTag(CallTags.NEEDS).assertDoesNotExist()
+        assertNull(controller.pending.value)
+        call(CallKind.Audio)
+        compose.onNodeWithTag(CallTags.NEEDS).assertIsDisplayed()
+        panelHas(CallSwitches(audio = false, video = false))
+        compose.onNodeWithTag(CallTags.NEEDS).assertDoesNotExist()
+        assertNull("nothing is asked of the phone", shadowOf(compose.activity).lastRequestedPermission)
+        assertFalse("calls.place" in asked())
+    }
+
+    @Test
     fun aRingAnsweredInWordsIsDeclinedAndTheWordsGoToTheChat() {
         ring(CallKind.Audio)
         compose.seen()
@@ -237,6 +295,35 @@ class CallWalkTest {
         // And the page goes by itself.
         until("the page has gone") { controller.session.value == null }
         compose.onNodeWithTag(CallTags.SCREEN).assertDoesNotExist()
+    }
+
+    @Test
+    fun callingAgainTheChatNeverShowsBetweenTheTwoPages() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        call(CallKind.Audio)
+        until("the call is placed") { "calls.place" in asked() }
+        nobodyPicksUp()
+        compose.seen()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(CallTags.RETRY).performClick()
+        repeat(12) { frame ->
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals("the page is there in frame $frame", 1, compose.onAllNodesWithTag(CallTags.SCREEN).fetchSemanticsNodes().size)
+        }
+        compose.mainClock.autoAdvance = true
+        until("the second call is placed") { asked().count { it == "calls.place" } == 2 }
+    }
+
+    @Test
+    fun turnedOffWhileItRingsThereIsNoCallingAgain() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        call(CallKind.Audio)
+        until("the call is placed") { "calls.place" in asked() }
+        panelHas(CallSwitches(audio = false, video = false))
+        nobodyPicksUp()
+        compose.onNodeWithTag(CallTags.RETRY).assertDoesNotExist()
+        compose.onNodeWithTag(CallTags.MESSAGE).assertIsDisplayed()
     }
 
     @Test
