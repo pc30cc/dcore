@@ -71,7 +71,8 @@ export function PeoplePage() {
   const [presses, setPresses] = useState<readonly Press[]>([]);
   const [refusing, setRefusing] = useState<Refusing | null>(null);
   const [watched, setWatched] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  /** What the last press did, read aloud: a decision (`key`) only until it is taken back or turns out not recorded. */
+  const [done, setDone] = useState<{ text: string; key?: string } | null>(null);
 
   const loaded = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data]);
   const people = useMemo(
@@ -122,7 +123,7 @@ export function PeoplePage() {
     const key = partKey(of, part);
     setRefusing(null);
     setPresses((was) => [...was.filter((it) => it.uid !== of || partKey(of, it.part) !== key), { uid: of, part, pressed }]);
-    setDone(text(t, locale));
+    setDone({ key, text: text(t, locale) });
     decideLater({ covers: [key], refusal: pressed.reason !== null, text, send: () => send(of, [decision]), onUndo: () => show(of) });
   }
 
@@ -132,8 +133,9 @@ export function PeoplePage() {
     if (decisions.length === 0) return;
     const item = current;
     const text = (words: Translate) => words(kept.some((it) => it.pressed.reason !== null) ? 'queue.did.rest' : 'queue.did.all', { name: nameIn(words, item) });
-    setDone(text(t));
-    decideLater({ covers: decisions.map((it) => partKey(uid, it)), text, send: () => send(item.user.id, decisions), onUndo: () => show(item.user.id) });
+    const covers = decisions.map((it) => partKey(uid, it));
+    setDone({ key: covers[0]!, text: text(t) });
+    decideLater({ covers, text, send: () => send(item.user.id, decisions), onUndo: () => show(item.user.id) });
   }
 
   function acceptFace() {
@@ -158,7 +160,7 @@ export function PeoplePage() {
   function approve() {
     if (face) return acceptFace();
     if (unseen.first === null) return acceptRest();
-    setDone(left);
+    setDone({ text: left });
     lookAt(card.current, unseen.first);
   }
 
@@ -198,7 +200,7 @@ export function PeoplePage() {
         }
         actions={wide && <RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
-      <QueuePosition text={current ? `${nameIn(t, current)}. ${count}` : ''} done={done} />
+      <QueuePosition text={current ? `${nameIn(t, current)}. ${count}` : ''} done={done && (done.key === undefined || covered.has(done.key)) ? done.text : null} />
       {queue.isPending ? (
         <CardSkeleton />
       ) : queue.isError && loaded.length === 0 ? (

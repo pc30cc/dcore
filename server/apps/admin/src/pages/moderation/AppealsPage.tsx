@@ -1,306 +1,272 @@
-import type { AdminAppeal, AdminAppealDecision } from '@app/shared';
-import { ChevronDown, EyeOff, Gavel, Lock, Scale, ShieldAlert, ShieldOff, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import { Field } from '@/components/form/Field';
+import type { AdminAppeal } from '@app/shared';
+import { Check, ChevronRight, Scale, X } from 'lucide-react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { MessageField } from '@/components/moderation/ActionDialog';
+import { PenaltyLine, PenaltyList } from '@/components/moderation/Penalty';
+import { PersonLine } from '@/components/moderation/PersonLine';
+import { UndoStrip } from '@/components/moderation/UndoStrip';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { IconChip, type Tone } from '@/components/ui/icon-chip';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
-import { UserRef } from '@/components/UserRef';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Segmented } from '@/components/ui/segmented';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { apiRequest } from '@/lib/api';
-import { factSeparator, formatDate, formatDateTime, languageName } from '@/lib/format';
-import { asApiError } from '@/lib/http';
-import { useListKeys } from '@/lib/listKeys';
-import { conflictText, problemText } from '@/lib/problemText';
+import { formatDateTime, joinFacts } from '@/lib/format';
+import { appealMessages, LATE_COMPLAINT_MINUTES, nameOf, type AppealDecision } from '@/lib/moderation';
 import { dropFromPages, queryClient, queryKeys, useAppeals } from '@/lib/queries';
 import { can } from '@/lib/session';
-import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
-import { actionTone, personLocale, reasonLabel, reasonlessKinds, savedToast } from '@/lib/users';
-import { cn } from '@/lib/utils';
-import { ListKeysHint } from '../users/parts';
-import { ActionRow } from '../users/tabs/ModerationTab';
-import { EmptyQueue, RefreshButton } from './QueueParts';
+import { personLocale } from '@/lib/users';
+import { ReviewQueue, type QueueWords, type UnderReview } from './ReviewQueue';
 
-type AppealStatusView = 'open' | 'decided';
-type Decision = 'uphold' | 'overturn';
-
-const appealTone = {
-  open: 'warning',
-  upheld: 'muted',
-  overturned: 'success',
-} as const;
-
-/** The appealed action's icon and tone (a warning amber, a suspension or a ban red). */
-const ACTION_LOOK: Readonly<Partial<Record<AdminAppeal['action']['kind'], readonly [LucideIcon, Tone]>>> = {
-  warning: [TriangleAlert, 'amber'],
-  suspension: [ShieldAlert, 'red'],
-  ban: [ShieldOff, 'red'],
-  shadowban: [EyeOff, 'neutral'],
-};
+const WORDS: QueueWords = { work: 'appeals', title: 'appeals.title', focused: 'appeals.focused', done: 'appeals.done', next: 'appeals.next', one: 'queue.kind.appeal' };
+type View = 'open' | 'decided';
+const VIEWS: Readonly<Record<View, MessageKey>> = { open: 'appeals.open', decided: 'appeals.decided' };
+const MESSAGE_MAX = 2_000;
+const keyOf = (appeal: AdminAppeal) => `appeal:${appeal.id}`;
 
 /**
- * `/moderation/appeals`: open appeals oldest first and decided ones
- * (`?status=`), each with the action, the person's words and their record.
- * J and K move through the appeals (focus on the person's link), Enter
- * opens the person; no key decides an appeal (`useListKeys`).
+ * `/moderation/appeals`: somebody says a penalty of theirs was a mistake.
+ * One at a time, the longest waiting first: their words beside what was
+ * decided then, and what was said to them. Both answers carry a message in
+ * their language, written and ready to change. The answered ones are a
+ * list of their own (`?status=decided`).
  */
 export function AppealsPage() {
-  const { t, dir } = useI18n();
-  const { me } = useSession();
-  const navigate = useNavigate();
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
-  const status: AppealStatusView = params.get('status') === 'decided' ? 'decided' : 'open';
-  const appeals = useAppeals(status);
-  const items = appeals.data?.pages.flatMap((page) => page.items) ?? [];
-  const [deciding, setDeciding] = useState<{
-    appeal: AdminAppeal;
-    decision: Decision;
-  } | null>(null);
-  const canDecide = can(me, 'appeals.decide');
-  const { rowProps } = useListKeys({ items, open: (appeal) => void navigate(`/users/${appeal.user.id}`) });
-
+  const view: View = params.get('status') === 'decided' ? 'decided' : 'open';
+  const views = (
+    <Segmented
+      label={t('appeals.view')}
+      value={view}
+      options={['open', 'decided'] as const}
+      text={(option) => t(VIEWS[option])}
+      onChange={(next) => setParams(next === 'open' ? {} : { status: next }, { replace: true })}
+      className="max-sm:w-full"
+    />
+  );
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader icon={Scale} title={t('appeals.title')} actions={<RefreshButton onClick={() => void appeals.refetch()} busy={appeals.isFetching} />} />
-      <Tabs
-        value={status}
-        onValueChange={(value) =>
-          setParams(value === 'open' ? {} : { status: value }, {
-            replace: true,
-          })
-        }
-        dir={dir}
-        className="gap-4"
-      >
-        <TabsList aria-label={t('appeals.title')}>
-          <TabsTrigger value="open">{t('appeals.open')}</TabsTrigger>
-          <TabsTrigger value="decided">{t('appeals.decided')}</TabsTrigger>
-        </TabsList>
-        <TabsContent value={status} data-list-scope="" className="grid gap-4">
-          {appeals.isPending ? (
-            <Card className="py-0">
-              <TableSkeleton rows={3} />
-            </Card>
-          ) : appeals.isError && items.length === 0 ? (
-            <LoadError error={appeals.error} onRetry={() => void appeals.refetch()} />
-          ) : items.length === 0 ? (
-            <EmptyQueue icon={Scale} text={status === 'open' ? t('queue.empty') : t('appeals.emptyDecided')} />
-          ) : (
-            <ul className="grid gap-4">
-              {items.map((appeal, index) => (
-                // The keys' position rings the appeal (a list of cards has no row to tint).
-                <li key={appeal.id} {...rowProps(index)} className="rounded-xl outline-none data-[active=true]:ring-2 data-[active=true]:ring-primary/40">
-                  <AppealCard appeal={appeal} canDecide={canDecide && appeal.status === 'open'} onDecide={(decision) => setDeciding({ appeal, decision })} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {items.length > 0 && (
-            <div className={cn('items-center justify-between gap-3', appeals.hasNextPage ? 'flex' : 'hidden md:flex')}>
-              <ListKeysHint className="hidden md:flex" />
-              {appeals.hasNextPage && (
-                <Button variant="outline" size="sm" className="mx-auto md:me-0" onClick={() => void appeals.fetchNextPage()} disabled={appeals.isFetchingNextPage}>
-                  <ChevronDown aria-hidden="true" />
-                  {t('common.loadMore')}
-                </Button>
-              )}
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
-      {deciding && (
-        <DecisionDialog
-          appeal={deciding.appeal}
-          decision={deciding.decision}
-          onClose={() => setDeciding(null)}
-          onDone={(result) => {
-            dropFromPages<AdminAppeal>(queryKeys.appeals('open'), (a) => a.id !== result.appeal.id);
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.appeals('decided'),
-            });
-            void queryClient.invalidateQueries({
-              queryKey: ['user', result.appeal.user.id],
-            });
-            savedToast(result.sideEffects, deciding.decision === 'overturn' ? 'appeals.overturned' : 'appeals.upheld');
-            setDeciding(null);
-          }}
-        />
-      )}
+      {view === 'open' ? <Open views={views} /> : <Decided views={views} />}
+      <UndoStrip />
     </div>
   );
 }
 
-function AppealCard({ appeal, canDecide, onDecide }: { appeal: AdminAppeal; canDecide: boolean; onDecide: (decision: Decision) => void }) {
-  const { t, locale } = useI18n();
-  const action = appeal.action;
-  const [Icon, tone] = ACTION_LOOK[action.kind] ?? [Gavel, 'neutral'];
+function Open({ views }: { views: ReactNode }) {
+  const { t } = useI18n();
+  const { me } = useSession();
+  const mayDecide = can(me, 'appeals.decide');
+  const queue = useAppeals('open');
   return (
-    <article className="grid overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
-        <UserRef user={appeal.user} size={40} />
-        <span className="flex flex-wrap items-center gap-2.5 text-sm">
-          <Badge variant={appealTone[appeal.status]} dot>
-            {t(`appealStatus.${appeal.status}` as MessageKey)}
-          </Badge>
-          <time dateTime={appeal.filedAt} className="text-xs text-muted-foreground tabular-nums">
-            {formatDateTime(appeal.filedAt, locale)}
-          </time>
-        </span>
-      </div>
-      <div className="grid gap-4 px-5 pt-4 pb-5">
-        <div className="grid gap-3 rounded-lg border bg-muted/60 p-3.5 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <IconChip icon={Icon} tone={tone} size="sm" />
-            <Badge variant={actionTone[action.kind] ?? 'secondary'}>{t(`kind.action.${action.kind}` as MessageKey)}</Badge>
-            {!reasonlessKinds.has(action.kind) && <span className="font-semibold">{t(reasonLabel(action))}</span>}
-            {action.standing && (
-              <Badge variant="outline" dot>
-                {t('moderation.standing')}
-              </Badge>
-            )}
-            <span className="ms-auto text-xs text-muted-foreground tabular-nums">
-              {action.kind === 'warning'
-                ? formatDate(action.startsAt, locale)
-                : action.endsAt
-                  ? t('moderation.until', {
-                      date: formatDate(action.endsAt, locale),
-                    })
-                  : t('common.permanent')}
-            </span>
-          </div>
-          <p className="rounded-lg border bg-card px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap bidi-plain">{action.reasonText}</p>
-          {action.note && (
-            <p className="whitespace-pre-wrap text-muted-foreground">
-              <span className="font-medium text-secondary-foreground">{t('moderation.note')}: </span>
-              <bdi>{action.note}</bdi>
-            </p>
-          )}
-          <span className="text-xs text-muted-foreground">{action.admin ? t('moderation.by', { name: action.admin.displayName }) : t('common.automatic')}</span>
-        </div>
-        <blockquote className="grid gap-1.5 border-s-2 border-primary ps-4">
-          <span className="text-xs font-semibold text-muted-foreground">{t('appeals.body')}</span>
-          <p className="text-[0.9375rem] leading-relaxed whitespace-pre-wrap bidi-plain">{appeal.body}</p>
-        </blockquote>
-        {appeal.decisionText && (
-          <p className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
-            <span className="font-semibold">{t('moderation.decision')}: </span>
-            <bdi>{appeal.decisionText}</bdi>
-            {appeal.decidedBy && (
-              <span className="text-muted-foreground">
-                {factSeparator(locale)}
-                <bdi>{appeal.decidedBy.displayName}</bdi>
-              </span>
-            )}
-            {appeal.decidedAt && (
-              <span className="text-muted-foreground tabular-nums">
-                {factSeparator(locale)}
-                {formatDateTime(appeal.decidedAt, locale)}
-              </span>
-            )}
-          </p>
-        )}
-        {appeal.history.length > 0 && (
-          <details className="group text-sm">
-            <summary className="flex w-fit cursor-pointer items-center gap-1.5 rounded-md font-medium text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-              {t('appeals.history', { count: appeal.history.length })}
-            </summary>
-            <ul className="mt-3 grid divide-y overflow-hidden rounded-lg border">
-              {appeal.history.map((record) => (
-                <ActionRow key={record.id} action={record} />
-              ))}
-            </ul>
-          </details>
-        )}
-      </div>
-      {canDecide && (
-        <div className="flex flex-wrap justify-end gap-2 border-t bg-muted/40 px-5 py-3.5">
-          <Button variant="outline" onClick={() => onDecide('uphold')}>
-            <Lock aria-hidden="true" />
-            {t('appeals.uphold')}
-          </Button>
-          {/* Both outline: the decision is the case's, not a default to nudge toward. */}
-          <Button variant="outline" onClick={() => onDecide('overturn')}>
-            <Undo2 aria-hidden="true" className="rtl:-scale-x-100" />
-            {t('appeals.overturn')}
-          </Button>
-        </div>
+    <ReviewQueue<AdminAppeal, AppealDecision>
+      words={WORDS}
+      queue={queue}
+      keyOf={keyOf}
+      drop={(appeal) => {
+        dropFromPages<AdminAppeal>(queryKeys.appeals('open'), (it) => it.id !== appeal.id);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.appeals('decided') });
+      }}
+      since={(appeal) => appeal.filedAt}
+      late={LATE_COMPLAINT_MINUTES}
+      mayDecide={mayDecide}
+      views={views}
+      snug
+      bar={({ item }, ask) => ({
+        // Taken back already: saying that it stays would not be true.
+        reject: { label: t('queue.reject'), icon: X, onPress: () => ask('uphold'), disabled: item.action.revokedAt !== null },
+        approve: { label: t('appeals.accept'), icon: Check, onPress: () => ask('overturn') },
+      })}
+      sheet={(appeal, decision, { decide, close }) => (
+        <Answer
+          appeal={appeal}
+          decision={decision}
+          onClose={close}
+          onSend={(text) =>
+            decide({
+              path: `/v1/admin/appeals/${appeal.id}/${decision}`,
+              body: { text },
+              refusal: decision === 'uphold',
+              text: (t) => t(decision === 'uphold' ? 'queue.did.appeal.uphold' : 'queue.did.appeal.overturn', { name: nameOf(t, appeal.user) }),
+            })
+          }
+        />
       )}
-    </article>
+    >
+      {(view) => <Appeal view={view} />}
+    </ReviewQueue>
   );
 }
 
-function DecisionDialog({ appeal, decision, onClose, onDone }: { appeal: AdminAppeal; decision: Decision; onClose: () => void; onDone: (result: AdminAppealDecision) => void }) {
+/** Their words beside the decision they are about, and what was decided about them besides. */
+function Appeal({ view: { item } }: { view: UnderReview<AdminAppeal> }) {
   const { t, locale } = useI18n();
-  const id = useId();
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const name = appeal.user.name ?? appeal.user.id;
-  // The person reads the decision in their own language: the field says which, and is written in its direction.
-  const language = personLocale(appeal.locale);
+  const { me } = useSession();
+  const { action } = item;
+  const lang = personLocale(item.locale);
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 pb-6 sm:px-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8 lg:pt-2">
+      <section className="grid content-start gap-2">
+        <h2 className="text-[0.8125rem] leading-6 font-medium text-muted-foreground">{t('appeals.body')}</h2>
+        <blockquote lang={lang} dir="auto" className="rounded-2xl rounded-ss-md bg-primary-soft px-4 py-3.5 text-[1.0625rem] leading-8 whitespace-pre-wrap text-foreground">
+          {item.body}
+        </blockquote>
+        <p className="text-[0.8125rem] leading-5 text-muted-foreground">{formatDateTime(item.filedAt, locale)}</p>
+      </section>
+      <section className="grid content-start gap-2">
+        <h2 className="text-[0.8125rem] leading-6 font-medium text-muted-foreground">{t('appeals.decision')}</h2>
+        <div className="grid gap-4 rounded-2xl border p-4">
+          <PenaltyLine action={action}>
+            {action.reasonText && (
+              <div className="mt-2.5 grid gap-1">
+                <span className="text-[0.8125rem] leading-5 text-muted-foreground">{t('appeals.told')}</span>
+                <p dir="auto" className="rounded-xl bg-muted px-3.5 py-2.5 text-sm leading-7 whitespace-pre-wrap">
+                  {action.reasonText}
+                </p>
+              </div>
+            )}
+            {action.note && (
+              <p className="mt-2 text-[0.8125rem] leading-6 whitespace-pre-wrap text-muted-foreground">
+                <span className="font-medium text-secondary-foreground">{t('moderation.note')}: </span>
+                <bdi>{action.note}</bdi>
+              </p>
+            )}
+          </PenaltyLine>
+          {action.revokedAt && <p className="rounded-xl bg-warning-soft px-3.5 py-2.5 text-[0.8125rem] leading-6 text-warning">{t('appeals.liftedAlready')}</p>}
+          {action.reportId !== null && can(me, 'reports.read') && (
+            <Link
+              to={`/moderation/reports/${action.reportId}`}
+              className="-mx-2 -mb-2 flex min-h-11 items-center justify-between gap-3 rounded-xl px-2 text-sm font-medium transition-colors duration-160 ease-standard hover:bg-accent"
+            >
+              {t('appeals.report')}
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+        {item.history.length > 0 && (
+          <details className="group mt-1">
+            <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="size-4 transition-transform duration-160 ease-standard group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90" aria-hidden="true" />
+              {t('appeals.history', { count: item.history.length })}
+            </summary>
+            <PenaltyList actions={item.history} className="px-1 pt-2 pb-1" />
+          </details>
+        )}
+      </section>
+    </div>
+  );
+}
 
-  async function submit(event: FormEvent) {
+/** The answer the person reads, ready in their language, and what it does. */
+function Answer({ appeal, decision, onSend, onClose }: { appeal: AdminAppeal; decision: AppealDecision; onSend: (text: string) => void; onClose: () => void }) {
+  const { t } = useI18n();
+  const id = useId();
+  const name = nameOf(t, appeal.user);
+  const lang = personLocale(appeal.locale);
+  const [text, setText] = useState(() => appealMessages[decision][lang]);
+  const [missing, setMissing] = useState(false);
+  const accepts = decision === 'overturn';
+
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (!text.trim()) {
-      setError(t('form.required'));
-      return;
-    }
-    if (busy) return;
-    setBusy(true);
-    try {
-      onDone(await apiRequest<AdminAppealDecision>(`/v1/admin/appeals/${appeal.id}/${decision}`, { method: 'POST', body: { text: text.trim() } }));
-    } catch (failure) {
-      const problem = asApiError(failure);
-      const conflict = conflictText(problem, t);
-      showToast((t, lang) => conflictText(problem, t) ?? problemText(problem, t, lang), 'error', 6_000);
-      if (conflict) {
-        dropFromPages<AdminAppeal>(queryKeys.appeals('open'), (a) => a.id !== appeal.id);
-        onClose();
-      }
-    } finally {
-      setBusy(false);
-    }
+    if (!text.trim()) return setMissing(true);
+    onSend(text.trim());
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{decision === 'overturn' ? t('appeals.overturn.title', { name }) : t('appeals.uphold.title', { name })}</DialogTitle>
+          <DialogTitle>{t(accepts ? 'appeals.overturn.title' : 'appeals.uphold.title', { name })}</DialogTitle>
+          <DialogDescription>{t(!accepts ? 'appeals.uphold.effect' : appeal.action.kind === 'warning' ? 'appeals.overturn.effect.warning' : appeal.action.kind === 'ban' ? 'appeals.overturn.effect.ban' : 'appeals.overturn.effect')}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
-          <Field
+        <form className="grid gap-5" onSubmit={submit} noValidate>
+          <MessageField
             id={`${id}-text`}
-            label={
-              <span className="flex w-full items-center gap-2">
-                {t('appeals.decisionText', { name })}
-                <Badge variant="muted">{languageName(language, locale)}</Badge>
-              </span>
-            }
-            error={error}
-          >
-            {(control) => <Textarea {...control} dir={language === 'fa' ? 'rtl' : 'ltr'} lang={language} rows={4} maxLength={2_000} value={text} onChange={(event) => setText(event.target.value)} />}
-          </Field>
+            label={t('appeals.decisionText', { name })}
+            language={lang}
+            value={text}
+            max={MESSAGE_MAX}
+            error={missing ? t('form.required') : undefined}
+            onChange={(next) => {
+              setText(next);
+              setMissing(false);
+            }}
+          />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? t('common.saving') : decision === 'overturn' ? t('appeals.overturn') : t('appeals.uphold')}
+            <Button type="submit" variant={accepts ? 'default' : 'destructive'}>
+              {t(accepts ? 'appeals.overturn' : 'appeals.uphold')}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const ANSWERED = { open: 'warning', upheld: 'muted', overturned: 'success' } as const;
+
+/** The appeals that were answered: what was asked, and what we said. */
+function Decided({ views }: { views: ReactNode }) {
+  const { t, locale } = useI18n();
+  const appeals = useAppeals('decided');
+  const items = appeals.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <>
+      <PageHeader title={t('appeals.title')} actions={views} />
+      {appeals.isPending ? (
+        <Card className="py-0">
+          <TableSkeleton rows={3} />
+        </Card>
+      ) : appeals.isError && items.length === 0 ? (
+        <LoadError error={appeals.error} onRetry={() => void appeals.refetch()} />
+      ) : items.length === 0 ? (
+        <Card className="py-0">
+          <EmptyState icon={Scale} title={t('appeals.emptyDecided')} />
+        </Card>
+      ) : (
+        <ul className="grid gap-4">
+          {items.map((appeal) => (
+            <li key={appeal.id} className="grid gap-3.5 rounded-2xl border bg-card px-4 py-4 text-card-foreground shadow-card sm:px-5">
+              <PersonLine
+                user={appeal.user}
+                facts={[t(`kind.action.${appeal.action.kind}` as MessageKey)]}
+                end={<Badge variant={ANSWERED[appeal.status]}>{t(`appealStatus.${appeal.status}` as MessageKey)}</Badge>}
+              />
+              <p dir="auto" className="text-sm leading-7 whitespace-pre-wrap">
+                {appeal.body}
+              </p>
+              {appeal.decisionText && (
+                <div className="grid gap-1 rounded-xl bg-muted px-3.5 py-2.5">
+                  <p dir="auto" className="text-sm leading-7 whitespace-pre-wrap">
+                    {appeal.decisionText}
+                  </p>
+                  <p className="text-[0.8125rem] leading-5 text-muted-foreground">
+                    {joinFacts(
+                      [appeal.decidedBy && t('moderation.by', { name: appeal.decidedBy.displayName }), appeal.decidedAt && formatDateTime(appeal.decidedAt, locale)].filter((fact): fact is string => Boolean(fact)),
+                      locale,
+                    )}
+                  </p>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {appeals.hasNextPage && (
+        <Button variant="outline" className="mx-auto" onClick={() => void appeals.fetchNextPage()} disabled={appeals.isFetchingNextPage}>
+          {t('common.loadMore')}
+        </Button>
+      )}
+    </>
   );
 }

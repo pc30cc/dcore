@@ -2,6 +2,7 @@ import type { MessageKey } from '@/i18n/messages';
 import {
   ACTION_RESOLUTIONS,
   CLOSE_RESOLUTIONS,
+  REPORT_ANSWER_HOURS,
   adminReportViews,
   filingAuthority,
   legalHoldKind,
@@ -12,6 +13,7 @@ import {
   type AdminReportSummary,
   type AdminReportView,
   type LegalHoldKind,
+  type Locale,
   type PhotoRejectReason,
   type ReportResolution,
   type SpamDetector,
@@ -106,11 +108,29 @@ export const faceReasons: readonly VerificationRejectReason[] = verificationReje
 
 /**
  * Minutes after which what waits is late: a clip, a face check or words
- * half a day, a new profile (somebody waits at the door) two hours. Photos
- * have the minutes of the photo rules, a complaint `REPORT_ANSWER_HOURS`.
+ * half a day, a new profile (somebody waits at the door) two hours, a
+ * complaint and an appeal a day. Photos have the minutes of the photo rules.
  */
 export const LATE_MINUTES = 12 * 60;
 export const LATE_PROFILE_MINUTES = 2 * 60;
+export const LATE_COMPLAINT_MINUTES = REPORT_ANSWER_HOURS * 60;
+
+/** Accepting an appeal takes its penalty back; refusing it leaves the penalty as it is. */
+export type AppealDecision = 'overturn' | 'uphold';
+
+/** What a decision on an appeal says to the person unless the admin writes something else, in the language they read. */
+export const appealMessages: Readonly<Record<AppealDecision, Readonly<Record<Locale, string>>>> = {
+  overturn: {
+    en: 'We looked at your case again and you were right. The restriction is gone, and we are sorry for the trouble.',
+    fa: 'پرونده‌ی شما را دوباره دیدیم و حق با شما بود. محدودیت برداشته شد؛ از این بابت عذر می‌خواهیم.',
+    tr: 'Durumunuzu yeniden inceledik ve haklıydınız. Kısıtlama kaldırıldı; yaşattığımız sıkıntı için özür dileriz.',
+  },
+  uphold: {
+    en: 'We looked at your case again. The decision stays, because what happened is against the rules of the app.',
+    fa: 'پرونده‌ی شما را دوباره دیدیم. تصمیم همان می‌ماند، چون آنچه پیش آمد خلاف قانون‌های برنامه است.',
+    tr: 'Durumunuzu yeniden inceledik. Yaşananlar uygulamanın kurallarına aykırı olduğu için karar değişmedi.',
+  },
+};
 
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;

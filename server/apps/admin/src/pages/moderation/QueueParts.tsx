@@ -1,36 +1,11 @@
-import { Inbox, RotateCw, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import type { Tone } from '@/components/ui/icon-chip';
-import { Kbd as KeyCap } from '@/components/ui/kbd';
+import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/useI18n';
 import { useSingleKeys } from '@/lib/singleKeys';
 import { cn } from '@/lib/utils';
 
-/** The pieces the moderation pages share: a key's cap, the refresh button, the empty states, the position read aloud. */
-
-/** A queue's item as a card (a person's texts, a new profile); the one A and R decide is marked with the accent. */
-export const QUEUE_CARD = 'relative grid min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card transition-shadow';
-/** The current item: an accent hairline, a lift and a bar on its starting edge (right in Persian). */
-export const QUEUE_CARD_CURRENT = 'border-primary-line shadow-raised ring-1 ring-primary-line before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-primary';
-
-/**
- * A shortcut's key on a button or in a hint. Keys go by position: on a
- * Persian layout A and R type ش and ق, which the tooltip says. `inline`
- * draws it in the ink of the button it sits on (a cap on a filled button).
- */
-export function Kbd({ children, className, inline = false }: { children: ReactNode; className?: string; inline?: boolean }) {
-  const { t } = useI18n();
-  // Turned off in the account menu: the buttons show no key.
-  if (!useSingleKeys()) return null;
-  return (
-    <span aria-hidden="true" title={t('queue.keys.hint')} className="inline-flex">
-      <KeyCap className={cn(inline && 'bg-transparent text-current shadow-[inset_0_0_0_1px_currentColor]', className)}>{children}</KeyCap>
-    </span>
-  );
-}
+/** The pieces the review pages share: the keys' hint, the refresh button, an empty list's line, the position read aloud. */
 
 /** The keys no button of the page wears: J and K move, Z takes the last press back (`undo`: who decides). The full sentence is for a screen reader. */
 export function QueueKeysHint({ undo, className }: { undo: boolean; className?: string }) {
@@ -40,13 +15,13 @@ export function QueueKeysHint({ undo, className }: { undo: boolean; className?: 
     <p className={cn('items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground', className)}>
       <span className="sr-only">{t('queue.keys.hint')}</span>
       <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-        <KeyCap>J</KeyCap>
-        <KeyCap>K</KeyCap>
+        <Kbd>J</Kbd>
+        <Kbd>K</Kbd>
         {t('palette.keys.move')}
       </span>
       {undo && (
         <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-          <KeyCap>Z</KeyCap>
+          <Kbd>Z</Kbd>
           {t('queue.undo')}
         </span>
       )}
@@ -66,16 +41,6 @@ export function RefreshButton({ onClick, busy }: { onClick: () => void; busy: bo
 /** Nothing to list: one muted line (another area's list that keeps its own look). */
 export function EmptyLine({ text }: { text: string }) {
   return <p className="px-4 py-10 text-center text-sm text-muted-foreground">{text}</p>;
-}
-
-/** Nothing waiting in a queue: a quiet card with an icon and the line that says so. */
-export function EmptyQueue({ text, icon = Inbox, tone = 'neutral' }: { text?: string | undefined; icon?: LucideIcon; tone?: Tone }) {
-  const { t } = useI18n();
-  return (
-    <Card className="py-0">
-      <EmptyState icon={icon} tone={tone} title={text ?? t('queue.empty')} />
-    </Card>
-  );
 }
 
 /** The position for the eye, in the page header (the live region below says it to a screen reader). */

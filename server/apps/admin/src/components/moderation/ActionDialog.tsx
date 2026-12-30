@@ -295,6 +295,7 @@ export function MessageField({
   language,
   value,
   error,
+  max = MESSAGE_MAX,
   onChange,
 }: {
   id: string;
@@ -302,6 +303,7 @@ export function MessageField({
   language: Locale;
   value: string;
   error?: string | undefined;
+  max?: number;
   onChange: (value: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -312,13 +314,13 @@ export function MessageField({
         <span className="flex w-full items-center gap-2">
           {label}
           <Badge variant="muted">{languageName(language, locale)}</Badge>
-          <span className="ms-auto text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: value.length, max: MESSAGE_MAX })}</span>
+          <span className="ms-auto text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: value.length, max })}</span>
         </span>
       }
       error={error}
     >
       {(control) => (
-        <Textarea {...control} dir={language === 'fa' ? 'rtl' : 'ltr'} lang={language} rows={4} maxLength={MESSAGE_MAX} value={value} onChange={(event) => onChange(event.target.value)} />
+        <Textarea {...control} dir={language === 'fa' ? 'rtl' : 'ltr'} lang={language} rows={4} maxLength={max} value={value} onChange={(event) => onChange(event.target.value)} />
       )}
     </Field>
   );

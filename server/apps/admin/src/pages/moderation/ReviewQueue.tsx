@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageKey } from '@/i18n/messages';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
-import { undoLast, useUndecided } from '@/lib/decisions';
+import { undoLast, useCovered, useUndecided } from '@/lib/decisions';
 import { factsOf, regionName } from '@/lib/format';
 import { nameOf, positionText } from '@/lib/moderation';
 import type { conflictText } from '@/lib/problemText';
@@ -94,6 +94,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
   end,
   pictures,
   conflict,
+  snug = false,
   bar,
   sheet,
   children,
@@ -122,6 +123,8 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
   pictures?: (item: T) => string | undefined;
   /** A 409's words, where they are not a photo's. */
   conflict?: typeof conflictText;
+  /** A wide card no taller than what it holds (words that are weighed, not looked through). */
+  snug?: boolean;
   bar: (view: UnderReview<T>, ask: (what: W) => void) => { approve?: BarAction | undefined; reject?: BarAction | undefined; note?: ReactNode };
   sheet?: (item: T, what: W, act: { decide: (press: Press) => void; close: () => void }) => ReactNode;
   /** The thing itself, and what is known of it. */
@@ -130,13 +133,14 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
   const { t, locale } = useI18n();
   const wide = useWide();
   const loaded = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data]);
+  const covered = useCovered();
   const items = useUndecided(loaded, keyOf);
   const { current, index, select, show } = useQueue(queue, items, keyOf);
   const seen = useSeen();
   const card = useRef<HTMLElement>(null);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
   const [asked, setAsked] = useState<{ item: T; what: W } | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ key: string; text: string } | null>(null);
   const [first, second] = [items[index + 1], items[index + 2]].map((item) => item && pictures?.(item));
   useEffect(() => warmUp([first, second]), [first, second]);
   useFromHead(card, current && keyOf(current));
@@ -154,7 +158,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
 
   function decide(item: T, { path, body, text, refusal = false }: Press) {
     setAsked(null);
-    setDone(text(t, locale));
+    setDone({ key: keyOf(item), text: text(t, locale) });
     decideItem({ key: keyOf(item), uid: item.user.id, path, body, text, refusal, conflict, drop: () => drop(item), reread, onUndo: () => show(keyOf(item)) });
   }
 
@@ -177,7 +181,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
 
   useQueueKeys({
     onApprove: approve ? press : undefined,
-    onReject: reject?.onPress,
+    onReject: reject && !reject.disabled ? reject.onPress : undefined,
     onNext: () => go(index + 1),
     onPrevious: () => go(index - 1),
     onUndo: undoLast,
@@ -212,7 +216,8 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
           )
         }
       />
-      <QueuePosition text={current ? position(index + 1) : ''} done={done} />
+      {/* Taken back, or not recorded after all: it is not said any more that it was decided. */}
+      <QueuePosition text={current ? position(index + 1) : ''} done={done && covered.has(done.key) ? done.text : null} />
       {queue.isPending ? (
         <QueueSkeleton beside={beside} />
       ) : queue.isError && loaded.length === 0 ? (
@@ -227,7 +232,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
             className={cn(
               'flex min-w-0 scroll-mt-20 flex-col overflow-clip rounded-2xl border bg-card text-card-foreground shadow-card',
               // A wide card is as tall as the window at least: its buttons stand in the same place for everybody.
-              beside ? 'lg:sticky lg:top-20 lg:order-last' : 'lg:min-h-[calc(100dvh-12rem)]',
+              beside ? 'lg:sticky lg:top-20 lg:order-last' : !snug && 'lg:min-h-[calc(100dvh-12rem)]',
             )}
           >
             <PersonLine

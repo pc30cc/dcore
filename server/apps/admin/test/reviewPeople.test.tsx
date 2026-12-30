@@ -232,8 +232,12 @@ describe('a person judged once', () => {
     expect(within(screen.getByRole('dialog')).getByText('Photo 2')).toBeTruthy();
     act(() => void fireEvent.keyDown(window, { code: 'Digit1', key: '۱' }));
     expect(within(part('photo:12')).getByText('Rejected: No face')).toBeTruthy();
+    const aloud = () => document.querySelector('p[aria-live]')?.textContent;
+    expect(aloud()).toMatch(/rejected/);
     key('KeyZ');
     expect(within(part('photo:12')).queryByText(/Rejected/)).toBeNull();
+    // What was taken back is not read aloud as done any more.
+    expect(aloud()).not.toMatch(/rejected/);
     await leave();
     expect(sent(api, item)).toEqual([]);
   });
