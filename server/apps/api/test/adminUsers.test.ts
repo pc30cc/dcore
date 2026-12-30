@@ -334,6 +334,18 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       expect(result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'phone']]);
     });
 
+    it.each(['09121234567', '۰۹۱۲۱۲۳۴۵۶۷', '0912 123 4567', '0912-123-4567', '9121234567', '989121234567', '+98 0912 123 4567'])(
+      'finds a person by a phone as people write it, on the record like any other (%s)',
+      async (q) => {
+        const before = (await auditRows(db, { action: 'user.search', targetType: 0 })).length;
+        const { result } = await search(q, 2);
+        expect(result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'phone']]);
+        const rows = (await auditRows(db, { action: 'user.search', targetType: 0 })).slice(before);
+        expect(rows.map((r) => r.detail)).toEqual([{ by: 'phone', hits: 1 }]);
+        expect(JSON.stringify(rows)).not.toContain('9121234567');
+      },
+    );
+
     it('finds a buyer by a store order id of either store, and by a purchase token', async () => {
       expect((await search('GPA.3311-2233-4455-66778', 2)).result.items.map((i) => [i.id, i.matchedBy])).toEqual([[sara.publicUid, 'order']]);
       expect((await search('BZ-ORDER-99001', 2)).result.items.map((i) => [i.id, i.matchedBy])).toEqual([[ali.publicUid, 'order']]);

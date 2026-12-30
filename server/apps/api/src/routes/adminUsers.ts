@@ -72,7 +72,7 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { takeAdminLimit } from '../admin/limits.js';
-import { moneyOf, peopleOf, personFactsOf, productGivesOf, seenOf } from '../admin/people.js';
+import { moneyOf, peopleOf, personFactsOf, productGivesOf, seenOf, typedPhone } from '../admin/people.js';
 import { reasonsOf } from '../admin/reasons.js';
 import {
   actionOf,
@@ -87,7 +87,6 @@ import {
   userReadScope,
   userRefOf,
 } from '../admin/refs.js';
-import { normalizePhone } from '../auth/otp.js';
 import { scrubbed } from '../lib/dbErrors.js';
 import { adminForbidden, fieldInvalid } from '../admin/problems.js';
 import { cityLabelsOf, userDetailsOf } from '../admin/userDetails.js';
@@ -266,7 +265,7 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       let hits: AdminUserHit[];
       const byId = PUBLIC_UID_PATTERN.test(q) ? app.publicIds.user.decodeId(q) : null;
-      const e164 = byId === null ? normalizePhone(q) : null;
+      const e164 = byId === null ? typedPhone(q) : null;
       if (e164 !== null) {
         // Linking a number to an account: metered (the budget of the device-ban lookup) and audited, as that lookup.
         const ticket = await takeAdminLimit(app, request, PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR);

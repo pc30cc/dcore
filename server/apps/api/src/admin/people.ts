@@ -1,7 +1,8 @@
 import type { AdminLastPurchaseRow, AdminMoneyRow, AdminPersonRow } from '@app/db';
-import { gender, purchaseState, store, walletItem, wireTime, type AdminMoney, type AdminPerson, type AdminProductGives, type AdminTicketDetail } from '@app/shared';
+import { asciiDigits, gender, purchaseState, store, walletItem, wireTime, type AdminMoney, type AdminPerson, type AdminProductGives, type AdminTicketDetail } from '@app/shared';
 import { lastSeenOf } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { normalizePhone } from '../auth/otp.js';
 import { ageOn } from '../services/me.js';
 import { userSummaryOf, type UserReadScope } from './refs.js';
 import { cityLabelsOf } from './userDetails.js';
@@ -40,6 +41,16 @@ export function personFactsOf(app: FastifyInstance, row: FactsRow, seen: Readonl
 export async function peopleOf(app: FastifyInstance, request: FastifyRequest, rows: readonly AdminPersonRow[], scope: UserReadScope): Promise<AdminPerson[]> {
   const seen = await seenOf(app, request, rows.map((row) => row.id));
   return rows.map((row) => ({ ...userSummaryOf(app, row, scope), ...personFactsOf(app, row, seen) }));
+}
+
+/**
+ * The phone number somebody of the team typed, as E.164, or null. They write
+ * one the way it is dialled here (0912…, 912…, 98912…), which sign-in does
+ * not read: there the app puts the +98 before it.
+ */
+export function typedPhone(text: string): string | null {
+  const mobile = /^(?:(?:\+|00)?98)?0?(9\d{9})$/.exec(asciiDigits(text).replace(/[\s\u200c\u200e\u200f().-]/g, ''))?.[1];
+  return normalizePhone(mobile === undefined ? text : `+98${mobile}`);
 }
 
 // ─── What somebody bought ─────────────────────────────────────────────────
