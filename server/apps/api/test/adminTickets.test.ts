@@ -634,6 +634,39 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     await db.sql.query(`UPDATE public.app_config SET value = '{"default_hours": 24, "category_hours": {"safety": 4}, "auto_close_days": 7, "max_open": 3}' WHERE key = 'support.settings'`);
   });
 
+  it('puts the saved replies in another order in one write, and refuses the order of a list that is another one by now', async () => {
+    await db.sql.query(`DELETE FROM support_replies`);
+    const made: string[] = [];
+    for (const title of ['A', 'B', 'C']) made.push(adminSupportReplyResultSchema.parse((await as(superadmin, 'POST', '/v1/admin/support/replies', { title, sort: 7, body: { en: title } })).json()).reply.id);
+    const put = (who: typeof superadmin, order: unknown) => as(who, 'PUT', '/v1/admin/support/replies/order', { order });
+    const titles = async () => adminSupportReplyListSchema.parse((await as(agent, 'GET', '/v1/admin/support/replies')).json()).items.map((item) => item.title);
+    expect(await titles()).toEqual(['A', 'B', 'C']);
+    const [a, b, c] = made as [string, string, string];
+    const res = await put(superadmin, [c, a, b]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBeLessThanOrEqual(3);
+    const { items } = adminSupportReplyListSchema.parse(res.json());
+    expect(items.map((item) => [item.title, item.sort])).toEqual([['C', 0], ['A', 1], ['B', 2]]);
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+    expect((await lastAudit(db, { action: 'support_reply.order' }))?.detail).toEqual({ moved: 3, replies: 3 });
+    // The same order again writes nothing.
+    expect((await put(superadmin, [c, a, b])).statusCode).toBe(200);
+    expect(await auditRows(db, { action: 'support_reply.order' })).toHaveLength(1);
+    // One missing, one that is not there, one twice: another list than the one that is held.
+    for (const order of [[c, a], [c, a, b, '99'], [c, a, '99']]) {
+      const refused = await put(superadmin, order);
+      expect(refused.statusCode).toBe(409);
+      expect(code(refused).reason).toBe('support_replies_changed');
+    }
+    expect((await put(superadmin, [c, c, a])).statusCode).toBe(400);
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+    expect(await auditRows(db, { action: 'support_reply.order' })).toHaveLength(1);
+    // Whoever only answers does not order them.
+    const moderator = await adminAs(h, 'moderator');
+    expect((await as(moderator, 'PUT', '/v1/admin/support/replies/order', { order: [a, b, c] })).statusCode).toBe(403);
+    await db.sql.query(`DELETE FROM support_replies`);
+  });
+
   it('keeps saved replies at their cap, audits each change, and writes nothing for an edit that changes nothing', async () => {
     const create = (body: unknown) => as(superadmin, 'POST', '/v1/admin/support/replies', body);
     const res = await create({ title: 'Refund', category: 'billing', body: { fa: 'سلام {name}، پول برگشت.', en: 'Hi {name}, refunded.' } });

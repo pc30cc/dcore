@@ -300,6 +300,7 @@ export const auditActions = [
   'ticket.update',
   'support_reply.create',
   'support_reply.update',
+  'support_reply.order',
   'support_reply.delete',
   'support_tag.create',
   'support_tag.update',

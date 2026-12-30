@@ -163,6 +163,8 @@ export const adminConflictReasons = [
   'account_purged',
   /** support.settings was saved by someone else since it was read (`baseVersion`). */
   'support_settings_changed',
+  /** A saved reply was added or deleted since the list was read: its order names other replies. */
+  'support_replies_changed',
   /** A tag of that name exists. */
   'tag_exists',
 

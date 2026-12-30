@@ -83,7 +83,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let helpEditor: AdminSession;
   // The bulk actions' own admin: they take 10 requests an hour per admin.
   let bulkEditor: AdminSession;
-  /** Gifts, the pass to a person's chats and the verified mark: their own admin for the same reason. */
+  /** Gifts, the pass to a person's chats, the verified mark and the ready answers' order: their own admin for the same reason. */
   let peopleEditor: AdminSession;
   // The alert writes' own admin (the superadmin's share of the global request limit is near it).
   let alertEditor: AdminSession;
@@ -1211,6 +1211,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/support/replies': {
       actions: ['support_reply.create'],
       prepare: async () => send('POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi {name}' } }),
+    },
+    'PUT /v1/admin/support/replies/order': {
+      actions: ['support_reply.order'],
+      prepare: async () => {
+        await as(peopleEditor, 'POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        await as(peopleEditor, 'POST', '/v1/admin/support/replies', { title: unique('Guard reply '), body: { en: 'Hi' } })();
+        const { items } = (await admin(h, '/v1/admin/support/replies', undefined, { token: peopleEditor.accessToken })).json<{ items: { id: string }[] }>();
+        return as(peopleEditor, 'PUT', '/v1/admin/support/replies/order', { order: items.map((item) => item.id).reverse() });
+      },
     },
     'PATCH /v1/admin/support/replies/{id}': {
       actions: ['support_reply.update'],

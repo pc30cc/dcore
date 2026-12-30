@@ -455,6 +455,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PUT', '/v1/admin/support/settings', '200', true],
   ['GET', '/v1/admin/support/replies', '200', true],
   ['POST', '/v1/admin/support/replies', '201', true],
+  ['PUT', '/v1/admin/support/replies/order', '200', true],
   ['PATCH', '/v1/admin/support/replies/{id}', '200', true],
   ['DELETE', '/v1/admin/support/replies/{id}', '204', false],
   ['GET', '/v1/admin/support/tags', '200', true],

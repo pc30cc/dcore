@@ -688,6 +688,27 @@ export const adminSupportReplyUpdate = defineQuery(
   },
 );
 
+/**
+ * The saved replies in the order given, which names every one of them: each one's place becomes its `sort`. Answers how
+ * many moved; null, and nothing is written, when the list holds others by now. The rows are locked by id, so two orders
+ * saved at once come one after the other. Who wrote a reply last stays: its words did not change.
+ */
+export const adminSupportReplyOrder = defineQuery({ name: 'adminSupport.replyOrder', statements: 1 }, async (db, order: readonly string[]): Promise<number | null> => {
+  const row = await one<{ same: boolean; moved: number }>(
+    db,
+    sql`WITH held AS (SELECT r.id, r.sort FROM support_replies r ORDER BY r.id FOR UPDATE),
+        wanted AS (SELECT w.id, (w.place - 1)::smallint AS sort FROM unnest(${order}::bigint[]) WITH ORDINALITY AS w(id, place)),
+        same AS (SELECT NOT EXISTS (SELECT 1 FROM held h FULL JOIN wanted w ON w.id = h.id WHERE h.id IS NULL OR w.id IS NULL) AS yes),
+        moved AS (
+          UPDATE support_replies r SET sort = w.sort
+            FROM held h JOIN wanted w ON w.id = h.id, same
+           WHERE same.yes AND r.id = h.id AND h.sort <> w.sort
+          RETURNING r.id)
+        SELECT same.yes AS same, (SELECT count(*)::integer FROM moved) AS moved FROM same`,
+  );
+  return row.same ? Number(row.moved) : null;
+});
+
 /** One saved reply removed; its row, null when unknown. */
 export const adminSupportReplyDelete = defineQuery({ name: 'adminSupport.replyDelete', statements: 1 }, async (db, replyId: string): Promise<AdminSupportReplyRow | null> => {
   const row = await maybeOne<{ r: unknown }>(db, sql`DELETE FROM support_replies r WHERE r.id = ${replyId}::bigint RETURNING ${replySql(sql`r`)} AS r`);

@@ -4,6 +4,7 @@ import { localeSchema } from '../locale.js';
 import { cursorSchema, pageQuerySchema, pageSchema } from '../pagination.js';
 import {
   SUPPORT_BODY_MAX,
+  SUPPORT_REPLIES_MAX,
   SUPPORT_REPLY_TITLE_MAX,
   SUPPORT_TAG_NAME_MAX,
   SUPPORT_TICKET_TAGS_MAX,
@@ -303,6 +304,16 @@ export const adminSupportReplyUpdateSchema = z
 export type AdminSupportReplyUpdate = z.infer<typeof adminSupportReplyUpdateSchema>;
 
 export const adminSupportReplyResultSchema = z.object({ reply: adminSupportReplySchema });
+
+/** The saved replies in a new order: the id of every one of them, first to last. */
+export const adminSupportReplyOrderSchema = z.strictObject({
+  order: z
+    .array(idSchema)
+    .min(1)
+    .max(SUPPORT_REPLIES_MAX)
+    .refine((order) => new Set(order).size === order.length, { message: 'each once' }),
+});
+export type AdminSupportReplyOrder = z.infer<typeof adminSupportReplyOrderSchema>;
 
 // ─── Tags ─────────────────────────────────────────────────────────────────
 
