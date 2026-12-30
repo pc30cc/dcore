@@ -638,7 +638,7 @@ class DeckScreenTest {
             actions.calls.clear()
             sent.clear()
             show(ready(ScreenTestData.elif).copy(match = MatchUi(ScreenTestData.negar, "777", myPhoto = null)), dark)
-            compose.onNodeWithText("It’s a match!").assertIsDisplayed()
+            compose.onNodeWithText("You and \u2068Negar\u2069 matched!").assertIsDisplayed()
             // Nothing to send yet: the send does nothing.
             compose.onNodeWithContentDescription("Send").performClick()
             assertEquals(emptyList<String>(), actions.calls)

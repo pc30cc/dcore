@@ -16,9 +16,9 @@ import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * The match moment's own window shows the bars with the icons its template
- * needs, whatever the activity's theme gave it: light over neon's photos and
- * dark page, dark on white's page (two portrait cards on white).
+ * The match moment's own window shows light icons on the bars, whatever the
+ * activity's theme gave it: its page is the same deep festive ground in both
+ * templates.
  */
 @RunWith(AndroidJUnit4::class)
 class MatchMomentBarsTest {
@@ -42,8 +42,8 @@ class MatchMomentBarsTest {
     }
 
     @Test
-    fun `the match moment's window has dark bar icons in white after a neon launch`() {
-        assertEquals("dark status and navigation icons", true to true, icons(R.style.Theme_App, Templates.White))
+    fun `the match moment's window has light bar icons in white after a white launch`() {
+        assertEquals("light status and navigation icons", false to false, icons(R.style.Theme_App_Light, Templates.White))
     }
 
     @Test
