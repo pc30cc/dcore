@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -236,6 +237,18 @@ class CallWalkTest {
         // And the page goes by itself.
         until("the page has gone") { controller.session.value == null }
         compose.onNodeWithTag(CallTags.SCREEN).assertDoesNotExist()
+    }
+
+    @Test
+    fun aShortAnswerTappedTwiceIsSentOnce() {
+        ring(CallKind.Audio)
+        compose.seen()
+        compose.onNodeWithText("Reply with a message").performClick()
+        compose.seen()
+        compose.onNodeWithText("Can you text me?").performTouchInput { doubleClick() }
+        until("the call is declined") { asked().any { it == "calls.decline" || it == "calls.end" } }
+        until("the page has gone") { controller.session.value == null }
+        assertEquals(1, asked().count { it == "conversations.send" })
     }
 
     @Test

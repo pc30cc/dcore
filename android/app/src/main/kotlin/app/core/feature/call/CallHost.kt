@@ -193,7 +193,7 @@ fun CallHost(hooks: CallActivityHooks?) {
     val none = remember { MutableStateFlow<io.livekit.android.room.track.VideoTrack?>(null) }
     val remote by (room?.remoteVideo ?: none).collectAsStateWithLifecycle()
     val local by (room?.localVideo ?: none).collectAsStateWithLifecycle()
-    val actions = rememberCallActions(current, calls, hooks, safety, onReplied = { replied.value = it })
+    val actions = rememberCallActions(current, calls, hooks, safety, replied)
     CallFelt(state.phase, placedHere = !state.incoming)
 
     // The picture-in-picture window: a video call placed or answered and not over.
@@ -517,7 +517,7 @@ private fun rememberCallActions(
     calls: CallGraph,
     hooks: CallActivityHooks?,
     safety: CallSafety,
-    onReplied: (String) -> Unit,
+    replied: MutableState<String?>,
 ): HostCallActions {
     val context = LocalContext.current
     val controller = calls.controller
@@ -533,7 +533,7 @@ private fun rememberCallActions(
         onRefused = { session.microphonePermission(false) },
     )
     val toggleCamera = rememberPermissionToggle(CallPermissions.CAMERA, asksWhen = { !session.cameraOn.value }, beforeAsk = hold, toggle = session::toggleCamera)
-    return remember(session, toggleMic, toggleCamera, links, hooks, safety) {
+    return remember(session, toggleMic, toggleCamera, links, hooks, safety, replied) {
         object : HostCallActions {
             override fun unlockThen(onCancel: () -> Unit, then: () -> Unit) {
                 if (hooks != null) hooks.unlockThen(onCancel, then) else then()
@@ -588,12 +588,14 @@ private fun rememberCallActions(
             }
 
             override fun reply(text: String) {
+                // One answer, however often it is pressed while the sheet goes.
+                if (replied.value != null) return
                 val conversationId = session.peer.value.conversationId
                 session.callId?.let(calls::silenceRing)
                 // The chat's own outbox: it goes out as any message of theirs, once there is a network.
                 if (conversationId.isNotBlank()) {
                     graph.appScope.launch { graph.chat.sync.send(conversationId, text) }
-                    onReplied(text)
+                    replied.value = text
                 }
                 session.hangUp()
             }
