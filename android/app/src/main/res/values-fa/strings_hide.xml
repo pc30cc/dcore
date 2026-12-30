@@ -25,7 +25,7 @@
         <item quantity="other">فهرستت فقط برای %1$s شماره‌ی دیگه جا داره.</item>
     </plurals>
     <!-- The list -->
-    <string name="hide_list">از این‌ها پنهانی</string>
+    <string name="hide_list">این‌ها تو رو نمی‌بینن</string>
     <string name="hide_empty_title">هنوز کسی اینجا نیست</string>
     <string name="hide_empty_body">فامیل، همکار، یه آشنای قدیمی…\nهر شماره‌ای اضافه کنی، بین خودمون می‌مونه.</string>
     <string name="hide_unread">فهرستت باز نشد.</string>

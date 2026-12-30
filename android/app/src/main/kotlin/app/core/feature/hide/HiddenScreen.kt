@@ -114,12 +114,14 @@ fun HiddenRoute(onBack: () -> Unit) {
     val model = rememberHideModel()
     val list by model.list.collectAsStateWithLifecycle()
     val form by model.form.collectAsStateWithLifecycle()
-    val config by graph.config.config.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.open() }
+    // Not known yet is not switched off.
+    val config = graph.config.config.collectAsStateWithLifecycle().value?.hiddenContacts ?: HiddenContactsConfig(enabled = true)
+    // Switched off there is nothing to ask for: the page says so and is left.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (config.enabled) model.open() }
     HiddenScreen(
         list = list,
         form = form,
-        config = config?.hiddenContacts ?: HiddenContactsConfig(enabled = true),
+        config = config,
         steps = model,
         onContacts = rememberContactPick(onPicked = model::picked, onMissing = model::missing),
         onBack = onBack,
@@ -403,12 +405,14 @@ private fun People(list: HiddenList, drawn: Int, steps: HideSteps, today: LocalD
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap)) {
             // Switched off, there is nothing to try again: that is said over the page.
             if (list.unread != null && list.unread != HideRefusal.Off) Unread(list.unread, steps::read)
-            when {
-                rows.isNotEmpty() -> Column {
-                    SectionLabel(brandString(R.string.hide_list), Modifier.padding(horizontal = Space.xs).padding(bottom = Space.sm), end = Numerals.format(rows.size, language))
-                    HiddenRows(rows.take(drawn), steps, today)
+            if (rows.isNotEmpty() || list.people != null) {
+                ListPlace(rows) { shown ->
+                    if (shown.isEmpty()) return@ListPlace Nobody()
+                    Column {
+                        SectionLabel(brandString(R.string.hide_list), Modifier.padding(horizontal = Space.xs).padding(bottom = Space.sm), end = Numerals.format(shown.size, language))
+                        HiddenRows(shown.take(drawn), steps, today)
+                    }
                 }
-                list.people != null -> Nobody()
             }
         }
     }

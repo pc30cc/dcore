@@ -11,8 +11,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -32,6 +35,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.time.Instant
 import java.time.LocalDate
 
@@ -124,6 +129,22 @@ class HideOfferTest {
         assertTrue("whose number was not taken stands on it with a name", secure())
     }
 
+    /** A sheet and a dialog are windows of their own. */
+    @Test
+    fun neitherIsTheSheetItIsWrittenInNorWhatIsSaidOverThePage() {
+        fun latest() = ShadowDialog.getLatestDialog().window!!.attributes.flags and FLAG_SECURE != 0
+        show()
+        change { form = form.copy(open = true, number = "09123456767") }
+        compose.onNode(hasTestTag(HIDE_SHEET_TAG), useUnmergedTree = true).assertExists()
+        assertTrue("the sheet with the number in it", latest())
+        change {
+            form = form.copy(open = false, number = "")
+            list = HiddenList(people = emptyList(), words = listOf(HideWord.Refused(1, HideRefusal.Offline, "Sara", "+989120000031")))
+        }
+        compose.onNode(hasText(str(R.string.error_offline)) and hasAnyAncestor(isDialog())).assertExists()
+        assertTrue("the word with her name in it", latest())
+    }
+
     @Test
     fun withSomebodyOnTheListItShowsThemAndGoesOn() {
         show()
@@ -139,6 +160,23 @@ class HideOfferTest {
         press(R.string.hide_contacts)
         press(R.string.onboarding_continue)
         assertEquals(listOf("told 1", "contacts", "done"), calls)
+    }
+
+    /** The word has its room before it comes: the page does not go down and up again for one contact. */
+    @Test
+    @Config(qualifiers = "+fa-w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTitleStandsStillWhenTheWordComes() {
+        show()
+        fun title() = compose.onNode(hasText(str(R.string.hide_offer_title))).getUnclippedBoundsInRoot().top
+        val before = title()
+        change { list = HiddenList(people = emptyList(), coming = listOf(sara), last = 1) }
+        compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(0)
+        val coming = title()
+        assertEquals("nor when the first one is on the way", before.value, coming.value, 8f)
+        change { list = HiddenList(people = listOf(sara.copy(id = "8")), words = listOf(HideWord.Done(1)), last = 1) }
+        compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(1)
+        assertEquals(coming.value, title().value, 1f)
     }
 
     @Test

@@ -1,8 +1,13 @@
 package app.core.feature.hide
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -37,9 +42,8 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -85,6 +89,31 @@ import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+
+/**
+ * Where the list stands, and with nobody on it what stands in its place: one
+ * fades into the other, and what is around them glides along as the room
+ * they take changes. [content] draws the [rows] it is given; the last ones
+ * stay who they were while they fade.
+ */
+@Composable
+internal fun ListPlace(rows: List<HiddenPerson>, content: @Composable (rows: List<HiddenPerson>) -> Unit) {
+    val still = LocalReducedMotion.current
+    AnimatedContent(
+        targetState = rows.isEmpty(),
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = {
+            val fade = tween<Float>(if (still) Motion.REDUCED_MS else Motion.SHORT_MS)
+            fadeIn(fade) togetherWith fadeOut(fade) using
+                if (still) null else SizeTransform(clip = false) { _, _ -> tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate) }
+        },
+        label = "list",
+    ) { nobody ->
+        val last = remember { arrayOf(rows) }
+        if (rows.isNotEmpty()) last[0] = rows
+        content(if (nobody) emptyList() else last[0])
+    }
+}
 
 /**
  * The people on the list, on one card. A tap on somebody opens what can be
@@ -255,7 +284,7 @@ private fun SwipeAway(enabled: Boolean, word: String, onSwiped: () -> Unit, modi
     }
 }
 
-/** What a pushed row uncovers: a quiet ground, and on it what letting go will ask about. */
+/** What a pushed row uncovers: a quiet ground, and in the middle of it what letting go will ask about. */
 @Composable
 private fun BoxScope.SwipeGround(word: String, enough: Boolean, at: () -> Float, far: Float) {
     val t = AppTheme.template
@@ -263,9 +292,15 @@ private fun BoxScope.SwipeGround(word: String, enough: Boolean, at: () -> Float,
     val ground = if (enough) tint.fill else t.colors.surface2
     val ink = if (enough) tint.ink else t.colors.text2
     Box(
-        Modifier.matchParentSize().drawBehind {
+        Modifier.matchParentSize().drawWithContent {
             val x = at()
-            if (x != 0f) drawRect(ground, topLeft = Offset(if (x > 0f) 0f else size.width + x, 0f), size = Size(abs(x), size.height))
+            // No further than the row is gone: it has no ground of its own, and what lay under it would show through.
+            if (x != 0f) {
+                clipRect(left = if (x > 0f) 0f else size.width + x, right = if (x > 0f) x else size.width) {
+                    drawRect(ground)
+                    this@drawWithContent.drawContent()
+                }
+            }
         },
     ) {
         for (left in listOf(true, false)) {
@@ -275,6 +310,8 @@ private fun BoxScope.SwipeGround(word: String, enough: Boolean, at: () -> Float,
                     .size(width = RowLayout.far, height = RowLayout.row)
                     .graphicsLayer {
                         val x = at()
+                        val covered = (far - abs(x)).coerceAtLeast(0f)
+                        translationX = if (left) -covered / 2 else covered / 2
                         alpha = if (x > 0f == left) ((abs(x) / far - 0.4f) / 0.6f).coerceIn(0f, 1f) else 0f
                     }
                     .clearAndSetSemantics {},

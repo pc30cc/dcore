@@ -1,5 +1,7 @@
 package app.core.feature.hide
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +17,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ import app.core.ui.components.Unfolding
 import app.core.ui.components.evenLines
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import app.core.ui.theme.Tint
 import java.time.Instant
@@ -110,9 +116,17 @@ internal fun HideOfferPage(
         }
         val last = remember { arrayOf(said) }
         if (said != null) last[0] = said
-        // Over the list, where the last one came in: under a long one nobody would see it.
-        Unfolding(said != null) { last[0]?.let { OfferNote(it, done = pause == null) } }
-        if (rows.isEmpty()) Promises() else HiddenRows(rows, steps, today)
+        // With large letters the page is full, and the row itself is what is to be seen.
+        val room = list.coming.isNotEmpty() && LocalDensity.current.fontScale < LARGE_TEXT
+        ListPlace(rows) { shown ->
+            Column(Modifier.fillMaxWidth()) {
+                // Over the list, where the last one came in: under a long one nobody would see it. Its line is kept free while a number is on its way, and nothing moves when the word comes.
+                Unfolding(said != null || (shown.isNotEmpty() && room)) {
+                    OfferNote(last[0] ?: brandString(R.string.hide_done), said = said != null, done = pause == null)
+                }
+                if (shown.isEmpty()) Promises() else HiddenRows(shown, steps, today)
+            }
+        }
     }
 
     if (choosing) WaysSheet(onContacts = onContacts, onWrite = steps::write, onDismiss = { choosing = false })
@@ -142,12 +156,17 @@ private fun Promise(icon: ImageVector, tint: Tint, text: String) {
     }
 }
 
-/** What there is to say about the last number, over the people it joined. */
+/** What there is to say about the last number, over the people it joined; until it is [said], only the room for it. */
 @Composable
-private fun OfferNote(text: String, done: Boolean) {
+private fun OfferNote(text: String, said: Boolean, done: Boolean) {
     val t = AppTheme.template
+    val shown = animateFloatAsState(if (said) 1f else 0f, tween(Motion.SHORT_MS), label = "note")
     Row(
-        Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xs, bottom = OfferLayout.underNote).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.xs, end = Space.xs, bottom = OfferLayout.underNote)
+            .graphicsLayer { alpha = shown.value }
+            .then(if (said) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier.clearAndSetSemantics {}),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         LineIcon(if (done) AppIcons.Check else AppIcons.Clock, t.type.bodySm, if (done) t.tints.mint.ink else t.colors.text3, OfferLayout.noteIcon)
