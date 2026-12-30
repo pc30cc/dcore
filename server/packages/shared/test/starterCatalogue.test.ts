@@ -14,14 +14,14 @@ const NON_JOINER = '\u200C';
 const OPTION_COUNTS: Record<string, number> = {
   education: 6,
   birth_country: 0,
+  origin_province: 31,
   languages: 16,
   religion: 10,
   height: 0,
-  drinking: 3,
-  smoking: 4,
-  cannabis: 3,
+  marital_status: 3,
   kids: 2,
   family_plans: 4,
+  migration_plan: 4,
   personality: 3,
   style: 6,
   love_language: 5,
@@ -69,7 +69,19 @@ describe('the starter list', () => {
       if (field.heightFilter) expect(field.sensitive ?? false).toBe(false);
     }
     expect(STARTER_FIELDS.filter((field) => field.sensitive).map((field) => field.key)).toEqual(['religion']);
-    expect(STARTER_FIELDS.filter((field) => field.active === false).map((field) => field.key)).toEqual(['cannabis']);
+    // Every one is on once added: none is there only to be switched on by somebody.
+    expect(STARTER_FIELDS.filter((field) => field.active === false)).toEqual([]);
+  });
+
+  it('asks about marital status, province and plans to move, never about drinking, smoking or cannabis', () => {
+    const persian = (key: string) => STARTER_FIELDS.find((field) => field.key === key)!;
+    expect(persian('marital_status')).toMatchObject({ kind: 'single', labels: { fa: 'وضعیت تأهل' }, filterable: true });
+    expect(persian('marital_status').options!.map((option) => option.labels.fa)).toEqual(['مجرد', 'جدا شده', 'همسرم فوت شده']);
+    expect(persian('origin_province')).toMatchObject({ kind: 'single', labels: { fa: 'اصالتاً اهل' } });
+    expect(persian('origin_province').filterable).toBeUndefined();
+    expect(persian('migration_plan')).toMatchObject({ kind: 'single', labels: { fa: 'قصد مهاجرت' }, filterable: true });
+    expect(persian('migration_plan').options!.map((option) => option.labels.fa)).toEqual(['می\u200cمونم', 'تو فکرشم', 'دارم می\u200cرم', 'خارج از ایرانم']);
+    for (const { where, text } of everyText()) expect(/الکل|سیگار|حشیش|ماریجوانا|alcohol|drink|smok|cannabis|weed|alkol|sigara|kenevir/i.test(text), `${where}: ${text}`).toBe(false);
   });
 
   it('holds fifteen text prompts and three voice prompts, each a valid create body', () => {
