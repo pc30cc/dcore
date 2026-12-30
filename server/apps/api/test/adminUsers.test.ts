@@ -484,6 +484,10 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({ platform: 'android', store: 'bazaar', integrity: 'unknown', push: false });
       expect(items[0]?.linked.map((u) => u.id)).toEqual([other.publicUid]);
+      // A phone without Google that asks for its news itself is reached by pushes too.
+      await db.sql.query('UPDATE devices SET news = 1 WHERE id = $1', [sara.deviceId]);
+      const asks = await get(`/v1/admin/users/${sara.publicUid}/devices`);
+      expect(adminUserDevicesSchema.parse(asks.json()).items.map((d) => d.push)).toEqual([true]);
     });
 
     it('sessions and consents', async () => {

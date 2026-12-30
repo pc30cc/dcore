@@ -540,7 +540,7 @@ export const adminUserDevices = defineQuery({ name: 'adminUsers.devices', statem
                coalesce((SELECT jsonb_agg(jsonb_build_object(
                                   'id', d.id::text, 'platform', d.platform, 'store', d.store, 'appVersion', d.app_version,
                                   'integrity', d.integrity, 'locale', d.locale, 'updatedAtMs', ${ms(sql`d.updated_at`)},
-                                  'disabledAtMs', ${ms(sql`d.disabled_at`)}, 'push', d.push_token_hash IS NOT NULL,
+                                  'disabledAtMs', ${ms(sql`d.disabled_at`)}, 'push', d.push_token_hash IS NOT NULL OR d.news > 0,
                                   'linked', coalesce((SELECT jsonb_agg(admin_user_ref(o) ORDER BY o.id DESC)
                                                         FROM (SELECT DISTINCT d2.user_id FROM devices d2
                                                                WHERE d.fingerprint_hash IS NOT NULL AND d2.fingerprint_hash = d.fingerprint_hash

@@ -381,7 +381,7 @@ export const adminUserDevicesSchema = z.object({
       locale: z.string().nullable(),
       updatedAt: timeSchema,
       disabledAt: timeSchema.nullable(),
-      /** A push token is on file (never the token). */
+      /** Pushes find it: a push token is on file (never the token), or it asks for its news itself. */
       push: z.boolean(),
       /** Other accounts seen on the same device (up to 10). */
       linked: z.array(adminUserRefSchema),
