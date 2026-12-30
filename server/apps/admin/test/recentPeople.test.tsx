@@ -80,6 +80,28 @@ describe('the people opened last', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${id('b')}`));
   });
 
+  it('make way for a number, which is not said to match nothing: nobody has looked yet, and the way to look is right there', async () => {
+    await visit('a');
+    const fake = api();
+    const { dialog, options, router } = await openPalette(fake);
+    const field = within(dialog).getByRole('combobox');
+    for (const number of ['09123456789', '۰۹۱۲ ۳۴۵', 'pay_9912']) {
+      await userEvent.clear(field);
+      await userEvent.type(field, number);
+      await waitFor(() => expect(options()).toEqual([`Look for “${number}” among the people`]));
+      expect(within(dialog).queryByText(/Nothing matches/)).toBeNull();
+    }
+    // It is asked once Enter says so, never while it is typed, and never stands in an address.
+    expect(fake.of('POST /v1/admin/users/search')).toHaveLength(0);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(fake.of('POST /v1/admin/users/search')).toHaveLength(1));
+    expect(router.state.location.pathname + router.state.location.search).toBe('/users');
+    // A word nobody is called by was looked for: that it matches nothing is true.
+    await userEvent.keyboard('{Control>}k{/Control}');
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Search the panel' }), 'zzz');
+    expect(await screen.findByText('Nothing matches “zzz”.')).toBeTruthy();
+  });
+
   it('are forgotten once there is no such account, and left out while they cannot be read', async () => {
     const gone = { [`GET /v1/admin/users/${id('a')}`]: () => problem(404, 'not_found'), [`GET /v1/admin/users/${id('b')}`]: () => problem(500, 'internal') };
     await visit('abc');

@@ -69,6 +69,8 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
   }, [entries, query, typed, people, recent, readsPeople]);
   // The way to the people's page is not something found.
   const found = shown.filter((it) => it.kind !== 'people').length;
+  // A number (a phone, an order) is looked for on the people's page alone: nobody has looked yet, so it is not said to match nothing.
+  const unasked = found === 0 && readsPeople && /\p{N}/u.test(typed);
   const current = Math.min(active, Math.max(0, shown.length - 1));
 
   const go = (it: Found | undefined) => {
@@ -129,8 +131,8 @@ function PaletteBody({ places, close }: { places: readonly Place[]; close: () =>
       </div>
       <div className="overflow-y-auto">
         {/* Read out as the query changes: the count while something matches (for a screen reader only), the "nothing" line when nothing does. */}
-        <p role="status" className={found === 0 ? 'px-4 pt-5 pb-2 text-sm text-muted-foreground' : 'sr-only'}>
-          {found === 0 ? t('palette.empty', { query: typed }) : t('palette.found', { count: found })}
+        <p role="status" className={found === 0 && !unasked ? 'px-4 pt-5 pb-2 text-sm text-muted-foreground' : 'sr-only'}>
+          {unasked ? null : found === 0 ? t('palette.empty', { query: typed }) : t('palette.found', { count: found })}
         </p>
         <ul ref={list} id={listId} role="listbox" aria-label={t('palette.title')} hidden={shown.length === 0} className="p-2">
           {shown.map((it, index) => (
