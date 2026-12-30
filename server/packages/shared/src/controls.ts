@@ -151,6 +151,18 @@ export const controls = {
     enough: { of: ['poster', 'interests', 'shelf', 'store'], least: 2 },
     partsUnder: { season: 'seasons', poem: 'poem.daily' },
   },
+
+  // ─── The face check ──────────────────────────────────────────────────────
+  /** The film for the verified badge. Off, nobody's badge is drawn either. */
+  'profile.face_check': { kind: 'switch', screen: 'profile', takes: 'now', own: false, setting: { key: 'profile.face_check', at: 'enabled' } },
+  /** One super like with an account's first yes. */
+  'profile.face_check_gift': { kind: 'switch', screen: 'profile', takes: 'now', own: true, under: 'profile.face_check', setting: { key: 'profile.face_check', at: 'super_like' } },
+  /** How long each of its two movements has. Longer than five would outgrow the largest film taken. */
+  'verify.seconds': { kind: 'number', screen: 'profile', takes: 'now', own: 4, min: 3, max: 5, under: 'profile.face_check' },
+  /** Home offers it as a next step, to who has an approved main photo. */
+  'verify.home': { kind: 'switch', screen: 'home', takes: 'now', own: true, under: 'profile.face_check' },
+  /** After how long it is offered there again, once it was sent away. */
+  'verify.home_days': { kind: 'number', screen: 'home', takes: 'now', own: 7, min: 1, max: 60, under: 'verify.home' },
 } as const satisfies Readonly<Record<string, ControlDefinition>>;
 
 export type ControlId = keyof typeof controls;

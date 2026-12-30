@@ -4,7 +4,9 @@ import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SwitchControl
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -24,5 +26,12 @@ object AppControls {
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
-    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts)
+    /** How long each movement of the face check is filmed, in seconds. */
+    val FaceSeconds = NumberControl("verify.seconds", own = 4, range = 3..5)
+
+    /** Whether Home offers the face check as the next step, and after how many days again once it was sent away. */
+    val FaceHome = SwitchControl("verify.home", own = true)
+    val FaceHomeDays = NumberControl("verify.home_days", own = 7, range = 1..60)
+
+    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts, FaceSeconds, FaceHome, FaceHomeDays)
 }

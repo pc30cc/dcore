@@ -16,3 +16,10 @@
     transform: rotate(1turn);
   }
 }
+
+/* The ring of the face check fills in the seconds a movement has. */
+@keyframes phone-fill {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
