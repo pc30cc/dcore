@@ -675,7 +675,8 @@ class ScreenTourTest {
         dismissSheet()
 
         compose.onNode(list).performScrollToNode(hasText(str(R.string.action_sign_out)))
-        compose.onNode(hasText(str(R.string.action_sign_out)) and !hasAnyAncestor(isDialog())).performClick()
+        // The floating bar may lie over the row where the scroll leaves it: the row's own action, as `openSheet` does.
+        compose.onNode(hasText(str(R.string.action_sign_out)) and !hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(isDialog())
         captureWithDialog("m18-sign-out")
         compose.onNode(hasText(str(R.string.dialog_sign_out_stay)) and hasAnyAncestor(isDialog())).performClick()
@@ -684,7 +685,7 @@ class ScreenTourTest {
         // A plan of this store that keeps renewing: the delete screen names it.
         runBlocking { (app.graph.api as SampleApi).stageOwnProfile(subscription = true) }
         compose.onNode(list).performScrollToNode(hasText(str(R.string.settings_delete)))
-        compose.onNodeWithText(str(R.string.settings_delete)).performClick()
+        compose.onNodeWithText(str(R.string.settings_delete)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.delete_title)), timeoutMs = 20_000)
         waitFor(hasText(str(R.string.delete_sub)), timeoutMs = 10_000)
         compose.waitForIdle()
