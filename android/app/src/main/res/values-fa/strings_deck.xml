@@ -192,6 +192,8 @@
     <string name="likes_views">بازدیدها</string>
     <string name="likes_views_empty">هنوز کسی پروفایلت رو ندیده</string>
     <string name="explore_empty">فعلاً کسی اینجا نیست</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">برو به پیشنهادی‌ها</string>
     <string name="explore_locked">نیاز به اشتراک</string>
     <string name="explore_collection">انتخاب این هفته</string>
     <string name="explore_collection_until">انتخاب این هفته، تا %1$s</string>
@@ -199,6 +201,17 @@
     <string name="likes_quick_passes">ردهای سریع</string>
     <string name="likes_quick_passes_empty">کسی که سریع ردش کرده باشی اینجا نیست</string>
     <string name="likes_quick_passes_unlock">ببین کیا رو سریع رد کردی</string>
+    <string name="likes_new">جدید</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">هر کدوم رو لایک کنی، همون لحظه مچ می‌شین</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">و %1$s نفر دیگه</string>
+    <string name="likes_hidden_viewer">یه نفر پروفایلت رو دیده. با اشتراک دیده می‌شه.</string>
+    <string name="likes_hidden_passed">یه نفر که ردش کردی. با اشتراک دیده می‌شه.</string>
+    <string name="explore_filter_online">فقط آنلاین‌ها</string>
+    <string name="explore_filter_on">فیلترها روشنه</string>
+    <string name="explore_filter_nobody">با این فیلترها کسی اینجا نیست</string>
+    <string name="explore_filter_clear">فیلترها رو بردار</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">باز کن</string>
     <string name="announce_ok">باشه</string>

@@ -467,4 +467,80 @@ class LikesViewModelTest {
         assertTrue(vm.state.value.items.isEmpty())
         assertEquals(LikesNotice.Blocked, vm.state.value.message?.notice)
     }
+
+    @Test
+    fun aTileStaysUntilItsHeartHasLandedHoweverFastTheAnswerIs() = runTest(dispatcher) {
+        val vm = model()
+        settle()
+        answer.complete(Unit)
+        vm.likeBack(vm.state.value.items.single())
+        advanceTimeBy(LikesViewModel.HEART_MS - 1)
+        runCurrent()
+        assertEquals("the like is sent at once", listOf(pariya.id), sent.map { it.target })
+        assertEquals("the heart is still on its way", 1, vm.state.value.items.size)
+        advanceTimeBy(2)
+        runCurrent()
+        assertTrue(vm.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun aPlanThatOpensTheListOpensEachTileInItsPlace() = runTest(dispatcher) {
+        val sara = ProfileCard(id = "sara000000001", v = 1, name = "Sara")
+        viewers = listOf(pariya, sara)
+        val vm = model(LikesSource.Views)
+        settle()
+        val locked = vm.state.value.tiles()
+        assertEquals(listOf(null, null), locked.map { it.item.liker })
+        assertEquals("two hidden people are two tiles", 2, locked.map { it.key }.toSet().size)
+
+        features = Features(profileViews = true)
+        vm.planRead(Entitlements(features = features))
+        settle()
+        val open = vm.state.value.tiles()
+        assertEquals(listOf("Pariya", "Sara"), open.map { it.item.liker?.name })
+        // The same tiles: they open where they are, and no new list comes in.
+        assertEquals(locked.map { it.key }, open.map { it.key })
+        vm.refresh()
+        settle()
+        assertEquals("reading again moves nobody", locked.map { it.key }, vm.state.value.tiles().map { it.key })
+    }
+
+    @Test
+    fun theViewsSayWhenAndTheLikesDoNot() = runTest(dispatcher) {
+        viewers = listOf(pariya)
+        val hidden = model(LikesSource.Views)
+        settle()
+        assertEquals(listOf(Instant.EPOCH), hidden.state.value.tiles().map { it.at })
+        features = Features(profileViews = true)
+        val open = model(LikesSource.Views)
+        settle()
+        assertEquals(listOf(Instant.EPOCH), open.state.value.tiles().map { it.at })
+        val likes = model()
+        settle()
+        assertEquals(listOf(null), likes.state.value.tiles().map { it.at })
+    }
+
+    @Test
+    fun someoneWhoCameWhileTheListWasKnownIsNewUntilItIsLeft() = runTest(dispatcher) {
+        val sara = ProfileCard(id = "sara000000001", v = 1, name = "Sara")
+        val vm = model()
+        settle()
+        assertEquals("nobody is new in the first list", listOf(false), vm.state.value.tiles().map { it.fresh })
+        likers = listOf(sara, pariya)
+        clock.millis += 1_000
+        vm.likesArrived(clock.millis)
+        settle()
+        assertEquals(listOf("Sara" to true, "Pariya" to false), vm.state.value.tiles().map { it.item.liker?.name to it.fresh })
+        vm.looked()
+        assertEquals(listOf(false, false), vm.state.value.tiles().map { it.fresh })
+    }
+
+    @Test
+    fun ofTheHiddenOnesTheFirstAreNewAsManyAsCameSince() {
+        val hidden = LikeItem(blurhash = "LKO2?U", kind = LikeKind.Like)
+        val open = LikeItem(liker = pariya, kind = LikeKind.Superlike)
+        val tiles = LikesUiState(status = LikesStatus.Ready, items = listOf(hidden, open, hidden, hidden), total = 4, freshHidden = 2).tiles()
+        assertEquals(listOf(true, false, true, false), tiles.map { it.fresh })
+        assertEquals(4, tiles.map { it.key }.toSet().size)
+    }
 }

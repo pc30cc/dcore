@@ -194,6 +194,8 @@
     <string name="likes_views">Ziyaretler</string>
     <string name="likes_views_empty">Profiline henüz kimse bakmadı</string>
     <string name="explore_empty">Şu an burada kimse yok</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">Sana özel’e git</string>
     <string name="explore_locked">Abonelik gerekir</string>
     <string name="explore_collection">Bu haftanın seçkisi</string>
     <string name="explore_collection_until">Bu haftanın seçkisi, %1$s gününe kadar</string>
@@ -201,6 +203,17 @@
     <string name="likes_quick_passes">Hızlı geçtiklerin</string>
     <string name="likes_quick_passes_empty">Hızlıca geçtiğin kimse burada yok</string>
     <string name="likes_quick_passes_unlock">Hızlıca geçtiklerini gör</string>
+    <string name="likes_new">Yeni</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">Birini beğenirsen anında eşleşirsiniz</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">ve %1$s kişi daha</string>
+    <string name="likes_hidden_viewer">Profiline bakan biri. Planında gizli.</string>
+    <string name="likes_hidden_passed">Geçtiğin biri. Planında gizli.</string>
+    <string name="explore_filter_online">Sadece çevrimiçi</string>
+    <string name="explore_filter_on">Filtreler açık</string>
+    <string name="explore_filter_nobody">Bu filtrelere uyan kimse yok</string>
+    <string name="explore_filter_clear">Filtreleri temizle</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">Aç</string>
     <string name="announce_ok">Tamam</string>

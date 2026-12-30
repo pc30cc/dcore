@@ -2,38 +2,41 @@ package app.core.feature.likes
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -46,44 +49,42 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
-import app.core.feature.auth.brandPlural
 import app.core.feature.boost.BoostButton
 import app.core.feature.boost.BoostHost
-import app.core.feature.call.rememberLanguage
-import app.core.feature.card.CongratulateButton
 import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
-import app.core.feature.card.NameAgeLine
 import app.core.feature.card.ProfileDetailsDialog
-import app.core.feature.card.birthdayWish
 import app.core.feature.card.isolate
-import app.core.feature.card.nameAndAge
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.CautionCard
 import app.core.feature.chat.CautionKeys
 import app.core.feature.chat.ReportSheet
 import app.core.feature.chat.cautionReason
+import app.core.feature.chat.listTime
+import app.core.feature.chat.rememberChatClock
+import app.core.feature.chat.rememberMinuteNow
+import app.core.feature.chat.rememberToday
 import app.core.feature.chat.shownCaution
 import app.core.feature.deck.ItemLikeSheet
 import app.core.feature.deck.QuotaSheet
@@ -92,11 +93,8 @@ import app.core.feature.match.matchOpeners
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
-import app.core.i18n.Numerals
 import app.core.i18n.brandString
-import app.core.media.BlurHashImage
 import app.core.media.LocalPhotoCache
-import app.core.media.PhotoImage
 import app.core.model.Catalog
 import app.core.model.ExplorePage
 import app.core.model.Id
@@ -113,25 +111,26 @@ import app.core.model.ViewsPage
 import app.core.net.ServerApi
 import app.core.net.internetAvailability
 import app.core.ui.components.AppDialog
-import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
-import app.core.ui.components.ChipRow
-import app.core.ui.components.ChoiceChip
-import app.core.ui.components.ChoiceKind
+import app.core.ui.components.ButtonTone
 import app.core.ui.components.EmptyState
-import app.core.ui.components.Pill
-import app.core.ui.components.PillKind
+import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.PrimaryButton
+import app.core.ui.components.TabBarLayout
 import app.core.ui.components.TextAction
-import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.ToTopOnTabAgain
 import app.core.ui.components.listBottomPadding
 import app.core.ui.components.skeleton
 import app.core.ui.components.snackbarBottomPadding
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
-import app.core.ui.theme.photoFilter
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 import java.io.File
+import java.time.Instant
 
 interface LikesActions {
     fun refresh()
@@ -214,6 +213,8 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     var section by rememberSaveable { mutableStateOf(if (viewsFirst) LikesSource.Views else LikesSource.Likes) }
     // From Home's tile the views are where Back leaves from, not a step into the list.
     BackHandler(enabled = section != LikesSource.Likes && !(viewsFirst && section == LikesSource.Views)) { section = LikesSource.Likes }
+    // The tab chosen again while it is in front: its own list, whichever of the others is open.
+    ToTopOnTabAgain { section = LikesSource.Likes }
     val config by graph.config.config.collectAsStateWithLifecycle()
     val total by rememberUpdatedState(onTotal)
     LaunchedEffect(state.status, state.total, state.totalPlus) {
@@ -247,6 +248,27 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
             }
         }
     }
+    // What is new since the list was last left: kept on the phone, because the server says no time for a like.
+    val account by graph.chat.sync.account.collectAsStateWithLifecycle()
+    val seen = remember(context) { LikesSeen(context) }
+    var before by remember { mutableStateOf<Int?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    val listed by rememberUpdatedState(state)
+    LifecycleStartEffect(vm, account) {
+        before = account?.let(seen::total)
+        onStopOrDispose {
+            val who = account
+            if (looking && who != null && listed.status == LikesStatus.Ready) {
+                seen.looked(who, listed.total)
+                vm.looked()
+            }
+        }
+    }
+    LaunchedEffect(section, state.status) { if (section == LikesSource.Likes && state.status == LikesStatus.Ready) looking = true }
+    val likes = remember(state, before) { before?.let { state.copy(freshHidden = (state.total - it).coerceAtLeast(0)) } ?: state }
+    // The plans lie over the page: a list they opened waits for them to go before it is seen opening.
+    val plans by graph.paywall.request.collectAsStateWithLifecycle()
+    val covered = plans != null
     val chat by rememberUpdatedState(onOpenChat)
     val browse by rememberUpdatedState(onBrowse)
     val hidden by graph.chat.sync.hiddenCautionKeys.collectAsStateWithLifecycle(emptySet())
@@ -260,9 +282,11 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     val catalog = config?.catalog ?: Catalog()
     val commentMax = config?.limits?.commentMax ?: 300
     when (section) {
-        LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden)
-        LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden)
-        LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden)
+        LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden, covered = covered)
+        LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden, covered = covered)
+        LikesSource.Views -> BoostHost { boost ->
+            LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden, boost = boost, covered = covered)
+        }
         // The Likes tab never shows an Explore list (that is Discover's).
         LikesSource.Likes, LikesSource.Explore -> {
             // The other lists, while they hold someone.
@@ -272,7 +296,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
             )
             BoostHost { boost ->
                 LikesScreen(
-                    state = state,
+                    state = likes,
                     catalog = catalog,
                     commentMax = commentMax,
                     actions = actions,
@@ -288,7 +312,9 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
                         section = to
                     },
                     views = viewsState.takeIf { it.status == LikesStatus.Ready && it.total > 0 },
+                    coming = viewsState.coming || secondState.coming || (quickOn && quickState.coming),
                     boost = boost,
+                    covered = covered,
                 )
             }
         }
@@ -329,24 +355,34 @@ internal fun likesActions(
 }
 
 /** Which likes the grid shows: all, super likes, or those with a note. */
-enum class LikesFilter { All, Super, Note }
+enum class LikesFilter {
+    All, Super, Note;
 
-/** The likes [filter] keeps, in the list's order. */
-internal fun LikesUiState.shown(filter: LikesFilter): List<LikeItem> = when (filter) {
-    LikesFilter.All -> items
-    LikesFilter.Super -> items.filter { it.kind == LikeKind.Superlike }
-    LikesFilter.Note -> items.filter { !it.comment.isNullOrBlank() }
+    internal fun keeps(item: LikeItem): Boolean = when (this) {
+        All -> true
+        Super -> item.kind == LikeKind.Superlike
+        Note -> !item.comment.isNullOrBlank()
+    }
 }
 
+/** What stands on the page: the people (or their places while they are read), or why there is nobody. */
+private enum class Standing { People, Empty, Offline, Failed }
+
 /**
- * The Likes tab (m08, m08b): the title, the filter chips with their counts,
- * and a two-column grid of 244 dp tiles. An open like is its photo with the
- * name, age and badge on the scrim, a tag («سوپرلایک», «رایگان امروز»), the
- * note on its own chip, and a like button; a tap opens the profile. A like
- * the plan hides is its blurred photo only; under the grid, one button to
- * the plans. Nothing else: no subtitle, no captions, no icons on chips.
+ * A list of people as a grid of 3:4 tiles ([PersonTile]): who likes the
+ * account, and by its [LikesUiState.source] the passed, the views and
+ * Explore's lists. The title says how many there are ([LikesTitle]), the
+ * chips under it narrow the likes or open the other lists ([LikesChips]).
+ *
+ * While the plan hides anyone the paid button to them is pinned above the
+ * tab bar, so it is never out of sight, and the grid ends above it. A plan
+ * that opens them while the list is on screen opens each tile in its place,
+ * once the plans no longer cover it ([covered]).
+ *
+ * [lead] scrolls with the people, before them, in place of the title's chips
+ * (Explore's collections); [keep] leaves out some of the people read so
+ * far, and [onKeepAll] puts it away.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LikesScreen(
     state: LikesUiState,
@@ -357,111 +393,193 @@ fun LikesScreen(
     sections: List<Pair<LikesSource, Int>> = emptyList(),
     onSection: (LikesSource) -> Unit = {},
     onBack: (() -> Unit)? = null,
-    header: (@Composable () -> Unit)? = null,
+    lead: (@Composable () -> Unit)? = null,
     /** Drawn in place of the title row (Explore's, under Discover's header). */
     top: (@Composable () -> Unit)? = null,
     /** Keys of the cautions put away ([app.core.feature.chat.CautionKeys.like]). */
     hiddenCautions: Set<String> = emptySet(),
-    /** Who viewed the profile, as the strip over the likes; a tap opens their list. */
+    /** Who viewed the profile, as a chip with their faces; a tap opens their list. */
     views: LikesUiState? = null,
-    /** «بیشتر دیده شو»: a bolt in the title row, and the button while there are no likes. */
+    /** Whether the other lists are still on their way for the first time: their chips' place is kept. */
+    coming: Boolean = false,
+    /** «بیشتر دیده شو»: a bolt in the likes' title row, and the button while nobody has liked or viewed the profile. */
     boost: BoostButton? = null,
+    covered: Boolean = false,
+    keep: ((LikeItem) -> Boolean)? = null,
+    onKeepAll: () -> Unit = {},
+    grid: LazyGridState = rememberLazyGridState(),
 ) {
-    val t = AppTheme.template
     val number = rememberNumbers()
     val snackbar = remember { SnackbarHostState() }
     var filter by rememberSaveable { mutableStateOf(LikesFilter.All) }
     val sheets = rememberPeopleSheets()
+    val density = LocalDensity.current
+    val locked = state.status == LikesStatus.Ready && state.anyHidden
+    var pinned by remember { mutableStateOf(0.dp) }
+    val tiles = remember(state.items, state.opened, state.times, state.fresh, state.freshHidden, filter, keep) {
+        state.tiles().filter { filter.keeps(it.item) && (keep == null || keep(it.item)) }
+    }
+    val standing = when {
+        state.items.isNotEmpty() || state.status == LikesStatus.Loading -> Standing.People
+        state.status == LikesStatus.Offline -> Standing.Offline
+        state.status == LikesStatus.Failed -> Standing.Failed
+        else -> Standing.Empty
+    }
+    ToTopOnTabAgain { grid.animateScrollToItem(0) }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // The title row as on Chats (`.thead`): 52 dp, the title centred in it, so it does not move between the tabs.
-            val start = if (onBack != null) LikesLayout.backStart else Space.gutter
-            if (top != null) top() else Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = start, end = if (boost != null) LikesLayout.boostEnd else Space.gutter, top = LikesLayout.titleTop)
-                    .heightIn(min = LikesLayout.titleHeight),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
-                Text(
-                    brandString(
-                        when (state.source) {
-                            LikesSource.Likes -> R.string.tab_likes
-                            LikesSource.SecondLook -> R.string.likes_second_look
-                            LikesSource.QuickPasses -> R.string.likes_quick_passes
-                            LikesSource.Views -> R.string.likes_views
-                            LikesSource.Explore -> R.string.tab_explore
-                        },
-                    ),
-                    style = t.type.h1,
-                    color = t.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (boost != null && state.items.isNotEmpty()) {
-                    val on = boost.minutesLeft != null
-                    AppIconButton(AppIcons.Bolt, boost.label(brandString(R.string.likes_empty_boost)), boost.ask, tint = if (on) t.colors.primary else null)
-                }
+            if (top != null) top() else LikesTitle(state, onBack, boost)
+            if (lead == null) {
+                LikesChips(state, filter, number, views, sections, onSection, onFilter = {
+                    // The chosen people from their first one, wherever the list was.
+                    grid.requestScrollToItem(0)
+                    filter = it
+                }, coming = coming)
             }
-            val ready = state.status == LikesStatus.Ready && state.items.isNotEmpty()
-            if (header != null) {
-                header()
-            } else if (ready || sections.isNotEmpty()) {
-                FilterChips(state, filter, number, sections, onSection) { filter = it }
-            }
-            if (views != null) ViewsStrip(views) { onSection(LikesSource.Views) }
-            if (state.status == LikesStatus.Loading && state.items.isEmpty()) {
-                SkeletonGrid()
-            } else {
-                // Pull to reload, on the list and on what stands in for it (no likes yet, offline, failed).
-                PullToRefreshBox(
-                    isRefreshing = state.refreshing,
-                    onRefresh = actions::refresh,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    when {
-                        state.status == LikesStatus.Offline -> Pane(brandString(R.string.error_offline), brandString(R.string.action_try_again), actions::refresh)
-                        state.status == LikesStatus.Failed -> Pane(brandString(R.string.error_generic), brandString(R.string.action_try_again), actions::refresh)
-                        // Back to the likes from a list opened over them; to the deck where the list is a tab of its own.
-                        state.items.isEmpty() && state.source == LikesSource.SecondLook ->
-                            Pane(brandString(R.string.likes_second_look_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_views)
-                        state.items.isEmpty() && state.source == LikesSource.QuickPasses ->
-                            Pane(brandString(R.string.likes_quick_passes_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_deck)
-                        state.items.isEmpty() && state.source == LikesSource.Views ->
-                            Pane(brandString(R.string.likes_views_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_views)
-                        state.items.isEmpty() && state.source == LikesSource.Explore ->
-                            Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_explore)
-                        state.items.isEmpty() && boost != null ->
-                            Pane(brandString(R.string.likes_empty_title), boost.label(brandString(R.string.likes_empty_boost)), boost.ask, R.drawable.empty_likes, primary = true) {
-                                TextAction(brandString(R.string.likes_empty_action), actions::browse)
-                            }
-                        state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_likes)
-                        else -> {
-                            LikesGrid(
-                                state,
-                                state.shown(filter),
-                                number,
-                                actions,
-                                filtered = filter != LikesFilter.All,
-                                hiddenCautions = hiddenCautions,
-                                onReportCaution = { card, reason ->
-                                    sheets.report(card, reason = reason.wire)
-                                },
-                            )
-                        }
+            AnimatedContent(
+                targetState = standing,
+                transitionSpec = { fadeIn(tween(Motion.SHORT_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS)) },
+                label = "people",
+                modifier = Modifier.weight(1f),
+            ) { shown ->
+                // Pull to read again, on the list and on what stands in for it (no likes yet, offline, failed).
+                HeartRefreshBox(state.refreshing, actions::refresh, Modifier.fillMaxSize()) {
+                    if (shown == Standing.People) {
+                        PeopleGrid(
+                            state = state,
+                            tiles = tiles,
+                            grid = grid,
+                            number = number,
+                            actions = actions,
+                            filtered = filter != LikesFilter.All || keep != null,
+                            onKeepAll = {
+                                filter = LikesFilter.All
+                                onKeepAll()
+                            },
+                            hiddenCautions = hiddenCautions,
+                            onReportCaution = { card, reason -> sheets.report(card, reason = reason.wire) },
+                            covered = covered,
+                            bottom = if (locked) pinned + LikesLayout.overButton else listBottomPadding,
+                            lead = lead,
+                        )
+                    } else {
+                        Nobody(state.source, shown, actions, boost, back = onBack != null, lead = lead)
                     }
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) { data ->
+        AnimatedVisibility(
+            visible = locked,
+            enter = fadeIn(tween(Motion.MEDIUM_MS)) + slideInVertically(tween(Motion.LONG_MS, easing = Motion.EmphasizedDecelerate)) { it / 3 },
+            exit = fadeOut(tween(Motion.SHORT_MS)) + slideOutVertically(tween(Motion.MEDIUM_MS)) { it / 3 },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            UnlockBar(
+                brandString(unlockLabel(state.source)),
+                onClick = { state.items.firstOrNull { it.liker == null }?.let(actions::open) },
+                modifier = Modifier.onSizeChanged { pinned = with(density) { it.height.toDp() } },
+            )
+        }
+        // Above the pinned button while it is up.
+        val over = if (locked) (pinned - LikesLayout.barFade + LikesLayout.barGap).coerceAtLeast(0.dp) else snackbarBottomPadding
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = over)) { data ->
             AppSnackbar(data.visuals.message)
         }
     }
 
     PeopleOverlays(state, catalog, commentMax, actions, sheets, snackbar)
+}
+
+/** The button to the plan that shows the hidden people of this list. */
+private fun unlockLabel(source: LikesSource): Int = when (source) {
+    LikesSource.Likes, LikesSource.Explore -> R.string.likes_see_all
+    LikesSource.SecondLook -> R.string.likes_second_look_unlock
+    LikesSource.QuickPasses -> R.string.likes_quick_passes_unlock
+    LikesSource.Views -> R.string.likes_views_unlock
+}
+
+/** The paid button over a soft end of the page, 12 dp above the tab bar's capsule: always in reach, whatever is scrolled under it. */
+@Composable
+private fun UnlockBar(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ground = AppTheme.template.colors.bg
+    val bar = LocalTabBarSpace.current ?: 0.dp
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.3f to ground.copy(alpha = 0.78f), 0.55f to ground))
+            .padding(start = Space.gutter, end = Space.gutter, top = LikesLayout.barFade, bottom = (bar - TabBarLayout.fade).coerceAtLeast(0.dp) + LikesLayout.barGap),
+    ) {
+        PrimaryButton(text, onClick, tone = ButtonTone.Money, icon = AppIcons.Crown)
+    }
+}
+
+/** Why the list is empty, under Explore's [lead] where there is one, with the way out of it. */
+@Composable
+private fun Nobody(source: LikesSource, standing: Standing, actions: LikesActions, boost: BoostButton?, back: Boolean, lead: (@Composable () -> Unit)?) {
+    val again = brandString(R.string.action_try_again)
+    // Back to the likes from a list opened over them; to the deck where the list is a tab of its own.
+    val away = brandString(if (back) R.string.ui_back else R.string.likes_empty_action)
+    Pane(lead) {
+        when {
+            standing == Standing.Offline -> EmptyState(brandString(R.string.error_offline), action = again, onAction = actions::refresh)
+            standing == Standing.Failed -> EmptyState(brandString(R.string.error_generic), action = again, onAction = actions::refresh)
+            source == LikesSource.SecondLook -> EmptyState(brandString(R.string.likes_second_look_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_views)
+            source == LikesSource.QuickPasses -> EmptyState(brandString(R.string.likes_quick_passes_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_deck)
+            source == LikesSource.Views && boost != null -> NobodyYet(brandString(R.string.likes_views_empty), R.drawable.empty_views, boost, away, actions::browse)
+            source == LikesSource.Views -> EmptyState(brandString(R.string.likes_views_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_views)
+            source == LikesSource.Explore -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.explore_empty_action), onAction = actions::browse, photo = R.drawable.empty_explore)
+            boost != null -> NobodyYet(brandString(R.string.likes_empty_title), R.drawable.empty_likes, boost, away, actions::browse)
+            else -> EmptyState(brandString(R.string.likes_empty_title), action = away, onAction = actions::browse, photo = R.drawable.empty_likes)
+        }
+    }
+}
+
+/** Nobody has liked or viewed the profile yet ([title], under [photo]'s face): a [boost] to be seen more, and under it the way [away]. */
+@Composable
+private fun NobodyYet(title: String, @DrawableRes photo: Int, boost: BoostButton, away: String, onAway: () -> Unit) {
+    EmptyState(
+        title,
+        photo = photo,
+        more = {
+            // One that runs has nothing to sell: the button then says how long it lasts.
+            val runs = boost.minutesLeft != null
+            PrimaryButton(
+                boost.label(brandString(R.string.likes_empty_boost)),
+                boost.ask,
+                fullWidth = false,
+                medium = true,
+                tone = if (runs) ButtonTone.Main else ButtonTone.Money,
+                icon = AppIcons.Bolt.takeUnless { runs },
+            )
+            TextAction(away, onAway)
+        },
+    )
+}
+
+/** A page in place of the grid, centred in the room under [lead] and above the tab bar; it scrolls where that is short. */
+@Composable
+internal fun Pane(lead: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    val listEnd = listBottomPadding
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val high = constraints.maxHeight
+        Layout(
+            content = {
+                Box(Modifier.padding(horizontal = Space.gutter)) { lead?.invoke() }
+                Box { content() }
+            },
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listEnd),
+        ) { (head, body), constraints ->
+            val loose = constraints.copy(minHeight = 0)
+            val first = head.measure(loose)
+            val words = body.measure(loose)
+            val end = (high - listEnd.roundToPx()).coerceAtLeast(first.height + words.height)
+            layout(constraints.maxWidth, end) {
+                first.placeRelative(0, 0)
+                words.placeRelative((constraints.maxWidth - words.width) / 2, first.height + (end - first.height - words.height) / 2)
+            }
+        }
+    }
 }
 
 /**
@@ -625,92 +743,76 @@ internal fun PeopleOverlays(state: LikesUiState, catalog: Catalog, commentMax: I
 }
 
 /**
- * «همه ۱۲», «سوپرلایک ۲», «با یادداشت ۳»: the selected one in the selected
- * treatment with its check. All counts the server's total; the others count
- * the likes loaded so far (the server sends no count per kind). A filter
- * with nothing in it is left out, and the row with it when only «همه» is left.
+ * The people, or their places while the first page is on its way: one grid
+ * for both, so a tile comes in where its place was. A locked list shows
+ * everyone read so far and stops there (more hidden pages would add
+ * nothing); its last tile says how many more there are.
  */
 @Composable
-private fun FilterChips(
+private fun PeopleGrid(
     state: LikesUiState,
-    filter: LikesFilter,
-    number: (Int) -> String,
-    sections: List<Pair<LikesSource, Int>>,
-    onSection: (LikesSource) -> Unit,
-    onFilter: (LikesFilter) -> Unit,
-) {
-    val superlikes = state.items.count { it.kind == LikeKind.Superlike }
-    val notes = state.items.count { !it.comment.isNullOrBlank() }
-    if (superlikes == 0 && notes == 0 && filter == LikesFilter.All && sections.isEmpty()) return
-    // The server's total can run to thousands: grouped as the language writes them («۱٬۲۴۵», "1,245", "1.245").
-    val language = rememberLanguage()
-    val all = Numerals.format(state.total.coerceAtLeast(state.items.size), language) + if (state.totalPlus) "+" else ""
-    ChipRow(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = LikesLayout.chipsTop), group = true) {
-        ChoiceChip(brandString(R.string.likes_filter_all), filter == LikesFilter.All, { onFilter(LikesFilter.All) }, count = all, kind = ChoiceKind.Tab)
-        if (superlikes > 0 || filter == LikesFilter.Super) {
-            ChoiceChip(brandString(R.string.likes_filter_super), filter == LikesFilter.Super, { onFilter(LikesFilter.Super) }, count = number(superlikes), kind = ChoiceKind.Tab)
-        }
-        if (notes > 0 || filter == LikesFilter.Note) {
-            ChoiceChip(brandString(R.string.likes_filter_note), filter == LikesFilter.Note, { onFilter(LikesFilter.Note) }, count = number(notes), kind = ChoiceKind.Tab)
-        }
-        // The other lists: a tap opens one in place of this one.
-        for ((source, count) in sections) {
-            val label = when (source) {
-                LikesSource.Views -> R.string.likes_views
-                LikesSource.QuickPasses -> R.string.likes_quick_passes
-                else -> R.string.likes_second_look
-            }
-            ChoiceChip(brandString(label), false, { onSection(source) }, count = number(count), kind = ChoiceKind.Tab)
-        }
-    }
-}
-
-/**
- * What the locked grid shows (m08): every open like (the day's free look, a
- * super like the server opened) and blurred ones up to [LOCKED_PREVIEW]
- * tiles in all, in the server's order; the button under them says the rest.
- */
-internal fun lockedPreview(shown: List<LikeItem>): List<LikeItem> {
-    var room = (LOCKED_PREVIEW - shown.count { it.liker != null }).coerceAtLeast(0)
-    return shown.filter { item -> item.liker != null || room-- > 0 }
-}
-
-/** Two rows of the design's two columns. */
-internal const val LOCKED_PREVIEW = 4
-
-@Composable
-private fun LikesGrid(
-    state: LikesUiState,
-    shown: List<LikeItem>,
+    tiles: List<LikesTile>,
+    grid: LazyGridState,
     number: (Int) -> String,
     actions: LikesActions,
-    filtered: Boolean = false,
-    hiddenCautions: Set<String> = emptySet(),
-    onReportCaution: (ProfileCard, ReportReason) -> Unit = { _, _ -> },
+    filtered: Boolean,
+    onKeepAll: () -> Unit,
+    hiddenCautions: Set<String>,
+    onReportCaution: (ProfileCard, ReportReason) -> Unit,
+    covered: Boolean,
+    bottom: Dp,
+    lead: (@Composable () -> Unit)?,
 ) {
-    // Without `see_likes` the grid is a preview over one button; more blurred pages would add nothing.
+    val haptics = rememberHaptics()
+    val unlock = brandString(unlockLabel(state.source))
+    val loading = state.items.isEmpty()
     val locked = state.anyHidden
-    val tiles = if (locked) lockedPreview(shown) else shown
+    val more = if (locked && !filtered) state.total - state.items.size else 0
+    val moment = if (state.times.isEmpty()) null else rememberMoment()
+    val label = brandString(R.string.deck_loading)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = LikesLayout.tileMin),
-        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = LikesLayout.gridTop, bottom = listBottomPadding),
+        state = grid,
+        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = if (lead == null) LikesLayout.gridTop else 0.dp, bottom = bottom),
         horizontalArrangement = Arrangement.spacedBy(LikesLayout.gap),
         verticalArrangement = Arrangement.spacedBy(LikesLayout.gap),
-        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = !loading,
+        modifier = Modifier.fillMaxSize().underHeader(grid).then(if (loading) Modifier.semantics { contentDescription = label } else Modifier),
     ) {
-        itemsIndexed(tiles, key = { index, item -> item.liker?.id ?: "hidden:$index" }) { _, item ->
+        if (lead != null) item(key = "lead", span = { GridItemSpan(maxLineSpan) }, contentType = "lead") { lead() }
+        if (loading) {
+            if (state.source == LikesSource.Likes && lead == null) {
+                item(key = "line place", span = { GridItemSpan(maxLineSpan) }, contentType = "place") { LinePlace(tileMotion()) }
+            }
+            items(SKELETON_TILES, key = { "place:$it" }, contentType = { "place" }) { SkeletonTile(tileMotion()) }
+            return@LazyVerticalGrid
+        }
+        if (state.source == LikesSource.Likes && !filtered) {
+            item(key = "line", span = { GridItemSpan(maxLineSpan) }, contentType = "line") {
+                Text(brandString(R.string.likes_line), style = lineStyle(), color = AppTheme.template.colors.text2, modifier = tileMotion().padding(bottom = LikesLayout.lineEnd))
+            }
+        }
+        items(tiles, key = { it.key }, contentType = { "person" }) { tile ->
+            val item = tile.item
+            val liker = item.liker
             // The comment's caution under its tile: the row is as tall as its tallest cell.
             val caution = item.shownCaution(hiddenCautions)
-            val liker = item.liker
-            Column {
-                LikeTile(
-                    item = item,
-                    dailyReveal = state.isDailyReveal(item),
+            Column(tileMotion()) {
+                PersonTile(
+                    tile = tile,
+                    source = state.source,
+                    unlock = unlock,
                     number = number,
-                    onClick = { actions.open(item) },
-                    onLike = { actions.likeBack(item) },
+                    onOpen = { actions.open(item) },
+                    onLike = {
+                        haptics(Touch.Success)
+                        actions.likeBack(item)
+                    },
                     onCongratulate = actions::openItemLike,
-                    liking = item.liker?.id in state.liking,
+                    dailyReveal = state.isDailyReveal(item),
+                    liking = liker?.id in state.liking,
+                    covered = covered,
+                    time = tile.at?.let { at -> moment?.invoke(at) },
                 )
                 if (caution != null && liker != null) {
                     CautionCard(
@@ -723,356 +825,131 @@ private fun LikesGrid(
                 }
             }
         }
-        if (state.anyHidden) {
-            item(key = "see-all", span = { GridItemSpan(maxLineSpan) }) {
-                PrimaryButton(
-                    brandString(
-                        when (state.source) {
-                            LikesSource.Likes -> R.string.likes_see_all
-                            LikesSource.SecondLook -> R.string.likes_second_look_unlock
-                            LikesSource.QuickPasses -> R.string.likes_quick_passes_unlock
-                            LikesSource.Views -> R.string.likes_views_unlock
-                            LikesSource.Explore -> R.string.likes_see_all
-                        },
-                    ),
-                    onClick = { actions.open(state.items.first { it.liker == null }) },
-                    modifier = Modifier.padding(top = LikesLayout.buttonTop - LikesLayout.gap),
+        if (tiles.isEmpty()) {
+            item(key = "nobody", span = { GridItemSpan(maxLineSpan) }, contentType = "nobody") {
+                EmptyState(brandString(R.string.explore_filter_nobody), tileMotion(), action = brandString(R.string.explore_filter_clear), onAction = onKeepAll)
+            }
+        }
+        val last = state.items.lastIndex
+        if (more > 0) {
+            item(key = "more people", contentType = "person") {
+                MorePeopleTile(
+                    brandString(R.string.likes_more_people, number(more)),
+                    unlock,
+                    LikesTile("more people", state.items[last], last),
+                    onOpen = { state.items.firstOrNull { it.liker == null }?.let(actions::open) },
+                    modifier = tileMotion(),
                 )
             }
         }
         if (!locked && (state.nextCursor != null || state.moreFailed)) {
-            item(key = "more", span = { GridItemSpan(maxLineSpan) }) {
-                val t = AppTheme.template
-                Box(Modifier.fillMaxWidth().padding(vertical = Space.lg), contentAlignment = Alignment.Center) {
-                    if (state.moreFailed) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(brandString(R.string.likes_more_failed), style = t.type.bodySm, color = t.colors.text2)
-                            TextAction(brandString(R.string.action_try_again), actions::loadMore)
-                        }
-                    } else if (filtered && !state.loadingMore) {
-                        // A filter may leave a few tiles, so this row stays in view: the next page waits to be asked
-                        // for, or every page would be read back to back.
-                        TextAction(brandString(R.string.likes_show_more), actions::loadMore)
-                    } else {
-                        CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        LaunchedEffect(state.nextCursor) { actions.loadMore() }
-                    }
-                }
-            }
+            item(key = "more", span = { GridItemSpan(maxLineSpan) }, contentType = "more") { MoreRow(state, filtered, actions) }
         }
     }
 }
 
-/**
- * One like. Open: the photo, the bottom scrim, the tag at the top start,
- * the note on its chip, «نام، سن» with the badge (and the online dot) at the
- * bottom start, and the 40 dp like button (48 dp target) at the bottom end;
- * a tap opens the profile. Hidden: the blurhash under `--photo-locked-filter`
- * and its tag; a tap opens the plans. Someone whose birthday it is has the
- * tag «تولدشه» and [onCongratulate].
- */
+/** The line over the likes: in large text it breaks in two even halves, not one long and a word. */
 @Composable
-private fun LikeTile(item: LikeItem, dailyReveal: Boolean, number: (Int) -> String, onClick: () -> Unit, onLike: () -> Unit, liking: Boolean = false, onCongratulate: (LikeTarget) -> Unit = {}) {
+private fun lineStyle() = AppTheme.template.type.bodySm.copy(lineBreak = LineBreak.Heading)
+
+/** The place of the line over the likes, as tall as its words are. */
+@Composable
+private fun LinePlace(modifier: Modifier) {
+    Box(modifier.padding(bottom = LikesLayout.lineEnd), contentAlignment = Alignment.CenterStart) {
+        Text(brandString(R.string.likes_line), style = lineStyle(), modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+        Box(Modifier.fillMaxWidth(LikesLayout.LINE_PLACE).height(LikesLayout.linePlace).skeleton())
+    }
+}
+
+/** How a tile comes, goes and makes room: a short fade, and the others glide to their new places. */
+@Composable
+private fun LazyGridItemScope.tileMotion(): Modifier {
+    if (LocalReducedMotion.current) return Modifier.animateItem(fadeInSpec = tween(Motion.REDUCED_MS), placementSpec = null, fadeOutSpec = tween(Motion.REDUCED_MS))
+    return Modifier.animateItem(
+        fadeInSpec = tween(Motion.SHORT_MS),
+        placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold),
+        fadeOutSpec = tween(Motion.MEDIUM_MS),
+    )
+}
+
+/** The end of the people read so far: the next page, or why it did not come. */
+@Composable
+private fun MoreRow(state: LikesUiState, filtered: Boolean, actions: LikesActions) {
     val t = AppTheme.template
-    val card = item.liker
-    val shape = RoundedCornerShape(t.radii.card)
-    val label = if (card != null) brandString(R.string.likes_open_profile, isolate(card.name)) else brandString(R.string.likes_hidden_person)
-    val describe = card?.let { nameAndAge(it, number) } ?: brandString(R.string.likes_hidden_person)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(LikesLayout.tileAspect)
-            .clip(shape)
-            .background(t.colors.photoPlaceholder)
-            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = describe },
-    ) {
-        if (card != null) {
-            PhotoImage(card.photos.firstOrNull(), null, Modifier.fillMaxSize(), alignment = LikesLayout.photoAlignment)
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .fillMaxHeight(LikesLayout.scrimShare)
-                    .background(t.paints.photoScrimBottom),
-            )
+    Box(Modifier.fillMaxWidth().padding(vertical = Space.lg), contentAlignment = Alignment.Center) {
+        if (state.moreFailed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(brandString(R.string.likes_more_failed), style = t.type.bodySm, color = t.colors.text2)
+                TextAction(brandString(R.string.action_try_again), actions::loadMore)
+            }
+        } else if (filtered && !state.loadingMore) {
+            // A filter may leave a few tiles, so this row stays in view: the next page waits to be asked
+            // for, or every page would be read back to back.
+            TextAction(brandString(R.string.likes_show_more), actions::loadMore)
         } else {
-            BlurHashImage(
-                item.blurhash,
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = LikesLayout.lockedScale
-                        scaleY = LikesLayout.lockedScale
-                    }
-                    .photoFilter(t.filters.photoLockedFilter),
-            )
+            CircularProgressIndicator(color = t.colors.text3, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            LaunchedEffect(state.nextCursor) { actions.loadMore() }
         }
-        val tag = when {
-            item.kind == LikeKind.Superlike -> brandString(R.string.likes_superlike)
-            dailyReveal -> brandString(R.string.likes_free_today)
-            card?.birthday == true -> brandString(R.string.birthday_today)
-            else -> null
-        }
-        if (tag != null) Pill(tag, Modifier.align(Alignment.TopStart).padding(LikesLayout.tagInset), kind = PillKind.Tag)
-        if (card == null) return@Box
-        // The note sits on its own, 64 dp up from the tile's bottom (`.note{bottom:64px}`).
-        item.comment?.takeIf { it.isNotBlank() }?.let { comment ->
-            val rtl = startsRightToLeft(comment)
-            Text(
-                // The note's own script picks its quotes and its direction: «…» right to left, “…” left to right.
-                if (rtl) "«$comment»" else "“$comment”",
-                style = t.type.bodySm.copy(textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr),
-                color = t.colors.onPhoto,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(start = LikesLayout.noteInset, end = LikesLayout.noteInset, bottom = LikesLayout.noteBottom)
-                    .background(t.colors.noteFill, RoundedCornerShape(t.sizes.noteR))
-                    .padding(t.sizes.notePad),
-            )
-        }
-        // On their birthday the note's place holds «تبریک بگو», which opens a like with the wish already written.
-        val wish = birthdayWish(card)
-        if (wish != null && item.comment.isNullOrBlank()) {
-            CongratulateButton(
-                onClick = { onCongratulate(wish) },
-                enabled = !liking,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = LikesLayout.noteInset, end = LikesLayout.noteInset, bottom = LikesLayout.wishBottom),
-            )
-        }
-        // «نام، سن», the badge and the online dot, centred on the like button's 40 dp
-        // circle; the line stays clear of the circle, and the dot goes before the name is cut.
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = LikesLayout.nameStart, end = LikesLayout.nameEnd, bottom = LikesLayout.likeInset)
-                .height(LikesLayout.like),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            TileName(card.name, card.age, number, verified = card.verified, online = card.activeRecently)
-        }
-        LikeButton(onLike, enabled = !liking, modifier = Modifier.align(Alignment.BottomEnd).padding(LikesLayout.likeInset - (LikesLayout.likeTarget - LikesLayout.like) / 2))
     }
 }
 
-/**
- * The tile's name line: the name and age (`--type-h3`, one line), the badge
- * and the online dot, as wide as they need up to the room there is. The dot
- * is left out when the three do not fit; then the name is cut, never the age or the badge.
- * One measure pass, no subcomposition: a grid draws many of these.
- */
+/** How long ago a moment was («۲ ساعت پیش», «دیروز»), kept true by the minute. */
 @Composable
-private fun TileName(name: String, age: Int?, number: (Int) -> String, verified: Boolean, online: Boolean) {
-    val t = AppTheme.template
-    Layout(
-        content = {
-            NameAgeLine(name, age, number, style = t.type.h3, color = t.colors.onPhoto)
-            if (verified) VerifiedBadge(LikesLayout.badge)
-            if (online) Box(Modifier.size(LikesLayout.onlineDot).background(t.colors.online, CircleShape))
-        },
-    ) { measurables, constraints ->
-        val gap = LikesLayout.nameGap.roundToPx()
-        val dotGap = LikesLayout.dotGap.roundToPx()
-        val free = Constraints()
-        val badge = if (verified) measurables[1].measure(free) else null
-        val dot = if (online) measurables.last().measure(free) else null
-        val badgeWidth = badge?.let { it.width + gap } ?: 0
-        val dotWidth = dot?.let { it.width + dotGap } ?: 0
-        val room = constraints.maxWidth
-        val natural = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
-        val showDot = dot != null && natural + badgeWidth + dotWidth <= room
-        val nameRoom = (room - badgeWidth - if (showDot) dotWidth else 0).coerceAtLeast(0)
-        val text = measurables[0].measure(Constraints(maxWidth = nameRoom))
-        val height = maxOf(text.height, badge?.height ?: 0, dot?.height ?: 0)
-        val width = text.width + badgeWidth + if (showDot) dotWidth else 0
-        layout(width, height) {
-            text.placeRelative(0, (height - text.height) / 2)
-            var x = text.width
-            badge?.let {
-                x += gap
-                it.placeRelative(x, (height - it.height) / 2)
-                x += it.width
-            }
-            if (showDot) dot?.let { it.placeRelative(x + dotGap, (height - it.height) / 2) }
-        }
-    }
+private fun rememberMoment(): @Composable (Instant) -> String {
+    val clock = rememberChatClock()
+    val now = rememberMinuteNow()
+    val today = rememberToday(now)
+    return { at -> listTime(clock, at, today, now, hoursToday = true) }
 }
 
-/** Whether [text]'s first strong letter is written right to left (Persian, Arabic, Hebrew). */
-internal fun startsRightToLeft(text: String): Boolean {
-    for (c in text) {
-        when (Character.getDirectionality(c)) {
-            Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
-            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
-        }
-    }
-    return false
-}
-
-/** The tile's like: 40 dp in `--like-fill` with the heart, in its 48 dp target. */
+/** The page's colour over the grid's first dp once it is scrolled: the tiles go under the header softly, not at a line. */
 @Composable
-private fun LikeButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
-    val t = AppTheme.template
-    val label = brandString(R.string.deck_action_like)
-    Box(
-        modifier
-            .size(LikesLayout.likeTarget)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = label
-                role = Role.Button
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(LikesLayout.like).background(t.paints.likeFill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.Heart, contentDescription = null, tint = t.colors.onLike, modifier = Modifier.size(LikesLayout.heart))
-        }
+internal fun Modifier.underHeader(grid: LazyGridState): Modifier {
+    val ground = AppTheme.template.colors.bg
+    return drawWithContent {
+        drawContent()
+        val high = LikesLayout.gridTop.toPx()
+        val gone = if (grid.firstVisibleItemIndex > 0) 1f else (grid.firstVisibleItemScrollOffset / high).coerceIn(0f, 1f)
+        if (gone > 0f) drawRect(Brush.verticalGradient(listOf(ground.copy(alpha = gone), ground.copy(alpha = 0f)), endY = high), size = Size(size.width, high))
     }
 }
 
-/** Tile shapes while the first page is on its way (also Explore's, before its tabs are known); one label for TalkBack. */
+/** The places of a list on its way, under its [lead] (Explore's, before its collections are known); one label for TalkBack. */
 @Composable
-internal fun SkeletonGrid() {
-    val t = AppTheme.template
+internal fun SkeletonGrid(lead: (@Composable () -> Unit)? = null) {
     val label = brandString(R.string.deck_loading)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = LikesLayout.tileMin),
-        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = LikesLayout.gridTop),
+        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = if (lead == null) LikesLayout.gridTop else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(LikesLayout.gap),
         verticalArrangement = Arrangement.spacedBy(LikesLayout.gap),
         userScrollEnabled = false,
         modifier = Modifier.fillMaxSize().semantics { contentDescription = label },
     ) {
-        items(SKELETON_TILES) {
-            Box(Modifier.fillMaxWidth().aspectRatio(LikesLayout.tileAspect).skeleton(RoundedCornerShape(t.radii.card)))
-        }
-    }
-}
-
-/**
- * «۵ نفر پروفایلت رو دیدن» with the latest of them: blurred while the plan
- * hides them. The count is the server's own.
- */
-@Composable
-private fun ViewsStrip(views: LikesUiState, onClick: () -> Unit) {
-    val t = AppTheme.template
-    val shape = RoundedCornerShape(t.radii.card)
-    val count = Numerals.format(views.total, rememberLanguage()) + if (views.totalPlus) "+" else ""
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = Space.gutter, end = Space.gutter, top = LikesLayout.stripTop)
-            .clip(shape)
-            .background(t.colors.surface2)
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = LikesLayout.stripMin)
-            .padding(horizontal = Space.md, vertical = Space.sm)
-            .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.md),
-    ) {
-        Faces(views.items, LikesLayout.stripFace, t.colors.surface2)
-        Text(
-            brandPlural(R.plurals.likes_views_strip, views.total, count),
-            style = t.type.bodyStrong,
-            color = t.colors.text,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(20.dp))
-    }
-}
-
-/** The first faces of a list, one over the other on [ground]; blurred where the plan hides them. */
-@Composable
-internal fun Faces(items: List<LikeItem>, size: Dp, ground: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(-LikesLayout.stripOverlap)) {
-        for (item in items.take(STRIP_FACES)) {
-            Box(Modifier.size(size).clip(CircleShape).background(ground).padding(2.dp).clip(CircleShape)) {
-                val face = item.liker?.photos?.firstOrNull()
-                if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = LikesLayout.photoAlignment) else BlurHashImage(item.blurhash, Modifier.fillMaxSize())
-            }
-        }
-    }
-}
-
-private const val STRIP_FACES = 3
-
-/** The title and one action, centred (empty, offline, failed), with [more] under it. */
-@Composable
-private fun Pane(title: String, action: String, onAction: () -> Unit, @DrawableRes photo: Int? = null, primary: Boolean = false, more: (@Composable () -> Unit)? = null) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, action = action, onAction = onAction, photo = photo, primary = primary, more = more)
+        if (lead != null) item(key = "lead", span = { GridItemSpan(maxLineSpan) }) { lead() }
+        items(SKELETON_TILES) { SkeletonTile() }
     }
 }
 
 private const val SKELETON_TILES = 6
 
-/** The Likes tab's layout, from the design's 412 × 892 board (status bar 32 dp). */
 private object LikesLayout {
-    /** The title row: 12 dp under the status bar, 52 dp tall (`.thead`). */
-    val titleTop = 12.dp
-    val titleHeight = 52.dp
-
-    /** Second Look's back button: its 48 dp target starts 4 dp in, so the arrow lines up with the gutter. */
-    val backStart = 4.dp
-
-    /** The bolt's 48 dp target at the other end. */
-    val boostEnd = 8.dp
-
-    /** «۵ نفر پروفایلت رو دیدن»: up to three faces, each over a third of the last. */
-    val stripTop = 8.dp
-    val stripMin = 64.dp
-    val stripFace = 40.dp
-    val stripOverlap = 14.dp
-
-    /** The chips' 48 dp targets start 6 dp under the title row (the chips themselves at 104). */
-    val chipsTop = 6.dp
-
-    /** The grid's first row, 14 dp under the chips' targets (at 164). */
+    /** The grid's first row, 14 dp under the chips' targets. */
     val gridTop = 14.dp
     val gap = 10.dp
 
-    /** A tile is 181 × 244 dp on the design's phone; two columns down to 156 dp each. */
-    val tileMin = 156.dp
-    const val tileAspect = 181f / 244f
+    /** Under the line over the likes, beyond the gap. */
+    val lineEnd = 2.dp
+    const val LINE_PLACE = 0.62f
+    val linePlace = 12.dp
 
-    /** The faces sit high in a portrait (`background-position: 50% 20%`). */
-    val photoAlignment = androidx.compose.ui.BiasAlignment(0f, -0.6f)
-    const val scrimShare = 0.58f
-    const val lockedScale = 1.15f
-    val tagInset = 10.dp
-    val noteInset = 10.dp
+    /** Two columns on every phone, more on a tablet. */
+    val tileMin = 132.dp
 
-    /** The note's bottom 64 dp above the tile's (`.note{bottom:64px}`). */
-    val noteBottom = 64.dp
+    /** The pinned button: this far above the tab bar's capsule, on a fade that starts this far above it. */
+    val barGap = 12.dp
+    val barFade = 44.dp
 
-    /** «تبریک بگو» in the note's place: its 48 dp target is 6 dp taller than the pill on each side. */
-    val wishBottom = 52.dp
-    val nameStart = 12.dp
-
-    /**
-     * The name line may run up to the like circle (10 + 40 dp from the
-     * tile's end): on the board «یاسمن، ۲۳» with its badge and dot ends
-     * 1.5 dp from it (`.lname` runs on past `left:60px`).
-     */
-    val nameEnd = 50.dp
-    val nameGap = 6.dp
-
-    /** The online dot 4 dp after the badge, so an ordinary name keeps it on a narrow tile. */
-    val dotGap = 4.dp
-    val badge = 18.dp
-    val onlineDot = 10.dp
-
-    val like = 40.dp
-    val likeTarget = 48.dp
-    val heart = 20.dp
-    val likeInset = 10.dp
-
-    /** The button 24 dp under the grid. */
-    val buttonTop = 24.dp
+    /** The last tiles end above the button, a little into its fade. */
+    val overButton = 4.dp
 }

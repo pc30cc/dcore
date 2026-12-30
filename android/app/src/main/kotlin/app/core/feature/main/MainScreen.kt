@@ -126,7 +126,7 @@ fun MainRoute(
     }
     // Opened from Home's own tiles: Back leads straight back to it.
     var fromHome by rememberSaveable { mutableStateOf(false) }
-    // The Likes tab starts over (its own list, not the views) when it is asked for again.
+    // The Likes tab starts over (its own list, not the views) when it is come to again.
     var likesAsked by rememberSaveable { mutableIntStateOf(0) }
     // The tab in front was chosen again: its page goes back to its top.
     val again = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -282,7 +282,7 @@ fun MainRoute(
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
                 viewsFirst = false
                 fromHome = false
-                if (next == MainTab.LIKES) likesAsked += 1
+                if (next == MainTab.LIKES && next != tab) likesAsked += 1
                 tab = next
             },
             modifier = covered

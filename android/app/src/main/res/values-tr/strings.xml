@@ -28,7 +28,17 @@
     <string name="home_complete">%1$s tamamlandı</string>
     <string name="home_likes">Sana gelen beğeni</string>
     <string name="home_views">Profil görüntüleme</string>
+    <!-- On the likes tile: how many came since the Likes tab was last looked at. -->
+    <string name="home_new">%1$s yeni</string>
+    <!-- On the likes and the views tile, in place of a zero. -->
+    <string name="home_none">Henüz yok</string>
     <string name="home_all">Tümü</string>
+    <!-- Under the profile's next step: what taking it brings. -->
+    <string name="home_step_gain">Profilin %1$s olur, daha çok görünürsün</string>
+    <!-- What a plan brings, on Home's plan card. -->
+    <string name="home_plan_offer">Seni kimin beğendiğini gör, sınırsız beğen</string>
+    <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
+    <string name="home_get_more">Daha fazlasını al</string>
     <string name="likes_empty_title">Henüz beğeni yok</string>
     <string name="chats_empty_title">Henüz sohbet yok</string>
     <string name="settings_language">Dil</string>

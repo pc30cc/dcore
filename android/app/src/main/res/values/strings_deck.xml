@@ -197,6 +197,8 @@
     <string name="likes_views">Views</string>
     <string name="likes_views_empty">Nobody has viewed your profile yet</string>
     <string name="explore_empty">No one here right now</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">See people for you</string>
     <string name="explore_locked">Needs a plan</string>
     <string name="explore_collection">This week’s pick</string>
     <string name="explore_collection_until">This week’s pick, until %1$s</string>
@@ -204,6 +206,17 @@
     <string name="likes_quick_passes">Quick passes</string>
     <string name="likes_quick_passes_empty">Nobody you passed quickly is here</string>
     <string name="likes_quick_passes_unlock">See who you passed quickly</string>
+    <string name="likes_new">New</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">Like any of them and it’s a match right away</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">and %1$s more</string>
+    <string name="likes_hidden_viewer">Someone who viewed your profile. Hidden on your plan.</string>
+    <string name="likes_hidden_passed">Someone you passed. Hidden on your plan.</string>
+    <string name="explore_filter_online">Online now only</string>
+    <string name="explore_filter_on">Filters are on</string>
+    <string name="explore_filter_nobody">No one here fits these filters</string>
+    <string name="explore_filter_clear">Clear the filters</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">Open</string>
     <string name="announce_ok">OK</string>
