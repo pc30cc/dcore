@@ -43,6 +43,15 @@ const MEANT: readonly [string, readonly string[]][] = [
   ['لوگو', ['/app/brand']],
   ['سرور', ['/system/jobs', '/hosts']],
   ['حجاب', ['/moderation/photos']],
+  ['تهدید', ['/moderation/reports']],
+  // Two words, as they are typed for a job of the review place.
+  ['عکس تازه', ['/moderation/people', '/moderation/photos']],
+  ['تایید عکس', ['/moderation/people', '/moderation/photos']],
+  ['تأیید ویدیو', ['/moderation/videos']],
+  ['عکس قدیمی', ['/moderation/photos']],
+  ['پروفایل تازه', ['/moderation/people', '/moderation/profiles']],
+  ['گزارش تخلف', ['/moderation/reports']],
+  ['گوشی مسدود', ['/moderation/device-bans']],
 ];
 
 describe('the search over the panel', () => {
