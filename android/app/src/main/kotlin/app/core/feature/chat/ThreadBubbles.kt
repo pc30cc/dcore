@@ -68,6 +68,7 @@ import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.media.VoicePlayback
 import app.core.model.ItemKind
 import app.core.model.MessageKind
@@ -455,6 +456,7 @@ private fun LikedQuoteBox(quote: LikedQuote, content: Color) {
         is LikedQuote.Picture -> PhotoImage(
             quote.photo,
             contentDescription = null,
+            use = PhotoUse.Face,
             modifier = Modifier
                 .padding(top = Space.xs, bottom = BubbleLayout.quoteGap)
                 .size(BubbleLayout.quotePhoto)

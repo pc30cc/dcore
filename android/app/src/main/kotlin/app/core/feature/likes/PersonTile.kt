@@ -75,6 +75,7 @@ import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.media.BlurHash
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.LikeItem
 import app.core.model.LikeKind
 import app.core.model.Photo
@@ -260,7 +261,7 @@ internal fun BoxScope.TilePhoto(photo: Photo?, origin: PhotoOrigin, radius: Dp, 
             .then(if (glass != null) Modifier.glassSource(glass) else Modifier)
             .tileScrim(),
     ) {
-        PhotoImage(photo, null, modifier.fillMaxSize(), alignment = PersonTileLayout.face)
+        PhotoImage(photo, null, modifier.fillMaxSize(), alignment = PersonTileLayout.face, use = PhotoUse.Tile)
     }
 }
 
@@ -572,7 +573,7 @@ internal fun Faces(items: List<LikeItem>, size: Dp, ground: Color, modifier: Mod
         items.take(FACES).forEachIndexed { index, item ->
             Box(Modifier.size(size).background(ground, CircleShape).padding(ring).clip(CircleShape)) {
                 val face = item.liker?.photos?.firstOrNull()
-                if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = PersonTileLayout.face) else LockedPerson(tone(item.blurhash), index, Modifier.fillMaxSize(), lock = 0.dp)
+                if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = PersonTileLayout.face, use = PhotoUse.Face) else LockedPerson(tone(item.blurhash), index, Modifier.fillMaxSize(), lock = 0.dp)
             }
         }
     }

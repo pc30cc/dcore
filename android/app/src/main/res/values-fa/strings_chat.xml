@@ -96,8 +96,8 @@
     <string name="chat_voice_recording">در حال ضبط، %1$s</string>
     <string name="chat_voice_failed">این پیام صوتی پخش نشد. دوباره امتحان کن.</string>
     <string name="chat_voice_too_short">خیلی کوتاه بود. میکروفون رو بزن و حرف بزن.</string>
-    <string name="chat_voice_mic_busy">میکروفون دست یه برنامهٔ دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
-    <string name="chat_voice_mic_refused">برای فرستادن پیام صوتی، از تنظیمات گوشی اجازهٔ میکروفون رو بده.</string>
+    <string name="chat_voice_mic_busy">میکروفون دست یه برنامه‌ی دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
+    <string name="chat_voice_mic_refused">برای فرستادن پیام صوتی، از تنظیمات گوشی اجازه‌ی میکروفون رو بده.</string>
     <string name="chat_unknown">این پیام تو این نسخه‌ی اپ نشون داده نمی‌شه.</string>
     <string name="chat_reactions">واکنش‌ها: %1$s</string>
     <string name="chat_status_sending">در حال فرستادن</string>
@@ -219,7 +219,7 @@
     <string name="request_matched">مچ شدین. توی گفتگوتون بنویس.</string>
     <string name="request_open_chat">برو به گفتگو</string>
     <string name="request_quota">پیام‌های اول امروزت تموم شد.</string>
-    <string name="request_quota_at">امروز دیگه نمی‌تونی پیام اول بفرستی. ساعت %1$s دوباره می‌شه.</string>
+    <string name="request_quota_at">امروز دیگه نمی‌تونی پیام اول بفرستی. %1$s دوباره می‌شه.</string>
     <string name="request_daily_cap">امروز دیگه نمی‌تونی پیام اول بفرستی. فردا دوباره امتحان کن.</string>
     <string name="request_refused">این پیام فرستاده نمی‌شه. مهربون و محترمانه بنویس.</string>
     <string name="request_unavailable">این پروفایل دیگه در دسترس نیست.</string>

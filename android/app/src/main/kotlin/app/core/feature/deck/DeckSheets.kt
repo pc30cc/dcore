@@ -43,7 +43,7 @@ import app.core.R
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
-import app.core.feature.card.rememberTimeOfDay
+import app.core.feature.card.whenAgain
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
@@ -143,7 +143,6 @@ private fun BoostChoiceCard(icon: ImageVector, tint: Tint, title: String, line: 
 @Composable
 fun QuotaSheet(action: SwipeAction, resetsAt: Instant?, onDismiss: () -> Unit) {
     val t = AppTheme.template
-    val time = rememberTimeOfDay()
     val paywall = LocalPaywall.current
     val superlike = action == SwipeAction.Superlike
     Sheet(onDismiss) {
@@ -157,7 +156,7 @@ fun QuotaSheet(action: SwipeAction, resetsAt: Instant?, onDismiss: () -> Unit) {
             if (superlike) IconTile(AppIcons.Star, t.tints.sand, Modifier.padding(top = SheetLayout.lineGap), size = SheetLayout.quotaMark) else HeartSeal(SheetLayout.quotaMark, Modifier.padding(top = SheetLayout.lineGap))
             SheetTitle(brandString(if (superlike) R.string.deck_out_of_superlikes_title else R.string.deck_out_of_likes_title), Modifier.padding(top = SheetLayout.titleGap), centred = true)
             Text(
-                if (resetsAt != null) brandString(R.string.deck_quota_resets, time(resetsAt)) else brandString(R.string.deck_quota_resets_soon),
+                if (resetsAt != null) brandString(R.string.deck_quota_resets, whenAgain(resetsAt)) else brandString(R.string.deck_quota_resets_soon),
                 style = t.type.body,
                 color = t.colors.text2,
                 textAlign = TextAlign.Center,

@@ -3,7 +3,7 @@
 <resources>
     <string name="auth_session_ended">از حسابت خارج شدی. دوباره وارد شو.</string>
     <string name="auth_closed_title">حسابت بسته شد</string>
-    <string name="auth_closed_body">این‌جا فقط برای ۱۸ سال به بالاست؛ برای همین این حساب بسته شد.</string>
+    <string name="auth_closed_body">اینجا فقط برای ۱۸ سال به بالاست؛ برای همین این حساب بسته شد.</string>
     <string name="auth_legal_notice_links">با ادامه، %1$s و %2$s رو قبول می‌کنی.</string>
     <string name="welcome_sign_in">ورود</string>
     <string name="welcome_sign_up">ثبت‌نام</string>
@@ -100,8 +100,8 @@
     <string name="privacy_only_us">فقط پیش ما</string>
     <string name="privacy_only_us_1">شماره موبایل</string>
     <string name="privacy_only_us_2">تاریخ تولد</string>
-    <string name="privacy_only_us_3">جای دقیق</string>
+    <string name="privacy_only_us_3">محدوده‌ی تقریبیت، نه جای دقیق</string>
     <string name="privacy_deletion_title">حذف حساب</string>
-    <string name="privacy_deletion_body">پروفایل همون لحظه می‌ره؛ بقیه تا ۳۰ روز پاک می‌شه.</string>
+    <string name="privacy_deletion_body">پروفایلت همون لحظه از دید همه می‌ره. تا ۳۰ روز می‌تونی برگردی؛ بعدش پاکش می‌کنیم.</string>
     <string name="privacy_full">متن کامل حریم خصوصی</string>
 </resources>

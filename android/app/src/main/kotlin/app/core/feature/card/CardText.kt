@@ -47,6 +47,19 @@ fun rememberTimeOfDay(): (Instant) -> String {
 }
 
 /**
+ * When something that ran out is there again, as a person says it: «نیمه‌شب»
+ * where the day itself starts over, «ساعت ۱۸:۴۰» otherwise.
+ */
+@Composable
+fun whenAgain(instant: Instant): String {
+    val time = rememberTimeOfDay()
+    return if (startsADay(instant, ZoneId.systemDefault())) brandString(R.string.again_midnight) else brandString(R.string.again_at, time(instant))
+}
+
+/** Whether [instant] is the minute a day begins in [zone]. */
+internal fun startsADay(instant: Instant, zone: ZoneId): Boolean = instant.atZone(zone).toLocalTime().let { it.hour == 0 && it.minute == 0 }
+
+/**
  * [text] as a bidi isolate (FSI … PDI), for a person's words placed inside a
  * sentence: a name, city or comment in another script than the UI's keeps
  * its place. Without it "Elif, 25" in Persian, or a Persian name or city in

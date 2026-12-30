@@ -40,7 +40,7 @@
     <string name="deck_boost_choice_boost">بوست</string>
     <string name="deck_boost_choice_boost_line">تا نیم ساعت، آدم‌های بیشتری دور و برت می‌بیننت.</string>
     <string name="deck_boost_choice_spotlight">نمایش ویژه</string>
-    <string name="deck_boost_choice_spotlight_line">نیم ساعت اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.</string>
+    <string name="deck_boost_choice_spotlight_line">نیم ساعت، اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.</string>
     <string name="deck_spotlight_active">نمایش ویژه‌ت تا %1$s دقیقه‌ی دیگه روشنه</string>
     <string name="deck_spotlight_started">نمایش ویژه‌ت تا %1$s روشنه.</string>
     <string name="deck_spotlight_none">نمایش ویژه‌ای برات نمونده.</string>
@@ -62,7 +62,10 @@
     <string name="deck_rate_limited">چند ثانیه صبر کن.</string>
     <string name="deck_out_of_likes_title">فعلاً لایکی برات نمونده</string>
     <string name="deck_out_of_superlikes_title">سوپرلایکی برات نمونده</string>
-    <string name="deck_quota_resets">ساعت %1$s دوباره پر می‌شه.</string>
+    <!-- When something is full again: the %1$s of deck_quota_resets and request_quota_at. -->
+    <string name="again_at">ساعت %1$s</string>
+    <string name="again_midnight">نیمه‌شب</string>
+    <string name="deck_quota_resets">%1$s دوباره پر می‌شه.</string>
     <string name="deck_quota_resets_soon">به‌زودی دوباره پر می‌شه.</string>
     <string name="deck_rewind_nothing">چیزی برای برگشت نیست.</string>
     <string name="deck_reported">گزارشت رسید.</string>
@@ -74,7 +77,7 @@
     <string name="like_item_photo_title">لایک عکس %1$s</string>
     <string name="like_item_prompt_title">لایک جواب %1$s</string>
     <string name="like_item_comment_label">یادداشت (اختیاری)</string>
-    <string name="like_item_comment_hint">مثلاً: این‌جا کجاست؟</string>
+    <string name="like_item_comment_hint">مثلاً: اینجا کجاست؟</string>
     <string name="like_item_counter">%1$s / %2$s</string>
     <string name="like_item_send">لایک رو بفرست</string>
     <string name="like_item_super">سوپرلایک بفرست، %1$s تا داری</string>
@@ -220,9 +223,9 @@
     <!-- Social mode: friends and activities apart from dating. -->
     <string name="social_title">دوستی</string>
     <string name="social_setup_title">با آدم‌ها برای کارهای مشترک آشنا شو</string>
-    <string name="social_setup_body">دوستی جدا از آشناییه: هم‌پا برای ورزش، قهوه، گشت یا تمرین زبان. فقط محدودهٔ تقریبیت دیده می‌شه، هیچ‌وقت جای دقیقت نه.</string>
+    <string name="social_setup_body">دوستی جدا از آشناییه: هم‌پا برای ورزش، قهوه، گشت یا تمرین زبان. فقط محدوده‌ی تقریبیت دیده می‌شه، هیچ‌وقت جای دقیقت نه.</string>
     <string name="social_purposes_label">دنبال چی هستی؟ (حداکثر سه‌تا)</string>
-    <string name="social_line_label">یه جمله دربارهٔ خودت (اختیاری)</string>
+    <string name="social_line_label">یه جمله درباره‌ی خودت (اختیاری)</string>
     <string name="social_line_placeholder">جمعه‌ها کوه، کی پایه‌ست؟</string>
     <string name="social_on_map">روی نقشه نشونم بده</string>
     <string name="social_on_map_hint">فقط به‌صورت یه عدد توی محدوده‌ات، نه جای دقیقت</string>
@@ -240,7 +243,7 @@
     <string name="social_wave_back">تو هم دست تکون بده</string>
     <string name="social_hide_wave">پنهان کن</string>
     <string name="social_waved_at_you">برات دست تکون داده</string>
-    <string name="social_empty">فعلاً کسی این‌جا نیست</string>
+    <string name="social_empty">فعلاً کسی اینجا نیست</string>
     <string name="social_empty_body">یه هدف دیگه رو امتحان کن یا بعداً سر بزن.</string>
     <string name="social_waves_empty">هنوز کسی دست تکون نداده</string>
     <string name="social_closed">بخش دوستی فعلاً بسته‌ست.</string>
@@ -252,9 +255,9 @@
     <string name="social_wave_sent">دست تکون دادی. اگه جواب بده می‌تونید گپ بزنید.</string>
     <string name="social_map_zoom_in">بزرگ‌نمایی</string>
     <string name="social_map_zoom_out">کوچک‌نمایی</string>
-    <string name="social_map_cell">تعداد آدم‌های این‌جا: %1$s</string>
+    <string name="social_map_cell">تعداد آدم‌های اینجا: %1$s</string>
     <string name="social_cell_title">توی این محدوده</string>
-    <string name="social_more">بیشتر دربارهٔ %1$s</string>
+    <string name="social_more">بیشتر درباره‌ی %1$s</string>
     <string name="social_view_plans">برنامه‌ها</string>
     <string name="social_plan_new">برنامه‌ی تازه</string>
     <string name="social_plans_mine">برنامه‌های من</string>

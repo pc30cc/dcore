@@ -100,8 +100,8 @@
     <string name="privacy_only_us">Only with us</string>
     <string name="privacy_only_us_1">Phone number</string>
     <string name="privacy_only_us_2">Birthday</string>
-    <string name="privacy_only_us_3">Exact location</string>
+    <string name="privacy_only_us_3">Your rough area, never the exact place</string>
     <string name="privacy_deletion_title">Deleting your account</string>
-    <string name="privacy_deletion_body">Your profile goes at once, the rest within 30 days.</string>
+    <string name="privacy_deletion_body">Your profile disappears for everyone at once. You can come back for 30 days; then we delete it.</string>
     <string name="privacy_full">Full privacy policy</string>
 </resources>
