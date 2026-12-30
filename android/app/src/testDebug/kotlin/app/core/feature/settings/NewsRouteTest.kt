@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -210,6 +211,49 @@ class NewsRouteTest {
         until { api.device?.notificationsEnabled == true }
         assertEquals(NewsMode.Checks, api.device?.news)
         assertEquals(NewsMode.Checks, news.state.value.mode)
+    }
+
+    /** What the panel says while somebody is on their way through the sheets. */
+    private fun panelSays(live: Boolean) {
+        app.graph.appScope.launch { news.configured(NewsConfig(enabled = true, live = live)) }
+        until { news.state.value.alwaysOffered == live }
+        compose.waitForIdle()
+    }
+
+    /** The panel closes the connections while it is read what one means: there is nothing to agree to any more. */
+    @Test
+    fun whatIsTakenBackWhileItIsReadGoes() {
+        open()
+        if (!offered()) return
+        always.performScrollTo().performClick()
+        compose.waitForIdle()
+        button("Turn on").assertExists()
+        panelSays(live = false)
+        compose.onAllNodes(hasText("Turn on")).assertCountEquals(0)
+        compose.onNode(hasText("Notifications are on")).assertExists()
+        compose.onAllNodes(hasText("Always tell me")).assertCountEquals(0)
+        assertFalse(news.state.value.always)
+    }
+
+    /** And after it was agreed to: the phone is asked for nothing on behalf of a connection that is not kept. */
+    @Test
+    fun theBatterySaverIsNotAskedForWhatDoesNotRun() {
+        open()
+        if (!offered()) return
+        always.performScrollTo().performClick()
+        compose.waitForIdle()
+        button("Turn on").performClick()
+        compose.waitForIdle()
+        button("Open battery settings").assertExists()
+        panelSays(live = false)
+        compose.onAllNodes(hasText("Open battery settings")).assertCountEquals(0)
+        compose.onNode(hasText("Notifications are on")).assertExists()
+        assertNull(shadowOf(app).nextStartedActivity)
+
+        // Theirs is the choice all the same: it holds again when the panel opens them.
+        panelSays(live = true)
+        always.performScrollTo().assertIsOn()
+        button("One step left").assertExists()
     }
 
     @Test

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -172,13 +173,15 @@ internal fun NotificationSettings(
             onChange = onChange,
         )
         NewsStep.Always -> AlwaysSheet(
+            offered = news.alwaysOffered,
             onAgree = {
                 choose(true)
-                step = if (mayBeEnded) NewsStep.Battery else NewsStep.Switches
+                step = if (mayBeEnded && news.alwaysOffered) NewsStep.Battery else NewsStep.Switches
             },
             onDismiss = back,
         )
         NewsStep.Battery -> BatterySheet(
+            offered = news.alwaysOffered,
             onAgree = {
                 LiveNews.askToBeSpared(context)
                 back()
@@ -328,9 +331,9 @@ internal fun GuideRow(way: NewsWay, actions: NewsActions) {
 
 /** Before «همیشه خبرم کن» is turned on: what it does, and everything it costs. Closed any other way than by its button, it stays off. */
 @Composable
-internal fun AlwaysSheet(onAgree: () -> Unit, onDismiss: () -> Unit) {
+internal fun AlwaysSheet(onAgree: () -> Unit, onDismiss: () -> Unit, offered: Boolean = true) {
     val tints = AppTheme.template.tints
-    AgreeSheet(R.string.news_always, brandString(R.string.news_always_body), R.string.news_always_on, onAgree, onDismiss) {
+    AgreeSheet(R.string.news_always, brandString(R.string.news_always_body), R.string.news_always_on, offered, onAgree, onDismiss) {
         // What it costs is read before it is agreed to: large type on a short phone takes the picture's room.
         if (roomFor(NewsLayout.ALWAYS_LINES)) {
             SpotArt(AppIcons.Bolt, tints.violet, Modifier.padding(bottom = NewsLayout.factsTop), near = AppIcons.Chat, nearTint = tints.sky, far = AppIcons.Phone, farTint = tints.mint)
@@ -345,19 +348,24 @@ internal fun AlwaysSheet(onAgree: () -> Unit, onDismiss: () -> Unit) {
 
 /** After it: the phone's battery saver may still end the connection; the phone asks about that itself. */
 @Composable
-internal fun BatterySheet(onAgree: () -> Unit, onDismiss: () -> Unit) {
+internal fun BatterySheet(onAgree: () -> Unit, onDismiss: () -> Unit, offered: Boolean = true) {
     val tints = AppTheme.template.tints
-    AgreeSheet(R.string.news_battery_title, brandString(R.string.news_battery_body), R.string.news_battery_open, onAgree, onDismiss) {
+    AgreeSheet(R.string.news_battery_title, brandString(R.string.news_battery_body), R.string.news_battery_open, offered, onAgree, onDismiss) {
         SpotArt(PageIcons.Battery, tints.mint, near = AppIcons.Bolt, nearTint = tints.sand, far = AppIcons.Phone, farTint = tints.violet)
     }
 }
 
-/** A sheet with something to agree to. Once it is away, [onAgree]; closed any other way, [onDismiss]. */
+/**
+ * A sheet with something to agree to. Once it is away, [onAgree]; closed any
+ * other way, [onDismiss]. It goes by itself when that is no longer [offered]:
+ * the panel took it back while it was being read.
+ */
 @Composable
-private fun AgreeSheet(@StringRes title: Int, body: String, @StringRes action: Int, onAgree: () -> Unit, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun AgreeSheet(@StringRes title: Int, body: String, @StringRes action: Int, offered: Boolean, onAgree: () -> Unit, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     var agreed by remember { mutableStateOf(false) }
     AppBottomSheet(onDismissRequest = { if (agreed) onAgree() else onDismiss() }) {
         val close = LocalSheetClose.current
+        LaunchedEffect(offered) { if (!offered) close {} }
         SheetBody(
             title = brandString(title),
             body = body,

@@ -66,9 +66,6 @@ class NewsWatch(
     private val register: suspend (reason: String) -> Unit,
     private val diag: Diag = Diag.Android,
 ) {
-    private val _state = MutableStateFlow(NewsState())
-    val state: StateFlow<NewsState> = _state.asStateFlow()
-
     private val settling = Mutex()
 
     /** The mode what runs was last brought in step with; null before the first time in this process. */
@@ -77,6 +74,10 @@ class NewsWatch(
     /** The app, in front since it was last opened, has had an answer: it has everything that was sent until then. */
     @Volatile private var upToDate = false
     private val catchingUp = Mutex()
+
+    /** From the first moment what the phone knew last: a sheet that comes back after the process was gone finds it as it was. */
+    private val _state = MutableStateFlow(now())
+    val state: StateFlow<NewsState> = _state.asStateFlow()
 
     /** How this phone gets its news, from what is known now. */
     fun mode(): NewsMode {
@@ -215,18 +216,23 @@ class NewsWatch(
     private fun pace(): Long =
         (memory.pace.takeIf { it > 0 } ?: (memory.config.checkMinutes * 60L)).coerceIn(MIN_PACE_SECONDS, MAX_PACE_SECONDS)
 
+    private fun now(): NewsState {
+        val config = memory.config
+        return NewsState(
+            enabled = config.enabled,
+            mode = mode(),
+            everyMinutes = (pace() / 60).toInt(),
+            always = memory.always,
+            alwaysOffered = config.enabled && config.live && canStayConnected,
+        )
+    }
+
     /** Brings what runs and what Settings says in step with [mode], and with [tell] what the server knows. */
     private suspend fun settle(reason: String, tell: Boolean = true) {
         val changed = settling.withLock {
-            val config = memory.config
-            val mode = mode()
-            _state.value = NewsState(
-                enabled = config.enabled,
-                mode = mode,
-                everyMinutes = (pace() / 60).toInt(),
-                always = memory.always,
-                alwaysOffered = config.enabled && config.live && canStayConnected,
-            )
+            val now = now()
+            val mode = now.mode
+            _state.value = now
             if (mode == NewsMode.None) runners.stopChecking() else runners.checkEvery(pace())
             if (mode == NewsMode.Live) runners.connect() else runners.disconnect()
             val before = settled

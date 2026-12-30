@@ -397,5 +397,7 @@ class NewsWatchTest {
         assertTrue(again.always)
         assertTrue(again.signedIn)
         assertEquals(on, again.config)
+        assertEquals("before anything of it runs", watch.state.value, watch(canStayConnected = true).state.value)
+        assertTrue(watch.state.value.alwaysOffered)
     }
 }
