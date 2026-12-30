@@ -417,7 +417,7 @@ describe('without campaigns.write', () => {
   it('opens the list in Persian', async () => {
     signInAs(adminWith(['campaigns.read'], ['custom']));
     renderPanel('/growth/announcements', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'اطلاعیه‌های درون اپ' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'بنر و پیام داخل اپ' })).toBeTruthy();
     expect(await screen.findByText('در حال نمایش')).toBeTruthy();
   });
 });

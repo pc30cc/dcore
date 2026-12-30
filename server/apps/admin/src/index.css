@@ -260,14 +260,14 @@
  * the words on it still read on any of it.
  */
 @utility glass {
-  background-color: rgb(255 255 255 / 0.8);
-  backdrop-filter: blur(14px) saturate(1.15);
+  background-color: rgb(255 255 255 / 0.9);
+  backdrop-filter: blur(8px) saturate(1.15);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.9),
     0 0 0 1px rgb(40 22 84 / 0.05),
     var(--elevation-float);
   &:where(.dark, .dark *) {
-    background-color: rgb(27 25 34 / 0.88);
+    background-color: rgb(27 25 34 / 0.9);
     box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.1),
       var(--elevation-float);
@@ -315,23 +315,44 @@
   }
 }
 
+/* A place of the menu opens over its pages: the line grows, nothing under it jumps. */
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
 @layer base {
+  :root {
+    /* What the panel's frame takes of the screen: the bar over a page, and on a phone the bar of places at its foot. */
+    --shell-head: 60px;
+    --shell-foot: 0px;
+  }
+  @media (width < 64rem) {
+    :root:has([data-slot='phone-bar']) {
+      --shell-head: 52px;
+      --shell-foot: 76px;
+    }
+    /* The keyboard is up: the bar of places steps aside, and what stands at the foot of the page comes down. */
+    :root:has(:is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
+      --shell-foot: 0px;
+      & [data-slot='phone-bar'] {
+        display: none;
+      }
+    }
+  }
   * {
     @apply border-border outline-ring/50;
   }
   html {
     color-scheme: light;
-    /* A control that focus scrolls to stays clear of the sticky top bar (60 px), and of the warning bar under it while it shows. */
-    scroll-padding-top: 4.5rem;
-  }
-  html:has([data-shell-warning]) {
-    scroll-padding-top: 7.5rem;
-  }
-  @media (width < 40rem) {
-    /* The warning takes two lines on a phone. */
-    html:has([data-shell-warning]) {
-      scroll-padding-top: 9rem;
-    }
+    /* A control that focus scrolls to stays clear of the sticky top bar, and of the phone's bar at the foot. */
+    scroll-padding-top: calc(var(--shell-head) + 0.75rem);
+    scroll-padding-bottom: calc(var(--shell-foot) + 0.75rem);
   }
   html.dark {
     color-scheme: dark;

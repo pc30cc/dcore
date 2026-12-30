@@ -665,7 +665,7 @@ describe('the jobs page', () => {
 
   it('reads in Persian with Persian digits and in Turkish, no English left', async () => {
     const view = renderPanel('/system/jobs', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'کارها و سلامت سیستم' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'سلامت سرور' })).toBeTruthy();
     const h = await card('سلامت');
     expect(await h.findByText('پایگاه داده')).toBeTruthy();
     expect(h.getByText('۷۵٪')).toBeTruthy();

@@ -269,7 +269,7 @@ describe('a request', () => {
     expect(document.querySelectorAll('.bg-brand-gradient')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Send' }).className).toContain('bg-brand-gradient');
     // The top bar's trail ends with the page's short name.
-    expect(within(screen.getByRole('navigation', { name: 'Where you are' })).getByText('Request')).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Where you are' })).getByText('Request').closest('li')!.getAttribute('aria-current')).toBe('page');
   });
 
   it('sends a reply with a client id and no rev, clears the draft, and keeps the id for a retry after a failure', async () => {

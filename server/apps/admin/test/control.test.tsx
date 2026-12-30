@@ -1,4 +1,4 @@
-import { adminConfigWritePermission, controlIds, controlOf, controlScreens, isAdminConfigKey, ownValue, type AdminControl, type AdminControlChange, type ControlId, type ControlScreen, type ControlValue, type Locale } from '@app/shared';
+import { controlIds, controlOf, controlScreens, ownValue, type AdminControlChange, type ControlId, type ControlScreen, type ControlValue, type Locale } from '@app/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,8 @@ import { messages } from '../src/i18n/messages';
 import { translate, type Translate } from '../src/i18n/translate';
 import { changeControl, controlDraft, draftedValues, dropDraft } from '../src/lib/controls';
 import { signedOut } from '../src/lib/session';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
+import { controlItem as item, controlsApi, permissionOf } from './controlFixtures';
+import { adminWith, problem, renderPanel, resetPanel, signInAs, wholeText } from './panel';
 
 /**
  * `/control`, the control centre: the controls of each place of the app,
@@ -21,33 +22,6 @@ import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeTe
  */
 
 const translator = (locale: Locale): Translate => (key, values) => translate(locale, key, values);
-/** Who may change it, as the API says it: a part of a setting follows that setting's rule. */
-function permissionOf(id: ControlId): AdminControl['write'] {
-  const { setting, content } = controlOf(id);
-  if (setting) return isAdminConfigKey(setting.key) ? adminConfigWritePermission(setting.key) : null;
-  return content ? 'content.write' : 'config.write';
-}
-
-function item(id: ControlId, over: Partial<AdminControl> = {}): AdminControl {
-  return { id, value: ownValue(id), changed: false, version: `v1-${id}`, write: permissionOf(id), updatedAt: null, updatedBy: null, ...over };
-}
-
-/** The API's side: it keeps what is published, and refuses a change read at another version. */
-function controlsApi(over: Partial<Record<ControlId, Partial<AdminControl>>> = {}, put?: (call: Call) => unknown) {
-  const kept = new Map(controlIds.map((id) => [id, item(id, over[id])]));
-  const api = fakeApi({
-    'GET /v1/admin/controls': () => ({ items: [...kept.values()] }),
-    'PUT /v1/admin/controls': (call) => {
-      if (put) return put(call);
-      const { changes } = call.body as { changes: AdminControlChange[] };
-      const saved = changes.map((change) => ({ ...kept.get(change.id)!, value: change.value ?? ownValue(change.id), changed: change.value !== null, version: `v2-${change.id}` }));
-      for (const row of saved) kept.set(row.id, row);
-      return { items: saved };
-    },
-  });
-  return { ...api, kept, sent: () => api.of('PUT /v1/admin/controls').map((call) => (call.body as { changes: AdminControlChange[] }).changes) };
-}
-
 const row = (id: ControlId) => within(document.getElementById(rowId(id))!);
 const pressable = (button: HTMLElement) => !(button as HTMLButtonElement).disabled;
 /** The page with its rows there. */

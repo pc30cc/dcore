@@ -96,7 +96,7 @@ describe('the user page tab strip', () => {
     ['devices', 'Devices', 'دستگاه‌ها'],
     ['sessions', 'Sessions', 'نشست‌ها'],
     ['consents', 'Consents', 'رضایت‌ها'],
-    ['audit', 'Audit log', 'لاگ ممیزی'],
+    ['audit', 'Audit log', 'کارهای همکارها'],
   ])('brings ?tab=%s into view on a deep link, in both directions, without scrolling the page', async (id, en, fa) => {
     signInAs(fullAdmin);
     for (const [locale, name] of [
@@ -171,7 +171,7 @@ describe('the tab strip after a change of language or font', () => {
       move.call(this, options);
     });
     await user.selectOptions(screen.getAllByLabelText('Language')[0]!, 'fa');
-    const tab = await screen.findByRole('tab', { name: 'لاگ ممیزی', selected: true });
+    const tab = await screen.findByRole('tab', { name: 'کارهای همکارها', selected: true });
     await waitFor(() => expectInStrip(tab));
     expect(stripOf(tab).scrollLeft).toBeLessThan(0);
     expect(seen.length).toBeGreaterThan(0);

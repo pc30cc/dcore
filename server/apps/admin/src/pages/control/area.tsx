@@ -7,7 +7,7 @@ import { ControlCentrePage } from './lazy';
 
 /** The control centre of the panel: its navigation item and its routes (`/control`, and `/control/<place of the app>`). */
 
-export const sections: readonly Section[] = [{ path: 'control', label: 'nav.control', icon: SlidersVertical, permission: 'config.read' }];
+export const sections: readonly Section[] = [{ path: 'control', label: 'nav.control', short: 'nav.control.all', icon: SlidersVertical, permission: 'config.read' }];
 
 const page = (
   <RequirePermission permission="config.read">

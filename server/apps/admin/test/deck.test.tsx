@@ -265,7 +265,7 @@ describe('the deck settings', () => {
 
   it('writes the numbers in Persian digits', async () => {
     renderPanel('/growth/deck', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'دسته‌ی کارت‌ها' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'ترتیب پروفایل‌ها در کشف' })).toBeTruthy();
     await screen.findByRole('switch');
     expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۰٫۵')).toBe(true);
     expect(screen.getAllByRole<HTMLInputElement>('textbox').some((input) => input.value === '۲۰۰')).toBe(true);

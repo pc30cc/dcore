@@ -221,7 +221,7 @@ export function ControlCentrePage() {
                 )}
               </div>
             </div>
-            {beside && <aside className="sticky top-[126px]">{ready ? phoneView() : <PhoneSkeleton />}</aside>}
+            {beside && <aside className="sticky top-[calc(var(--shell-head)+66px)]">{ready ? phoneView() : <PhoneSkeleton />}</aside>}
           </div>
         </>
       )}
@@ -252,7 +252,7 @@ function Places({ items, current, waiting, onOpen, listId }: { items: readonly A
   useSelectedInView(strip, current ?? '', locale);
   const stop = current ?? controlScreens[0];
   return (
-    <div className="sticky top-[60px] z-20 -mx-4 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
+    <div className="sticky top-(--shell-head) z-20 -mx-4 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
       <div
         ref={strip}
         role="tablist"

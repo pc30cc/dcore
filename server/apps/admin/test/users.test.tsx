@@ -143,7 +143,7 @@ describe('the users page', () => {
     renderPanel('/users', api);
     await screen.findByText('No access');
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).queryByRole('link', { name: /Users/ })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: /People/ })).toBeNull();
     await waitFor(() => expect(api.calls.filter((call) => call.path.startsWith('/v1/admin/users'))).toHaveLength(0));
   });
 
@@ -151,13 +151,13 @@ describe('the users page', () => {
     signInAs(adminWith(MODERATOR, ['moderator']));
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [], nextCursor: null }) }));
     expect(await screen.findByText('No people.')).toBeTruthy();
-    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /Users/ })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /People/ })).toBeTruthy();
   });
 
   it('speaks Persian, right to left', async () => {
     const api = fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) });
     renderPanel('/users', api, { locale: 'fa' });
-    expect(await screen.findByRole('heading', { name: 'کاربران' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'آدم‌ها' })).toBeTruthy();
     expect(await screen.findByText('علی رضایی')).toBeTruthy();
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getAllByText('پنهان‌شده (بی‌صدا)').length).toBeGreaterThan(0);

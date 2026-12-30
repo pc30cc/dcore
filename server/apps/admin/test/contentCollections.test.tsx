@@ -58,7 +58,6 @@ function api(puts: Call[] = [], { collections = COLLECTIONS, tabs = TABS, handle
       puts.push(call);
       return { item: configItem('explore.collections', (call.body as { value: Collections }).value, v('collections-2')) };
     },
-    'GET /v1/admin/stats/live': () => ({}),
     ...handlers,
   });
 }

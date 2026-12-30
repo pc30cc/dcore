@@ -31,6 +31,9 @@ export const fa = {
   'user.tab.support': 'پشتیبانی',
   'user.support.empty': 'درخواست پشتیبانی ندارد.',
 
+  'nav.support.requests': 'درخواست‌ها',
+  'nav.support.settings': 'پاسخ‌های آماده و مهلت‌ها',
+
   // The inbox
   'support.title': 'پشتیبانی',
   'support.settings': 'تنظیمات',
@@ -101,7 +104,7 @@ export const fa = {
   'ticket.thread': 'گفتگو',
   'ticket.loadOlder': 'پیام‌های قدیمی‌تر',
   'ticket.author.person': 'کاربر',
-  'ticket.author.staffGone': 'مدیر پیشین',
+  'ticket.author.staffGone': 'همکار پیشین',
   'ticket.note': 'یادداشت داخلی',
   'ticket.composer.reply': 'پاسخ',
   'ticket.composer.note': 'یادداشت داخلی',
@@ -154,7 +157,7 @@ export const fa = {
   'ticket.error.closed': 'این درخواست بسته است. برای پاسخ، دوباره بازش کنید.',
   'ticket.error.purged': 'حساب این کاربر دیگر وجود ندارد.',
   'ticket.error.unknownTag': 'یکی از برچسب‌ها دیگر وجود ندارد یا خاموش است.',
-  'ticket.error.notAgent': 'این مدیر اجازه‌ی پاسخ به درخواست‌های پشتیبانی را ندارد.',
+  'ticket.error.notAgent': 'این همکار اجازه‌ی پاسخ به درخواست‌های پشتیبانی را ندارد.',
 
   // Settings
   'supportSettings.title': 'تنظیمات پشتیبانی',

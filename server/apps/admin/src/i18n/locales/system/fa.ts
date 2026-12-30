@@ -24,7 +24,7 @@ export const fa = {
 
   // Refusals of the role editor and the jobs page
   'roles.error.changed': 'کسی در این فاصله این نقش را تغییر داده است. نسخه‌ی تازه نمایش داده شد.',
-  'roles.error.own': 'این نقش را خودتان دارید؛ مدیر دیگری با دسترسی کافی باید آن را تغییر دهد.',
+  'roles.error.own': 'این نقش را خودتان دارید؛ همکار دیگری با دسترسی کافی باید آن را تغییر دهد.',
   'roles.error.ownerRole': 'نقش مالک تغییر نمی‌کند.',
   'roles.error.beyondRole': 'این نقش دسترسی‌هایی دارد که نقش‌های شما ندارند.',
   'roles.error.restricted': 'فقط مالک می‌تواند دسترسی‌های محدود را بدهد یا پس بگیرد.',
@@ -32,13 +32,13 @@ export const fa = {
   'roles.error.ownerGrant': '«همه‌چیز» فقط مخصوص نقش مالک است.',
   'roles.error.chatsAdminOnly': 'خواندن گفتگوهای کاربران فقط برای نقش مدیر است.',
   'roles.error.analystDashboards': 'نقش تحلیل‌گر فقط داشبوردها را می‌بیند.',
-  'roles.error.beyondHolders': 'مدیری که این نقش را دارد دسترسی‌هایی دارد که نقش‌های شما ندارند؛ نمی‌توانید از این نقش دسترسی پس بگیرید.',
+  'roles.error.beyondHolders': 'یکی از همکارهای این نقش دسترسی‌هایی دارد که نقش‌های شما ندارند؛ نمی‌توانید از این نقش دسترسی پس بگیرید.',
   'jobs.failed.notRetryable': 'این کارها دوباره اجرا نمی‌شوند؛ اجرای دیرهنگامشان ممکن است چیزی را که کاربران می‌بینند تکرار کند.',
   'jobs.task.notRunnable': 'این کار را نمی‌شود دستی شروع کرد.',
   'jobs.error.unknownJob': 'چنین صف یا کاری وجود ندارد.',
 
   // Navigation
-  'nav.roles': 'نقش‌ها',
+  'nav.roles': 'نقش‌ها و اجازه‌ها',
 
   // The editor's areas (the first part of a permission)
   'permissionArea.dashboard': 'داشبورد',
@@ -51,14 +51,14 @@ export const fa = {
   'permissionArea.campaigns': 'کمپین‌ها',
   'permissionArea.config': 'تنظیمات اپ',
   'permissionArea.support': 'پشتیبانی',
-  'permissionArea.admins': 'مدیران',
-  'permissionArea.audit': 'لاگ ممیزی',
+  'permissionArea.admins': 'همکارها',
+  'permissionArea.audit': 'کارهای همکارها',
   'permissionArea.system': 'کارها و سلامت سیستم',
   'permissionArea.auth': 'ورود',
 
   // `/system/roles`
-  'roles.holders': 'مدیران: {count}',
-  'roles.holders.none': 'هنوز مدیری ندارد',
+  'roles.holders': 'همکارها: {count}',
+  'roles.holders.none': 'هنوز کسی این نقش را ندارد',
   'roles.locked': 'قفل‌شده',
   'roles.yours': 'نقش شما',
   'roles.beyond': 'فراتر از دسترسی شما',
@@ -71,11 +71,11 @@ export const fa = {
   'roles.block.adminOnly': 'فقط نقش مدیر',
   'roles.block.dashboardsOnly': 'فقط داشبوردها',
   'roles.diff': '{added} اضافه، {removed} حذف',
-  'roles.signOut': 'با ذخیره، {count} مدیری که این نقش را دارند از همه‌جا خارج می‌شوند.',
-  'roles.signOutAny': 'با ذخیره، همه‌ی مدیرانی که این نقش را دارند از همه‌جا خارج می‌شوند.',
-  'roles.saved.signedOut': 'ذخیره شد. {count} مدیر از همه‌جا خارج شدند.',
+  'roles.signOut': 'با ذخیره، {count} همکار این نقش از همه‌جا خارج می‌شوند.',
+  'roles.signOutAny': 'با ذخیره، همه‌ی همکارهایی که این نقش را دارند از همه‌جا خارج می‌شوند.',
+  'roles.saved.signedOut': 'ذخیره شد. {count} همکار از همه‌جا خارج شدند.',
   'roles.saved.late': 'ذخیره شد. سرورهای دیگر تا یک دقیقه آن را می‌گیرند.',
-  'roles.saved.signOutLate': 'ذخیره شد، ولی خروج مدیرانِ این نقش انجام نشد؛ تا پایان نشستشان دسترسی دارند.',
+  'roles.saved.signOutLate': 'ذخیره شد، ولی خروج همکارهای این نقش انجام نشد؛ تا پایان نشستشان دسترسی دارند.',
 
   // `/system/jobs`: health
   'jobs.health.title': 'سلامت',
@@ -309,7 +309,7 @@ export const fa = {
   'jobs.partitions.empty': 'جدول پارتیشن‌بندی‌شده‌ای نیست.',
   'jobs.parent.messages': 'پیام‌ها',
   'jobs.parent.likes': 'لایک‌ها',
-  'jobs.parent.audit_log': 'لاگ ممیزی',
+  'jobs.parent.audit_log': 'کارهای همکارها',
   'jobs.partitions.period.week': 'هفتگی',
   'jobs.partitions.period.month': 'ماهانه',
   'jobs.partitions.col.period': 'دوره',
@@ -449,7 +449,7 @@ export const fa = {
   'jobs.alerts.mute.done': 'تا {when} بی\u200cصدا شد',
   'jobs.alerts.test': 'فرستادن پیام آزمایشی',
   'jobs.alerts.test.title': 'پیام آزمایشی فرستاده شود؟',
-  'jobs.alerts.test.body': 'یک پیام آزمایشی کوتاه به هر کانالی که تنظیم شده فرستاده می\u200cشود (هر مدیر حداکثر {count} بار در ساعت).',
+  'jobs.alerts.test.body': 'یک پیام آزمایشی کوتاه به هر کانالی که تنظیم شده فرستاده می\u200cشود (هر همکار حداکثر {count} بار در ساعت).',
   'jobs.alerts.test.sent': 'پیام آزمایشی فرستاده شد',
   'jobs.alerts.test.failed': 'نرسید به: {channels}',
 } satisfies Record<keyof typeof en, string>;

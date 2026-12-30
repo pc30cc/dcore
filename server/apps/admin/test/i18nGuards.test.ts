@@ -649,16 +649,16 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'control.', 'controls.filter.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
-  'evidence.from.', 'explore.kind.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
+  'evidence.from.', 'explore.kind.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
-  'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'productKind.', 'promptKind.', 'providers.source.',
+  'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.',
   'purchase.refund.', 'purchaseState.', 'reason.moderation.', 'reason.photo.', 'reason.text.', 'report.event.', 'reportContext.', 'reportReason.',
-  'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
+  'reportStatus.', 'reports.view.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.', 'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
   'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',
   'support.view.', 'supportCategory.', 'termMatch.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.',
-  'ticketClosed.', 'ticketStatus.', 'users.filter.', 'users.match.', 'walletItem.',
+  'ticketClosed.', 'ticketStatus.', 'today.health.', 'users.filter.', 'users.match.', 'walletItem.',
 ];
 
 describe('the locale files', () => {

@@ -244,7 +244,7 @@ describe('the app texts page', () => {
   it('reads in Persian', async () => {
     const api = textsApi({}, [text('app.chat_block_title', { default: '%1$s رو مسدود می‌کنی؟' })]);
     renderPanel('/content/i18n', api, { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'متن‌های اپ' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'نوشته‌های اپ' })).toBeTruthy();
     expect(api.of('GET /v1/admin/i18n')[0]?.query).toEqual({ locale: 'fa', limit: '50' });
     const [row] = await rows();
     expect(within(row!).getByText(wholeText('%1$s رو مسدود می‌کنی؟')).closest('[lang]')?.getAttribute('dir')).toBe('rtl');

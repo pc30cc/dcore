@@ -21,6 +21,14 @@ export function focusFirstTypingInput(event: Event): void {
   );
 }
 
+/** A dialog's first focus on the dialog itself: its title is read, and no button of it looks chosen (a sheet of links would light its first box). */
+export function focusContent(event: Event): void {
+  const content = event.currentTarget;
+  if (!(content instanceof HTMLElement)) return;
+  event.preventDefault();
+  content.focus();
+}
+
 function focusFirstOf(event: Event, selector: string): void {
   const input = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
   if (!input) return;

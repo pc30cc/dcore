@@ -259,9 +259,9 @@ describe('the roles page', () => {
 
   it('reads in Persian', async () => {
     renderPanel('/system/roles', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'نقش‌ها' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'نقش‌ها و اجازه‌ها' })).toBeTruthy();
     expect(await screen.findByText('قفل‌شده')).toBeTruthy();
-    expect(await screen.findAllByText('مدیران: ۲')).toHaveLength(2);
+    expect(await screen.findAllByText('همکارها: ۲')).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: /^ویرایش دسترسی‌های / })).toHaveLength(6);
   });
 });

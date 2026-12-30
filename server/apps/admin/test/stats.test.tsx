@@ -72,10 +72,12 @@ describe('the statistics page', () => {
     expect(await screen.findByRole('heading', { name: 'Statistics' })).toBeTruthy();
     await card('Moderators');
     await card('Revenue');
-    for (const call of api.calls.filter((c) => c.path !== '/v1/admin/stats/places')) {
+    // The figures of this moment are the menu's (what waits, whether all is well), not this page's.
+    const read = api.calls.filter((c) => c.path !== '/v1/admin/stats/live');
+    for (const call of read.filter((c) => c.path !== '/v1/admin/stats/places')) {
       expect(call.query, call.path).toMatchObject({ from: '2026-10-28', to: LAST_DAY });
     }
-    expect(new Set(api.calls.map((c) => c.path))).toEqual(
+    expect(new Set(read.map((c) => c.path))).toEqual(
       new Set(['daily', 'retention', 'funnel', 'places', 'revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals', 'moderation'].map((name) => `/v1/admin/stats/${name}`)),
     );
     // Active people, engagement, calls and providers: four daily reads of up to 8 metrics.
