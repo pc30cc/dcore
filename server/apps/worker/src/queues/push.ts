@@ -1,6 +1,6 @@
 import { pushTargetsOf } from '@app/db';
 import { idTime, notifyFlags, pushPayload, type PushPayload } from '@app/shared';
-import { chatKeys, countPendingLikes, pushId } from '@app/shared/server';
+import { chatKeys, countPendingLikes, messageAfterUnsent, pushId } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
@@ -33,7 +33,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   screen (`view:<uid>`, set by the app's read receipts), once they read
  *   past it on another device, once its sender took it back, or once the
  *   conversation ended. A push left out that way gives its `push:m:` window
- *   back, so the next message after the person looked away is pushed.
+ *   back, so the next message after the person looked away is pushed. Where
+ *   a later message waits unread behind one taken back, the push is about
+ *   that one, and shows no words: that message had no push of its own.
  * - Retries go only where the push did not go yet (the job records the
  *   devices FCM took it for and the ones whose list holds it), so a retry
  *   never alerts a phone twice. Whatever makes the last attempt fail (FCM,
@@ -141,8 +143,13 @@ function newer(a: string, b: string): boolean {
  * has not ended, the message was not taken back, the person does not have
  * the conversation on screen and has not read past the message. When it is
  * not due, the person's `push:m:` window of the conversation is given back.
+ * `about`: the message the push is about, a later one when the job's own was
+ * taken back.
  */
-async function messageStillDue(context: JobContext, data: Extract<PushJob, { type: 'message' }>): Promise<'due' | 'viewing' | 'read' | 'unsent' | 'ended'> {
+async function messageStillDue(
+  context: JobContext,
+  data: Extract<PushJob, { type: 'message' }>,
+): Promise<{ verdict: 'due' | 'viewing' | 'read' | 'unsent' | 'ended'; about: string }> {
   const { redis, services } = context;
   const c = chatKeys(services.keys);
   const replies = await redis
@@ -159,18 +166,21 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
   const viewing = replies[1]![1] as string | null;
   const [lo, hi] = replies[2]![1] as (string | null)[];
   const [readLo, readHi] = replies[3]![1] as (string | null)[];
+  const side = data.userId === lo ? 'lo' : data.userId === hi ? 'hi' : null;
+  const readUpTo = (side === 'lo' ? readLo : side === 'hi' ? readHi : null) ?? null;
+  let about = data.messageId;
   let verdict: 'due' | 'viewing' | 'read' | 'unsent' | 'ended' = 'due';
   if (ended) verdict = 'ended';
-  else if (replies[4]![1] === 1) verdict = 'unsent';
   else if (viewing === data.conversationId) verdict = 'viewing';
-  else {
-    const read = data.userId === lo ? readLo : data.userId === hi ? readHi : null;
-    if (read && !newer(data.messageId, read)) verdict = 'read';
-  }
+  else if (replies[4]![1] === 1) {
+    const later = side && (await messageAfterUnsent(redis, services.keys, { conversationId: data.conversationId, messageId: data.messageId, side, readUpTo }));
+    if (later) about = later;
+    else verdict = 'unsent';
+  } else if (readUpTo && !newer(data.messageId, readUpTo)) verdict = 'read';
   if (verdict === 'viewing' || verdict === 'read' || verdict === 'unsent') {
     await redis.del(c.messagePush(data.conversationId, data.userId)).catch((error: unknown) => context.log.warn({ err: error }, 'push: collapse window not given back'));
   }
-  return verdict;
+  return { verdict, about };
 }
 
 /** The job data's words a push would have shown: never kept with a job that failed for good. */
@@ -214,6 +224,7 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   if (noWay(ways)) return { outcome: 'skipped', reason: 'no_sender' };
 
   let total = 0;
+  let about = '';
   if (data.type === 'like') {
     // Read now, not when the like was made: the push says how many are waiting.
     total = (await countPendingLikes(context.redis, services.keys, data.userId)).total;
@@ -227,8 +238,9 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
       await job.moveToDelayed(Date.now() + wait, context.token);
       throw new DelayedError();
     }
-    const verdict = await messageStillDue(context, data);
-    if (verdict !== 'due') return { outcome: 'skipped', reason: verdict };
+    const still = await messageStillDue(context, data);
+    if (still.verdict !== 'due') return { outcome: 'skipped', reason: still.verdict };
+    about = still.about;
   }
 
   const target = await pushTargetsOf(services.pg, data.userId);
@@ -248,12 +260,12 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload('like', { total: String(Math.min(total, 9_999_999_999)) }, { text: likeText(locale, total, own) });
       case 'match':
         return pushPayload('match', { conversationId: data.conversationId }, { text: matchText(locale, previews, data.peerName, own) });
-      case 'message':
-        return pushPayload(
-          'message',
-          { conversationId: data.conversationId, messageId: data.messageId },
-          { text: messageText(locale, previews, data.senderName, data.preview, own, data.viewOnce === true) },
-        );
+      case 'message': {
+        // The job's words are its own message's: one that came later is told without any.
+        const plain = messageText(locale, previews, data.senderName, undefined, own);
+        const text = about === data.messageId ? messageText(locale, previews, data.senderName, data.preview, own, data.viewOnce === true) : plain;
+        return pushPayload('message', { conversationId: data.conversationId, messageId: about }, { text, plainBody: plain.body });
+      }
       case 'request':
         return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale, own) });
       case 'nudge':

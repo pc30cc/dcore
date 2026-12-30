@@ -262,9 +262,9 @@ describe.skipIf(!hasInfrastructure)('news without Google (PostgreSQL, Valkey, Bu
       expect((await ask(ben)).items[0]!.data['conversationId']).toBe(other.id);
     });
 
-    /** Every key of this suite with a digest of its value. */
+    /** Every key of this suite with a digest of its value, without what the server's own rounds move (queues, leases, how far the writers are). */
     async function snapshot(): Promise<Map<string, string>> {
-      const keys = (await h.redis.keys(`${h.prefix}*`)).filter((key) => !/:q:|bull|lease|gen:/.test(key));
+      const keys = (await h.redis.keys(`${h.prefix}*`)).filter((key) => !/:q:|bull|lease|gen:|:wb:[a-z]+:wm$/.test(key));
       const out = new Map<string, string>();
       for (const key of keys) out.set(key, (await h.redis.dumpBuffer(key))?.toString('base64') ?? '');
       return out;
@@ -309,6 +309,39 @@ describe.skipIf(!hasInfrastructure)('news without Google (PostgreSQL, Valkey, Bu
       expect((await ask(ben)).items.map((item) => item.data['messageId'])).toEqual([next]);
     });
 
+    it('is a message that came after the one taken back, in words that say nothing of that one', async () => {
+      const ava = await person('Ava');
+      const ben = await person('Ben', 'checks');
+      const { id } = await matchOf(h, ava.id, ben.id);
+      const only = async () => {
+        const { items } = await ask(ben);
+        expect(items).toHaveLength(1);
+        return items[0]!.data;
+      };
+      // The next message comes within the ten minutes that one push speaks for: no push of its own.
+      const regretted = await send(ava, id, { body: 'something regretted' });
+      await until(async () => (await listed(ben)) === 1);
+      await send(ava, id, { kind: 'unsend', refId: regretted });
+      const kept = await send(ava, id, { body: 'sorry, hello' });
+      expect(await only()).toMatchObject({ type: 'message', conversationId: id, messageId: kept, title: 'New message', body: 'You have a new message.', tag: `c:${id}` });
+
+      // With previews on the push held the regretted words: they are gone, the name stays.
+      const cleo = await person('Cleo', 'checks');
+      await db.sql.query('UPDATE users SET notify_flags = notify_flags | 32 WHERE id = $1', [cleo.id]);
+      const other = await matchOf(h, ava.id, cleo.id);
+      const words = await send(ava, other.id, { body: 'something regretted' });
+      await until(async () => (await listed(cleo)) === 1);
+      await send(ava, other.id, { kind: 'unsend', refId: words });
+      const next = await send(ava, other.id, { body: 'hello Cleo' });
+      const { items } = await ask(cleo);
+      expect(items.map((item) => item.data)).toEqual([expect.objectContaining({ messageId: next, title: 'Ava', body: 'Sent you a message.' })]);
+      expect(JSON.stringify(items)).not.toContain('regretted');
+
+      // That one taken back too, or read: nothing is left to tell.
+      await send(ava, other.id, { kind: 'unsend', refId: next });
+      expect((await ask(cleo)).items).toEqual([]);
+    });
+
     it('is no message the person read on another phone', async () => {
       const ava = await person('Ava');
       const ben = await person('Ben', 'checks');
@@ -339,8 +372,9 @@ describe.skipIf(!hasInfrastructure)('news without Google (PostgreSQL, Valkey, Bu
       const { id } = await matchOf(h, ava.id, ben.id);
       const callId = await ring(ava, id);
       await hangUp(ava, callId);
+      // Its own jobs are done: the ring they put by, if any, is out of the list again.
       await until(async () => ['stopped', 'cancelled'].includes((await h.redis.hget(callKeys(h.app.keys).call(callId), 'rp')) ?? ''));
-      await h.redis.del(h.app.keys.news(ben.deviceId));
+      await until(async () => !(await h.redis.hexists(h.app.keys.news(ben.deviceId), ringSlot(callId))));
       const late = pushPayload('call_incoming', { callId, conversationId: id, kind: 'audio', peerName: 'Ava', expiresAt: new Date(Date.now() + 40_000).toISOString() });
       await wait(ben, late, { id: ringPushIds(callId).ring, slot: ringSlot(callId) });
       expect(typesOf(await ask(ben))).not.toContain('call_incoming');
