@@ -3,28 +3,25 @@ package app.core.feature.auth
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -43,6 +40,8 @@ import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.Skeleton
 import app.core.feature.onboarding.StepError
 import app.core.feature.onboarding.formatDate
+import app.core.feature.profile.mainPhoto
+import app.core.feature.settings.PageIcons
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
@@ -54,6 +53,7 @@ import app.core.model.Entitlements
 import app.core.model.ModerationAction
 import app.core.model.ModerationHistory
 import app.core.model.ModerationKind
+import app.core.model.OwnProfile
 import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.model.ProfileReview
@@ -64,12 +64,24 @@ import app.core.store.Store
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.HelperLine
+import app.core.ui.components.IconTile
 import app.core.ui.components.PrimaryButton
+import app.core.ui.components.QuietAction
+import app.core.ui.components.QuietActions
+import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SettingsGroup
-import app.core.ui.components.TextAction
-import app.core.ui.components.TextActionKind
+import app.core.ui.components.SpotArt
 import app.core.ui.components.overhangingTarget
+import app.core.ui.components.spotHeight
+import app.core.ui.components.templateCard
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Space
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,11 +89,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 
 /** What the restricted, restore and review screens show and do. */
 data class AccountStateUi(
@@ -98,9 +105,13 @@ data class AccountStateUi(
     val problem: Problem? = null,
     val purgeAt: Instant? = null,
     val busy: Boolean = false,
+    /** A read is on its way: «دوباره ببین» waits for it. */
+    val checking: Boolean = false,
     val appealSent: Boolean = false,
     /** While the profile waits for its review: where it stands, with the team's message once they decided. */
     val review: ProfileReview? = null,
+    /** The reader's own profile, for their photo on the page and what is still missing in it. */
+    val profile: OwnProfile? = null,
 )
 
 /**
@@ -122,7 +133,7 @@ class AccountStateViewModel(private val api: ServerApi, private val gate: AuthGa
     }
 
     fun refresh() {
-        _state.update { it.copy(loading = it.status == AccountStatus.Unknown, error = null) }
+        _state.update { it.copy(loading = it.status == AccountStatus.Unknown, checking = true, error = null) }
         viewModelScope.launch {
             runCatchingUnlessCancelled {
                 val me = api.me().value
@@ -142,11 +153,13 @@ class AccountStateViewModel(private val api: ServerApi, private val gate: AuthGa
                 }
                 Triple(me, action, me.deletion?.purgeAt)
             }.onSuccess { (me, action, purgeAt) ->
-                _state.update { it.copy(loading = false, status = me.status, action = action, purgeAt = purgeAt, review = me.review) }
+                _state.update {
+                    it.copy(loading = false, checking = false, status = me.status, action = action, purgeAt = purgeAt, review = me.review, profile = me.profile ?: it.profile)
+                }
                 gate.accountChanged(AuthUser(me.id, me.status, me.onboardingStep))
                 if (action?.revokedAt != null) recheckLifted() else stopLiftedRechecks()
             }.onFailure { e ->
-                _state.update { it.copy(loading = false, error = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
+                _state.update { it.copy(loading = false, checking = false, error = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
                 // A failed read (the account's or its moderation history) keeps the round going: the next wait, the same cap.
                 if (_state.value.action?.revokedAt != null) recheckLifted()
             }
@@ -405,7 +418,6 @@ sealed interface AppealState {
  * again, and the footer; [reason], [until], [appeal], [renewing] and
  * [subscribed] are not shown then.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RestrictedPage(
     banned: Boolean,
@@ -430,6 +442,7 @@ fun RestrictedPage(
     subscribed: Boolean = renewing,
 ) {
     val t = AppTheme.template
+    val tints = t.tints
     val title = when {
         lifted -> R.string.restricted_lifted_title
         banned -> R.string.restricted_banned_title
@@ -440,119 +453,114 @@ fun RestrictedPage(
         banned -> R.string.restricted_body_banned
         else -> R.string.restricted_body
     }
-    AuthPage(
+    StatePage(
         title = brandString(title),
-        onBack = null,
-        hero = false,
-        titleTop = 0.dp,
-        actions = {
-            Row(horizontalArrangement = Arrangement.spacedBy(StateLayout.footerGap)) {
-                TextAction(brandString(R.string.action_sign_out), onSignOut, kind = TextActionKind.Neutral)
-                TextAction(brandString(R.string.settings_delete), onDelete, kind = TextActionKind.Destructive)
+        body = brandString(body),
+        wash = if (lifted) tints.mint else tints.rose,
+        middle = lifted,
+        picture = {
+            when {
+                lifted -> SpotArt(AppIcons.Shield, tints.mint, near = AppIcons.Heart, nearTint = tints.rose, far = AppIcons.Sparkle, farTint = tints.violet)
+                else -> SpotArt(
+                    if (banned) AppIcons.Lock else AppIcons.ShieldAlert,
+                    tints.rose,
+                    near = AppIcons.MessageSolid,
+                    nearTint = tints.violet,
+                    far = if (banned) AppIcons.Person else AppIcons.Clock,
+                    farTint = tints.sand,
+                    height = spotHeight() * StateLayout.SMALLER,
+                )
             }
         },
+        leaving = { LeavingRow(onSignOut, onDelete) },
     ) {
-        Sub(brandString(body))
         if (!lifted) {
             if (loading) {
-                Skeleton(Modifier.padding(top = StateLayout.cardTop).fillMaxWidth().height(StateLayout.skeleton))
+                Skeleton(Modifier.padding(top = StatePageLayout.overCard).fillMaxWidth().height(StateLayout.skeleton))
             } else if (reason != null || until != null) {
-                SettingsGroup(Modifier.padding(top = StateLayout.cardTop)) {
-                    if (reason != null) Fact(brandString(R.string.restricted_reason), reason, divider = false)
-                    if (until != null) Fact(brandString(R.string.restricted_until), until, divider = reason != null)
+                SettingsGroup(Modifier.padding(top = StatePageLayout.overCard)) {
+                    if (reason != null) FactRow(AppIcons.Quote, tints.rose, brandString(R.string.restricted_reason), reason, divider = false)
+                    if (until != null) FactRow(AppIcons.Clock, tints.sand, brandString(R.string.restricted_until), until, divider = reason != null)
                 }
             }
-        }
-        if (!lifted) when (appeal) {
-            AppealState.Open -> {
-                Text(
+            when (appeal) {
+                AppealState.Open -> AppealCard(appealText, onAppealText, onSend, busy)
+                AppealState.Sent -> TeamNote(
                     brandString(R.string.restricted_appeal_title),
-                    style = t.type.section,
-                    color = t.colors.text2,
-                    modifier = Modifier.padding(top = StateLayout.labelTop, bottom = StateLayout.labelBottom),
+                    brandString(R.string.restricted_appeal_open),
+                    AppIcons.CheckBold,
+                    tints.mint,
+                    Modifier.padding(top = StatePageLayout.betweenCards),
                 )
-                val field = remember { FocusRequester() }
-                AppTextArea(
-                    value = appealText,
-                    onValueChange = onAppealText,
-                    maxLength = APPEAL_MAX,
-                    placeholder = brandString(R.string.restricted_appeal_hint),
-                    enabled = !busy,
-                    modifier = Modifier.focusRequester(field),
+                is AppealState.Upheld -> TeamNote(
+                    brandString(R.string.restricted_appeal_upheld),
+                    appeal.decision.orEmpty(),
+                    AppIcons.Message,
+                    tints.sand,
+                    Modifier.padding(top = StatePageLayout.betweenCards),
                 )
-                // Nothing written yet: the button takes the person to the field.
-                PrimaryButton(
-                    brandString(R.string.restricted_appeal_send),
-                    { if (appealText.isBlank()) runCatching { field.requestFocus() } else onSend() },
-                    Modifier.padding(top = StateLayout.buttonTop),
-                    loading = busy,
-                )
+                AppealState.None -> Unit
             }
-            AppealState.Sent -> Line(brandString(R.string.restricted_appeal_open), Modifier.padding(top = StateLayout.labelTop))
-            is AppealState.Upheld -> {
-                Line(brandString(R.string.restricted_appeal_upheld), Modifier.padding(top = StateLayout.labelTop))
-                appeal.decision?.takeIf { it.isNotBlank() }?.let { Text(it, style = t.type.body, color = t.colors.text, modifier = Modifier.padding(top = StateLayout.decisionTop)) }
-            }
-            AppealState.None -> Unit
         }
         if (error != null) HelperLine(error, Modifier.padding(top = StateLayout.errorTop), error = true)
-        // A read that failed, nothing read yet, or a lift the account has not
-        // caught up with: asked again from here, not only on the way back to the app.
-        if (lifted || error != null || (!loading && reason == null)) {
-            TextAction(
-                brandString(R.string.action_try_again),
-                onRetry,
-                Modifier.padding(top = if (lifted && error == null) StateLayout.liftedRetryTop else StateLayout.retryTop),
-            )
-        }
-        // Support stays open to a suspended or banned account: a question, or what the appeal cannot say.
-        if (onSupport != null && !lifted) {
-            TextAction(brandString(R.string.restricted_contact_support), onSupport, Modifier.padding(top = StateLayout.retryTop))
-        }
-        if (renewing && !lifted) {
-            FlowRow(
-                Modifier.padding(top = StateLayout.billingTop),
-                horizontalArrangement = Arrangement.spacedBy(StateLayout.manageGap),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(brandString(R.string.restricted_billing), style = t.type.bodySm, color = t.colors.text2)
-                Text(brandString(R.string.manage_subscription), style = t.type.link, color = t.colors.primary, modifier = Modifier.overhangingTarget(onManage))
+        QuietActions(Modifier.padding(top = StateLayout.actionsTop)) {
+            // A read that failed, nothing read yet, or a lift the account has not
+            // caught up with: asked again from here, not only on the way back to the app.
+            if (lifted || error != null || (!loading && reason == null)) {
+                QuietAction(brandString(R.string.action_try_again), onRetry, icon = AppIcons.Rotate)
             }
+            // Support stays open to a suspended or banned account: a question, or what the appeal cannot say.
+            if (onSupport != null && !lifted) QuietAction(brandString(R.string.restricted_contact_support), onSupport, icon = AppIcons.Message)
         }
-        if ((subscribed || renewing) && !lifted) {
-            Text(
-                brandString(R.string.restricted_refund),
-                style = t.type.bodySm,
-                color = t.colors.text2,
-                modifier = Modifier.padding(top = if (renewing) StateLayout.refundTop else StateLayout.billingTop),
-            )
-        }
+        if ((subscribed || renewing) && !lifted) PlanDuringThis(renewing, onManage)
     }
 }
 
-/** The line under a title: `--type-body-sm`, `--text-2`. */
+/** The appeal: the reader's own words and the button that sends them. With nothing written yet the button takes them to the field. */
 @Composable
-internal fun Sub(text: String, modifier: Modifier = Modifier) {
+private fun AppealCard(text: String, onText: (String) -> Unit, onSend: () -> Unit, busy: Boolean) {
     val t = AppTheme.template
-    Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = modifier.padding(top = StateLayout.subTop))
+    val shape = RoundedCornerShape(t.radii.card)
+    val field = remember { FocusRequester() }
+    Column(Modifier.padding(top = StatePageLayout.betweenCards).fillMaxWidth().templateCard(shape).padding(Space.lg)) {
+        Text(brandString(R.string.restricted_appeal_title), style = t.type.h3, color = t.colors.text, modifier = Modifier.padding(bottom = StateLayout.labelBottom))
+        AppTextArea(
+            value = text,
+            onValueChange = onText,
+            maxLength = APPEAL_MAX,
+            placeholder = brandString(R.string.restricted_appeal_hint),
+            enabled = !busy,
+            modifier = Modifier.focusRequester(field),
+        )
+        PrimaryButton(
+            brandString(R.string.restricted_appeal_send),
+            { if (text.isBlank()) runCatching { field.requestFocus() } else onSend() },
+            Modifier.padding(top = StateLayout.buttonTop),
+            loading = busy,
+            medium = true,
+        )
+    }
 }
 
-/** A quiet line on a state screen (`--type-body-sm`, `--text-2`). */
+/** What the restriction means for a plan bought in this store: that it still renews, with its store page, and how to ask for the money back. */
 @Composable
-private fun Line(text: String, modifier: Modifier = Modifier) {
+private fun PlanDuringThis(renewing: Boolean, onManage: () -> Unit) {
     val t = AppTheme.template
-    Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = modifier)
-}
-
-/** One fact in the card: its label (`--type-section`, `--text-3`) over its value (`--type-body-strong`). */
-@Composable
-private fun Fact(label: String, value: String, divider: Boolean) {
-    val t = AppTheme.template
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
-        if (divider) HorizontalDivider(thickness = 1.dp, color = t.colors.line)
-        Column(Modifier.padding(vertical = StateLayout.factPad)) {
-            Text(label, style = t.type.section, color = t.colors.text3, modifier = Modifier.padding(bottom = 2.dp))
-            Text(value, style = t.type.bodyStrong, color = t.colors.text)
+    SettingsGroup(Modifier.padding(top = StateLayout.actionsTop)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = StatePageLayout.factPad), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            IconTile(AppIcons.Crown, t.tints.sand, size = StatePageLayout.factIcon)
+            Column(Modifier.weight(1f)) {
+                if (renewing) {
+                    Text(brandString(R.string.restricted_billing), style = t.type.bodyStrong, color = t.colors.text)
+                    Text(
+                        brandString(R.string.manage_subscription),
+                        style = t.type.link,
+                        color = t.colors.primary,
+                        modifier = Modifier.padding(top = StateLayout.linkTop, bottom = StateLayout.linkBottom).overhangingTarget(onManage),
+                    )
+                }
+                Text(brandString(R.string.restricted_refund), style = t.type.bodySm, color = t.colors.text2)
+            }
         }
     }
 }
@@ -588,31 +596,65 @@ fun RestoreRoute() {
     val model = accountModel()
     val state by model.state.collectAsStateWithLifecycle()
     val language = screenLanguage()
+    val clock = LocalAppGraph.current.clock
     val purgeAt = state.purgeAt ?: state.problem?.restorableUntil
-    val askSignOut = rememberSignOut(model::signOut)
-    AuthPage(
+    RestorePage(
+        until = purgeAt?.let { formatDate(it.atZone(ZoneId.systemDefault()).toLocalDate(), language) },
+        daysLeft = purgeAt?.let { at -> remember(at) { daysUntil(at, clock.now()) } },
+        busy = state.busy,
+        error = stepErrorTextLocal(state.error),
+        onRestore = model::restore,
+        onSignOut = rememberSignOut(model::signOut),
+    )
+}
+
+/** The days left before [at], the one that has begun counted whole. */
+internal fun daysUntil(at: Instant, now: Instant): Int {
+    val left = java.time.Duration.between(now, at)
+    if (left.isNegative) return 0
+    return ((left.seconds + DAY_SECONDS - 1) / DAY_SECONDS).toInt()
+}
+
+private const val DAY_SECONDS = 24 * 60 * 60L
+
+/**
+ * The page of an account on its way out, drawn from its parts: the days left
+ * as a ring that is running out ([daysLeft]; a drawn picture while they are
+ * not known), the last day everything can come back ([until]), and the
+ * button that brings it back.
+ */
+@Composable
+fun RestorePage(until: String?, daysLeft: Int?, busy: Boolean, error: String?, onRestore: () -> Unit, onSignOut: () -> Unit) {
+    val tints = AppTheme.template.tints
+    StatePage(
         title = brandString(R.string.restore_title),
-        onBack = null,
-        hero = false,
-        titleTop = 0.dp,
-        actions = {
-            PrimaryButton(brandString(R.string.restore_action), onClick = model::restore, loading = state.busy)
-            TextAction(brandString(R.string.action_sign_out), askSignOut, kind = TextActionKind.Neutral, modifier = Modifier.padding(top = StateLayout.actionGap))
+        body = until?.let { brandString(R.string.restore_body_date, it) } ?: brandString(R.string.restore_body),
+        middle = true,
+        picture = {
+            if (daysLeft != null) {
+                DaysRing(daysLeft, of = DeleteAccountModel.GRACE_DAYS.toInt(), label = brandPlural(R.plurals.restore_days_left, daysLeft))
+            } else {
+                SpotArt(AppIcons.Rotate, tints.violet, near = AppIcons.Heart, nearTint = tints.rose, far = AppIcons.Clock, farTint = tints.sand)
+            }
         },
+        action = { PrimaryButton(brandString(R.string.restore_action), onClick = onRestore, loading = busy) },
+        leaving = { LeavingRow(onSignOut, onDelete = null) },
     ) {
-        Sub(purgeAt?.let { brandString(R.string.restore_body_date, formatDate(it.atZone(ZoneId.systemDefault()).toLocalDate(), language)) } ?: brandString(R.string.restore_body))
-        stepErrorTextLocal(state.error)?.let { HelperLine(it, Modifier.padding(top = StateLayout.errorTop), error = true) }
+        if (error != null) HelperLine(error, Modifier.padding(top = StateLayout.errorTop), error = true)
     }
 }
 
 /**
  * Sign-up is done; new profiles are looked at before they are shown. While
- * it waits: one line and «دوباره ببین». When the team asked for changes:
- * their message, «ویرایش پروفایل» and «برای بررسی بفرست». When it was not
- * accepted: the reason. Read again whenever the app comes back, and moved
- * at once by the team's decision while in front; signing out and deleting
- * the account stay at the bottom in every state, and «پیام به پشتیبانی»
- * ([onSupport]) under the review's words, to ask about it.
+ * it waits: the reader's own photo in a ring that turns, what happens now in
+ * three steps, their profile to make fuller meanwhile, and «دوباره ببین»,
+ * which says so when nothing has changed yet. When the team asked for
+ * changes: their message, «ویرایش پروفایل», and once they have been to the
+ * editor «برای بررسی بفرست». When it was not accepted: the reason. Read
+ * again whenever the app comes back, and moved at once by the team's
+ * decision while in front; signing out and deleting the account stay at the
+ * bottom in every state, and «پیام به پشتیبانی» ([onSupport]) is always
+ * there, to ask about it.
  */
 @Composable
 fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) {
@@ -620,25 +662,45 @@ fun ReviewRoute(onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, onSupport: (
     val state by model.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
     val askSignOut = rememberSignOut(model::signOut)
+    // The changes are made in the editor: back from it, sending them is the next thing to do.
+    var edited by rememberSaveable(state.review?.decidedAt) { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    var asked by remember { mutableStateOf(false) }
+    val still = brandString(R.string.review_still)
+    LaunchedEffect(asked, state.checking) {
+        if (!asked || state.checking) return@LaunchedEffect
+        asked = false
+        if (state.error == null && (state.review == null || state.review?.state == ReviewState.Waiting)) snackbar.showSnackbar(still)
+    }
     ReviewPage(
         review = state.review,
         loading = state.loading,
         busy = state.busy,
         error = stepErrorTextLocal(state.error),
-        onCheck = model::refresh,
-        onEdit = onEdit,
+        onCheck = {
+            model.refresh()
+            asked = true
+        },
+        onEdit = {
+            edited = true
+            onEdit()
+        },
         onResubmit = model::resubmit,
         onSignOut = askSignOut,
         onDelete = onDelete,
         onSupport = onSupport,
+        profile = state.profile,
+        checking = state.checking,
+        edited = edited,
+        snackbar = snackbar,
     )
 }
 
 /**
  * The review screen drawn from its parts: see [ReviewRoute]. Before the
  * first answer ([review] null while [loading]) it cannot tell which of the
- * three it is, so its line waits as a shape; with no review in the answer
- * (an older server) it reads as waiting.
+ * three it is, so its line and its card wait as shapes; with no review in
+ * the answer (an older server) it reads as waiting.
  */
 @Composable
 fun ReviewPage(
@@ -652,85 +714,109 @@ fun ReviewPage(
     onSignOut: () -> Unit,
     onDelete: () -> Unit,
     onSupport: (() -> Unit)? = null,
+    /** The reader's own profile: its photo is the page's picture, and how full it is decides what is offered meanwhile. */
+    profile: OwnProfile? = null,
+    /** A read the person asked for is on its way. */
+    checking: Boolean = false,
+    /** They have been to the editor since the team asked for changes. */
+    edited: Boolean = false,
+    snackbar: SnackbarHostState? = null,
 ) {
+    val tints = AppTheme.template.tints
     val state = review?.state
     val message = review?.message?.takeIf { it.isNotBlank() }
     val unread = review == null && loading
-    val title = when (state) {
-        ReviewState.NeedsChanges -> R.string.review_changes_title
-        ReviewState.Rejected -> R.string.review_rejected_title
-        else -> R.string.review_title
-    }
-    val body = when (state) {
-        ReviewState.NeedsChanges -> R.string.review_changes_body
-        ReviewState.Rejected -> R.string.review_rejected_body
-        else -> R.string.review_body
-    }
-    AuthPage(
-        title = brandString(title),
-        onBack = null,
-        hero = false,
-        titleTop = 0.dp,
+    val waiting = state != ReviewState.NeedsChanges && state != ReviewState.Rejected
+    val fuller = profile != null && profile.completeness < WHOLE
+    StatePage(
+        title = brandString(
+            when (state) {
+                ReviewState.NeedsChanges -> R.string.review_changes_title
+                ReviewState.Rejected -> R.string.review_rejected_title
+                else -> R.string.review_title
+            },
+        ),
+        body = if (unread) {
+            null
+        } else {
+            brandString(
+                when (state) {
+                    ReviewState.NeedsChanges -> R.string.review_changes_body
+                    ReviewState.Rejected -> R.string.review_rejected_body
+                    else -> R.string.review_body
+                },
+            )
+        },
+        wash = when (state) {
+            ReviewState.NeedsChanges -> tints.sand
+            ReviewState.Rejected -> tints.rose
+            else -> tints.violet
+        },
         // The team's decision can arrive while the screen is open: its new title is announced.
         liveTitle = true,
-        actions = {
-            val primary = when {
-                state == ReviewState.NeedsChanges -> {
-                    PrimaryButton(brandString(R.string.review_resubmit), onClick = onResubmit, loading = busy)
-                    true
-                }
-                state == ReviewState.Rejected || unread -> false
-                else -> {
-                    PrimaryButton(brandString(R.string.review_check), onClick = onCheck, loading = loading)
-                    true
-                }
-            }
-            Row(
-                Modifier.padding(top = if (primary) StateLayout.actionGap else 0.dp),
-                horizontalArrangement = Arrangement.spacedBy(StateLayout.footerGap),
-            ) {
-                TextAction(brandString(R.string.action_sign_out), onSignOut, kind = TextActionKind.Neutral)
-                TextAction(brandString(R.string.settings_delete), onDelete, kind = TextActionKind.Destructive)
+        snackbar = snackbar,
+        picture = {
+            when (state) {
+                ReviewState.NeedsChanges -> StatePortrait(profile?.mainPhoto, AppIcons.Pencil, tints.sand, turning = false)
+                ReviewState.Rejected -> StatePortrait(profile?.mainPhoto, AppIcons.CloseBold, tints.rose, turning = false)
+                else -> StatePortrait(profile?.mainPhoto, AppIcons.Clock, tints.violet, turning = true)
             }
         },
+        action = when {
+            unread -> null
+            state == ReviewState.NeedsChanges -> {
+                {
+                    // One thing to do at a time: the changes first, then sending them. The other stays within reach.
+                    if (edited) {
+                        PrimaryButton(brandString(R.string.review_resubmit), onClick = onResubmit, loading = busy)
+                        SecondaryButton(brandString(R.string.me_edit), onEdit, Modifier.padding(top = StateLayout.betweenButtons))
+                    } else {
+                        PrimaryButton(brandString(R.string.me_edit), onClick = onEdit)
+                        SecondaryButton(brandString(R.string.review_resubmit), onResubmit, Modifier.padding(top = StateLayout.betweenButtons), enabled = !busy)
+                    }
+                }
+            }
+            state == ReviewState.Rejected -> onSupport?.let { support -> { PrimaryButton(brandString(R.string.restricted_contact_support), onClick = support) } }
+            fuller -> {
+                { PrimaryButton(brandString(R.string.review_fuller), onClick = onEdit) }
+            }
+            else -> {
+                { PrimaryButton(brandString(R.string.review_check), onClick = onCheck, loading = checking || loading) }
+            }
+        },
+        leaving = { LeavingRow(onSignOut, onDelete) },
     ) {
-        if (unread) {
-            Skeleton(Modifier.padding(top = StateLayout.subTop).fillMaxWidth().height(StateLayout.lineSkeleton))
-        } else {
-            Sub(brandString(body))
-        }
-        val label = when (state) {
-            ReviewState.NeedsChanges -> R.string.review_changes_label
-            ReviewState.Rejected -> R.string.restricted_reason
-            else -> null
-        }
-        if (label != null && message != null) {
-            SettingsGroup(Modifier.padding(top = StateLayout.cardTop)) { Fact(brandString(label), message, divider = false) }
-        }
-        if (state == ReviewState.NeedsChanges) {
-            // A link under the message, its touch target reaching over the space around it.
-            Text(
-                brandString(R.string.me_edit),
-                style = AppTheme.template.type.link,
-                color = AppTheme.template.colors.primary,
-                modifier = Modifier.padding(top = StateLayout.linkTop).overhangingTarget(onEdit),
+        when {
+            unread -> Skeleton(Modifier.padding(top = StatePageLayout.overCard).fillMaxWidth().height(StateLayout.stepsWait))
+            waiting -> StepsCard(reviewSteps(), Modifier.padding(top = StatePageLayout.overCard))
+            message != null -> TeamNote(
+                brandString(if (state == ReviewState.NeedsChanges) R.string.review_changes_label else R.string.restricted_reason),
+                message,
+                if (state == ReviewState.NeedsChanges) AppIcons.Quote else AppIcons.ShieldAlert,
+                if (state == ReviewState.NeedsChanges) tints.sand else tints.rose,
+                Modifier.padding(top = StatePageLayout.overCard),
             )
         }
         if (error != null) HelperLine(error, Modifier.padding(top = StateLayout.errorTop), error = true)
-        // Waiting, asked for changes or not accepted: the person can ask the team why, in the app.
-        // A link like the edit one (flush with the text above), clear of the edit link's touch target.
-        if (onSupport != null && !unread) {
-            Text(
-                brandString(R.string.restricted_contact_support),
-                style = AppTheme.template.type.link,
-                color = AppTheme.template.colors.primary,
-                modifier = Modifier
-                    .padding(top = if (state == ReviewState.NeedsChanges) StateLayout.linkAfterLink else StateLayout.linkTop)
-                    .overhangingTarget(onSupport),
-            )
+        if (!unread) {
+            QuietActions(Modifier.padding(top = StateLayout.actionsTop)) {
+                if (waiting && fuller) QuietAction(brandString(R.string.review_check), onCheck, icon = AppIcons.Rotate, enabled = !checking && !loading)
+                if (onSupport != null && state != ReviewState.Rejected) QuietAction(brandString(R.string.restricted_contact_support), onSupport, icon = AppIcons.Message)
+            }
         }
     }
 }
+
+/** What happens to a new profile, and where it is now. */
+@Composable
+private fun reviewSteps(): List<StateStep> = listOf(
+    StateStep(AppIcons.Check, brandString(R.string.review_step_sent), stands = StepStands.Done),
+    StateStep(AppIcons.Eye, brandString(R.string.review_step_look), brandString(R.string.review_step_look_line), StepStands.Now),
+    StateStep(AppIcons.Discover, brandString(R.string.review_step_open), brandString(R.string.review_step_open_line)),
+)
+
+/** A profile with nothing left to add. */
+private const val WHOLE = 100
 
 /** Where the web deletion page is: the panel's (`/v1/config`), else the build's brand; null when neither names one. */
 internal fun deletionUrl(config: Config?): String? =
@@ -765,25 +851,16 @@ fun MaintenanceScreen(message: String?, deleteUrl: String?) {
 /** The maintenance screen drawn from its parts: see [MaintenanceScreen]. No [onDelete], no deletion link. */
 @Composable
 fun MaintenancePage(message: String?, checking: Boolean, onRetry: () -> Unit, onDelete: (() -> Unit)?) {
-    AuthPage(
+    val tints = AppTheme.template.tints
+    StatePage(
         title = brandString(R.string.maintenance_title),
-        onBack = null,
-        hero = false,
-        titleTop = 0.dp,
-        actions = {
-            PrimaryButton(brandString(R.string.action_try_again), loading = checking, onClick = onRetry)
-            if (onDelete != null) {
-                TextAction(
-                    brandString(R.string.settings_delete),
-                    onDelete,
-                    Modifier.padding(top = StateLayout.actionGap),
-                    kind = TextActionKind.Destructive,
-                )
-            }
-        },
-    ) {
-        Sub(message?.takeIf { it.isNotBlank() } ?: brandString(R.string.maintenance_body))
-    }
+        body = message?.takeIf { it.isNotBlank() } ?: brandString(R.string.maintenance_body),
+        wash = tints.sand,
+        middle = true,
+        picture = { SpotArt(PageIcons.Tools, tints.sand, near = AppIcons.Sparkle, nearTint = tints.violet, far = AppIcons.Heart, farTint = tints.rose) },
+        action = { PrimaryButton(brandString(R.string.action_try_again), loading = checking, onClick = onRetry) },
+        leaving = onDelete?.let { delete -> { LeavingRow(onSignOut = null, onDelete = delete) } },
+    )
 }
 
 @Composable
@@ -795,28 +872,19 @@ private fun stepErrorTextLocal(error: StepError?): String? = when (error) {
 
 /** The state screens on the design's phone (dp). */
 private object StateLayout {
-    val subTop: Dp = 6.dp
-    val cardTop: Dp = 22.dp
-    val factPad: Dp = 12.dp
+    /** The picture of a page that has much to say under it. */
+    const val SMALLER = 0.78f
     val skeleton: Dp = 120.dp
-    /** The line under the title while it is not known yet (`--type-body-sm`, two lines). */
-    val lineSkeleton: Dp = 36.dp
-    val labelTop: Dp = 24.dp
-    val labelBottom: Dp = 8.dp
-    val buttonTop: Dp = 14.dp
-    val billingTop: Dp = 18.dp
-    val footerGap: Dp = 8.dp
-    val actionGap: Dp = 4.dp
-    val decisionTop: Dp = 4.dp
-    val errorTop: Dp = 10.dp
-    val retryTop: Dp = 4.dp
-    val liftedRetryTop: Dp = 14.dp
-    val manageGap: Dp = 6.dp
 
-    /** The refund line under the renewal line. */
-    val refundTop: Dp = 8.dp
-    /** A link under a card (its 48 dp target overhangs this gap). */
-    val linkTop: Dp = 18.dp
-    /** A link under another link: their 48 dp touch targets do not overlap. */
-    val linkAfterLink: Dp = 28.dp
+    /** The three steps' card while it is not known whether they are shown. */
+    val stepsWait: Dp = 212.dp
+    val labelBottom: Dp = 10.dp
+    val buttonTop: Dp = 12.dp
+    val betweenButtons: Dp = 8.dp
+    val errorTop: Dp = 12.dp
+    val actionsTop: Dp = 12.dp
+
+    /** The link under the renewal line (its 48 dp target overhangs these). */
+    val linkTop: Dp = 6.dp
+    val linkBottom: Dp = 10.dp
 }
