@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => resetToastsForTests());
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -140,6 +141,23 @@ describe('the history', () => {
     expect(glows('13')).toBe(false);
     // And the older one is not offered again.
     expect(buttonsOf('13')).toEqual(['Look at Video calls']);
+  });
+
+  it('keeps what a refusal says until it is gone from the screen', async () => {
+    // jsdom plays no motion: a dialog that closes is told it has one to play, as in a browser.
+    const styles = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => Object.defineProperty(styles(node, pseudo), 'animationName', { get: () => (node.getAttribute('data-state') === 'closed' ? 'exit' : 'enter') }));
+    const api = historyApi([changeOf('13', [partOf('calls.video')])], {
+      'POST /v1/admin/changes/13/undo': () => problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'calls.video', admin: 'Sam', at: ago(MINUTE) } }),
+    });
+    renderPanel('/control/changes', api);
+    await there();
+    fireEvent.click(inLine('13').getByRole('button', { name: 'Take back: Video calls' }));
+    const dialog = await screen.findByRole('dialog', { name: 'This cannot simply be taken back' });
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => expect(dialog.getAttribute('data-state')).toBe('closed'));
+    expect(dialog.isConnected).toBe(true);
+    expect(within(dialog).getByText(wholeText('Sam changed it again today at 5:29 PM. Taking it back would undo that too, so have a look first.'))).toBeTruthy();
   });
 
   it('asks before something is closed for everybody again, and for how long', async () => {

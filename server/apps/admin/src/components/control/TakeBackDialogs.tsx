@@ -1,4 +1,5 @@
 import { ownValue, type ControlId } from '@app/shared';
+import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -14,6 +15,9 @@ export function TakeBackDialogs({ takeBack, onLook }: { takeBack: TakeBack; onLo
   const { t, locale } = useI18n();
   const { asked, refused, busy, confirm, dismiss } = takeBack;
   const nowMs = useNow(asked !== null);
+  // The words stay while the dialog leaves the screen.
+  const [said, setSaid] = useState(refused);
+  if (refused && refused !== said) setSaid(refused);
   const ends = asked?.change.parts.find((part) => asked.ids.includes(part.id) && part.before !== null && part.before !== ownValue(part.id));
   return (
     <>
@@ -31,7 +35,7 @@ export function TakeBackDialogs({ takeBack, onLook }: { takeBack: TakeBack; onLo
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('changes.refused')}</DialogTitle>
-            <DialogDescription>{refused && <Worded text={refusedWords(refused.failure)} />}</DialogDescription>
+            <DialogDescription>{said && <Worded text={refusedWords(said.failure)} />}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={dismiss}>
