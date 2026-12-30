@@ -13,6 +13,7 @@ import {
   type AdminTicketMessagesPage,
   type AdminTicketPage,
   type AdminTicketReplyResult,
+  type AdminTicketStartResult,
   type AdminTicketSummary,
   type AdminTicketUpdateResult,
   type AdminTicketView,
@@ -158,7 +159,21 @@ export function useUserTickets(publicId: string) {
   return useUserPages<AdminTicketSummary>(publicId, 'tickets', `/v1/admin/users/${publicId}/tickets`);
 }
 
+/** A person's newest request that is not closed: the talk to go on with, rather than a second one; null when there is none. */
+export async function openTicketOf(publicId: string): Promise<AdminTicketSummary | null> {
+  const page = await apiRequest<AdminTicketPage>(`/v1/admin/users/${publicId}/tickets`);
+  return page.items.find((ticket) => ticket.status !== 'closed') ?? null;
+}
+
 // ─── Writes ─────────────────────────────────────────────────────────────────
+
+/** The team writes to a person first: a request that begins with this message. The same `clientId` again answers the request it opened. */
+export async function startTicket(publicId: string, body: { body: string; clientId: string }): Promise<AdminTicketStartResult> {
+  const result = await apiRequest<AdminTicketStartResult>(`/v1/admin/users/${publicId}/tickets`, { method: 'POST', body });
+  void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+  void queryClient.invalidateQueries({ queryKey: ['user', publicId, 'tickets'] });
+  return result;
+}
 
 export interface TicketSend {
   body: string;

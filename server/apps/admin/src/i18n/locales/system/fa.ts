@@ -252,6 +252,10 @@ export const fa = {
   'jobs.task.iap.revoke': 'لغو دسترسی خرید',
   'jobs.task.iap.sub-end': 'پایان اشتراک',
   'jobs.task.iap.rtdn': 'اعلان گوگل‌پلی',
+  'jobs.task.account.gift-group': 'دادن هدیه‌ی گروهی',
+  'jobs.task.account.gift-sweep': 'پیگیری هدیه‌ی گروهی',
+  'jobs.summary.account.gift-sweep.queued': 'دوباره به راه افتاد',
+  'jobs.summary.account.gift-sweep.forgotten': 'نام‌های قدیمی پاک‌شده',
 
   // A run's figures: the task's words for its summary's keys.
   'jobs.summary.later': '{duration} بعد',

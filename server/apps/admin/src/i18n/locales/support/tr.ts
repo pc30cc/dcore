@@ -13,6 +13,8 @@ export const tr = {
   'auditAction.ticket.reply': 'Talep yanıtlandı',
   'auditAction.ticket.note': 'İç not eklendi',
   'auditAction.ticket.update': 'Talep değişti',
+  'auditAction.ticket.start': 'Bir kişiye ilk mesaj',
+  'ticket.error.open': 'Bu kişiyle zaten açık bir görüşmeniz var. Oradan yazın.',
   'auditAction.support_reply.create': 'Hazır yanıt eklendi',
   'auditAction.support_reply.update': 'Hazır yanıt değişti',
   'auditAction.support_reply.delete': 'Hazır yanıt silindi',
@@ -28,7 +30,6 @@ export const tr = {
 
   'appConfig.retention.supportClosed': 'Kapalı destek talepleri',
 
-  'user.tab.support': 'Destek',
   'user.support.empty': 'Destek talebi yok.',
 
   'nav.support.requests': 'İstekler',
@@ -125,6 +126,8 @@ export const tr = {
   'ticket.savedReplies.searchShort': 'Hazır yanıtlarda ara',
   'ticket.savedReplies.empty': 'Henüz hazır yanıt yok.',
   'ticket.savedReplies.none': 'Eşleşen hazır yanıt yok.',
+  'ticket.savedReplies.all': 'Tüm yanıtlar',
+  'ticket.savedReplies.make': 'Hazır yanıt oluştur',
   'ticket.savedReplies.fallback': 'Bu yanıt {language} yazılmamış; {inserted} metin eklendi.',
   'ticket.closedNotice': 'Bu talep kapalı.',
   'ticket.purgedNotice': 'Kişinin hesabı silindi; yanıtlar ona ulaşmaz.',

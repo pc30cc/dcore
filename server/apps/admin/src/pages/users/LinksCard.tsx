@@ -15,22 +15,22 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
+import { Fact, Facts } from './Facts';
 import { SectionCard } from './SectionCard';
 
 /**
  * A person's profile links on their page, as stored (whatever the app's
- * switches show): each opens in a new tab, its address built from the
- * stored value only. A holder of `users.edit` clears both with the reason
- * (the audit row keeps which were set, never the values).
+ * switches show), once they have one: each opens in a new tab, its address
+ * built from the stored value only. A holder of `users.edit` clears both
+ * with the reason (the audit row keeps which were set, never the values).
  */
 export function LinksCard({ user }: { user: AdminUserDetail }) {
   const { t } = useI18n();
   const { me } = useSession();
   const [clearing, setClearing] = useState(false);
   const links = user.profile?.links;
-  if (!links) return null;
-  const any = links.instagram !== null || links.spotify !== null;
-  const canClear = can(me, 'users.edit') && any && user.status !== 'deleted';
+  if (!links || (links.instagram === null && links.spotify === null)) return null;
+  const canClear = can(me, 'users.edit') && user.status !== 'deleted';
 
   return (
     <SectionCard
@@ -46,10 +46,18 @@ export function LinksCard({ user }: { user: AdminUserDetail }) {
         )
       }
     >
-      <dl className="grid px-5 py-2 text-sm">
-        <Row label={t('appConfig.profileLinks.instagram')}>{links.instagram === null ? t('common.none') : <External href={instagramUrl(links.instagram)}>{`@${links.instagram}`}</External>}</Row>
-        <Row label={t('appConfig.profileLinks.spotify')}>{links.spotify === null ? t('common.none') : <External href={spotifyUrl(links.spotify)}>{links.spotify}</External>}</Row>
-      </dl>
+      <Facts>
+        {links.instagram !== null && (
+          <Fact label={t('appConfig.profileLinks.instagram')}>
+            <External href={instagramUrl(links.instagram)}>{`@${links.instagram}`}</External>
+          </Fact>
+        )}
+        {links.spotify !== null && (
+          <Fact label={t('appConfig.profileLinks.spotify')}>
+            <External href={spotifyUrl(links.spotify)}>{links.spotify}</External>
+          </Fact>
+        )}
+      </Facts>
       {clearing && <ClearLinksDialog user={user} onClose={() => setClearing(false)} />}
     </SectionCard>
   );
@@ -57,18 +65,9 @@ export function LinksCard({ user }: { user: AdminUserDetail }) {
 
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" dir="ltr" className="break-all font-mono text-xs text-primary underline-offset-4 hover:underline">
+    <a href={href} target="_blank" rel="noopener noreferrer" dir="ltr" className="inline-flex min-h-6 items-center break-all font-mono text-xs text-primary underline-offset-4 hover:underline">
       {children}
     </a>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-11 items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <dt className="shrink-0 text-[0.8125rem] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-end font-medium">{children}</dd>
-    </div>
   );
 }
 
@@ -79,7 +78,7 @@ function ClearLinksDialog({ user, onClose }: { user: AdminUserDetail; onClose: (
   const [reason, setReason] = useState<TextRejectReason | ''>('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const name = user.name ?? user.id;
+  const name = user.name ?? t('users.noName');
 
   async function submit(event: FormEvent) {
     event.preventDefault();

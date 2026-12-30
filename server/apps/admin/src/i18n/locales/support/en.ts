@@ -11,6 +11,8 @@ export const en = {
   'auditAction.ticket.reply': 'Replied to a request',
   'auditAction.ticket.note': 'Internal note added',
   'auditAction.ticket.update': 'Request changed',
+  'auditAction.ticket.start': 'A person written to first',
+  'ticket.error.open': 'You already have an open talk with this person. Write there.',
   'auditAction.support_reply.create': 'Saved reply added',
   'auditAction.support_reply.update': 'Saved reply changed',
   'auditAction.support_reply.delete': 'Saved reply deleted',
@@ -26,7 +28,6 @@ export const en = {
 
   'appConfig.retention.supportClosed': 'Closed support requests',
 
-  'user.tab.support': 'Support',
   'user.support.empty': 'No support requests.',
 
   'nav.support.requests': 'Requests',
@@ -123,6 +124,8 @@ export const en = {
   'ticket.savedReplies.searchShort': 'Search saved replies',
   'ticket.savedReplies.empty': 'No saved replies yet.',
   'ticket.savedReplies.none': 'No saved reply matches.',
+  'ticket.savedReplies.all': 'All answers',
+  'ticket.savedReplies.make': 'Make a ready answer',
   'ticket.savedReplies.fallback': 'This reply is not written in {language}; the {inserted} text was inserted.',
   'ticket.closedNotice': 'This request is closed.',
   'ticket.purgedNotice': 'The person’s account was deleted; replies cannot reach them.',

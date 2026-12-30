@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/useI18n';
+import { useFromList } from '@/lib/listState';
 import { isApple } from '@/lib/palette';
 import type { Place, Section } from '@/lib/sections';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,7 @@ import { usePageCrumb } from './pageCrumb';
 export function TopBar({ here, deeper, onSearch }: { here: { place: Place; section: Section } | null; deeper: boolean; onSearch: () => void }) {
   const { t, dir } = useI18n();
   const crumb = usePageCrumb();
+  const from = useFromList();
   const Separator = dir === 'rtl' ? ChevronLeft : ChevronRight;
   const Back = dir === 'rtl' ? ArrowRight : ArrowLeft;
   const shortcut = isApple() ? '⌘' : 'Ctrl';
@@ -31,7 +33,7 @@ export function TopBar({ here, deeper, onSearch }: { here: { place: Place; secti
     <header className="sticky top-0 z-30 flex h-(--shell-head) items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md backdrop-saturate-115 sm:gap-3 sm:px-6 lg:px-10">
       {here && deeper && (
         <Button variant="ghost" size="icon" asChild className="-ms-2 lg:hidden">
-          <Link to={`/${here.section.path}`} aria-label={t('frame.back', { name: page ?? '' })}>
+          <Link to={`/${here.section.path}${from}`} aria-label={t('frame.back', { name: page ?? '' })}>
             <Back aria-hidden="true" />
           </Link>
         </Button>

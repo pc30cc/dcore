@@ -252,6 +252,10 @@ export const tr = {
   'jobs.task.iap.revoke': 'Erişimin geri alınması',
   'jobs.task.iap.sub-end': 'Abonelik bitişi',
   'jobs.task.iap.rtdn': 'Google Play bildirimi',
+  'jobs.task.account.gift-group': 'Gruba hediye verme',
+  'jobs.task.account.gift-sweep': 'Grup hediyesi kontrolü',
+  'jobs.summary.account.gift-sweep.queued': 'Yeniden başlatıldı',
+  'jobs.summary.account.gift-sweep.forgotten': 'Silinen eski kayıtlar',
 
   // A run's figures: the task's words for its summary's keys.
   'jobs.summary.later': '{duration} sonra',

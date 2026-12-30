@@ -6,6 +6,7 @@ import {
   AppealsPage,
   AppearancePage,
   AuditPage,
+  ChatsPage,
   DeviceBansPage,
   EnrollPage,
   FaceQueuePage,
@@ -82,6 +83,16 @@ export const routes: RouteObject[] = withErrorElement([
           <RequirePermission permission="users.read">
             <Loading>
               <UserPage />
+            </Loading>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'users/:id/chats',
+        element: (
+          <RequirePermission permission="users.chats">
+            <Loading>
+              <ChatsPage />
             </Loading>
           </RequirePermission>
         ),

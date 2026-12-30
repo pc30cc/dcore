@@ -266,7 +266,7 @@ function WhatHappens({ kind, reason, until, date, openedAt }: { kind: AdminBulkK
 }
 
 /** The answer: each outcome counted, then the people it was not done for. */
-function BulkAnswer({ result, people, onClose }: { result: AdminBulkResult; people: readonly AdminUserSummary[]; onClose: () => void }) {
+export function BulkAnswer({ result, people, onClose }: { result: AdminBulkResult; people: readonly AdminUserSummary[]; onClose: () => void }) {
   const { t, locale } = useI18n();
   const id = useId();
   const counts = outcomeCounts(result.results);

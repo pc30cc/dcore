@@ -656,7 +656,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'control.', 'controls.filter.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.', 'evidence.from.',
-  'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
+  'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'gift.amount.', 'gift.group.state.', 'grants.filter.', 'grants.state.', 'grants.tab.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.',
   'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
@@ -666,7 +666,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
   'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',
   'support.view.', 'supportCategory.', 'termMatch.', 'termRule.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.', 'ticketClosed.', 'ticketStatus.',
-  'today.health.', 'users.filter.', 'users.match.', 'walletItem.',
+  'today.health.', 'user.record.', 'user.tab.', 'users.filter.', 'users.match.', 'walletItem.',
 ];
 
 describe('the locale files', () => {

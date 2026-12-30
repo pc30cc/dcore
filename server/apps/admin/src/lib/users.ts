@@ -171,9 +171,26 @@ export const actionTone: Partial<Record<AdminAction['kind'], 'default' | 'second
   lift: 'secondary',
 };
 
-/** A `/users/{id}` tab, in the URL as `?tab=`. */
-export const userTabs = ['profile', 'details', 'stats', 'moderation', 'reports', 'support', 'chats', 'purchases', 'wallet', 'devices', 'sessions', 'consents', 'audit'] as const;
-export type UserTab = (typeof userTabs)[number];
+/** The four parts of a person's page, each in the address as `?tab=` (the profile has none). */
+export const personTabs = ['profile', 'activity', 'money', 'record'] as const;
+export type PersonTab = (typeof personTabs)[number];
+
+/** What a person's record holds, each a fold of its own; the address names the one opened last (`&part=`). */
+export const recordParts = ['moderation', 'reports', 'support', 'devices', 'sessions', 'consents', 'audit'] as const;
+export type RecordPart = (typeof recordParts)[number];
+
+/** Where the tabs a person's page once had are now: their addresses still lead to what they showed. */
+const OLD_TABS: Readonly<Record<string, PersonTab>> = { details: 'profile', stats: 'activity', purchases: 'money', wallet: 'money' };
+
+/** What an address of a person's page shows: a tab, and the part of the record it asks for. */
+export function personPlaceOf(params: URLSearchParams): { tab: PersonTab; part: RecordPart | null } {
+  const tab = params.get('tab') ?? '';
+  const part = (name: string | null) => recordParts.find((it) => it === name) ?? null;
+  const old = part(tab);
+  if (old) return { tab: 'record', part: old };
+  const now = personTabs.find((it) => it === tab) ?? OLD_TABS[tab] ?? 'profile';
+  return { tab: now, part: now === 'record' ? part(params.get('part')) : null };
+}
 
 /** The toast after a write: its word, or, when the app side failed, that some updates will reach the app late. */
 export function savedToast(sideEffects: SideEffects, done: MessageKey = 'common.saved'): void {

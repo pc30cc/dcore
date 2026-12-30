@@ -1,16 +1,10 @@
 import {
-  PUBLIC_UID_PATTERN,
   FREE_PLAN_KEY,
-  GRANT_DAYS_MAX,
-  GRANT_START_AHEAD_DAYS_MAX,
-  WALLET_CORRECTION_MAX,
-  WALLET_GIFT_MAX,
   walletItem,
   type AdminGrant,
   type AdminGrantList,
   type AdminMe,
   type AdminPlan,
-  type AdminUserPurchases,
   type AdminUserWallet,
   type AdminWalletAdjustmentList,
   type GrantState,
@@ -18,7 +12,6 @@ import {
   type WalletItem,
 } from '@app/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import type { MessageKey } from '@/i18n/messages';
 import { apiRequest } from './api';
 import { asciiDigits } from './format';
 import { queryClient } from './queries';
@@ -103,88 +96,8 @@ export function grantPlans(plans: readonly AdminPlan[]): AdminPlan[] {
   return plans.filter((plan) => plan.key !== FREE_PLAN_KEY && plan.archivedAt === null).sort((a, b) => a.rank - b.rank);
 }
 
-/** The latest end of the person's live subscriptions of `plan` (any store), as an instant; null when they hold none. */
-export function currentPlanEnd(purchases: AdminUserPurchases | undefined, plan: string): string | null {
-  const ends = (purchases?.subscriptions ?? []).filter((s) => s.plan === plan && Date.parse(s.expiresAt) > Date.now()).map((s) => s.expiresAt);
-  return ends.length === 0 ? null : ends.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b));
-}
-
-export type GrantStart = 'now' | 'after' | 'day';
-export const grantStarts: readonly GrantStart[] = ['now', 'after', 'day'];
-export const GRANT_QUICK_DAYS = [1, 7, 30] as const;
-
-export interface GrantForm {
-  person: string;
-  plan: string;
-  days: string;
-  start: GrantStart;
-  /** `YYYY-MM-DD` of a start on a later day (local midnight). */
-  day: string;
-  reason: string;
-}
-
-export type GrantField = 'person' | 'plan' | 'days' | 'start' | 'reason';
-export type GrantProblems = Partial<Record<GrantField, MessageKey | undefined>>;
-
-const DAY_MS = 86_400_000;
-
-/** The instant a grant starts: none for now, the current plan's end, or the chosen day's local midnight (today: now). */
-export function grantStartsAt(form: Pick<GrantForm, 'start' | 'day'>, currentEnd: string | null, now = Date.now()): string | undefined {
-  if (form.start === 'after') return currentEnd ?? undefined;
-  if (form.start === 'day' && form.day) {
-    const at = new Date(`${form.day}T00:00:00`).getTime();
-    return at > now ? new Date(at).toISOString() : undefined;
-  }
-  return undefined;
-}
-
-/** A whole number typed in any digits, or null. */
-export function wholeNumber(value: string): number | null {
-  const text = asciiDigits(value.trim()).replace(/^\+/, '').replace(/^[−–]/, '-');
-  return /^-?\d{1,6}$/.test(text) ? Number(text) : null;
-}
-
-export function grantProblems(form: GrantForm, currentEnd: string | null, now = Date.now()): GrantProblems {
-  const problems: GrantProblems = {};
-  if (!form.person.trim()) problems.person = 'form.required';
-  if (!form.plan) problems.plan = 'form.required';
-  const days = wholeNumber(form.days);
-  if (days === null || days < 1 || days > GRANT_DAYS_MAX) problems.days = 'grantDialog.days.range';
-  if (form.start === 'after' && currentEnd === null) problems.start = 'form.required';
-  if (form.start === 'day') {
-    if (!form.day) problems.start = 'form.required';
-    else if (new Date(`${form.day}T00:00:00`).getTime() > now + GRANT_START_AHEAD_DAYS_MAX * DAY_MS) problems.start = 'grant.error.startsTooFar';
-  }
-  if (form.start === 'after' && currentEnd !== null && Date.parse(currentEnd) > now + GRANT_START_AHEAD_DAYS_MAX * DAY_MS) problems.start = 'grant.error.startsTooFar';
-  if (!form.reason.trim()) problems.reason = 'form.required';
-  return problems;
-}
-
 export const walletItems: readonly WalletItem[] = walletItem.names;
 export const walletBalances: readonly WalletBalance[] = ['gifts', 'play', 'bazaar'];
-export type WalletKind = 'gift' | 'correction';
-
-export interface WalletForm {
-  person: string;
-  kind: WalletKind;
-  item: WalletItem;
-  amount: string;
-  balance: WalletBalance;
-  note: string;
-}
-
-export type WalletField = 'person' | 'amount' | 'note';
-export type WalletProblems = Partial<Record<WalletField, MessageKey | undefined>>;
-
-export function walletProblems(form: WalletForm): WalletProblems {
-  const problems: WalletProblems = {};
-  if (!form.person.trim()) problems.person = 'form.required';
-  const amount = wholeNumber(form.amount);
-  if (form.kind === 'gift' && (amount === null || amount < 1 || amount > WALLET_GIFT_MAX)) problems.amount = 'walletAdjust.amount.giftRange';
-  if (form.kind === 'correction' && (amount === null || amount === 0 || Math.abs(amount) > WALLET_CORRECTION_MAX)) problems.amount = 'walletAdjust.amount.correctionRange';
-  if (!form.note.trim()) problems.note = 'form.required';
-  return problems;
-}
 
 /** The balance of one item in one balance (gifts: the server's own, store null) from a wallet page. */
 export function balanceOf(wallet: AdminUserWallet | undefined, item: WalletItem, balance: WalletBalance): number | null {
@@ -195,9 +108,6 @@ export function balanceOf(wallet: AdminUserWallet | undefined, item: WalletItem,
 
 /** A typed public id as the API reads it (lower case, Latin digits). */
 export const personId = (value: string): string => asciiDigits(value.trim()).toLowerCase();
-
-/** Whether a typed person id can be a public id (checked before any request). */
-export const personIdValid = (value: string): boolean => PUBLIC_UID_PATTERN.test(personId(value));
 
 /** A fresh id for one dialog's write. */
 export function newRequestId(): string {

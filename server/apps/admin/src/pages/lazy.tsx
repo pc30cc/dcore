@@ -13,6 +13,7 @@ export const SecurityPage = lazy(() => import('@/pages/account/SecurityPage').th
 export const AppearancePage = lazy(() => import('@/pages/appearance/AppearancePage').then((m) => ({ default: m.AppearancePage })));
 export const UsersPage = lazy(() => import('@/pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
 export const UserPage = lazy(() => import('@/pages/users/UserPage').then((m) => ({ default: m.UserPage })));
+export const ChatsPage = lazy(() => import('@/pages/users/chats/ChatsPage').then((m) => ({ default: m.ChatsPage })));
 export const PhotoQueuePage = lazy(() => import('@/pages/moderation/PhotoQueuePage').then((m) => ({ default: m.PhotoQueuePage })));
 export const VideoQueuePage = lazy(() => import('@/pages/moderation/VideoQueuePage').then((m) => ({ default: m.VideoQueuePage })));
 export const FaceQueuePage = lazy(() => import('@/pages/moderation/FaceQueuePage').then((m) => ({ default: m.FaceQueuePage })));

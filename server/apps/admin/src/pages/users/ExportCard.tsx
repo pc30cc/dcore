@@ -14,6 +14,7 @@ import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { askUserExport, userExportLink, useUserExport } from '@/lib/userExport';
 import { useSession } from '@/lib/useSession';
+import { Fact, Facts } from './Facts';
 import { SectionCard } from './SectionCard';
 
 const STATE: Record<Exclude<AdminUserExportState, 'none'>, { word: MessageKey; tone: 'secondary' | 'success' | 'destructive' }> = {
@@ -101,24 +102,24 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
 
   return (
     <SectionCard icon={FileArchive} title={t('user.export.title')} flush>
-      <dl className="grid px-5 py-2 text-sm">
-        <Row label={t('user.export.status')}>
+      <Facts>
+        <Fact label={t('user.export.status')}>
           <Badge variant={tone} dot>
             {t(word)}
           </Badge>
-        </Row>
-        {e.requestedAt && <Row label={t('user.export.askedAt')}>{formatDateTime(e.requestedAt, locale)}</Row>}
+        </Fact>
+        {e.requestedAt && <Fact label={t('user.export.askedAt')}>{formatDateTime(e.requestedAt, locale)}</Fact>}
         {e.requestedBy && (
-          <Row label={t('user.export.askedBy')}>
+          <Fact label={t('user.export.askedBy')}>
             <bdi>{e.requestedBy.displayName || t('common.none')}</bdi>
-          </Row>
+          </Fact>
         )}
-        {e.messages !== undefined && <Row label={t('user.export.messages')}>{t(e.messages ? 'user.export.messages.in' : 'user.export.messages.out')}</Row>}
-        {e.support !== undefined && <Row label={t('user.export.support')}>{t(e.support ? 'user.export.support.in' : 'user.export.support.out')}</Row>}
-        {e.reports !== undefined && <Row label={t('user.export.reports')}>{t(e.reports ? 'user.export.reports.in' : 'user.export.reports.out')}</Row>}
-        {e.expiresAt && <Row label={t('user.export.until')}>{formatDateTime(e.expiresAt, locale)}</Row>}
-      </dl>
-      <div className="grid gap-3 border-t px-5 py-4 text-sm">
+        {e.messages !== undefined && <Fact label={t('user.export.messages')}>{t(e.messages ? 'user.export.messages.in' : 'user.export.messages.out')}</Fact>}
+        {e.support !== undefined && <Fact label={t('user.export.support')}>{t(e.support ? 'user.export.support.in' : 'user.export.support.out')}</Fact>}
+        {e.reports !== undefined && <Fact label={t('user.export.reports')}>{t(e.reports ? 'user.export.reports.in' : 'user.export.reports.out')}</Fact>}
+        {e.expiresAt && <Fact label={t('user.export.until')}>{formatDateTime(e.expiresAt, locale)}</Fact>}
+      </Facts>
+      <div className="grid gap-3 border-t px-4 py-4 text-sm empty:hidden sm:px-5">
         {e.status === 'pending' && <p className="text-muted-foreground">{t('user.export.preparing')}</p>}
         {e.status === 'failed' && <p className="text-muted-foreground">{t('user.export.failed')}</p>}
         {e.status === 'ready' && chatsOnly && <p className="text-muted-foreground">{t('user.export.chatsOnly')}</p>}
@@ -127,14 +128,5 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
         {action && <div className="flex justify-end">{action}</div>}
       </div>
     </SectionCard>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-11 items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <dt className="shrink-0 text-[0.8125rem] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-end font-medium">{children}</dd>
-    </div>
   );
 }

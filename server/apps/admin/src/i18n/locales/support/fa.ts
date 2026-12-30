@@ -13,6 +13,8 @@ export const fa = {
   'auditAction.ticket.reply': 'پاسخ به درخواست',
   'auditAction.ticket.note': 'یادداشت داخلی',
   'auditAction.ticket.update': 'تغییر درخواست',
+  'auditAction.ticket.start': 'پیام تازه به یک نفر',
+  'ticket.error.open': 'با این شخص یک گفتگوی باز دارید. همان‌جا بنویسید.',
   'auditAction.support_reply.create': 'افزودن پاسخ آماده',
   'auditAction.support_reply.update': 'ویرایش پاسخ آماده',
   'auditAction.support_reply.delete': 'حذف پاسخ آماده',
@@ -28,7 +30,6 @@ export const fa = {
 
   'appConfig.retention.supportClosed': 'درخواست‌های پشتیبانی بسته‌شده',
 
-  'user.tab.support': 'پشتیبانی',
   'user.support.empty': 'درخواست پشتیبانی ندارد.',
 
   'nav.support.requests': 'درخواست‌ها',
@@ -125,6 +126,8 @@ export const fa = {
   'ticket.savedReplies.searchShort': 'جست‌وجو در پاسخ‌های آماده',
   'ticket.savedReplies.empty': 'هنوز پاسخ آماده‌ای نیست.',
   'ticket.savedReplies.none': 'پاسخ آماده‌ای پیدا نشد.',
+  'ticket.savedReplies.all': 'همه‌ی پاسخ‌ها',
+  'ticket.savedReplies.make': 'ساختن پاسخ آماده',
   'ticket.savedReplies.fallback': 'این پاسخ به {language} نوشته نشده؛ متن {inserted} درج شد.',
   'ticket.closedNotice': 'این درخواست بسته شده است.',
   'ticket.purgedNotice': 'حساب کاربر حذف شده و پاسخ به او نمی‌رسد.',
