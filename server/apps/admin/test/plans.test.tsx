@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { AdminPlan } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -521,6 +523,47 @@ describe('a new plan', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/revenue/plans/gold'));
     expect(sent).toEqual({ key: 'gold', names: { en: 'Gold' }, copyFrom: 'premium', features: premium.features, quotas: premium.quotas });
     await screen.findByRole('heading', { name: 'Gold' });
+  });
+});
+
+describe('a press on the capsule while something is typed', () => {
+  /** One change waits, and another number is half typed. */
+  async function typing(user: ReturnType<typeof userEvent.setup>) {
+    renderPanel('/revenue/plans/plus', catalogue());
+    await type(user, await number('Boosts a month'), '2');
+    const likes = await number('Likes a day');
+    await user.click(likes);
+    await user.clear(likes);
+    await user.type(likes, '120');
+    return likes as HTMLInputElement;
+  }
+
+  it('leaves the field its focus until it is over, and then counts what was typed', async () => {
+    const user = userEvent.setup();
+    const likes = await typing(user);
+    const publish = screen.getByRole('button', { name: 'Look and publish' });
+    await user.pointer({ keys: '[MouseLeft>]', target: publish });
+    // On a phone the bar of places comes back with the focus gone, and the capsule would rise from under the finger.
+    expect(document.activeElement).toBe(likes);
+    await user.pointer({ keys: '[/MouseLeft]', target: publish });
+    const changes = within(await screen.findByRole('dialog')).getAllByRole('listitem');
+    expect(changes.map((item) => item.textContent).join()).toContain('Likes a day100120');
+    expect(changes).toHaveLength(2);
+  });
+
+  it('drops what was typed with the rest, so that nothing of it comes back later', async () => {
+    const user = userEvent.setup();
+    const likes = await typing(user);
+    await user.click(screen.getByRole('button', { name: 'Drop' }));
+    await user.click(document.body);
+    expect(screen.queryByRole('button', { name: 'Look and publish' })).toBeNull();
+    expect(likes.value).toBe('100');
+  });
+
+  it('finds the capsule there, not the bar of places, which steps aside for the keyboard', () => {
+    const css = readFileSync(path.resolve(import.meta.dirname, '../src/index.css'), 'utf8');
+    // The bar's own `flex` is a utility: it wins over a plain `none` of the base layer.
+    expect(css).toMatch(/:focus\) \{\s*--shell-foot: 0px;\s*& \[data-slot='phone-bar'\] \{[^}]*display: none !important;/);
   });
 });
 
