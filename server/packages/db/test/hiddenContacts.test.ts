@@ -601,30 +601,32 @@ describe.skipIf(!hasDatabase)('hidden contacts', () => {
     expect(await heldBy(her, mine)).toBe(him);
   });
 
-  it('finds a number under every key while the server has two', async () => {
-    const her = await signUp(number());
-    // Hidden under the old key; he joins under the new one, and the API gives his number's other hash.
-    const [oldKey, newKey] = [number(), number()];
-    await hide(her, oldKey);
-    const him = await signUp(newKey, [oldKey]);
-    expect(await heldBy(her, oldKey)).toBe(him);
-    // The same number again, now hashed under both: the same row, and still his.
-    expect(await hide(her, [newKey, oldKey], { kid: 2 })).toMatchObject({ outcome: 'kept', viewerId: him });
+  it('finds a number under every key while the server has several', async () => {
+    const [her, friend] = [await signUp(number()), await signUp(number())];
+    // Hidden under the first key, and by a friend of hers under the second; he joins under the third, and the API gives his number's other hashes.
+    const [first, second, third] = [number(), number(), number()];
+    await hide(her, first);
+    await hide(friend, second);
+    const him = await signUp(third, [second, first]);
+    expect(await heldBy(her, first)).toBe(him);
+    expect(await heldBy(friend, second)).toBe(him);
+    // The same number again, now hashed under all three: the same row, and still his.
+    expect(await hide(her, [third, second, first], { kid: 3 })).toMatchObject({ outcome: 'kept', viewerId: him });
     expect(await hiddenContactsOf(pool, her)).toHaveLength(1);
-    // A member under the old key is found by a number hidden under the new one.
-    const [earlier, later] = [number(), number()];
+    // A member under the first key is found by a number hidden under the third.
+    const [earlier, between, later] = [number(), number(), number()];
     const member = await signUp(earlier);
-    expect(await hide(her, [later, earlier], { kid: 2 })).toMatchObject({ outcome: 'added', viewerId: member });
-    expect(await scalar<number>('SELECT hash_kid::int AS v FROM hidden_contacts WHERE subject_hash = $1', [later])).toBe(2);
-    // He moves to a number she hides under the old key.
-    const [oldNumber, newNumber] = [number(), number()];
-    await hide(her, oldNumber);
+    expect(await hide(her, [later, between, earlier], { kid: 3 })).toMatchObject({ outcome: 'added', viewerId: member });
+    expect(await scalar<number>('SELECT hash_kid::int AS v FROM hidden_contacts WHERE subject_hash = $1', [later])).toBe(3);
+    // He moves to a number she hides under the first key.
+    const [asFirst, asSecond, asThird] = [number(), number(), number()];
+    await hide(her, asFirst);
     const moved = await statementCounter.measure(async () =>
-      withTransaction(pool, async (tx) => attachPhone(tx, { userId: him, newIdentityId: '1', subject: { kid: 2, hash: newNumber }, otherHashes: [oldNumber], sealed: randomBytes(40), purgedIdentityId: null })),
+      withTransaction(pool, async (tx) => attachPhone(tx, { userId: him, newIdentityId: '1', subject: { kid: 3, hash: asThird }, otherHashes: [asSecond, asFirst], sealed: randomBytes(40), purgedIdentityId: null })),
     );
     expect(moved.tally.statements).toBe(2);
-    expect(await heldBy(her, oldNumber)).toBe(him);
-    expect(await heldBy(her, oldKey)).toBeNull();
+    expect(await heldBy(her, asFirst)).toBe(him);
+    expect([await heldBy(her, first), await heldBy(friend, second)]).toEqual([null, null]);
   });
 
   it('misses nobody when the number is hidden at the very moment it signs up, whichever comes first', async () => {
