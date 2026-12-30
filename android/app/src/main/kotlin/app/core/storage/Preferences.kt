@@ -17,6 +17,7 @@ class Preferences(private val store: SecretStore) {
         const val PHONE = "session.phone"
         const val UNITS = "prefs.units"
         const val INTRO_SEEN = "prefs.introSeen"
+        const val POEM_OPENED = "prefs.poemOpened"
     }
 
     /** The person's units choice (`auto`, `metric`, `imperial`); null until one was made here. */
@@ -31,6 +32,13 @@ class Preferences(private val store: SecretStore) {
 
     suspend fun setIntroSeen() {
         store.write(INTRO_SEEN, "1")
+    }
+
+    /** The day (since the epoch) whose ghazal was opened last; null when none was. */
+    suspend fun poemOpened(): Long? = store.read(POEM_OPENED)?.toLongOrNull()
+
+    suspend fun setPoemOpened(day: Long) {
+        store.write(POEM_OPENED, day.toString())
     }
 
     /**

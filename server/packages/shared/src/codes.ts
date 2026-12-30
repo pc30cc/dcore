@@ -651,6 +651,7 @@ export const auditTarget = codes('audit_log', 'target_type', {
   storage: [23, 'storage'],
   announcement: [24, 'announcement'],
   help_article: [25, 'help article'],
+  picture: [27, 'picture'],
 });
 export type AuditTarget = (typeof auditTarget.names)[number];
 

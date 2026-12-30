@@ -5,6 +5,7 @@ import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
 import app.core.i18n.TextOverrides
 import app.core.model.Config
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
@@ -55,6 +57,18 @@ class ConfigRepository(
     val overrides: StateFlow<TextOverrides> = _overrides.asStateFlow()
 
     private val started = AtomicBoolean(false)
+
+    private val first = CompletableDeferred<Unit>()
+
+    /**
+     * Waits for what the first screen is drawn from: the stored copy, which
+     * is there within milliseconds, or, on a phone that has none yet (the
+     * very first start), the server's first answer. Never longer than
+     * [FIRST_ANSWER_MS]: then the app starts as it is built.
+     */
+    suspend fun awaitFirst() {
+        withTimeoutOrNull(FIRST_ANSWER_MS) { first.await() }
+    }
 
     /** The language the last [start] asked for. */
     @Volatile private var requested: String? = null
@@ -136,8 +150,12 @@ class ConfigRepository(
         answeredAt = null
         loading?.cancel()
         loading = scope.launch {
-            runCatchingUnlessCancelled { api.cachedConfig(language) }.getOrNull()?.let { adopt(it, language, fresh = false) }
+            runCatchingUnlessCancelled { api.cachedConfig(language) }.getOrNull()?.let {
+                adopt(it, language, fresh = false)
+                first.complete(Unit)
+            }
             fetch(language)
+            first.complete(Unit)
         }
     }
 
@@ -166,6 +184,9 @@ class ConfigRepository(
     companion object {
         /** How old the server's last answer may be when the app comes back to the front. */
         const val STALE_AFTER_MS: Long = 3_600_000L
+
+        /** How long the very first start waits for the server's first answer. */
+        const val FIRST_ANSWER_MS: Long = 1_000L
 
         /** How long a `config` event's read may be put off, at random, to spread the phones' reads. */
         const val ANNOUNCED_SPREAD_MS: Long = 120_000L

@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import app.core.model.Photo
+import app.core.net.ApiHosts
 import app.core.ui.theme.LocalReducedMotion
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -74,6 +75,9 @@ object ImageLoading {
 
     @Volatile private var loader: ImageLoader? = null
 
+    /** The API hosts the panel's pictures come from ([LibraryPicture]), set by the graph and read at the first such picture. */
+    @Volatile var hosts: (() -> ApiHosts)? = null
+
     fun loader(context: Context): ImageLoader =
         loader ?: synchronized(this) {
             loader ?: build(context.applicationContext).also { loader = it }
@@ -83,6 +87,8 @@ object ImageLoading {
         val client = OkHttpClient.Builder().build()
         return ImageLoader.Builder(context)
             .components {
+                add(LibraryPictureKeyer)
+                add(LibraryPictureFetcher.Factory { hosts?.invoke() })
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
                 // Animated WebP and GIF (chat GIFs). Below Android 9 a WebP decodes as its first frame.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())

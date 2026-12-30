@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, STARTER_TERMS, type AuditAction } from '@app/shared';
 import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type Fetch, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { migratedDatabase, row, seedUser, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -124,6 +125,26 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   /** A number no one signs in with yet (a review number's). */
   const reviewNumber = () => `+1415${String(5_000_000 + (counter += 1))}`;
   const sendHelp = (method: 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(helpEditor, method, url, body);
+
+  /** A picture the library does not have yet, ready to be sent. */
+  async function pictureUpload(): Promise<Send> {
+    const tint = (counter += 1);
+    const file = await sharp({ create: { width: 90, height: 120, channels: 3, background: { r: tint % 256, g: (tint * 7) % 256, b: 90 } } }).png().toBuffer();
+    return () =>
+      h.app.inject({
+        method: 'POST',
+        url: `/v1/admin/pictures?name=Picture%20${tint}`,
+        headers: { authorization: `Bearer ${helpEditor.accessToken}`, 'content-type': 'image/png' },
+        payload: file,
+      });
+  }
+
+  /** The id of a picture the library has. */
+  async function libraryPicture(): Promise<string> {
+    const added = await (await pictureUpload())();
+    expect(added.statusCode, added.body).toBe(201);
+    return added.json<{ picture: { id: string } }>().picture.id;
+  }
 
   /** A bulk action on two people; the same request id twice (the refused call wrote nobody, so it is given back). */
   function bulkWrite(kind: string, action: AuditAction, extra: Record<string, unknown> = {}): AuditedWrite {
@@ -891,6 +912,18 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       },
       unchanged: () => h.redis.get(h.app.keys.helpVersion()),
     },
+    'POST /v1/admin/pictures': {
+      actions: ['picture.add'],
+      prepare: () => pictureUpload(),
+    },
+    'PATCH /v1/admin/pictures/{id}': {
+      actions: ['picture.rename'],
+      prepare: async () => sendHelp('PATCH', `/v1/admin/pictures/${await libraryPicture()}`, { name: unique('Renamed') }),
+    },
+    'DELETE /v1/admin/pictures/{id}': {
+      actions: ['picture.delete'],
+      prepare: async () => sendHelp('DELETE', `/v1/admin/pictures/${await libraryPicture()}`),
+    },
     'PUT /v1/admin/flags/{key}': {
       actions: ['flag.create'],
       prepare: async () => send('PUT', `/v1/admin/flags/${unique('guard.flag')}`, { description: 'Guard', enabled: true, percent: 50, rules: {} }),
@@ -935,6 +968,14 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     },
 
     // app
+    'PUT /v1/admin/controls': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const read = (await admin(h, '/v1/admin/controls', undefined, { token: bulkEditor.accessToken })).json<{ items: { id: string; value: unknown; version: string }[] }>();
+        const first = read.items.find((item) => item.id === 'tabs.first')!;
+        return as(bulkEditor, 'PUT', '/v1/admin/controls', { changes: [{ id: first.id, value: first.value === 'home' ? 'discover' : 'home', baseVersion: first.version }] });
+      },
+    },
     'PUT /v1/admin/config/{key}': {
       actions: ['config.update'],
       prepare: async () => {

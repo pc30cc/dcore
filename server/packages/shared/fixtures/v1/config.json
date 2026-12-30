@@ -313,5 +313,45 @@
   "profileVideo": {
     "enabled": true,
     "maxSeconds": 15
+  },
+  "seasons": [
+    {
+      "id": "nowruz",
+      "mood": "bright",
+      "motif": "petals",
+      "days": [
+        { "from": "2027-03-21", "until": "2027-04-01" },
+        { "from": "2028-03-20", "until": "2028-03-31" }
+      ],
+      "lights": ["#2FA36B", "#F28AB2"],
+      "name": "Nowruz",
+      "greeting": "Happy Nowruz",
+      "line": "A new year, new people. One of them may be the one.",
+      "poem": "A ghazal for Nowruz",
+      "questions": ["Nowruz: a trip, or visiting everyone?", "What do you want to change this new year?"],
+      "picture": "/v1/pictures/5b1f8f6f4a3c4d2e9b7a6c5d4e3f2a1b.webp"
+    },
+    {
+      "id": "ashura",
+      "mood": "calm",
+      "motif": "none",
+      "days": [{ "from": "2027-06-15", "until": "2027-06-16" }],
+      "name": "Tasua and Ashura"
+    }
+  ],
+  "poems": {
+    "daily": true,
+    "couplet": true
+  },
+  "controls": {
+    "tabs.order": {
+      "order": ["discover", "home", "chats", "likes", "settings"],
+      "off": ["likes"]
+    },
+    "tabs.first": "discover",
+    "home.parts": {
+      "order": ["season", "poster", "next_step", "interests", "poem", "shelf", "store", "invite"],
+      "off": []
+    }
   }
 }

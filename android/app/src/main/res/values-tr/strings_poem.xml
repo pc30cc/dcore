@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="poem_title">Hafız falı</string>
+    <string name="poem_wish_title">Bir niyet tut</string>
+    <string name="poem_wish_body">Gözlerini kapat ve içinden bir niyet tut. Sonra parmağını güneşin üzerinde tut.</string>
+    <string name="poem_wish_word">نیت</string>
+    <string name="poem_hold">Bütün yapraklar parlayana kadar basılı tut</string>
+    <string name="poem_open">Şiirimi aç</string>
+    <string name="poem_number">%1$s. gazel</string>
+    <string name="poem_choose">Göndermek istediğin beyte dokun.</string>
+    <string name="poem_share">Bu beyti gönder</string>
+    <string name="poem_share_failed">Resim hazırlanamadı. Tekrar dene.</string>
+    <string name="poem_honest">Güzel bir gelenek ve bir şiir, kehanet değil. Yarın başka bir gazel gelecek.</string>
+    <string name="poem_signature">%1$s، غزل %2$s</string>
+    <string name="poem_card_title">Bugün bir niyet tut</string>
+    <string name="poem_card_body">Hafız’dan bir gazel seni bekliyor.</string>
+    <string name="poem_card_open">Aç</string>
+    <string name="poem_card_today">Bugünkü şiirin</string>
+    <string name="poem_shared_title">İkinize bir beyit</string>
+    <string name="licences_poems">Şiirler</string>
+    <string name="licences_poem_font">Şiirlerin yazı tipi</string>
+</resources>

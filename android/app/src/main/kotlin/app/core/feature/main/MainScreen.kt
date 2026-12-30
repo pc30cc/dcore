@@ -16,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ConversationsRoute
 import app.core.feature.deck.DeckRoute
@@ -44,6 +47,7 @@ import app.core.feature.settings.SettingsLinks
 import app.core.feature.settings.SettingsRoute
 import app.core.i18n.brandString
 import app.core.model.Id
+import app.core.model.WireEnum
 import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
@@ -72,19 +76,25 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** The five main tabs. The order is the bar's, start to end in the reading direction; the app starts on the first. */
-enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
-    HOME(R.string.tab_home, AppIcons.Home, AppIcons.HomeSolid),
-    DISCOVER(R.string.tab_discover, AppIcons.Discover, AppIcons.DiscoverSolid),
-    LIKES(R.string.tab_likes, AppIcons.HeartLine, AppIcons.Heart),
-    CHATS(R.string.tab_chats, AppIcons.Chat, AppIcons.ChatSolid),
-    SETTINGS(R.string.settings_title, AppIcons.Settings, AppIcons.SettingsSolid),
+/**
+ * The five main tabs, in the app's own order of the bar, start to end in the
+ * reading direction. The panel may order them another way, take the likes
+ * out of the bar and choose the tab the app opens with
+ * ([AppControls.TabsOrder], [AppControls.TabsFirst]).
+ */
+enum class MainTab(override val wire: String, @StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) : WireEnum {
+    HOME("home", R.string.tab_home, AppIcons.Home, AppIcons.HomeSolid),
+    DISCOVER("discover", R.string.tab_discover, AppIcons.Discover, AppIcons.DiscoverSolid),
+    LIKES("likes", R.string.tab_likes, AppIcons.HeartLine, AppIcons.Heart),
+    CHATS("chats", R.string.tab_chats, AppIcons.Chat, AppIcons.ChatSolid),
+    SETTINGS("settings", R.string.settings_title, AppIcons.Settings, AppIcons.SettingsSolid),
 }
 
 /**
  * The signed-in app: the tab in front and the template's tab bar
- * ([AppTabBar]). Back from any tab but Home goes to Home first (from
- * Explore to the deck before that), then leaves the app, as people expect of a bottom bar.
+ * ([AppTabBar]). Back from any tab but the one the app opens with goes to
+ * that one first (from Explore to the deck before that), then leaves the
+ * app, as people expect of a bottom bar.
  *
  * The bar floats over the tab, and every tab runs under it to the bottom of
  * the window: over the deck its glass bends the photo, over the others the
@@ -114,14 +124,18 @@ fun MainRoute(
     onOpenStanding: () -> Unit = {},
     settings: SettingsLinks = SettingsLinks(onDelete = onDeleteAccount),
 ) {
-    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    val bar = rememberControl(AppControls.TabsOrder)
+    // The tab the app opens with, and the last one Back comes to.
+    val start = rememberControl(AppControls.TabsFirst).takeIf { it in bar } ?: bar.first()
+    var chosen by rememberSaveable { mutableStateOf<MainTab?>(null) }
+    val tab = chosen ?: start
     // Likes opened from Home's «views» tile starts on who viewed the profile.
     var viewsFirst by rememberSaveable { mutableStateOf(false) }
     var exploring by rememberSaveable { mutableStateOf(false) }
     // The deck itself is in front: neither another tab nor Explore's lists.
     val deck = tab == MainTab.DISCOVER && !exploring
     val toDeck = {
-        tab = MainTab.DISCOVER
+        chosen = MainTab.DISCOVER
         exploring = false
     }
     // Opened from Home's own tiles: Back leads straight back to it.
@@ -132,27 +146,28 @@ fun MainRoute(
     val again = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // Home and Settings keep where they were scrolled to while another tab is in front.
     val kept = rememberSaveableStateHolder()
-    BackHandler(enabled = tab != MainTab.HOME) {
+    BackHandler(enabled = tab != start || (tab == MainTab.DISCOVER && exploring)) {
         if (tab == MainTab.DISCOVER && exploring && !fromHome) {
             exploring = false
         } else {
             exploring = false
-            tab = MainTab.HOME
+            chosen = if (fromHome) MainTab.HOME else start
         }
         fromHome = false
         viewsFirst = false
     }
+    val inFront by rememberUpdatedState(tab)
     LaunchedEffect(tabRequests) {
         tabRequests.collect {
             viewsFirst = false
             fromHome = false
             likesAsked += 1
             // What was open over the tab it leaves is closed with it.
-            if (it != tab) kept.removeState(tab)
-            if (it == MainTab.DISCOVER) toDeck() else tab = it
+            if (it != inFront) kept.removeState(inFront)
+            if (it == MainTab.DISCOVER) toDeck() else chosen = it
         }
     }
-    val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else tab = MainTab.CHATS }
+    val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else chosen = MainTab.CHATS }
     // An updated text to accept: a card over everything, the account's deletion still within reach.
     TermsUpdateGate(onDeleteAccount)
     WarningNotice(onOpenStanding)
@@ -182,7 +197,7 @@ fun MainRoute(
     val likes by graph.likesFeed.total.collectAsStateWithLifecycle()
     val support by graph.support.unread.collectAsStateWithLifecycle()
     val number = rememberNumbers()
-    val tabs = MainTab.entries.map { item ->
+    val tabs = bar.map { item ->
         val badge = when {
             item == MainTab.CHATS && unread > 0 -> TabBadge.Dot(brandString(R.string.ui_unread, number(unread)))
             item == MainTab.LIKES -> likesBadge(likes, number)
@@ -220,15 +235,16 @@ fun MainRoute(
                             onOpenChat = chat,
                             onLikes = {
                                 viewsFirst = false
-                                tab = MainTab.LIKES
+                                fromHome = true
+                                chosen = MainTab.LIKES
                             },
                             onViews = {
                                 viewsFirst = true
                                 fromHome = true
-                                tab = MainTab.LIKES
+                                chosen = MainTab.LIKES
                             },
                             onPeople = {
-                                tab = MainTab.DISCOVER
+                                chosen = MainTab.DISCOVER
                                 exploring = true
                                 fromHome = true
                             },
@@ -274,16 +290,16 @@ fun MainRoute(
         }
         AppTabBar(
             tabs = tabs,
-            selected = tab.ordinal,
+            selected = bar.indexOf(tab),
             onSelect = {
-                val next = MainTab.entries[it]
+                val next = bar[it]
                 if (next == tab) again.tryEmit(Unit)
                 // Discover again, from Explore: back to the deck.
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
                 viewsFirst = false
                 fromHome = false
                 if (next == MainTab.LIKES) likesAsked += 1
-                tab = next
+                chosen = next
             },
             modifier = covered
                 .align(Alignment.BottomCenter)

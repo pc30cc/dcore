@@ -6,8 +6,10 @@ import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
+import { POEMS_DEFAULT, poemsSettingSchema } from './poems.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
+import { SEASONS_DEFAULT, seasonsSettingSchema } from './seasons.js';
 import { uiTemplatesConfigSchema } from './templates.js';
 
 /**
@@ -316,6 +318,10 @@ export const appConfigSchemas = {
   'explore.tabs': exploreTabsSchema,
   /** Explore's weekly collections (a collection tab shows the week's; none: the tab is not shown). */
   'explore.collections': exploreCollectionsSchema,
+  /** The Persian year in the app: its festivals and its quiet days, each on its own dates (seasons.ts; the first set without a row). */
+  'app.seasons': seasonsSettingSchema,
+  /** The poems: the day's ghazal of Hafez on Home, and the couplet the two of a match share. */
+  'app.poems': poemsSettingSchema,
 
   // revenue
 
@@ -496,6 +502,8 @@ export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,
   'deck.quality_prior': DECK_QUALITY_PRIOR_DEFAULT,
+  'app.seasons': SEASONS_DEFAULT,
+  'app.poems': POEMS_DEFAULT,
 };
 
 export function isAppConfigKey(key: string): key is AppConfigKey {

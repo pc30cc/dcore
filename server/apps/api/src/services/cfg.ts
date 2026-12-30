@@ -10,12 +10,16 @@ import {
   campaignLinkSchema,
   configAnnouncementSchema,
   configSchema,
+  configSeasons,
+  controlOfKey,
+  controlsForApp,
   fieldType,
   intention,
   locales,
   overrideFits,
   parseAppConfig,
   planDisplayName,
+  readControls,
   reportReason,
   store as storeCodes,
   storageCopies,
@@ -25,11 +29,13 @@ import {
   supportCategory,
   uiSettingsOf,
   wireTime,
+  zonedDate,
   type AppConfig,
   type AppStore,
   type Brand,
   type Config,
   type ConfigAnnouncement,
+  type ControlValues,
   type GifAdapter,
   type Locale,
   type StorageCopies,
@@ -162,6 +168,8 @@ export interface ConfigSnapshot {
   fingerprint: string;
   loadedAt: Date;
   app: AppConfig;
+  /** What the control centre says, every control (`@app/shared` controls). */
+  controls: ControlValues;
   brand: EffectiveBrand;
   /** Panel strings per locale (the active brand's over the shared ones). */
   strings: ReadonlyMap<Locale, Readonly<Record<string, string>>>;
@@ -452,8 +460,10 @@ export interface BuiltSnapshotInput {
 /** Turns the loaded rows into a snapshot (pure; throws on an app_config value that does not parse). */
 export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdapter }: BuiltSnapshotInput): ConfigSnapshot {
   const { config: app, unknown: unknownAll } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
-  // providers.<kind> (the panel's credentials) and providers.rtc are read by their own holders.
-  const unknown = unknownAll.filter((key) => !key.startsWith('providers.'));
+  // providers.<kind> (the panel's credentials) and providers.rtc are read by their own holders, the controls right here.
+  const unknown = unknownAll.filter((key) => !key.startsWith('providers.') && controlOfKey(key) === null);
+  const { values: controls, refused } = readControls(rows.appConfig);
+  if (refused.length > 0) log.warn({ controls: refused }, 'config: stored controls that do not fit are passed over (the app keeps its own)');
   const providers = Object.fromEntries(providerConfigKeys.filter((key) => rows.appConfig[key] !== undefined).map((key) => [key, rows.appConfig[key]]));
   // GIFs are offered while the switch is on and a provider is applied (its line credits it).
   const gifInUse = app['chat.gif'].enabled ? (gifAdapter?.(providers) ?? null) : null;
@@ -567,6 +577,9 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         safety: app['safety.emergency'],
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
         profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
+        seasons: configSeasons(app['app.seasons'], locale, zonedDate(Date.now())),
+        poems: { daily: app['app.poems'].daily, couplet: app['app.poems'].couplet },
+        controls: controlsForApp(controls),
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.
       const checked = configSchema.parse(document);
@@ -582,6 +595,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
     fingerprint: createHash('sha256').update(JSON.stringify({ ...rows, storage: undefined })).update(effective.appName).digest('base64url').slice(0, 12),
     loadedAt: new Date(),
     app,
+    controls,
     brand: effective,
     strings,
     fields,

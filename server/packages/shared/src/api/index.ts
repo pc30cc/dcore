@@ -34,6 +34,7 @@ export * from './adminStats.js';
 // content
 export * from './adminContent.js';
 export * from './help.js';
+export * from './pictures.js';
 
 // revenue
 export * from './adminRevenue.js';
@@ -45,6 +46,8 @@ export * from './adminSocial.js';
 
 // app
 export * from './adminSettings.js';
+export * from './adminControls.js';
+export * from './controlValue.js';
 export * from './adminStorage.js';
 
 // support

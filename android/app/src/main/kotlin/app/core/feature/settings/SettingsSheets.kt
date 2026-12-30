@@ -463,7 +463,8 @@ internal fun LegalSheet(
 
 /**
  * «مجوزهای متن‌باز»: each bundled font with its licence text (the brand's
- * two fonts; a commercial font's licence is empty and not listed). The
+ * two fonts; a commercial font's licence is empty and not listed) and where
+ * the poems come from. The
  * files are read off the main thread when the sheet opens. The licences are
  * English: laid out left to right in every language, their hard-wrapped
  * lines joined into paragraphs and their dashed rules drawn as hairlines.
@@ -477,6 +478,8 @@ internal fun LicencesSheet(onDismiss: () -> Unit) {
         val names = listOf(
             resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_fa_name)) to R.raw.license_brand_fa,
             resources.brandString(R.string.licences_font, resources.getString(R.string.brand_font_latin_name)) to R.raw.license_brand_latin,
+            resources.brandString(R.string.licences_poems) to R.raw.license_poems,
+            resources.brandString(R.string.licences_poem_font) to R.raw.license_poem_font,
         )
         value = withContext(io) {
             names.map { (name, raw) -> name to resources.openRawResource(raw).bufferedReader().use { it.readText() } }

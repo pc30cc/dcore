@@ -43,6 +43,7 @@ export * from './adminRevenue.js';
 export * from './growth.js';
 export * from './announcements.js';
 export * from './help.js';
+export * from './pictures.js';
 export * from './referrals.js';
 export * from './socialMode.js';
 export * from './socialPlans.js';

@@ -175,6 +175,14 @@
                 android:resource="@xml/video_capture_paths" />
         </provider>
 
+        <!-- Lends the app somebody shares a picture with that one picture
+             (res/xml/shared_picture_paths.xml: that folder only). -->
+        <provider
+            android:name=".media.SharedPictureProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Decline on a ring and End on a call, without opening the app. Not
              exported: only this app's own notifications send it. -->
         <receiver

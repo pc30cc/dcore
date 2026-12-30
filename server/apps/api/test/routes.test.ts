@@ -349,6 +349,12 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/help/{id}/unpublish', '200', true],
   ['POST', '/v1/admin/help/order', '200', true],
   ['DELETE', '/v1/admin/help/{id}', '204', false],
+  // The panel's pictures for the app: the file for phones and the library.
+  ['GET', '/v1/pictures/{file}', '200', false],
+  ['GET', '/v1/admin/pictures', '200', true],
+  ['POST', '/v1/admin/pictures', '201', true],
+  ['PATCH', '/v1/admin/pictures/{id}', '200', true],
+  ['DELETE', '/v1/admin/pictures/{id}', '204', false],
   ['GET', '/v1/me/referral', '200', true],
   ['POST', '/v1/me/referral/claim', '204', false],
   ['GET', '/v1/admin/referrals/settings', '200', true],
@@ -380,6 +386,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // app
   ['GET', '/v1/admin/config', '200', true],
   ['PUT', '/v1/admin/config/{key}', '200', true],
+  ['GET', '/v1/admin/controls', '200', true],
+  ['PUT', '/v1/admin/controls', '200', true],
   ['GET', '/v1/admin/brand', '200', true],
   ['PUT', '/v1/admin/brand', '200', true],
   ['GET', '/v1/admin/providers', '200', true],

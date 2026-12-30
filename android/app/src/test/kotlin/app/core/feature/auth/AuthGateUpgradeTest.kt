@@ -14,6 +14,7 @@ import app.core.net.ServerApi
 import app.core.store.ExternalSignIn
 import app.core.store.SmsCodeReceiver
 import app.core.testing.unsupportedApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -62,6 +63,19 @@ class AuthGateUpgradeTest {
         gate.start()
         runCurrent()
         return Setup(api, gate, ConfigRepository(api, backgroundScope, Diag.Silent) { "en" })
+    }
+
+    @Test
+    fun theSplashStandsUntilTheFirstScreenHasWhatItIsDrawnFrom() = runTest {
+        val copy = CompletableDeferred<Unit>()
+        val api = Api()
+        val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, backgroundScope, Diag.Silent, ready = copy::await)
+        gate.start()
+        runCurrent()
+        assertEquals(Root.Splash, gate.root.value)
+        copy.complete(Unit)
+        runCurrent()
+        assertEquals(Root.SignIn, gate.root.value)
     }
 
     @Test

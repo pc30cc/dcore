@@ -58,6 +58,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
 
   // content
   height_taken: 'content.problem.heightTaken',
+  picture_in_use: 'pictures.error.inUse',
+  pictures_full: 'pictures.error.full',
 
   // revenue
   purchase_changed: 'purchase.error.changed',
@@ -226,6 +228,11 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   catalogue_full: 'content.problem.catalogueFull',
   slots_full: 'content.problem.slotsFull',
   text_locked: 'content.problem.locked',
+  picture_format: 'pictures.error.format',
+  picture_unreadable: 'pictures.error.unreadable',
+  picture_too_large: 'pictures.error.tooLarge',
+  picture_too_small: 'pictures.error.tooSmall',
+  picture_missing: 'pictures.error.missing',
   control_chars: 'content.problem.control',
   same_as_default: 'content.problem.same',
   format_invalid: 'content.problem.format',
