@@ -632,6 +632,11 @@ function FilingList({ filings, veiled }: { filings: readonly AdminReportFiling[]
                         {p.answer ?? <span className="text-muted-foreground italic">{t('user.voiceAnswer')}</span>}
                       </Snapshot>
                     ))}
+                    {filing.profile.opener && (
+                      <Snapshot label={t('texts.part.opener')} wide>
+                        {filing.profile.opener.text}
+                      </Snapshot>
+                    )}
                   </dl>
                   {filing.profile.photos.length > 0 && (
                     <ul className="flex flex-wrap gap-2">

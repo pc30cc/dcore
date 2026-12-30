@@ -822,6 +822,7 @@ export const en = {
   'texts.parts': 'Parts',
   'texts.part.profile': 'About and job',
   'texts.part.prompt': 'Prompt {n}',
+  'texts.part.opener': 'Opening question',
   'texts.reason': 'Reason',
   'texts.reject.confirm': 'Reject',
   'texts.approved': 'Approved.',

@@ -51,6 +51,26 @@ describe('the text queue', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'In my voice' })).toHaveProperty('checked', true);
   });
 
+  it('shows an opening question that waits, and rejects it alone when only it is checked', async () => {
+    const asked = textItem(1, { opener: { text: 'Best tea of your life?', status: 'checking' } });
+    const url = `POST /v1/admin/moderation/texts/${asked.user.id}/reject`;
+    const api = fakeApi({ 'GET /v1/admin/moderation/texts': () => page([asked]), [url]: () => ({ texts: asked, sideEffects: 'done' }) });
+    const user = userEvent.setup();
+    renderPanel('/moderation/texts', api);
+    expect(await screen.findByText('Best tea of your life?')).toBeTruthy();
+    expect(screen.getByText('Opening question')).toBeTruthy();
+    key('KeyR', 'r');
+    const dialog = await screen.findByRole('dialog');
+    const opener = within(dialog).getByRole('checkbox', { name: 'Opening question' });
+    expect(opener).toHaveProperty('checked', true);
+    expect(document.getElementById(opener.getAttribute('aria-describedby')!)?.textContent).toBe('Rejected');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'About and job' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'A good day' }));
+    key('Digit1', '1');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(api.of(url)[0]?.body).toEqual({ version: 11, reason: 'contact_details', profile: false, prompts: [], opener: true }));
+  });
+
   it('approves every waiting part of the focused person with A, with the version read', async () => {
     const api = queueApi();
     renderPanel('/moderation/texts', api);

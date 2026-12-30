@@ -196,6 +196,16 @@ export const tr = {
   'content.prompts.off.body': 'Yanıtları profillerden kalkar; kişiler başka bir soru seçebilir.',
   'content.prompts.off.confirm': 'Kapat',
 
+  'content.opener.title': 'Açılış sorusu',
+  'content.opener.about': 'Kişinin profilinde en fazla 120 karakterlik tek bir soru. Yeni sohbetin ilk kartıdır ve ona yazılırken yazma alanının üstünde durur. Kapalıyken uygulama kimsenin sorusunu göstermez ve yeni soru almaz; yazılanlar saklanır, yeniden açılınca tekrar görünür.',
+  'content.opener.switch': 'Açılış sorusu açık',
+  'content.opener.ideas': 'Önerilen sorular',
+  'content.opener.ideasHint': 'Henüz sorusu olmayanlara önerilir; {min} ile {max} soru arası. Her biri için Farsça ya da İngilizce metin gerekir.',
+  'content.opener.idea.n': 'Soru {n}',
+  'content.opener.idea.label': 'Soru {n}, {language}',
+  'content.opener.idea.remove': 'Soru {n} öğesini kaldır',
+  'content.opener.idea.add': 'Soru ekle',
+
   'content.texts.title': 'Uygulama metinleri',
   'content.texts.intro': 'Uygulamanın tüm metinleri ve sunucunun iletileri; bir değişiklik birkaç dakika içinde uygulamalara ulaşır.',
   'content.texts.language': 'Dil',

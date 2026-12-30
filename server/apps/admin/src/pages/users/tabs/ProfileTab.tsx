@@ -49,10 +49,11 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
   const [correcting, setCorrecting] = useState<BasicsPart | null>(null);
   const profile = user.profile;
   const canCorrect = can(me, 'users.basics') && basicsEditable(user);
-  // The parts a decision can be made on: about and job, and the written answers (a voice answer is not a text).
-  const hasText = profile !== null && (profile.about !== null || profile.job !== null || profile.prompts.length > 0);
+  // The parts a decision can be made on: about and job, the prompt answers (written or recorded) and the opening question.
+  const opener = profile?.opener;
+  const hasText = profile !== null && (profile.about !== null || profile.job !== null || profile.prompts.length > 0 || opener !== undefined);
   const canDecide = can(me, 'moderation.decide') && hasText && user.status !== 'deleted';
-  const waiting = profile !== null && (profile.textState === 'checking' || profile.prompts.some((p) => p.status === 'checking'));
+  const waiting = profile !== null && (profile.textState === 'checking' || profile.prompts.some((p) => p.status === 'checking') || opener?.status === 'checking');
   const promptLabel = (prompt: { position: number; question: Partial<Record<string, string>> }) => localized(prompt.question, locale, t('texts.part.prompt', { n: prompt.position + 1 }));
 
   function decided(result: TextDecision, done: MessageKey) {
@@ -102,7 +103,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
         >
           {profile === null ? (
             <EmptyState compact icon={FileText} title={t('user.noProfile')} />
-          ) : profile.about === null && profile.job === null && profile.prompts.length === 0 ? (
+          ) : !hasText ? (
             <EmptyState compact icon={FileText} title={t('user.noTexts')} />
           ) : (
             <dl className="grid gap-5">
@@ -117,6 +118,11 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
                   <PromptAnswer prompt={prompt} label={promptLabel(prompt)} />
                 </TextPart>
               ))}
+              {opener && (
+                <TextPart label={t('texts.part.opener')} state={opener.status} reason={opener.rejectReason}>
+                  {opener.text}
+                </TextPart>
+              )}
             </dl>
           )}
         </SectionCard>
@@ -232,6 +238,7 @@ export function ProfileTab({ user }: { user: AdminUserDetail }) {
               waiting: p.status === 'checking',
               state: p.status,
             })),
+            opener: opener ? { waiting: opener.status === 'checking', state: opener.status } : null,
           }}
           onClose={() => setRejecting(false)}
           onStale={() => {

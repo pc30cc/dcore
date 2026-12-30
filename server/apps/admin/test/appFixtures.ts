@@ -22,6 +22,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'deck.quick_pass_ms'
   | 'profile.links'
   | 'profile.video'
+  | 'profile.opener'
   | 'limits.rates'
   | 'legal.versions'
   | 'safety.child_safety_contact'
@@ -50,6 +51,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   'deck.quick_pass_ms': 1500,
   'profile.links': { instagram: true, spotify: true },
   'profile.video': { enabled: false, maxSeconds: 15 },
+  'profile.opener': { enabled: true },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,
@@ -349,6 +351,7 @@ export function review(id: string, overrides: Partial<AdminProfileReviewItem> = 
         status: 'approved',
       },
     ],
+    opener: { text: 'Mountain or sea?', status: 'checking' },
     photos: [
       {
         id: '9001',

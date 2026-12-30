@@ -194,6 +194,16 @@ export const en = {
   'content.prompts.off.body': 'Its answers leave profiles; people can pick another prompt.',
   'content.prompts.off.confirm': 'Turn off',
 
+  'content.opener.title': 'Opening question',
+  'content.opener.about': 'One question of up to 120 characters in a person’s profile. It is the first card of a new chat and stands over the field when somebody writes to them. Off, the app shows no one’s question and takes no new ones; what people wrote is kept, and shows again once it is turned back on.',
+  'content.opener.switch': 'Opening question on',
+  'content.opener.ideas': 'Suggested questions',
+  'content.opener.ideasHint': 'Offered to somebody who has no question yet, {min} to {max} of them. Each needs a Persian or an English text.',
+  'content.opener.idea.n': 'Question {n}',
+  'content.opener.idea.label': 'Question {n}, {language}',
+  'content.opener.idea.remove': 'Remove question {n}',
+  'content.opener.idea.add': 'Add a question',
+
   'content.texts.title': 'App texts',
   'content.texts.intro': 'Every text of the app and of the server’s messages; a change reaches apps within minutes.',
   'content.texts.language': 'Language',

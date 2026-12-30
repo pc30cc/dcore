@@ -819,6 +819,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'texts.parts': 'Bölümler',
   'texts.part.profile': 'Hakkında ve meslek',
   'texts.part.prompt': 'Soru {n}',
+  'texts.part.opener': 'Açılış sorusu',
   'texts.reason': 'Neden',
   'texts.reject.confirm': 'Reddet',
   'texts.approved': 'Onaylandı.',

@@ -107,7 +107,7 @@ export function reportDetail(id: string, overrides: Partial<AdminReportDetail> =
         details: 'They kept writing after I asked them to stop.',
         conversationId: '5001',
         messages: 2,
-        profile: { name: 'Reported One', about: 'Hello there', job: null, textState: 'approved', prompts: [], photos: [{ id: '71', status: 'approved' }] },
+        profile: { name: 'Reported One', about: 'Hello there', job: null, textState: 'approved', prompts: [], opener: { text: 'Coffee or tea?', status: 'approved' }, photos: [{ id: '71', status: 'approved' }] },
       },
     ],
     holds: [],

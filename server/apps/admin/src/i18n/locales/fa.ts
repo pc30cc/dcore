@@ -818,6 +818,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'texts.parts': 'بخش‌ها',
   'texts.part.profile': 'درباره‌ی من و شغل',
   'texts.part.prompt': 'پرسش {n}',
+  'texts.part.opener': 'سؤال شروع',
   'texts.reason': 'دلیل',
   'texts.reject.confirm': 'رد',
   'texts.approved': 'تأیید شد.',

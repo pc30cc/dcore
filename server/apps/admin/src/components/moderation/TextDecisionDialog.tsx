@@ -31,6 +31,8 @@ export interface TextParts {
     waiting: boolean;
     state: TextState;
   }[];
+  /** The opening question; null: the person has none. */
+  opener: { waiting: boolean; state: TextState } | null;
 }
 
 /**
@@ -75,6 +77,7 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
   const [reason, setReason] = useState('');
   const [profile, setProfile] = useState(parts.profile.present && parts.profile.waiting);
   const [prompts, setPrompts] = useState<number[]>(parts.prompts.filter((p) => p.hasText && p.waiting).map((p) => p.position));
+  const [opener, setOpener] = useState(parts.opener?.waiting === true);
   const [busy, setBusy] = useState(false);
   const options = useMemo(
     () =>
@@ -84,7 +87,7 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
       })),
     [t],
   );
-  const nothing = !profile && prompts.length === 0;
+  const nothing = !profile && prompts.length === 0 && !opener;
 
   const submit = useCallback(async () => {
     if (busy || !reason || nothing) return;
@@ -95,6 +98,7 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
         reason,
         profile,
         prompts: [...prompts].sort(),
+        ...(parts.opener ? { opener } : {}),
       };
       onDone(await apiRequest<TextDecision>(`/v1/admin/moderation/texts/${parts.publicUid}/reject`, { method: 'POST', body }));
     } catch (error) {
@@ -112,7 +116,7 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
     } finally {
       setBusy(false);
     }
-  }, [busy, reason, nothing, parts, profile, prompts, onDone, onStale]);
+  }, [busy, reason, nothing, parts, profile, prompts, opener, onDone, onStale]);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -169,6 +173,22 @@ export function TextDecisionDialog({ parts, onClose, onDone, onStale }: { parts:
                     <Outcome id={`${id}-outcome-${p.position}`} checked={prompts.includes(p.position)} waiting={p.waiting} state={p.state} />
                   </li>
                 ))}
+              {parts.opener && (
+                <li className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={opener}
+                      onChange={(event) => setOpener(event.target.checked)}
+                      onKeyDown={noEnterSubmit}
+                      aria-describedby={`${id}-outcome-opener`}
+                      className="size-4 shrink-0 accent-primary"
+                    />
+                    {t('texts.part.opener')}
+                  </label>
+                  <Outcome id={`${id}-outcome-opener`} checked={opener} waiting={parts.opener.waiting} state={parts.opener.state} />
+                </li>
+              )}
             </ul>
           </fieldset>
           <DialogFooter>

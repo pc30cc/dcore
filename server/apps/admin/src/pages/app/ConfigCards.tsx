@@ -3,6 +3,9 @@ import {
   EMERGENCY_NUMBERS_MAX,
   emergencyKinds,
   DECK_QUICK_PASS_MS_DEFAULT,
+  OPENER_DEFAULT,
+  OPENER_IDEAS_COUNT,
+  OPENER_MAX,
   PROFILE_LINKS_DEFAULT,
   profileLinkKinds,
   SAFETY_COUNTRIES_MAX,
@@ -12,7 +15,7 @@ import {
   type EmergencyKind,
   type Locale,
 } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, MessageCircleQuestionMark, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -108,12 +111,14 @@ import {
 import { appKeys, latestChange, putConfig, storeConfigItem } from '@/lib/appSettings';
 import { asciiDigits, formatPlain, languageName, listOf, regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { openerFormOf, openerIdeaRow, openerIdeasCheck, sameIdeas, type OpenerForm, type OpenerIdeaRow } from '@/lib/openerForm';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { LocalizedInputs } from '../content/CatalogParts';
 import { SettingsCard } from './SettingsCard';
 
 /**
@@ -180,7 +185,7 @@ function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => voi
       const entry = entries[saved.length];
       if (failure.code === 'conflict' && failure.reason === 'settings_changed') {
         showToast((t) => t('settings.conflict'), 'error', 6_000);
-        for (const key of [appKeys.config, appKeys.profileVideo]) void queryClient.invalidateQueries({ queryKey: key });
+        for (const key of [appKeys.config, appKeys.profileVideo, appKeys.opener]) void queryClient.invalidateQueries({ queryKey: key });
       } else if (failure.code === 'field_invalid' && entry) {
         onFields(serverProblems(failure.errors, entry.prefix ?? '', (path) => bounds?.(entry.item.key, path) ?? null));
         setNotice((t) => t('form.fixMarked'));
@@ -1557,6 +1562,125 @@ export function ProfileVideoCard({ item, ...notice }: { item: AdminConfigItem } 
       >
         {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.maxSeconds} onChange={(event) => edit({ ...form, maxSeconds: event.target.value })} />}
       </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── The opening question ─────────────────────────────────────────────────
+
+/**
+ * The opening question (on the prompts page): its switch, and the questions
+ * the app offers somebody who has none yet, each in three languages. Off,
+ * the app shows nobody's question and takes no new one; what people wrote
+ * stays, and shows again when it is turned back on.
+ */
+export function OpenerCard({ item, ideas, ...notice }: { item: AdminConfigItem; ideas: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const [initial] = useState(() =>
+    openerFormOf(((item.value as AppConfig['profile.opener'] | null) ?? OPENER_DEFAULT).enabled, ideas.value as AppConfig['profile.opener_ideas'] | null),
+  );
+  const [form, setForm] = useState<OpenerForm>(initial);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item, ideas);
+  const switched = form.enabled !== initial.enabled;
+  const rewritten = !sameIdeas(form.ideas, initial.ideas);
+  const { saving, save } = useSaver(notice, setFieldErrors);
+  const { min, max } = OPENER_IDEAS_COUNT;
+
+  function edit(next: OpenerForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+  const setIdeas = (rows: OpenerIdeaRow[]) => edit({ ...form, ideas: rows });
+  /** The refusal of one question: the panel's own check, or the API's at the question or one of its texts. */
+  const problemAt = (index: number) => {
+    const at = String(index);
+    const refused = Object.keys(fieldErrors).find((path) => path === at || path.startsWith(`${at}/`));
+    return problemOf(problems, t, at) ?? (refused === undefined ? undefined : problemOf(fieldErrors, t, refused));
+  };
+
+  function submit() {
+    const checked = rewritten ? openerIdeasCheck(form.ideas) : null;
+    if (checked && !checked.value) {
+      setProblems(checked.problems);
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([...(switched ? [{ item, value: { enabled: form.enabled } }] : []), ...(checked ? [{ item: ideas, value: checked.value }] : [])]);
+  }
+
+  return (
+    <SettingsCard
+      icon={MessageCircleQuestionMark}
+      title={t('content.opener.title')}
+      writable={writable}
+      dirty={switched || rewritten}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item, ideas])}
+      onSubmit={submit}
+      onDiscard={() => edit(initial)}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('content.opener.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('content.opener.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <fieldset className="grid min-w-0 gap-3">
+        <legend className={cn('float-start w-full', GROUP)}>{t('content.opener.ideas')}</legend>
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('content.opener.ideasHint', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}</p>
+        <ol className="grid gap-3">
+          {form.ideas.map((row, index) => {
+            const n = formatPlain(index + 1, locale);
+            const error = problemAt(index);
+            const errorId = `${id}-${String(row.rowId)}-error`;
+            return (
+              <li key={row.rowId} className="grid gap-2">
+                <div className="flex min-h-8 items-center justify-between gap-3">
+                  <span className="text-sm font-medium">{t('content.opener.idea.n', { n })}</span>
+                  {writable && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                      disabled={form.ideas.length <= min}
+                      aria-label={t('content.opener.idea.remove', { n })}
+                      onClick={() => setIdeas(form.ideas.filter((_, i) => i !== index))}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+                <LocalizedInputs
+                  id={`${id}-${String(row.rowId)}`}
+                  value={row.texts}
+                  max={OPENER_MAX}
+                  readOnly={!writable}
+                  multiline
+                  compact
+                  invalid={error !== undefined}
+                  describedBy={error ? errorId : undefined}
+                  label={(language) => t('content.opener.idea.label', { n, language })}
+                  onChange={(texts) => setIdeas(form.ideas.map((held, i) => (i === index ? { ...held, texts } : held)))}
+                />
+                {error && (
+                  <p id={errorId} className="text-sm text-destructive">
+                    {error}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {writable && form.ideas.length < max && (
+          <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setIdeas([...form.ideas, openerIdeaRow()])}>
+            <Plus aria-hidden="true" />
+            {t('content.opener.idea.add')}
+          </Button>
+        )}
+      </fieldset>
     </SettingsCard>
   );
 }
