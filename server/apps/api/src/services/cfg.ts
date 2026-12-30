@@ -11,10 +11,6 @@ import {
   configAnnouncementSchema,
   configSchema,
   configSeasons,
-  controlIds,
-  controlKey,
-  controlOf,
-  controlOfEndKey,
   controlOfKey,
   controlsForApp,
   fieldType,
@@ -186,8 +182,6 @@ export interface ConfigSnapshot {
   app: AppConfig;
   /** What the control centre says, every control (`@app/shared` controls). */
   controls: ControlValues;
-  /** The controls' rows as they are stored, the ends' among them: what the history compares with. */
-  controlRows: Readonly<Record<string, unknown>>;
   /** The ends of what is set for a time (or until somebody changes it), by their control. */
   ends: ReadonlyMap<ControlId, ControlEnd>;
   /** Controls that stand on the app's own because what is stored for them cannot be read. */
@@ -472,10 +466,6 @@ function etagOf(document: Config, hosts: AppConfig['origins.hosts']): string {
   return `"c-${createHash('sha256').update(said).digest('base64url').slice(0, 16)}"`;
 }
 
-/** Whether an `app_config` row is one of a control's: its own, its setting's, or its end's. */
-const controlSettingKeys: ReadonlySet<string> = new Set(controlIds.filter((id) => controlOf(id).setting).map(controlKey));
-const isControlRow = (key: string) => controlSettingKeys.has(key) || controlOfKey(key) !== null || controlOfEndKey(key) !== null;
-
 export interface BuiltSnapshotInput {
   rows: ConfigSnapshotRows;
   version: number;
@@ -642,7 +632,6 @@ export function buildSnapshot({ rows: loaded, version, nowMs = Date.now(), brand
     loadedAt: new Date(),
     app,
     controls,
-    controlRows: Object.fromEntries(Object.entries(loaded.appConfig).filter(([key]) => isControlRow(key))),
     ends,
     unread: refused,
     nextEndMs,
