@@ -261,7 +261,7 @@ function More({ report, mayClose, mayHide, onSheet }: { report: AdminReportDetai
   );
 }
 
-/** On a phone the story comes first: a button at the thumb leads to the answers while they are further down. */
+/** On a phone the story comes first: a button at the thumb leads to the answers while they are further down. It stands where lines of text end, to cover the least of them. */
 export function ToDecisions({ target }: { target: RefObject<HTMLElement | null> }) {
   const { t } = useI18n();
   const [below, setBelow] = useState(false);
@@ -284,7 +284,7 @@ export function ToDecisions({ target }: { target: RefObject<HTMLElement | null> 
     <div
       data-slot="to-decisions"
       className={cn(
-        'pointer-events-none fixed inset-x-3.5 z-20 flex justify-center transition-[bottom] duration-240 ease-standard lg:hidden',
+        'pointer-events-none fixed inset-x-3.5 z-20 flex justify-end transition-[bottom] duration-240 ease-standard lg:hidden',
         raised ? 'bottom-[calc(var(--shell-foot,0px)+4.25rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(var(--shell-foot,0px)+0.875rem+env(safe-area-inset-bottom))]',
       )}
     >
