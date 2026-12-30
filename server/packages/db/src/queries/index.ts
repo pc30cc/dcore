@@ -58,4 +58,5 @@ export * from './support.js';
 export * from './adminSupport.js';
 
 // system
+export * from './crashes.js';
 export * from './system.js';

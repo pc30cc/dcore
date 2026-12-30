@@ -104,6 +104,8 @@ export interface DeckSettings {
   nudge: AppConfig['chat.nudge'];
   /** The like rates' prior weight (`deck.quality_prior`): decisions that count as much as everyone's average. */
   qualityPrior: number;
+  /** Crash reports (`crash.reports`): how long they are kept. */
+  crashReports: AppConfig['crash.reports'];
 }
 
 export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
@@ -140,6 +142,7 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     viewOnceDays: config['chat.view_once_days'],
     nudge: config['chat.nudge'],
     qualityPrior: config['deck.quality_prior'],
+    crashReports: config['crash.reports'],
   };
 }
 

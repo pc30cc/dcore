@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CRASH_REPORTS_DEFAULT } from '../crash.js';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { localeSchema } from '../locale.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
@@ -229,5 +230,11 @@ export const configSchema = z.object({
   profileLinks: profileLinksSwitchSchema,
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
+  /**
+   * Crash reports (`POST /v1/events/crash`): while on, the app sends what it
+   * kept, at most `perDay` a day; while off it keeps and sends none. Off when
+   * the document predates them.
+   */
+  crashReports: z.object({ enabled: z.boolean(), perDay: z.number().int().positive() }).default({ enabled: false, perDay: CRASH_REPORTS_DEFAULT.per_day }),
 });
 export type Config = z.infer<typeof configSchema>;

@@ -120,6 +120,7 @@ describe('the queues the worker runs', () => {
       // support
 
       // system
+      'maint/crash-sweep',
     ].sort());
   });
 

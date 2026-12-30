@@ -567,6 +567,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         safety: app['safety.emergency'],
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
         profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
+        crashReports: { enabled: app['crash.reports'].enabled, perDay: app['crash.reports'].per_day },
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.
       const checked = configSchema.parse(document);

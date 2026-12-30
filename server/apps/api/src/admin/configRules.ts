@@ -90,6 +90,12 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
         [['sharedDevice', 'accounts'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceAccounts],
         [['sharedDevice', 'days'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceDays],
       ];
+    // system
+    case 'crash.reports':
+      return [
+        [['per_day'], ADMIN_CONFIG_BOUNDS.crashReports.perDay],
+        [['keep_days'], ADMIN_CONFIG_BOUNDS.crashReports.keepDays],
+      ];
     default:
       return [];
   }

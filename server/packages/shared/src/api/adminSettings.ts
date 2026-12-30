@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
 import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
+import { CRASH_REPORTS_BOUNDS } from '../crash.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
@@ -72,6 +73,9 @@ export const adminConfigKeys = {
   'explore.tabs': { write: 'content.write' },
   /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
   'explore.collections': { write: 'content.write' },
+  // system
+  /** The app's crash reports: the switch, how many a phone may send in a day and how long a fault is kept. */
+  'crash.reports': { write: 'config.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -134,6 +138,8 @@ export const ADMIN_CONFIG_BOUNDS = {
     sharedDeviceAccounts: { min: 2, max: 20 },
     sharedDeviceDays: { min: 1, max: 365 },
   },
+  /** `crash.reports` `per_day` and `keep_days`. */
+  crashReports: CRASH_REPORTS_BOUNDS,
 } as const;
 
 export const adminConfigQuerySchema = z.object({

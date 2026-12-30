@@ -4,6 +4,7 @@ import { EMERGENCY_COUNTRY_PATTERN, EMERGENCY_NUMBER_PATTERN, EMERGENCY_NUMBERS_
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
+import { CRASH_REPORTS_BOUNDS, CRASH_REPORTS_DEFAULT } from './crash.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
@@ -461,6 +462,17 @@ export const appConfigSchemas = {
   'retention.support_closed_days': z.number().int().min(30).max(3_650),
 
   // system
+  /**
+   * The app's crash reports (`POST /v1/events/crash`, `GET /v1/config`
+   * `crashReports`): off refuses them, and the app keeps none. `per_day`:
+   * from one address and phone; `keep_days`: how long after its last report
+   * a fault stays.
+   */
+  'crash.reports': z.strictObject({
+    enabled: z.boolean(),
+    per_day: z.number().int().min(CRASH_REPORTS_BOUNDS.perDay.min).max(CRASH_REPORTS_BOUNDS.perDay.max),
+    keep_days: z.number().int().min(CRASH_REPORTS_BOUNDS.keepDays.min).max(CRASH_REPORTS_BOUNDS.keepDays.max),
+  }),
 } as const;
 
 export type AppConfigKey = keyof typeof appConfigSchemas;
@@ -496,6 +508,8 @@ export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,
   'deck.quality_prior': DECK_QUALITY_PRIOR_DEFAULT,
+  // system
+  'crash.reports': CRASH_REPORTS_DEFAULT,
 };
 
 export function isAppConfigKey(key: string): key is AppConfigKey {

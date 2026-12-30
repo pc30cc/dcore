@@ -1,6 +1,7 @@
 import { Redis, ReplyError } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -31,7 +32,9 @@ import {
   alertText,
   alertTime,
   alertDbReadsOf,
+  appCrashVerdict,
   backupVerdict,
+  countNewCrash,
   createKeys,
   dbDownVerdict,
   deadLettersVerdict,
@@ -134,6 +137,7 @@ const FIGURES: AlertFigure[] = [
   { kind: 'partitions', parents: [{ parent: 'messages', ahead: 0 }], late: [{ parent: 'likes', days: 40 }] },
   { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
   { kind: 'reports_overdue', count: 3 },
+  { kind: 'app_crash', faults: [{ faultId: '1204', reports: 37 }, { faultId: '9', reports: 21 }] },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
   { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
   { kind: 'kv_down', role: 'api', reason: 'refusing', usedRatio: null },
@@ -352,6 +356,15 @@ describe('the alert conditions, at and under their lines', () => {
   it('jobs_failed: more than 20 failed jobs of one name in 10 minutes', () => {
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE }]).firing).toBe(false);
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE + 1 }]).firing).toBe(true);
+  });
+
+  it('app_crash: a new fault with more than 20 reports in an hour', () => {
+    expect(appCrashVerdict([])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE }])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }, { faultId: '8', reports: 3 }])).toEqual({
+      firing: true,
+      figure: { kind: 'app_crash', faults: [{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }] },
+    });
   });
 
   it('reports_overdue: any open report past its answer time', () => {
@@ -1028,6 +1041,23 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Play purchases not acknowledged after 48 h: 2');
     db.playUnacknowledged = 0;
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'store_ack', state: 'cleared', delivered: true }]]);
+  });
+
+  it('sends app_crash once a new fault passed 20 reports in an hour, by its number alone, and clears when the hour is over', async () => {
+    const { checker: a, calls } = checker();
+    for (let i = 0; i < 12; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    await countNewCrash(redis, keys, '9', clock);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    // The rest of the 21 come twenty minutes later: the hour is counted across its ten-minute parts.
+    clock += 20 * MIN;
+    for (let i = 0; i < 9; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'app_crash', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: A new fault keeps crashing the app', 'Crash 1204: 21 reports in an hour']);
+    expect(alertText('fa', alertMessage('fa', { kind: 'app_crash', faults: [{ faultId: '1204', reports: 21 }] }, 'firing', T0))).toContain('کرش شمارهٔ ۱۲۰۴: ۲۱ گزارش در یک ساعت');
+    clock += 50 * MIN;
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'app_crash', state: 'cleared', delivered: true }]]);
+    // The counts are gone by themselves, not kept for ever.
+    expect(await redis.ttl(keys.crashNew(Math.floor(T0 / 600_000)))).toBeLessThanOrEqual(7_200);
   });
 
   it('sends partition_xid_age when a partition\'s transaction age is over the server\'s autovacuum_freeze_max_age plus 50 million, and clears under it', async () => {

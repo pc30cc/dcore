@@ -1171,6 +1171,18 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => as(alertEditor, 'POST', '/v1/admin/system/alerts/test', {}),
       unchanged: async () => alertMessages,
     },
+    'PUT /v1/admin/system/crashes/{id}/solved': {
+      // crash.reopen: the same with no build.
+      actions: ['crash.solve', 'crash.reopen'],
+      prepare: async () => {
+        const fault = await row<{ id: string }>(
+          db,
+          `INSERT INTO app_faults (fingerprint, kind, place, first_seen_at, last_seen_at, first_build, last_build) VALUES (decode(md5($1), 'hex'), 1, 'a.b.c', now(), now(), 42, 42) RETURNING id::text AS id`,
+          [unique('fault-')],
+        );
+        return as(alertEditor, 'PUT', `/v1/admin/system/crashes/${fault.id}/solved`, { build: 43 });
+      },
+    },
   };
 
   /**

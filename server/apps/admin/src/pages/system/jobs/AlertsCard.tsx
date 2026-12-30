@@ -1,4 +1,5 @@
 import {
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -71,6 +72,7 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   write_behind_stuck: 'jobs.alerts.kind.write_behind_stuck',
   store_ack: 'jobs.alerts.kind.store_ack',
   partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
+  app_crash: 'jobs.alerts.kind.app_crash',
 };
 
 const MINUTE_MS = 60_000;
@@ -130,6 +132,8 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
         ? t('jobs.alerts.line.partition_xid_age_unread', { margin })
         : t('jobs.alerts.line.partition_xid_age', { count: formatNumber(line, locale), margin });
     }
+    case 'app_crash':
+      return t('jobs.alerts.line.app_crash', { count: ALERT_CRASH_LINE });
     default:
       return '';
   }

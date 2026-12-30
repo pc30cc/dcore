@@ -18,6 +18,7 @@ type OpenApi = { paths: Record<string, Record<string, Operation>> };
 const ROUTES: [method: string, path: string, success: string, body: boolean][] = [
   ['GET', '/healthz', '200', true],
   ['GET', '/readyz', '200', true],
+  ['POST', '/v1/events/crash', '204', false],
   // §3.2
   ['GET', '/v1/config', '200', true],
   // §3.3
@@ -437,6 +438,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/system/tasks/run', '200', true],
   ['GET', '/v1/admin/roles/holders', '200', true],
   ['PUT', '/v1/admin/roles/{key}/permissions', '200', true],
+  ['GET', '/v1/admin/system/crashes', '200', true],
+  ['GET', '/v1/admin/system/crashes/{id}', '200', true],
+  ['PUT', '/v1/admin/system/crashes/{id}/solved', '200', true],
 ];
 
 describe('the route registry', () => {

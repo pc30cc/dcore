@@ -44,7 +44,9 @@ export type AlertFigure =
   /** Today's Play acknowledgements and consumes that ended gave_up or refused, and granted Play purchases still not acknowledged 48 h after their start. */
   | { kind: 'store_ack'; gaveUp: number; refused: number; unacknowledged: number }
   /** Parents whose oldest partition's age is over `line` (the server's autovacuum_freeze_max_age plus 50 million). */
-  | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number };
+  | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number }
+  /** New faults of the app with too many reports in an hour, by the number their page carries. */
+  | { kind: 'app_crash'; faults: readonly { faultId: string; reports: number }[] };
 
 /** What holds on one write-behind stream (each part only when it holds). */
 export interface WriteBehindStuck {
@@ -115,6 +117,7 @@ interface Words {
   ackLate: (n: string, hours: string) => string;
   xidAge: (parent: string, millions: string) => string;
   xidOver: (line: string, list: string) => string;
+  appCrash: (fault: string, n: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -137,6 +140,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'صف نوشتن گیر کرده است',
       store_ack: 'تأیید خریدهای گوگل\u200cپلی مشکل دارد',
       partition_xid_age: 'پاک\u200cسازی خودکار (autovacuum) عقب مانده است',
+      app_crash: 'برنامه با یک خطای تازه زیاد بسته می\u200cشود',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'پایگاه کلید-مقدار اصلی نوشتن را رد می\u200cکند',
@@ -182,6 +186,7 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `${n} خرید گوگل\u200cپلی پس از ${hours} ساعت هنوز تأیید نشده`,
     xidAge: (parent, millions) => `${parent} ${millions} میلیون`,
     xidOver: (line, list) => `سن تراکنش بیش از ${line} میلیون: ${list}`,
+    appCrash: (fault, n) => `کرش شمارهٔ ${fault}: ${n} گزارش در یک ساعت`,
   },
   en: {
     tag: 'en-GB',
@@ -202,6 +207,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'A write-behind stream is stuck',
       store_ack: 'Play purchases are not being acknowledged',
       partition_xid_age: 'Autovacuum is not keeping up',
+      app_crash: 'A new fault keeps crashing the app',
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -247,6 +253,7 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `Play purchases not acknowledged after ${hours} h: ${n}`,
     xidAge: (parent, millions) => `${parent} ${millions} million`,
     xidOver: (line, list) => `Transaction age over ${line} million: ${list}`,
+    appCrash: (fault, n) => `Crash ${fault}: ${n} reports in an hour`,
   },
   tr: {
     tag: 'tr-TR',
@@ -267,6 +274,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'Bir yazma akışı takıldı',
       store_ack: 'Play satın alımları onaylanmıyor',
       partition_xid_age: 'Autovacuum yetişemiyor',
+      app_crash: 'Yeni bir hata uygulamayı sık sık çökertiyor',
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -312,6 +320,7 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `${hours} saat sonra hâlâ onaylanmamış Play satın alımları: ${n}`,
     xidAge: (parent, millions) => `${parent} ${millions} milyon`,
     xidOver: (line, list) => `İşlem yaşı ${line} milyonun üzerinde: ${list}`,
+    appCrash: (fault, n) => `${fault} numaralı çökme: bir saatte ${n} bildirim`,
   },
 };
 
@@ -382,6 +391,8 @@ function detailOf(words: Words, figure: AlertFigure): string {
     }
     case 'partition_xid_age':
       return words.xidOver(n(Math.floor(figure.line / 1_000_000)), join(figure.parents.map((p) => words.xidAge(p.parent, n(Math.floor(p.xidAge / 1_000_000))))));
+    case 'app_crash':
+      return join(figure.faults.map((f) => words.appCrash(new Intl.NumberFormat(words.tag, { useGrouping: false }).format(Number(f.faultId)), n(f.reports))));
   }
 }
 

@@ -384,6 +384,7 @@ export const alertKinds = [
   'write_behind_stuck',
   'store_ack',
   'partition_xid_age',
+  'app_crash',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
@@ -434,6 +435,8 @@ export const ALERT_STORE_ACK_LATE_MS = 48 * 3_600_000;
  * this far over it means autovacuum is not keeping up (a closed partition below it is normal).
  */
 export const ALERT_PARTITION_XID_AGE_MARGIN = 50_000_000;
+/** app_crash: a new fault of the app (first seen, or back after "solved", within a week) has more reports than this in an hour. */
+export const ALERT_CRASH_LINE = 20;
 
 /** Why a send failed: `timeout`, `dns`, `refused`, `reset`, `tls`, `connection`, `redirect`, `http_<status>`; never a host, URL or token. */
 export const alertFailureCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);

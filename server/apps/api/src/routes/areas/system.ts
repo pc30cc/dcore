@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { adminCrashRoutes } from '../adminCrashes.js';
 import { adminRoleRoutes } from '../adminRoles.js';
 import { adminSystemRoutes, type AdminSystemRoutesOptions } from '../adminSystem.js';
 
@@ -11,4 +12,5 @@ export const systemAreaRoutes: FastifyPluginAsync<AdminSystemRoutesOptions> = as
   // system
   await app.register(adminSystemRoutes, options);
   await app.register(adminRoleRoutes);
+  await app.register(adminCrashRoutes);
 };
