@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_push_missing_body">Yeni mesajlar yalnızca uygulama açıkken gelir.</string>
+    <string name="news_no_google">Bildirimler bu telefona kendiliğinden ulaşmıyor</string>
+    <string name="news_google_silent">Bildirimler bu telefona kendiliğinden ulaşmıyor</string>
 </resources>

@@ -63,4 +63,58 @@
     <string name="push_live_title">Haberlerin için dinliyoruz</string>
     <string name="push_live_body">Mesajlar ve aramalar anında gelir.</string>
     <string name="push_live_off">Kapat</string>
+
+    <!-- Settings → Notifications: whether news reaches this phone, and how. -->
+    <string name="news_off">Kapalı</string>
+    <string name="news_fine">Bildirimler açık</string>
+    <string name="news_some_off">Bazı bildirimler telefonunda kapalı</string>
+    <string name="news_some_off_line">Açmak için dokun.</string>
+    <string name="news_off_here">Telefonunda kapalı</string>
+    <string name="news_no_google">Bu telefonda Google hizmetleri yok</string>
+    <string name="news_google_silent">Google bildirimleri bu telefona ulaşmıyor</string>
+    <string name="news_every_minutes">Her %1$s dakikada bir bakıyoruz.</string>
+    <string name="news_every_hour">Her saat bakıyoruz.</string>
+    <string name="news_every_hours">Her %1$s saatte bir bakıyoruz.</string>
+    <string name="news_at_once">Yine de anında haber veriyoruz.</string>
+    <string name="news_for_now">Şimdilik birkaç dakikada bir senin için bakıyoruz.</string>
+    <string name="news_only_open">Haberler yalnızca uygulama açıkken gelir.</string>
+
+    <!-- «همیشه خبرم کن» in Settings: the switch, what it costs, and the phone's battery saver. -->
+    <string name="news_always">Hep haber ver</string>
+    <string name="news_always_about">Mesaj ve aramalar anında gelir. Küçük bir bildirim hep durur.</string>
+    <string name="news_always_body">Sessiz bir bağlantı açık kalır; mesaj ve aramalar uygulama kapalıyken bile anında gelir.</string>
+    <string name="news_always_stays">Küçük, sessiz bir bildirim hep durur</string>
+    <string name="news_always_unseen">Merak etme, kimse seni “çevrimiçi” görmez</string>
+    <string name="news_always_battery">Biraz daha fazla pil kullanır</string>
+    <string name="news_always_on">Aç</string>
+    <string name="news_battery_title">Bir adım kaldı</string>
+    <string name="news_battery_about">Telefonun pil tasarrufu için bağlantıyı kapatabilir.</string>
+    <string name="news_battery_body">Telefonun pil tasarrufu için bağlantıyı kapatabilir. Uygulama kısıtlamasız çalışsın ki aramaları kaçırma.</string>
+    <string name="news_battery_open">Pil ayarlarını aç</string>
+
+    <!-- Phones that close apps by themselves: one short guide per maker, with the names its settings have. -->
+    <string name="phone_guide">Bildirimler geç mi geliyor?</string>
+    <string name="phone_guide_about">%1$s telefonlarda küçük bir ayar bunu düzeltir.</string>
+    <string name="phone_guide_title">Haberler vaktinde gelsin</string>
+    <string name="phone_guide_body">%1$s telefonlar bazen kullanmadığın uygulamaları kapatır. Bunları bir kez ayarla:</string>
+    <string name="phone_guide_open">Telefon ayarlarını aç</string>
+    <string name="phone_guide_lock">Açık uygulamalar ekranında bu uygulamayı kilitle ki diğerleriyle kapanmasın.</string>
+    <string name="phone_guide_xiaomi">Xiaomi</string>
+    <string name="phone_guide_xiaomi_start">Bu uygulama için “Otomatik başlatma”yı aç.</string>
+    <string name="phone_guide_xiaomi_battery">“Pil tasarrufu” altında “Kısıtlama yok”u seç.</string>
+    <string name="phone_guide_huawei">Huawei</string>
+    <string name="phone_guide_honor">Honor</string>
+    <string name="phone_guide_huawei_launch">“Uygulama başlatma” altında bu uygulama için otomatik yönetimi kapat.</string>
+    <string name="phone_guide_huawei_all">Sonra üç anahtarı da açık bırak.</string>
+    <string name="phone_guide_oppo">Oppo</string>
+    <string name="phone_guide_realme">Realme</string>
+    <string name="phone_guide_oneplus">OnePlus</string>
+    <string name="phone_guide_oppo_start">Bu uygulama için “Otomatik başlatma”yı aç.</string>
+    <string name="phone_guide_oppo_battery">“Pil kullanımı” altında arka planda çalışmasına izin ver.</string>
+    <string name="phone_guide_vivo">Vivo</string>
+    <string name="phone_guide_vivo_start">Bu uygulama için “Otomatik başlatma”yı aç.</string>
+    <string name="phone_guide_vivo_battery">Pil ayarlarında “Arka planda yüksek pil tüketimi”ne izin ver.</string>
+    <string name="phone_guide_samsung">Samsung</string>
+    <string name="phone_guide_samsung_limits">“Arka plan kullanım limitleri”ni aç.</string>
+    <string name="phone_guide_samsung_awake">Bu uygulamayı “Asla uyumayan uygulamalar”a ekle.</string>
 </resources>

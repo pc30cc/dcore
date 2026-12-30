@@ -1,11 +1,15 @@
 package app.core.push.news
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
@@ -86,6 +90,24 @@ class LiveNewsTest {
             val ours = receivers.single { it.name == NewsStartReceiver::class.java.name }
             assertFalse(action, ours.exported)
         }
+    }
+
+    @Test
+    fun thePhoneIsAskedToLeaveItOutOfItsBatterySaver() {
+        val phone = shadowOf(app.getSystemService(PowerManager::class.java))
+        assertTrue(LiveNews.mayBeEnded(app))
+        // Without this line in the manifest the phone would show nothing, and say nothing.
+        @Suppress("DEPRECATION")
+        val asked = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+        assertTrue(Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS in asked)
+        LiveNews.askToBeSpared(app)
+        val question = shadowOf(app).nextStartedActivity
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, question.action)
+        assertEquals("package:${app.packageName}", question.dataString)
+        assertNull("one page, not all of them", shadowOf(app).nextStartedActivity)
+
+        phone.setIgnoringBatteryOptimizations(app.packageName, true)
+        assertFalse(LiveNews.mayBeEnded(app))
     }
 
     @Test

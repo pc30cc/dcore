@@ -27,6 +27,7 @@ class PlayPushManifestTest {
         val activities = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_ACTIVITIES).activities.orEmpty().map { it.name }
         assertTrue(activities.toString(), activities.any { it == "com.google.android.gms.common.api.GoogleApiActivity" })
     }
+
     @Test
     fun nothingKeepsAConnectionOpen() {
         @Suppress("DEPRECATION")

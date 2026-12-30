@@ -1,5 +1,6 @@
 package app.core.push.news
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,9 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -62,6 +65,21 @@ object LiveNews {
 
     fun stop(context: Context) {
         if (running) runCatching { context.stopService(Intent(context, NewsConnectionService::class.java)) }
+    }
+
+    /** Whether the phone's battery saver may end the connection while nobody looks at the app. */
+    fun mayBeEnded(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == false
+
+    /** The phone's own question whether it may leave the app out of its battery saver; on a phone without it the list of those it leaves out, or the app's page. */
+    @SuppressLint("BatteryLife") // Asked once, after the person chose to be told at once; what they answer is theirs.
+    fun askToBeSpared(context: Context) {
+        val own = Uri.fromParts("package", context.packageName, null)
+        listOf(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, own),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own),
+        ).firstOrNull { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
     }
 
     internal const val AREA = "News"

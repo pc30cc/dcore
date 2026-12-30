@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_push_missing_body">پیام‌های تازه فقط وقتی اپ بازه می‌رسن.</string>
+    <string name="news_no_google">اعلان‌ها خودشون به این گوشی نمی‌رسن</string>
+    <string name="news_google_silent">اعلان‌ها خودشون به این گوشی نمی‌رسن</string>
 </resources>
