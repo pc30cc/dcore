@@ -111,7 +111,7 @@ describe('what the app reads', () => {
     const doc = configSeasonsSchema.parse(configSeasons(SEASONS_DEFAULT, 'fa', '2026-12-30'));
     expect(doc.map((s) => s.id)).toEqual(SEASONS_DEFAULT.list.map((s) => s.id));
     const nowruz = doc.find((s) => s.id === 'nowruz')!;
-    expect(nowruz).toMatchObject({ mood: 'bright', motif: 'petals', name: 'نوروز', greeting: 'نوروزت مبارک', poem: 'فال نوروزی', lights: ['#2FA36B', '#F28AB2'] });
+    expect(nowruz).toMatchObject({ mood: 'bright', motif: 'petals', name: 'نوروز', greeting: 'نوروزت مبارک', poem: 'فال نوروزی', lights: ['#2FA36B', '#1C8FA8'] });
     expect(nowruz.questions?.[0]).toBe('نوروز اهل سفری یا دید و بازدید؟');
     expect(nowruz.days).toEqual([
       { from: '2027-03-21', until: '2027-04-01' },

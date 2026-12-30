@@ -51,7 +51,7 @@ class SeasonTourTest {
 
     private val year = listOf(
         season(SeasonMotif.Sparks, 0xFFF2622E, 0xFFB01E5B, "زردی من از تو، سرخی تو از من", "امشب گرم‌ترین بهونه‌ست برای یه سلام."),
-        season(SeasonMotif.Petals, 0xFF2FA36B, 0xFFF28AB2, "نوروزت مبارک", "سال نو، آدمای نو. شاید یکیشون همون باشه."),
+        season(SeasonMotif.Petals, 0xFF2FA36B, 0xFF1C8FA8, "نوروزت مبارک", "سال نو، آدمای نو. شاید یکیشون همون باشه."),
         season(SeasonMotif.Leaves, 0xFFE08A1E, 0xFFB23A48, "جشن مهر و دوستی مبارک", "روز خوبیه برای یه سلام مهربون."),
         season(SeasonMotif.Stars, 0xFFB3123F, 0xFF4B1D7A, "یلدات مبارک", "بلندترین شب سال، برای یه گفتگوی بلند."),
         season(SeasonMotif.Hearts, 0xFFE0457B, 0xFF7B3FE4, "سپندارمذگان مبارک", "روز مهر و زمین؛ بهونه‌ی خوبی برای یه حرف قشنگ."),

@@ -346,7 +346,7 @@
         { "from": "2027-03-21", "until": "2027-04-01" },
         { "from": "2028-03-20", "until": "2028-03-31" }
       ],
-      "lights": ["#2FA36B", "#F28AB2"],
+      "lights": ["#2FA36B", "#1C8FA8"],
       "name": "Nowruz",
       "greeting": "Happy Nowruz",
       "line": "A new year, new people. One of them may be the one.",

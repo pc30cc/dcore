@@ -77,12 +77,13 @@ private fun WaitingPoem(modifier: Modifier) {
             .aurora()
             .passingLight(strength = 0.16f)
             .drawWithCache {
-                // The sun rises out of the card's far edge.
-                val radius = size.height * 0.78f
+                // The sun rises out of the card's far edge; words so large that they wrap get its room to themselves.
+                val radius = CARD_HEIGHT.toPx() * 0.78f
                 val gold = LampInk.gold
                 val sun = Shamseh(radius, gold, SUN_DEEP)
                 val rtl = layoutDirection == LayoutDirection.Rtl
-                val at = Offset(if (rtl) radius * 0.5f else size.width - radius * 0.5f, size.height * 0.62f)
+                val inside = if (size.height > CARD_HEIGHT.toPx() + 1f) CARD_SUN_ROOM.toPx() - radius else radius * 0.5f
+                val at = Offset(if (rtl) inside else size.width - inside, size.height * 0.62f)
                 val glow = Brush.radialGradient(listOf(gold.light.copy(alpha = 0.5f), gold.mid.copy(alpha = 0.14f), Color.Transparent), at, radius * 1.3f)
                 onDrawBehind {
                     drawCircle(glow, radius * 1.3f, at)

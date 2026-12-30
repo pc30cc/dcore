@@ -68,7 +68,7 @@ const drawn: Readonly<Record<HomePart, (look: LookName, values: ControlValues) =
   invite: () => <Invite />,
 };
 
-const SEASON_LIGHTS = ['#2FA36B', '#F28AB2'] as const;
+const SEASON_LIGHTS = ['#2FA36B', '#1C8FA8'] as const;
 
 function SeasonHead() {
   return (

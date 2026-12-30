@@ -295,7 +295,7 @@ export const SEASONS_DEFAULT: SeasonsSetting = {
       id: 'nowruz',
       when: { kind: 'persian', month: 1, day: 1, days: 12 },
       motif: 'petals',
-      lights: ['#2FA36B', '#F28AB2'],
+      lights: ['#2FA36B', '#1C8FA8'],
       name: { fa: 'نوروز', en: 'Nowruz', tr: 'Nevruz' },
       greeting: { fa: 'نوروزت مبارک', en: 'Happy Nowruz', tr: 'Nevruzun kutlu olsun' },
       line: { fa: 'سال نو، آدمای نو. شاید یکیشون همون باشه.', en: 'A new year, new people. One of them may be the one.', tr: 'Yeni yıl, yeni insanlar. Belki biri odur.' },
