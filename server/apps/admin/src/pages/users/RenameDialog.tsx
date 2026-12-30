@@ -2,7 +2,7 @@ import { textRejectReason, type AdminUserDetail, type SideEffects } from '@app/s
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
 import type { MessageKey } from '@/i18n/messages';
@@ -12,6 +12,7 @@ import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
+import { SheetFooter, SheetForm } from './Sheet';
 
 /** A new display name with the reason the person reads; sent with the profile version read. */
 export function RenameDialog({ user, onClose, onDone }: { user: AdminUserDetail; onClose: () => void; onDone: (result: { user: AdminUserDetail; sideEffects: SideEffects }) => void }) {
@@ -54,7 +55,7 @@ export function RenameDialog({ user, onClose, onDone }: { user: AdminUserDetail;
         <DialogHeader>
           <DialogTitle>{t('action.rename.title', { name })}</DialogTitle>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <Field id={`${id}-name`} label={t('action.rename.name')} error={error.name}>
             {(control) => <Input {...control} dir="auto" maxLength={40} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />}
           </Field>
@@ -71,15 +72,15 @@ export function RenameDialog({ user, onClose, onDone }: { user: AdminUserDetail;
               </NativeSelect>
             )}
           </Field>
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={busy}>
               {busy ? t('common.saving') : t('action.rename.confirm')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

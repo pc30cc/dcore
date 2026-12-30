@@ -2,7 +2,7 @@ import type { AdminBulkResult, AdminPerson } from '@app/shared';
 import { useState, type FormEvent } from 'react';
 import { Avatar } from '@/components/UserRef';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { focusContent } from '@/lib/dialogFocus';
@@ -17,6 +17,7 @@ import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { BulkAnswer } from '../BulkDialog';
 import { GiftFields } from './GiftFields';
+import { SheetFooter, SheetForm } from '../Sheet';
 
 const FACES = 5;
 const NAMED = 2;
@@ -70,7 +71,7 @@ export function SeveralGiftDialog({ people, onClose, onAnswered }: { people: rea
         {result ? (
           <BulkAnswer result={result} people={chosen} onClose={onClose} />
         ) : (
-          <form className="grid gap-5" onSubmit={(event) => void send(event)} noValidate>
+          <SheetForm onSubmit={(event) => void send(event)}>
             <div className="flex items-center gap-3">
               <span className="flex shrink-0 -space-x-2.5" aria-hidden="true">
                 {chosen.slice(0, FACES).map((person) => (
@@ -93,12 +94,12 @@ export function SeveralGiftDialog({ people, onClose, onAnswered }: { people: rea
             <p aria-live="polite" className="rounded-xl bg-muted px-3.5 py-3 text-sm leading-6 text-secondary-foreground">
               {t('gift.several.each', { gift: giftText(t, draft, plans, locale), total: giftText(t, { ...draft, amount: draft.amount * count }, plans, locale) })}
             </p>
-            <DialogFooter>
-              <Button type="submit" gradient size="lg" disabled={busy} className="max-sm:h-12">
+            <SheetFooter>
+              <Button type="submit" gradient size="lg" disabled={busy}>
                 {busy ? t('common.saving') : t('gift.several.send', { count })}
               </Button>
-            </DialogFooter>
-          </form>
+            </SheetFooter>
+          </SheetForm>
         )}
       </DialogContent>
     </Dialog>

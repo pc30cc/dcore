@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { MessageField, NOTE_MAX, ReasonField, UntilFields } from '@/components/moderation/ActionDialog';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { UserRef } from '@/components/UserRef';
@@ -19,6 +19,7 @@ import { useReasons } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { endField, endOf, prefilledMessage } from '@/lib/users';
 import { PersonMarks, StatusBadge } from './parts';
+import { SheetFooter, SheetForm } from './Sheet';
 
 const titles: Readonly<Record<AdminBulkKind, MessageKey>> = {
   warn: 'bulk.title.warn',
@@ -129,7 +130,7 @@ export function BulkDialog({
         {result ? (
           <BulkAnswer result={result} people={chosen} onClose={onClose} />
         ) : step === 'form' ? (
-          <form className="grid gap-5" onSubmit={review} noValidate>
+          <SheetForm onSubmit={review}>
             {!penalty && <DialogDescription>{t('bulk.what.signOut')}</DialogDescription>}
             {penalty && (
               <ReasonField
@@ -185,15 +186,15 @@ export function BulkDialog({
             <Field id={`${id}-note`} label={t('action.note')} optional={t('form.optional')}>
               {(control) => <Textarea {...control} dir="auto" rows={2} maxLength={NOTE_MAX} value={note} onChange={(event) => setNote(event.target.value)} />}
             </Field>
-            <DialogFooter>
+            <SheetFooter>
               <Button type="button" variant="outline" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
               <Button type="submit">{t('bulk.next')}</Button>
-            </DialogFooter>
-          </form>
+            </SheetFooter>
+          </SheetForm>
         ) : (
-          <form className="grid gap-5" onSubmit={(event) => void send(event)} noValidate>
+          <SheetForm onSubmit={(event) => void send(event)}>
             <section className="grid gap-2" aria-labelledby={`${id}-people`}>
               <h3 id={`${id}-people`} className="text-sm font-medium">
                 {t('bulk.people')}
@@ -214,7 +215,7 @@ export function BulkDialog({
             <Field id={`${id}-confirm`} label={t('bulk.confirm.label', { count })}>
               {(control) => <Input {...control} inputMode="numeric" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} className="max-w-32" />}
             </Field>
-            <DialogFooter>
+            <SheetFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -230,8 +231,8 @@ export function BulkDialog({
               <Button type="submit" variant={kind === 'ban' || kind === 'suspend' ? 'destructive' : 'default'} disabled={busy || typedCount(typed) !== count}>
                 {busy ? t('common.saving') : t('bulk.confirm.submit')}
               </Button>
-            </DialogFooter>
-          </form>
+            </SheetFooter>
+          </SheetForm>
         )}
       </DialogContent>
     </Dialog>
@@ -304,11 +305,11 @@ export function BulkAnswer({ result, people, onClose }: { result: AdminBulkResul
       {counts.failed > 0 && <p className="text-sm text-muted-foreground">{t('bulk.result.failedKept')}</p>}
       {!result.summaryRecorded && <p className="text-sm text-muted-foreground">{t('bulk.result.noSummary')}</p>}
       {late && <p className="text-sm text-muted-foreground">{t('common.sideEffectsLate')}</p>}
-      <DialogFooter>
+      <SheetFooter>
         <Button type="button" onClick={onClose}>
           {t('common.close')}
         </Button>
-      </DialogFooter>
+      </SheetFooter>
     </div>
   );
 }

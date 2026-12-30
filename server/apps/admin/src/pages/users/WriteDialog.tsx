@@ -6,7 +6,7 @@ import { Field } from '@/components/form/Field';
 import { Avatar } from '@/components/UserRef';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
@@ -18,6 +18,7 @@ import { newClientId, startTicket } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { personLocale, savedToast } from '@/lib/users';
 import { ReadyAnswers } from '@/pages/support/ReadyAnswers';
+import { SheetFooter, SheetForm } from './Sheet';
 
 const SEND_KEYS = 'Control+Enter Meta+Enter';
 
@@ -63,7 +64,7 @@ export function WriteDialog({ user, onClose }: { user: AdminUserDetail; onClose:
             <Worded text={(t) => t('user.write.title', { name })} />
           </DialogTitle>
         </DialogHeader>
-        <form className="grid grid-cols-1 gap-5" onSubmit={(event) => void send(event)} noValidate>
+        <SheetForm onSubmit={(event) => void send(event)}>
           <div className="grid grid-cols-1 gap-3">
             <ReadyAnswers
               category={null}
@@ -108,13 +109,13 @@ export function WriteDialog({ user, onClose }: { user: AdminUserDetail; onClose:
               </Alert>
             )}
           </div>
-          <DialogFooter>
-            <Button type="submit" gradient size="lg" disabled={busy || text.trim() === ''} className="max-sm:h-12 sm:min-w-32">
+          <SheetFooter>
+            <Button type="submit" gradient size="lg" disabled={busy || text.trim() === ''} className="sm:min-w-32">
               <Send className="rtl:-scale-x-100" aria-hidden="true" />
               {t('ticket.send')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { LoadError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
@@ -21,6 +21,7 @@ import { usePlans } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { ViewChips } from '../PeopleChips';
 import { GiftFields } from './GiftFields';
+import { SheetFooter, SheetForm } from '../Sheet';
 
 /** What a group is made of: a complaint is no reason for a gift. */
 const PARTS: readonly PeoplePart[] = ['new', 'plan', 'unliked'];
@@ -83,13 +84,11 @@ export function GroupGiftDialog({ from = {}, onClose }: { from?: PeopleView; onC
           <DialogTitle>{t('gift.group.title')}</DialogTitle>
         </DialogHeader>
         {step === 'gift' ? (
-          <form
-            className="grid grid-cols-1 gap-5"
+          <SheetForm
             onSubmit={(event) => {
               event.preventDefault();
               if (ready) setStep('total');
             }}
-            noValidate
           >
             <section aria-label={t('gift.group.whom')} className="grid grid-cols-1 gap-2.5">
               <span className="text-sm font-medium">{t('gift.group.whom')}</span>
@@ -118,14 +117,14 @@ export function GroupGiftDialog({ from = {}, onClose }: { from?: PeopleView; onC
               </div>
             </section>
             <GiftFields to="group" plans={plans} draft={draft} onChange={setDraft} />
-            <DialogFooter>
-              <Button type="submit" size="lg" disabled={!ready} className="max-sm:h-12">
+            <SheetFooter>
+              <Button type="submit" size="lg" disabled={!ready}>
                 {t('gift.group.next')}
               </Button>
-            </DialogFooter>
-          </form>
+            </SheetFooter>
+          </SheetForm>
         ) : (
-          <form className="grid gap-5" onSubmit={(event) => void start(event)} noValidate>
+          <SheetForm onSubmit={(event) => void start(event)}>
             <div className="grid justify-items-center gap-1 rounded-2xl bg-primary-soft px-4 py-5 text-center">
               <span className="text-[0.8125rem] font-medium text-primary">{t('gift.group.total')}</span>
               <span className="text-[1.625rem] leading-10 font-bold text-primary">{giftText(t, { ...draft, amount: total }, plans, locale)}</span>
@@ -138,15 +137,15 @@ export function GroupGiftDialog({ from = {}, onClose }: { from?: PeopleView; onC
             <Field id={`${id}-confirm`} label={t('bulk.confirm.label', { count: formatNumber(total, locale) })}>
               {(control) => <Input {...control} inputMode="numeric" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} className="h-10 max-w-40 max-sm:h-12" />}
             </Field>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="lg" disabled={busy} onClick={back} className="max-sm:h-12">
+            <SheetFooter>
+              <Button type="button" variant="outline" size="lg" disabled={busy} onClick={back}>
                 {t('bulk.back')}
               </Button>
-              <Button type="submit" gradient size="lg" disabled={busy || typedCount(typed) !== total} className="max-sm:h-12">
+              <Button type="submit" gradient size="lg" disabled={busy || typedCount(typed) !== total}>
                 {busy ? t('common.saving') : t('gift.group.start')}
               </Button>
-            </DialogFooter>
-          </form>
+            </SheetFooter>
+          </SheetForm>
         )}
       </DialogContent>
     </Dialog>

@@ -5,7 +5,7 @@ import { Field } from '@/components/form/Field';
 import { LoadError } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/ui/select';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -20,6 +20,7 @@ import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
 import { Fact, Facts } from './Facts';
 import { SectionCard } from './SectionCard';
+import { SheetFooter, SheetForm } from './Sheet';
 
 /**
  * A person's social mode on their page (for a reader of people), once they
@@ -196,7 +197,7 @@ function RemovePlanDialog({ user, plan, onClose }: { user: AdminUserDetail; plan
         <p dir="auto" className="break-words text-sm font-medium">
           {plan.title}
         </p>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <Field id={`${id}-reason`} label={t('action.reason')} error={error}>
             {(control) => (
               <NativeSelect
@@ -216,15 +217,15 @@ function RemovePlanDialog({ user, plan, onClose }: { user: AdminUserDetail; plan
               </NativeSelect>
             )}
           </Field>
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="destructive" disabled={busy}>
               {busy ? t('common.saving') : t('social.plan.remove.confirm')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );
@@ -268,7 +269,7 @@ function ClearLineDialog({ user, onClose }: { user: AdminUserDetail; onClose: ()
           <DialogTitle>{t('social.user.clear.title', { name })}</DialogTitle>
           <DialogDescription>{t('social.user.clear.body')}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <Field id={`${id}-reason`} label={t('action.reason')} error={error}>
             {(control) => (
               <NativeSelect
@@ -288,15 +289,15 @@ function ClearLineDialog({ user, onClose }: { user: AdminUserDetail; onClose: ()
               </NativeSelect>
             )}
           </Field>
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="destructive" disabled={busy}>
               {busy ? t('common.saving') : t('social.user.clear.confirm')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

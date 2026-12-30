@@ -5,7 +5,7 @@ import { Field } from '@/components/form/Field';
 import { LoadError } from '@/components/QueryState';
 import { Avatar } from '@/components/UserRef';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -21,6 +21,7 @@ import { problemText } from '@/lib/problemText';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Stepper } from '@/pages/users/gift/Stepper';
+import { SheetFooter, SheetForm } from '@/pages/users/Sheet';
 import { PersonField } from './PersonField';
 
 const balanceText: Readonly<Record<WalletBalance, MessageKey>> = { gifts: 'store.admin', play: 'store.play', bazaar: 'store.bazaar' };
@@ -125,7 +126,7 @@ function Balances({ person, busy, setBusy, onDone, onBack }: { person: AdminUser
 
   if (wallet.isError && !wallet.data) return <LoadError error={wallet.error} onRetry={() => void wallet.refetch()} />;
   return (
-    <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+    <SheetForm onSubmit={(event) => void submit(event)}>
       <div role="group" aria-label={t('wallet.col.item')} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {walletItems.map((it) => {
           const on = it === item;
@@ -173,16 +174,16 @@ function Balances({ person, busy, setBusy, onDone, onBack }: { person: AdminUser
           />
         )}
       </Field>
-      <DialogFooter>
+      <SheetFooter>
         {onBack && (
-          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack} className="max-sm:h-12">
+          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack}>
             {t('bulk.back')}
           </Button>
         )}
-        <Button type="submit" size="lg" disabled={busy || delta === 0} className="max-sm:h-12 sm:min-w-32">
+        <Button type="submit" size="lg" disabled={busy || delta === 0} className="sm:min-w-32">
           {busy ? t('common.saving') : t('walletAdjust.submit')}
         </Button>
-      </DialogFooter>
-    </form>
+      </SheetFooter>
+    </SheetForm>
   );
 }

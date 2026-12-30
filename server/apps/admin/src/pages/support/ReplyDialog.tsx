@@ -5,7 +5,7 @@ import { Field } from '@/components/form/Field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select';
@@ -22,6 +22,7 @@ import { problemText } from '@/lib/problemText';
 import { answerLanguages, createSupportReply, deleteSupportReply, dropReply, fillName, isSupportCategory, NAME_TOKEN, nameMark, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { SheetFooter, SheetForm } from '../users/Sheet';
 
 interface ReplyForm {
   title: string;
@@ -149,7 +150,7 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
         <DialogHeader>
           <DialogTitle>{t(reply === null ? 'supportReplies.add' : readOnly ? 'supportReplies.view' : 'supportReplies.edit')}</DialogTitle>
         </DialogHeader>
-        <form className="grid min-w-0 gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <fieldset disabled={readOnly || busy} className="grid min-w-0 gap-5">
             <Field id={`${id}-title`} label={t('supportReplies.name')} hint={t('supportReplies.name.hint')} error={problems.title ? t('form.required') : undefined}>
               {(control) => (
@@ -245,7 +246,7 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
               </AlertDescription>
             </Alert>
           )}
-          <DialogFooter className="sm:justify-between">
+          <SheetFooter className="sm:justify-between">
             {readOnly ? (
               <Button type="button" variant="outline" onClick={onClose}>
                 {t('common.close')}
@@ -253,18 +254,18 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
             ) : (
               <>
                 {reply && (
-                  <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleting(true)} disabled={busy}>
+                  <Button type="button" variant="ghost" className="text-destructive hover:text-destructive max-sm:w-12 max-sm:p-0" onClick={() => setDeleting(true)} disabled={busy}>
                     <Trash2 aria-hidden="true" />
-                    {t('supportReplies.delete')}
+                    <span className="max-sm:sr-only">{t('supportReplies.delete')}</span>
                   </Button>
                 )}
-                <Button type="submit" gradient size="lg" disabled={busy || !changed} className="ms-auto max-sm:order-first max-sm:h-12 max-sm:w-full sm:min-w-32">
+                <Button type="submit" gradient size="lg" disabled={busy || !changed} className="ms-auto sm:min-w-32">
                   {busy ? t('common.saving') : t('settings.save')}
                 </Button>
               </>
             )}
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
         {deleting && reply && (
           <ConfirmDialog
             open

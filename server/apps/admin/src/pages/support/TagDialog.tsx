@@ -2,7 +2,7 @@ import { SUPPORT_TAG_NAME_MAX, type AdminSupportTag } from '@app/shared';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { focusFirstInput } from '@/lib/dialogFocus';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
@@ -12,6 +12,7 @@ import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { createSupportTag, storeTag, updateSupportTag } from '@/lib/support';
 import { showToast } from '@/lib/toast';
+import { SheetFooter, SheetForm } from '../users/Sheet';
 
 /** A new tag, or a tag's new name; a name in use (any case) or a full list is said at the field. */
 export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClose: () => void }) {
@@ -52,7 +53,7 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
         <DialogHeader>
           <DialogTitle>{tag ? t('supportTags.rename') : t('supportTags.add')}</DialogTitle>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <Field id={`${id}-name`} label={t('supportTags.name')}>
             {(control) => (
               <Input
@@ -75,12 +76,12 @@ export function TagDialog({ tag, onClose }: { tag: AdminSupportTag | null; onClo
               <Worded text={problem} />
             </p>
           )}
-          <DialogFooter>
-            <Button type="submit" gradient size="lg" disabled={busy || name.trim() === (tag?.name ?? '')} className="max-sm:h-12 max-sm:w-full sm:min-w-32">
+          <SheetFooter>
+            <Button type="submit" gradient size="lg" disabled={busy || name.trim() === (tag?.name ?? '')} className="sm:min-w-32">
               {busy ? t('common.saving') : t('settings.save')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

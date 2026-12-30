@@ -2,7 +2,7 @@ import type { AdminUserDetail, SideEffects } from '@app/shared';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -12,6 +12,7 @@ import { problemText } from '@/lib/problemText';
 import { queryClient, queryKeys } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { SheetFooter, SheetForm } from './Sheet';
 
 /** The shortest reason the server keeps, and the longest. */
 const REASON_MIN = 3;
@@ -61,7 +62,7 @@ export function VerifiedBackDialog({ user, onClose, onDone }: { user: AdminUserD
           <DialogTitle>{t('user.unverify.title', { name: user.name ?? t('users.noName') })}</DialogTitle>
           <DialogDescription>{t('user.unverify.body')}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <div className="flex flex-wrap gap-2">
             {USUAL.map((why) => {
               const on = reason === t(why);
@@ -96,15 +97,15 @@ export function VerifiedBackDialog({ user, onClose, onDone }: { user: AdminUserD
               />
             )}
           </Field>
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="destructive" disabled={busy}>
               {busy ? t('common.saving') : t('user.unverify.confirm')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

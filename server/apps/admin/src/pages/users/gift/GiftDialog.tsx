@@ -5,7 +5,7 @@ import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { Avatar } from '@/components/UserRef';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { focusContent } from '@/lib/dialogFocus';
@@ -20,6 +20,7 @@ import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { PersonField } from '@/pages/revenue/PersonField';
 import { GiftFields } from './GiftFields';
+import { SheetFooter, SheetForm } from '../Sheet';
 
 /** Whom a gift is for: who they are, and the plan they have (days of a plan follow it). */
 type Gifted = AdminUserRef & Pick<AdminPerson, 'plan'>;
@@ -120,7 +121,7 @@ function GiftForm({ person, busy, setBusy, onDone, onBack }: { person: Gifted; b
   }
 
   return (
-    <form className="grid gap-5" onSubmit={(event) => void send(event)} noValidate>
+    <SheetForm onSubmit={(event) => void send(event)}>
       <GiftFields to="person" plans={plans} draft={draft} onChange={change} amountError={errors.amount} noteError={errors.note} noteNeeded={later}>
         {later && (
           <Field id={`${id}-from`} label={t('gift.from')} error={errors.from}>
@@ -158,16 +159,16 @@ function GiftForm({ person, busy, setBusy, onDone, onBack }: { person: Gifted; b
           )}
         </span>
       </div>
-      <DialogFooter>
+      <SheetFooter>
         {onBack && (
-          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack} className="max-sm:h-12">
+          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack}>
             {t('bulk.back')}
           </Button>
         )}
-        <Button type="submit" gradient size="lg" disabled={busy} className="max-sm:h-12 sm:min-w-32">
+        <Button type="submit" gradient size="lg" disabled={busy} className="sm:min-w-32">
           {busy ? t('common.saving') : t('gift.send')}
         </Button>
-      </DialogFooter>
-    </form>
+      </SheetFooter>
+    </SheetForm>
   );
 }

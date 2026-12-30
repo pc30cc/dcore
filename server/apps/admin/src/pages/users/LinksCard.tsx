@@ -3,7 +3,7 @@ import { Eraser, Link2 } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/ui/select';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
@@ -17,6 +17,7 @@ import { useSession } from '@/lib/useSession';
 import { savedToast } from '@/lib/users';
 import { Fact, Facts } from './Facts';
 import { SectionCard } from './SectionCard';
+import { SheetFooter, SheetForm } from './Sheet';
 
 /**
  * A person's profile links on their page, as stored (whatever the app's
@@ -108,7 +109,7 @@ function ClearLinksDialog({ user, onClose }: { user: AdminUserDetail; onClose: (
           <DialogTitle>{t('user.links.clear.title', { name })}</DialogTitle>
           <DialogDescription>{t('user.links.clear.body')}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           <Field id={`${id}-reason`} label={t('action.reason')} error={error}>
             {(control) => (
               <NativeSelect
@@ -128,15 +129,15 @@ function ClearLinksDialog({ user, onClose }: { user: AdminUserDetail; onClose: (
               </NativeSelect>
             )}
           </Field>
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="destructive" disabled={busy}>
               {busy ? t('common.saving') : t('user.links.clear.confirm')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );
