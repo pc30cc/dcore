@@ -102,6 +102,7 @@ import app.core.feature.chat.GIF_TAG as CHAT_GIF
 import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
 import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
 import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
+import app.core.feature.card.LocalOwnProfile
 import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
@@ -645,6 +646,13 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.edit_save)), timeoutMs = 10_000)
         captureWithSheet("m17-answer-sheet")
         dismissSheet()
+        // What they look for and whom they want to meet, as sign-up asked.
+        for ((card, name) in listOf(R.string.onboarding_goal_title to "m17-goal-sheet", R.string.edit_meets to "m17-meets-sheet")) {
+            compose.onNodeWithText(str(card)).performScrollTo().performClick()
+            waitFor(hasText(str(R.string.edit_save)), timeoutMs = 10_000)
+            captureWithSheet(name)
+            dismissSheet()
+        }
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
 
@@ -1230,7 +1238,8 @@ class ScreenTourTest {
         dismissSheet()
         val second = str(R.string.profile_view_photo, Numerals.format(2, ui()), Numerals.format(3, ui()))
         compose.onNode(page).performScrollToNode(hasContentDescription(second))
-        compose.onNodeWithContentDescription(second).performClick()
+        // The photo's own heart likes exactly this one.
+        compose.onAllNodes(hasContentDescription(str(R.string.like_photo)) and hasAnyAncestor(isDialog()))[0].performClick()
         waitFor(hasText(str(R.string.like_item_send)))
         captureWithSheet("m06-like-photo")
         dismissSheet()
@@ -1944,6 +1953,16 @@ class ScreenTourTest {
         waitFor(hasLabel(str(R.string.chat_typing_a11y, "مهسا"), substring = true), timeoutMs = 10_000, unmerged = false)
         capture("m10-chat")
 
+        // Her page, out of the chat's bar: what she says of herself, with nothing left to decide.
+        compose.onNode(SemanticsMatcher("opens her page") { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == str(R.string.chat_view_profile) }).performClick()
+        waitFor(hasContentDescription(str(R.string.profile_view_close)), timeoutMs = 20_000)
+        capture("m10-profile", compose.onNode(isDialog()))
+        compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToIndex(1)
+        compose.waitForIdle()
+        capture("m10-profile-cards", compose.onNode(isDialog()))
+        compose.onNodeWithContentDescription(str(R.string.profile_view_close)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+
         // A voice call from the header, live; then a video call with the microphone off.
         val voice = hasLabel(str(R.string.call_header_audio, "مهسا"))
         val video = hasLabel(str(R.string.call_header_video, "مهسا"))
@@ -2348,6 +2367,7 @@ class ScreenTourTest {
                     // Robolectric's resources are only safe to read on the main thread (a raw file read on the IO
                     // pool sometimes never returns there).
                     LocalIoDispatcher provides Dispatchers.Main,
+                    LocalOwnProfile provides { graph.api.cachedMe()?.profile },
                 ) {
                     if (calls) {
                         // As MainActivity draws it: the call over everything.
