@@ -122,7 +122,8 @@ internal fun StepPhoto(@DrawableRes photo: Int, room: PhotoRoom, aside: () -> Fl
             .height(SignUpLook.photoHeight)
             .clearAndSetSemantics {}
             .graphicsLayer {
-                translationY = -room.scroll.value - (most - room.lead) * GOES_ALONG
+                // On whole pixels: between two of them its last row would shine through as a line across the page.
+                translationY = -(room.scroll.value + ((most - room.lead) * GOES_ALONG).roundToInt()).toFloat()
                 alpha = FAINTEST + (1f - FAINTEST) * (room.lead / (most * ENOUGH)).coerceIn(0f, 1f)
                 clip = true
             },
