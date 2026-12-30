@@ -47,7 +47,7 @@ export const adminUserSummaryRowSchema = adminUserRefRowSchema.extend({
 export type AdminUserSummaryRow = z.infer<typeof adminUserSummaryRowSchema>;
 
 /** The best plan of a person that runs now, bought or given. */
-const planNowSchema = z.object({ key: z.string(), endsAtMs: epochMs, renews: z.boolean() });
+const planNowSchema = z.object({ key: z.string(), names: z.record(z.string(), z.string()), endsAtMs: epochMs, renews: z.boolean() });
 
 /** The summary with what the list says of a person at a glance. */
 export const adminPersonRowSchema = adminUserSummaryRowSchema.extend({
@@ -161,7 +161,7 @@ const exists = adminUserKept;
 // ─── The list and search ──────────────────────────────────────────────────
 
 /** The best plan of the person `u` that runs now (subscriptions' key; at most one row per store). */
-const planNow = (user: SqlFragment) => sql`(SELECT jsonb_build_object('key', pl.key, 'endsAtMs', ${ms(sql`s.expires_at`)}, 'renews', s.auto_renew)
+const planNow = (user: SqlFragment) => sql`(SELECT jsonb_build_object('key', pl.key, 'names', pl.names, 'endsAtMs', ${ms(sql`s.expires_at`)}, 'renews', s.auto_renew)
      FROM subscriptions s JOIN plans pl ON pl.id = s.plan_id
     WHERE s.user_id = ${user} AND s.expires_at > now()
     ORDER BY pl.rank DESC, s.expires_at DESC
@@ -556,7 +556,7 @@ const moneyRow = z.object({ micros: z.string().regex(/^-?[0-9]{1,19}$/), currenc
 export type AdminMoneyRow = z.infer<typeof moneyRow>;
 
 /** What a purchase was for: its product's plan and period, or its item and how many of it one gives. */
-const purchaseGives = z.object({ plan: z.string().nullable(), period: z.string().nullable(), item: z.number().int().nullable(), each: z.number().int().nullable() });
+const purchaseGives = z.object({ plan: z.object({ key: z.string(), names: z.record(z.string(), z.string()) }).nullable(), period: z.string().nullable(), item: z.number().int().nullable(), each: z.number().int().nullable() });
 
 export const adminLastPurchaseRowSchema = z.object({
   id,
@@ -571,7 +571,7 @@ export const adminLastPurchaseRowSchema = z.object({
 export type AdminLastPurchaseRow = z.infer<typeof adminLastPurchaseRowSchema>;
 
 /** {@link purchaseGives} of the product `pr`. */
-const givesSql = (pr: SqlFragment) => sql`jsonb_build_object('plan', (SELECT gp.key FROM plans gp WHERE gp.id = ${pr}.plan_id), 'period', ${pr}.period, 'item', ${pr}.grant_item, 'each', ${pr}.grant_qty)`;
+const givesSql = (pr: SqlFragment) => sql`jsonb_build_object('plan', (SELECT jsonb_build_object('key', gp.key, 'names', gp.names) FROM plans gp WHERE gp.id = ${pr}.plan_id), 'period', ${pr}.period, 'item', ${pr}.grant_item, 'each', ${pr}.grant_qty)`;
 
 /** Per currency: what the events of `where` paid, less what they gave back (event 10), the largest first. */
 const paidSql = (where: SqlFragment) => sql`SELECT e.currency, sum(CASE WHEN e.event = 10 THEN -e.amount_micros ELSE e.amount_micros END) AS micros, bool_or(e.amount_estimated) AS estimated

@@ -32,7 +32,7 @@ export function personFactsOf(app: FastifyInstance, row: FactsRow, seen: Readonl
     gender: row.gender === null ? null : (gender.nameOrUndefined(row.gender) ?? null),
     age: row.birthDate ? ageOn(row.birthDate, today) : null,
     city: cityLabelsOf(app.cities, row.cityId),
-    plan: row.plan ? { key: row.plan.key, until: wireTime(row.plan.endsAtMs), renews: row.plan.renews } : null,
+    plan: row.plan ? { key: row.plan.key, names: row.plan.names, until: wireTime(row.plan.endsAtMs), renews: row.plan.renews } : null,
     lastSeenAt: at === null ? null : wireTime(at * 1_000),
   };
 }
@@ -50,7 +50,7 @@ export function moneyOf(row: AdminMoneyRow): AdminMoney {
 
 /** A product's plan and period, or its item: one of the two is always there (store_products_kind). */
 export function productGivesOf(row: AdminLastPurchaseRow['gives']): AdminProductGives {
-  return row.plan !== null || row.item === null ? { plan: row.plan ?? '', period: row.period } : { item: walletItem.name(row.item), each: row.each ?? 1 };
+  return row.plan !== null || row.item === null ? { plan: row.plan?.key ?? '', names: row.plan?.names ?? {}, period: row.period } : { item: walletItem.name(row.item), each: row.each ?? 1 };
 }
 
 export function lastPurchaseOf(row: AdminLastPurchaseRow | null): NonNullable<AdminTicketDetail['lastPurchase']> | null {

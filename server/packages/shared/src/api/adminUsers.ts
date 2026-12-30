@@ -91,14 +91,17 @@ export type AdminUserSummary = z.infer<typeof adminUserSummarySchema>;
 export const adminLabelsSchema = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
 export type AdminLabels = z.infer<typeof adminLabelsSchema>;
 
+/** A plan's own names, by language. */
+const planNamesSchema = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
+
 /** A person as the list and the head of their page show them; the fields added are absent from an API that predates them. */
 export const adminPersonSchema = adminUserSummarySchema.extend({
   gender: gender.schema.nullable().optional(),
   age: z.number().int().min(0).max(150).nullable().optional(),
   /** Their home city's names; null: none chosen, or one the city list lacks. */
   city: adminLabelsSchema.nullable().optional(),
-  /** The best plan running now, bought or given; null: the free one. `renews`: a store renews it by itself. */
-  plan: z.object({ key: z.string(), until: timeSchema, renews: z.boolean() }).nullable().optional(),
+  /** The best plan running now, bought or given; null: the free one. `renews`: a store renews it by itself. `names`: for a role that does not read the plans. */
+  plan: z.object({ key: z.string(), names: planNamesSchema.optional(), until: timeSchema, renews: z.boolean() }).nullable().optional(),
   /** The minute they were last seen, kept for a while; null: longer ago (`lastActiveOn` has the day). */
   lastSeenAt: timeSchema.nullable().optional(),
 });
@@ -401,7 +404,7 @@ export const adminMoneySchema = z.object({ micros: z.string().regex(/^-?[0-9]{1,
 export type AdminMoney = z.infer<typeof adminMoneySchema>;
 
 /** What a product gives, for words instead of the store's sku: a plan for a period (`P1M`), or so many of an item. */
-export const adminProductGivesSchema = z.union([z.object({ plan: z.string(), period: z.string().nullable() }), z.object({ item: walletItem.schema, each: z.number().int().min(1) })]);
+export const adminProductGivesSchema = z.union([z.object({ plan: z.string(), names: planNamesSchema.optional(), period: z.string().nullable() }), z.object({ item: walletItem.schema, each: z.number().int().min(1) })]);
 export type AdminProductGives = z.infer<typeof adminProductGivesSchema>;
 
 export const adminUserPurchasesSchema = z.object({
