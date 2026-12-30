@@ -45,19 +45,21 @@ internal class InviteModel(
 
     init {
         viewModelScope.launch { referrals.known.filterNotNull().collect(::show) }
-        viewModelScope.launch {
-            val name = runCatchingUnlessCancelled { ownName() }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            _state.update { it.copy(name = name) }
-        }
     }
 
     /** Asks anew; what is on the page stays on it meanwhile, and where that fails. */
     fun load() {
         _state.update { it.copy(loading = it.info == null, failed = false, offline = false) }
+        if (_state.value.name == null) viewModelScope.launch { readName() }
         viewModelScope.launch {
             val failure = runCatchingUnlessCancelled { referrals.info() }.exceptionOrNull() ?: return@launch
             _state.update { it.copy(loading = false, failed = it.info == null, offline = failure is ApiError.Network) }
         }
+    }
+
+    private suspend fun readName() {
+        val name = runCatchingUnlessCancelled { ownName() }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        _state.update { it.copy(name = name) }
     }
 
     private suspend fun show(info: ReferralInfo) {

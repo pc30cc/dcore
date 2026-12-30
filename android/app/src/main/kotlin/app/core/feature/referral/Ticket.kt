@@ -194,7 +194,7 @@ private fun Stub(words: TicketWords, copied: Boolean, onCopy: () -> Unit, height
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(if (copied) brandString(R.string.invite_copied) else words.codeName, style = t.type.caption, color = SOFT_WHITE)
+            Text(if (copied) brandString(R.string.invite_copied) else words.codeName, style = t.type.caption, color = SOFT_WHITE, modifier = Modifier.saidOnce(copied))
             Text(
                 words.code,
                 style = t.type.h1.copy(fontFamily = t.type.fontLat, fontSize = CODE_MOST, letterSpacing = 0.1.em, textDirection = TextDirection.Ltr),

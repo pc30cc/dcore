@@ -62,7 +62,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -120,6 +122,14 @@ fun InviteRoute(onBack: () -> Unit) {
     LifecycleResumeEffect(model) {
         model.load()
         onPauseOrDispose { }
+    }
+    // Opened or closed by the panel while the page is in front.
+    val config by graph.config.config.collectAsStateWithLifecycle()
+    val open = config?.referral?.enabled
+    var asked by remember { mutableStateOf(open) }
+    LaunchedEffect(open) {
+        if (open != null && asked != null && open != asked) model.load()
+        asked = open ?: asked
     }
     val context = LocalContext.current
     val direction = LocalLayoutDirection.current
@@ -251,7 +261,7 @@ private fun Invitation(state: InviteState, info: ReferralInfo, onSend: (TicketWo
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 LightButton(brandString(R.string.invite_share), { onSend(words, sentence) }, loading = sending)
-                LightAction(brandString(if (copied == info.link) R.string.invite_copied else R.string.invite_copy), { copy(info.link) })
+                LightAction(brandString(if (copied == info.link) R.string.invite_copied else R.string.invite_copy), { copy(info.link) }, Modifier.saidOnce(copied == info.link))
             }
         }
     }
@@ -371,6 +381,9 @@ internal fun BlankTicket(modifier: Modifier, stub: Dp) = Box(
         onDrawBehind { art.draw(this) }
     },
 )
+
+/** Read aloud when it changes to what has just been done. */
+internal fun Modifier.saidOnce(done: Boolean): Modifier = semantics { if (done) liveRegion = LiveRegionMode.Polite }
 
 /** What scrolls away goes out softly instead of being cut: under the page's top once it has moved, and over the buttons while more follows. */
 private fun Modifier.fadedEdges(scroll: ScrollState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {

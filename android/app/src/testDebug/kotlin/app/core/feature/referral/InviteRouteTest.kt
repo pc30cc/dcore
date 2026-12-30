@@ -334,4 +334,26 @@ class InviteRouteTest {
         waitUntil { left == 1 }
         assertEquals(emptyList<String>(), asked())
     }
+
+    @Test
+    fun closedUnderTheirHandsThePageSaysSo() {
+        open { InviteRoute(onBack = {}) }
+        waitFor(R.string.invite_share)
+        set(open = false)
+        waitFor(R.string.invite_closed)
+        assertFalse(there(R.string.invite_share))
+        set(open = true)
+        waitFor(R.string.invite_share)
+    }
+
+    @Test
+    fun theTicketLeavesThePhoneWithItsAccount() {
+        val picture = File(app.cacheDir, "shared-pictures/ticket.jpg")
+        open { InviteRoute(onBack = {}) }
+        waitFor(R.string.invite_share)
+        press(R.string.invite_share)
+        waitUntil { picture.exists() && shadowOf(app).nextStartedActivity != null }
+        runBlocking { app.appGraph.auth.signOut() }
+        waitUntil { !picture.exists() }
+    }
 }

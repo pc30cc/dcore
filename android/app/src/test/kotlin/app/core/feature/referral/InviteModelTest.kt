@@ -139,4 +139,21 @@ class InviteModelTest {
         assertNull(model.state.value.info?.claimUntil)
         model.viewModelScope.cancel()
     }
+
+    @Test
+    fun aNameThatCouldNotBeReadIsAskedForAgainWithTheTicket() = runTest(dispatcher) {
+        val api = ReadApi()
+        var down = true
+        api.answer = { if (down) throw ApiError.Network(IOException("down")) else ReferralInfo(enabled = true, code = "K7M2Q9TX", link = "https://link.example.com/i/K7M2Q9TX") }
+        val model = InviteModel(referrals(api), ownName = { if (down) throw IOException("down") else "Sara" }, work = dispatcher)
+        model.load()
+        runCurrent()
+        assertTrue(model.state.value.offline)
+        down = false
+        model.load()
+        runCurrent()
+        assertEquals("K7M2Q9TX", model.state.value.info?.code)
+        assertEquals("Sara", model.state.value.name)
+        model.viewModelScope.cancel()
+    }
 }
