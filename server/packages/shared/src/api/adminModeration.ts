@@ -259,6 +259,8 @@ export const adminReportViews = ['queue', 'mine', 'unassigned', 'resolved'] as c
 export const adminReportViewSchema = z.enum(adminReportViews);
 export type AdminReportView = z.infer<typeof adminReportViewSchema>;
 export const adminReportListQuerySchema = pageQuerySchema.extend({ view: adminReportViewSchema.default('queue') });
+/** A page of reports; an open view also says how many it has, and since when the first of them waits. */
+export const adminReportListSchema = pageSchema(adminReportSummarySchema).extend({ waiting: z.number().int().nonnegative().optional(), oldestAt: timeSchema.optional() });
 
 /** An outside authority's record of a report. */
 export const adminFilingSchema = z.object({

@@ -312,6 +312,24 @@ export const adminReportList = defineQuery({ name: 'adminModeration.reports', st
   return rows.map((r) => ({ report: parseAdminReportRow(r.item), priority: r.p, resolvedKey: r.at }));
 });
 
+/**
+ * How many open reports a view has, up to `cap`, and the first of them that
+ * was filed (null: none; its id says when). One statement, from the view's
+ * own index.
+ */
+export const adminReportsWaiting = defineQuery(
+  { name: 'adminModeration.reportsWaiting', statements: 1 },
+  async (db, options: { view: Exclude<AdminReportListView, 'resolved'>; adminId: number; cap: number }): Promise<{ waiting: number; oldestId: string | null }> => {
+    const whose = options.view === 'mine' ? sql` AND r.assigned_to = ${options.adminId}::integer` : options.view === 'unassigned' ? sql` AND r.assigned_to IS NULL` : sql``;
+    const row = await one<{ waiting: number; oldest: string | null }>(
+      db,
+      sql`SELECT count(*)::integer AS waiting, min(o.id)::text AS oldest
+            FROM (SELECT r.id FROM reports r WHERE r.status IN (1, 2)${whose} ORDER BY r.priority DESC, r.id LIMIT ${options.cap}::integer) o`,
+    );
+    return { waiting: row.waiting, oldestId: row.oldest };
+  },
+);
+
 const filingRow = z.object({ authority: z.number().int(), externalRef: z.string().nullable(), filedAtMs: epochMs, filedBy: adminRef.nullable() });
 export type AdminFilingRow = z.infer<typeof filingRow>;
 

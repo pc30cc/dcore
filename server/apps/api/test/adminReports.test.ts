@@ -3,11 +3,13 @@ import {
   adminHoldAndFileSchema,
   adminReportCloseSchema,
   adminReportDetailSchema,
-  adminReportPageSchema,
+  adminReportListSchema,
   adminReportPenaltySchema,
   adminReportSummarySchema,
   encodeCursor,
+  idTime,
   problemSchemaFor,
+  wireTime,
 } from '@app/shared';
 import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
@@ -113,24 +115,31 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
 
       const first = await get('/v1/admin/reports?limit=2');
       expect(first.statusCode, first.body).toBe(200);
-      expect(statements(first)).toBe(1);
-      const page = adminReportPageSchema.parse(first.json());
+      expect(statements(first)).toBe(2);
+      const page = adminReportListSchema.parse(first.json());
       expect(page.items.map((r) => r.id)).toEqual([urgent, middle]);
+      // Everything that waits, and since when the first of it: the one filed first, not the most urgent.
+      expect(page).toMatchObject({ waiting: 4, oldestAt: wireTime(idTime(urgent)) });
       expect(page.items[0]).toMatchObject({ reason: 'child_safety', reported: { id: target.publicUid }, reporter: null, assignee: null, evidence: 'complete', filed: false });
       expect(page.items[1]?.reporter?.id).toBe(reporter.publicUid);
-      const second = adminReportPageSchema.parse((await get(`/v1/admin/reports?limit=2&cursor=${page.nextCursor}`)).json());
+      const second = adminReportListSchema.parse((await get(`/v1/admin/reports?limit=2&cursor=${page.nextCursor}`)).json());
       expect(second.items.map((r) => r.id)).toEqual([middleToo, low]);
 
       expect((await post(`/v1/admin/reports/${middle}/assign`, { to: idOf('moderator'), from: null })).statusCode).toBe(200);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=mine')).json()).items.map((r) => r.id)).toEqual([middle]);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=mine', 'admin')).json()).items).toEqual([]);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=unassigned')).json()).items.map((r) => r.id)).toEqual([urgent, middleToo, low]);
+      const mine = adminReportListSchema.parse((await get('/v1/admin/reports?view=mine')).json());
+      expect(mine).toMatchObject({ items: [{ id: middle }], waiting: 1, oldestAt: wireTime(idTime(middle)) });
+      expect((await get('/v1/admin/reports?view=mine', 'admin')).json()).toEqual({ items: [], nextCursor: null, waiting: 0 });
+      const free = adminReportListSchema.parse((await get('/v1/admin/reports?view=unassigned')).json());
+      expect([free.items.map((r) => r.id), free.waiting]).toEqual([[urgent, middleToo, low], 3]);
 
       await post(`/v1/admin/reports/${low}/dismiss`, { resolution: 'no_violation' });
       await post(`/v1/admin/reports/${urgent}/resolve`, { resolution: 'content_removed' });
-      const closed = adminReportPageSchema.parse((await get('/v1/admin/reports?view=resolved&limit=1')).json());
+      const done = await get('/v1/admin/reports?view=resolved&limit=1');
+      expect(statements(done)).toBe(1);
+      const closed = adminReportListSchema.parse(done.json());
+      expect(closed.waiting).toBeUndefined();
       expect(closed.items.map((r) => [r.id, r.status, r.resolution])).toEqual([[urgent, 'actioned', 'content_removed']]);
-      const older = adminReportPageSchema.parse((await get(`/v1/admin/reports?view=resolved&limit=1&cursor=${closed.nextCursor}`)).json());
+      const older = adminReportListSchema.parse((await get(`/v1/admin/reports?view=resolved&limit=1&cursor=${closed.nextCursor}`)).json());
       expect(older.items.map((r) => [r.id, r.status, r.resolution])).toEqual([[low, 'dismissed', 'no_violation']]);
       // A cursor of the open views is not one of the closed view.
       expect((await get(`/v1/admin/reports?view=resolved&cursor=${page.nextCursor}`)).statusCode).toBe(400);
@@ -681,11 +690,11 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(page.actions.map((a) => a.kind)).not.toContain('shadowban');
       expect(detail.body).not.toContain('shadowban');
       const resolved = await get('/v1/admin/reports?view=resolved&limit=100', 'report_closer');
-      expect(adminReportPageSchema.parse(resolved.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
+      expect(adminReportListSchema.parse(resolved.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
       expect(resolved.body).not.toContain('shadowban');
       const tab = await get(`/v1/admin/users/${hidden.publicUid}/reports?side=received`, 'report_closer');
       expect(tab.statusCode, tab.body).toBe(200);
-      expect(adminReportPageSchema.parse(tab.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
+      expect(adminReportListSchema.parse(tab.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
       expect(tab.body).not.toContain('shadowban');
 
       // Closing as "shadowban" is refused before anything is read: the same answer for a shadowbanned person and for one who is not.

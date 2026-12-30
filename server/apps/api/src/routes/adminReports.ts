@@ -10,6 +10,7 @@ import {
   adminReportChat,
   adminReportDetail,
   adminReportList,
+  adminReportsWaiting,
   adminRevokeModeration,
   evidenceRecordingOf,
   type AdminEvidenceItem,
@@ -37,13 +38,14 @@ import {
   adminReportCloseSchema,
   adminReportDetailSchema,
   adminReportListQuerySchema,
-  adminReportPageSchema,
+  adminReportListSchema,
   adminReportPenaltyRequestSchema,
   adminReportPenaltySchema,
   adminReportSummarySchema,
   deviceBanKind,
   filingAuthority,
   idSchema,
+  idTime,
   isDangerReport,
   legalHoldKind,
   moderationReason,
@@ -146,6 +148,8 @@ import { createdBanAuditOf } from './adminDeviceBans.js';
  */
 
 const reportParams = z.object({ id: idSchema });
+/** An open view counts its reports up to this many. */
+const WAITING_CAP = 10_000;
 const recordingParams = z.object({ id: idSchema, messageId: idSchema });
 const holdParams = z.object({ id: idSchema });
 const openCursor = z.object({ p: z.number().int().min(0).max(100), id: idSchema });
@@ -407,21 +411,27 @@ export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/reports',
     {
       preHandler: read,
-      config: { pgBudget: 1 },
-      schema: { tags, summary: 'Reports: the queue, mine, unassigned, or closed', querystring: adminReportListQuerySchema, response: { 200: adminReportPageSchema } },
+      // The page, and how many wait since when.
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Reports: the queue, mine, unassigned, or closed', querystring: adminReportListQuerySchema, response: { 200: adminReportListSchema } },
     },
     async (request) => {
       const { view, limit, cursor } = request.query;
       let key: AdminReportCursor | null = null;
       if (cursor !== undefined) key = view === 'resolved' ? readCursorKey(closedCursor, cursor) : readCursorKey(openCursor, cursor);
-      const rows = await adminReportList(app.pg, { view, adminId: adminIdOf(request), cursor: key, limit: limit + 1 });
+      const adminId = adminIdOf(request);
+      const [rows, open] = await Promise.all([
+        adminReportList(app.pg, { view, adminId, cursor: key, limit: limit + 1 }),
+        view === 'resolved' ? null : adminReportsWaiting(app.pg, { view, adminId, cap: WAITING_CAP }),
+      ]);
       const scope = userReadScope(app, request);
-      return pageOf(
+      const page = pageOf(
         rows,
         limit,
         (row) => reportSummaryOf(app, row.report, scope),
         (row) => (view === 'resolved' ? { at: row.resolvedKey ?? '', id: row.report.id } : { p: row.priority, id: row.report.id }),
       );
+      return open ? { ...page, waiting: open.waiting, ...(open.oldestId === null ? {} : { oldestAt: wireTime(idTime(open.oldestId)) }) } : page;
     },
   );
 
