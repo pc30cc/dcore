@@ -323,7 +323,7 @@ export const adminReportsWaiting = defineQuery(
     const whose = options.view === 'mine' ? sql` AND r.assigned_to = ${options.adminId}::integer` : options.view === 'unassigned' ? sql` AND r.assigned_to IS NULL` : sql``;
     const row = await one<{ waiting: number; oldest: string | null }>(
       db,
-      sql`SELECT count(*)::integer AS waiting, min(o.id)::text AS oldest
+      sql`SELECT count(o.id)::integer AS waiting, min(o.id)::text AS oldest
             FROM (SELECT r.id FROM reports r WHERE r.status IN (1, 2)${whose} ORDER BY r.priority DESC, r.id LIMIT ${options.cap}::integer) o`,
     );
     return { waiting: row.waiting, oldestId: row.oldest };
