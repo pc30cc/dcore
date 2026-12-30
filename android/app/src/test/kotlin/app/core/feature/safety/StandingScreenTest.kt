@@ -104,7 +104,7 @@ class StandingScreenTest {
     @Test
     fun aFailedReadOffersARetry() {
         show(StandingState(failed = true))
-        compose.onAllNodes(hasText("Couldn’t load.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("Something got stuck")).assertCountEquals(1)
         compose.onNode(hasText("Try again")).performClick()
         assertEquals(listOf("retry"), calls)
     }

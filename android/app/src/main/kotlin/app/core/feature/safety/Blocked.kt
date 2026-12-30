@@ -1,28 +1,31 @@
 package app.core.feature.safety
 
-import androidx.annotation.DrawableRes
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -38,30 +41,35 @@ import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.chat.rememberMinuteNow
 import app.core.feature.chat.rememberToday
+import app.core.feature.support.ListPage
+import app.core.feature.support.PageMiddle
+import app.core.feature.support.PageNote
+import app.core.feature.support.SupportLayout
 import app.core.i18n.brandString
+import app.core.media.PhotoImage
 import app.core.model.BlockedUser
 import app.core.model.PublicUid
 import app.core.net.ApiError
 import app.core.net.ServerApi
-import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppDialog
+import app.core.ui.components.Avatar
+import app.core.ui.components.AvatarFocus
 import app.core.ui.components.EmptyState
-import app.core.ui.components.PagePhotoBox
-import app.core.ui.components.PushedAppBar
-import app.core.ui.components.RowEnd
+import app.core.ui.components.LocalRowReach
 import app.core.ui.components.SettingsGroup
-import app.core.ui.components.SettingsRow
-import app.core.ui.components.skeleton
+import app.core.ui.components.reaching
+import app.core.ui.components.rowLine
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDate
 
 /** The people this account blocked, as the page shows them. */
 data class BlockedState(
@@ -92,6 +100,8 @@ class BlockedModel(private val api: ServerApi) : ViewModel() {
 
     fun refresh() {
         if (reading?.isActive == true) return
+        // A retry shows its reading again, not the last failure.
+        _state.update { it.copy(failed = false, offline = false) }
         reading = viewModelScope.launch {
             runCatchingUnlessCancelled { api.blocks() }
                 .onSuccess { list ->
@@ -135,11 +145,11 @@ fun BlockedRoute(onBack: () -> Unit) {
 }
 
 /**
- * The page: one row per person, the last blocked first (the name and when);
- * a tap asks before unblocking («{name} رو آنبلاک کنی؟»), saying what it
- * means: people who never matched may see each other again, an ended
- * conversation stays ended. Under the list, that a blocked person is never
- * told.
+ * The page: one row per person, the last blocked first (their picture and
+ * name, and when); a tap asks before unblocking («{name} رو آنبلاک کنی؟»),
+ * saying what it means: people who never matched may see each other again,
+ * an ended conversation stays ended. Under the list, that a blocked person
+ * is never told.
  */
 @Composable
 fun BlockedScreen(
@@ -151,60 +161,45 @@ fun BlockedScreen(
     now: Instant = rememberMinuteNow(),
     today: LocalDate = rememberToday(now),
 ) {
-    val t = AppTheme.template
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
-    PagePhotoBox(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.blocked_title)) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.loaded && !state.failed -> SkeletonBlocked()
-                    !state.loaded -> BlockedPane(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.support_load_failed),
-                        action = brandString(R.string.action_try_again),
-                        onAction = onRetry,
-                    )
-                    state.items.isEmpty() -> BlockedPane(
-                        title = brandString(R.string.blocked_empty_title),
-                        body = brandString(R.string.blocked_empty_body),
-                        photo = R.drawable.empty_calm,
-                    )
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = BlockedLayout.listTop),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        item(key = "list") {
-                            val clock = rememberChatClock()
-                            SettingsGroup {
-                                state.items.forEachIndexed { index, blocked ->
-                                    val busy = blocked.user.id in state.unblocking
-                                    SettingsRow(
-                                        title = blocked.user.name,
-                                        subtitle = brandString(R.string.blocked_row_meta, listTime(clock, blocked.blockedAt, today, now, hoursToday = true)),
-                                        value = brandString(R.string.blocked_unblock),
-                                        end = RowEnd.None,
-                                        divider = index > 0,
-                                        minHeight = BlockedLayout.row,
-                                        enabled = !busy,
-                                        ownWords = true,
-                                        onClick = { asking = blocked.user.id },
-                                    )
-                                }
-                            }
-                        }
-                        item(key = "note") {
-                            Text(
-                                brandString(R.string.blocked_note),
-                                style = t.type.bodySm,
-                                color = t.colors.text2,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(start = Space.xs, end = Space.xs, top = BlockedLayout.noteTop, bottom = BlockedLayout.listBottom),
-                            )
+    val scroll = rememberScrollState()
+    ListPage(
+        title = brandString(R.string.blocked_title),
+        loaded = state.loaded,
+        failed = state.failed,
+        offline = state.offline,
+        onBack = onBack,
+        onRetry = onRetry,
+        waiting = listOf(BlockedLayout.row * 3),
+        under = { scroll.value > 0 },
+    ) {
+        if (state.items.isEmpty()) {
+            PageMiddle {
+                EmptyState(title = brandString(R.string.blocked_empty_title), body = brandString(R.string.blocked_empty_body), photo = R.drawable.empty_calm)
+            }
+        } else {
+            val clock = rememberChatClock()
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .navigationBarsPadding()
+                    .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
+                verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
+            ) {
+                SettingsGroup {
+                    state.items.forEachIndexed { index, blocked ->
+                        key(blocked.user.id) {
+                            PersonRow(
+                                blocked,
+                                since = brandString(R.string.blocked_row_meta, listTime(clock, blocked.blockedAt, today, now, hoursToday = true)),
+                                enabled = blocked.user.id !in state.unblocking,
+                                divider = index > 0,
+                            ) { asking = blocked.user.id }
                         }
                     }
                 }
+                PageNote(brandString(R.string.blocked_note), AppIcons.Lock)
             }
         }
     }
@@ -221,6 +216,7 @@ fun BlockedScreen(
             },
             dismiss = brandString(R.string.action_cancel),
             onDismiss = { asking = null },
+            destructive = false,
         )
     }
 
@@ -238,33 +234,51 @@ fun BlockedScreen(
     }
 }
 
-/** A title, at most one line under it and the one thing that helps, centred. */
+/** Someone blocked: who, since when, and «آنبلاک», which the whole row stands for. */
 @Composable
-private fun BlockedPane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
+private fun PersonRow(blocked: BlockedUser, since: String, enabled: Boolean, divider: Boolean, onClick: () -> Unit) {
+    val t = AppTheme.template
+    val reach = LocalRowReach.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (divider) Modifier.rowLine(t.colors.line, BlockedLayout.face + Space.md) else Modifier)
+            .reaching(reach)
+            .heightIn(min = BlockedLayout.row)
+            .alpha(if (enabled) 1f else BUSY_ALPHA)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = reach, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        Avatar(BlockedLayout.face, photo = blocked.user.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+        Column(Modifier.weight(1f)) {
+            Text(
+                blocked.user.name,
+                style = t.type.bodyStrong.copy(textDirection = TextDirection.Content),
+                color = t.colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(since, style = t.type.bodySm, color = t.colors.text3)
+        }
+        Text(
+            brandString(R.string.blocked_unblock),
+            style = t.type.labelSm,
+            color = t.colors.text,
+            maxLines = 1,
+            modifier = Modifier.background(t.colors.surface2, CircleShape).padding(horizontal = BlockedLayout.actPadH, vertical = BlockedLayout.actPadV),
+        )
     }
 }
 
-@Composable
-private fun SkeletonBlocked() {
-    val t = AppTheme.template
-    val loading = brandString(R.string.blocked_title)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Space.gutter, end = Space.gutter, top = BlockedLayout.listTop)
-            .clearAndSetSemantics { contentDescription = loading },
-    ) {
-        Box(Modifier.fillMaxWidth().height(BlockedLayout.skeleton).skeleton(RoundedCornerShape(t.radii.card)))
-    }
-}
+/** An unblock on its way: the row waits. */
+private const val BUSY_ALPHA = 0.45f
 
 /** The page's layout on the design's phone (dp). */
-internal object BlockedLayout {
-    val listTop = 8.dp
-    val listBottom = 16.dp
-    val row = 64.dp
-    val skeleton = 192.dp
-    val noteTop = 12.dp
+private object BlockedLayout {
+    val row = 72.dp
+    val face = 48.dp
+    val actPadH = 16.dp
+    val actPadV = 8.dp
 }

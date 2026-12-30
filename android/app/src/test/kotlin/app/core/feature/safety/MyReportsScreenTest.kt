@@ -76,7 +76,7 @@ class MyReportsScreenTest {
         }
         compose.onAllNodes(hasText("Being reviewed", substring = true)).assertCountEquals(1)
         compose.onAllNodes(hasText("Action taken", substring = true)).assertCountEquals(1)
-        compose.onAllNodes(hasText("Reviewed,", substring = true)).assertCountEquals(1)
+        compose.onAllNodes(hasText("Reviewed")).assertCountEquals(1)
         compose.onAllNodes(hasText("The person you reported is never told who reported them.")).assertCountEquals(1)
         compose.onAllNodes(hasText("“Reviewed” means", substring = true)).assertCountEquals(1)
     }
@@ -109,7 +109,7 @@ class MyReportsScreenTest {
     @Test
     fun aFailedFirstReadOffersARetry() {
         show(MyReportsState(failed = true, offline = true))
-        compose.onAllNodes(hasText("You’re offline.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("You’re offline")).assertCountEquals(1)
         compose.onNode(hasText("Try again")).performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, retries.size)
     }
@@ -133,6 +133,8 @@ class MyReportsScreenTest {
         }
         compose.waitForIdle()
         compose.onNode(hasText("گزارش‌هایم")).performSemanticsAction(SemanticsActions.OnClick)
+        // The sheet slides away first, then the page opens.
+        compose.waitForIdle()
         assertEquals(listOf("reports"), opened)
     }
 }

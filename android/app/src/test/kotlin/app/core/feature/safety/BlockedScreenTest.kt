@@ -89,7 +89,7 @@ class BlockedScreenTest {
     @Test
     fun aFailedReadOffersARetry() {
         show(BlockedState(failed = true, offline = true))
-        compose.onAllNodes(hasText("You’re offline.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("You’re offline")).assertCountEquals(1)
         compose.onNode(hasText("Try again")).performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("retry"), calls)
     }
@@ -118,6 +118,8 @@ class BlockedScreenTest {
             }
         }
         compose.onNode(hasText("Blocked people")).performSemanticsAction(SemanticsActions.OnClick)
+        // The sheet slides away first, then the page opens.
+        compose.waitForIdle()
         assertEquals(listOf("blocked"), calls)
     }
 }
