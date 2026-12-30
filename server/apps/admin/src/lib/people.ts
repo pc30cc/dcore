@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
-import { asciiDigits, formatNumber, localized, regionName } from './format';
+import { asciiDigits, formatNumber, localized } from './format';
 import { RIALS } from './money';
 import type { Page } from './queries';
 import { formatMoney } from './stats';
@@ -135,11 +135,6 @@ export function planName(plan: { key: string; names?: AdminLabels | undefined },
 /** A city by its name in the panel's language; null when none is known. */
 export function cityName(city: AdminLabels | null | undefined, locale: Locale): string | null {
   return city ? localized(city, locale, '') || null : null;
-}
-
-/** Where a person lives: their city, else the country they came with; null when neither is known. */
-export function placeName(person: Pick<AdminPerson, 'city' | 'country'>, locale: Locale): string | null {
-  return cityName(person.city, locale) ?? (person.country ? regionName(person.country, locale) : null);
 }
 
 /** What is said of a person under their name: how old, woman or man. */

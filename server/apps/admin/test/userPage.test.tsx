@@ -469,9 +469,9 @@ describe('what is known of a person', () => {
     });
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, api);
-    // No city is known: the country stands in its place.
-    expect(await screen.findByText('Germany')).toBeTruthy();
-    expect(screen.getByText('Turkish (Germany)')).toBeTruthy();
+    expect(await screen.findByText('Turkish (Germany)')).toBeTruthy();
+    // Under «City» stands a city or nothing, never a country.
+    expect(screen.queryByText('Germany')).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Money' }));
     expect(await screen.findByText('Plus')).toBeTruthy();
     expect(screen.queryByText('plus')).toBeNull();

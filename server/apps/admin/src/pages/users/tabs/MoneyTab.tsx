@@ -191,7 +191,7 @@ function Purchases({ read }: { read: AdminUserPurchases }) {
   return (
     <SectionCard icon={Receipt} title={t('purchases.items')} flush {...(read.items.length === NEWEST ? { hint: t('user.money.newest', { count: NEWEST }) } : {})}>
       {read.items.length === 0 ? (
-        <EmptyState compact icon={Receipt} title={t('purchases.empty')} />
+        <EmptyState compact icon={Receipt} title={t('user.purchases.empty')} />
       ) : (
         <ul className="divide-y">
           {read.items.map((purchase) => (

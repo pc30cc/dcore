@@ -9,7 +9,7 @@ import { Avatar } from '@/components/UserRef';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, joinFacts } from '@/lib/format';
 import { useFromList } from '@/lib/listState';
-import { personFacts, placeName, planName } from '@/lib/people';
+import { cityName, personFacts, planName } from '@/lib/people';
 import { useNow } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { lastVisit } from '@/lib/when';
@@ -80,7 +80,7 @@ export function PersonHead({ user, actions }: { user: AdminUserDetail; actions?:
         {actions && <div className="flex shrink-0 gap-2 empty:hidden max-lg:w-full max-lg:*:flex-1">{actions}</div>}
       </div>
       <dl className={STRIP}>
-        <HeadFact label={t('users.col.city')}>{placeName(user, locale) ?? t('common.none')}</HeadFact>
+        <HeadFact label={t('users.col.city')}>{cityName(user.city, locale) ?? t('common.none')}</HeadFact>
         <HeadFact
           label={t('users.col.plan')}
           under={user.plan && (user.plan.renews ? t('user.plan.renews', { date: formatDate(user.plan.until, locale) }) : t('user.plan.until', { date: formatDate(user.plan.until, locale) }))}

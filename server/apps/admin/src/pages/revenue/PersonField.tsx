@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
-import { personFacts, placeName, searchPeople } from '@/lib/people';
+import { cityName, personFacts, searchPeople } from '@/lib/people';
 import { problemText } from '@/lib/problemText';
 import { useRecentPeople } from '@/lib/recentPeople';
 import { usePeople } from '@/lib/search';
@@ -94,7 +94,7 @@ export function PersonField({ label, onFound }: { label: string; onFound: (perso
 
 function PersonRow({ person, onClick }: { person: AdminPerson; onClick: () => void }) {
   const { t, locale } = useI18n();
-  const place = placeName(person, locale);
+  const place = cityName(person.city, locale);
   return (
     <button type="button" onClick={onClick} className="flex min-h-15 items-center gap-3.5 rounded-xl px-2 py-2 text-start transition-colors duration-160 ease-standard hover:bg-accent">
       <Avatar url={person.photoUrl} size={44} />

@@ -73,8 +73,8 @@ describe('the users page', () => {
     expect(within(row).getAllByText('Shiraz').length).toBeGreaterThan(0);
     expect(within(row).getByText('Hidden')).toBeTruthy();
     const second = screen.getByText('علی رضایی').closest('li')!;
-    // Without a city the country they came with is said, by its name.
-    expect(within(second).getAllByText('Iran').length).toBeGreaterThan(0);
+    // Where nobody's city is known nothing is said: the country is the same word for everybody.
+    expect(within(second).queryByText('Iran')).toBeNull();
     expect(within(second).getByText('Banned')).toBeTruthy();
     expect(within(second).getByRole('img', { name: 'Test account' })).toBeTruthy();
     expect(within(second).getByText('No plan')).toBeTruthy();
@@ -235,10 +235,10 @@ describe('the users page', () => {
     expect(router.state.location.search).toBe('');
   });
 
-  it('names countries in the panel’s language', async () => {
-    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [summary('aaaaaaaaaaaaa', { country: 'TR' })], nextCursor: null }) }));
-    expect((await screen.findAllByText('Türkiye')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('TR')).toBeNull();
+  it('names cities in the panel’s language, and never a code', async () => {
+    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [person('aaaaaaaaaaaaa', { country: 'TR' })], nextCursor: null }) }), { locale: 'tr' });
+    expect((await screen.findAllByText('Şiraz')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^(TR|Shiraz)$/)).toBeNull();
   });
 
   it('opens a person’s page from a row', async () => {

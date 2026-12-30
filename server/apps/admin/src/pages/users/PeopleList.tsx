@@ -9,7 +9,7 @@ import { BULK_USERS_MAX, type Chosen } from '@/lib/bulk';
 import { factSeparator, joinFacts } from '@/lib/format';
 import { useListKeys } from '@/lib/listKeys';
 import { listState } from '@/lib/listState';
-import { personFacts, placeName, planName, type FoundPerson } from '@/lib/people';
+import { cityName, personFacts, planName, type FoundPerson } from '@/lib/people';
 import { useNow } from '@/lib/support';
 import { cn } from '@/lib/utils';
 import { lastVisit, since } from '@/lib/when';
@@ -88,7 +88,7 @@ export function PeopleList({ rows, choice, label }: { rows: readonly PeopleRow[]
 function RowBody({ person, now, box }: { person: PeopleRow; now: number; box?: React.ReactNode }) {
   const { t, locale } = useI18n();
   const facts = personFacts(person, t);
-  const place = placeName(person, locale);
+  const place = cityName(person.city, locale);
   const found = person.device
     ? t('users.deviceUsed', { when: since(person.device.lastUsedAt, now, t) })
     : person.matchedBy && person.matchedBy !== 'name'
