@@ -59,14 +59,19 @@ export function GroupGiftDialog({ from = {}, onClose }: { from?: PeopleView; onC
     event.preventDefault();
     const confirm = typedCount(typed);
     if (busy || confirm !== total) return;
-    setBusy(true);
-    try {
-      await giveToGroup({ requestId, filter: giftFilterOf(view), people, confirm, gift: draft });
+    const begun = () => {
       showToast((t) => t('gift.group.started'));
       onClose();
       void navigate('/revenue/grants?tab=group');
+    };
+    setBusy(true);
+    try {
+      await giveToGroup({ requestId, filter: giftFilterOf(view), people, confirm, gift: draft });
+      begun();
     } catch (error) {
       const failure = asApiError(error);
+      // The first press began it (its answer was lost): it is on its way.
+      if (failure.reason === 'duplicate_request') return begun();
       showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
       if (failure.reason === 'gift_changed' || failure.errors.some((issue) => issue.pointer === '/filter')) {
         back();

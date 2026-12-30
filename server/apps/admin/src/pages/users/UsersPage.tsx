@@ -126,12 +126,12 @@ export function UsersPage() {
     setParams(peopleQuery(next), { replace: true });
   }
 
-  /** After something was done to the chosen people: those it failed for stay chosen, and the page is read again. */
-  function answered(result: AdminBulkResult) {
-    const left = failedOnly(chosen, result.results);
+  /** After something was done to the chosen people: those it failed for stay chosen, and the page is read again. `null`: it had been done before, and that answer was lost. */
+  function answered(result: AdminBulkResult | null) {
+    const left = result === null ? noneChosen : failedOnly(chosen, result.results);
     setChosen(left);
     if (left.size === 0) setChoosing(false);
-    for (const item of result.results) if (item.outcome === 'done') void queryClient.invalidateQueries({ queryKey: queryKeys.user(item.user.id) });
+    for (const item of result?.results ?? []) if (item.outcome === 'done') void queryClient.invalidateQueries({ queryKey: queryKeys.user(item.user.id) });
     void queryClient.invalidateQueries({ queryKey: ['users'] });
     const again = shownFor.current;
     if (results !== null && again) {

@@ -23,7 +23,7 @@ const FACES = 5;
 const NAMED = 2;
 
 /** The same gift for each of the people chosen in the list: who they are, what each gets and what that comes to, then sent. */
-export function SeveralGiftDialog({ people, onClose, onAnswered }: { people: readonly AdminPerson[]; onClose: () => void; onAnswered: (result: AdminBulkResult) => void }) {
+export function SeveralGiftDialog({ people, onClose, onAnswered }: { people: readonly AdminPerson[]; onClose: () => void; onAnswered: (result: AdminBulkResult | null) => void }) {
   const { t, locale } = useI18n();
   const { me } = useSession();
   // The people as they were chosen when it opened (the list's choice moves with the answer).
@@ -56,7 +56,16 @@ export function SeveralGiftDialog({ people, onClose, onAnswered }: { people: rea
         onClose();
       }
     } catch (error) {
-      showToast((t, lang) => problemText(asApiError(error), t, lang), 'error', 6_000);
+      const failure = asApiError(error);
+      if (failure.reason === 'duplicate_request') {
+        // The first press gave it (its answer was lost): nobody stays chosen, or they would be given it again.
+        for (const person of chosen) gave(person.id);
+        onAnswered(null);
+        showToast((t) => t('gift.already'), 'info');
+        onClose();
+        return;
+      }
+      showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
     } finally {
       setBusy(false);
     }

@@ -147,9 +147,12 @@ export function useGroupGifts(enabled: boolean) {
 
 export async function giveToGroup(input: { requestId: string; filter: AdminGiftFilter; people: number; confirm: number; gift: GiftDraft }): Promise<AdminGroupGiftResult> {
   const { gift, ...asked } = input;
-  const result = await apiRequest<AdminGroupGiftResult>('/v1/admin/gifts', { method: 'POST', body: { ...asked, ...giftBody(gift) } });
-  void queryClient.invalidateQueries({ queryKey: groupKeys.list });
-  return result;
+  try {
+    return await apiRequest<AdminGroupGiftResult>('/v1/admin/gifts', { method: 'POST', body: { ...asked, ...giftBody(gift) } });
+  } finally {
+    // Refused too: another one may be on its way, or this one since a first press.
+    void queryClient.invalidateQueries({ queryKey: groupKeys.list });
+  }
 }
 
 export async function stopGroupGift(id: string): Promise<AdminGroupGiftResult> {

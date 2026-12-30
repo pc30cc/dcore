@@ -342,6 +342,23 @@ describe('a gift for several', () => {
     expect(within(screen.getByRole('toolbar', { name: 'Chosen people' })).getByText('1 person')).toBeTruthy();
   });
 
+  it('takes a repeat after a lost answer as given: it closes, and nobody stays chosen to be given it again', async () => {
+    const answers: unknown[] = [problem(503, 'service_unavailable'), problem(409, 'conflict', { reason: 'duplicate_request' })];
+    const fake = list(three, { [SEVERAL]: () => answers.shift() });
+    const user = userEvent.setup();
+    renderPanel('/users', fake);
+    const dialog = await chooseAll(user);
+    const send = within(dialog).getByRole('button', { name: 'Send to 3 people' });
+    await user.click(send);
+    expect(await screen.findByText('The service is busy. Try again in a moment.')).toBeTruthy();
+    await user.click(send);
+    expect(await screen.findByText('This gift had been sent already')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('toolbar', { name: 'Chosen people' })).toBeNull();
+    const [a, b] = fake.of(SEVERAL).map((call) => call.body as Record<string, unknown>);
+    expect(b!['requestId']).toBe(a!['requestId']);
+  });
+
   it('is not offered without the right to act on several and to give', async () => {
     for (const permissions of [['users.read', 'users.gift'], ['users.read', 'users.bulk', 'users.warn']] as const) {
       signInAs(adminWith(permissions, ['admin']));
@@ -454,6 +471,25 @@ describe('a gift for a group', () => {
     await waitFor(() => expect(totalButton().disabled).toBe(false));
     await user.click(totalButton());
     expect(within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Type 123 to confirm' }).value).toBe('');
+  });
+
+  it('takes a repeat after a lost answer as begun, and shows it on its way', async () => {
+    const answers: unknown[] = [problem(503, 'service_unavailable'), problem(409, 'conflict', { reason: 'duplicate_request' })];
+    const fake = page({ [GIVE]: () => answers.shift() });
+    const user = userEvent.setup();
+    const { router } = renderPanel('/users?gender=woman', fake);
+    const dialog = await open(user);
+    await within(dialog).findByText('40 people get the gift');
+    await user.click(totalButton());
+    await user.type(within(dialog).getByRole('textbox'), '120');
+    const start = within(dialog).getByRole('button', { name: 'Start' });
+    await user.click(start);
+    expect(await screen.findByText('The service is busy. Try again in a moment.')).toBeTruthy();
+    await user.click(start);
+    expect(await screen.findByText('The gift is on its way')).toBeTruthy();
+    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/revenue/grants?tab=group'));
+    const [a, b] = fake.of(GIVE).map((call) => call.body as Record<string, unknown>);
+    expect(b!['requestId']).toBe(a!['requestId']);
   });
 
   it('words another one still on its way', async () => {
