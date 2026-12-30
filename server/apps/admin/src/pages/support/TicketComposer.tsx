@@ -1,6 +1,6 @@
 import { SUPPORT_BODY_MAX, type AdminTicketDetail, type AdminTicketSummary, type SideEffects } from '@app/shared';
 import { Reply, RotateCcw, Send, StickyNote, TriangleAlert } from 'lucide-react';
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -50,6 +50,7 @@ export function TicketComposer({ ticket, next, from, busy: changing, onStatus }:
   const navigate = useNavigate();
   const foot = useRef<HTMLElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const pressed = useRef<'open' | 'closed' | null>(null);
   const draft = useDraft(ticket.id);
   // An erased account takes notes only.
   const kind: DraftKind = ticket.canReply ? draft.kind : 'note';
@@ -70,12 +71,17 @@ export function TicketComposer({ ticket, next, from, busy: changing, onStatus }:
     else setSaid(what);
   }
 
-  /** Closed or open again: what was pressed is gone, so the first thing in its place is ready to be pressed (the next one, or the field). */
   async function stand(status: 'open' | 'closed') {
-    if (!(await onStatus(status))) return;
-    setSaid('common.saved');
-    requestAnimationFrame(() => (status === 'open' ? area.current : foot.current?.querySelector<HTMLElement>('a, button'))?.focus({ preventScroll: true }));
+    pressed.current = status;
+    if (await onStatus(status)) setSaid('common.saved');
+    else pressed.current = null;
   }
+  // Closed or open again by a press here: what was pressed is gone, so what stands in its place is ready to be pressed (the next one, or the field).
+  useEffect(() => {
+    if (busy || pressed.current !== ticket.status) return;
+    pressed.current = null;
+    (ticket.status === 'closed' ? foot.current?.querySelector<HTMLElement>('a, button') : area.current)?.focus({ preventScroll: true });
+  }, [busy, ticket.status]);
 
   async function send(close: boolean) {
     const body = text.trim();

@@ -161,7 +161,7 @@ export function SupportInboxPage() {
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader title={t('support.title')} description={<Answer list={list} rows={items} pending={tickets.isPending} failed={tickets.isError} more={tickets.hasNextPage} />} />
+      <PageHeader title={t('support.title')} description={<Answer list={list} rows={items} pending={tickets.isPending} failed={tickets.isError} more={tickets.hasNextPage} searching={results !== null} />} />
       <Tabs value={shown} onValueChange={(view) => isTicketView(view) && (endSearch(), show({ view }))} dir={dir} className="min-w-0 gap-0">
         <form role="search" onSubmit={(event) => void search(event)} className="relative w-full lg:max-w-2xl">
           <Search className="pointer-events-none absolute start-4 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -209,14 +209,16 @@ export function SupportInboxPage() {
 }
 
 /** The page's answer: how many wait for the team and how many of them too long; of the other views, what they hold. */
-function Answer({ list, rows, pending, failed, more }: { list: List; rows: readonly AdminTicketSummary[]; pending: boolean; failed: boolean; more: boolean }): ReactNode {
+function Answer({ list, rows, pending, failed, more, searching }: { list: List; rows: readonly AdminTicketSummary[]; pending: boolean; failed: boolean; more: boolean; searching: boolean }): ReactNode {
   const { t } = useI18n();
   const now = useNow();
-  if (list.view !== 'queue') return t(`support.about.${list.view}`);
-  if (pending) return <span aria-hidden="true" className="inline-block h-4 w-56 max-w-full animate-pulse rounded-md bg-accent align-middle" />;
-  if (failed && rows.length === 0) return null;
-  if (list.category !== null || list.tag !== null) return more ? null : t('support.search.found', { count: rows.length });
-  return waiting(rows, more, now, t);
+  const narrowed = list.category !== null || list.tag !== null;
+  if (list.view === 'queue' && pending) return <span aria-hidden="true" className="inline-block h-4 w-56 max-w-full animate-pulse rounded-md bg-accent align-middle" />;
+  if (list.view === 'queue' && failed && rows.length === 0) return null;
+  if (list.view === 'queue' && !narrowed) return waiting(rows, more, now, t);
+  const said = list.view !== 'queue' ? t(`support.about.${list.view}`) : more ? null : t('support.search.found', { count: rows.length });
+  // Of what a search found it says nothing: its line stays, so that nothing under it moves.
+  return searching && said ? <span className="invisible">{said}</span> : said;
 }
 
 function waiting(rows: readonly AdminTicketSummary[], more: boolean, now: number, t: Translate): string {

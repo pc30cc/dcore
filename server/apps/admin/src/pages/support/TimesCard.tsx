@@ -102,9 +102,10 @@ function Times({ settings, manager }: { settings: AdminSupportSettings; manager:
     }
   }
 
+  const problemId = (field: Main | SupportCategory) => (problems[field] ? `${id}-${field}` : undefined);
   const problem = (field: Main | SupportCategory) =>
     problems[field] && (
-      <p role="alert" className="text-sm text-destructive">
+      <p id={problemId(field)} role="alert" className="text-sm text-destructive">
         {t('supportSettings.range', problems[field])}
       </p>
     );
@@ -130,7 +131,7 @@ function Times({ settings, manager }: { settings: AdminSupportSettings; manager:
             <h3 className="text-[0.9375rem] leading-6 font-semibold">{t(ask)}</h3>
             <p className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{t(hint)}</p>
           </div>
-          <RowStepper label={t(ask)} value={form[field]} text={t(unit, { count: form[field] })} {...bounds} disabled={!manager || saving} onChange={(value) => change({ [field]: value }, field)} className="w-full sm:w-52" />
+          <RowStepper label={t(ask)} value={form[field]} text={t(unit, { count: form[field] })} {...bounds} disabled={!manager || saving} problem={problemId(field)} onChange={(value) => change({ [field]: value }, field)} className="w-full sm:w-52" />
           {problem(field)}
         </div>
       ))}
@@ -182,6 +183,7 @@ function Times({ settings, manager }: { settings: AdminSupportSettings; manager:
                       {...SUPPORT_SETTINGS_BOUNDS.hours}
                       start={form.defaultHours}
                       disabled={!manager || saving}
+                      problem={problemId(code)}
                       onChange={(value) => change({ categoryHours: { ...form.categoryHours, [code]: value } }, code)}
                       className="w-44 shrink-0"
                     />

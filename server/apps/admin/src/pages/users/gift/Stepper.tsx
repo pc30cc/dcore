@@ -20,6 +20,8 @@ interface NumberBoxProps {
   max: number;
   start?: number;
   disabled?: boolean;
+  /** The id of the sentence that says why this number was refused. */
+  problem?: string | undefined;
   /** For a thumb, on its own; else for a row of settings. */
   large?: boolean;
   onChange: (value: number) => void;
@@ -27,7 +29,7 @@ interface NumberBoxProps {
 }
 
 /** A number between a minus and a plus; tapped it is typed over, and one past a bound is brought back to it. */
-function NumberBox({ label, value, text, min, max, start = min, disabled = false, large = false, onChange, className }: NumberBoxProps) {
+function NumberBox({ label, value, text, min, max, start = min, disabled = false, problem, large = false, onChange, className }: NumberBoxProps) {
   const { t, locale } = useI18n();
   const [typed, setTyped] = useState<string | null>(null);
   const fit = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
@@ -56,6 +58,7 @@ function NumberBox({ label, value, text, min, max, start = min, disabled = false
         'flex items-center overflow-hidden border border-border-strong bg-card dark:bg-muted',
         large ? 'h-14 rounded-2xl' : 'h-10 rounded-lg max-sm:h-12',
         disabled && 'opacity-60',
+        problem && 'border-destructive',
         className,
       )}
     >
@@ -72,6 +75,8 @@ function NumberBox({ label, value, text, min, max, start = min, disabled = false
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuetext={text}
+        aria-invalid={problem !== undefined}
+        aria-describedby={problem}
         disabled={disabled}
         value={typed ?? text ?? plain}
         onFocus={(event) => {

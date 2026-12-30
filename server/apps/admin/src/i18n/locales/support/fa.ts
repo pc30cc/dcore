@@ -48,7 +48,7 @@ export const fa = {
   'support.about.unassigned': 'درخواست‌هایی که هنوز کسی برنداشته است.',
   'support.view.queue': 'منتظر پاسخ',
   'support.view.mine': 'سپرده به من',
-  'support.view.unassigned': 'بی‌مسئول',
+  'support.view.unassigned': 'بدون مسئول',
   'support.view.waiting': 'پاسخ داده‌شده',
   'support.view.closed': 'بسته‌شده',
   'support.filter.category': 'موضوع',

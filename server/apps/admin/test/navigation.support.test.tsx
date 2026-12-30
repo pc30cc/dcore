@@ -35,7 +35,7 @@ describe('the support area in the navigation', () => {
   it.each(['superadmin', 'admin', 'support'])('gives a %s the requests and their settings', async (role) => {
     as(role);
     renderPanel('/support', api());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Support' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy();
     expect((await pagesOfOpenPlace()).slice(0, 2)).toEqual([
       ['Requests', '/support'],
       ['Ready answers and times', '/support/settings'],
@@ -58,16 +58,16 @@ describe('the support area in the navigation', () => {
   it('matches the settings before a request number', async () => {
     as('support');
     renderPanel('/support/settings', api());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Support settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ready answers and times' })).toBeTruthy();
   });
 
   it('names it in Persian', async () => {
     as('support');
     renderPanel('/support', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'پشتیبانی' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'درخواست‌ها' })).toBeTruthy();
     const nav = await screen.findByRole('navigation', { name: 'بخش‌ها' });
     expect(within(nav).getByRole('link', { name: 'پشتیبانی' }).getAttribute('aria-current')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'در انتظار پاسخ' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'منتظر پاسخ' })).toBeTruthy();
   });
 });
 

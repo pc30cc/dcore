@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageKey } from '../src/i18n/messages';
 import { translate, type TranslateValues } from '../src/i18n/translate';
-import { lastVisit, since, sinceDay } from '../src/lib/when';
+import { dayHead, howLong, lastVisit, since, sinceDay } from '../src/lib/when';
 
 /** How long ago something was, in words: the minutes, the hours, then the days as Tehran counts them. */
 
@@ -43,5 +43,22 @@ describe('a last visit', () => {
     expect(lastVisit({ lastSeenAt: null, lastActiveOn: '2026-12-09' }, NOON, t)).toBe('Yesterday');
     expect(lastVisit({ lastSeenAt: null, lastActiveOn: null }, NOON, t)).toBe('Not yet');
     expect(sinceDay('2026-12-03', NOON, fa)).toBe('۷ روز پیش');
+  });
+});
+
+describe('the day over the messages of a talk', () => {
+  it('is today, yesterday, or its date, as Tehran’s days go', () => {
+    expect(dayHead(ago(60), NOON, t, 'en')).toBe('Today');
+    // Eleven at night in Tehran the day before, thirteen hours ago.
+    expect(dayHead(ago(13 * 60), NOON, t, 'en')).toBe('Yesterday');
+    expect(dayHead(ago(3 * 24 * 60), NOON, fa, 'fa')).toMatch(/^۱۶ آذر/);
+  });
+});
+
+describe('how long somebody has waited', () => {
+  it('is said in its one largest part, never as nothing', () => {
+    const HOUR = 3_600_000;
+    expect([1_000, 40 * 60_000, 16.9 * HOUR, 24 * HOUR, 80 * HOUR].map((ms) => howLong(ms, 'en'))).toEqual(['1 minute', '40 minutes', '16 hours', '1 day', '3 days']);
+    expect([40 * 60_000, 16 * HOUR, 80 * HOUR].map((ms) => howLong(ms, 'fa'))).toEqual(['۴۰ دقیقه', '۱۶ ساعت', '۳ روز']);
   });
 });
