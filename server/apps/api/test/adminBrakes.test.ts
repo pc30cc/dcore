@@ -207,8 +207,14 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     expect((await close(['open.sales'], 'hour', support)).statusCode).toBe(403);
     expect((await open(['open.sales'], support)).statusCode).toBe(403);
     expect((await brake('open.sales')).closed).toBe(false);
-    const put = await admin(h, '/v1/admin/controls', { changes: [{ id: 'open.sales', value: false, baseVersion: 'x' }] }, { token: owner.accessToken, method: 'PUT' });
-    expect(put.statusCode).toBeGreaterThanOrEqual(400);
+    // The version of a control nobody changed, as this one is: nothing else about the write is wrong.
+    const { items } = (await admin(h, '/v1/admin/controls', undefined, { token: owner.accessToken })).json<{ items: { id: string; version: string }[] }>();
+    expect(items.some(({ id }) => id === 'open.sales')).toBe(false);
+    const baseVersion = items.find(({ id }) => id === 'tabs.first')!.version;
+    const put = await admin(h, '/v1/admin/controls', { changes: [{ id: 'open.sales', value: false, baseVersion }] }, { token: owner.accessToken, method: 'PUT' });
+    expect(put.statusCode, put.body).toBe(422);
+    expect(put.json<{ errors: { pointer: string }[] }>().errors.map(({ pointer }) => pointer)).toEqual(['/changes/0/id']);
+    expect((await brake('open.sales')).closed).toBe(false);
     expect((await send('/v1/admin/brakes/close', { ids: ['open.sales'], for: 'week' })).statusCode).toBe(400);
     expect((await send('/v1/admin/brakes/close', { ids: ['open.sales'], for: 'hour', message: { fa: 'سلام' } })).statusCode).toBe(422);
   });
