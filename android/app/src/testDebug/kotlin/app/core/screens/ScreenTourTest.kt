@@ -578,14 +578,17 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa") fun profileTabPersianLight() = profileTab()
     @Test @Config(qualifiers = "+fa-night") fun profileTabPersianDark() = profileTab()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun profileTabPersianLargeText() = profileTab()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun settingsPersianSmallPhone() = settingsTab()
     @Test @Config(qualifiers = "+fa") fun phoneNumberPersianLight() = phoneNumber()
     @Test @Config(qualifiers = "+fa-night") fun phoneNumberPersianDark() = phoneNumber()
     @Test @Config(qualifiers = "+en-night") fun phoneNumberEnglishDark() = phoneNumber()
     @Test @Config(qualifiers = "+fa") fun myReportsPersian() = myReports()
     @Test @Config(qualifiers = "+fa-night") fun myReportsPersianDark() = myReports()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun myReportsPersianLargeText() = myReports()
     @Test @Config(qualifiers = "+en-night") fun myReportsEnglishDark() = myReports()
     @Test @Config(qualifiers = "+fa") fun accountListsPersian() = accountLists()
     @Test @Config(qualifiers = "+fa-night") fun accountListsPersianDark() = accountLists()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun accountListsPersianLargeText() = accountLists()
     @Test @Config(qualifiers = "+fa") fun safetyPersianLight() = safety()
     @Test @Config(qualifiers = "+fa-night") fun safetyPersianDark() = safety()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun safetyPersianLargeText() = safety()
@@ -597,6 +600,7 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+en") fun restrictedEnglish() = restricted()
     @Test @Config(qualifiers = "+fa") fun restorePersian() = restore()
     @Test @Config(qualifiers = "+fa-night") fun restorePersianDark() = restore()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun restorePersianLargeText() = restore()
     @Test @Config(qualifiers = "+fa") fun reviewPersian() = review()
     @Test @Config(qualifiers = "+fa-night") fun reviewPersianDark() = review()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun reviewPersianLargeText() = review()
@@ -604,9 +608,11 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+en") fun reviewEnglish() = review()
     @Test @Config(qualifiers = "+fa") fun maintenancePersian() = maintenance()
     @Test @Config(qualifiers = "+fa-night") fun maintenancePersianDark() = maintenance()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun maintenancePersianLargeText() = maintenance()
     @Test @Config(qualifiers = "+en") fun maintenanceEnglish() = maintenance()
     @Test @Config(qualifiers = "+fa") fun updateRequiredPersian() = updateRequired()
     @Test @Config(qualifiers = "+fa-night") fun updateRequiredPersianDark() = updateRequired()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun updateRequiredPersianLargeText() = updateRequired()
 
     /** The design's own photos for the staged profile ([SampleApi.stageOwnProfile]). */
     private val ownPhotos = mapOf(
@@ -669,6 +675,21 @@ class ScreenTourTest {
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
 
+        settings()
+    }
+
+    /** The last tab alone, of the account [profileTab] stages. */
+    private fun settingsTab() {
+        flow = "p"
+        TourPhotos.photoAliases = ownPhotos
+        start(signedIn = true) { sample -> runBlocking { sample.stageOwnProfile() } }
+        runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
+        openDeck()
+        settings()
+    }
+
+    /** Settings: the page, each of its sheets, the way out of the account and the end of it. */
+    private fun settings() {
         tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
         compose.waitForIdle()
