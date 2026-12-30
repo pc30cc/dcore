@@ -150,8 +150,12 @@ internal fun NumberPage(
     var picking by rememberSaveable { mutableStateOf(false) }
     val home = remember { otp.country }
     val haptics = rememberHaptics()
+    // A refusal that is there when the page is made again was felt before.
+    val known = remember { arrayOf(otp.sendError) }
     LaunchedEffect(otp.sendError) {
-        if (otp.sendError != null) haptics(Touch.Refuse)
+        val news = otp.sendError != null && otp.sendError != known[0]
+        known[0] = otp.sendError
+        if (news) haptics(Touch.Refuse)
     }
     val invalidShown = otp.parsed is PhoneParse.Invalid && PhoneNumbers.national(otp.phoneInput).length >= 4
     val numberWrong = invalidShown || otp.sendError == SendError.Invalid || otp.sendError == SendError.NotAllowed
