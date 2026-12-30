@@ -41,7 +41,7 @@ export function RefreshButton({ onClick, busy }: { onClick: () => void; busy: bo
 /** The position for the eye, in the page header (the live region below says it to a screen reader). */
 export function QueueProgress({ text }: { text: string }) {
   return (
-    <span className="text-[0.8125rem] font-medium text-secondary-foreground tabular-nums" aria-hidden="true">
+    <span className="text-[0.8125rem] font-medium text-secondary-foreground" aria-hidden="true">
       {text}
     </span>
   );
