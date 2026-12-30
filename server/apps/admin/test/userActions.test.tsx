@@ -393,6 +393,23 @@ describe('writing to them first', () => {
     expect(router.state.location.search).toBe('');
   });
 
+  it('keeps what is written when it is refused, and when the notice that says so is put away', async () => {
+    const fake = talkApi({ [START]: () => problem(409, 'conflict', { reason: 'ticket_open' }) });
+    const user = userEvent.setup();
+    renderPanel(`/users/${SARA}`, fake);
+    await user.click(await screen.findByRole('button', { name: 'Message' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Message' }), 'Good news.');
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }));
+    const notice = (await screen.findByText('You already have an open talk with this person. Write there.')).closest('div')!;
+    // The notice lies over the sheet, not outside it: a press on it is for the notice alone.
+    fireEvent.pointerDown(within(notice).getByRole('button', { name: 'Close', hidden: true }), { button: 0, pointerType: 'mouse' });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Close', hidden: true }));
+    await waitFor(() => expect(notice.isConnected).toBe(false));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Good news.');
+  });
+
   it('opens the talk that is going on instead of a second one', async () => {
     const fake = talkApi({ [`GET ${PERSON}/tickets`]: () => ({ items: [summaryOf('88', { status: 'answered', user: { id: SARA, name: 'Sara Ahmadi', status: 'active' } })] }) });
     const { router } = renderPanel(`/users/${SARA}`, fake);
