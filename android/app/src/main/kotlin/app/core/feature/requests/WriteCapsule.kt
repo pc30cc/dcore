@@ -87,9 +87,10 @@ fun WriteCapsule(
     val ink = paperInk()
     val shape = RoundedCornerShape(CapsuleLayout.height / 2)
     val grow = if (LocalReducedMotion.current) snap<IntSize>() else spring(dampingRatio = 0.9f, stiffness = 700f)
-    // The words with their caret: what is put in from outside (an opener) is written on from its end.
+    // The words with their caret. What is put in from outside (an opener) is written on from its end; words cut at
+    // the longest a message may be leave the caret where it was.
     var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    val value = if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length))
+    val value = if (typed.text.startsWith(text)) typed.copy(text = text) else TextFieldValue(text, TextRange(text.length))
     SideEffect { typed = value }
     BasicTextField(
         value = value,

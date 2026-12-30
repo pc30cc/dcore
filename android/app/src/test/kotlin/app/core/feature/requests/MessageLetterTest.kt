@@ -22,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -287,6 +289,19 @@ class MessageLetterTest {
         send().performClick()
         compose.waitForIdle()
         assertEquals(listOf("Hi Negar! Damavand? In winter?"), sent)
+    }
+
+    /** At the longest a message may be, writing in the middle of it goes on there. */
+    @Test
+    fun aFullMessageKeepsTheCaretWhereItIs() {
+        show(maxLength = 10)
+        type("abcdefghij")
+        compose.onNode(hasSetTextAction()).performTextInputSelection(TextRange(3))
+        type("X")
+        type("Y")
+        send().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("abcXYdefgh"), sent)
     }
 
     @Test

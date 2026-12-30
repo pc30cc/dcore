@@ -173,7 +173,9 @@ internal fun MatchGround(mine: MatchPhoto?, hers: MatchPhoto?, modifier: Modifie
         Melted(hers, left = false, Modifier.align(AbsoluteAlignment.TopRight))
         Box(
             Modifier.fillMaxSize().drawWithCache {
-                val veil = Brush.verticalGradient(*SceneLayout.VEIL.map { (at, dark) -> at to deep.copy(alpha = dark) }.toTypedArray())
+                // On a page on its side the words lie where the ground is lightest, so it is a little darker.
+                val more = if (size.width > size.height) SceneLayout.WIDE_DARKER else 1f
+                val veil = Brush.verticalGradient(*SceneLayout.VEIL.map { (at, dark) -> at to deep.copy(alpha = dark * more) }.toTypedArray())
                 onDrawBehind { drawRect(veil) }
             },
         )
@@ -463,4 +465,5 @@ internal object SceneLayout {
     const val DEEP = 0.62f
     /** How dark the ground is made, down the page: under the clock, behind the cards, under the words, at the foot. */
     val VEIL = listOf(0f to 0.4f, 0.14f to 0.12f, 0.4f to 0.14f, 0.56f to 0.32f, 0.72f to 0.26f, 1f to 0.18f)
+    const val WIDE_DARKER = 1.7f
 }
