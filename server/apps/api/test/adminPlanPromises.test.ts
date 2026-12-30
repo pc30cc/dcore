@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import {
+  adminGrantResultSchema,
   adminPlanListSchema,
   adminPlanSchema,
   adminProductListSchema,
@@ -69,7 +71,7 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
     await refuseAudit(db);
   });
 
-  const send = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: unknown) => admin(h, url, body, { token: owner.accessToken, method });
+  const send = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown) => admin(h, url, body, { token: owner.accessToken, method });
   const plan = (res: LightMyRequestResponse): AdminPlan => adminPlanSchema.parse(res.json());
   const planNow = async (key: string): Promise<AdminPlan> => plan(await send('GET', `/v1/admin/plans/${key}`));
   const gives = (key: string) => rows<{ feature: string; value: unknown }>(db, `SELECT feature, value FROM plan_features WHERE plan_id = (SELECT id FROM plans WHERE key = $1) ORDER BY feature`, [key]);
@@ -83,6 +85,13 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
   const person = (name = 'Buyer'): Promise<SeededUser> => seedUser(h, { store: 2, name });
   const buy = (user: SeededUser | null, productId: string, options: Partial<Parameters<typeof seedPurchase>[1]> = {}): Promise<SeededPurchase> =>
     seedPurchase(h, { fakes, store: 'bazaar', user, productId, basePlanId: null, ...options });
+
+  /** Twenty days of a plan as a gift, given as the panel gives them: they count for the person at once. Answers the gift's id. */
+  async function give(user: SeededUser, key: string): Promise<string> {
+    const res = await send('POST', '/v1/admin/grants', { requestId: randomUUID(), user: user.publicUid, plan: key, days: 20, reason: 'Support gesture' });
+    expect(res.statusCode, res.body).toBe(201);
+    return adminGrantResultSchema.parse(res.json()).grant.id;
+  }
 
   /** Every process has loaded the configuration the last write announced. */
   async function settled(): Promise<void> {
@@ -218,11 +227,7 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
     it('is not who got it as a gift, nor whose time is over, was refunded, or whom the store cannot charge', async () => {
       const tier = await onSale();
       const gifted = await person('Gifted');
-      await db.sql.query(
-        `INSERT INTO entitlement_grants (id, user_id, starts_at, ends_at, plan_id, reason)
-         VALUES (id_next(), $1, now() - interval '1 day', now() + interval '20 days', (SELECT id FROM plans WHERE key = $2), 'support')`,
-        [gifted.id, tier.key],
-      );
+      await give(gifted, tier.key);
       await buy(await person('Over'), tier.productId, { state: 'expired', expiresAtMs: Date.now() - DAY, autoRenew: false });
       await buy(await person('Refunded'), tier.productId, { state: 'revoked', expiresAtMs: Date.now() + DAY, autoRenew: false });
       await buy(await person('Held'), tier.productId, { state: 'on_hold', expiresAtMs: Date.now() - HOUR });
@@ -232,8 +237,8 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
       const lowered = await send('PATCH', `/v1/admin/plans/${tier.key}`, { quotas: { daily_likes: 2 }, features: { see_likes: false } });
       expect(lowered.statusCode, lowered.body).toBe(200);
       expect(plan(lowered)).toMatchObject({ quotas: { daily_likes: 2 }, features: { see_likes: false } });
-      // With the count (2) and still within the route's budget.
-      expect(statements(lowered)).toBeLessThanOrEqual(7);
+      // With the count of its own people (2) and of those who paid for a plan below it (1).
+      expect(statements(lowered)).toBeLessThanOrEqual(8);
     });
 
     it('is also who should have been renewed and of whom the store has not said yet; not for ever', async () => {
@@ -302,17 +307,35 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
       expect((await send('PUT', '/v1/admin/plan-ranks', { order: turned })).statusCode).toBe(200);
       expect((await send('PUT', '/v1/admin/plan-ranks', { order })).statusCode).toBe(200);
 
-      await db.sql.query(
-        `INSERT INTO entitlement_grants (id, user_id, starts_at, ends_at, plan_id, reason)
-         VALUES (id_next(), $1, now() - interval '1 day', now() + interval '20 days', (SELECT id FROM plans WHERE key = $2), 'support')`,
-        [both.id, small.key],
-      );
+      await give(both, small.key);
       const said = refusal(await send('PUT', '/v1/admin/plan-ranks', { order: turned }));
-      expect(said).toEqual({ holders: 1, lastEndsAt: new Date(until).toISOString(), takesAway: ['daily_likes'] });
+      expect(said).toEqual({ holders: 1, lastEndsAt: new Date(until).toISOString(), takesAway: ['daily_likes'], paidFor: big.key });
       expect(await keys()).toEqual(order);
       const top = Math.max(...adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.map((p) => p.rank)) + 1;
       expect(refusal(await send('PATCH', `/v1/admin/plans/${small.key}`, { rank: top })).takesAway).toEqual(['daily_likes']);
       expect((await entitled(both)).quotas.likes?.limit).toBe(10);
+    });
+
+    it('does not let a better plan be made smaller than one somebody paid for who has it as a gift: it is the one that counts for them', async () => {
+      const small = await onSale({ quotas: { daily_likes: 8 } });
+      const big = await onSale();
+      const both = await person('Gifted');
+      const until = Date.now() + 30 * DAY;
+      await buy(both, small.productId, { expiresAtMs: until });
+      const gift = await give(both, big.key);
+      expect(await entitled(both)).toMatchObject({ plan: big.key, quotas: { likes: { limit: 10 } } });
+      // Nobody paid for the better one, and as much as they paid for is left.
+      const less = await send('PATCH', `/v1/admin/plans/${big.key}`, { quotas: { daily_likes: 8, daily_dm: 12 } });
+      expect(less.statusCode, less.body).toBe(200);
+      const rowsBefore = await audits();
+      const res = await send('PATCH', `/v1/admin/plans/${big.key}`, { quotas: { daily_likes: 5 }, features: { travel_mode: false } });
+      expect(refusal(res)).toEqual({ holders: 1, lastEndsAt: new Date(until).toISOString(), takesAway: ['travel_mode', 'daily_likes'], paidFor: small.key });
+      expect(statements(res)).toBeLessThanOrEqual(5);
+      expect(await audits()).toBe(rowsBefore);
+      expect((await entitled(both)).quotas.likes?.limit).toBe(8);
+      // Without the gift nobody has it who paid for anything.
+      expect((await send('DELETE', `/v1/admin/grants/${gift}`, { reason: 'Over' })).statusCode).toBe(200);
+      expect((await send('PATCH', `/v1/admin/plans/${big.key}`, { quotas: { daily_likes: 5 } })).statusCode).toBe(200);
     });
 
     it('has a plan made from another right above that one: whoever paid for a better one keeps it, given the new one too', async () => {
@@ -332,11 +355,7 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
       expect(three(adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items)).toEqual([small.key, between.key, big.key]);
       expect(three((await shop(paid)).plans)).toEqual([small.key, between.key, big.key]);
 
-      await db.sql.query(
-        `INSERT INTO entitlement_grants (id, user_id, starts_at, ends_at, plan_id, reason)
-         VALUES (id_next(), $1, now() - interval '1 day', now() + interval '20 days', (SELECT id FROM plans WHERE key = $2), 'support')`,
-        [paid.id, between.key],
-      );
+      await give(paid, between.key);
       expect(await entitled(paid)).toMatchObject({ plan: big.key, quotas: { likes: { limit: 30 } } });
     });
   });
@@ -522,6 +541,51 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
       expect([over.statusCode, over.json<{ reason?: string }>().reason]).toEqual([409, 'plan_archived']);
       // Brought back, it is a plan of its own again.
       expect(plan(await send('POST', `/v1/admin/plans/${tier.key}/unarchive`))).toMatchObject({ archivedAt: null, replacedBy: null, active: false });
+    });
+
+    it('keeps the paywall opening on one plan: the waiting one shares the place of the old one, and has it alone afterwards', async () => {
+      const opensOn = async () => adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.filter((p) => p.badge === 'popular').map((p) => p.key).sort();
+      const mark = async (key: string) => expect((await send('PATCH', `/v1/admin/plans/${key}`, { badge: 'popular' })).statusCode).toBe(200);
+      const other = await onSale();
+      const tier = await onSale();
+      expect(await opensOn()).toEqual([tier.key]);
+      const next = plan(await send('POST', `/v1/admin/plans/${tier.key}/successor`, { quotas: { daily_likes: 4 } }));
+      const pair = [tier.key, next.key].sort();
+      expect(await opensOn()).toEqual(pair);
+
+      // The place goes to another plan and comes back while it waits: it goes along.
+      await mark(other.key);
+      expect(await opensOn()).toEqual([other.key]);
+      await mark(tier.key);
+      expect(await opensOn()).toEqual(pair);
+
+      const copy = await productOf(`sub.${tier.key}2.1m`);
+      expect((await send('POST', `/v1/admin/store-products/${copy.id}/activate`)).statusCode).toBe(200);
+      expect(await opensOn()).toEqual([next.key]);
+      const sold = await shop(await person());
+      expect(sold.plans.filter((p) => p.badge === 'popular').map((p) => p.key)).toEqual([next.key]);
+      expect((await send('POST', `/v1/admin/plans/${tier.key}/unarchive`)).statusCode).toBe(200);
+      expect(await opensOn()).toEqual([next.key]);
+    });
+
+    it('calls the waiting plan what the old one is called, until it has a name of its own', async () => {
+      const tier = await onSale();
+      const next = plan(await send('POST', `/v1/admin/plans/${tier.key}/successor`, { quotas: { daily_likes: 4 } }));
+      const renamed = await send('PATCH', `/v1/admin/plans/${tier.key}`, { names: { fa: 'نام تازه', en: 'New name' }, descriptions: { fa: 'توضیح تازه' } });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+      expect(statements(renamed)).toBeLessThanOrEqual(6);
+      // Whoever buys from now on reads the name of now, not the one of the day the plan was made.
+      expect(await planNow(next.key)).toMatchObject({ names: { fa: 'نام تازه', en: 'New name' }, descriptions: { fa: 'توضیح تازه' }, quotas: { daily_likes: 4 } });
+      expect((await lastAudit(db, { action: 'plan.update', targetId: next.id }))?.detail).toMatchObject({ key: next.key, follows: tier.key, changed: ['names', 'descriptions'] });
+
+      expect((await send('PATCH', `/v1/admin/plans/${next.key}`, { names: { fa: 'ویژه', en: 'Special' } })).statusCode).toBe(200);
+      expect((await planNow(tier.key)).names).toEqual({ fa: 'نام تازه', en: 'New name' });
+      expect((await send('PATCH', `/v1/admin/plans/${tier.key}`, { names: { fa: 'نام سوم', en: 'Third name' } })).statusCode).toBe(200);
+      expect((await planNow(next.key)).names).toEqual({ fa: 'ویژه', en: 'Special' });
+
+      // What it gives is its own from the start.
+      expect((await send('PATCH', `/v1/admin/plans/${tier.key}`, { quotas: { daily_likes: 50 } })).statusCode).toBe(200);
+      expect((await planNow(next.key)).quotas.daily_likes).toBe(4);
     });
 
     it('writes nothing of it when a row of the audit log cannot be written', async () => {

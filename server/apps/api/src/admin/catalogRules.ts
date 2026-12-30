@@ -1,10 +1,11 @@
-import type { RankPair } from '@app/db';
-import { planFlagKeys, planQuotaKeys, planTakesAway, type PlanFlag, type PlanGives, type PlanQuota } from '@app/shared';
+import type { CatalogPlanFollow, CatalogPlanPatch, CatalogPlanRow, RankPair } from '@app/db';
+import { badgeCode, planFlagKeys, planQuotaKeys, planTakesAway, type PlanFlag, type PlanGives, type PlanQuota } from '@app/shared';
 
 /**
  * The catalogue's own rules, without a database (`routes/adminCatalog.ts`
  * applies them): what the plan sold "from now on" and its products are
- * called, and which change of the order would take from people who paid.
+ * called, which plans change along with another one, and which change would
+ * give somebody who paid for one plan less through another.
  */
 
 /** The key of the plan sold instead of `key`: the same word with the next number no plan ever had (`plus`, `plus_2`, `plus_3`). */
@@ -47,23 +48,62 @@ export interface OrderedPlan extends PlanGives {
 }
 
 /**
- * The pairs of plans a new order turns around although the one that comes
- * out on top gives less of something than the one it passes. Somebody who
- * holds both gets the upper one, so whoever paid for the lower one would
- * lose what is in `takesAway`. `next`: the new rank of each plan by id.
+ * The pairs of plans of which the upper one gives less of something than the
+ * lower one because of a change: a new order turned them around (`next`: the
+ * new ranks by id), or the upper one is made smaller (`gives`: what a plan
+ * gives after the change, by id). Somebody who holds both gets the upper
+ * one, so whoever paid for the lower one would lose what is in `takesAway`.
+ * What the upper one gave less of before, and still does, is not the
+ * change's.
  */
-export function turnedAround(plans: readonly OrderedPlan[], next: ReadonlyMap<number, number>): { pairs: RankPair[]; takesAway: (PlanFlag | PlanQuota)[] } {
+export function turnedAround(
+  plans: readonly OrderedPlan[],
+  next: ReadonlyMap<number, number>,
+  gives: ReadonlyMap<number, PlanGives> = new Map(),
+): { pairs: RankPair[]; takesAway: (PlanFlag | PlanQuota)[] } {
   const pairs: RankPair[] = [];
   const taken = new Set<PlanFlag | PlanQuota>();
   const rankOf = (plan: OrderedPlan) => next.get(plan.id) ?? plan.rank;
   for (const upper of plans) {
+    const after = gives.get(upper.id) ?? upper;
+    const lowered = planTakesAway(upper, after);
     for (const lower of plans) {
-      if (upper.rank >= lower.rank || rankOf(upper) <= rankOf(lower)) continue;
-      const takes = planTakesAway(lower, upper);
+      if (rankOf(upper) <= rankOf(lower)) continue;
+      const less = planTakesAway(lower, after);
+      const takes = upper.rank > lower.rank ? less.filter((key) => lowered.includes(key)) : less;
       if (takes.length === 0) continue;
       pairs.push({ upper: upper.id, lower: lower.id });
       for (const key of takes) taken.add(key);
     }
   }
   return { pairs, takesAway: [...planFlagKeys, ...planQuotaKeys].filter((key) => taken.has(key)) };
+}
+
+type FollowedPlan = Pick<CatalogPlanRow, 'id' | 'key' | 'archivedAtMs' | 'replacedBy' | 'badge' | 'names' | 'descriptions'>;
+/** The part of a plan's change that can reach another plan. */
+export type FollowedPatch = Pick<CatalogPlanPatch, keyof CatalogPlanFollow>;
+
+const sameTexts = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What changes with `plan` in the same write:
+ * - the paywall opens on one plan, so the one that had the mark loses it
+ *   when this one gets it;
+ * - the plan that waits to be sold instead of it is the same plan to who is
+ *   going to buy it: it shares its place, and its name and texts for as long
+ *   as it has none of its own.
+ */
+export function goesAlong<P extends FollowedPlan>(plans: readonly P[], plan: FollowedPlan, patch: FollowedPatch): { plan: P; patch: CatalogPlanFollow }[] {
+  const popular = badgeCode('popular');
+  const waitsFor = (next: FollowedPlan, old: FollowedPlan) => old.archivedAtMs === null && old.replacedBy === next.key;
+  return plans.flatMap((other) => {
+    if (other.id === plan.id) return [];
+    const change: CatalogPlanFollow = {};
+    if (waitsFor(other, plan)) {
+      if (patch.names !== undefined && sameTexts(other.names, plan.names)) change.names = patch.names;
+      if (patch.descriptions !== undefined && sameTexts(other.descriptions, plan.descriptions)) change.descriptions = patch.descriptions;
+      if (patch.badge !== undefined && other.badge === plan.badge) change.badge = patch.badge;
+    } else if (patch.badge === popular && other.badge === popular && !waitsFor(plan, other)) change.badge = 0;
+    return Object.keys(change).length > 0 ? [{ plan: other, patch: change }] : [];
+  });
 }

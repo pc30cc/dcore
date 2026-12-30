@@ -14,6 +14,9 @@ import { defineQuery } from './define.js';
  * unlimited) or booleans (switches).
  */
 
+/** The badge of the plan the paywall opens on (`popular`). */
+const MARKED = 1;
+
 const ms = (column: SqlFragment) => sql`(extract(epoch FROM ${column}) * 1000)::bigint`;
 const epochMs = z.number().int();
 const texts = z.record(z.string(), z.unknown());
@@ -133,14 +136,15 @@ export interface RankPair {
  * The people who paid for a pair's lower plan and also have its upper one
  * (bought or given): the plan of the higher rank is the one that counts for
  * them, so they would stop getting what they paid for. Each once, with the
- * latest end of what they paid.
+ * latest end of what they paid and the plan most of them paid for.
  */
 export const catalogOutrankedHolders = defineQuery(
   { name: 'catalog.outrankedHolders', statements: 1 },
-  async (tx, pairs: readonly RankPair[]): Promise<{ paid: number; lastEndsAtMs: number | null }> => {
-    const row = await one<{ paid: number; last_ends_ms: string | null }>(
+  async (tx, pairs: readonly RankPair[]): Promise<{ paid: number; lastEndsAtMs: number | null; plan: number | null }> => {
+    const row = await one<{ paid: number; last_ends_ms: string | null; plan: number | null }>(
       tx,
-      sql`SELECT count(DISTINCT pu.user_id)::integer AS paid, ${ms(sql`max(pu.expires_at)`)}::text AS last_ends_ms
+      sql`SELECT count(DISTINCT pu.user_id)::integer AS paid, ${ms(sql`max(pu.expires_at)`)}::text AS last_ends_ms,
+                 (mode() WITHIN GROUP (ORDER BY v.lower))::integer AS plan
             FROM jsonb_to_recordset(${JSON.stringify(pairs)}::jsonb) AS v(upper smallint, lower smallint)
             JOIN store_products held ON held.plan_id = v.lower
             JOIN store_purchases pu ON pu.product_ref = held.id
@@ -149,11 +153,11 @@ export const catalogOutrankedHolders = defineQuery(
                OR EXISTS (SELECT 1 FROM store_purchases o JOIN store_products os ON os.id = o.product_ref
                            WHERE o.user_id = pu.user_id AND os.plan_id = v.upper AND o.kind = 1 AND o.state IN (2, 3, 4) AND o.expires_at > now()))`,
     );
-    return { paid: Number(row.paid), lastEndsAtMs: row.last_ends_ms === null ? null : Number(row.last_ends_ms) };
+    return { paid: Number(row.paid), lastEndsAtMs: row.last_ends_ms === null ? null : Number(row.last_ends_ms), plan: row.plan === null ? null : Number(row.plan) };
   },
 );
 
-/** Every plan by rank, every row locked FOR NO KEY UPDATE (in id order) until the transaction ends (a reorder). */
+/** Every plan by rank, every row locked FOR NO KEY UPDATE (in id order) until the transaction ends: for a change that is weighed against the other plans, or changes them too. */
 export const catalogPlansForUpdate = defineQuery({ name: 'catalog.plansForUpdate', statements: 2 }, async (tx): Promise<CatalogPlanRow[]> => {
   await many(tx, sql`SELECT p.id FROM plans p ORDER BY p.id FOR NO KEY UPDATE`);
   const rows = await many<{ plan: unknown }>(tx, sql`SELECT ${planView} AS plan FROM plans p ORDER BY p.rank, p.id`);
@@ -266,6 +270,28 @@ export const catalogPlanUpdate = defineQuery({ name: 'catalog.planUpdate', state
   return rows.length === 1;
 });
 
+/** What a change of one plan changes in another: only its texts and its badge. */
+export interface CatalogPlanFollow {
+  names?: Record<string, string>;
+  descriptions?: Record<string, string>;
+  badge?: number;
+}
+
+/** Changes the plans that go along with another one's change, in the same transaction (one statement); what is not given stays. */
+export const catalogPlansFollow = defineQuery({ name: 'catalog.plansFollow', statements: 1 }, async (tx, changes: readonly (CatalogPlanFollow & { id: number })[]): Promise<void> => {
+  await many(
+    tx,
+    sql`UPDATE plans p
+           SET names = coalesce(v.names, p.names), descriptions = coalesce(v.descriptions, p.descriptions),
+               badge = coalesce(v.badge, p.badge), updated_at = now()
+          FROM jsonb_to_recordset(${JSON.stringify(changes)}::jsonb) AS v(id smallint, names jsonb, descriptions jsonb, badge smallint)
+         WHERE p.id = v.id`,
+  );
+});
+
+/** A plan that is put away is not the one the paywall opens on any more, and does not become it again by coming back; its other badges stay. */
+const withoutTheMark = sql`CASE badge WHEN ${MARKED}::smallint THEN 0::smallint ELSE badge END`;
+
 /**
  * The moment a waiting plan starts to sell (its first product was turned
  * on): the plans it is sold instead of are archived with their products off,
@@ -278,7 +304,7 @@ export const catalogPlanHandOver = defineQuery(
     const row = await one<{ archived: { id: number; key: string }[]; deactivated: { id: number; plan: string }[] }>(
       tx,
       sql`WITH o AS (
-            UPDATE plans SET archived_at = now(), is_active = false, updated_at = now()
+            UPDATE plans SET archived_at = now(), is_active = false, badge = ${withoutTheMark}, updated_at = now()
              WHERE replaced_by = ${id}::smallint AND archived_at IS NULL
              RETURNING id, key),
           s AS (
@@ -309,7 +335,7 @@ export const catalogPlanArchive = defineQuery(
       tx,
       sql`WITH p AS (
             UPDATE plans
-               SET archived_at = CASE WHEN ${archive}::boolean THEN now() END, is_active = false,
+               SET archived_at = CASE WHEN ${archive}::boolean THEN now() END, is_active = false, badge = ${withoutTheMark},
                    replaced_by = CASE WHEN ${archive}::boolean THEN replaced_by END, updated_at = now()
              WHERE id = ${id}
              RETURNING id),

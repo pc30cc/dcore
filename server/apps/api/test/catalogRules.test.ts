@@ -1,8 +1,8 @@
 import { planFlagKeys, planQuotaKeys, type PlanGives } from '@app/shared';
 import { describe, expect, it } from 'vitest';
-import { successorKey, successorProductIds, turnedAround, type OrderedPlan } from '../src/admin/catalogRules.js';
+import { goesAlong, successorKey, successorProductIds, turnedAround, type OrderedPlan } from '../src/admin/catalogRules.js';
 
-/** The names of the plan sold from now on and its products, and which new orders of the plans take something from somebody. */
+/** The names of the plan sold from now on and its products, which changes take something from somebody who has two plans, and which plans change along with one. */
 
 const gives = (quota: number, on = true): PlanGives => ({
   features: Object.fromEntries(planFlagKeys.map((key) => [key, on])) as PlanGives['features'],
@@ -52,5 +52,39 @@ describe('turnedAround', () => {
     expect(turnedAround([big, twin], new Map([[3, 3], [4, 2]]))).toEqual({ pairs: [], takesAway: [] });
     const wrongWay = plan(5, 1, gives(-1));
     expect(turnedAround([wrongWay, big], new Map([[5, 2], [3, 1]]))).toEqual({ pairs: [], takesAway: [] });
+  });
+
+  it('names the plan below when the better one is made smaller than it, by what the change lowers', () => {
+    const kept = new Map<number, number>();
+    const made = (likes: number) => new Map([[3, { ...gives(10), quotas: { ...gives(10).quotas, daily_likes: likes } }]]);
+    expect(turnedAround([small, big], kept, made(2))).toEqual({ pairs: [{ upper: 3, lower: 2 }], takesAway: ['daily_likes'] });
+    // As much as the one below, or more: nobody gets less than they paid for.
+    for (const likes of [3, 4, -1]) expect(turnedAround([small, big], kept, made(likes))).toEqual({ pairs: [], takesAway: [] });
+    // What it gave less of before is not this change's.
+    const odd = plan(6, 3, { ...gives(10), features: { ...gives(10).features, rewind: false } });
+    expect(turnedAround([small, odd], kept, new Map([[6, { ...gives(10), features: { ...gives(10).features, rewind: false, incognito: false } }]]))).toEqual({ pairs: [{ upper: 6, lower: 2 }], takesAway: ['incognito'] });
+  });
+});
+
+describe('goesAlong', () => {
+  const named = (id: number, key: string, more: Partial<Parameters<typeof goesAlong>[1]> = {}) => ({ id, key, archivedAtMs: null, replacedBy: null, badge: 0, names: { fa: key }, descriptions: {}, ...more });
+
+  it('takes the mark of the first plan from whichever had it, an archived one too, and only for that badge', () => {
+    const plans = [named(1, 'free'), named(2, 'plus', { badge: 1 }), named(3, 'premium'), named(4, 'old', { badge: 1, archivedAtMs: 5 }), named(5, 'gold', { badge: 2 })];
+    expect(goesAlong(plans, plans[2]!, { badge: 1 })).toEqual([{ plan: plans[1], patch: { badge: 0 } }, { plan: plans[3], patch: { badge: 0 } }]);
+    for (const badge of [0, 2, 3]) expect(goesAlong(plans, plans[2]!, { badge })).toEqual([]);
+    expect(goesAlong(plans, plans[2]!, { names: { fa: 'x' } })).toEqual([]);
+  });
+
+  it('keeps the plan that waits in step with the one it is sold instead of, in what it has not of its own', () => {
+    const plus = named(2, 'plus', { badge: 1, replacedBy: 'plus_2' });
+    const next = named(6, 'plus_2', { badge: 1, names: plus.names });
+    const text = { fa: 'x' };
+    expect(goesAlong([plus, next], plus, { names: text, descriptions: text, badge: 0 })).toEqual([{ plan: next, patch: { names: text, descriptions: text, badge: 0 } }]);
+    const own = { ...next, names: { fa: 'y' }, badge: 0 };
+    expect(goesAlong([plus, own], plus, { names: text, descriptions: text, badge: 0 })).toEqual([{ plan: own, patch: { descriptions: text } }]);
+    // The other way round nothing moves, and once it took over the two have nothing to do with each other.
+    expect(goesAlong([plus, next], next, { names: text, badge: 1 })).toEqual([]);
+    expect(goesAlong([{ ...plus, archivedAtMs: 5 }, next], { ...plus, archivedAtMs: 5 }, { names: text })).toEqual([]);
   });
 });

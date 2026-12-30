@@ -259,13 +259,15 @@ export const problemExtensions = {
   /**
    * Why, as a word a client can branch on (the admin API's:
    * `adminConflictReasons`); with `paid_holders`, how many people paid,
-   * until when, and what the change would have taken from them.
+   * until when, what the change would have taken from them, and which plan
+   * they paid for when it is not the one that was to change.
    */
   conflict: z.strictObject({
     reason: z.string().min(1).optional(),
     holders: z.number().int().positive().optional(),
     lastEndsAt: time.nullable().optional(),
     takesAway: z.array(z.string().min(1)).optional(),
+    paidFor: z.string().min(1).optional(),
   }),
   /** Why, as a word (the admin API's: `adminForbiddenReasons`), and the permissions a refused role change would give. */
   forbidden: z.strictObject({ reason: z.string().min(1).optional(), permissions: z.array(z.string().min(1)).optional() }),

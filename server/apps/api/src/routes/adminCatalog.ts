@@ -10,6 +10,7 @@ import {
   catalogPlanRef,
   catalogPlanUpdate,
   catalogPlans,
+  catalogPlansFollow,
   catalogPlansForUpdate,
   catalogProduct,
   catalogProductCreate,
@@ -69,7 +70,7 @@ import { StoreCatalog, planOnSale, type CatalogPlan } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { adminWrite, type AuditTrail } from '../admin/audit.js';
-import { successorKey, successorProductIds, turnedAround } from '../admin/catalogRules.js';
+import { goesAlong, successorKey, successorProductIds, turnedAround, type FollowedPatch } from '../admin/catalogRules.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { dbErrorInfo } from '../lib/dbErrors.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
@@ -107,21 +108,26 @@ import { HttpProblem } from '../lib/problem.js';
  *
  * Nobody loses what they paid for: a plan that somebody paid for and has now
  * is never made smaller. A change that turns a switch off or lowers a quota
- * of it (or an order that puts a plan giving less above it for somebody who
- * holds both) is 409 `paid_holders` with their number, the latest end of
- * what they paid and what it would have taken. A raise applies at once, to
- * everybody. For the buyers to come there is the successor: a new plan with
- * the same names and prices, which waits off sale; the first product of it
- * that is turned on takes the old plan off sale in the same transaction, so
- * there is always something to buy. Whoever has the old plan keeps it, and
- * the store goes on renewing it: a renewal is applied by the product's row,
- * whether it is sold or not.
+ * of it (or one that leaves a plan above it giving less than it, by the
+ * order or by what that one gives, to somebody who holds both) is 409
+ * `paid_holders` with their number, the latest end of what they paid and
+ * what it would have taken. A raise applies at once, to everybody. For the
+ * buyers to come there is the successor: a new plan with the same names and
+ * prices, which waits off sale; the first product of it that is turned on
+ * takes the old plan off sale in the same transaction, so there is always
+ * something to buy. Whoever has the old plan keeps it, and the store goes on
+ * renewing it: a renewal is applied by the product's row, whether it is sold
+ * or not.
  *
  * Rules the code holds (the database holds the rest with its CHECKs):
  * - the free plan is everyone's baseline: its rank stays 0, it stays on,
  *   and it is never archived or sold; its switches and quotas are editable;
  * - a plan is never deleted; an archived plan is off sale, its products are
  *   turned off, and holders keep it while their subscription or grant lasts;
+ * - the paywall opens on one plan: the badge `popular` leaves whichever had
+ *   it in the same transaction, and an archived plan has none. A plan that
+ *   waits shares it with the one it is sold instead of, and its name and
+ *   texts until it has its own;
  * - what a product grants (product id, base plan, plan, period, item,
  *   quantity) is fixed once a purchase names it; store and kind never
  *   change; rows of one product id in a store are of one kind and, for a
@@ -273,12 +279,17 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  */
 const RANK_WRITE = { retries: 2 } as const;
 
-/** The refusal of a change that would take something from people who paid. */
-function paidHolders(holders: { paid: number; lastEndsAtMs: number | null }, takesAway: readonly (PlanFlag | PlanQuota)[]): HttpProblem {
-  return adminConflict('paid_holders', 'People paid for this plan and have it now: nothing it gives them is taken away. Make a new plan to sell from now on.', {
+/** The refusal of a change that would take something from people who paid: for the plan itself, or for the plan `paidFor`, which the changed one counts instead of for whoever has both. */
+function paidHolders(holders: { paid: number; lastEndsAtMs: number | null }, takesAway: readonly (PlanFlag | PlanQuota)[], paidFor?: string): HttpProblem {
+  const said =
+    paidFor === undefined
+      ? 'People paid for this plan and have it now: nothing it gives them is taken away. Make a new plan to sell from now on.'
+      : 'People paid for one plan and have another that ranks above it: they would get less than they paid for.';
+  return adminConflict('paid_holders', said, {
     holders: holders.paid,
     lastEndsAt: holders.lastEndsAtMs === null ? null : wireTime(holders.lastEndsAtMs),
     takesAway: [...takesAway],
+    ...(paidFor === undefined ? {} : { paidFor }),
   });
 }
 
@@ -334,15 +345,31 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     if (holders.paid > 0) throw paidHolders(holders, takesAway);
   }
 
-  /** Refuses an order that would give somebody who paid less than they paid for (0 or 1 statement). */
-  async function orderKeepsPromises(tx: PoolClient, plans: readonly CatalogPlanRow[], next: ReadonlyMap<number, number>): Promise<void> {
+  /** Refuses new ranks, or a better plan made smaller (`gives`), when somebody who paid for one plan would get less through another one they have too (0 or 1 statement). */
+  async function orderKeepsPromises(tx: PoolClient, plans: readonly CatalogPlanRow[], next: ReadonlyMap<number, number>, gives?: ReadonlyMap<number, PlanGives>): Promise<void> {
     const { pairs, takesAway } = turnedAround(
       plans.map((plan) => ({ id: plan.id, rank: plan.rank, features: planFlags(plan.features), quotas: planQuotas(plan.features) })),
       next,
+      gives,
     );
     if (pairs.length === 0) return;
     const holders = await catalogOutrankedHolders(tx, pairs);
-    if (holders.paid > 0) throw paidHolders(holders, takesAway);
+    if (holders.paid > 0) throw paidHolders(holders, takesAway, plans.find((plan) => plan.id === holders.plan)?.key);
+  }
+
+  /** Changes what goes along with a plan's change ({@link goesAlong}), each plan with an audit row of its own (0 or 1 statement). */
+  async function changeAlong(tx: PoolClient, trail: AuditTrail, plans: readonly CatalogPlanRow[], plan: CatalogPlanRow, patch: FollowedPatch): Promise<void> {
+    const along = goesAlong(plans, plan, patch);
+    if (along.length === 0) return;
+    await catalogPlansFollow(tx, along.map((other) => ({ id: other.plan.id, ...other.patch })));
+    for (const other of along) {
+      trail.record({
+        action: 'plan.update',
+        target: 'plan',
+        targetId: other.plan.id,
+        detail: { key: other.plan.key, follows: plan.key, changed: Object.keys(other.patch), before: planAudit(other.plan), after: planAudit({ ...other.plan, ...other.patch }) },
+      });
+    }
   }
 
   /** The first product of a waiting plan is on: the plan it is sold instead of goes off sale (archived, its products off). */
@@ -409,14 +436,15 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/plans',
     {
       preHandler: write,
-      // The locking read of every plan (2) when it is a copy of one, the plan, the reread, the audit row.
-      config: { pgBudget: 5 },
+      // The locking read of every plan (2) when it is a copy of one or gets the mark, the plan, the reread, the mark taken from another, the audit rows.
+      config: { pgBudget: 6 },
       schema: { tags, summary: 'Create a plan', body: adminPlanCreateSchema, response: { 201: adminPlanSchema } },
     },
     async (request, reply) => {
       const body = request.body;
       const row = await adminWrite(app, request, async (tx, trail) => {
-        const source = body.copyFrom === undefined ? null : (await catalogPlansForUpdate(tx)).find((plan) => plan.key === body.copyFrom);
+        const plans = body.copyFrom === undefined && body.badge !== 'popular' ? [] : await catalogPlansForUpdate(tx);
+        const source = body.copyFrom === undefined ? null : plans.find((plan) => plan.key === body.copyFrom);
         if (source === undefined) throw invalid('/copyFrom', 'unknown_plan', `No plan ${body.copyFrom} to copy from.`);
         const start: Record<string, number | boolean> = { ...planFlags(source?.features), ...planQuotas(source?.features) };
         const given = Object.entries({ ...body.features, ...body.quotas }).filter((entry): entry is [string, number | boolean] => entry[1] !== undefined);
@@ -437,6 +465,7 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
         );
         if (id === null) throw adminConflict('key_taken', 'A plan with this key exists (keys are never reused).');
         const created = await reread(tx, body.key);
+        await changeAlong(tx, trail, plans, created, { badge: created.badge });
         trail.record({ action: 'plan.create', target: 'plan', targetId: id, detail: { key: body.key, after: planAudit(created), ...(body.copyFrom ? { copyFrom: body.copyFrom } : {}) } });
         return created;
       }, RANK_WRITE);
@@ -450,23 +479,23 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/plans/:key',
     {
       preHandler: write,
-      // The locking read (2), who holds it when something is taken away (2) or outranked (1), a rank
-      // change's dependents and recompute (2), the update, the reread, the audit row.
-      config: { pgBudget: 10 },
+      // The locking read (2), who holds it when something is taken away (2) or outranked (1), a rank change's
+      // dependents and recompute (2), the update, the plans that change along, the reread, the audit rows.
+      config: { pgBudget: 11 },
       schema: { tags, summary: 'Change a plan', params: adminPlanKeyParamsSchema, body: adminPlanUpdateSchema, response: { 200: adminPlanSchema } },
     },
     async (request) => {
       const body = request.body;
       const key = request.params.key;
       const { row, changed, recomputed } = await adminWrite(app, request, async (tx, trail) => {
-        // A rank is weighed against every other plan's: then all of them are locked, by the same two statements.
-        const plans = body.rank === undefined ? null : await catalogPlansForUpdate(tx);
-        const before = plans ? plans.find((plan) => plan.key === key) : await lockPlan(tx, key);
+        // Every plan is locked: a plan is weighed against the others, and some change along with it.
+        const plans = await catalogPlansForUpdate(tx);
+        const before = plans.find((plan) => plan.key === key);
         if (!before) throw new HttpProblem('not_found', { detail: 'No such plan.' });
         const free = before.key === FREE_PLAN_KEY;
         if (free && body.rank !== undefined) throw invalid('/rank', 'free_plan', 'The free plan is the baseline: its rank stays 0.');
         if (free && body.active === false) throw invalid('/active', 'free_plan', 'The free plan is always available.');
-        if (before.archivedAtMs !== null && body.active === true) throw adminConflict('plan_archived', 'The plan is archived: bring it back first (unarchive).');
+        if (before.archivedAtMs !== null && (body.active === true || body.badge === 'popular')) throw adminConflict('plan_archived', 'The plan is archived: bring it back first (unarchive).');
 
         const view = planView(before);
         const patch: CatalogPlanPatch = {};
@@ -508,15 +537,15 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
           trail.unchanged();
           return { row: before, changed: false, recomputed: [] as RankDependent[] };
         }
-        if (patch.features) {
-          const next = { ...view.features, ...view.quotas, ...features };
-          await keepsPromises(tx, before, view, { features: planFlags(next), quotas: planQuotas(next) });
-        }
-        if (patch.rank !== undefined && plans) await orderKeepsPromises(tx, plans, new Map([[before.id, patch.rank]]));
+        const next = { ...view.features, ...view.quotas, ...features };
+        const gives: PlanGives = { features: planFlags(next), quotas: planQuotas(next) };
+        await keepsPromises(tx, before, view, gives);
+        await orderKeepsPromises(tx, plans, new Map([[before.id, patch.rank ?? before.rank]]), new Map([[before.id, gives]]));
         const update = () => catalogPlanUpdate(tx, before.id, patch);
         let recomputed: RankDependent[] = [];
         if (patch.rank !== undefined) recomputed = await changeRanks(tx, update);
         else await guarded(update);
+        await changeAlong(tx, trail, plans, before, patch);
         const after = await reread(tx, key);
         trail.record({
           action: 'plan.update',
@@ -570,7 +599,9 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
             trail.unchanged();
             return { row: waiting, created: false, changed: false };
           }
-          await keepsPromises(tx, waiting, view, { features: planFlags(next), quotas: planQuotas(next) });
+          const gives: PlanGives = { features: planFlags(next), quotas: planQuotas(next) };
+          await keepsPromises(tx, waiting, view, gives);
+          await orderKeepsPromises(tx, plans, new Map(), new Map([[waiting.id, gives]]));
           await guarded(() => catalogPlanUpdate(tx, waiting.id, { features }));
           const after = await reread(tx, waiting.key);
           trail.record({

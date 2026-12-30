@@ -637,4 +637,58 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     await settled();
     expect(await entitled()).toBe('premium');
   });
+
+  it('opens the paywall on one plan: the mark leaves whichever had it, with a row of its own, and never comes back with an archived one', async () => {
+    const opensOn = async () => adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.filter((p) => p.badge === 'popular').map((p) => p.key);
+    const make = (key: string, badge: 'popular' | null = null) => send('POST', '/v1/admin/plans', { key, names: { fa: key, en: key }, badge });
+    const mark = (key: string) => send('PATCH', `/v1/admin/plans/${key}`, { badge: 'popular' });
+    const updates = async (n: number) =>
+      (await db.sql.query<{ detail: { key: string; changed: string[]; before: { badge: string | null }; after: { badge: string | null } } }>(`SELECT detail FROM audit_log WHERE action = 'plan.update' ORDER BY id DESC LIMIT $1`, [n])).rows
+        .map(({ detail }) => ({ key: detail.key, changed: detail.changed, before: detail.before.badge, after: detail.after.badge }))
+        .sort((a, b) => a.key.localeCompare(b.key));
+    for (const key of ['first_a', 'first_b']) expect((await make(key)).statusCode).toBe(201);
+    expect((await mark('first_a')).statusCode).toBe(200);
+    expect(await opensOn()).toEqual(['first_a']);
+
+    const moved = await mark('first_b');
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(await opensOn()).toEqual(['first_b']);
+    expect(await updates(2)).toEqual([
+      { key: 'first_a', changed: ['badge'], before: 'popular', after: null },
+      { key: 'first_b', changed: ['badge'], before: null, after: 'popular' },
+    ]);
+    // The locking read (2), the update, the mark taken from the other, the reread, the audit rows.
+    expect(statements(moved)).toBeLessThanOrEqual(6);
+
+    // Made with the mark: the same.
+    const made = await make('first_c', 'popular');
+    expect(made.statusCode, made.body).toBe(201);
+    expect(statements(made)).toBeLessThanOrEqual(6);
+    expect(await opensOn()).toEqual(['first_c']);
+    expect(await updates(1)).toEqual([{ key: 'first_b', changed: ['badge'], before: 'popular', after: null }]);
+
+    // Without a row nothing moves.
+    await refuseAudit(db, 'plan.update');
+    expect((await mark('first_a')).statusCode).toBe(500);
+    expect((await make('first_d', 'popular')).statusCode).toBe(500);
+    await refuseAudit(db);
+    expect(await opensOn()).toEqual(['first_c']);
+    expect((await send('GET', '/v1/admin/plans/first_d')).statusCode).toBe(404);
+
+    // Two owners at the same moment: one of the two, never both.
+    const both = await Promise.all([mark('first_a'), mark('first_b')]);
+    expect(both.map((res) => res.statusCode)).toEqual([200, 200]);
+    const [first, ...more] = await opensOn();
+    expect(more).toEqual([]);
+
+    // Put away, it leaves its place, cannot be given it from a page that was open before, and does not take it again when it is brought back.
+    expect(plan(await send('POST', `/v1/admin/plans/${first}/archive`)).badge).toBeNull();
+    expect((await mark('first_c')).statusCode).toBe(200);
+    const late = await mark(first!);
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ reason?: string }>().reason).toBe('plan_archived');
+    expect(await opensOn()).toEqual(['first_c']);
+    expect(plan(await send('POST', `/v1/admin/plans/${first}/unarchive`)).badge).toBeNull();
+    expect(await opensOn()).toEqual(['first_c']);
+  });
 });

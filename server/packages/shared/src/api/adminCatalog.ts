@@ -92,6 +92,8 @@ export const planPaidHoldersSchema = z.object({
   lastEndsAt: timeSchema.nullable(),
   /** The switches and quotas the change would have taken from. */
   takesAway: z.array(z.enum([...planFlagKeys, ...planQuotaKeys])),
+  /** The plan they paid for, when it is not the one that was to change: they have that one too, and it counts for them. */
+  paidFor: planKeySchema.optional(),
 });
 
 export const adminPlanSchema = z.object({
