@@ -13,7 +13,6 @@
     <string name="chats_filter_unread">Unread</string>
     <string name="chats_new_match">You matched</string>
     <string name="chats_unread_none">No unread messages</string>
-    <string name="chat_requests">Requests</string>
     <string name="chat_status_offline">You’re offline.</string>
     <string name="chat_status_reconnecting">Reconnecting…</string>
     <string name="chat_status_connecting">Connecting…</string>
@@ -26,6 +25,8 @@
     <string name="chat_seen_yesterday">last seen yesterday at %1$s</string>
     <string name="chat_seen_day_time">last seen %1$s at %2$s</string>
     <string name="chat_seen_day">last seen %1$s</string>
+    <string name="chat_seen_least">seen %1$s</string>
+    <string name="chat_seen_when_yesterday">yesterday</string>
     <string name="chat_unread_count">%1$s unread</string>
     <string name="chat_muted">Muted</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -95,7 +96,6 @@
     <string name="chat_voice_cancel">Delete recording</string>
     <string name="chat_voice_send">Send voice message</string>
     <string name="chat_voice_recording">Recording, %1$s</string>
-    <string name="chat_voice_recording_hint">Recording…</string>
     <string name="chat_voice_failed">This voice message couldn’t be played. Try again.</string>
     <string name="chat_voice_too_short">Too short to send. Tap the microphone and speak.</string>
     <string name="chat_voice_mic_busy">The microphone is in use. Try again in a moment.</string>
@@ -197,6 +197,9 @@
     <!-- Message requests -->
     <string name="requests_accept">Accept</string>
     <string name="requests_decline">Decline</string>
+    <string name="first_not_matched">You haven\'t matched yet</string>
+    <string name="first_answer_matches">Answer, and it\'s a match.</string>
+    <string name="first_answered_matches">If they answer, it\'s a match.</string>
     <string name="first_left">%1$s messages left</string>
     <string name="first_none_left">No messages left</string>
     <string name="first_withdraw">Take back</string>

@@ -44,6 +44,10 @@ internal object ChatIcons {
         )
     }
 
+    /** A call that went out, and one that came in: arrows the way the words read. */
+    val CallOut: ImageVector by lazy { mirrored("chatCallOut", "M6.5,17.5L17,7", "M8.8,6.6H17.4V15.2") }
+    val CallIn: ImageVector by lazy { mirrored("chatCallIn", "M17.5,6.5L7,17", "M6.6,8.8V17.4H15.2") }
+
     /** What sends: a folded paper plane, pointing the way the words go. */
     val Send: ImageVector by lazy {
         ImageVector.Builder("chatSend", 24.dp, 24.dp, 24f, 24f, autoMirror = true)

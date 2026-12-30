@@ -1,35 +1,33 @@
 package app.core.feature.chat
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -45,26 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import android.content.Intent
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -76,12 +64,9 @@ import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
-import app.core.feature.card.rememberNumbers
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
-import app.core.media.MediaVoiceEngine
-import app.core.media.PhotoImage
 import app.core.media.VoicePlayback
 import app.core.model.CallKind
 import app.core.model.Catalog
@@ -94,20 +79,20 @@ import app.core.model.Id
 import app.core.model.MessageMedia
 import app.core.model.ReportReason
 import app.core.sync.ChatMessage
-import app.core.ui.components.AppIconButton
-import app.core.ui.components.AppMenu
-import app.core.ui.components.AppMenuItem
+import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
-import app.core.ui.components.Avatar
-import app.core.ui.components.AvatarFocus
 import app.core.ui.components.EmptyState
-import app.core.ui.components.PushedAppBar
-import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.GlassBackdrop
+import app.core.ui.components.glassSource
+import app.core.ui.components.liquidGlass
+import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
-import app.core.ui.theme.insetShadow
 import java.io.File
+import java.time.Instant
+import kotlinx.coroutines.launch
 
 /**
  * What another feature adds to a thread's top bar, for the conversation on
@@ -158,6 +143,12 @@ interface ChatActions {
     /** Plays a voice message, or pauses it when it plays. */
     fun togglePlay(message: ChatMessage) {}
 
+    /** Takes the voice message that plays (or waits) to the place [to] of its length, 0 to 1. */
+    fun seekVoice(message: ChatMessage, to: Float) {}
+
+    /** Voice messages play [pace] times as fast from now on. */
+    fun voicePace(pace: Float) {}
+
     /** The microphone's permission was refused. */
     fun microphoneRefused() {}
 
@@ -174,7 +165,7 @@ interface ChatActions {
     fun notInPlan(kind: ChatMediaKind) {}
 
     /** Date safety: hands [text] to the share sheet, and keeps a check-in at [checkInAt] on this phone (none when null). */
-    fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {}
+    fun shareDatePlan(text: String, checkInAt: Instant?) {}
 
     /** The safety page (emergency numbers). */
     fun openSafety() {}
@@ -202,17 +193,20 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             voice = ChatVoice(
                 capture = graph.voiceRecorder,
                 source = graph.chat.voiceSource::file,
-                engine = { MediaVoiceEngine() },
+                engine = { ThreadVoiceEngine() },
             ),
             diag = graph.diag,
             photos = ChatPhotos { uri -> graph.chatPhotoPrep.prepare(Uri.parse(uri)) },
             ownProfile = { graph.api.cachedMe()?.profile },
             presence = graph.api::conversationPresence,
+            knownCards = KnownCards.shared,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val recording by vm.recording.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
+    val pace by vm.pace.collectAsStateWithLifecycle()
+    val waves = remember(graph) { VoiceWaves(file = { media -> media.local?.let(graph.chat.voiceFiles::outboxFile) ?: media.id?.let(graph.chat.voiceFiles::played) }) }
     val config by graph.config.config.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.visible(true)
@@ -254,13 +248,15 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             override fun finishRecording() = vm.finishRecording()
             override fun cancelRecording() = vm.cancelRecording()
             override fun togglePlay(message: ChatMessage) = vm.togglePlay(message)
+            override fun seekVoice(message: ChatMessage, to: Float) = vm.seekVoice(message, to)
+            override fun voicePace(pace: Float) = vm.voicePace(pace)
             override fun microphoneRefused() = vm.microphoneRefused()
             override fun sendPhoto(uri: String, viewOnce: Boolean) = vm.sendPhoto(uri, viewOnce)
             override suspend fun openViewOnce(message: ChatMessage) = vm.openViewOnce(message)
             override fun hideCaution(message: ChatMessage) = vm.hideCaution(message)
             override fun sendGif(item: GifItem) = vm.sendGif(item)
             override fun notInPlan(kind: ChatMediaKind) = vm.notInPlan(kind)
-            override fun shareDatePlan(text: String, checkInAt: java.time.Instant?) {
+            override fun shareDatePlan(text: String, checkInAt: Instant?) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }
                 val name = vm.state.value.conversation?.peer?.name.orEmpty()
@@ -280,16 +276,19 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
         canSendPhotos = vm.canSendPhotos,
         photoFiles = graph.chat.photoSource::file,
         gifs = config?.gif?.takeIf { it.enabled },
+        pace = pace,
+        waves = waves,
     )
 }
 
 internal const val DEFAULT_MESSAGE_MAX = 2_000
 
 /**
- * The thread (m10): the bar with back, who it is (face, name, badge and
- * «آنلاین» while they are), the call buttons and the overflow; the
- * transcript; the composer. A thread that ended keeps its lines and says so
- * in place of the composer.
+ * A thread, as a messenger has it: the lines on a quiet ground of their own,
+ * running under a bar of glass (who it is, when they were last here, the
+ * calls) and under the composer. A thread nobody wrote in yet starts itself
+ * ([ThreadStart]); one that ended keeps its lines and says so in place of the
+ * composer.
  */
 @Composable
 fun ChatScreen(
@@ -298,35 +297,39 @@ fun ChatScreen(
     messageMax: Int,
     catalog: Catalog,
     modifier: Modifier = Modifier,
-    /** The microphone button shows while the draft is empty. */
+    /** The microphone shows while the draft is empty. */
     canRecord: Boolean = false,
     recording: RecordingState? = null,
     playback: VoicePlayback? = null,
-    /** The photo button shows beside the field. */
+    /** «+» offers photos. */
     canSendPhotos: Boolean = false,
     /** Where photo messages' pictures come from ([LocalChatPhotoFiles]). */
     photoFiles: (suspend (Id, MessageMedia) -> File?)? = null,
-    /** The GIF button shows beside the field while set (`gif.enabled`). */
+    /** «+» offers GIFs while set (`gif.enabled`). */
     gifs: GifConfig? = null,
+    /** How fast voice messages play; null where they have one pace and cannot be taken to a place. */
+    pace: Float? = null,
+    /** How loud the voice messages on this phone are along their length. */
+    waves: VoiceWaves = remember { VoiceWaves(file = { null }) },
 ) {
-    val t = AppTheme.template
     val snackbar = remember { SnackbarHostState() }
-    var draft by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val focus = remember { FocusRequester() }
     var sheet by remember { mutableStateOf<ChatSheet?>(null) }
     var gifSheet by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    var attaching by remember { mutableStateOf(false) }
+    var link by rememberSaveable { mutableStateOf<String?>(null) }
+    val onSheet: (ChatSheet) -> Unit = remember { { sheet = it } }
+    val onLink: (String) -> Unit = remember { { link = it } }
+    val glass = rememberGlassBackdrop()
+    val room = remember { ThreadRoom() }
+    val menu = rememberMessageMenu()
     val paywall = LocalPaywall.current
     // A kind the plan does not give keeps its button, which opens the plans instead: no picker, no microphone.
     val media = state.media
-    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) actions.startRecording() else actions.microphoneRefused()
-    }
-    val record: () -> Unit = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            actions.startRecording()
-        } else {
-            askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-        }
+    val voice = rememberVoiceTouch(actions, locked = !media.voice) { paywall.plans(PaywallEntry.CHAT_VOICE) }
+    fun put(text: String) {
+        draft = TextFieldValue(text, TextRange(text.length))
     }
     // The system's photo picker: no storage permission, only the picture chosen reaches the app.
     // The picked picture waits in its send sheet (view once or not) until Send.
@@ -334,7 +337,6 @@ fun ChatScreen(
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) pickedPhoto = uri.toString()
     }
-    val photo: () -> Unit = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     // What the match's profile opened over itself (its report, the report of the photo with this id, the
     // block) survives the activity being made again.
@@ -351,75 +353,71 @@ fun ChatScreen(
         }
     }
 
-    Box(modifier.fillMaxSize().background(t.colors.bg)) {
-        Column(Modifier.fillMaxSize()) {
-            ChatTopBar(state, actions, onSheet = { sheet = it })
-            connectionWords(state.connection, state.offline && !state.loadFailed)?.let { words ->
-                Text(words, style = t.type.caption, color = t.colors.text2, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.sm))
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    state.gone -> EmptyState(
-                        title = brandString(R.string.chat_gone_title),
-                        action = brandString(R.string.action_back),
-                        onAction = actions::back,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    state.loading -> TranscriptSkeleton()
-                    state.loadFailed && state.items.none { it is ChatItem.Bubble || it is ChatItem.Call } -> EmptyState(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.chat_load_failed_title),
-                        action = brandString(R.string.action_try_again),
-                        onAction = actions::reload,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    else -> CompositionLocalProvider(LocalChatPhotoFiles provides photoFiles) {
-                        Transcript(state, actions, onSheet = { sheet = it }, playback = playback)
+    val live = !state.ended && !state.gone
+    val attachments = attachments(
+        media,
+        onPhoto = if (canSendPhotos) ({ pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) else null,
+        onGif = if (gifs != null) ({ gifSheet = true }) else null,
+        onPlan = if (live && state.first == null && state.conversation != null) ({ onSheet(ChatSheet.DateSafety) }) else null,
+    )
+    // Nobody wrote yet: there is something to start with over the composer until there is a word in it.
+    val starts = live && !state.loading && state.first == null && state.conversation != null && state.items.any { it is ChatItem.Intro } && state.items.none { it is ChatItem.Bubble || it is ChatItem.Call }
+
+    Box(modifier.fillMaxSize()) {
+        ThreadFrame(
+            room,
+            bar = { ThreadBar(state, actions, glass, onSheet) },
+            foot = {
+                ThreadFoot {
+                    when {
+                        state.gone -> Unit
+                        state.ended -> FootNote(brandString(R.string.chat_ended_title), brandString(R.string.chat_ended_body), glass)
+                        state.first?.full == true -> FootNote(null, brandString(R.string.request_full), glass)
+                        else -> {
+                            state.first?.let { FirstBar(it, state.busy, actions) }
+                            AnimatedVisibility(starts && draft.text.isEmpty() && recording == null, enter = fadeIn(tween(Motion.MEDIUM_MS)), exit = fadeOut(tween(Motion.SHORT_MS)) + shrinkVertically(tween(Motion.MEDIUM_MS))) {
+                                Openers(openers(state.peerCard, catalog), onPick = { text ->
+                                    put(text)
+                                    focus.requestFocus()
+                                })
+                            }
+                            Composer(
+                                draft = draft,
+                                max = messageMax,
+                                onDraft = { next ->
+                                    val changed = next.text != draft.text
+                                    draft = next
+                                    if (changed && next.text.isNotBlank()) actions.typed()
+                                },
+                                onSend = { if (actions.send(draft.text)) draft = TextFieldValue() },
+                                glass = glass,
+                                recording = recording,
+                                voice = voice.takeIf { canRecord },
+                                onMore = if (canSendPhotos || gifs != null) ({ attaching = !attaching }) else null,
+                                open = attaching,
+                                focus = focus,
+                            )
+                        }
                     }
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter, vertical = ChatLayout.snackbarGap)) { data ->
-                    AppSnackbar(data.visuals.message)
-                }
-            }
-            Box(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
-                when {
-                    state.gone -> Unit
-                    state.ended -> EndedBar()
-                    state.first?.full == true -> FirstFullBar()
-                    recording != null -> RecordingBar(recording, onCancel = actions::cancelRecording, onSend = actions::finishRecording)
-                    else -> Column {
-                        state.first?.let { FirstBar(it, state.busy, actions) }
-                        Composer(
-                            text = draft,
-                            max = messageMax,
-                            onText = { value ->
-                                draft = value
-                                if (value.isNotBlank()) actions.typed()
-                            },
-                            onSend = { if (actions.send(draft)) draft = "" },
-                            onRecord = when {
-                                !canRecord -> null
-                                media.voice -> record
-                                else -> ({ paywall.plans(PaywallEntry.CHAT_VOICE) })
-                            },
-                            onPhoto = when {
-                                !canSendPhotos -> null
-                                media.photos -> photo
-                                else -> ({ paywall.plans(PaywallEntry.CHAT_PHOTOS) })
-                            },
-                            onGif = when {
-                                gifs == null -> null
-                                media.gifs -> ({ gifSheet = true })
-                                else -> ({ paywall.plans(PaywallEntry.CHAT_GIFS) })
-                            },
-                            allowed = media,
-                        )
-                    }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize().glassSource(glass).threadGround()) {
+                CompositionLocalProvider(LocalChatPhotoFiles provides photoFiles) {
+                    ThreadPage(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace)
                 }
             }
         }
+        AttachCard(attaching && live && recording == null, attachments, room) { attaching = false }
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, -room.bottom.roundToPx()) }.padding(horizontal = Space.gutter, vertical = Space.sm),
+        ) { data -> AppSnackbar(data.visuals.message) }
+        MessageMenu(menu, state, actions, glass, onSheet, onEdit = ::put)
     }
 
-    if (gifSheet && gifs != null && media.gifs && !state.ended && !state.gone) {
+    if (gifSheet && gifs != null && media.gifs && live) {
         GifSheet(
             attribution = gifs.attribution,
             onPick = { item -> gifSheet = false; actions.sendGif(item) },
@@ -431,7 +429,7 @@ fun ChatScreen(
         )
     }
     pickedPhoto?.let { uri ->
-        if (!state.ended && !state.gone) {
+        if (live) {
             PhotoSendSheet(
                 uri = uri,
                 onSend = { viewOnce ->
@@ -442,23 +440,16 @@ fun ChatScreen(
             )
         }
     }
+    link?.let { url -> LinkDialog(url) { link = null } }
 
-    ChatSheets(
-        sheet = sheet,
-        state = state,
-        catalog = catalog,
-        actions = actions,
-        onEdit = { text -> draft = text },
-        onDismiss = { sheet = null },
-        onSheet = { sheet = it },
-    )
+    ChatSheets(sheet = sheet, state = state, catalog = catalog, actions = actions, onDismiss = { sheet = null })
 
     state.confirm?.let { message ->
         ConfirmSendDialog(
             message = message,
             onSend = { actions.sendAnyway(message) },
             onEdit = {
-                draft = message.body.orEmpty()
+                put(message.body.orEmpty())
                 actions.delete(message)
             },
         )
@@ -509,13 +500,144 @@ fun ChatScreen(
         state = state,
         catalog = catalog,
         actions = actions,
-        onEdit = { },
         onDismiss = {
             reportingProfile = false
             reportingPhoto = null
             blockingProfile = false
         },
-        onSheet = { },
+    )
+}
+
+/** What the thread's page shows: its lines, or why there are none. The lines fade in over the waiting ones. */
+@Composable
+private fun ThreadPage(
+    state: ChatUiState,
+    actions: ChatActions,
+    catalog: Catalog,
+    menu: MessageMenuState,
+    room: ThreadRoom,
+    waves: VoiceWaves,
+    onSheet: (ChatSheet) -> Unit,
+    onLink: (String) -> Unit,
+    playback: VoicePlayback?,
+    pace: Float?,
+) {
+    val part = when {
+        state.gone -> ThreadPart.Gone
+        state.loading -> ThreadPart.Waiting
+        state.loadFailed && state.items.none { it is ChatItem.Bubble || it is ChatItem.Call } -> ThreadPart.Failed
+        else -> ThreadPart.Lines
+    }
+    Crossfade(part, animationSpec = tween(Motion.MEDIUM_MS), label = "thread") { shown ->
+        when (shown) {
+            ThreadPart.Gone -> Nothing(brandString(R.string.chat_gone_title), brandString(R.string.action_back), actions::back, room)
+            ThreadPart.Failed -> Nothing(
+                brandString(if (state.offline) R.string.error_offline else R.string.chat_load_failed_title),
+                brandString(R.string.action_try_again),
+                actions::reload,
+                room,
+            )
+            ThreadPart.Waiting -> TranscriptSkeleton(room)
+            ThreadPart.Lines -> Transcript(state, actions, catalog, menu, room, waves, onSheet, onLink, playback, pace)
+        }
+    }
+}
+
+private enum class ThreadPart { Gone, Waiting, Failed, Lines }
+
+/** A page with no lines: why, and what can be done, between the two bars. */
+@Composable
+private fun Nothing(title: String, action: String, onAction: () -> Unit, room: ThreadRoom) {
+    Box(Modifier.fillMaxSize().padding(remember(room) { room.lines(Space.md) }), contentAlignment = Alignment.Center) {
+        EmptyState(title = title, action = action, onAction = onAction)
+    }
+}
+
+/** What stands over the lines' lower end, on a soft fade of the page that quiets what runs under it. */
+@Composable
+private fun ThreadFoot(content: @Composable ColumnScope.() -> Unit) {
+    val ground = threadInk().ground
+    val fade = remember(ground) { Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.4f to ground.copy(alpha = 0.7f), 0.8f to ground.copy(alpha = 0.97f), 1f to ground) }
+    Column(
+        Modifier.fillMaxWidth().drawBehind { drawRect(fade) }.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+        content = content,
+    )
+}
+
+/** In the composer's place while nothing can be written: why, in a panel of its glass. */
+@Composable
+private fun FootNote(title: String?, body: String, glass: GlassBackdrop) {
+    val t = AppTheme.template
+    val style = remember(t) { footGlass(t) }
+    Box(Modifier.fillMaxWidth().padding(start = FootLayout.side, end = FootLayout.side, top = FootLayout.top, bottom = footGap())) {
+        Column(
+            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(t.radii.xl), style, glass).padding(horizontal = Space.lg, vertical = Space.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (title != null) Text(title, style = t.type.bodyStrong, color = t.colors.text, textAlign = TextAlign.Center)
+            Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** What «+» offers here, in its order; each only where it can be sent. */
+@Composable
+private fun attachments(media: ChatMedia, onPhoto: (() -> Unit)?, onGif: (() -> Unit)?, onPlan: (() -> Unit)?): List<Attachment> {
+    val t = AppTheme.template
+    val paywall = LocalPaywall.current
+    fun orPlans(allowed: Boolean, entry: PaywallEntry, act: () -> Unit): () -> Unit = if (allowed) act else ({ paywall.plans(entry) })
+    return listOfNotNull(
+        onPhoto?.let {
+            Attachment(
+                brandString(R.string.chat_photo), brandString(if (media.photos) R.string.chat_photo_send else R.string.chat_photo_send_locked),
+                AppIcons.Image, t.tints.violet, PHOTO_TAG, locked = !media.photos, onClick = orPlans(media.photos, PaywallEntry.CHAT_PHOTOS, it),
+            )
+        },
+        onGif?.let {
+            Attachment(
+                brandString(R.string.chat_gif), brandString(if (media.gifs) R.string.chat_gif_open else R.string.chat_gif_open_locked),
+                ChatIcons.Gif, t.tints.rose, GIF_TAG, locked = !media.gifs, onClick = orPlans(media.gifs, PaywallEntry.CHAT_GIFS, it),
+            )
+        },
+        onPlan?.let { Attachment(brandString(R.string.chat_date_safety), brandString(R.string.chat_date_safety), AppIcons.Shield, t.tints.mint, PLAN_TAG, onClick = it) },
+    )
+}
+
+/** The microphone, with its permission: a first hold or tap asks for it, and the recording starts by itself once it is given. */
+@Composable
+private fun rememberVoiceTouch(actions: ChatActions, locked: Boolean, onPlans: () -> Unit): VoiceTouch {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) actions.startRecording() else actions.microphoneRefused()
+    }
+    val plans by rememberUpdatedState(onPlans)
+    return remember(actions, locked, context, ask) {
+        VoiceTouch(
+            locked = locked,
+            ready = { !locked && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            ask = { if (locked) plans() else ask.launch(Manifest.permission.RECORD_AUDIO) },
+            start = actions::startRecording,
+            send = actions::finishRecording,
+            cancel = actions::cancelRecording,
+        )
+    }
+}
+
+/** A link in a message opens in the phone's browser, after a word about links from people one has not met. */
+@Composable
+private fun LinkDialog(url: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AppDialog(
+        title = brandString(R.string.chat_link_title),
+        body = isolate(url) + "\n\n" + brandString(R.string.chat_caution_link),
+        confirm = brandString(R.string.chat_link_open),
+        onConfirm = {
+            onDismiss()
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        },
+        dismiss = brandString(R.string.action_cancel),
+        onDismiss = onDismiss,
+        destructive = false,
     )
 }
 
@@ -541,392 +663,7 @@ internal fun noticeText(notice: ChatNotice): String =
         )
     }
 
-/** The line under the name; [live]: they are here now. */
-private class PeerStatus(val text: String, val live: Boolean)
-
-/** «داره می‌نویسه…», «آنلاین» or «آخرین بازدید …»; null while they hide it or it is not known. */
-@Composable
-private fun peerStatus(state: ChatUiState): PeerStatus? {
-    val clock = rememberChatClock()
-    val now = rememberMinuteNow()
-    val presence = state.presence
-    val seen = presence?.lastSeenAt
-    return when {
-        state.typing -> PeerStatus(brandString(R.string.chat_typing), live = true)
-        presence?.online ?: (state.conversation?.peer?.online == true) -> PeerStatus(brandString(R.string.chat_online), live = true)
-        seen != null -> PeerStatus(lastSeenText(clock, seen, rememberToday(now)), live = false)
-        else -> null
-    }
-}
-
-/**
- * The thread's bar (`.appbar`): back; the face (40 dp), the name
- * (`--type-h3`) with the badge and under it «آنلاین» in `--online-text`, or
- * when they were last here, as far as they show it ([peerStatus]); then the call buttons
- * and the overflow. The face and the name open the profile.
- */
-@Composable
-private fun ChatTopBar(state: ChatUiState, actions: ChatActions, onSheet: (ChatSheet) -> Unit) {
-    val t = AppTheme.template
-    val conversation = state.conversation
-    PushedAppBar(
-        onBack = actions::back,
-        actions = {
-            // An ended conversation keeps report and block only: its messages are still the report's evidence.
-            if (conversation != null && !state.gone) {
-                val live = !state.ended
-                val first = state.first
-                if (live && first == null) LocalChatHeaderActions.current.invoke(this, conversation)
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    AppIconButton(AppIcons.More, brandString(R.string.action_more), { menu = true })
-                    AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (live) AppMenuItem(brandString(R.string.chat_view_profile)) { menu = false; actions.openProfile() }
-                        if (live && first == null) {
-                            AppMenuItem(brandString(if (conversation.muted) R.string.chat_unmute else R.string.chat_mute)) { menu = false; actions.setMuted(!conversation.muted) }
-                            AppMenuItem(brandString(R.string.chat_date_safety)) { menu = false; onSheet(ChatSheet.DateSafety) }
-                        }
-                        if (first != null && !first.theirs) AppMenuItem(brandString(R.string.first_withdraw)) { menu = false; actions.withdrawFirst() }
-                        AppMenuItem(brandString(R.string.chat_report)) { menu = false; onSheet(ChatSheet.Report(null)) }
-                        AppMenuItem(brandString(R.string.chat_block), danger = true) { menu = false; onSheet(ChatSheet.Block) }
-                        if (live && first == null) AppMenuItem(brandString(R.string.chat_unmatch), danger = true) { menu = false; onSheet(ChatSheet.Unmatch) }
-                    }
-                }
-            }
-        },
-    ) {
-        if (conversation != null) {
-            val status = if (state.ended) null else peerStatus(state)
-            val openProfile = brandString(R.string.chat_view_profile)
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(t.radii.sm))
-                    .clickable(onClickLabel = openProfile, onClick = actions::openProfile)
-                    .padding(vertical = ChatLayout.whoPad),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ChatLayout.whoGap),
-            ) {
-                Avatar(ChatLayout.avatar, photo = conversation.peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
-                Column(Modifier.weight(1f, fill = false)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChatLayout.nameGap)) {
-                        Text(
-                            conversation.peer.name,
-                            style = t.type.h3,
-                            color = t.colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
-                        )
-                        if (conversation.peer.verified) VerifiedBadge(ChatLayout.badge)
-                    }
-                    AnimatedVisibility(status != null) {
-                        Text(
-                            status?.text.orEmpty(),
-                            style = t.type.caption,
-                            color = if (status?.live == true) t.colors.onlineText else t.colors.text2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        } else {
-            Box(Modifier.weight(1f))
-        }
-    }
-}
-
-/**
- * The composer (`.cbar`): the field (52 dp, `--surface-field` with
- * `--field-line`, `--r-button` but never rounder than its one-line height,
- * «یه پیام بفرست…»), growing to five lines, and the 52 dp send button at the
- * end: `--surface-2` while there is nothing to send, `--primary-fill` with
- * `--on-primary` once there is. While the field is empty and [onRecord] is
- * given, the button records a voice message instead (the microphone). The
- * count shows near the limit. A photo, GIF or microphone button whose kind
- * [allowed] says the plan does not give carries a small lock ([MediaButton]).
- */
-@Composable
-private fun Composer(
-    text: String,
-    max: Int,
-    onText: (String) -> Unit,
-    onSend: () -> Unit,
-    onRecord: (() -> Unit)? = null,
-    onPhoto: (() -> Unit)? = null,
-    onGif: (() -> Unit)? = null,
-    allowed: ChatMedia = ChatMedia(),
-) {
-    val t = AppTheme.template
-    val number = rememberNumbers()
-    val shape = RoundedCornerShape(min(t.radii.button, ChatLayout.composer / 2))
-    val canSend = text.isNotBlank()
-    // The design's 24 dp under the field holds its gesture bar: the navigation bar's own
-    // height (already under the composer) comes off it, and over the keyboard a small gap.
-    val density = LocalDensity.current
-    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val keyboard = WindowInsets.ime.getBottom(density) > 0
-    val bottom = if (keyboard) ChatLayout.composerMinBottom else maxOf(ChatLayout.composerMinBottom, ChatLayout.composerBottom - navigation)
-    Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ChatLayout.composerTop, bottom = bottom)) {
-        if (text.length >= max - COUNTER_AT) {
-            Text(
-                brandString(R.string.chat_counter, number(text.length), number(max)),
-                style = t.type.caption,
-                color = if (text.length >= max) t.colors.error else t.colors.text3,
-                modifier = Modifier.align(Alignment.End).padding(bottom = ChatLayout.counterGap),
-            )
-        }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(ChatLayout.composerGap)) {
-            if (onPhoto != null) {
-                val locked = !allowed.photos
-                MediaButton(brandString(if (locked) R.string.chat_photo_send_locked else R.string.chat_photo_send), locked, PHOTO_TAG, onPhoto) {
-                    Icon(AppIcons.Image, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(ChatLayout.sendIcon))
-                }
-            }
-            if (onGif != null) {
-                val locked = !allowed.gifs
-                MediaButton(brandString(if (locked) R.string.chat_gif_open_locked else R.string.chat_gif_open), locked, GIF_TAG, onGif) {
-                    // The word is the same in every language; drawn as a small framed label.
-                    Text(
-                        "GIF",
-                        style = t.type.caption,
-                        color = t.colors.text2,
-                        modifier = Modifier
-                            .border(ChatLayout.gifStroke, t.colors.text2, RoundedCornerShape(ChatLayout.gifCorner))
-                            .padding(horizontal = ChatLayout.gifPadH, vertical = ChatLayout.gifPadV),
-                    )
-                }
-            }
-            val hint = brandString(R.string.chat_composer_hint)
-            BasicTextField(
-                value = text,
-                onValueChange = { onText(it.take(max)) },
-                // The draft follows the direction of what is typed, not the app's.
-                textStyle = t.type.field.copy(color = t.colors.text, textDirection = TextDirection.Content),
-                cursorBrush = SolidColor(t.colors.caret),
-                maxLines = COMPOSER_LINES,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = ChatLayout.composer)
-                    .background(t.colors.surfaceField, shape)
-                    .insetShadow(shape, t.shadows.fieldLine)
-                    .semantics { contentDescription = hint },
-                decorationBox = { field ->
-                    Box(Modifier.padding(horizontal = ChatLayout.fieldPadH, vertical = ChatLayout.fieldPadV), contentAlignment = Alignment.CenterStart) {
-                        if (text.isEmpty()) Text(hint, style = t.type.fieldPlaceholder, color = t.colors.text3, maxLines = 1)
-                        field()
-                    }
-                },
-            )
-            if (!canSend && onRecord != null) {
-                val locked = !allowed.voice
-                MediaButton(
-                    brandString(if (locked) R.string.chat_voice_record_locked else R.string.chat_voice_record),
-                    locked,
-                    RECORD_TAG,
-                    onRecord,
-                    fill = t.colors.surface2,
-                ) {
-                    Icon(AppIcons.Mic, contentDescription = null, tint = t.colors.text, modifier = Modifier.size(ChatLayout.sendIcon))
-                }
-            } else {
-                val send = brandString(R.string.chat_send)
-                Box(
-                    Modifier
-                        .size(ChatLayout.composer)
-                        .clip(CircleShape)
-                        .then(if (canSend) Modifier.background(t.paints.primaryFill, CircleShape) else Modifier.background(t.colors.surface2, CircleShape))
-                        .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button, onClick = onSend)
-                        .semantics { contentDescription = send },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(AppIcons.Forward, contentDescription = null, tint = if (canSend) t.colors.onPrimary else t.colors.text3, modifier = Modifier.size(ChatLayout.sendIcon))
-                }
-            }
-        }
-    }
-}
-
-/**
- * A round button beside the field (photo, GIF, the microphone) labelled
- * [label] for TalkBack. [locked]: the plan does not give it; a small lock
- * sits at its corner and a tap opens the plans ([onClick] does).
- */
-@Composable
-private fun MediaButton(
-    label: String,
-    locked: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-    fill: Color? = null,
-    content: @Composable () -> Unit,
-) {
-    val seePlans = brandString(R.string.upsell_see_plans)
-    Box(Modifier.size(ChatLayout.composer)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .then(if (fill != null) Modifier.background(fill, CircleShape) else Modifier)
-                .clickable(onClickLabel = if (locked) seePlans else null, role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = label }
-                .testTag(tag),
-            contentAlignment = Alignment.Center,
-        ) {
-            content()
-        }
-        if (locked) LockBadge(Modifier.align(Alignment.BottomEnd).testTag(tag + LOCK_TAG_SUFFIX))
-    }
-}
-
-/** The plan's lock on a media button: a padlock on `--surface-2`, ringed in the page's colour so it stands off the button. */
-@Composable
-private fun LockBadge(modifier: Modifier) {
-    val t = AppTheme.template
-    Box(
-        modifier
-            .size(ChatLayout.lockBadge)
-            .background(t.colors.bg, CircleShape)
-            .padding(ChatLayout.lockRing)
-            .background(t.colors.surface2, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(AppIcons.Lock, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(ChatLayout.lockIcon))
-    }
-}
-
-private const val COUNTER_AT = 100
-private const val COMPOSER_LINES = 5
-
-/** Test tags of the voice controls. */
-internal const val RECORD_TAG = "chat.record"
-internal const val PHOTO_TAG = "chat.photo"
-
-/** Added to a media button's tag: its lock, while the plan does not give it. */
-internal const val LOCK_TAG_SUFFIX = ".lock"
-internal const val RECORDING_SEND_TAG = "chat.recording.send"
-internal const val RECORDING_CANCEL_TAG = "chat.recording.cancel"
-
-/**
- * In place of the composer while a recording runs: throw it away, how long
- * it has run (a dot that follows the voice), send it. Two minutes at most:
- * the recording then stops and is sent on its own.
- */
-@Composable
-private fun RecordingBar(recording: RecordingState, onCancel: () -> Unit, onSend: () -> Unit) {
-    val t = AppTheme.template
-    val language = app.core.feature.call.rememberLanguage()
-    val density = LocalDensity.current
-    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val bottom = maxOf(ChatLayout.composerMinBottom, ChatLayout.composerBottom - navigation)
-    val shape = RoundedCornerShape(min(t.radii.button, ChatLayout.composer / 2))
-    Row(
-        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ChatLayout.composerTop, bottom = bottom),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ChatLayout.composerGap),
-    ) {
-        val cancel = brandString(R.string.chat_voice_cancel)
-        Box(
-            Modifier
-                .size(ChatLayout.composer)
-                .clip(CircleShape)
-                .background(t.colors.surface2, CircleShape)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onCancel)
-                .semantics { contentDescription = cancel }
-                .testTag(RECORDING_CANCEL_TAG),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(AppIcons.Trash, contentDescription = null, tint = t.colors.error, modifier = Modifier.size(ChatLayout.sendIcon))
-        }
-        val elapsed = app.core.feature.call.callDuration(recording.elapsedMs / 1000, language)
-        val label = brandString(R.string.chat_voice_recording, elapsed)
-        Row(
-            Modifier
-                .weight(1f)
-                .heightIn(min = ChatLayout.composer)
-                .background(t.colors.surfaceField, shape)
-                .insetShadow(shape, t.shadows.fieldLine)
-                .padding(horizontal = ChatLayout.fieldPadH)
-                .semantics(mergeDescendants = true) { contentDescription = label },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ChatLayout.recordingGap),
-        ) {
-            // The dot grows with the voice: the person sees the microphone hears them.
-            val dot = ChatLayout.recordingDot * (0.6f + 0.4f * recording.level)
-            Box(Modifier.size(ChatLayout.recordingDot), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(dot).background(t.colors.error, CircleShape))
-            }
-            Text(elapsed, style = t.type.bodyStrong, color = t.colors.text)
-            Text(
-                brandString(R.string.chat_voice_recording_hint),
-                style = t.type.bodySm,
-                color = t.colors.text3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val send = brandString(R.string.chat_voice_send)
-        Box(
-            Modifier
-                .size(ChatLayout.composer)
-                .clip(CircleShape)
-                .background(t.paints.primaryFill, CircleShape)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSend)
-                .semantics { contentDescription = send }
-                .testTag(RECORDING_SEND_TAG),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(AppIcons.Forward, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(ChatLayout.sendIcon))
-        }
-    }
-}
-
-@Composable
-private fun EndedBar() {
-    val t = AppTheme.template
-    Column(
-        Modifier.fillMaxWidth().background(t.colors.surface2).padding(horizontal = Space.gutter, vertical = ChatLayout.endedPad),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(brandString(R.string.chat_ended_title), style = t.type.bodyStrong, color = t.colors.text, textAlign = TextAlign.Center)
-        Text(brandString(R.string.chat_ended_body), style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
-    }
-}
-
-/** The thread's layout, from the design's board (`.appbar .who`, `.cbar`). */
-private object ChatLayout {
-    val avatar = 40.dp
-    val whoGap = 10.dp
-    val whoPad = 4.dp
-    val nameGap = 6.dp
-    val badge = 16.dp
-    val composer = 52.dp
-    val composerGap = 8.dp
-    val composerTop = 8.dp
-
-    /** The composer's bottom 24 dp over the screen's edge on the design's phone (its gesture bar inside). */
-    val composerBottom = 24.dp
-    val composerMinBottom = 8.dp
-    val counterGap = 4.dp
-    val sendIcon = 22.dp
-    val fieldPadH = 18.dp
-    val fieldPadV = 12.dp
-    val endedPad = 16.dp
-    val snackbarGap = 12.dp
-    val recordingDot = 12.dp
-    val recordingGap = 10.dp
-    val gifStroke = 1.5.dp
-    val gifCorner = 4.dp
-    val gifPadH = 4.dp
-    val gifPadV = 1.dp
-    val lockBadge = 20.dp
-    val lockRing = 2.dp
-    val lockIcon = 12.dp
-}
-
-/** The copy action, shared by the message sheet. */
+/** Copies a message's words, and says so. */
 @Composable
 fun rememberCopy(actions: ChatActions): (String) -> Unit {
     @Suppress("DEPRECATION")

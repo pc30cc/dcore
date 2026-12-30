@@ -8,7 +8,6 @@
     <string name="chats_filter_unread">خوانده‌نشده</string>
     <string name="chats_new_match">با هم مچ شدید</string>
     <string name="chats_unread_none">پیام نخونده‌ای نداری</string>
-    <string name="chat_requests">درخواست‌ها</string>
     <string name="chat_status_offline">اینترنت قطعه.</string>
     <string name="chat_status_reconnecting">دوباره داره وصل می‌شه…</string>
     <string name="chat_status_connecting">داره وصل می‌شه…</string>
@@ -21,6 +20,8 @@
     <string name="chat_seen_yesterday">آخرین بازدید دیروز ساعت %1$s</string>
     <string name="chat_seen_day_time">آخرین بازدید %1$s ساعت %2$s</string>
     <string name="chat_seen_day">آخرین بازدید %1$s</string>
+    <string name="chat_seen_least">بازدید %1$s</string>
+    <string name="chat_seen_when_yesterday">دیروز</string>
     <string name="chat_unread_count">%1$s پیام نخونده</string>
     <string name="chat_muted">بی‌صدا</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -90,7 +91,6 @@
     <string name="chat_voice_cancel">حذف صدای ضبط‌شده</string>
     <string name="chat_voice_send">فرستادن پیام صوتی</string>
     <string name="chat_voice_recording">در حال ضبط، %1$s</string>
-    <string name="chat_voice_recording_hint">در حال ضبط…</string>
     <string name="chat_voice_failed">این پیام صوتی پخش نشد. دوباره امتحان کن.</string>
     <string name="chat_voice_too_short">خیلی کوتاه بود. میکروفون رو بزن و حرف بزن.</string>
     <string name="chat_voice_mic_busy">میکروفون دست یه برنامهٔ دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
@@ -192,6 +192,9 @@
     <!-- Message requests -->
     <string name="requests_accept">قبول</string>
     <string name="requests_decline">رد</string>
+    <string name="first_not_matched">هنوز مچ نشدین</string>
+    <string name="first_answer_matches">اگه جوابش رو بدی، مچ می‌شین.</string>
+    <string name="first_answered_matches">اگه جوابت رو بده، مچ می‌شین.</string>
     <string name="first_left">%1$s پیام دیگه داری</string>
     <string name="first_none_left">پیام‌هات تموم شد</string>
     <string name="first_withdraw">پس گرفتن پیام</string>

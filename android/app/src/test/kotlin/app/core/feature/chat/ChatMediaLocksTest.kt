@@ -5,15 +5,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.ScreenTestData
 import app.core.feature.chat.ChatTestData.ME
@@ -43,8 +47,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * The composer's photo, GIF and microphone buttons when the plan does not
- * give them: each stays where it was with a small lock, TalkBack hears that
+ * The photo and the GIF of the composer's "+", and its microphone, when the
+ * plan does not give them: each stays where it was with a small lock, TalkBack hears that
  * it is not in the plan, and a tap opens the plans at its own entry without
  * a picker, a permission prompt or a recording. A service that is off hides
  * its button whatever the plan says. A refusal's notice names the kind.
@@ -113,6 +117,12 @@ class ChatMediaLocksTest {
         }
     }
 
+    /** What else can be sent is behind the "+" of the composer. */
+    private fun openMore() {
+        compose.onNodeWithTag(MORE_TAG).performClick()
+        compose.waitForIdle()
+    }
+
     private fun clickLabel(tag: String): String? =
         compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label
 
@@ -122,6 +132,7 @@ class ChatMediaLocksTest {
     @Test
     fun aKindThePlanDoesNotGiveKeepsItsButtonWithALockAndOpensThePlans() {
         show(ChatMedia(photos = false, voice = false, gifs = false))
+        openMore()
         // In place, said to be out of the plan, with "see plans" as what a tap does.
         compose.onNodeWithContentDescription("Send a photo, not part of your plan").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send a GIF, not part of your plan").assertIsDisplayed()
@@ -132,6 +143,7 @@ class ChatMediaLocksTest {
         }
 
         compose.onNodeWithTag(PHOTO_TAG).performClick()
+        openMore()
         compose.onNodeWithTag(GIF_TAG).performClick()
         compose.onNodeWithTag(RECORD_TAG).performClick()
         compose.waitForIdle()
@@ -151,6 +163,7 @@ class ChatMediaLocksTest {
     @Test
     fun aKindThePlanGivesHasNoLockAndOpensItsPicker() {
         show(ChatMedia(photos = true, voice = false, gifs = true))
+        openMore()
         compose.onNodeWithContentDescription("Send a photo").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send a GIF").assertIsDisplayed()
         assertTrue(!lockShown(PHOTO_TAG) && !lockShown(GIF_TAG))
@@ -166,9 +179,26 @@ class ChatMediaLocksTest {
     }
 
     @Test
+    fun theCardOfPlusClosesWithATapBesideItAndWithBack() {
+        show(ChatMedia(photos = true, voice = true, gifs = true))
+        openMore()
+        compose.onNodeWithTag(PLAN_TAG).assertIsDisplayed()
+        compose.onRoot().performTouchInput { click(Offset(width / 2f, height / 3f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_TAG).assertDoesNotExist()
+
+        openMore()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_TAG).assertDoesNotExist()
+        assertTrue("Back closed the card, not the thread", actions.calls.isEmpty())
+    }
+
+    @Test
     fun aServiceThatIsOffHidesItsButtonWhateverThePlanSays() {
         show(ChatMedia(photos = false, voice = false, gifs = false), canRecord = false, canSendPhotos = false, gifs = null)
-        for (tag in listOf(PHOTO_TAG, GIF_TAG, RECORD_TAG)) compose.onNodeWithTag(tag).assertDoesNotExist()
+        // With nothing to add there is no "+" either.
+        for (tag in listOf(MORE_TAG, PHOTO_TAG, GIF_TAG, RECORD_TAG)) compose.onNodeWithTag(tag).assertDoesNotExist()
         compose.onNodeWithContentDescription("Send").assertIsDisplayed()
     }
 
@@ -187,6 +217,7 @@ class ChatMediaLocksTest {
         // A notice opens nothing by itself.
         assertTrue(opened.isEmpty())
         // The lock and its words come from the state: the photo button is the only one locked here.
+        openMore()
         assertTrue(lockShown(PHOTO_TAG) && !lockShown(GIF_TAG))
         assertEquals(
             "Send a photo, not part of your plan",

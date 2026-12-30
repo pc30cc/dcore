@@ -8,7 +8,6 @@
     <string name="chats_filter_unread">Okunmamış</string>
     <string name="chats_new_match">Eşleştiniz</string>
     <string name="chats_unread_none">Okunmamış mesaj yok</string>
-    <string name="chat_requests">İstekler</string>
     <string name="chat_status_offline">İnternet yok.</string>
     <string name="chat_status_reconnecting">Yeniden bağlanıyor…</string>
     <string name="chat_status_connecting">Bağlanıyor…</string>
@@ -21,6 +20,8 @@
     <string name="chat_seen_yesterday">son görülme dün %1$s</string>
     <string name="chat_seen_day_time">son görülme %1$s %2$s</string>
     <string name="chat_seen_day">son görülme %1$s</string>
+    <string name="chat_seen_least">en son %1$s</string>
+    <string name="chat_seen_when_yesterday">dün</string>
     <string name="chat_unread_count">%1$s okunmamış</string>
     <string name="chat_muted">Sessiz</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
@@ -90,7 +91,6 @@
     <string name="chat_voice_cancel">Kaydı sil</string>
     <string name="chat_voice_send">Sesli mesajı gönder</string>
     <string name="chat_voice_recording">Kaydediliyor, %1$s</string>
-    <string name="chat_voice_recording_hint">Kaydediliyor…</string>
     <string name="chat_voice_failed">Bu sesli mesaj oynatılamadı. Tekrar dene.</string>
     <string name="chat_voice_too_short">Göndermek için çok kısa. Mikrofona dokun ve konuş.</string>
     <string name="chat_voice_mic_busy">Mikrofon kullanımda. Biraz sonra tekrar dene.</string>
@@ -192,6 +192,9 @@
     <!-- Message requests -->
     <string name="requests_accept">Kabul et</string>
     <string name="requests_decline">Reddet</string>
+    <string name="first_not_matched">Henüz eşleşmediniz</string>
+    <string name="first_answer_matches">Cevap verirsen eşleşirsiniz.</string>
+    <string name="first_answered_matches">Cevap verirse eşleşirsiniz.</string>
     <string name="first_left">%1$s mesajın kaldı</string>
     <string name="first_none_left">Mesajın kalmadı</string>
     <string name="first_withdraw">Geri al</string>
