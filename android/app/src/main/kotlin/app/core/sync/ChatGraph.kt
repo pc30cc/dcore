@@ -72,8 +72,8 @@ class ChatGraph(
     private val onSupport: (SupportEvent) -> Unit = {},
     /** The phone has a network again: what else waited for one (swipes). */
     private val onNetwork: () -> Unit = {},
-    /** These conversations left the phone, and so does what else was kept about them. */
-    onGone: suspend (Set<Id>) -> Unit = {},
+    /** These conversations left the phone, and so does what else was kept about them. Forgotten, that would stay: no default. */
+    onGone: suspend (Set<Id>) -> Unit,
 ) {
     val store = ChatStore(holder, diag)
 
