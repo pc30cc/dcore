@@ -185,6 +185,7 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       const { filter, limit, cursor, ...asked } = request.query;
       const scope = userReadScope(app, request);
       if (filter === 'shadowbanned' && !scope.shadow) throw adminForbidden('shadow_hidden', 'Shadowbans are not shown to this role.');
+      if (asked.complaint !== undefined && !callerMay(app, request, 'reports.read')) throw adminForbidden('role', 'Whom a complaint is about needs reports.read.', { permissions: ['reports.read'] });
       const rows = await adminUserList(app.pg, {
         filter,
         cityId: asked.city,

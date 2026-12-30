@@ -298,6 +298,16 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       expect(new Set([...first.items, ...rest.items].map((u) => u.id)).size).toBe(8);
     });
 
+    it('names whom a complaint is about only to a role that reads complaints', async () => {
+      for (const role of ['support', 'finance']) {
+        for (const query of ['?complaint=1', '?gender=woman&complaint=1']) {
+          const res = await get(`/v1/admin/users${query}`, role);
+          expect([res.statusCode, res.json<{ reason: string }>().reason, statements(res)], `${role} ${query}`).toEqual([403, 'role', 0]);
+        }
+        expect((await get('/v1/admin/users?gender=woman', role)).statusCode, role).toBe(200);
+      }
+    });
+
     it('refuses a part it does not know', async () => {
       for (const query of ['?gender=both', '?city=0', '?city=tehran', '?new=true', '?unliked=0']) expect((await get(`/v1/admin/users${query}`)).statusCode, query).toBe(400);
     });
