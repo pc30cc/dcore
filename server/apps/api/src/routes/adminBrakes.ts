@@ -42,7 +42,7 @@ const KEYS = [...new Set([...brakeIds.map(controlKey), ...brakeIds.map(controlEn
 /** The wire's word for a brake, turned round: a brake is closed when it is off its own value. */
 const closedValue = (id: (typeof brakeIds)[number]) => !ownValue(id);
 
-function listOf(stored: readonly ControlRow[], nowMs: number): Omit<AdminBrakeList, 'codes'> {
+function listOf(stored: readonly ControlRow[], nowMs: number): Omit<AdminBrakeList, 'codes' | 'reminds'> {
   const byKey = new Map(stored.map((row) => [row.key, row]));
   const { rows, ends } = rowsAt(Object.fromEntries(stored.map((row) => [row.key, row.value])), nowMs);
   const closed = new Map(closedBrakes(readControls(rows, brakeIds).values, ends).map((brake) => [brake.id, brake]));
@@ -71,7 +71,11 @@ export const adminBrakeRoutes: FastifyPluginAsyncZod = async (app) => {
   const tags = ['admin'];
   const list = async (): Promise<AdminBrakeList> => {
     const { caps } = app.authSettings.get();
-    return { ...listOf(await controlRows(app.pg, KEYS), Date.now()), codes: { numberDaily: caps.phone_daily, iranHourly: otpPrefixCap(caps, '+98').cap } };
+    return {
+      ...listOf(await controlRows(app.pg, KEYS), Date.now()),
+      codes: { numberDaily: caps.phone_daily, iranHourly: otpPrefixCap(caps, '+98').cap },
+      reminds: app.alerts.enabled,
+    };
   };
   /** The publish, and the answer. */
   const pgBudget = CONTROL_PUBLISH_STATEMENTS + 1;

@@ -2,6 +2,7 @@ import { REPORT_ANSWER_HOURS } from '../../api/adminModeration.js';
 import { ALERT_STORE_ACK_LATE_MS, type AlertKind } from '../../api/adminSystem.js';
 import type { RestoreDrillOutcome } from '../../codes.js';
 import type { BrakeId } from '../../controls.js';
+import { campaignBrakes } from '../growth/pause.js';
 
 /**
  * The words of the alert messages, in the language ALERT_LOCALE names. A
@@ -136,6 +137,8 @@ interface Words {
   brakeOpen: (brake: string, closed: string) => string;
   /** The title of the message that says what opened again by itself. */
   brakeOpened: (brakes: string) => string;
+  /** Added to it where the campaigns could not go: none goes on by itself. */
+  campaignsWait: string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -224,6 +227,7 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeUntil: (brake, closed, left) => `${brake}: ${closed} است که بسته است و ${left} دیگر خودش باز می\u200cشود`,
     brakeOpen: (brake, closed) => `${brake}: ${closed} است که بسته است و تا کسی بازش نکند بسته می\u200cماند`,
     brakeOpened: (brakes) => `${brakes} دوباره باز شد؛ زمانش تمام شده بود`,
+    campaignsWait: '. اعلانی که ایستاده بود تا نگویید ادامه نمی\u200cدهد',
   },
   en: {
     tag: 'en-GB',
@@ -310,6 +314,7 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeUntil: (brake, closed, left) => `${brake}: closed for ${closed}, opens by itself in ${left}`,
     brakeOpen: (brake, closed) => `${brake}: closed for ${closed}, until somebody opens it`,
     brakeOpened: (brakes) => `open again, the time was over: ${brakes}`,
+    campaignsWait: '. A campaign that had stopped waits until somebody lets it go on',
   },
   tr: {
     tag: 'tr-TR',
@@ -396,6 +401,7 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeUntil: (brake, closed, left) => `${brake}: ${closed} süredir kapalı, ${left} sonra kendiliğinden açılır`,
     brakeOpen: (brake, closed) => `${brake}: ${closed} süredir kapalı, biri açana kadar kapalı kalır`,
     brakeOpened: (brakes) => `süresi doldu, yeniden açık: ${brakes}`,
+    campaignsWait: '. Duran bir bildirim, siz devam ettirene kadar bekler',
   },
 };
 
@@ -496,7 +502,10 @@ function detailOf(words: Words, figure: AlertFigure): string {
 
 function titleOf(words: Words, figureOrKind: AlertFigure | AlertKind): string {
   if (typeof figureOrKind === 'string') return words.title[figureOrKind];
-  if (figureOrKind.kind === 'brake' && 'opened' in figureOrKind) return words.brakeOpened(figureOrKind.opened.map((id) => words.brakes[id]).join(words.list));
+  if (figureOrKind.kind === 'brake' && 'opened' in figureOrKind) {
+    const { opened } = figureOrKind;
+    return words.brakeOpened(opened.map((id) => words.brakes[id]).join(words.list)) + (campaignBrakes.some((id) => opened.includes(id)) ? words.campaignsWait : '');
+  }
   return figureOrKind.kind === 'kv_down' && figureOrKind.reason === 'refusing' ? words.kvRefusing : words.title[figureOrKind.kind];
 }
 

@@ -603,6 +603,11 @@ describe('the alert texts', () => {
     expect(text('fa')[1]).toBe('ثبت\u200cنام تازه: ۲ ساعت است که بسته است و ۴۰ دقیقه دیگر خودش باز می\u200cشود');
     expect(text('tr')).toHaveLength(4);
     expect(alertText('fa', alertMessage('fa', { kind: 'brake', opened: ['open.signups', 'open.sales'] }, 'cleared', T0)).split('\n')[0]).toBe('برطرف شد: ثبت\u200cنام تازه، فروش دوباره باز شد؛ زمانش تمام شده بود');
+    // A campaign that stopped stays so, and nobody was there to read it on the page.
+    const again = (id: (typeof brakeIds)[number]) => alertText('fa', alertMessage('fa', { kind: 'brake', opened: [id] }, 'cleared', T0)).split('\n')[0];
+    expect(again('open.campaigns')).toBe('برطرف شد: اعلان به مردم دوباره باز شد؛ زمانش تمام شده بود. اعلانی که ایستاده بود تا نگویید ادامه نمی\u200cدهد');
+    expect(again('open.pushes')).toMatch(/ادامه نمی\u200cدهد$/);
+    expect(again('open.sales')).not.toContain('ایستاده');
     // All of them at once still fits a message.
     for (const locale of alertLocales) {
       const all = alertText(locale, alertMessage(locale, { kind: 'brake', closed: brakeIds.map((id) => ({ id, forMs: 30 * HOUR, leftMs: 9 * HOUR })) }, 'firing', T0));

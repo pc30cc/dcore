@@ -63,6 +63,18 @@ describe('the brakes', () => {
     expect(new Set(api.asked())).toEqual(new Set(['GET /v1/admin/brakes']));
   });
 
+  it('promise an hourly reminder only where one can be sent', async () => {
+    const how = async () => (await screen.findByRole('region', { name: 'How soon it works' })).textContent;
+    const view = renderPanel('/control/brakes', brakesApi());
+    expect(await how()).toContain('a reminder comes every hour.');
+    view.unmount();
+    resetPanel();
+    signInRole('admin');
+    renderPanel('/control/brakes', brakesApi({}, {}, false));
+    expect(await how()).toContain('No hourly reminder comes');
+    expect(await how()).not.toContain('a reminder comes every hour.');
+  });
+
   it('close for a time that is chosen before the button, three hours if nobody chooses', async () => {
     const api = brakesApi();
     renderPanel('/control/brakes', api);

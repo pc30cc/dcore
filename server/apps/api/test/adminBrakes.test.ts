@@ -16,7 +16,7 @@ import {
   type BrakeTime,
 } from '@app/shared';
 import { CdnUrlSigner, FakeGoogleIdTokenVerifier, FakeObjectStorage, FakeRealtimePublisher, FakeSmsSender, FakeStoreVerifier, reviewCodeHash, type MediaStore } from '@app/shared/server';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthSettingsHolder } from '../src/auth/settings.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -119,6 +119,11 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     // Codes go out whatever is closed: how many at most stands beside the brakes.
     const { caps } = h.app.authSettings.get();
     expect(before.codes).toEqual({ numberDaily: caps.phone_daily, iranHourly: caps.prefix_hourly['+98'] ?? caps.prefix_hourly['default'] });
+    // Whether somebody is reminded of a closed one: only where a channel for alerts is set up, and here none is.
+    expect(before.reminds).toBe(false);
+    const channel = vi.spyOn(h.app.alerts, 'enabled', 'get').mockReturnValue(true);
+    expect((await list()).reminds).toBe(true);
+    channel.mockRestore();
 
     const res = await close(['open.signups', 'calls.video']);
     expect(res.statusCode, res.body).toBe(200);

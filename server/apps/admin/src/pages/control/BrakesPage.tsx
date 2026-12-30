@@ -1,5 +1,5 @@
 import { isBrakeId, type BrakeId } from '@app/shared';
-import { BellRing, Info, MoonStar, Server, Smartphone, type LucideIcon } from 'lucide-react';
+import { BellOff, BellRing, Info, MoonStar, Server, Smartphone, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { openNow } from '@/components/control/brakes';
@@ -117,7 +117,7 @@ export function BrakesPage() {
             <Group title={t('brakes.group.people')}>{PEOPLE.map((id) => row(id))}</Group>
             <div className="grid min-w-0 gap-4 sm:gap-5">
               <Group title={t('brakes.group.sent')}>{SENT.map((id) => row(id))}</Group>
-              <HowSoon />
+              <HowSoon reminds={list.reminds} />
             </div>
           </div>
         </>
@@ -147,17 +147,17 @@ const SOON: readonly { icon: LucideIcon; text: MessageKey }[] = [
   { icon: Server, text: 'brakes.soon.server' },
   { icon: Smartphone, text: 'brakes.soon.open' },
   { icon: MoonStar, text: 'brakes.soon.others' },
-  { icon: BellRing, text: 'brakes.soon.reminder' },
 ];
 
-/** How soon a brake works, and what reminds of one that was forgotten. */
-function HowSoon() {
+/** How soon a brake works, and what reminds of one that was forgotten: the strip alone where alerts have nowhere to go. */
+function HowSoon({ reminds }: { reminds: boolean }) {
   const { t } = useI18n();
+  const lines = [...SOON, reminds ? ({ icon: BellRing, text: 'brakes.soon.reminder' } as const) : ({ icon: BellOff, text: 'brakes.soon.noReminder' } as const)];
   return (
     <section aria-label={t('brakes.group.how')} className="min-w-0 rounded-2xl border bg-card px-4 py-4 shadow-card sm:px-5">
       <h2 className="text-card-title font-semibold">{t('brakes.group.how')}</h2>
       <ul className="mt-2.5 grid gap-2.5">
-        {SOON.map(({ icon: Icon, text }) => (
+        {lines.map(({ icon: Icon, text }) => (
           <li key={text} className="flex items-start gap-3 text-[0.8125rem] leading-[1.7] text-secondary-foreground">
             <Icon className="mt-[3px] size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
             {t(text)}

@@ -30,11 +30,11 @@ export const MADE = '900';
  * and what is closed stands in the live figures too, as the frame reads
  * them on every page. `others` answer the page's other questions.
  */
-export function brakesApi(over: Partial<Record<BrakeId, Partial<AdminBrake>>> = {}, others: Record<string, Handler> = {}) {
+export function brakesApi(over: Partial<Record<BrakeId, Partial<AdminBrake>>> = {}, others: Record<string, Handler> = {}, reminds = true) {
   const kept = new Map(brakeIds.map((id): [BrakeId, AdminBrake] => [id, { id, closed: false, until: null, since: null, closedBy: null, ...over[id] }]));
   let message: AdminBrakeList['message'] = {};
   const now = () => new Date().toISOString();
-  const list = (): AdminBrakeList => ({ at: now(), items: [...kept.values()], message, codes: { numberDaily: 5, iranHourly: 5_000 } });
+  const list = (): AdminBrakeList => ({ at: now(), items: [...kept.values()], message, codes: { numberDaily: 5, iranHourly: 5_000 }, reminds });
   const closed = () => [...kept.values()].flatMap(({ id, closed: is, until }) => (is ? [{ id, until }] : []));
   const api = fakeApi({
     'GET /v1/admin/stats/live': () => live({ at: now(), queues: null, closed: closed() }),
