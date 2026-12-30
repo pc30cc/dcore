@@ -7,9 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   catalogPlan,
   catalogPlanArchive,
+  catalogPlanCreate,
   catalogPlanHandOver,
   catalogPlanHoldersForUpdate,
-  catalogPlanSuccessorCreate,
   catalogProducts,
   recordShownPrice,
   runMigrations,
@@ -177,20 +177,43 @@ describe.skipIf(!hasDatabase)('migration 0105: a plan that gives less is a new p
     expect(plan).not.toMatch(/Seq Scan on store_purchases/);
   });
 
+  it('makes room for a plan between two others, which stay in their order; a taken key moves nobody', async (ctx) => {
+    if (!ready) ctx.skip();
+    const order = () => value<string>(`SELECT string_agg(concat_ws(' ', key, rank, sort), ', ' ORDER BY rank) FROM plans`);
+    const made = { rank: 2, sort: 1, active: true, badge: 0, names: { fa: 'نقره‌ای' }, descriptions: {}, features: {} };
+    expect(await order()).toBe('free 0 0, plus 1 1, premium 2 2');
+    await client.query('BEGIN');
+    try {
+      expect(await catalogPlanCreate(client, { ...made, key: 'plus', makeRoom: true })).toBeNull();
+      expect(await order()).toBe('free 0 0, plus 1 1, premium 2 2');
+      expect(await catalogPlanCreate(client, { ...made, key: 'silver', makeRoom: true })).not.toBeNull();
+      expect(await order()).toBe('free 0 0, plus 1 1, silver 2 1, premium 3 2');
+      // Nobody moves unless asked to: the rank has to be free then.
+      await expect(catalogPlanCreate(client, { ...made, key: 'gold' })).rejects.toThrow('plans_rank_key');
+    } finally {
+      await client.query('ROLLBACK');
+    }
+    expect(await order()).toBe('free 0 0, plus 1 1, premium 2 2');
+  });
+
   it('puts the new plan right below the old one, hands over once, and forgets it when one of them is given up', async (ctx) => {
     if (!ready) ctx.skip();
     const plus = (await catalogPlan(client, 'plus'))!;
-    const make = (key: string) =>
-      catalogPlanSuccessorCreate(client, {
-        of: plus.id,
-        rank: plus.rank,
+    const make = async (key: string) => {
+      const { rank, sort } = (await catalogPlan(client, 'plus'))!;
+      return catalogPlanCreate(client, {
         key,
-        sort: 1,
+        rank,
+        sort,
+        makeRoom: true,
+        replaces: plus.id,
+        active: false,
         badge: 0,
         names: { fa: 'پلاس' },
         descriptions: {},
         features: { daily_likes: 5, rewind: false },
       });
+    };
     const next = (await make('plus_2'))!;
     expect(await make('plus_2')).toBeNull();
     const order = () => value<string>(`SELECT string_agg(key, ',' ORDER BY rank) FROM plans`);
@@ -202,7 +225,7 @@ describe.skipIf(!hasDatabase)('migration 0105: a plan that gives less is a new p
     await catalogPlanArchive(client, next, true);
     expect(await value<number | null>(`SELECT replaced_by FROM plans WHERE key = 'plus'`)).toBeNull();
 
-    const third = (await catalogPlanSuccessorCreate(client, { of: plus.id, rank: (await catalogPlan(client, 'plus'))!.rank, key: 'plus_3', sort: 1, badge: 0, names: { fa: 'پلاس' }, descriptions: {}, features: {} }))!;
+    const third = (await make('plus_3'))!;
     await client.query(`UPDATE store_products SET is_active = true WHERE store = 2 AND product_id = 'sub.plus.1m'`);
     const handed = await catalogPlanHandOver(client, third);
     expect(handed.archived).toEqual([{ id: 2, key: 'plus' }]);

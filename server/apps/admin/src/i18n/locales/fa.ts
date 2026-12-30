@@ -306,7 +306,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'plan.new.name': 'نام اشتراک',
   'plan.new.name.hint': 'همان که در اپ دیده می‌شود، مثلاً طلایی.',
   'plan.new.from': 'از روی کدام ساخته شود؟',
-  'plan.new.from.hint': 'همه‌ی چیزهایش را می‌گیرد؛ در صفحه‌ی خودش عوضشان می‌کنید. جایش بالای بقیه است.',
+  'plan.new.from.hint': 'همه‌ی چیزهایش را می‌گیرد و درست بالای آن می‌نشیند؛ هر دو را بعد می‌توانید عوض کنید.',
   'plan.new.create': 'بساز و ادامه بده',
   'plan.error.nameRequired': 'یک نام برایش بنویسید.',
   'plan.error.archived': 'این اشتراک کنار گذاشته شده است؛ اول برش گردانید.',

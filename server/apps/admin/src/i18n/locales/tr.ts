@@ -306,7 +306,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'plan.new.name': 'Planın adı',
   'plan.new.name.hint': 'Uygulamada görünen ad, örneğin Altın.',
   'plan.new.from': 'Hangisinden oluşturulsun?',
-  'plan.new.from.hint': 'Onun her şeyini alır; kendi sayfasında değiştirirsiniz. Yeri diğerlerinin üstüdür.',
+  'plan.new.from.hint': 'Onun her şeyini alır ve hemen üstünde durur; ikisini de sonra değiştirebilirsiniz.',
   'plan.new.create': 'Oluştur ve devam et',
   'plan.error.nameRequired': 'Bir ad yazın.',
   'plan.error.archived': 'Bu plan kenara alınmış; önce geri getirin.',

@@ -183,8 +183,12 @@ export interface CatalogPlanInsert {
   key: string;
   /** null: above every plan. */
   rank: number | null;
-  /** Its place in the app; null: the same as its rank. */
+  /** Its place in the app, the lower rank first among equals; null: the same as its rank. */
   sort: number | null;
+  /** The plans from its rank up move one up for it; without it the rank has to be free. */
+  makeRoom?: boolean | undefined;
+  /** The plan right above it that it is sold instead of ({@link catalogPlanHandOver}). */
+  replaces?: number | undefined;
   active: boolean;
   badge: number;
   names: Record<string, string>;
@@ -193,7 +197,12 @@ export interface CatalogPlanInsert {
   features: Record<string, number | boolean>;
 }
 
-/** A new plan and its feature rows in one statement; null when the key is taken. */
+/**
+ * A new plan and its feature rows in one statement, the plans that make room
+ * for it moved by one in the same: the order of the ones that were there
+ * stays what it was, so nobody's best plan changes. Null when the key is
+ * taken.
+ */
 export const catalogPlanCreate = defineQuery({ name: 'catalog.planCreate', statements: 1 }, async (tx, input: CatalogPlanInsert): Promise<number | null> => {
   const row = await maybeOne<{ id: number }>(
     tx,
@@ -208,7 +217,12 @@ export const catalogPlanCreate = defineQuery({ name: 'catalog.planCreate', state
           RETURNING id),
         f AS (
           INSERT INTO plan_features (plan_id, feature, value)
-          SELECT p.id, e.key, e.value FROM p, jsonb_each(${JSON.stringify(input.features)}::jsonb) e)
+          SELECT p.id, e.key, e.value FROM p, jsonb_each(${JSON.stringify(input.features)}::jsonb) e),
+        moved AS (
+          UPDATE plans o
+             SET rank = o.rank + 1, replaced_by = CASE WHEN o.id = ${orNull(input.replaces)}::smallint THEN p.id ELSE o.replaced_by END, updated_at = now()
+            FROM p, place
+           WHERE ${input.makeRoom === true}::boolean AND o.rank >= place.rank)
         SELECT id::integer AS id FROM p`,
   );
   return row ? Number(row.id) : null;
@@ -251,51 +265,6 @@ export const catalogPlanUpdate = defineQuery({ name: 'catalog.planUpdate', state
   );
   return rows.length === 1;
 });
-
-export interface CatalogPlanSuccessor {
-  /** The plan it is sold instead of. */
-  of: number;
-  /** That plan's rank: the new one takes it, and that plan and every one above move one up. */
-  rank: number;
-  key: string;
-  sort: number;
-  badge: number;
-  names: Record<string, string>;
-  descriptions: Record<string, string>;
-  features: Record<string, number | boolean>;
-}
-
-/**
- * A new plan sold instead of another one, just below it, in one statement:
- * the plan (off sale), its feature rows, the other plan's `replaced_by`, and
- * the ranks from the other plan's up moved by one. The order of the plans
- * that were there stays what it was, so nobody's best plan changes. Null
- * when the key is taken.
- */
-export const catalogPlanSuccessorCreate = defineQuery(
-  { name: 'catalog.planSuccessorCreate', statements: 1 },
-  async (tx, input: CatalogPlanSuccessor): Promise<number | null> => {
-    const row = await maybeOne<{ id: number }>(
-      tx,
-      sql`WITH p AS (
-            INSERT INTO plans (rank, sort, is_active, key, names, descriptions, badge)
-            VALUES (${input.rank}::smallint, ${input.sort}::smallint, false, ${input.key}::text, ${JSON.stringify(input.names)}::jsonb,
-                    ${JSON.stringify(input.descriptions)}::jsonb, ${input.badge}::smallint)
-            ON CONFLICT (key) DO NOTHING
-            RETURNING id),
-          f AS (
-            INSERT INTO plan_features (plan_id, feature, value)
-            SELECT p.id, e.key, e.value FROM p, jsonb_each(${JSON.stringify(input.features)}::jsonb) e),
-          moved AS (
-            UPDATE plans o
-               SET rank = o.rank + 1, replaced_by = CASE WHEN o.id = ${input.of}::smallint THEN p.id ELSE o.replaced_by END, updated_at = now()
-              FROM p
-             WHERE o.rank >= ${input.rank}::smallint)
-          SELECT id::integer AS id FROM p`,
-    );
-    return row ? Number(row.id) : null;
-  },
-);
 
 /**
  * The moment a waiting plan starts to sell (its first product was turned

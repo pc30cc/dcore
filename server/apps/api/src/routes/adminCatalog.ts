@@ -8,7 +8,6 @@ import {
   catalogPlanHoldersForUpdate,
   catalogPlanRanks,
   catalogPlanRef,
-  catalogPlanSuccessorCreate,
   catalogPlanUpdate,
   catalogPlans,
   catalogPlansForUpdate,
@@ -410,25 +409,25 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/plans',
     {
       preHandler: write,
-      config: { pgBudget: 4 },
+      // The locking read of every plan (2) when it is a copy of one, the plan, the reread, the audit row.
+      config: { pgBudget: 5 },
       schema: { tags, summary: 'Create a plan', body: adminPlanCreateSchema, response: { 201: adminPlanSchema } },
     },
     async (request, reply) => {
       const body = request.body;
       const row = await adminWrite(app, request, async (tx, trail) => {
-        let start: Record<string, number | boolean> = { ...planFlags(undefined), ...planQuotas(undefined) };
-        if (body.copyFrom !== undefined) {
-          const source = await catalogPlan(tx, body.copyFrom);
-          if (!source) throw invalid('/copyFrom', 'unknown_plan', `No plan ${body.copyFrom} to copy from.`);
-          start = { ...planFlags(source.features), ...planQuotas(source.features) };
-        }
+        const source = body.copyFrom === undefined ? null : (await catalogPlansForUpdate(tx)).find((plan) => plan.key === body.copyFrom);
+        if (source === undefined) throw invalid('/copyFrom', 'unknown_plan', `No plan ${body.copyFrom} to copy from.`);
+        const start: Record<string, number | boolean> = { ...planFlags(source?.features), ...planQuotas(source?.features) };
         const given = Object.entries({ ...body.features, ...body.quotas }).filter((entry): entry is [string, number | boolean] => entry[1] !== undefined);
         const features: Record<string, number | boolean> = { ...start, ...Object.fromEntries(given) };
         const id = await guarded(() =>
           catalogPlanCreate(tx, {
             key: body.key,
-            rank: body.rank ?? null,
-            sort: body.sort ?? null,
+            // A copy gives what its source gives: it stands right above it, not above what gives more.
+            ...(source && body.rank === undefined
+              ? { rank: source.rank + 1, sort: body.sort ?? source.sort, makeRoom: true }
+              : { rank: body.rank ?? null, sort: body.sort ?? null }),
             active: body.active ?? true,
             badge: body.badge === undefined ? 0 : badgeCode(body.badge),
             names: strings(body.names) as Record<string, string>,
@@ -440,7 +439,7 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
         const created = await reread(tx, body.key);
         trail.record({ action: 'plan.create', target: 'plan', targetId: id, detail: { key: body.key, after: planAudit(created), ...(body.copyFrom ? { copyFrom: body.copyFrom } : {}) } });
         return created;
-      });
+      }, RANK_WRITE);
       await announce(request);
       request.log.info({ plan: row.key }, 'plan created');
       return reply.code(201).send(planView(row));
@@ -587,11 +586,14 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
         const view = planView(before);
         const newKey = successorKey(key, new Set(plans.map((plan) => plan.key)));
         const id = await guarded(() =>
-          catalogPlanSuccessorCreate(tx, {
-            of: before.id,
-            rank: before.rank,
+          // Right below the plan it is sold instead of.
+          catalogPlanCreate(tx, {
             key: newKey,
+            rank: before.rank,
             sort: before.sort,
+            makeRoom: true,
+            replaces: before.id,
+            active: false,
             badge: before.badge,
             names: view.names as Record<string, string>,
             descriptions: view.descriptions as Record<string, string>,

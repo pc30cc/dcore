@@ -225,10 +225,10 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
       quotas: { monthly_boosts: 10 },
     });
     expect(created.statusCode, created.body).toBe(201);
-    expect(statements(created)).toBeLessThanOrEqual(4);
+    expect(statements(created)).toBeLessThanOrEqual(5);
     const gold = plan(created);
-    // Above every plan, and the last one the app shows.
-    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', holders: { people: 0, paid: 0, lastEndsAt: null }, replacedBy: null });
+    // Right above the best one: above every plan, and the last one the app shows.
+    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 2, active: true, onSale: true, archivedAt: null, badge: 'best_value', holders: { people: 0, paid: 0, lastEndsAt: null }, replacedBy: null });
     expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(gold.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     const audit = await lastAudit('plan.create');
@@ -251,7 +251,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(statements(res)).toBe(0);
     const body: StoreProducts = storeProductsSchema.parse(res.json());
     expect(body.plans.map((p) => p.key)).toEqual(['gold']);
-    expect(body.plans[0]).toMatchObject({ key: 'gold', rank: 3, sort: 3, name: 'Gold', description: 'Unlimited everything.', badge: 'best_value' });
+    expect(body.plans[0]).toMatchObject({ key: 'gold', rank: 3, sort: 2, name: 'Gold', description: 'Unlimited everything.', badge: 'best_value' });
     expect(body.plans[0]!.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     expect(body.subscriptions).toEqual([{ productId: 'sub.gold', basePlanId: 'm1', plan: 'gold', period: 'P1M', badge: 'popular', sort: 30 }]);
     expect(body.consumables.map((c) => c.productId)).toEqual(['cons.boost.25']);

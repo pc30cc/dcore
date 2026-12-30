@@ -314,6 +314,31 @@ describe.skipIf(!hasInfrastructure)('admin: what people paid for stays theirs', 
       expect(refusal(await send('PATCH', `/v1/admin/plans/${small.key}`, { rank: top })).takesAway).toEqual(['daily_likes']);
       expect((await entitled(both)).quotas.likes?.limit).toBe(10);
     });
+
+    it('has a plan made from another right above that one: whoever paid for a better one keeps it, given the new one too', async () => {
+      const small = await onSale();
+      const big = await onSale({ quotas: { daily_likes: 30 } });
+      const paid = await person('Paid');
+      await buy(paid, big.productId);
+      const created = await send('POST', '/v1/admin/plans', { key: 'made_from', names: { fa: 'میانه', en: 'Between' }, copyFrom: small.key });
+      expect(created.statusCode, created.body).toBe(201);
+      expect(statements(created)).toBeLessThanOrEqual(5);
+      const between = plan(created);
+      expect(between.quotas).toEqual((await planNow(small.key)).quotas);
+      const sold = await send('POST', '/v1/admin/store-products', { store: 'bazaar', kind: 'subscription', productId: 'sub.made_from.1m', plan: between.key, period: 'P1M', active: true, listPrice: { amountMinor: 99_000_000, currency: 'IRR' } });
+      expect(sold.statusCode, sold.body).toBe(201);
+      // By rank here, and in the same order where they are bought.
+      const three = (list: readonly { key: string }[]) => list.map((p) => p.key).filter((key) => [small.key, between.key, big.key].includes(key));
+      expect(three(adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items)).toEqual([small.key, between.key, big.key]);
+      expect(three((await shop(paid)).plans)).toEqual([small.key, between.key, big.key]);
+
+      await db.sql.query(
+        `INSERT INTO entitlement_grants (id, user_id, starts_at, ends_at, plan_id, reason)
+         VALUES (id_next(), $1, now() - interval '1 day', now() + interval '20 days', (SELECT id FROM plans WHERE key = $2), 'support')`,
+        [paid.id, between.key],
+      );
+      expect(await entitled(paid)).toMatchObject({ plan: big.key, quotas: { likes: { limit: 30 } } });
+    });
   });
 
   describe('from now on', () => {

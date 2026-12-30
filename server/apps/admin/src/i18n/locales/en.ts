@@ -309,7 +309,7 @@ export const en = {
   'plan.new.name': 'Name of the plan',
   'plan.new.name.hint': 'As it is seen in the app, such as Gold.',
   'plan.new.from': 'Made from which?',
-  'plan.new.from.hint': 'It takes everything of it; you change that on its own page. Its place is above the others.',
+  'plan.new.from.hint': 'It takes everything of it and stands right above it; you can change both afterwards.',
   'plan.new.create': 'Make it and go on',
   'plan.error.nameRequired': 'Write a name for it.',
   'plan.error.archived': 'This plan is put away; bring it back first.',

@@ -144,9 +144,9 @@ export const adminPlanCreateSchema = z.strictObject({
   key: z.string().regex(NEW_PLAN_KEY, 'must be a new plan key: a lowercase letter, then 1-30 of a-z, 0-9, _'),
   names: planNamesInputSchema,
   descriptions: planDescriptionsInputSchema.optional(),
-  /** Default: above every plan. */
+  /** Default: right above the plan it is copied from (the ones above that move up by one), else above every plan. */
   rank: planRankInputSchema.optional(),
-  /** Its place in the app. Default: the same as its rank. */
+  /** Its place in the app. Default: where its rank puts it. */
   sort: sortInputSchema.optional(),
   /** Default true: the plan shows once one of its products is active. */
   active: z.boolean().optional(),
