@@ -150,7 +150,8 @@ export function otherPriceInStore(product: AdminProduct): Price | null {
 /**
  * The products the app puts beside this one to choose from: the periods of
  * its plan, or the packs of its thing. One of them is chosen before anybody
- * touches it ("our offer" among the periods).
+ * touches it ("our offer" among the periods): the API takes that from the
+ * one that had it.
  */
 export function besideOf<P extends AdminProduct>(product: AdminProduct, items: readonly P[]): P[] {
   return items.filter((item) => item.id !== product.id && item.store === product.store && item.kind === product.kind && item.plan === product.plan && item.item === product.item);
@@ -229,10 +230,4 @@ export const updateProduct = (id: string, body: AdminProductUpdate): Promise<Adm
 export function switchProduct(product: AdminProduct, on: boolean, toman?: number): Promise<AdminProduct> {
   if (on && toman !== undefined && toman !== tomanOf(product.listPrice)) return updateProduct(product.id, { active: true, listPrice: priceOfToman(toman) });
   return apiRequest<AdminProduct>(`/v1/admin/store-products/${product.id}/${on ? 'activate' : 'deactivate'}`, { method: 'POST' });
-}
-
-/** Makes this the one that is chosen first among those beside it (or no longer): there is one at most, so the one before goes first. */
-export async function offerProduct(product: AdminProduct, offered: boolean, items: readonly AdminProduct[]): Promise<void> {
-  if (offered) for (const other of besideOf(product, items)) if (isOffered(other)) await updateProduct(other.id, { badge: null });
-  if (offered ? product.badge !== 'popular' : isOffered(product)) await updateProduct(product.id, { badge: offered ? 'popular' : null });
 }

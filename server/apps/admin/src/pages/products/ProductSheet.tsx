@@ -12,7 +12,7 @@ import { formatDateTime } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { formatPrice, priceOfToman, tomanOf } from '@/lib/money';
 import { problemText } from '@/lib/problemText';
-import { besideOf, isOffered, looksLikeRials, offerProduct, otherPriceInStore, PRICE_MAX_TOMAN, productName, productNameInNotice, refreshShop, updateProduct } from '@/lib/products';
+import { besideOf, isOffered, looksLikeRials, otherPriceInStore, PRICE_MAX_TOMAN, productName, productNameInNotice, refreshShop, updateProduct } from '@/lib/products';
 import { showToast } from '@/lib/toast';
 import { useReturnFocus } from '@/lib/dialogFocus';
 import { CopyLine } from '../revenue/parts';
@@ -51,8 +51,10 @@ export function ProductSheet({ product, items, plans, onClose }: { product: Admi
     setBusy(true);
     setNotice(null);
     try {
-      if (newPrice || cleared) await updateProduct(product.id, { listPrice: newPrice ? priceOfToman(toman) : null });
-      if (offered !== isOffered(product)) await offerProduct(product, offered, items);
+      await updateProduct(product.id, {
+        ...(newPrice || cleared ? { listPrice: newPrice ? priceOfToman(toman) : null } : {}),
+        ...(offered !== isOffered(product) ? { badge: offered ? 'popular' : null } : {}),
+      });
       await refreshShop();
       showToast((t, lang) => (newPrice ? t('product.saved.price', { store: t(`store.${product.store}`), name: productNameInNotice(t, lang, product, plans) }) : t('common.saved')), 'success', newPrice ? 7_000 : undefined);
       onClose();

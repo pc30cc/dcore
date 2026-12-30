@@ -7,7 +7,6 @@ import {
   looksLikeRials,
   newProductId,
   newProductSort,
-  offerProduct,
   otherPriceInStore,
   otherStores,
   productCreateBody,
@@ -19,7 +18,6 @@ import {
   shopOf,
   tomanEach,
 } from '../src/lib/products';
-import { setFetchForTests } from '../src/lib/http';
 import { free, packOf, plus, plusOfNow, plusToCome, premium, productOf, shopWith, toman } from './catalogFixtures';
 import { adminWith, fakeApi, owner, plan, planList, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
 
@@ -131,20 +129,6 @@ describe('what is sold, in people’s words', () => {
     expect(sameProduct({ kind: 'subscription', plan: 'plus', period: 'P1M' }, [inPlay])).toBeNull();
     // Nothing is sold of the free plan or of one put away.
     expect(sellablePlans([premium, legacy, free, plus]).map((item) => item.key)).toEqual(['plus', 'premium']);
-  });
-
-  it('has one that is chosen already among those beside it: the one before is let go first', async () => {
-    const calls: [string, unknown][] = [];
-    const api = fakeApi({
-      'PATCH /v1/admin/store-products/1': ({ body }) => (calls.push(['1', body]), { ...plusMonth, badge: null }),
-      'PATCH /v1/admin/store-products/2': ({ body }) => (calls.push(['2', body]), { ...plusQuarter, badge: 'popular' }),
-    });
-    setFetchForTests(api.fetchFn);
-    await offerProduct(plusQuarter, true, [{ ...plusMonth, badge: 'best_value' }, plusQuarter, premiumMonth]);
-    expect(calls).toEqual([
-      ['1', { badge: null }],
-      ['2', { badge: 'popular' }],
-    ]);
   });
 });
 
@@ -317,6 +301,21 @@ describe('a price', () => {
     await user.click(dialog.getByRole('button', { name: 'Write that one' }));
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toEqual({ listPrice: toman(99_000) }));
+  });
+
+  it('goes out in one request with our pick; the API takes that from the one that had it', async () => {
+    const api = shop([{ ...plusMonth, badge: 'best_value' }, plusQuarter, premiumMonth], { 'PATCH /v1/admin/store-products/2': () => ({ ...plusQuarter, badge: 'popular', listPrice: toman(199_000) }) });
+    const user = userEvent.setup();
+    renderPanel('/revenue/products', api);
+    const dialog = await open(user, 'Plus, 3 months');
+    const price = dialog.getByRole('textbox', { name: 'Price' });
+    await user.clear(price);
+    await user.type(price, '199000');
+    await user.click(dialog.getByRole('switch', { name: 'Our pick' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // One after another, a refusal in between would leave the price saved and the pick with nobody.
+    expect(api.calls.filter((call) => call.method === 'PATCH').map((call) => [call.path, call.body])).toEqual([['/v1/admin/store-products/2', { listPrice: toman(199_000), badge: 'popular' }]]);
   });
 
   it('has the id of the store only in its technical details, ready to be copied', async () => {
