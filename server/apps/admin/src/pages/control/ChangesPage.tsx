@@ -115,7 +115,7 @@ function joined(changes: readonly AdminChange[]): AdminChange[] {
   const lines: AdminChange[] = [];
   for (const change of changes) {
     const last = lines.at(-1);
-    const same = last && change.count !== undefined && last.count !== undefined && last.kind === change.kind && last.by?.id === change.by?.id && zonedDate(Date.parse(last.at)) === zonedDate(Date.parse(change.at));
+    const same = last && change.count !== undefined && last.count !== undefined && last.kind === change.kind && last.admin?.id === change.admin?.id && zonedDate(Date.parse(last.at)) === zonedDate(Date.parse(change.at));
     if (same) lines[lines.length - 1] = { ...last, count: last.count! + change.count! };
     else lines.push(change);
   }

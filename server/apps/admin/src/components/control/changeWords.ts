@@ -59,7 +59,7 @@ export const isClosing = (change: AdminChange) => change.parts.length > 0 && cha
 
 /** What happened, in one sentence. */
 export function changeSentence(t: Translate, locale: Locale, change: AdminChange): string {
-  const { kind, parts, by, count = 1 } = change;
+  const { kind, parts, admin, count = 1 } = change;
   if (kind !== 'controls') {
     const section = changePage(change);
     const page = section ? t(section.label) : (change.setting ?? '');
@@ -74,7 +74,7 @@ export function changeSentence(t: Translate, locale: Locale, change: AdminChange
   if (change.undoes) return few ? t('changes.say.back', { name }) : t('changes.say.back.some', { n: parts.length });
   const moves = new Set(parts.map(brakeMove));
   const [move] = moves;
-  if (by === null) return t(moves.size === 1 && move === 'opened' ? 'changes.say.self.opened' : 'changes.say.self.back', { name });
+  if (admin === null) return t(moves.size === 1 && move === 'opened' ? 'changes.say.self.opened' : 'changes.say.self.back', { name });
   if (few && moves.size === 1 && move) return t(`changes.say.${move}`, { name });
   const [only] = parts;
   if (parts.length === 1 && only) {

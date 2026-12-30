@@ -13,7 +13,7 @@ export function fieldInvalid(pointer: string, code: AdminFieldCode, message: str
 }
 
 /** A 409 with its reason, and for `changed_since` with who moved the control since, and when. */
-export function adminConflict(reason: AdminConflictReason, detail: string, changed?: { control: string; by: string | null; at: string | null }): HttpProblem {
+export function adminConflict(reason: AdminConflictReason, detail: string, changed?: { control: string; admin: string | null; at: string | null }): HttpProblem {
   return new HttpProblem('conflict', { detail, extensions: { reason, ...(changed && { changed }) } });
 }
 

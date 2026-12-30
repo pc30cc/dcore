@@ -45,7 +45,7 @@ export function BrakeRow({
   onOpen: () => void;
 }) {
   const { t, locale } = useI18n();
-  const { id, since, by } = brake;
+  const { id, since, closedBy } = brake;
   const Icon = controlIcons[id];
   const name = controlTitle(t, id);
   return (
@@ -82,7 +82,7 @@ export function BrakeRow({
             <Worded
               text={(t, locale) => {
                 const time = momentText(t, Date.parse(since), nowMs, locale);
-                return by === null ? t('brakes.since', { time }) : t('brakes.since.by', { time, name: by.displayName });
+                return closedBy === null ? t('brakes.since', { time }) : t('brakes.since.by', { time, name: closedBy.displayName });
               }}
             />
           </p>

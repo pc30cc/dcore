@@ -115,7 +115,7 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
   it('are all open until somebody closes one, for a time chosen beforehand, with who and since when', async () => {
     const before = await list();
     expect(before.items.map((item) => item.id)).toEqual([...brakeIds]);
-    expect(before.items.every((item) => !item.closed && item.until === null && item.since === null && item.by === null)).toBe(true);
+    expect(before.items.every((item) => !item.closed && item.until === null && item.since === null && item.closedBy === null)).toBe(true);
     // Codes go out whatever is closed: how many at most stands beside the brakes.
     const { caps } = h.app.authSettings.get();
     expect(before.codes).toEqual({ numberDaily: caps.phone_daily, iranHourly: caps.prefix_hourly['+98'] ?? caps.prefix_hourly['default'] });
@@ -128,7 +128,7 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     const now = Date.parse(answer.at);
     for (const id of ['open.signups', 'calls.video'] as const) {
       const item = answer.items.find((candidate) => candidate.id === id)!;
-      expect(item).toMatchObject({ closed: true, by: { id: String(owner.account.id) } });
+      expect(item).toMatchObject({ closed: true, closedBy: { id: String(owner.account.id) } });
       expect(Math.abs(Date.parse(item.until!) - now - 3 * HOUR)).toBeLessThan(5_000);
       expect(Math.abs(Date.parse(item.since!) - now)).toBeLessThan(5_000);
     }
@@ -151,7 +151,7 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
       closed: true,
       until: null,
       since: answer.items.find((item) => item.id === 'open.signups')!.since,
-      by: { id: String(owner.account.id) },
+      closedBy: { id: String(owner.account.id) },
     });
 
     const opened = await open(['open.signups', 'calls.video'], second);
@@ -416,12 +416,12 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     expect(old.json<{ items: { value: unknown }[] }>().items.map((item) => item.value)).toEqual([expect.objectContaining({ enabled: false }), { audio: true, video: true }]);
     // Closing it anew starts a new time, with who closes it now.
     await close(['open.signups'], 'hour', second);
-    expect(await brake('open.signups')).toMatchObject({ closed: true, by: { id: String(second.account.id) } });
+    expect(await brake('open.signups')).toMatchObject({ closed: true, closedBy: { id: String(second.account.id) } });
     // And the settings' own page writes over what is over like over anything else.
     const calls = old.json<{ items: { version: string }[] }>().items[1]!;
     const put = await admin(h, '/v1/admin/config/calls.enabled', { value: { audio: false, video: true }, baseVersion: calls.version }, { token: owner.accessToken, method: 'PUT' });
     expect(put.statusCode, put.body).toBe(200);
-    expect(await brake('calls.voice')).toMatchObject({ closed: true, until: null, by: { id: String(owner.account.id) } });
+    expect(await brake('calls.voice')).toMatchObject({ closed: true, until: null, closedBy: { id: String(owner.account.id) } });
     await db.sql.query(`DELETE FROM app_config WHERE key LIKE 'until.%' OR key LIKE 'control.open.%'`);
     await db.sql.query(`UPDATE app_config SET value = '{"audio": true, "video": true}' WHERE key = 'calls.enabled'`);
     await db.sql.query(`UPDATE app_config SET value = '{"enabled": false, "message": {}}' WHERE key = 'app.maintenance'`);

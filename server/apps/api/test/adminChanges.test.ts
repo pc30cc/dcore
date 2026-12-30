@@ -91,7 +91,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
   it('shows a publish as one line: who, when, its name, and each control before and after', async () => {
     const id = await publish({ 'tabs.first': 'discover', 'calls.video': false, 'poem.daily': false }, { note: 'Before the holidays' });
     const change = await one(id);
-    expect(change).toMatchObject({ kind: 'controls', by: { id: String(owner.account.id) }, note: 'Before the holidays' });
+    expect(change).toMatchObject({ kind: 'controls', admin: { id: String(owner.account.id) }, note: 'Before the holidays' });
     expect(Math.abs(Date.parse(change.at) - Date.now())).toBeLessThan(10_000);
     expect(change).not.toHaveProperty('undoes');
     // In the control centre's own order, each with the right it needs.
@@ -107,7 +107,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     expect(await stored('calls.enabled')).toEqual({ audio: false, video: false });
     const back = await undone(id, ['calls.voice'], second);
     expect(await stored('calls.enabled')).toEqual({ audio: true, video: false });
-    expect(back).toMatchObject({ undoes: id, by: { id: String(second.account.id) }, parts: [{ id: 'calls.voice', before: false, after: true, back: 'yes' }] });
+    expect(back).toMatchObject({ undoes: id, admin: { id: String(second.account.id) }, parts: [{ id: 'calls.voice', before: false, after: true, back: 'yes' }] });
     // The line it came from says what is left of it.
     expect((await one(id)).parts.map((part) => [part.id, part.back])).toEqual([
       ['calls.voice', 'same'],
@@ -132,8 +132,8 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     // All or none: the part that could go back stays as well.
     const res = await undo(id, [other, 'tabs.first']);
     expect(res.statusCode, res.body).toBe(409);
-    const problem = res.json<{ reason: string; changed: { control: string; by: string; at: string } }>();
-    expect(problem).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', by: await nameOf(second) } });
+    const problem = res.json<{ reason: string; changed: { control: string; admin: string; at: string } }>();
+    expect(problem).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', admin: await nameOf(second) } });
     expect(Math.abs(Date.parse(problem.changed.at) - Date.now())).toBeLessThan(10_000);
     expect(await value('tabs.first')).toBe('chats');
     expect((await one(id)).parts.find((part) => part.id === other)!.back).toBe('yes');
@@ -150,7 +150,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     expect(Object.fromEntries((await one(id)).parts.map((part) => [part.id, part.back]))).toEqual({ 'tabs.first': 'changed', 'poem.couplet': 'yes' });
     const res = await undo(id, ['tabs.first']);
     expect(res.statusCode, res.body).toBe(409);
-    expect(res.json()).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', by: await nameOf(second) } });
+    expect(res.json()).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', admin: await nameOf(second) } });
     await undone(last, ['tabs.first']);
     expect(await value('tabs.first')).toBe('chats');
     // What it moved beside that is still its own to take back.
@@ -163,7 +163,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     const both = await Promise.all([undo(id, ['tabs.first'], owner), undo(id, ['tabs.first'], second)]);
     expect(both.map((res) => res.statusCode).sort()).toEqual([200, 409]);
     const [won, lost] = both[0].statusCode === 200 ? [owner, both[1]] : [second, both[0]];
-    expect(lost.json()).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', by: await nameOf(won) } });
+    expect(lost.json()).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', admin: await nameOf(won) } });
     expect(await value('tabs.first')).toBe('home');
     expect(await rows(db, `SELECT 1 FROM audit_log WHERE detail->>'undoes' = '${id}'`)).toHaveLength(1);
   });
@@ -252,7 +252,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     };
     for (const key of ['paused.signups', 'paused.uploads', 'paused.sales']) await said(key, `نوشته‌ی تازه‌ی ${key.length}`);
     const [texts] = (await page('?limit=5')).items;
-    expect(texts).toMatchObject({ kind: 'texts', count: 3, parts: [], by: { id: String(owner.account.id) } });
+    expect(texts).toMatchObject({ kind: 'texts', count: 3, parts: [], admin: { id: String(owner.account.id) } });
     expect(JSON.stringify(texts)).not.toContain('نوشته‌ی تازه');
     // The words a person gets while something is closed are the owner's from now on.
     await brakes('close', ['open.signups']);

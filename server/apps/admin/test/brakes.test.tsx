@@ -148,7 +148,7 @@ describe('the brakes', () => {
   });
 
   it('count down to their moment and lie open then, with nobody there', async () => {
-    const api = brakesApi({ 'open.sales': shut(90_000), 'calls.video': shut(null, { by: null }) });
+    const api = brakesApi({ 'open.sales': shut(90_000), 'calls.video': shut(null, { closedBy: null }) });
     renderPanel('/control/brakes', api);
     await there();
     const { length } = api.asked();
@@ -218,7 +218,7 @@ describe('the brakes', () => {
     renderPanel('/control/brakes', api);
     await there();
     const { length } = api.asked();
-    api.kept.set('calls.voice', { ...api.kept.get('calls.voice')!, ...shut(HOUR, { by: SAM }) });
+    api.kept.set('calls.voice', { ...api.kept.get('calls.voice')!, ...shut(HOUR, { closedBy: SAM }) });
     later(MINUTE);
     await act(() => queryClient.invalidateQueries({ queryKey: statsKeys.live }));
     await waitFor(() => expect(isShut('calls.voice')).toBe(true));
@@ -233,7 +233,7 @@ describe('the brakes', () => {
   });
 
   it('read as a Persian sentence, in Tehran’s time and with its digits', async () => {
-    renderPanel('/control/brakes', brakesApi({ 'open.sales': shut(3 * HOUR, { by: { id: '4', displayName: 'نگار' } }) }), { locale: 'fa' });
+    renderPanel('/control/brakes', brakesApi({ 'open.sales': shut(3 * HOUR, { closedBy: { id: '4', displayName: 'نگار' } }) }), { locale: 'fa' });
     await there();
     expect(row('open.sales').textContent).toContain('نگار امروز ساعت ۱۷:۲۰ آن را بست.');
     expect(row('open.sales').textContent).toContain('۳:۰۰:۰۰');

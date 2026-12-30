@@ -163,7 +163,7 @@ describe('the control centre', () => {
   it('says in the notice’s place why it could not be taken back, with the way to look', async () => {
     const at = new Date().toISOString();
     const api = controlsApi({}, undefined, {
-      'POST /v1/admin/changes/900/undo': () => problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'chat.gif', by: 'Sam', at } }),
+      'POST /v1/admin/changes/900/undo': () => problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'chat.gif', admin: 'Sam', at } }),
       'GET /v1/admin/changes': () => ({ items: [], nextCursor: null }),
     });
     const { router } = renderPanel('/control/chats', api);

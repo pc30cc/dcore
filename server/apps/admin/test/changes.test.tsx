@@ -48,7 +48,7 @@ function historyApi(items: AdminChange[], others: Record<string, Handler> = {}) 
   const undo = (id: string, ids: readonly ControlId[]) => {
     const taken = kept.find((change) => change.id === id)!;
     const parts = taken.parts.filter((part) => ids.includes(part.id)).map((part): AdminChangePart => ({ ...part, before: part.after, after: part.before }));
-    const change = changeOf('990', parts, { at: ago(0), by: MINA, undoes: id });
+    const change = changeOf('990', parts, { at: ago(0), admin: MINA, undoes: id });
     kept.unshift(change);
     return { change };
   };
@@ -64,7 +64,7 @@ describe('the history', () => {
   it('says each publish in a sentence, by day, with who and when and what it was and became', async () => {
     const api = historyApi([
       changeOf('13', [partOf('open.sales', { untilAfter: from(2 * HOUR) })], { at: ago(HOUR) }),
-      changeOf('12', [partOf('chat.view_once_days', { before: 14, after: 7 })], { at: ago(2 * HOUR), by: SAM, note: 'Shorter for the holidays' }),
+      changeOf('12', [partOf('chat.view_once_days', { before: 14, after: 7 })], { at: ago(2 * HOUR), admin: SAM, note: 'Shorter for the holidays' }),
       changeOf('11', [partOf('calls.video')], { at: ago(DAY) }),
       changeOf('10', [partOf('chat.gif'), partOf('chat.nudge')], { at: ago(3 * DAY) }),
     ]);
@@ -120,12 +120,12 @@ describe('the history', () => {
   });
 
   it('says who changed it since when somebody was faster, and leads to what they did', async () => {
-    const theirs = changeOf('14', [partOf('calls.video', { before: false, after: true })], { at: ago(MINUTE), by: SAM });
+    const theirs = changeOf('14', [partOf('calls.video', { before: false, after: true })], { at: ago(MINUTE), admin: SAM });
     const mine = changeOf('13', [partOf('calls.video')]);
     const api = historyApi([mine], {
       'POST /v1/admin/changes/13/undo': () => {
         api.kept.unshift(theirs);
-        return problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'calls.video', by: 'Sam', at: theirs.at } });
+        return problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'calls.video', admin: 'Sam', at: theirs.at } });
       },
     });
     renderPanel('/control/changes', api);
@@ -180,7 +180,7 @@ describe('the history', () => {
       '/control/changes',
       historyApi([
         changeOf('14', [], { kind: 'plans', count: 3 }),
-        changeOf('13', [], { kind: 'texts', count: 1, by: SAM }),
+        changeOf('13', [], { kind: 'texts', count: 1, admin: SAM }),
         changeOf('12', [], { kind: 'setting', setting: 'photos.rules' }),
         changeOf('11', [], { kind: 'setting', setting: 'auth.sms_routing' }),
       ]),
@@ -200,7 +200,7 @@ describe('the history', () => {
     renderPanel(
       '/control/changes',
       historyApi([
-        changeOf('13', [partOf('open.sales', { before: false, after: true, back: 'over', write: null })], { by: null }),
+        changeOf('13', [partOf('open.sales', { before: false, after: true, back: 'over', write: null })], { admin: null }),
         changeOf('12', [partOf('calls.video', { before: null, after: null, back: 'gone' })], { mended: true }),
       ]),
     );
@@ -228,7 +228,7 @@ describe('the history', () => {
 
   it('knows across its pages what was changed last, and joins a line the end of a page cut in two', async () => {
     const texts = (id: string, count: number) => changeOf(id, [], { kind: 'texts', count, at: ago(2 * HOUR) });
-    const first = [changeOf('30', [partOf('calls.video', { before: false, after: true })], { by: SAM }), texts('29', 2)];
+    const first = [changeOf('30', [partOf('calls.video', { before: false, after: true })], { admin: SAM }), texts('29', 2)];
     const second = [texts('20', 3), changeOf('19', [partOf('calls.video')], { at: ago(DAY) })];
     const api = fakeApi({ 'GET /v1/admin/changes': ({ query }) => (query.cursor === 'c1' ? { items: second, nextCursor: null } : { items: first, nextCursor: 'c1' }) });
     renderPanel('/control/changes', api);
@@ -279,7 +279,7 @@ describe('the history', () => {
   });
 
   it('reads as Persian sentences', async () => {
-    renderPanel('/control/changes', historyApi([changeOf('13', [partOf('open.sales', { untilAfter: from(2 * HOUR) })], { by: { id: '4', displayName: 'نگار' } }), changeOf('12', [partOf('chat.gif'), partOf('chat.nudge')], { at: ago(DAY) })]), { locale: 'fa' });
+    renderPanel('/control/changes', historyApi([changeOf('13', [partOf('open.sales', { untilAfter: from(2 * HOUR) })], { admin: { id: '4', displayName: 'نگار' } }), changeOf('12', [partOf('chat.gif'), partOf('chat.nudge')], { at: ago(DAY) })]), { locale: 'fa' });
     await there();
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['امروز', 'دیروز']);
     expect(line('13').textContent).toContain('بسته تا امروز ساعت ۱۹:۳۰');
@@ -301,7 +301,7 @@ describe('what a change says', () => {
     expect(only('chat.gif', { before: true, after: null })).toMatch(/^Switched off: /);
     expect(only('chat.view_once_days', { after: 3 })).toBe('Changed: Time to open a view-once photo');
     expect(only('open.sales', { before: false, after: true }, { undoes: '5' })).toBe('Taken back: Sales');
-    expect(only('chat.gif', { before: true, after: false }, { by: null })).toMatch(/^Its time was up and it went back: /);
+    expect(only('chat.gif', { before: true, after: false }, { admin: null })).toMatch(/^Its time was up and it went back: /);
     expect(say(changeOf('1', [partOf('open.sales'), partOf('open.uploads')]))).toBe('Closed: Sales and New photos and videos');
     expect(say(changeOf('1', [partOf('open.sales'), partOf('chat.gif')]))).toMatch(/^2 controls changed, in /);
     expect(say(changeOf('1', [partOf('open.sales'), partOf('open.uploads'), partOf('chat.gif')], { undoes: '4' }))).toBe('3 changes were taken back');

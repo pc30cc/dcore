@@ -51,7 +51,7 @@ function listOf(stored: readonly ControlRow[], nowMs: number): Omit<AdminBrakeLi
     at: wireTime(nowMs),
     items: brakeIds.map((id) => {
       const brake = closed.get(id);
-      if (!brake) return adminBrakeSchema.parse({ id, closed: false, until: null, since: null, by: null });
+      if (!brake) return adminBrakeSchema.parse({ id, closed: false, until: null, since: null, closedBy: null });
       // Closed by a build that notes no ends: who saved the row last, and when, says as much.
       const row = byKey.get(controlKey(id));
       const sinceMs = ends.has(id) ? brake.sinceMs : (row?.updatedAtMs ?? null);
@@ -60,7 +60,7 @@ function listOf(stored: readonly ControlRow[], nowMs: number): Omit<AdminBrakeLi
         closed: true,
         until: brake.untilMs === null ? null : wireTime(brake.untilMs),
         since: sinceMs === null ? null : wireTime(sinceMs),
-        by: adminRefOf((ends.has(id) ? byKey.get(controlEndKey(id))?.endBy : row?.updatedBy) ?? null),
+        closedBy: adminRefOf((ends.has(id) ? byKey.get(controlEndKey(id))?.endBy : row?.updatedBy) ?? null),
       });
     }),
     message,

@@ -84,7 +84,7 @@ export const adminBrakeSchema = z.object({
   until: timeSchema.nullable(),
   /** Since when it is closed, and who closed it; null: it is open, or that is not known. */
   since: timeSchema.nullable(),
-  by: adminRefSchema.nullable(),
+  closedBy: adminRefSchema.nullable(),
 });
 export type AdminBrake = z.infer<typeof adminBrakeSchema>;
 

@@ -18,7 +18,7 @@ export const shut = (leftMs: number | null, over: Partial<AdminBrake> = {}): Par
   closed: true,
   until: leftMs === null ? null : new Date(Date.now() + leftMs).toISOString(),
   since: new Date(Date.now() - 10 * MINUTE).toISOString(),
-  by: MINA,
+  closedBy: MINA,
   ...over,
 });
 
@@ -31,7 +31,7 @@ export const MADE = '900';
  * them on every page. `others` answer the page's other questions.
  */
 export function brakesApi(over: Partial<Record<BrakeId, Partial<AdminBrake>>> = {}, others: Record<string, Handler> = {}) {
-  const kept = new Map(brakeIds.map((id): [BrakeId, AdminBrake] => [id, { id, closed: false, until: null, since: null, by: null, ...over[id] }]));
+  const kept = new Map(brakeIds.map((id): [BrakeId, AdminBrake] => [id, { id, closed: false, until: null, since: null, closedBy: null, ...over[id] }]));
   let message: AdminBrakeList['message'] = {};
   const now = () => new Date().toISOString();
   const list = (): AdminBrakeList => ({ at: now(), items: [...kept.values()], message, codes: { numberDaily: 5, iranHourly: 5_000 } });
@@ -42,12 +42,12 @@ export function brakesApi(over: Partial<Record<BrakeId, Partial<AdminBrake>>> = 
     'POST /v1/admin/brakes/close': ({ body }: Call) => {
       const { ids, for: time, message: words } = body as AdminBrakesClose;
       const end = brakeEnd(time, Date.now());
-      for (const id of ids) kept.set(id, { ...kept.get(id)!, closed: true, until: end === null ? null : new Date(end).toISOString(), since: kept.get(id)!.since ?? now(), by: MINA });
+      for (const id of ids) kept.set(id, { ...kept.get(id)!, closed: true, until: end === null ? null : new Date(end).toISOString(), since: kept.get(id)!.since ?? now(), closedBy: MINA });
       if (words) message = words;
       return { ...list(), change: MADE };
     },
     'POST /v1/admin/brakes/open': ({ body }: Call) => {
-      for (const id of (body as { ids: BrakeId[] }).ids) kept.set(id, { id, closed: false, until: null, since: null, by: null });
+      for (const id of (body as { ids: BrakeId[] }).ids) kept.set(id, { id, closed: false, until: null, since: null, closedBy: null });
       return { ...list(), change: MADE };
     },
     ...others,
@@ -63,5 +63,5 @@ export function partOf(id: ControlId, over: Partial<AdminChangePart> = {}): Admi
 }
 
 export function changeOf(id: string, parts: AdminChangePart[], over: Partial<AdminChange> = {}): AdminChange {
-  return { id, at: new Date(EVENING - HOUR).toISOString(), by: MINA, kind: 'controls', parts, ...over };
+  return { id, at: new Date(EVENING - HOUR).toISOString(), admin: MINA, kind: 'controls', parts, ...over };
 }

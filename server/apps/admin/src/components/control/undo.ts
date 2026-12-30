@@ -19,10 +19,10 @@ export function refusedWords(failure: ApiError): Wording {
   return (t, locale) => {
     switch (failure.reason) {
       case 'changed_since': {
-        const { by, at } = failure.changed ?? { by: null, at: null };
+        const { admin, at } = failure.changed ?? { admin: null, at: null };
         if (at === null) return t('changes.way.changed');
         const time = momentText(t, Date.parse(at), Date.now(), locale);
-        return by === null ? t('changes.refused.someone', { time }) : t('changes.refused.by', { name: by, time });
+        return admin === null ? t('changes.refused.someone', { time }) : t('changes.refused.by', { name: admin, time });
       }
       case 'time_over':
         return t('changes.refused.over');

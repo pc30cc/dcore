@@ -52,7 +52,7 @@ export const adminChangeSchema = z.object({
   id: idSchema,
   at: timeSchema,
   /** Null: nobody; the time of a brake or a switch was over. */
-  by: adminRefSchema.nullable(),
+  admin: adminRefSchema.nullable(),
   kind: z.enum(changeKinds),
   /** The name it was given when it was published. */
   note: z.string().max(CONTROL_NOTE_MAX).optional(),

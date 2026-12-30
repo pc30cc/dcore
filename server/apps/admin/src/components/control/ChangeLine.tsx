@@ -153,9 +153,9 @@ function By({ change, children }: { change: AdminChange; children: ReactNode }) 
   const { locale } = useI18n();
   return (
     <>
-      {change.by && (
+      {change.admin && (
         <>
-          <bdi>{change.by.displayName}</bdi>
+          <bdi>{change.admin.displayName}</bdi>
           {factSeparator(locale)}
         </>
       )}
@@ -277,7 +277,7 @@ function Why({ part, newer, nowMs }: { part: AdminChangePart; newer: AdminChange
       <Worded
         text={(t, locale) => {
           const time = momentText(t, Date.parse(newer.at), nowMs, locale);
-          return newer.by === null ? t('changes.way.changed.self', { time }) : t('changes.way.changed.by', { name: newer.by.displayName, time });
+          return newer.admin === null ? t('changes.way.changed.self', { time }) : t('changes.way.changed.by', { name: newer.admin.displayName, time });
         }}
       />
     </p>
