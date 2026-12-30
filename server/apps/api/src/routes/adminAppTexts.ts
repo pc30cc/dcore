@@ -41,9 +41,12 @@ import { adminIdOf } from './adminAuth.js';
  * server key (`push.match.title`). An override keeps its default's format
  * specifiers or placeholders, names no store unless it reaches that store's
  * build only, and never replaces a consent, legal, deletion or payment
- * text (422 `text_locked`). The list is the catalogue (about 850 texts) held
- * in memory, merged with one read of the locale's overrides, and paged by
- * its own order.
+ * text (422 `text_locked`). A sentence with a number keeps its number (422
+ * `number_missing`) and is one text for every number; where the language
+ * words it another way for one, those words are a text of their own
+ * (`app.<name>__one`). The list is the catalogue (about 1,600 texts) held in
+ * memory, merged with one read of the locale's overrides, and paged by its
+ * own order.
  */
 
 const textCursor = z.object({ g: z.number().int().min(0), k: z.string() });
@@ -90,6 +93,7 @@ function textOf(entry: TextEntry | null, key: string, locale: Locale, overrides:
     placeholders: entry ? keptParts(entry.defaults.en, entry.kind) : [],
     max: entry?.max ?? 4_000,
     locked: entry?.locked ?? false,
+    count: entry?.count ?? null,
   };
 }
 
@@ -137,6 +141,8 @@ export const adminAppTextRoutes: FastifyPluginAsyncZod = async (app) => {
       const rows = await contentTextRows(app.pg, locale, ROWS_CAP);
       const needle = q === undefined ? null : fold(q);
       const items = group(rows)
+        // Words this language never reads are left out, unless some were stored before (they can be reset).
+        .filter((slot) => !slot.entry?.unread.includes(locale) || slot.overrides.shared !== null || Object.keys(slot.overrides.stores).length > 0)
         .map((slot) => ({ slot, text: textOf(slot.entry, slot.key, locale, slot.overrides) }))
         .filter(({ text }) => onlyGroup === undefined || text.group === onlyGroup)
         .filter(({ text }) => changed === undefined || text.override !== null || Object.keys(text.storeOverrides).length > 0)
@@ -158,10 +164,10 @@ export const adminAppTextRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  /** The key's catalogue entry and the rules its override must keep; 404 for a key the catalogue lacks. */
-  function resolved(key: string) {
+  /** The key's catalogue entry and the rules its override must keep; 404 for a key the catalogue lacks, or this language never reads. */
+  function resolved(key: string, locale: Locale) {
     const found = catalogue.resolve(key);
-    if (!found) throw new HttpProblem('not_found', { detail: 'No such text.' });
+    if (!found || found.entry.unread.includes(locale)) throw new HttpProblem('not_found', { detail: 'No such text.' });
     if (found.entry.locked) {
       throw new HttpProblem('field_invalid', {
         detail: 'This text is never overridden.',
@@ -181,7 +187,7 @@ export const adminAppTextRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const { locale, key } = request.params;
       const value = request.body.value;
-      const found = resolved(key);
+      const found = resolved(key, locale);
       const check = checkOverride({
         defaultText: found.defaultOf('en'),
         localeDefault: found.defaultOf(locale),
@@ -189,6 +195,7 @@ export const adminAppTextRoutes: FastifyPluginAsyncZod = async (app) => {
         kind: found.entry.kind,
         max: found.entry.max,
         reaches: found.reaches,
+        counted: found.entry.count !== null,
       });
       if (!check.ok) throw fieldInvalid('/value', check.code, `The text cannot be stored (${check.code}).`);
       const adminId = adminIdOf(request);

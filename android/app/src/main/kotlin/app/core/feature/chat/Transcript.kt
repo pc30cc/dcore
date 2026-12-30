@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,6 +73,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.poem.SharedCoupletCard
+import app.core.i18n.brandPlural
 import app.core.i18n.brandString
 import app.core.media.VoicePlayback
 import app.core.model.Catalog
@@ -456,10 +456,7 @@ internal fun matchedAgo(clock: ChatClockText, at: Instant, now: Instant): String
     return when (days) {
         0L -> brandString(R.string.chat_matched_today)
         1L -> brandString(R.string.chat_matched_yesterday)
-        else -> {
-            val resources = LocalResources.current
-            resources.getQuantityString(R.plurals.chat_matched_days, days.toInt(), clock.digits(days.toString()))
-        }
+        else -> brandPlural(R.plurals.chat_matched_days, days.toInt(), clock.digits(days.toString()))
     }
 }
 

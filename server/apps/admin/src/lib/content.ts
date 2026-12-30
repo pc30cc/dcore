@@ -668,6 +668,7 @@ export function textIssue(text: AdminAppText, variant: TextVariant, value: strin
     kind: textKindOf(text),
     max: text.max,
     reaches: reachesOf(text, variant),
+    counted: text.count !== null,
   });
   return check.ok ? null : check.code;
 }

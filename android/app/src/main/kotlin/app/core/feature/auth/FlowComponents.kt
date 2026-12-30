@@ -10,7 +10,8 @@ package app.core.feature.auth
 fun screenLanguage(): app.core.i18n.AppLanguage =
     app.core.i18n.AppLanguage.fromTag(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.toLanguageTag()) ?: app.core.i18n.AppLanguage.EN
 
-/** A plural resource with `{appName}` filled in, like `brandString`. */
+/** [app.core.i18n.brandPlural] under the name the screens know it by from here. */
 @androidx.compose.runtime.Composable
+@androidx.compose.runtime.ReadOnlyComposable
 fun brandPlural(@androidx.annotation.PluralsRes id: Int, count: Int, vararg formatArgs: Any): String =
-    app.core.i18n.brandText(androidx.compose.ui.res.pluralStringResource(id, count, *formatArgs), app.core.i18n.LocalAppName.current)
+    app.core.i18n.brandPlural(id, count, *formatArgs)

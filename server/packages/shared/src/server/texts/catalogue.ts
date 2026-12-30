@@ -1,6 +1,6 @@
 import type { AppStore } from '../../codes.js';
 import type { Locale } from '../../locale.js';
-import type { AppTextGroup } from '../../texts.js';
+import type { AppTextGroup, TextCount } from '../../texts.js';
 
 /** One language's texts of a string resource. */
 export type ResourceTexts = Readonly<Record<Locale, string>>;
@@ -13,6 +13,12 @@ export type ResourceTexts = Readonly<Record<Locale, string>>;
  */
 export interface AppTextEntry {
   g: AppTextGroup;
+  /**
+   * A sentence with a number (a `<plurals>` of the app): `other` its words
+   * for any number, `one` (named `<name>__one`) its words for one, there
+   * only where a language words them another way.
+   */
+  count?: TextCount;
   main?: ResourceTexts;
   play?: ResourceTexts;
   bazaar?: ResourceTexts;

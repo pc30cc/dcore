@@ -1,5 +1,6 @@
 package app.core.feature.call
 
+import app.core.i18n.brandPlural
 import app.core.i18n.brandString
 import android.content.res.Resources
 import android.icu.text.MeasureFormat
@@ -84,7 +85,7 @@ class CallLengthText(locale: Locale, private val resources: Resources) {
 
     private fun plain(parts: List<LengthPart>): String =
         parts.joinToString(resources.brandString(R.string.call_length_join)) { part ->
-            resources.getQuantityString(part.unit.plural, part.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), part.amount)
+            resources.brandPlural(part.unit.plural, part.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), part.amount)
         }
 
     private fun digits(text: String): String = Digits.localize(Digits.ascii(text), language)

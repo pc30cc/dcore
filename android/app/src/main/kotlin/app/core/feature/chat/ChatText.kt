@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalResources
 import app.core.R
 import app.core.feature.call.callDuration
 import app.core.feature.call.callLinePreview
@@ -14,6 +13,7 @@ import app.core.feature.card.isolate
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.JalaliDates
+import app.core.i18n.brandPlural
 import app.core.i18n.brandString
 import app.core.model.Conversation
 import app.core.model.ConversationState
@@ -157,15 +157,14 @@ internal fun lastSeenWays(clock: ChatClockText, at: Instant, today: LocalDate): 
 fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? = null, hoursToday: Boolean = false): String {
     val date = clock.date(at)
     val days = ChronoUnit.DAYS.between(date, today)
-    val resources = LocalResources.current
     val ago = now?.let { Duration.between(at, it) }
     return when {
         ago != null && !ago.isNegative && ago < JUST_NOW -> brandString(R.string.chat_time_now)
         days == 0L && hoursToday && ago != null && ago.toHours() >= 1 ->
-            resources.getQuantityString(R.plurals.chat_time_hours_ago, ago.toHours().toInt(), clock.digits(ago.toHours().toString()))
+            brandPlural(R.plurals.chat_time_hours_ago, ago.toHours().toInt(), clock.digits(ago.toHours().toString()))
         days == 0L -> clock.time(at)
         days == 1L -> brandString(R.string.chat_day_yesterday)
-        days in 2..6 -> resources.getQuantityString(R.plurals.chat_time_days_ago, days.toInt(), clock.digits(days.toString()))
+        days in 2..6 -> brandPlural(R.plurals.chat_time_days_ago, days.toInt(), clock.digits(days.toString()))
         else -> clock.shortDay(date)
     }
 }

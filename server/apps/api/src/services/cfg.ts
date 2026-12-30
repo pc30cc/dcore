@@ -359,7 +359,8 @@ function catalogLabel(strings: Readonly<Record<string, string>>, key: string, fa
  * `strings`), by resource name: the shared `app.<name>` override and, over
  * it, the store's own `app.<store>.<name>`; only resources that build has,
  * never a locked one, never one whose format no longer fits its default (a
- * row written by hand). Server texts never reach the app this way.
+ * row written by hand). A sentence with a number has its words for one under
+ * `<name>__one`. Server texts never reach the app this way.
  */
 export function appStrings(strings: Readonly<Record<string, string>>, store: AppStore): Record<string, string> {
   const catalogue = textCatalogue();
@@ -371,7 +372,7 @@ export function appStrings(strings: Readonly<Record<string, string>>, store: App
     if (!resolved || resolved.entry.locked || !resolved.entry.reaches.includes(store)) return;
     const source = appTexts[name];
     const defaultText = source ? (appTextDefault(source, store, 'en') ?? resolved.entry.defaults.en) : resolved.entry.defaults.en;
-    if (overrideFits(value, defaultText, resolved.entry.max)) out[name] = value;
+    if (overrideFits(value, defaultText, resolved.entry.max, resolved.entry.count !== null)) out[name] = value;
   };
   for (const key of Object.keys(strings)) {
     if (!key.startsWith('app.')) continue;

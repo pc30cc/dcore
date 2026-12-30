@@ -168,6 +168,43 @@ describe.skipIf(!hasInfrastructure)('admin: app texts', () => {
     expect((await go('PUT', '/v1/admin/i18n/en/app.deck_filters', { value: 'x', extra: 1 })).statusCode).toBe(400);
   });
 
+  it('takes a sentence with a number as one text, which keeps its number, with words of its own for one only where the language has them', async () => {
+    const listed = async (locale: string) => (await page(`locale=${locale}&q=likes_views_strip&limit=100`)).items;
+    const likes = async (locale: string) => (await page(`locale=${locale}&q=paywall_likes__one&limit=100`)).items;
+    // Persian words one viewer another way than several, and has the same words for any number of likes.
+    expect((await listed('fa')).map((t) => [t.key, t.count, t.placeholders])).toEqual([
+      ['app.likes_views_strip', 'other', ['%1$s']],
+      ['app.likes_views_strip__one', 'one', ['%1$s']],
+    ]);
+    expect(await likes('fa')).toEqual([]);
+    expect((await likes('en')).map((t) => [t.key, t.count, t.default])).toEqual([['app.paywall_likes__one', 'one', '%1$s person likes you']]);
+    expect((await page('locale=fa&q=app.deck_filters&limit=100')).items.find((t) => t.key === 'app.deck_filters')?.count).toBeNull();
+
+    const without = await put('fa', 'app.paywall_benefit_superlikes', 'سوپرلایک در هر هفته');
+    expect(without.statusCode, without.body).toBe(422);
+    expect(issue(without)).toMatchObject({ code: 'number_missing', pointer: '/value' });
+    expect((await put('fa', 'app.paywall_benefit_superlikes', 'هر هفته %1$s سوپرلایک')).statusCode).toBe(200);
+    expect((await put('fa', 'app.likes_views_strip__one', '%1$s نفر سر زده')).statusCode).toBe(200);
+    // Nothing reads Persian words for one like: there is no such text.
+    expect((await put('fa', 'app.paywall_likes__one', '%1$s نفر')).statusCode).toBe(404);
+    expect((await put('en', 'app.paywall_months', '%1$s years')).statusCode).toBe(422);
+    expect((await put('en', 'app.paywall_months__one', '%1$s year')).statusCode).toBe(422);
+    const { strings } = await config('bazaar', 'fa');
+    expect(strings).toMatchObject({ paywall_benefit_superlikes: 'هر هفته %1$s سوپرلایک', likes_views_strip__one: '%1$s نفر سر زده' });
+
+    // A row written by hand without the number never reaches a phone, and one nobody reads can still be reset.
+    await db.sql.query(
+      `INSERT INTO i18n_strings (brand_id, locale, key, value) VALUES (0, 'fa', 'app.packs_quantity_dm', 'چند پیام'), (0, 'fa', 'app.paywall_likes__one', '%1$s نفر')`,
+    );
+    await h.app.cfg.announce();
+    expect((await config('bazaar', 'fa')).strings['packs_quantity_dm']).toBeUndefined();
+    expect((await likes('fa')).map((t) => t.key)).toEqual(['app.paywall_likes__one']);
+    for (const key of ['app.packs_quantity_dm', 'app.paywall_likes__one', 'app.paywall_benefit_superlikes', 'app.likes_views_strip__one']) {
+      expect((await go('DELETE', `/v1/admin/i18n/fa/${key}`)).statusCode, key).toBe(204);
+    }
+    expect(await likes('fa')).toEqual([]);
+  });
+
   it('never serves a locked, misfit or server override as an app string', async () => {
     await db.sql.query(
       `INSERT INTO i18n_strings (brand_id, locale, key, value) VALUES

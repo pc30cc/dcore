@@ -167,6 +167,22 @@ describe('an override', () => {
     expect(templateFits(' ', 'New like', 120)).toBe(false);
   });
 
+  it('keeps the number of a sentence with a number, wherever it stands', () => {
+    const counted = (value: string) => app(value, '%1$s super likes a week', { counted: true });
+    expect(counted('Every week %1$s golden likes')).toEqual({ ok: true });
+    expect(counted('Super likes every week')).toEqual({ ok: false, code: 'number_missing' });
+    // The number as another conversion, or another number, is a broken format first.
+    expect(counted('%1$d super likes a week')).toEqual({ ok: false, code: 'format_invalid' });
+    expect(app('Lots of them', 'You have %1$s', { counted: true })).toEqual({ ok: false, code: 'number_missing' });
+    // A sentence of two keeps both; a text without a number has none to keep.
+    expect(app('%2$s of them', '%1$s of %2$s', { counted: true })).toEqual({ ok: false, code: 'number_missing' });
+    expect(app('%2$s, %1$s', '%1$s of %2$s', { counted: true })).toEqual({ ok: true });
+    expect(app('Search', 'Filters', { counted: true })).toEqual({ ok: true });
+    expect(overrideFits('Super likes every week', '%1$s super likes a week', 1000)).toBe(true);
+    expect(overrideFits('Super likes every week', '%1$s super likes a week', 1000, true)).toBe(false);
+    expect(overrideFits('%1$s golden likes', '%1$s super likes a week', 1000, true)).toBe(true);
+  });
+
   it('shows the panel what it must keep', () => {
     expect(keptParts('%1$s, from %2$s', 'android')).toEqual(['%1$s', '%2$s']);
     expect(keptParts('Welcome to {appName}, %1$s', 'android')).toEqual(['%1$s', '{appName}']);

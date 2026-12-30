@@ -7,9 +7,11 @@ import java.io.File
 
 /**
  * Every string the app shows goes through the override-aware helpers
- * (`brandString`, `Context.brandString`, `Resources.brandString`), so a text
- * the panel changes reaches every screen. A direct `stringResource(...)` or
- * `getString(R.string...)` would show the resource and silently ignore the
+ * (`brandString`, `Context.brandString`, `Resources.brandString`, and
+ * `brandPlural` for a sentence with a number), so a text the panel changes
+ * reaches every screen. A direct `stringResource(...)`,
+ * `getString(R.string...)`, `pluralStringResource(...)` or
+ * `getQuantityString(...)` would show the resource and silently ignore the
  * override. The few direct reads that must stay are listed here by file and
  * resource.
  */
@@ -30,8 +32,8 @@ class DirectStringReadsTest {
         "app/core/feature/settings/SettingsSheets.kt" to "brand_font_latin_name",
     )
 
-    private val direct = Regex("""\bstringResource\(|\bgetString\(\s*R\.string\.(\w+)""")
-    private val resource = Regex("""R\.string\.(\w+)""")
+    private val direct = Regex("""\bstringResource\(|\bgetString\(\s*R\.string\.(\w+)|\bpluralStringResource\(|\bgetQuantity(?:String|Text)\(""")
+    private val resource = Regex("""R\.(?:string|plurals)\.(\w+)""")
 
     @Test
     fun noScreenReadsAStringAroundTheOverrides() {

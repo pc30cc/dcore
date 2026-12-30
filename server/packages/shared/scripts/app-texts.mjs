@@ -73,6 +73,11 @@ export function resourceText(raw, where) {
 }
 
 const STRING = /<string\s+name="([a-z][a-z0-9_]*)"([^>]*)>([\s\S]*?)<\/string>/g;
+const PLURALS = /<plurals\s+name="([a-z][a-z0-9_]*)"([^>]*)>([\s\S]*?)<\/plurals>/g;
+const ITEM = /<item\s+quantity="([a-z]+)"\s*>([\s\S]*?)<\/item>/g;
+
+/** The name of a counted sentence's own words for one (`paywall_likes__one`); the sentence itself (`paywall_likes`) is for every other number. */
+export const ONE = '__one';
 
 function readStrings(file) {
   const xml = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
@@ -87,8 +92,35 @@ function readStrings(file) {
 }
 
 /**
- * Every overridable string: `{ name: { g, main?, play?, bazaar? } }`, each
- * part `{ en, fa, tr }` (a flavor part only where that build has its own value).
+ * The sentences with a number (`<plurals>`), as two texts: the one for any
+ * number, and, where it is worded another way for one, `<name>__one`. The
+ * languages of this app tell only one from the rest; another form would be a
+ * sentence the panel does not know, so it is refused here.
+ */
+function readPlurals(file) {
+  const xml = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const out = new Map();
+  for (const match of xml.matchAll(PLURALS)) {
+    const [, name, attributes, raw] = match;
+    if (/translatable\s*=\s*"false"/.test(attributes)) continue;
+    if (excludedName(name)) continue;
+    const forms = {};
+    for (const [, quantity, text] of raw.matchAll(ITEM)) {
+      if (quantity !== 'one' && quantity !== 'other') throw new Error(`${file} ${name}: the form "${quantity}" is not known to the panel`);
+      forms[quantity] = resourceText(text, `${file} ${name} ${quantity}`);
+    }
+    if (forms.other === undefined) throw new Error(`${file} ${name}: no words for any number (quantity "other")`);
+    out.set(name, { one: forms.one ?? forms.other, other: forms.other });
+  }
+  return out;
+}
+
+/**
+ * Every overridable string: `{ name: { g, count?, main?, play?, bazaar? } }`,
+ * each part `{ en, fa, tr }` (a flavor part only where that build has its own
+ * value). `count` marks a sentence with a number: `other` its words for any
+ * number, `one` its words for one, listed only where a language words them
+ * another way.
  */
 export function readAppTexts(androidSrc = ANDROID_SRC) {
   const entries = new Map();
@@ -103,20 +135,32 @@ export function readAppTexts(androidSrc = ANDROID_SRC) {
     for (const fileName of files.sort()) {
       const group = FILE_GROUPS[fileName];
       if (!group) throw new Error(`${set}/${fileName}: no text group for this file (add it to FILE_GROUPS and appTextGroups)`);
-      const perLocale = LOCALES.map(([locale, dir]) => [locale, readStrings(join(androidSrc, set, 'res', dir, fileName))]);
-      const english = perLocale[0][1];
-      for (const name of english.keys()) {
-        const texts = {};
-        for (const [locale, strings] of perLocale) {
-          const value = strings.get(name);
-          if (value === undefined) throw new Error(`${set}/${fileName} ${name}: no ${locale} text`);
-          texts[locale] = value;
-        }
-        const entry = entries.get(name) ?? { g: group };
+      const perLocale = LOCALES.map(([locale, dir]) => [locale, join(androidSrc, set, 'res', dir, fileName)]);
+      const add = (name, texts, count) => {
+        const entry = entries.get(name) ?? { g: group, ...(count && { count }) };
         const part = store ?? 'main';
         if (entry[part]) throw new Error(`${name}: defined twice in ${set}`);
         entry[part] = texts;
         entries.set(name, entry);
+      };
+      const inEveryLocale = (read) => {
+        const all = perLocale.map(([locale, file]) => [locale, read(file)]);
+        return [...all[0][1].keys()].map((name) => [
+          name,
+          Object.fromEntries(
+            all.map(([locale, texts]) => {
+              const value = texts.get(name);
+              if (value === undefined) throw new Error(`${set}/${fileName} ${name}: no ${locale} text`);
+              return [locale, value];
+            }),
+          ),
+        ]);
+      };
+      for (const [name, texts] of inEveryLocale(readStrings)) add(name, texts);
+      for (const [name, forms] of inEveryLocale(readPlurals)) {
+        const of = (form) => Object.fromEntries(Object.entries(forms).map(([locale, words]) => [locale, words[form]]));
+        add(name, of('other'), 'other');
+        if (Object.values(forms).some((words) => words.one !== words.other)) add(`${name}${ONE}`, of('one'), 'one');
       }
     }
   }

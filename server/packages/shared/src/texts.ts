@@ -9,6 +9,8 @@ import { placeholders } from './locale.js';
  *
  * Keys:
  * - `app.<name>`: the app's string resource `<name>`, in every build that has it.
+ *   A sentence with a number has its words for any number there, and those for
+ *   one under `app.<name>__one` where the language words them another way.
  * - `app.<store>.<name>`: the same resource in that store's build only; it wins over `app.<name>` there.
  * - `push.*`, `catalog.*`, `photo.reject.*`, `video.reject.*`, `face.reject.*`, `text.reject.*`, `moderation.reason.*`: the server's own texts.
  */
@@ -93,6 +95,9 @@ export const lockedTextKeys = {
     'settings_privacy_policy',
     'settings_delete',
     'manage_subscription',
+    // How long a subscription on sale lasts.
+    'paywall_months',
+    'paywall_weeks',
     // The marketing consent switch in the notification settings. Its supporting
     // line is a notification channel text, which the catalogue never offers.
     'settings_notifications_offers',
@@ -106,7 +111,19 @@ export function isLockedText(key: string): boolean {
 }
 
 export function isLockedResource(name: string): boolean {
-  return (lockedTextKeys.names as readonly string[]).includes(name) || lockedTextKeys.prefixes.some((prefix) => name.startsWith(prefix));
+  return (lockedTextKeys.names as readonly string[]).includes(countedName(name)) || lockedTextKeys.prefixes.some((prefix) => name.startsWith(prefix));
+}
+
+/** Which number a sentence with a number is worded for: any (`other`), or one where a language words that another way. */
+export const textCounts = ['other', 'one'] as const;
+export type TextCount = (typeof textCounts)[number];
+
+/** What follows a sentence's name in the name of its words for one (`paywall_likes__one`). */
+export const ONE_SUFFIX = '__one';
+
+/** The sentence a text belongs to: itself, but for the words for one, which belong to the sentence. */
+export function countedName(name: string): string {
+  return name.endsWith(ONE_SUFFIX) ? name.slice(0, -ONE_SUFFIX.length) : name;
 }
 
 // ─── Store names in a text ────────────────────────────────────────────────
@@ -211,7 +228,13 @@ export function specsFit(value: readonly FormatSpec[], base: readonly FormatSpec
   return value.every((spec) => offered.get(spec.index) === spec.conversion);
 }
 
-export const textIssueCodes = ['empty', 'too_long', 'control_chars', 'same_as_default', 'format_invalid', 'placeholder_unknown', 'store_named'] as const;
+/** Whether `value` says every number `base` says (a sentence with a number is its number: how many a pack holds, how many people like you). */
+export function specsKept(value: readonly FormatSpec[], base: readonly FormatSpec[]): boolean {
+  const said = new Set(value.map((spec) => spec.index));
+  return base.every((spec) => said.has(spec.index));
+}
+
+export const textIssueCodes = ['empty', 'too_long', 'control_chars', 'same_as_default', 'format_invalid', 'number_missing', 'placeholder_unknown', 'store_named'] as const;
 export type TextIssueCode = (typeof textIssueCodes)[number];
 
 export interface OverrideCheck {
@@ -225,6 +248,8 @@ export interface OverrideCheck {
   max: number;
   /** The builds that show the text (store names are checked against them); omitted: not checked. */
   reaches?: readonly AppStore[] | undefined;
+  /** A sentence with a number (`AppTextEntry.count`): it keeps every number of its default. */
+  counted?: boolean | undefined;
 }
 
 /**
@@ -248,6 +273,7 @@ export function checkOverride(input: OverrideCheck): { ok: true } | { ok: false;
     const own = formatSpecs(value);
     const base = formatSpecs(input.defaultText);
     if (own === null || base === null || !specsFit(own, base)) return { ok: false, code: 'format_invalid' };
+    if (input.counted && !specsKept(own, base)) return { ok: false, code: 'number_missing' };
   } else {
     // A server text fills only the placeholders its default has.
     const allowed = new Set(placeholders(input.defaultText));
@@ -260,13 +286,14 @@ export function checkOverride(input: OverrideCheck): { ok: true } | { ok: false;
 /**
  * Whether a stored override can be used in place of a resource (the app's
  * own check, and the server's when it serves one): its specifiers fit the
- * default's, no control characters, within the length.
+ * default's, no control characters, within the length; a sentence with a
+ * number (`counted`) still says it.
  */
-export function overrideFits(value: string, defaultText: string, max: number): boolean {
+export function overrideFits(value: string, defaultText: string, max: number, counted = false): boolean {
   if (value.trim().length === 0 || [...value].length > max || CONTROL.test(value)) return false;
   const own = formatSpecs(value);
   const base = formatSpecs(defaultText);
-  return own !== null && base !== null && specsFit(own, base);
+  return own !== null && base !== null && specsFit(own, base) && (!counted || specsKept(own, base));
 }
 
 /** The same for a server template: only its default's `{name}` placeholders. */

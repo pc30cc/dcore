@@ -238,6 +238,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   control_chars: 'content.problem.control',
   same_as_default: 'content.problem.same',
   format_invalid: 'content.problem.format',
+  number_missing: 'content.problem.number',
   placeholder_unknown: 'content.problem.placeholder',
   store_named: 'content.problem.store',
   unknown_field: 'content.problem.unknownField',
